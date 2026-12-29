@@ -344,7 +344,7 @@ router.post('/me/devices', async (req, res) => {
     .single(); const { data, error } = await registerWithSession(registration, bearerToken(req.headers.authorization), registeredAt);
 
   if (error) { sendError(res, 'db_error', error.message); return; }
-
+  const settledAs = await settlePushToken(sc, user.id, parsed.data.pushToken, registeredAt, parsed.data.platform === 'expo', (req as any).log);
   // Platform is not an installation identifier. Keep other phones registered
   // until explicit revocation, transfer or a permanent provider rejection.
   // Claim this push token EXCLUSIVELY. An Expo/APNs token is tied to the device
@@ -352,17 +352,18 @@ router.post('/me/devices', async (req, res) => {
   // prior user's row for the SAME token survives — and a push aimed at that user
   // is then delivered to whoever holds the device now. Remove every OTHER user's
   // row for this token so a token maps to at most one user (the latest to claim).
-  const { error: claimErr } = await sc
+  const { error: claimErr } = settledAs === null ? await sc
     .from('notification_devices')
     .delete()
     .eq('push_token', parsed.data.pushToken)
-    .neq('user_id', user.id);
+    .neq('user_id', user.id).lte('last_used_at', registeredAt) : { error: null };
   if (claimErr) {
     (req as any).log?.warn({ err: claimErr, userId: user.id }, 'devices: exclusive-token claim failed — token may deliver to the wrong user');
   }
 
+  if (settledAs === 'newer' || (settledAs === null && await tokenTakenLater(sc, user.id, parsed.data.pushToken, registeredAt))) { sendError(res, 'conflict', 'This phone was signed out, or belongs to another account by now, so it was not registered.'); return; }
   // Backfill legacy expo_push_token on profiles (keep for SafeReturn compat)
-  if (parsed.data.platform === 'expo') {
+  if (settledAs === null && parsed.data.platform === 'expo') {
     // Detach this token from any OTHER account that still carries it on the
     // legacy profile / buddy fields — the same cross-user delivery hazard as
     // notification_devices, on the SafeReturn / rent-a-buddy push paths.
@@ -729,17 +730,19 @@ router.post('/admin/notifications/account-notice', async (req, res) => {
   const svc = new NotificationService(admin.sc);
   const notifRouter = new NotifRouter(admin.sc);
 
-  const notification = await svc.create({
+  const notice = { sourceType: 'admin', sourceId: accountNoticeId(parsed.data) }; // of this notice, so that another one is not taken for it
+  const { row: notification, refusal } = await svc.createDetailed({
     userId:    parsed.data.userId,
     eventType: 'admin.account_notice',
     params:    { subject: parsed.data.subject, body: parsed.data.body },
     priority:  'urgent',
     metadata:  { sentBy: admin.userId },
-    sourceType: 'admin',
-    sourceId:  admin.userId,
+    ...notice,
   });
 
   if (!notification) {
+    const stored = refusal === 'duplicate' ? await storedAccountNotice(admin.sc, parsed.data.userId, notice) : null;
+    if (stored) { res.json({ ok: true, notification: stored, duplicate: true }); return; }
     res.json({ ok: false, reason: 'blocked_or_deduped' });
     return;
   }
@@ -931,3 +934,34 @@ export default router;
 
 // lib/hotPathCache.ts: every flag write above ends this instance's remembered flag rows (other instances: within 15s). At the foot so no cited line moves.
 import { invalidateFeatureFlagCache } from "../lib/hotPathCache.js";
+
+/**
+ * Two accounts can register one phone at the same moment. The later registration keeps it (4484). `null`: this database
+ * cannot decide it in one step, and the route goes on one step after another.
+ */
+async function settlePushToken(sc: any, userId: string, pushToken: string, registeredAt: string, profile: boolean, log: any): Promise<'claimed' | 'newer' | null> {
+  const held = await callDecision(sc, 'settle_push_token', { p_user_id: userId, p_push_token: pushToken, p_registered_at: registeredAt, p_profile: profile });
+  if (held?.error) log?.warn({ err: held.error, userId }, 'devices: push token not settled in one step, going on step by step');
+  return held?.data === 'claimed' || held?.data === 'newer' ? held.data : null;
+}
+/** Another account registered this address after `registeredAt`. This account then gives up its own copies of it. */
+async function tokenTakenLater(sc: any, userId: string, pushToken: string, registeredAt: string): Promise<boolean> {
+  const { data, error } = await sc.from('notification_devices').select('user_id').eq('push_token', pushToken).neq('user_id', userId).gt('last_used_at', registeredAt).limit(1);
+  if (error || !Array.isArray(data) || data.length === 0) return false;
+  await sc.from('notification_devices').delete().eq('push_token', pushToken).eq('user_id', userId).lte('last_used_at', registeredAt);
+  await sc.from('profiles').update({ expo_push_token: null }).eq('id', userId).eq('expo_push_token', pushToken);
+  await sc.from('rent_buddy_profiles').update({ expo_push_token: null }).eq('user_id', userId).eq('expo_push_token', pushToken);
+  return true;
+}
+
+/** Names one account notice by what it says to whom: the same one sent twice is one, another one is another. */
+function accountNoticeId(notice: { userId: string; subject: string; body: string }): string {
+  return createHash('sha256').update(JSON.stringify([notice.userId, notice.subject, notice.body])).digest('hex');
+}
+/** The notice that is stored already, in the shape in which it was answered the first time. */
+async function storedAccountNotice(sc: any, userId: string, notice: { sourceType: string; sourceId: string }): Promise<unknown | null> {
+  const { data, error } = await sc.from('notifications').select('*').eq('user_id', userId).eq('event_type', 'admin.account_notice')
+    .eq('source_type', notice.sourceType).eq('source_id', notice.sourceId).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  return error || !data ? null : rowToDto(data);
+}
+import { callDecision } from "../lib/decisionFunction.js"; import { rowToDto } from "../services/notifications/NotificationService.js";

@@ -57,6 +57,11 @@ describe('TripOfflineCard', () => {
     expect(enqueue).toHaveBeenCalledWith(TRIP_ID,{type:'COMPLETE_ACTIVITY',expectedTripVersion:7,payload:{item_id:'p1',patch:{status:'done'}}});
   });
   const plans=(...over:Array<{id:string;mayChange?:boolean}>)=>({contents:{...signed().bundle.contents,plans:over.map(o=>({...signed().bundle.contents.plans[0]!,title:o.id,...o}))}});
+  it('offers the completion of a plan that was given a new time, and of none that is over',async()=>{
+    const view=await render(<TripOfflineCard tripId={TRIP_ID} now={()=>NOW} {...seams({stored:stored(plans(...['moved','done','cancelled'].map(status=>({id:status,status}))))})}/>);
+    await view.findByTestId('trip-offline-card');
+    expect(view.getAllByText(/^Mark as done: /).map(x=>[x.props.children].flat().join(''))).toEqual(['Mark as done: moved']);
+  });
   it('offers no completion of a plan that is not this person\'s to change; the others as before',async()=>{
     const view=await render(<TripOfflineCard tripId={TRIP_ID} now={()=>NOW} {...seams({stored:stored(plans({id:'theirs',mayChange:false},{id:'left',mayChange:true},{id:'open'}))})}/>);
     await view.findByTestId('trip-offline-card');

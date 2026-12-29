@@ -654,6 +654,14 @@ describe("GET /threads/:threadId/conversation-header", () => {
     assert.equal(JSON.stringify(r.body).includes("needsHelp"), false);
   });
 
+  it("somebody who is paused has stopped sharing: no presence, no place", async () => {
+    useState({ windowsFlag: false, bobPresenceConsent: true })._db.circle_presence![0]!.status = "paused";
+    const r = await get(`/threads/${THREAD_T}/conversation-header`, ALICE);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.participants[0].safePresence, null);
+    assert.equal(JSON.stringify(r.body).includes("Bar Bien"), false);
+  });
+
   it("without consent there is no presence, and availability is still answered", async () => {
     useState({ windowsFlag: false, bobPresenceConsent: false });
     const r = await get(`/threads/${THREAD_T}/conversation-header`, ALICE);

@@ -87,6 +87,7 @@ export function EventPassportShareCard({
       setError('Could not share right now. Try again.');
       return;
     }
+    if (!res.ok && res.stopped) { setShare(null); setError(res.message); return; }
     if (!res.ok || !res.data) {
       // A refusal (not attending, event over) hides the affordance rather than
       // inviting a retry that would be refused identically.

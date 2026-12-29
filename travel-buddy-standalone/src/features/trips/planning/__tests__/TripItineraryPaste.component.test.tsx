@@ -16,7 +16,8 @@
  * RNTL v14: always await render() and fireEvent.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react-native';
 
 import { TripStructureComposer } from '../TripStructureComposer.tsx';
 import { _setTestIssuer } from '../tripStructureEntries.ts';
@@ -152,9 +153,21 @@ it('C2 the proposal is shown with the instant each line was read as — and NOTH
   expect(screen.getByText('Add 3 stops')).toBeTruthy();
   expect(issued).toEqual([]);
 
-  await fireEvent.press(screen.getByTestId('itinerary-paste-close'));
-  expect(screen.queryByTestId('itinerary-paste-sheet')).toBeNull();
-  expect(issued).toEqual([]);
+  const prompt = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    const close = () => fireEvent.press(screen.getByTestId('itinerary-paste-close'));
+    await close();
+    expect(prompt.mock.calls[0]![0]).toBe('Stop writing?');
+    await act(async () => { prompt.mock.calls[0]![2]!.find(b => b.text === 'Keep writing')!.onPress!(); });
+    expect(screen.getByText('Add 3 stops')).toBeTruthy();
+    expect(issued).toEqual([]);
+    await close();
+    await act(async () => { prompt.mock.calls[1]![2]!.find(b => b.text === 'Stop')!.onPress!(); });
+    expect(screen.queryByTestId('itinerary-paste-sheet')).toBeNull();
+    expect(issued).toEqual([]);
+  } finally {
+    prompt.mockRestore();
+  }
 });
 
 it('C3 confirm issues EXACTLY one ADD_COMMITMENT per ticked stop, through the composer\'s builder, with starts_at and a fresh key each', async () => {
@@ -183,6 +196,9 @@ it('C3 confirm issues EXACTLY one ADD_COMMITMENT per ticked stop, through the co
   // an added stop cannot be sent again from this review
   expect(screen.getByTestId('itinerary-stop-tick-0').props.accessibilityState.disabled).toBe(true);
   expect(screen.getByText('Nothing left to add')).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('itinerary-paste-close'));
+  expect(screen.queryByTestId('itinerary-paste-sheet')).toBeNull();
+  expect(issued).toHaveLength(2);
 });
 
 it('C4 partial failure is STATED, per stop; a retry re-sends the SAME command for the unreachable one only', async () => {

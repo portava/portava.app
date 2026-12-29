@@ -534,8 +534,8 @@ export async function confirmSafe(
     // it later, is taken back by this answer, so it is written here; the same miss is never written twice.
     if (result.session.lastPromptAt) await recordMiss(db, result.session);
     await writeEvent(db, sessionId, userId, "safe_confirmed");
-    // Feed into Trust Engine (fire-and-forget; flag-gated internally)
-    void recordTrustEvent(db, {
+    // Feed into Trust Engine (fire-and-forget; flag-gated internally). Closing a timer that was only saved is no completed return.
+    if (result.session.timerStartAt) void recordTrustEvent(db, {
       userId,
       eventType: "safe_return_completed",
       category: "respect_safety",

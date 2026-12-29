@@ -121,3 +121,32 @@ export function refuseFriendAnswer(res: Response, decision: FriendDecision, acti
   else if (decision.result === "blocked") sendError(res, "forbidden", `Cannot ${action} this friend request`);
   else sendError(res, "not_found", "Friend request not found");
 }
+
+/** The status that an answer leaves behind. */
+const LEAVES = { accept: "accepted", decline: "declined", cancel: "cancelled" } as const;
+
+/**
+ * The same tap twice at once: the request was open when this one read it, and is answered now. Read again, unless it is
+ * known what is stored (`status`).
+ */
+export async function answeredMeanwhile(sc: any, r: { id: string; requester_id: string; recipient_id: string }, actorId: string, action: Exclude<FriendRequestAction, "ask">, status?: string | null): Promise<{ paused: boolean } | null> {
+  const now = status ?? (await sc.from("friend_requests").select("status").eq("id", r.id).maybeSingle()).data?.status;
+  return now ? sameAnswerAgain(sc, { ...r, status: now }, actorId, action) : null;
+}
+
+/**
+ * The same answer again, a second tap or a retry after a lost reply: what it asks for is stored, so it is told as the
+ * first time, and nobody else hears of it. Only for the person whose answer it is; for anybody else, for another answer,
+ * and for an accept whose friendship has ended since, null: the caller refuses as before.
+ */
+export async function sameAnswerAgain(sc: any, r: { requester_id: string; recipient_id: string; status: string }, actorId: string, action: Exclude<FriendRequestAction, "ask">): Promise<{ paused: boolean } | null> {
+  if (!sc || r.status !== LEAVES[action] || (action === "cancel" ? r.requester_id : r.recipient_id) !== actorId) return null;
+  if (action === "accept") {
+    const [a, b] = r.requester_id < r.recipient_id ? [r.requester_id, r.recipient_id] : [r.recipient_id, r.requester_id];
+    const { data } = await sc.from("user_friendships").select("user_a").eq("user_a", a).eq("user_b", b).maybeSingle();
+    return data ? { paused: false } : null;
+  }
+  if (action === "cancel") return { paused: false };
+  const { data: pause } = await sc.from("user_interaction_cooldowns").select("expires_at").eq("user_id", r.requester_id).eq("target_user_id", actorId).eq("cooldown_type", "friend_request").maybeSingle();
+  return { paused: !!pause && (pause.expires_at === null || Date.parse(pause.expires_at) > Date.now()) };
+}

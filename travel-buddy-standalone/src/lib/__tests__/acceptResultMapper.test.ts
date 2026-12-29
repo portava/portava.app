@@ -55,6 +55,12 @@ describe('mapAcceptResultToAction() — handleAccept branch coverage', () => {
     assert.deepEqual(action, { kind: 'set_gone', message: 'This trip is no longer active.' });
   });
 
+  // Somebody invited by name: the link did not expire, and their own invitation lets them in.
+  it('leads to the invitation when the person has one', () => {
+    const action = mapAcceptResultToAction(result({ error: 'invitation_pending' }), PREVIEW_TRIP);
+    assert.deepEqual(action, { kind: 'alert', title: 'You are already invited', message: 'Open your invitation on the Trips tab and accept it to join.' });
+  });
+
   // error:'gone' with a different reason must also not trigger reload.
   it('returns { kind:"set_gone" } when error=gone with reason=revoked', () => {
     const action = mapAcceptResultToAction(
@@ -118,6 +124,11 @@ describe('mapAcceptResultToAction() — handleAccept branch coverage', () => {
         'not_authenticated message must prompt the user to sign in',
       );
     }
+  });
+
+  it('says that the invitation is gone and the link still works when error=invitation_closed', () => {
+    const action = mapAcceptResultToAction(result({ error: 'invitation_closed' }), PREVIEW_TRIP);
+    assert.deepEqual(action, { kind: 'alert', title: 'Your invitation is no longer open', message: 'You can still use this link. Please try again.' });
   });
 
   // ── Generic error → alert with "expired" message ───────────────────────────

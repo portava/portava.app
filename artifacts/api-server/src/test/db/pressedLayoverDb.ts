@@ -231,7 +231,8 @@ const ABSENT_DEPENDENCIES:Readonly<Record<string,readonly string[]>>={
   '4042':['4036','4041','3913'], // guarded edits extend the existing complete Memory kernel; 4036's base-less origin reconciliation must precede them
   '3951':['2700','2992'], '3996':['2984'], // 3951: the certified table + snapshot identity (census-layover §83 L25); 3996: crew membership composite FK
   '4420':['3827'], '4421':['4418','4420'], // 4420 refuses where a column of an approved step is missing: the flights of a layover; 4421 is written for 4418 and 4420
-  '4471':['3826'], // extends the kernel text that has the flight commands
+  '4471':['3826'], '4473':['3826'], '4474':['3826'], // extend the kernel text that has the flight commands
+  '4478':['2984'], '4479':['4469'], // the crews; the lock that a block takes for its pair
 };
 export function pressedMigrationOmissions(order:readonly string[],without:readonly string[]):Map<string,readonly string[]> {
   const byNumber=new Map(order.map(file=>[file.split('_')[0]!,file]));

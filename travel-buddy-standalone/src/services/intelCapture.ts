@@ -88,10 +88,10 @@ export interface CaptureResult {
   error?: string;
 }
 
-async function readError(res: Response): Promise<{ code?: string; error?: string }> {
+async function readError(res: Response): Promise<{ code?: string; error?: string; reason?: string; stance?: ConfirmStance }> {
   try {
     const data = await res.json();
-    return { code: data?.error, error: data?.message ?? data?.error };
+    return { code: data?.error, error: data?.message ?? data?.error, ...(data?.reason ? { reason: data.reason } : {}), ...(data?.stance ? { stance: data.stance } : {}) };
   } catch {
     return { error: `http_${res.status}` };
   }
@@ -170,7 +170,7 @@ export async function proposeClaim(observationId: string): Promise<ProposeResult
 }
 
 /** POST /observations/:id/claims:approve — candidate → active. */
-export async function approveClaim(observationId: string, claimId: string): Promise<{ ok: boolean; code?: string; error?: string }> {
+export async function approveClaim(observationId: string, claimId: string): Promise<{ ok: boolean; code?: string; error?: string; reason?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'not_configured' };
   try {
     const res = await authedFetch(`${INTEL_BASE}/observations/${encodeURIComponent(observationId)}/claims/approve`, {
@@ -189,7 +189,7 @@ export async function confirmClaim(
   claimId: string,
   stance: ConfirmStance,
   opts: { observedAt?: string; presenceLevel?: string } = {},
-): Promise<{ ok: boolean; deduped?: boolean; code?: string; error?: string }> {
+): Promise<{ ok: boolean; deduped?: boolean; code?: string; error?: string; reason?: string; /** The answer that stands, when it is not this one. */ stance?: ConfirmStance }> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'not_configured' };
   try {
     const res = await authedFetch(`${INTEL_BASE}/claims/${claimId}/confirm`, {

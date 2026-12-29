@@ -92,7 +92,7 @@ function seed(opts: SeedOpts = {}, dbOpts: FakePassportDbOptions = {}) {
   const rsvps: any[] = [];
   if (opts.ownerRsvp !== null) rsvps.push({ event_id: EVENT, user_id: OWNER, status: opts.ownerRsvp ?? "going" });
   if (opts.viewerRsvp !== null) rsvps.push({ event_id: EVENT, user_id: VIEWER, status: opts.viewerRsvp ?? "going" });
-  return makePassportDb({
+  const db = makePassportDb({
     feature_flags: [{ flag: "passport_event_share_enabled", enabled: opts.flagOn !== false }],
     events: [{
       id: EVENT,
@@ -140,6 +140,9 @@ function seed(opts: SeedOpts = {}, dbOpts: FakePassportDbOptions = {}) {
       plan_attendance: 72, host_quality: 68, communication: 55, respect_safety: 80,
     }],
   }, dbOpts);
+  // A database without 4484: the two steps these cases are about. With it: test/db/passportProfileDecisions.db.test.ts.
+  db.rpc = async (fn: string) => ({ data: null, error: { code: "PGRST202", message: `Could not find the function public.${fn} in the schema cache` } });
+  return db;
 }
 
 function liveShare(overrides: Record<string, any> = {}) {

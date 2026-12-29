@@ -372,7 +372,7 @@ router.get(
         const { data: presence, error: pErr } = await client
           .from("circle_presence")
           .select(
-            "user_id, status_label, approximate_label, venue_label, checked_in, is_stale",
+            "user_id, status, status_label, approximate_label, venue_label, checked_in, is_stale",
           )
           .eq("context_type", contextType)
           .eq("context_id", contextId)
@@ -388,7 +388,7 @@ router.get(
             byUser.set(row.user_id as string, row);
           for (const p of participants) {
             const row = byUser.get(p.userId);
-            if (!row) continue;
+            if (!row || row.status === "paused") continue; // whoever is paused has stopped sharing
             p.safePresence = {
               label: row.status_label ?? row.approximate_label ?? null,
               venue: row.venue_label ?? null,

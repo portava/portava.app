@@ -55,6 +55,8 @@ const settle = () => act(async () => { for (let i = 0; i < 6; i += 1) await new 
 let held = false; // a change is open: do not wait for what its button returns
 const press = async (what: Parameters<typeof fireEvent.press>[0]) => { if (held) await act(async () => { void fireEvent.press(what); await new Promise((r) => setTimeout(r, 0)); }); else await fireEvent.press(what); await settle(); };
 const calls = () => (Alert.alert as unknown as jest.Mock).mock.calls;
+/** Cancel asks before it drops what was typed. */
+const stopWriting = async () => { await act(async () => { calls().at(-1)![2].find((b: { text: string }) => b.text === 'Stop').onPress(); }); await settle(); };
 const alerts = () => calls().map((c) => c.slice(0, 2).join(': '));
 const ok = (body: unknown): Reply => ({ status: 200, body });
 const refresh = async () => {
@@ -243,7 +245,7 @@ it.each(forms)('%s: a second one that is filled in while the first is on its way
   expect(alerts().at(-1)).toMatch(/^No reply yet: .*What you entered is still there/);
   // The form of the second is still open, with its own text.
   expect(field().props.value).toBe('About the second');
-  await press(screen.getByText('Cancel'));
+  await press(screen.getByText('Cancel')); await stopWriting();
   await open(1);
   expect(field().props.value).toBe('');
   await press(screen.getByText('Cancel'));
@@ -409,7 +411,7 @@ it('a new launch control that is filled in while the first is on its way stays a
   await fireEvent.changeText(screen.getByTestId('lc-city'), 'Faro');
   await lose();
   expect(screen.getByTestId('lc-city').props.value).toBe('Faro');
-  await press(screen.getByText('Cancel'));
+  await press(screen.getByText('Cancel')); await stopWriting();
   await press(screen.getByTestId('lc-new'));
   expect([screen.getByTestId('lc-city').props.value, screen.getByTestId('lc-new-enabled').props.value]).toEqual(['Porto', false]);
   await press(screen.getByText('Cancel'));

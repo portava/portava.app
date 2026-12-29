@@ -11,8 +11,8 @@ import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import { RouteBuilderSheet } from '../../src/components/RouteBuilderSheet';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, Pressable,
-  ActivityIndicator, Alert, TextInput, FlatList,
-} from 'react-native'; import { Modal } from '../../src/components/ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+  ActivityIndicator, Alert, FlatList,
+} from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../../src/components/ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { CachedImage } from '../../src/components/CachedImage';
 import { closeThenRun } from '../../src/lib/deferredNavigate';
 import { resolveHeaderImage } from '../../src/lib/visuals/resolveHeaderImage';
@@ -194,14 +194,15 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
     );
   }
 
+  const close = () => { setReason(''); setNotes(''); onClose(); };
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet ground="#0A1628" />
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}><ClockRoom sheet ground="#0A1628" />
       <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.root} contentContainerStyle={[styles.modal, { flex: 0 }]}>
         <View style={styles.modalHeader}>
           <Text style={styles.modalTitle}>Report this Gem</Text>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close report" style={styles.closeBtn} onPress={onClose}>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close report" style={styles.closeBtn} onPress={close}>
             <Ionicons name="close" size={24} color="#E8F0FE" />
-          </TouchableOpacity>
+          </DraftDismiss>
         </View>
 
         {REPORT_REASONS.map((r) => (
@@ -216,7 +217,7 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
           </TouchableOpacity>
         ))}
 
-        <TextInput
+        <DraftInput
           style={styles.notesInput}
           value={notes}
           onChangeText={setNotes}

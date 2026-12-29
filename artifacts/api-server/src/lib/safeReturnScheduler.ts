@@ -277,7 +277,7 @@ async function tick(): Promise<void> {
   await Promise.allSettled([
     processExpiredSessions(),
     processExpiredLiveShares(),
-    publishSafeReturnStarts(), remindOfEndedSessions(),
+    publishSafeReturnStarts(), finishSafeReturnAwards(), remindOfEndedSessions(),
   ]);
 }
 
@@ -302,4 +302,12 @@ export function stopSafeReturnScheduler(): void {
   }
 }
 
-import { withLayoverSystemAudit, auditedLayoverClient } from './layoverServiceAudit.js'; import { remindOfEndedSessions } from './rentBuddySafeReturn.js';
+import { withLayoverSystemAudit, auditedLayoverClient } from './layoverServiceAudit.js'; import { remindOfEndedSessions } from './rentBuddySafeReturn.js'; import { finishSafeReturnStartAwards } from "../services/safeReturn/SafeReturnStartAward.js";
+
+/** A start answers first and awards "Safety First" afterwards. Finishes the awards of starts whose process stopped, or whose write failed, in between. */
+export async function finishSafeReturnAwards(client?: ReturnType<typeof getServiceClient>) {
+  return withLayoverSystemAudit("safe-return:start-award", async () => {
+    const db = auditedLayoverClient(client ?? getServiceClient());
+    return db ? finishSafeReturnStartAwards(db) : null;
+  });
+}

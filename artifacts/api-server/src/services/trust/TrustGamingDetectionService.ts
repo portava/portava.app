@@ -411,7 +411,7 @@ async function detectMutualRings(
     const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
     const { data, error } = await db
       .from("trust_events")
-      .select("user_id, source_type, source_id, metadata")
+      .select("user_id, source_type, source_id, metadata, created_at")
       .gt("created_at", since)
       .gt("delta", 0);
 
@@ -426,7 +426,7 @@ async function detectMutualRings(
     // Count total positive events per user
     const totalPerUser = new Map<string, number>();
     // Count events sourced from a specific other user
-    const pairCounts = new Map<string, number>();
+    const pairCounts = new Map<string, number>(); const newest = new Map<string, number>(); // the last event of each direction
 
     for (const row of rows) {
       totalPerUser.set(row.user_id, (totalPerUser.get(row.user_id) ?? 0) + 1);
@@ -435,7 +435,7 @@ async function detectMutualRings(
       // it would score a user's own activity as a 100% mutual rate with herself.
       if (counterparty && counterparty !== row.user_id) {
         const key = `${row.user_id}:${counterparty}`;
-        pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1);
+        pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1); newest.set(key, Math.max(newest.get(key) ?? 0, Date.parse(row.created_at) || 0));
       }
     }
 
@@ -451,6 +451,7 @@ async function detectMutualRings(
       const reverseRate = reverseTotal > 0 ? reverseCount / reverseTotal : 0;
 
       if (rate > settings.gaming_mutual_rate_threshold && reverseRate > settings.gaming_mutual_rate_threshold) {
+        if (await ringWasReviewed(db, userId, counterpartyId, Math.max(newest.get(key) ?? 0, newest.get(reverseKey) ?? 0))) continue;
         await createGamingReview(db, userId, {
           pattern: "mutual_ring",
           withUserId: counterpartyId,
@@ -595,4 +596,17 @@ export async function runGamingDetectionScan(db: SupabaseClient): Promise<{
     inputs,
     vacuous,
   };
+}
+
+/**
+ * Whether an administrator already closed a flag about this very pair, on everything that is known now. The scan reads
+ * the same seven days again on every pass, so without this a reviewed flag comes back until the days are over. An event
+ * of the pair after the review raises it again. When it cannot be read, nothing is raised: the next pass asks again.
+ */
+async function ringWasReviewed(db: SupabaseClient, userId: string, withUserId: string, newestEventMs: number): Promise<boolean> {
+  const { data, error } = await db.from("trust_reviews").select("status, resolved_at, metadata")
+    .eq("user_id", userId).eq("review_type", "gaming_suspected").in("status", ["resolved", "dismissed"]);
+  if (error) { logger.warn({ err: error, userId }, "the closed gaming reviews could not be read; no flag raised in this pass"); return true; }
+  return ((data as any[]) ?? []).some((r) => (r.status === "resolved" || r.status === "dismissed")
+    && r.metadata?.pattern === "mutual_ring" && r.metadata?.withUserId === withUserId && Date.parse(r.resolved_at) >= newestEventMs);
 }

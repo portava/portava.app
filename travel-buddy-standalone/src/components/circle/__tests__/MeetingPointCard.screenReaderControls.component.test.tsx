@@ -201,6 +201,45 @@ describe('while a save runs', () => {
     expect(sent).toHaveLength(2);
   });
 
+  it('when it was changed elsewhere meanwhile, the card shows what is there now', async () => {
+    const sending = globalThis.fetch;
+    globalThis.fetch = jest.fn(async () => ({ status: 200, ok: true, json: async () => ({ meetingPoint: { ...POINT, venueLabel: 'Gate 4' } }) })) as unknown as typeof fetch;
+    await answer(409, { error: 'conflict' });
+    await wait(2 * MOVE_MS);
+    globalThis.fetch = sending;
+    expect(editing()).toBe(false);
+    expect(told.mock.calls).toEqual([['Not saved', 'The meeting point was just changed. Take a look before you change it again.']]);
+    expect(screen.getByText('Gate 4')).toBeTruthy();
+  });
+
+  // The server says 409 when the removal came in between, and 404 when there was no point any more to change.
+  it.each([409, 404])('when it was removed elsewhere meanwhile (%d), the card says that there is none', async status => {
+    const sending = globalThis.fetch;
+    globalThis.fetch = jest.fn(async () => ({ status: 200, ok: true, json: async () => ({ meetingPoint: null }) })) as unknown as typeof fetch;
+    await answer(status, { error: 'gone' });
+    await wait(2 * MOVE_MS);
+    globalThis.fetch = sending;
+    expect([editing(), screen.queryByText('Old Bar') === null]).toEqual([false, true]);
+    expect(screen.getByText('No meeting point set yet')).toBeTruthy();
+    expect(told.mock.calls).toEqual([['Not saved', 'The meeting point was just changed. Take a look before you change it again.']]);
+    // The next one is a new point, not a change of the one that is gone.
+    await press('Set meeting point');
+    await wait(MOVE_MS + 50);
+    await press(SAVE);
+    expect(sent.map(({ method }) => method)).toEqual(['PATCH', 'POST']);
+  });
+
+  it('when what is there now cannot be loaded, the card stays and the notice says so', async () => {
+    const sending = globalThis.fetch;
+    globalThis.fetch = jest.fn(async () => ({ status: 503, ok: false, json: async () => ({ error: 'db_error' }) })) as unknown as typeof fetch;
+    await answer(409, { error: 'conflict' });
+    await wait(2 * MOVE_MS);
+    globalThis.fetch = sending;
+    expect(editing()).toBe(false);
+    expect(screen.getByText('Old Bar')).toBeTruthy();
+    expect(told.mock.calls).toEqual([['Not saved', 'The meeting point was just changed, and the new one could not be loaded. Refresh this page before you change it again.']]);
+  });
+
   it.each([
     ['went through', 200, []],
     ['is not allowed', 403, ['Not allowed']],

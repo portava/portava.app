@@ -51,6 +51,7 @@ export interface TelegraphSearchScreenProps {
   initialQuery?: string;
   /** The name of a conversation as the inbox shows it; null when the inbox has not loaded it. */
   conversationName?: (conversationId: string) => string | null;
+  senderName?: (hit: SearchHit) => string | null;
   /** Tap handler for a result. */
   onOpenMessage?: (hit: SearchHit) => void;
   onClose?: () => void;
@@ -60,6 +61,7 @@ export function TelegraphSearchScreen({
   conversationId = null,
   initialQuery = '',
   conversationName,
+  senderName,
   onOpenMessage,
   onClose,
 }: TelegraphSearchScreenProps) {
@@ -210,7 +212,7 @@ export function TelegraphSearchScreen({
         testID="telegraph-search-results"
         data={hits}
         keyExtractor={(h) => h.messageId}
-        renderItem={({ item }) => { const from = conversationName?.(item.conversationId); return (
+        renderItem={({ item }) => { const from = conversationName?.(item.conversationId); const sender = senderName?.(item); return (
           <Pressable
             testID={`telegraph-search-hit-${item.messageId}`}
             accessibilityRole="button"
@@ -222,6 +224,7 @@ export function TelegraphSearchScreen({
               <Text style={s.hitDate}>{new Date(item.createdAt).toLocaleDateString()}</Text>
             </View>
             {!!from && <Text testID={`telegraph-search-hit-from-${item.messageId}`} style={s.hitTitle} numberOfLines={1}>{from}</Text>}
+            {!!sender && sender !== from && <Text style={s.hitTitle} numberOfLines={1}>{sender}</Text>}
             {item.objectTitle && <Text style={s.hitTitle} numberOfLines={1}>{item.objectTitle}</Text>}
             <Text style={s.hitSnippet} numberOfLines={2}>{item.snippet}</Text>
           </Pressable>

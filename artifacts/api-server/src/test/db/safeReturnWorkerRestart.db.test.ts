@@ -112,6 +112,9 @@ describe("Safe Return across a killed API process", { skip: HAVE_DB ? false : "L
 
   before(async () => {
     admin(`CREATE DATABASE "${copy}" TEMPLATE "${pressedPostgresServer(LOCAL_DB_URL).pathname.slice(1)}";`);
+    // Whoever starts a first timer also gets a Passport stamp, with a notice and a push of its own. These cases count every
+    // notice and push there is, so stamps are off in this copy, whatever the database it was made from has.
+    exec(`INSERT INTO public.feature_flags(flag,enabled) VALUES ('passport_stamps_enabled',false) ON CONFLICT (flag) DO UPDATE SET enabled=false;`);
     for (const flag of ["safe_return_enabled", "safe_return_trusted_circle_alerts_enabled", "push_notifications_enabled"])
       exec(`INSERT INTO public.feature_flags(flag,enabled) VALUES ('${flag}',true) ON CONFLICT (flag) DO UPDATE SET enabled=true;`);
     // The harness replays migrations without receipts. Through the API the notice writer refuses to store until it finds its own.

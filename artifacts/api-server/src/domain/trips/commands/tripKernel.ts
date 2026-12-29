@@ -631,7 +631,7 @@ export function planCommandTypeForPatch(patch: {
   endsAt?: string | null;
 }): TripCommandType {
   if (patch.status !== undefined) {
-    if (patch.status === "confirmed") return "CONFIRM_PLAN";
+    if (patch.status === "confirmed") return patch.startsAt !== undefined || patch.endsAt !== undefined ? "UPDATE_PLAN" : "CONFIRM_PLAN"; // with a time: only UPDATE_PLAN compares it with the other confirmed plans and the commitments, and it sets the status too
     if (patch.status === "cancelled") return "CANCEL_PLAN";
     if (patch.status === "done") return "COMPLETE_ACTIVITY";
     return "UPDATE_PLAN"; // -> tentative: §3.3 has no command for un-confirming
@@ -799,7 +799,7 @@ export async function executeTripCommand(sc: any, cmd: TripCommand, evidence?: {
       version: Number(data.version),
       eventId: String(data.event_id),
       sequence: data.sequence == null ? null : Number(data.sequence),
-      result: data.result,
+      result: withoutNote(data.result),
       contractVersion,
     };
   }
@@ -876,9 +876,9 @@ export function sendKernelRejection(
       return;
     case "TRIP_PARTICIPANT_CAPACITY_REACHED":
       res.status(409).json({ error: "conflict", message: "This trip is full", reason: r.reason });
-      return; case "TRIP_TEMPORAL_CONFLICT": res.status(409).json({ error: "conflict", message: "Something in this trip is already fixed at that time. Choose another time.", reason: r.reason }); return; // 2779, 2795: a confirmed plan or a commitment; whose it is is not said
-    case "TRIP_RESTORE_REMOVAL_NOT_RECORDED": case "TRIP_RESTORE_NOT_LATEST_REMOVAL":
-    case "TRIP_RESTORE_ACCESS_MISMATCH": case "TRIP_RESTORE_TRIP_STATUS_UNKNOWN":
+      return; case "TRIP_LIFECYCLE_ENDED": res.status(410).json({ error: "gone", message: "This trip has ended", reason: r.reason }); return; case "TRIP_PARTICIPANT_CHANGED": res.status(409).json({ error: "membership_changed", message: "Refresh the guest list.", reason: r.reason }); return; /* 4473: under the lock of the trip */ case "TRIP_TEMPORAL_CONFLICT": res.status(409).json({ error: "conflict", message: "Something in this trip is already fixed at that time. Choose another time.", reason: r.reason }); return; // 2779, 2795: a confirmed plan or a commitment; whose it is is not said
+    case "TRIP_RESTORE_REMOVAL_NOT_RECORDED": case "TRIP_RESTORE_NOT_LATEST_REMOVAL": case "TRIP_RESTORE_ACCESS_MISMATCH":
+    case "TRIP_RESTORE_TRIP_STATUS_UNKNOWN":
       res.status(409).json({ error: "conflict", message: r.detail ?? "This restoration does not match the trip's record", reason: r.reason });
       return;
     case "TRIP_AUTH_NOT_CREW":
@@ -964,4 +964,17 @@ export async function acceptedCommands(sc: any, tripId: string, keys: string[]):
   if (keys.length === 0) return 0;
   const { data, error } = await sc.from("trip_command_receipts").select("idempotency_key").eq("trip_id", tripId).in("idempotency_key", keys);
   return error ? null : (data ?? []).length;
+}
+
+/** 4473's refusal of a place that is written without the kernel, in the kernel's own words. Null: it is another error. */
+export function refusedPlace(error: { code?: string; message?: string } | null | undefined): Extract<TripKernelResult, { ok: false }> | null {
+  const reason = error?.code !== "P0001" ? null : error.message === "trip_ended" ? "TRIP_LIFECYCLE_ENDED" : error.message === "trip_place_refused" ? "TRIP_AUTH_NOT_INVITED" : null;
+  return reason ? { ok: false, reason, contractVersion: null } : null;
+}
+
+/** The receipt of a request whose people are settled carries a note of that (4474). It is not a part of the plan. */
+function withoutNote(result: any): any {
+  if (result?.settled !== true) return result;
+  const { settled: _settled, ...made } = result;
+  return made;
 }

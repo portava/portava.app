@@ -639,6 +639,7 @@ async function autoApproveFirstCandidate(
   canonicalLocationKey: string,
   stampType: string,
   versionInserts: any[],
+  read: StampAsRead,
 ): Promise<boolean> {
   const first = versionInserts[0];
   if (!first) return false;
@@ -646,46 +647,19 @@ async function autoApproveFirstCandidate(
   const versionId: string = first.id;
   const nowIso = new Date().toISOString();
 
-  // 1. Approve the version row.
-  const { error: vErr } = await sc
-    .from("stamp_artwork_versions")
-    .update({
-      status:      "approved",
-      reviewed_at: nowIso,
-      // reviewed_by_admin_id left null — auto-approved by worker, not an admin.
-    })
-    .eq("id", versionId)
-    .eq("catalog_id", catalogId)
-    .eq("status", "candidate");
-
-  if (vErr) {
-    console.error(JSON.stringify({
-      event:      "stamp.generation.auto_approve_version_error",
+  // 1. Approve the version row (reviewed_by_admin_id left null — auto-approved by worker, not an admin).
+  // 2. Point the catalog at the new active version and set status to approved, unless
+  //    an administrator has decided about the stamp since the cycle read it.
+  let published = await publishCandidate(sc, catalogId, versionId, read, nowIso);
+  // Rejected and asked for again since the cycle read it: the stamp waits for a picture, and no other job paints one.
+  if (published.outcome === "decided_meanwhile") published = await publishCandidate(sc, catalogId, versionId, { status: "pending_artwork" }, nowIso);
+  if (published.outcome !== "published") {
+    console[published.outcome === "failed" ? "error" : "log"](JSON.stringify({
+      event:      published.outcome === "failed" ? `stamp.generation.auto_approve_${published.step}_error` : "stamp.generation.auto_approve_decided_meanwhile",
       job_id:     jobId,
       catalog_id: catalogId,
       version_id: versionId,
-      error:      errorText(vErr),
-    }));
-    return false;
-  }
-
-  // 2. Point the catalog at the new active version and set status to approved.
-  const { error: catErr } = await sc
-    .from("universal_stamp_catalog")
-    .update({
-      active_version_id: versionId,
-      status:            "approved",
-      updated_at:        nowIso,
-    })
-    .eq("id", catalogId);
-
-  if (catErr) {
-    console.error(JSON.stringify({
-      event:      "stamp.generation.auto_approve_catalog_error",
-      job_id:     jobId,
-      catalog_id: catalogId,
-      version_id: versionId,
-      error:      errorText(catErr),
+      ...(published.outcome === "failed" ? { error: errorText(published.error) } : {}),
     }));
     return false;
   }
@@ -1010,13 +984,28 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
     // Load catalog entry
     const { data: catalogRow, error: catErr } = await sc
       .from("universal_stamp_catalog")
-      .select("id, canonical_location_key, stamp_type, display_name, country, country_code, region, city, neighborhood")
+      .select("id, canonical_location_key, stamp_type, display_name, country, country_code, region, city, neighborhood, status, active_version_id")
       .eq("id", catalogId)
       .maybeSingle();
 
     if (catErr || !catalogRow) {
       throw new Error(`catalog_not_found: ${catalogId}`);
     }
+
+    // An administrator has rejected the stamp, or taken it out: it needs no picture. Whoever asks for new pictures of it
+    // makes the stamp wait again first, and then looks for the job (stampCatalog.ts). So if it waits again by now, its job
+    // may be the one that is put away here: the job goes back, unless there is a newer one (23505).
+    if (["rejected", "archived"].includes((catalogRow as any).status)) {
+      const put = (from: string, status: string) => sc.from("stamp_generation_queue")
+        .update({ status, locked_until: null, locked_by: null, updated_at: new Date(Date.now()).toISOString() })
+        .eq("id", jobId).eq("status", from);
+      await put("generating", "archived");
+      const { data: again, error: againErr } = await sc.from("universal_stamp_catalog").select("status").eq("id", catalogId).maybeSingle();
+      if (againErr || (again && !["rejected", "archived"].includes((again as any).status))) await put("archived", "queued");
+      console.log(JSON.stringify({ event: "stamp.generation.not_wanted", job_id: jobId, catalog_id: catalogId, status: (catalogRow as any).status }));
+      return { processed: true, catalogId };
+    }
+    const asRead: StampAsRead = { status: (catalogRow as any).status ?? "pending_artwork", active_version_id: (catalogRow as any).active_version_id ?? null };
 
     const entry: CatalogEntryForPrompt = catalogRow as any;
 
@@ -1220,6 +1209,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
         entry.canonical_location_key,
         entry.stamp_type,
         versionInserts,
+        asRead,
       );
     }
 
@@ -1240,7 +1230,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
         // expressed as a single derivation (split-clock guard).
         updated_at:   new Date(Date.now()).toISOString(),
       })
-      .eq("id", jobId);
+      .eq("id", jobId).neq("status", "archived"); // archived meanwhile: its lock had run out, and there is a newer job
 
     // Invalidate cache so next catalog lookup re-reads fresh status
     invalidateCatalogCache(entry.canonical_location_key, entry.stamp_type);
@@ -1332,7 +1322,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
         // expressed as a single derivation (split-clock guard).
         updated_at:   new Date(Date.now()).toISOString(),
       })
-      .eq("id", jobId);
+      .eq("id", jobId).neq("status", "archived");
 
     return { processed: false };
   }
@@ -1740,3 +1730,4 @@ export function stopWorkerLoop(): void {
     console.log(JSON.stringify({ event: "stamp.worker.stopped", worker_id: WORKER_ID }));
   }
 }
+import { publishCandidate, type StampAsRead } from "./publishCandidate.js";

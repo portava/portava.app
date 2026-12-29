@@ -296,7 +296,12 @@ test('a captured reason submit cannot write after cancelling the prompt', async 
   await fireEvent.press(screen.getByTestId('review-removal-confirm'));
   await fireEvent.changeText(await screen.findByTestId('reason-input'), 'Cancelled reason');
   const callback = pressHandler('reason-confirm-btn');
+  const asked = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await fireEvent.press(screen.getByTestId('reason-cancel-btn'));
+  expect(asked.mock.calls.map(([title]) => title)).toEqual(['Stop writing?']);
+  await act(async () => { asked.mock.calls[0]![2]!.find((b) => b.text === 'Stop')!.onPress!(); });
+  asked.mockRestore();
+  expect(screen.queryByTestId('reason-input')).toBeNull();
   await act(async () => { callback(); });
   expect(writes()).toHaveLength(0);
 });

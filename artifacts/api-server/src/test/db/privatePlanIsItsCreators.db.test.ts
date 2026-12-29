@@ -109,8 +109,8 @@ describe("a private plan is its creator's alone to change", { skip: PRESSED_SKIP
     assert.equal(r.status, 200, r.raw);
     return r.body.results[0];
   };
-  const autopilot = (who: PressedUser, tripId: string, id: string, after: Record<string, unknown>) =>
-    applyProposal(db.client, { id: randomUUID(), trip_id: tripId, user_id: who.id, changes: [{ itemId: id, title: "Private plan", lockType: "flexible", before: { startsAt: iso(t0), endsAt: iso(t0 + 2 * H) }, after }] });
+  const autopilot = (who: PressedUser, tripId: string, id: string, after: Record<string, unknown>, now = { starts_at: iso(t0), ends_at: iso(t0 + 2 * H) }) =>
+    applyProposal(db.client, { id: randomUUID(), trip_id: tripId, user_id: who.id, changes: [{ itemId: id, title: "Private plan", lockType: "flexible", before: { startsAt: now.starts_at, endsAt: now.ends_at }, after }] });
 
   /** Every field of the form, valid, not valid, changed, as it is, and as it is shown to others. */
   const bodies = (row: any): Array<Record<string, unknown>> => [
@@ -304,7 +304,7 @@ describe("a private plan is its creator's alone to change", { skip: PRESSED_SKIP
       assert.deepEqual([then.status, Date.parse(then.starts_at), named(then)], ["tentative", t0 + H, named(row)], how);
       if (kernelOn) {
         if (kind === "a private place") {
-          const shifted = await autopilot(w.host, w.tripId, row.id, { startsAt: iso(t0 + H), endsAt: iso(t0 + 3 * H) });
+          const shifted = await autopilot(w.host, w.tripId, row.id, { startsAt: iso(t0 + 2 * H), endsAt: iso(t0 + 3 * H) }, then); // suggested for the plan as it stands
           assert.deepEqual([shifted.applied, shifted.blocked, Date.parse((await byId(row.id)).ends_at)], [1, [], Date.parse(then.ends_at) + H], `${how}: an hour later than it was`);
         }
         assert.equal((await command(w.host, w.tripId, "SKIP_PLAN", { item_id: row.id })).status, 200);

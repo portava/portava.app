@@ -289,7 +289,7 @@ export function shapePresence(
   }
 
   const status = statusForOthers(presenceRow["status"]);
-  const statusLabel = (presenceRow["status_label"] as string | null) ?? null;
+  const statusLabel = status === "paused" ? null : (presenceRow["status_label"] as string | null) ?? null; // free words, which can name a place
   const lastUpdatedAt = (presenceRow["updated_at"] as string | null) ?? null;
 
   // Location fields — gated on the RUNG the fusion store admitted for this
@@ -297,7 +297,8 @@ export function shapePresence(
   // that rung (see VISIBILITY_MODE_CEILING); a refusal — no subject, an
   // unknown mode, a fold that landed on `none` — leaves `estimate` null and
   // publishes no location at all.
-  const estimate = circlePresenceEstimate(profile, presenceRow, visibilityMode, isStale, context);
+  // Somebody who is paused has stopped sharing: the place in their row is the one from before.
+  const estimate = status === "paused" ? null : circlePresenceEstimate(profile, presenceRow, visibilityMode, isStale, context);
   const mayPublishLabel =
     estimate !== null && precisionRank(estimate.precision) >= precisionRank(CIRCLE_LABEL_RUNG);
 

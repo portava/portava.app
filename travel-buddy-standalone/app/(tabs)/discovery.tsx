@@ -661,22 +661,24 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   // Fetch per-category result counts whenever the destination, filters, context
   // mode, or age filter changes. Both the city (debouncedDestination) and custom
   // age inputs use debounced values: city to guard Foursquare quota on rapid
-  // picker scrolling, age to avoid 7 parallel requests per keystroke.
+  // picker scrolling, age to avoid a new round of badge reads per keystroke.
   // countsLoading gates tab dimming so no tab flickers "dimmed" before the full
   // batch resolves.
   useEffect(() => {
     setCategoryCounts({});
     if (!debouncedDestination.trim()) { setCountsLoading(false); return; }
     setCountsLoading(true);
-    let cancelled = false;
+    // Another city was chosen and has not settled: nothing more is asked about the one before it.
+    if (destination !== debouncedDestination || destinationLat !== debouncedDestLat || destinationLng !== debouncedDestLng) return;
+    const asking = new AbortController(); const { signal } = asking;
     getDiscoveryCategoryCounts(debouncedDestination, effectiveIntentMode ? { ...activeFilters, intentMode: effectiveIntentMode } : activeFilters,
-      contextMode, ageFilter, debouncedAgeRange.min, debouncedAgeRange.max, debouncedDestLat, debouncedDestLng).then((counts) => {
-      if (!cancelled) { setCategoryCounts(counts); setCountsLoading(false); }
+      contextMode, ageFilter, debouncedAgeRange.min, debouncedAgeRange.max, debouncedDestLat, debouncedDestLng, signal).then((counts) => {
+      if (!signal.aborted) { setCategoryCounts(counts); setCountsLoading(false); }
     }).catch(() => {
-      if (!cancelled) setCountsLoading(false);
+      if (!signal.aborted) setCountsLoading(false);
     });
-    return () => { cancelled = true; };
-  }, [debouncedDestination, debouncedDestLat, debouncedDestLng, activeFilters, contextMode, effectiveIntentMode, ageFilter, debouncedAgeRange, audienceEpoch]);
+    return () => asking.abort();
+  }, [destination, destinationLat, destinationLng, debouncedDestination, debouncedDestLat, debouncedDestLng, activeFilters, contextMode, effectiveIntentMode, ageFilter, debouncedAgeRange, audienceEpoch]);
 
   // Upgrade to the user's actual trip destination once trips load.
   // Only overrides if the user hasn't set a location yet.
@@ -734,7 +736,8 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
     setActiveTab(key);
     setViewMode('list');
     const savedSort = getCachedSortForCategory(key);
-    setActiveFilters((prev) => ({ ...prev, sortBy: savedSort }));
+    // The same sort is the same question: a new object here would count every category again at each change of tab.
+    setActiveFilters((prev) => (prev.sortBy ?? null) === (savedSort ?? null) ? prev : { ...prev, sortBy: savedSort });
   };
 
 

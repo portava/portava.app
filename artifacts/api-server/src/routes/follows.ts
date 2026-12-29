@@ -202,13 +202,23 @@ router.post("/users/:userId/follow", async (req, res) => {
   }
 
   // Idempotent: ignore duplicate (PK conflict) and return current state.
-  const { error } = await client
+  const { data: stored, error } = await client
     .from("user_follows")
-    .upsert({ follower_id: user.id, following_id: target }, { onConflict: "follower_id,following_id", ignoreDuplicates: true });
+    .upsert({ follower_id: user.id, following_id: target }, { onConflict: "follower_id,following_id", ignoreDuplicates: true }).select("follower_id");
+  if (error?.code === "23514") { sendError(res, "forbidden"); return; } // a block came in meanwhile (user_follows_not_across_block, 4479): the words of any follow across a block
   if (error) {
     req.log.error({ err: error }, "Failed to follow");
     sendError(res, "db_error", error.message);
     return;
+  }
+  // Without 4479 a block that was placed meanwhile is seen here: it is stored first and removes the follows then.
+  // When it cannot be seen, only a follow of this very request goes. One that was there (stored is empty) has been told.
+  const meanwhile = await readPairExclusion(client, user.id, target);
+  if (!meanwhile.ok || isExcluded(meanwhile, target)) {
+    const { error: staysErr } = !meanwhile.ok && stored?.length === 0 ? { error: null } : await client.from("user_follows").delete().eq("follower_id", user.id).eq("following_id", target);
+    if (staysErr) req.log.error({ err: staysErr }, "follow: it could not be taken back after a block");
+    if (!meanwhile.ok) { sendExclusionsUnavailable(req, res, meanwhile, "follow"); return; }
+    sendError(res, "forbidden"); return;
   }
   res.status(201).json({ following: true, userId: target });
 

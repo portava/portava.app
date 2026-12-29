@@ -9,6 +9,11 @@
 -- No friendship and no request is touched here. 4469 can be applied again afterwards; it repairs what came in between.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
+-- 4475 and 4479 ask for the lock that a block takes in friend_pair_blocked. Without it their checks would pass beside a block.
+DO $order$ BEGIN
+ IF to_regprocedure('public.follow_pair_not_blocked()') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4479 before 4469'; END IF;
+ IF to_regprocedure('public.insert_trip_memory_once(jsonb)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4475 before 4469'; END IF;
+END $order$;
 DO $guard$
 BEGIN
   IF to_regprocedure('public.friend_request_decide(uuid,uuid,text,uuid,text,timestamptz)') IS NULL

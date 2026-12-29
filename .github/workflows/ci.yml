@@ -1166,8 +1166,8 @@ jobs:
         run: |
           set -euo pipefail
           corepack enable
-          # travel-buddy-standalone has no "packageManager" field of its own;
-          # corepack walks up and finds the repo root's pnpm@10.26.1.
+          # travel-buddy-standalone names the same pnpm as the repo root
+          # (scripts/eas-build-setup.test.mjs keeps the two equal).
           echo "pnpm $(pnpm --version)"
           node --version
 

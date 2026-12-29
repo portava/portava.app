@@ -59,7 +59,7 @@ Four fixes are applied so EAS cloud builds detect pnpm and use the correct node-
 
 | Fix | File | What it does |
 |-----|------|--------------|
-| `packageManager` field | `package.json` | Forces EAS/corepack to detect `pnpm@10.26.1` instead of guessing npm (eas-cli #2978 workaround) |
+| `packageManager` field | `package.json` and `travel-buddy-standalone/package.json` | Forces EAS/corepack to detect `pnpm@10.26.1` instead of guessing npm (eas-cli #2978 workaround). The two must name the same version |
 | `eas-build-pre-install` hook | `travel-buddy-standalone/package.json` scripts (was `artifacts/travel-buddy/...`, archived at `bc1bef404`) | Runs `corepack enable` before install so pnpm is available on the EAS build server |
 | `node-linker=hoisted` | `.npmrc` | Uses the hoisted linker so React Native native modules (MapLibre, etc.) resolve correctly; the isolated linker (pnpm default) breaks native module lookup |
 | Metro config | `travel-buddy-standalone/metro.config.js` (was `artifacts/travel-buddy/...`, archived at `bc1bef404`) | Already uses `getDefaultConfig` from `expo/metro-config` with only a blocklist and web shims — safe for monorepo, no changes needed |
@@ -704,3 +704,8 @@ For these local Personal Team commands, `SENTRY_DISABLE_AUTO_UPLOAD=true` skips
 Sentry source-map and debug-symbol uploads when an organization is not configured.
 The installed Sentry build scripts require the literal value `true`; `1` does not
 disable uploads. Keep this local preview setting out of store-release configuration.
+
+On EAS, `scripts/eas-configure-sentry.sh` (run by the `eas-build-post-install` hook) sets the same
+switch by itself, but only while none of `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` and `SENTRY_PROJECT` is
+set. Such a build succeeds, and its crash reports show no source lines. Once one of the three is
+set, the upload is attempted and a wrong setting fails the build.

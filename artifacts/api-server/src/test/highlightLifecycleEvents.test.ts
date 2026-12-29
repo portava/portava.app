@@ -70,7 +70,7 @@ function makeFakeClient(state: KernelState) {
       insert(d: any) { isWrite = true; mode = "insert"; payload = d; return obj; },
       update(d: any) { isWrite = true; mode = "update"; payload = d; return obj; },
       upsert(d: any) { isWrite = true; mode = "upsert"; payload = d; return obj; },
-      eq(c: string, v: any) { filters.push((r) => r[c] === v); return obj; },
+      eq(c: string, v: any) { filters.push((r) => r[c] === v); return obj; }, like(c: string, v: string) { filters.push((r) => String(r[c]).startsWith(v.replace(/%$/, ""))); return obj; },
       in(c: string, vs: any[]) { const s = new Set(vs); filters.push((r) => s.has(r[c])); return obj; },
       is(c: string, v: any) { filters.push((r) => (v === null ? r[c] == null : r[c] === v)); return obj; },
       neq() { return obj; }, gt() { return obj; }, lt() { return obj; }, gte() { return obj; }, lte() { return obj; },

@@ -1430,7 +1430,7 @@ export async function readSessionForViewer(
 
   const { data: positionRows, error: positionsError } = await db
     .from("locate_friends_positions")
-    .select("session_id, user_id, rung, precision, lat, lng, proximity_bucket, checkpoint_label, observed_at, expires_at")
+    .select("session_id, user_id, rung, precision, lat, lng, proximity_bucket, checkpoint_label, observed_at, written_at, expires_at")
     .eq("session_id", sessionId)
     .in("user_id", otherIds);
   if (positionsError) return { ...EMPTY_READ, status: "unreadable" };
@@ -1438,7 +1438,8 @@ export async function readSessionForViewer(
   const personalProtection = await loadPersonalProtectedZones(db, otherIds);
   if (personalProtection === null) return { ...EMPTY_READ, status: "unreadable" };
   const positions = new Map<string, PositionRow>();
-  for (const r of ((positionRows as PositionRow[]) ?? [])) positions.set(r.user_id, r);
+  const optedIn = new Map(((memberRows as MembershipRow[]) ?? []).map((r) => [r.user_id, Date.parse(r.opted_in_at)])); // what was stored before they came back is not theirs to show
+  for (const r of ((positionRows as (PositionRow & { written_at?: string })[]) ?? [])) if (!(Date.parse(r.written_at ?? "") < (optedIn.get(r.user_id) ?? 0))) positions.set(r.user_id, r);
 
   const { data: profileRows } = await db
     .from("profiles")
@@ -1513,17 +1514,19 @@ export type LeaveOutcome = "left" | "not_member" | "error";
  *
  * Two writes, in this order and for this reason:
  *
- *   1. DELETE the stored position. Exposure stops because the row a reader
- *      would have projected no longer exists — not because a later sweep will
- *      get to it, and not because a flag was flipped that some cache still
- *      disagrees with.
- *   2. Stamp `left_at`, which closes the membership for every future read.
+ *   1. Stamp `left_at`, which closes the membership for every future read: a
+ *      reader asks for the live members first and only then for positions.
+ *   2. DELETE the stored position. Exposure stops because the row a reader
+ *      would have projected no longer exists.
  *
- * If the position delete fails, `left_at` is still stamped and the outcome is
- * still a successful leave: the read path filters on `left_at` independently,
- * so the member is invisible either way. The reverse order would leave a window
- * where the membership was closed but the position was still readable by a
- * concurrent request, which is the window this order exists to close.
+ * In this order because a position may still be on its way. Publishing stores
+ * the position first and looks at the membership then; leaving closes the
+ * membership first and takes the position away then. So one of the two always
+ * sees the other, and nothing is left behind to be shown after a re-join.
+ *
+ * If the position delete fails, the outcome is still a successful leave: the
+ * read path filters on `left_at`. If the stamp fails, the position is deleted
+ * all the same and the outcome is an error.
  */
 export async function leaveSession(
   db: Db,
@@ -1544,15 +1547,15 @@ export async function leaveSession(
   if (unreadable) return { outcome: "error", revokedEstimates };
   if (!row) return { outcome: "not_member", revokedEstimates };
 
-  const { error: delError } = await db
-    .from("locate_friends_positions")
-    .delete()
-    .eq("session_id", sessionId)
-    .eq("user_id", userId);
-
   const { error: updError } = await db
     .from("locate_friends_members")
     .update({ left_at: new Date(nowMs).toISOString() })
+    .eq("session_id", sessionId)
+    .eq("user_id", userId);
+
+  const { error: delError } = await db
+    .from("locate_friends_positions")
+    .delete()
     .eq("session_id", sessionId)
     .eq("user_id", userId);
 

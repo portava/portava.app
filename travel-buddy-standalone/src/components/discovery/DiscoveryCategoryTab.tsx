@@ -455,7 +455,7 @@ export function DiscoveryCategoryTab({
   const [total, setTotal]           = useState(0);  const [moreRefused, setMoreRefused] = useState(false); const [partial, setPartial] = useState(false);  // DV-83: page ≥ 2 was REFUSED — see load(); §80: a page came back PARTIAL
   const [locationNudge, setLocationNudge] = useState(false); const [liveUnchecked, setLiveUnchecked] = useState(false);  // census-discovery §91 (A07): the served page's "now" claims were withheld (meta.liveSafety)
   const loadingMore                 = useRef(false);
-  const loadIdRef = useRef(0);
+  const loadIdRef = useRef(0); const pageRequest = useRef<AbortController | null>(null);  // the one read this list waits for
   const walk = useRef<string | null | undefined>(undefined);
   const [scopeRevision, setScopeRevision] = useState(0);
   useEffect(() => {
@@ -519,8 +519,8 @@ export function DiscoveryCategoryTab({
 
   const load = useCallback(async function loadPage(nextPage: number, currentFilters: DiscoveryFilters, reset: boolean): Promise<void> {
     if (!destination) return;
-    const loadId = ++loadIdRef.current;
-    loadingMore.current = true;
+    const loadId = ++loadIdRef.current; pageRequest.current?.abort();
+    const { signal } = pageRequest.current = new AbortController(); loadingMore.current = true;
     if (nextPage === 1) walk.current = undefined;
     if (reset) setLoading(true);
     setError(null); setMoreRefused(false);
@@ -552,7 +552,7 @@ export function DiscoveryCategoryTab({
     const origin = nextPage > 1 && currentFilters.sortBy === 'nearest' ? lastFetchedCoords.current : null;
     const res = await getDiscoveryPlaces(destination, category, requestFilters, nextPage, contextMode, ageFilter,
       customMinAge, customMaxAge, lat, lng, origin?.lat ?? nearestUserLat, origin?.lng ?? nearestUserLng,
-      false, nextPage === 1 ? 'start' : walk.current ?? undefined);
+      false, nextPage === 1 ? 'start' : walk.current ?? undefined, { signal, onScreen: true });
     if (loadId !== loadIdRef.current) return;
 
     // Always clear — bootstrap guard is only needed during the async window.
@@ -636,7 +636,7 @@ export function DiscoveryCategoryTab({
     }
     setPage(1);
     load(1, filters, cachedResult === null); // reset=true (skeleton) only on miss
-    return () => { loadIdRef.current += 1; };
+    return () => { loadIdRef.current += 1; pageRequest.current?.abort(); };
   }, [destination, category, filters, ageFilter, customMinAge, customMaxAge, load, scopeRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Detect meaningful location changes while 'nearest' sort is active and

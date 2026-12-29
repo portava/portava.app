@@ -105,7 +105,7 @@ export class DegradedPermissionCheckError extends Error {
 export async function applyRestriction(
   db: SupabaseClient,
   input: ApplyRestrictionInput,
-): Promise<TrustRestriction> {
+): Promise<TrustRestriction & { already?: boolean }> { const same = await activeAlike(db, input); if (same) return same;
   const { data, error } = await db
     .from("trust_restrictions")
     .insert({
@@ -118,7 +118,7 @@ export async function applyRestriction(
     .select("id, user_id, restriction_type, reason, expires_at, created_at")
     .single();
 
-  if (error) throw new Error(`applyRestriction DB error: ${error.message}`);
+  if (error) { const first = error.code === "23505" ? await activeAlike(db, input) : null; if (first) return first; throw new Error(`applyRestriction DB error: ${error.message}`); }
   const d = data as any;
   return {
     id:              d.id,
@@ -590,4 +590,16 @@ export async function readRestrictionSubjects(
 ): Promise<{ data: Array<{ id: string; user_id: string; restriction_type: string; lifted_at: string | null }> | null; error: unknown }> {
   const { data, error } = await db.from("trust_restrictions").select("id, user_id, restriction_type, lifted_at").in("id", [...restrictionIds]);
   return { data: (data as any) ?? null, error };
+}
+
+/** The active restriction that says the same (type, reason and end), if there is one: sent twice, it is stored once (4479). */
+async function activeAlike(db: SupabaseClient, input: ApplyRestrictionInput): Promise<(TrustRestriction & { already: true }) | null> {
+  if (input.sourceEventId) return null;
+  const { data, error } = await db.from("trust_restrictions")
+    .select("id, user_id, restriction_type, reason, source_event_id, expires_at, lifted_at, created_at").eq("user_id", input.userId).is("lifted_at", null);
+  if (error || !Array.isArray(data)) return null; // it is applied: twice is better than not at all
+  const end = (at: string | null | undefined) => (at ? Date.parse(at) : null);
+  const d = data.filter((r: any) => !r.lifted_at && !r.source_event_id && r.user_id === input.userId && r.restriction_type === input.restrictionType && (r.reason ?? "") === (input.reason ?? "") && end(r.expires_at) === end(input.expiresAt))
+    .sort((a: any, b: any) => Date.parse(a.created_at) - Date.parse(b.created_at))[0] as any;
+  return d ? { id: d.id, userId: d.user_id, restrictionType: d.restriction_type, reason: d.reason, expiresAt: d.expires_at, createdAt: d.created_at, already: true } : null;
 }

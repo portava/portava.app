@@ -272,7 +272,6 @@ const TAKEN_BACK: Array<{ kind: string; table: string; row: (value: unknown) => 
   { kind: "review", table: "reviews", column: "state", inForce: "hidden", not: "published", action: "review_restored", row: (v) => mine("id", "reviewer_id", "state", v) },
   { kind: "trust_score_event", table: "trust_events", column: "status", inForce: "applied", not: "dismissed", action: "trust_event_dismissed", row: (v) => mine("id", "user_id", "status", v) },
   { kind: "no_show", table: "event_attendee_states", column: "no_show_at", inForce: GONE, not: null, action: "no_show_cleared", row: (v) => mine("event_id", "user_id", "no_show_at", v) },
-  { kind: "trip", table: "trips", column: "status", inForce: "completed", not: "planning", action: "trip_restored", row: (v) => mine("id", "owner_id", "status", v) },
   { kind: "story", table: "stories", column: "state", inForce: "removed", not: "expired", action: "story_restored", row: (v) => mine("id", "owner_id", "state", v) },
   { kind: "shared_moment", table: "shared_moments", column: "status", inForce: "removed", not: "active", action: "shared_moment_restored", row: (v) => mine("id", "owner_id", "status", v) },
 ];
@@ -288,7 +287,10 @@ const NOTHING_TAKEN_BACK: Array<{ kind: string; action: string; says: string; of
   { kind: "trip_membership", action: "trip_membership_already_present", says: "You are on the trip, so there was nothing to restore.", of: () => spec([{ ...MEMBER }]) },
   ...RSVP_ANSWERS.map((status) => ({ kind: `event_membership with the RSVP '${status}'`, action: "event_membership_already_present", says: "You still have your RSVP for this event, and your answer was not changed.",
     of: () => spec([], { target_type: "event_membership" }, { event_rsvps: [{ ...mine("event_id", "user_id", "status", status), updated_at: GONE }] }) })),
-  ...TAKEN_BACK.map(({ kind, table, row, not }) => ({ kind, action: kind === "trip" ? "trip_not_changed" : "decision_not_in_force", says: kind === "trip" ? TRIP_NOT_CHANGED : NOT_IN_FORCE, of: () => spec([], { target_type: kind }, { [table]: [row(not)] }) })),
+  // No decision of a moderator is in the state of a trip, so an approval does not touch it, whatever it is.
+  ...["planning", "upcoming", "active", "completed", "cancelled", "archived"].map((state) => ({ kind: `trip that is ${state}`, action: "trip_not_changed", says: TRIP_NOT_CHANGED,
+    of: () => spec([], { target_type: "trip" }, { trips: [mine("id", "owner_id", "status", state)] }) })),
+  ...TAKEN_BACK.map(({ kind, table, row, not }) => ({ kind, action: "decision_not_in_force", says: NOT_IN_FORCE, of: () => spec([], { target_type: kind }, { [table]: [row(not)] }) })),
 ];
 
 describe("an approval says that something was reversed only when it was", () => {
@@ -310,7 +312,7 @@ describe("an approval says that something was reversed only when it was", () => 
       assert.deepEqual([notice.metadata.restored, notice.metadata.reversalAction, notice.metadata.restorationPending], [false, action, undefined]);
       // And it is true: what stood before the approval stands as it was.
       for (const { table, column } of TAKEN_BACK) assert.equal(s.tables[table]?.[0]?.[column], before[table]?.[0]?.[column], table);
-      assert.deepEqual([s.tables.trip_members, s.tables.event_rsvps], [before.trip_members, before.event_rsvps]);
+      assert.deepEqual([s.tables.trip_members, s.tables.event_rsvps, s.tables.trips], [before.trip_members, before.event_rsvps, before.trips]);
     });
   }
 

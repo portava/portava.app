@@ -309,7 +309,7 @@ describe("H3-7 — reads that could be truncated fail closed", () => {
     assert.equal(r.ok, false);
     const fewer = seed("only_me");
     const ok = await hiddenItemKeys(makeClient(fewer), [MEM]);
-    assert.ok(ok.ok && ok.keys.has(`${MEM}#0`));
+    assert.ok(ok.ok && ok.keys.has(fewer.memory_items[0].id));
   });
 
   it("the controls reads: a full page is unreadable (and the recap that needs it is refused)", async () => {

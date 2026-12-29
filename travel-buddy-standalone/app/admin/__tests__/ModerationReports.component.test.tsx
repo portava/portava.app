@@ -460,6 +460,7 @@ it('rejects a retained confirmation after cancel, including with the same report
   await fireEvent.changeText(screen.getByTestId('reason-input'), 'private');
   const confirm = pressHandler('reason-confirm-btn');
   await fireEvent.press(screen.getByTestId('reason-cancel-btn'));
+  await act(async () => { (Alert.alert as jest.Mock).mock.calls.at(-1)![2].find((b: { text: string }) => b.text === 'Stop').onPress(); });
   await fireEvent.press(screen.getByTestId('modq-dismissed-' + R1));
   await act(async () => { confirm(); });
   expect(screen.getByTestId('reason-input').props.value).toBe('');

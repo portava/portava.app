@@ -634,9 +634,14 @@ router.post('/tags/:id/approve', async (req, res) => {
     .update({ status: 'approved' })
     .eq('id', tagId)
     .eq('tagged_user_id', user.id)
-    .eq('status', 'pending')
+    .eq('status', 'pending').eq('suppressed', false)
     .select('id');
   if (error) { req.log.error({ err: error }, 'tag approve failed'); sendError(res, 'db_error', 'Could not approve the tag'); return; }
+  if (!Array.isArray(updated) || updated.length !== 1) { // what is true now
+    const { data: now, error: nowErr } = await sc.from('tags').select('status, suppressed').eq('id', tagId).eq('tagged_user_id', user.id).maybeSingle();
+    if (!nowErr && ((now as any)?.suppressed === true || !now)) { sendError(res, 'conflict', 'This tag was removed'); return; }
+    if (!nowErr && (now as any).status === 'approved') { res.status(200).json({ ok: true, tagId, status: 'approved', alreadyApproved: true }); return; }
+  }
   if (!Array.isArray(updated) || updated.length !== 1) { sendError(res, 'conflict', 'The tag changed while it was being approved'); return; }
   res.status(200).json({ ok: true, tagId, status: 'approved' });
 });

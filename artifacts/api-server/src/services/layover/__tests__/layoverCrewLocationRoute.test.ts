@@ -257,9 +257,9 @@ describe("L158 — scoped to the session, and gone when its scope ends", () => {
   });
 
   it("a sharer whose layover ended is neither shown nor kept", async () => {
-    const { tables } = stage({ grants: [grantRow("a")], sessionOver: { a: { status: "completed" } } });
-    const b = await call(TOKENS.b, "GET", loc(SESS.b));
-    assert.equal(b.body.crewmates.length, 0);
+    const { tables } = stage({ grants: [grantRow("b")], sessionOver: { b: { status: "completed" } } });
+    const a = await call(TOKENS.a, "GET", loc(SESS.a));
+    assert.equal(a.body.crewmates.length, 0);
     assert.equal(tables.layover_crew_location_grants.length, 0);
   });
 
@@ -1193,5 +1193,14 @@ describe("the places a member protected themself (home, work, school)", () => {
     here({ grants: [grantRow("a", venue), grantRow("b", venue)], failures: { [`${PLACES}:select`]: { message: "boom" } } }, []);
     const { body } = await call(TOKENS.b, "GET", loc(SESS.b));
     assert.deepEqual([body.crewmates, body.crewmatesWithheld, body.mine.label], [[], "sharing_preferences_unreadable", "Gate B12"]);
+  });
+});
+
+describe("L158 — the founder's layover is the crew's", () => {
+  it("when it ends there is no crew any more, and nobody is shown in it", async () => {
+    stage({ grants: [grantRow("a")], sessionOver: { a: { status: "completed" } } });
+    const b = await call(TOKENS.b, "GET", loc(SESS.b));
+    assert.equal(b.status, 200);
+    assert.deepEqual([b.body.inCrew, b.body.crewmates], [false, undefined]);
   });
 });

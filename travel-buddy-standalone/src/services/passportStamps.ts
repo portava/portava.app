@@ -211,13 +211,13 @@ async function apiGet<T>(path: string, context?: OwnedApiContext): Promise<ApiRe
   }
 }
 
-async function apiPost<T>(path: string, body: unknown): Promise<ApiResult<T>> {
+async function apiPost<T>(path: string, body: unknown, headers: Record<string, string> = {}): Promise<ApiResult<T>> {
   const token = await freshToken();
   if (!token) return { ok: false, message: 'Not authenticated' };
   try {
     const res = await fetch(`${apiBase()}/api${path}`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify(body),
     });
     if (!res.ok) {
@@ -383,7 +383,7 @@ export async function getMyPassportMemories(): Promise<ApiResult<PassportMemory[
   return { ok: true, data: ((res.data as any)?.memories ?? []).map(mapMemory) };
 }
 
-export async function createPassportMemory(body: {
+export async function createPassportMemory({ requestKey, ...body }: { /** One filled-in form: saved again after a lost answer, it is still one memory. */ requestKey?: string;
   title: string;
   description?: string;
   country?: string;
@@ -394,7 +394,7 @@ export async function createPassportMemory(body: {
   photoUrl?: string;
   mediaType?: 'image' | 'video';
 }): Promise<ApiResult<PassportMemory>> {
-  const res = await apiPost<any>('/me/passport/memories', body);
+  const res = await apiPost<any>('/me/passport/memories', body, requestKey ? { 'Idempotency-Key': requestKey } : {});
   if (!res.ok) return { ok: false, message: res.message };
   return { ok: true, data: mapMemory((res.data as any)?.memory ?? res.data) };
 }

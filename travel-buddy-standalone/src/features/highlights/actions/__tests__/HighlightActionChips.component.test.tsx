@@ -32,6 +32,8 @@ jest.mock('../highlightActionsApi.ts', () => ({
   getHighlightActions: (...a: unknown[]) => mockGet(...a),
 }));
 
+import { Alert } from 'react-native';
+import { Modal } from '../../../../components/ui/Modal.tsx';
 import { HighlightActionChips } from '../HighlightActionChips.tsx';
 
 const HL = 'aaaaaaaa-0000-4000-8000-00000000000a';
@@ -123,6 +125,19 @@ it('Do this and Add to trip close the viewer and open the SOURCE Memory with the
   expect(mockCloseThenNavigate).toHaveBeenLastCalledWith(onClose, { pathname: '/memory/[id]', params: { id: MEM, action: 'DO_AGAIN' } });
   await press('highlight-action-ADD_TO_TRIP');
   expect(mockCloseThenNavigate).toHaveBeenLastCalledWith(onClose, { pathname: '/memory/[id]', params: { id: MEM, action: 'ADD_TO_TRIP' } });
+});
+
+it.each(['DO_THIS', 'ADD_TO_TRIP', 'VIEW_PLACE'])('%s asks before it closes a viewer with a reply that was not sent', async (action) => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  mockGet.mockResolvedValueOnce(offeredMenu);
+  await render(<Modal visible dirty onRequestClose={onClose}><HighlightActionChips highlightId={HL} onClose={onClose} /></Modal>);
+  await screen.findByTestId(`highlight-action-${action}`);
+  await press(`highlight-action-${action}`);
+  expect(alert.mock.calls.map(([title]) => title)).toEqual(['Stop writing?']);
+  expect(mockCloseThenNavigate).not.toHaveBeenCalled();
+  await act(async () => { alert.mock.calls[0]![2]!.find((b) => b.text === 'Stop')!.onPress!(); });
+  expect(mockCloseThenNavigate).toHaveBeenCalledTimes(1);
+  alert.mockRestore();
 });
 
 it('View place opens the current catalog place', async () => {

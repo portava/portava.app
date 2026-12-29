@@ -17,7 +17,7 @@
  * stays on screen with Retry.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx'; import { ClockRoom } from '../../../components/ui/ClockRoom.tsx';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../components/ui/Modal.tsx'; import { ClockRoom } from '../../../components/ui/ClockRoom.tsx';
 import { Check, AlertTriangle, MapPin } from 'lucide-react-native'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
 import { color, icon as iconToken, radius, space, type as t } from '../../../theme/tokens.ts';
 import type { InputContext } from '../types/inputContext.ts'; import type { InputSuggestion } from '../types/inputSuggestion.ts';
@@ -141,7 +141,7 @@ export function PasteReviewSheet({
 
   return (
     <Modal
-      visible={visible}
+      visible={visible} dirty={text.trim() !== ''}
       animationType={reduceMotion ? 'none' : 'slide'}
       onRequestClose={onClose}
       statusBarTranslucent
@@ -152,9 +152,9 @@ export function PasteReviewSheet({
           <Text style={styles.title} accessibilityRole="header">
             {phase === 'review' || phase === 'applying' ? 'Review before adding' : (composeTitle ?? 'Paste a list, link or coordinates')}
           </Text>
-          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} testID="paste-close">
+          <DraftDismiss onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} testID="paste-close">
             <Text style={styles.link}>Close</Text>
-          </Pressable>
+          </DraftDismiss>
         </View>
 
         {phase === 'compose' || phase === 'error' ? (
@@ -163,7 +163,7 @@ export function PasteReviewSheet({
               {composeHelp ?? 'One stop per line, a Google Maps, Apple Maps or OpenStreetMap link, or coordinates. Nothing is added until you review it.'}
             </Text>
             <View style={styles.inputRow}>
-              <TextInput
+              <DraftInput
                 value={text}
                 onChangeText={setText}
                 multiline

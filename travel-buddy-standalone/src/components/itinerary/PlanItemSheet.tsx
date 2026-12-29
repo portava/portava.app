@@ -2,9 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import { notDone } from '../../lib/notDone.ts';
 import {
-  View, Text, Pressable, TextInput,
+  View, Text, Pressable,
   Alert, StyleSheet,
-} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../ui/Modal.tsx';
 import {
   MapPin, Clock, Tag, FileText, AlertTriangle, Pencil, Trash2, X, CheckCircle2, ChevronDown, Shield, ChevronRight, Gem, Plane,
 } from 'lucide-react-native';
@@ -16,7 +16,7 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { DatePickerField } from '../DateTimePickerField';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
-import { LockTypeSelector, LOCK_LABEL, LOCK_STYLE, STATUS_LABEL } from './LockTypeSelector.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { LockTypeSelector, LOCK_LABEL, LOCK_STYLE, STATUS_LABEL } from './LockTypeSelector.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { intentKey } from '../../features/trips/shared/tripApi.ts';
 
 // ── Category / status maps ────────────────────────────────────────────────────
 
@@ -46,7 +46,7 @@ const STATUS_COLOR: Record<TripPlanItemStatus, { bg: string; fg: string }> = {
   confirmed: { bg: '#E3F1EA', fg: color.success },
   tentative: { bg: '#F5F0E8', fg: '#8B6914' },
   done:      { bg: color.haze, fg: color.mute },
-  cancelled: { bg: '#FCE9E4', fg: '#B0291A' },
+  cancelled: { bg: '#FCE9E4', fg: '#B0291A' }, moved: { bg: '#FFF0D0', fg: '#B07000' },
 };
 
 const WARN_LABEL: Record<string, string> = {
@@ -98,7 +98,7 @@ function EditForm({
   const [lockType, setLockType] = useState<TripPlanLockType>(resume?.lockType ?? item.lockType ?? 'flexible');
   const [notes, setNotes] = useState(resume?.notes ?? item.notes ?? '');
   const [submitting, setSubmitting] = useState(false);
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState(''); const save = React.useRef<{ body: string; key: string } | null>(null); /* the last one that was sent, for the same one again */ const newer = React.useRef<TripPlanItem | null>(null), leave = () => (newer.current ? onSaved(newer.current) : onCancel()); // the plan as somebody else left it after that save
 
   const mounted = React.useRef(false);
   React.useLayoutEffect(() => {
@@ -141,13 +141,13 @@ function EditForm({
       put('lockType', lockType, item.lockType ?? 'flexible');
     }
     put('notes', notes.trim() || null, item.notes?.trim() || null);
-    if (Object.keys(patch).length === 0) { onCancel(); return; }
+    if (Object.keys(patch).length === 0) { leave(); return; }
     Object.keys(patch).forEach((field) => sent.add(field));
-    setErr('');
+    setErr(''); const body = JSON.stringify(patch); if (save.current?.body !== body) save.current = { body, key: intentKey('plan-edit') };
     setSubmitting(true);
     try {
-      const updated = await updatePlanItem(tripId, item.id, patch);
-      if (mounted.current) onSaved(updated);
+      const updated = await updatePlanItem(tripId, item.id, patch, save.current.key);
+      if (updated.changedSince) { newer.current = updated; save.current = null; setErr('This plan was changed after your save. Save again to use what is here, or cancel to keep the plan as it is now.'); } else if (mounted.current) onSaved(updated);
     } catch (e: any) {
       setErr(errorCopy(e, 'Could not save'));
     } finally {
@@ -157,11 +157,13 @@ function EditForm({
 
   return (
     <View style={ef.wrap}>
+      <DraftChoices now={[category, dayDate, startsAt, locationName, status, lockType]}
+        saved={[item.category, opened.day, opened.hour, item.locationName ?? '', item.status, item.lockType ?? 'flexible']} />
       <View style={ef.row}>
         <Text style={ef.sectionLabel}>Edit Item</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Cancel item editing" onPress={onCancel} hitSlop={13}>
+        <DraftDismiss accessibilityRole="button" accessibilityLabel="Cancel item editing" onPress={leave} hitSlop={13}>
           <X size={18} color={color.mute} />
-        </Pressable>
+        </DraftDismiss>
       </View>
 
       {!submitting && onReloadRevision && (
@@ -176,7 +178,7 @@ function EditForm({
       )}
       {follows ? <Text style={ef.follows}>This follows your layover. Change it there.</Text> : <>
       <Text style={ef.label}>Title</Text>
-      <TextInput accessibilityLabel="Title" style={ef.input} value={title} onChangeText={setTitle} placeholderTextColor={color.muteStrong} />
+      <DraftInput saved={item.title} accessibilityLabel="Title" style={ef.input} value={title} onChangeText={setTitle} placeholderTextColor={color.muteStrong} />
 
       <Text style={ef.label}>Category</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={`Category, ${selectedCat.label}`} accessibilityState={{ expanded: catPickerOpen }} style={ef.picker} onPress={() => setCatPickerOpen(!catPickerOpen)}>
@@ -251,7 +253,7 @@ function EditForm({
       </>}
 
       <Text style={ef.label}>Notes <Text style={ef.opt}>(optional)</Text></Text>
-      <TextInput
+      <DraftInput saved={item.notes ?? ''}
         accessibilityLabel="Notes" style={[ef.input, ef.inputMulti]} value={notes} onChangeText={setNotes}
         placeholder="Any extra details…" placeholderTextColor={color.muteStrong}
         multiline numberOfLines={3} textAlignVertical="top"
@@ -337,15 +339,15 @@ export function PlanItemSheet({
   return (
     <Modal visible animationType="slide" transparent onRequestClose={close}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-        <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={close} />
+        <DraftDismiss accessible={false} style={StyleSheet.absoluteFill} onPress={close} />
         <View style={sh.sheet}>
           <View style={sh.handle} />
 
           {/* Header */}
           <View style={sh.header}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close plan item" onPress={close} hitSlop={8} style={sh.closeBtn}>
+            <DraftDismiss accessibilityRole="button" accessibilityLabel="Close plan item" onPress={close} hitSlop={8} style={sh.closeBtn}>
               <X size={20} color={color.mute} />
-            </Pressable>
+            </DraftDismiss>
             {canAct && !formOpen && (
               <View style={sh.actionBtns}>
                 {mayEdit && <Pressable accessibilityRole="button" style={sh.editBtn} onPress={() => setEditing(true)}>

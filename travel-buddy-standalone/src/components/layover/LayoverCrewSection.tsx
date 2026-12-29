@@ -217,7 +217,7 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
         ) : null}
 
         <Pressable
-          onPress={() => { void apply('leave', () => leaveLayoverCrew(sessionId)); }}
+          onPress={() => { void apply('leave', () => leaveLayoverCrew(sessionId, crew.id)); }}
           disabled={busy !== null}
           accessibilityRole="button"
           accessibilityLabel={crew.youAreOwner ? 'Disband this crew' : 'Leave this crew'}
@@ -255,7 +255,9 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
         </Text>
       ) : (
         <Text style={styles.subhead}>
-          We do not know which city this layover is in yet, so there is no crew to join.
+          {state.reason === 'crew_joined_from_another_layover' ? 'You are in a crew from another layover. Open that layover to see the crew or to leave it.'
+            : state.reason === 'layover_ended' ? 'This layover is over, so there is no crew here any more.'
+              : 'We do not know which city this layover is in yet, so there is no crew to join.'}
         </Text>
       )}
 

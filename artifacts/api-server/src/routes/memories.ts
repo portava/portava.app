@@ -1480,7 +1480,7 @@ async function readMemoryItems(
   for (const batch of chunkIds(memoryIds)) {
     const { data, error } = await sc
       .from("memory_items")
-      .select("memory_id, position")
+      .select("id, memory_id, position")
       .in("memory_id", batch);
     if (error) return { ok: false, error };
     items.push(...((data ?? []) as any[]));
@@ -1881,7 +1881,7 @@ router.get("/memories/:id", async (req, res) => {
     memory: {
       ...mapMemory(withCanonicalPayload(safeMemory, canonPayload), user.id), ...(redirectedFrom ? { redirectedFrom } : {}),
       ...(memory.owner_id === user.id ? { telegraphSource } : {}),
-      items: await withMemoryItemRenditions(sc, user.id, ((items.data ?? []) as any[]).filter((it) => !hiddenItems.keys.has(itemKey(id, it.position))).map(mapItem), req.log), // H182: tiny/card/viewer renditions, only behind MEDIA_IMAGE_VARIANTS_ENABLED and 3980's two flags; the original always stays
+      items: await withMemoryItemRenditions(sc, user.id, ((items.data ?? []) as any[]).filter((it) => !hiddenItems.keys.has(itemKey(it.id))).map(mapItem), req.log), // H182: tiny/card/viewer renditions, only behind MEDIA_IMAGE_VARIANTS_ENABLED and 3980's two flags; the original always stays
       tags: participants.participants,
       anonymousParticipants: participants.anonymousCount,
       likeCount: likeCount.count ?? 0,
@@ -2081,7 +2081,7 @@ router.delete("/memories/:id", async (req, res) => {
   if (idempotencyKey === null) return;
 
   const loaded = await loadMemoryForCommand(sc, id);
-  if (!loaded.ok) { sendCommandFailure(req, res, loaded); return; }
+  if (!loaded.ok) { if (await deletedBefore(sc, id, user.id)) { res.status(204).end(); return; } sendCommandFailure(req, res, loaded); return; }
   const existing = loaded.row;
   if (existing.owner_id !== user.id) { sendError(res, "forbidden", "Not your memory"); return; }
 
@@ -2150,7 +2150,7 @@ router.delete("/memories/:id", async (req, res) => {
     },
   });
 
-  if (!outcome.ok) { sendCommandFailure(req, res, outcome); return; }
+  if (!outcome.ok) { if (await deletedBefore(sc, id, user.id)) { res.status(204).end(); return; } sendCommandFailure(req, res, outcome); return; }
   const deleteCommittedAt = Date.now();
 
   // §21's five states, run and reported. Before this, per-Memory deletion was
@@ -2303,7 +2303,7 @@ router.delete("/memories/:id/items/:itemId", async (req, res) => {
     sendError(res, "db_error", itemErr.message);
     return;
   }
-  if (!item) { sendError(res, "not_found", "Item not found"); return; }
+  if (!item) { if (await itemIsGone(sc, id, itemId, user.id)) { res.status(204).end(); return; } sendError(res, "not_found", "Item not found"); return; }
 
   // §17 REMOVE_MEDIA. The storage delete below stays OUTSIDE the command: it is
   // not a canonical write, it cannot participate in the transaction, and §21
@@ -2343,7 +2343,7 @@ router.delete("/memories/:id/items/:itemId", async (req, res) => {
     },
   });
 
-  if (!outcome.ok) { sendCommandFailure(req, res, outcome); return; }
+  if (!outcome.ok) { if (await itemIsGone(sc, id, itemId, user.id)) { res.status(204).end(); return; } sendCommandFailure(req, res, outcome); return; }
 
   // Delete the storage object — derive path from public URL.
   // URL format: https://<host>/storage/v1/object/public/post-media/<path>
@@ -2545,16 +2545,16 @@ router.patch("/memories/:id/tags/:userId", async (req, res) => {
       // did not mean a row changed. Approving or removing a tag is a consent
       // decision; reporting it as applied when nothing was written leaves the
       // tag standing while the person believes it is gone.
-      let saving = sc.from("memory_tags")
+      const refused = newStatus === "approved" ? await tagRefusedAcrossBlock(sc, user.id, loaded.row.owner_id) : null; if (refused) return { ok: false, http: refused }; let saving = sc.from("memory_tags")
         .update({ status: newStatus })
         .eq("memory_id", id)
         .eq("tagged_user_id", userId); if (newStatus === "approved") saving = saving.neq("status", "removed");
       const { data: updatedTag, error } = await saving.select("memory_id");
-      if (error) {
+      if (error?.code === "42501" && /tag approval disabled/i.test(String(error.message))) return { ok: false, http: { code: "conflict", message: TAGGING_IS_OFF } }; if (error) {
         req.log.error({ err: error, memoryId: id }, "memories: tag update failed");
         return { ok: false, http: { code: "db_error", message: error.message } };
       }
-      if (updatedTag?.length === 0 && newStatus === "approved") return { ok: false, http: { code: "conflict", message: TAG_TAKEN_OUT } }; // taken out after the read above
+      if (updatedTag?.length === 0 && newStatus === "approved") return { ok: false, http: await whyNotApproved(sc, id, userId) }; // taken out, or blocked, after the read above
       if (!updatedTag || (updatedTag as any[]).length === 0) {
         req.log.error({ memoryId: id, userId, newStatus }, "memories: tag update matched zero rows — the tag is unchanged");
         return { ok: false, http: { code: "db_error", message: "Your tag could not be updated. Please try again.", exposeDetail: true } };
@@ -2851,11 +2851,11 @@ router.post("/trips/:tripId/memory", async (req, res) => {
     payload: {
       to_state: lifecycleStateOf("draft"),
       visibility: "trip_crew",
-      write: tripInsertRow, ...(crewIds.length <= KERNEL_TAG_LIMIT ? { tagged_user_ids: crewIds } : {}), // 3911: the crew, tagged in the kernel's transaction; a crew past the kernel's bound keeps the route's own insert below
+      write: tripInsertRow, one_per_trip: true, ...(crewIds.length <= KERNEL_TAG_LIMIT ? { tagged_user_ids: crewIds } : {}), // 3911: the crew, tagged in the kernel's transaction; a crew past the kernel's bound keeps the route's own insert below
       select: TRIP_MEMORY_SELECT,
     },
     legacy: async () => {
-      const { data, error } = await sc
+      const once = await insertTripMemoryOnce(sc, tripInsertRow); if (once) return once; const { data, error } = await sc
         .from("memories")
         .insert(tripInsertRow)
         .select(TRIP_MEMORY_SELECT as any)
@@ -2868,7 +2868,7 @@ router.post("/trips/:tripId/memory", async (req, res) => {
     },
   });
 
-  if (!created.ok) { sendCommandFailure(req, res, created); return; }
+  if (!created.ok && ("rejection" in created ? created.rejection.reason === "MEMORY_TRIP_MEMORY_EXISTS" : created.http.code === "conflict") && await answerExistingTripMemory(req, res, sc, tripId, user.id)) return; /* another device made it in between */ if (!created.ok) { sendCommandFailure(req, res, created); return; }
   const memory = created.body;
 
   const memoryId = (memory as any).id;
@@ -2968,7 +2968,7 @@ router.get("/trips/:tripId/memory", async (req, res) => {
   const ownerId = (memory as any).owner_id;
 
   const [coverRow, likeCount, likedByMe, ownerProfile] = await Promise.all([
-    sc.from("memory_items").select("media_url, media_type").eq("memory_id", memoryId).eq("position", 0).maybeSingle(),
+    sc.from("memory_items").select("id, media_url, media_type").eq("memory_id", memoryId).eq("position", 0).maybeSingle(),
     sc.from("memory_likes").select("memory_id", { count: "exact", head: true }).eq("memory_id", memoryId),
     sc.from("memory_likes").select("memory_id").eq("memory_id", memoryId).eq("user_id", user.id).maybeSingle(),
     sc.from("profiles").select("id, name, handle, avatar_url").eq("id", ownerId).maybeSingle(),
@@ -3009,7 +3009,7 @@ router.get("/trips/:tripId/memory", async (req, res) => {
       ...mapMemory(safeTripMemory, user.id),
       likeCount: likeCount.count ?? 0,
       likedByMe: Boolean(likedByMe.data),
-      cover: coverRow.data && !coverHidden.keys.has(itemKey(memoryId, 0)) ? { mediaUrl: (coverRow.data as any).media_url, mediaType: (coverRow.data as any).media_type } : null,
+      cover: coverRow.data && !coverHidden.keys.has(itemKey((coverRow.data as any).id)) ? { mediaUrl: (coverRow.data as any).media_url, mediaType: (coverRow.data as any).media_type } : null,
       owner: ownerProfile.data ? {
         id: (ownerProfile.data as any).id,
         name: ownerNameAllowed ? (ownerProfile.data as any).name : null,
@@ -3129,7 +3129,7 @@ router.get("/trips/:tripId/memories/recap", async (req, res) => {
   const tags: any[] = [];
   for (const batch of chunkIds(memoryIds)) {
     const [itemRes, tagRes] = await Promise.all([
-      sc.from("memory_items").select("memory_id, position").in("memory_id", batch),
+      sc.from("memory_items").select("id, memory_id, position").in("memory_id", batch),
       sc.from("memory_tags").select("memory_id, tagged_user_id, status").in("memory_id", batch),
     ]);
     if (itemRes.error) {
@@ -3186,7 +3186,7 @@ router.get("/trips/:tripId/memories/recap", async (req, res) => {
     scope: { owner_id: tripOwnerId, viewer_id: user.id, trip_id: tripId },
     memories: sourceRows,
     tags: disclosedTags as any,
-    items: items.filter((it) => !recapHidden.keys.has(itemKey(it.memory_id, it.position))) as any, recapExcluded: recapExcludedOf(recapControls),
+    items: items.filter((it) => !recapHidden.keys.has(itemKey(it.id))) as any, recapExcluded: recapExcludedOf(recapControls),
   });
 
   res.json({
@@ -3337,7 +3337,7 @@ async function enrichMemories(
     sc.from("memory_likes").select("memory_id, user_id").in("memory_id", ids),
     sc.from("memory_saves").select("memory_id").eq("user_id", viewerId).in("memory_id", ids),
     sc.from("memory_items")
-      .select("memory_id, media_url, media_type")
+      .select("id, memory_id, media_url, media_type")
       .in("memory_id", ids)
       .eq("position", 0),
     sc.from("profiles").select("id, name, handle, avatar_url").in("id", ownerIds),
@@ -3386,7 +3386,7 @@ async function enrichMemories(
 
   const savedSet = new Set<string>((savedRows.data ?? []).map((r: any) => r.memory_id as string)); const notMine = rows.filter((m) => m.owner_id !== viewerId).map((m) => m.id as string); const hiddenCovers = notMine.length === 0 ? { ok: true as const, keys: new Set<string>() } : await hiddenItemKeys(sc, notMine); if (!hiddenCovers.ok) { log?.error({ detail: hiddenCovers.detail, table: "memory_items" }, "memories: memory_items visibility read failed — refusing rather than serving covers whose audience could not be checked"); return { ok: false, table: "memory_items" }; } // §AM (3672)
   const coverMap: Record<string, { mediaUrl: string; mediaType: string }> = {};
-  for (const r of ((coverRows.data ?? []) as any[]).filter((c) => !hiddenCovers.keys.has(itemKey(c.memory_id, 0)))) {
+  for (const r of ((coverRows.data ?? []) as any[]).filter((c) => !hiddenCovers.keys.has(itemKey(c.id)))) {
     coverMap[r.memory_id] = { mediaUrl: r.media_url, mediaType: r.media_type };
   } const coverRenditions = await withMemoryCoverRenditions(sc, viewerId, coverMap, log as { warn?: (o: object, m: string) => void } | undefined); // H182 (wave 5): list covers select renditions as GET /memories/:id does; the original mediaUrl always stays
 
@@ -3492,7 +3492,7 @@ router.get("/users/:userId/memories/highlights", async (req, res) => {
 
   const scope = { owner_id: userId, viewer_id: user.id };
   const sourceRows = safeRows as unknown as MemorySourceRow[];
-  const built = definition.build({ scope, memories: sourceRows, tags: [], items: (itemRes.items as any[]).filter((it) => !profileHidden.keys.has(itemKey(it.memory_id, it.position))) as any });
+  const built = definition.build({ scope, memories: sourceRows, tags: [], items: (itemRes.items as any[]).filter((it) => !profileHidden.keys.has(itemKey(it.id))) as any });
   const disclosed = discloseProjectionRows(definition, scope, built as any);
 
   res.json({
@@ -4087,3 +4087,55 @@ import { leaveOut } from "../lib/idParts.js";
 
 /** An approval that comes after the name was taken out of the memory. */
 const TAG_TAKEN_OUT = "This tag was taken out of the memory, so it can't be approved any more.";
+
+import { TAGGING_IS_OFF, memoryKernelClient } from "../lib/memoryCommandBus.js";
+
+/** Without the kernel: an approval across a block is answered as a tag that is not there, as the kernel answers it. */
+async function tagRefusedAcrossBlock(sc: any, viewerId: string, ownerId: string): Promise<{ code: string; message: string } | null> {
+  const among = await blockedAmong(sc, viewerId, [ownerId]);
+  if (!among.ok) return { code: "degraded_unavailable", message: "Your tag could not be updated. Please try again." };
+  return among.blocked.size > 0 ? { code: "not_found", message: "Tag not found" } : null;
+}
+
+/**
+ * The owner deleted this memory before: the same tap again, or one more, is told so. Not for one that was merged into
+ * another: its photos are still there.
+ */
+async function deletedBefore(sc: any, memoryId: string, ownerId: string): Promise<boolean> {
+  const { data, error } = await sc.from("memories").select("id").eq("id", memoryId).eq("owner_id", ownerId).eq("state", "deleted").maybeSingle();
+  if (error || !data) return false;
+  const merged = await sc.from("memory_id_redirects").select("old_memory_id").eq("old_memory_id", memoryId).maybeSingle();
+  return !merged.error && !merged.data;
+}
+
+/** Without the kernel: the approval changed no row. The name was taken out, or the database holds a block between the two. */
+async function whyNotApproved(sc: any, memoryId: string, taggedId: string): Promise<{ code: string; message: string }> {
+  const { data, error } = await sc.from("memory_tags").select("status").eq("memory_id", memoryId).eq("tagged_user_id", taggedId).maybeSingle();
+  if (error) return { code: "degraded_unavailable", message: "Your tag could not be updated. Please try again." };
+  return data?.status === "removed" ? { code: "conflict", message: TAG_TAKEN_OUT } : { code: "not_found", message: "Tag not found" };
+}
+
+/**
+ * The owner took this photo out before. The kernel keeps a record of that. Without the kernel there is none: then a photo that
+ * is in no memory of this owner is gone for them. Whether somebody else has one with this id is never told.
+ */
+async function itemIsGone(sc: any, memoryId: string, itemId: string, ownerId: string): Promise<boolean> {
+  if (await memoryKernelClient(sc)) {
+    const { data, error } = await sc.from("memory_command_receipts").select("command_id").eq("actor_user_id", ownerId).eq("memory_id", memoryId).eq("command_type", "REMOVE_MEDIA").eq("result_json->>id", itemId).limit(1);
+    return !error && Array.isArray(data) && data.length > 0;
+  }
+  const item = await sc.from("memory_items").select("id, memory_id").eq("id", itemId).maybeSingle();
+  if (item.error || !item.data) return !item.error;
+  if (item.data.memory_id === memoryId) return false;
+  const holder = await sc.from("memories").select("id, owner_id").eq("id", item.data.memory_id).maybeSingle();
+  return !holder.error && Boolean(holder.data) && holder.data.owner_id !== ownerId;
+}
+
+/** The Memory of a trip, made once: the look and the write are one step in the database (4475). Null where it does not have that yet. */
+async function insertTripMemoryOnce(sc: any, row: Record<string, unknown>): Promise<{ ok: true; body: any } | { ok: false; http: { code: string; message: string } } | null> {
+  if (typeof sc.rpc !== "function") return null;
+  const { data, error } = await sc.rpc("insert_trip_memory_once", { p_row: row });
+  if (error?.code === "PGRST202" || error?.code === "42883") return null;
+  if (error) return { ok: false, http: { code: "db_error", message: String(error.message) } };
+  return data?.created === true ? { ok: true, body: data.memory } : { ok: false, http: { code: "conflict", message: "This trip already has a memory. Please open the trip again." } };
+}

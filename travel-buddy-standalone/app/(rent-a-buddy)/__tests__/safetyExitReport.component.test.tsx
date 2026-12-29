@@ -145,6 +145,45 @@ it('the Buddy reads the same, and the second try carries the same words', async 
   expect(reasons[2]).toMatch(/he followed me$/);
 });
 
+it('what the Buddy stopped writing is not in the form the next time', async () => {
+  await render(<BuddySafetyTools />);
+  await pass(0);
+  const details = () => screen.getByLabelText('Additional details (optional)');
+  await fireEvent.press(screen.getByLabelText('End booking early'));
+  await fireEvent.press(screen.getByText('I feel unsafe'));
+  await fireEvent.changeText(details(), 'he followed me');
+  await fireEvent.press(screen.getByLabelText('Close'));
+  expect(alerts().map(([title]) => title)).toEqual(['Stop writing?']);
+  await act(async () => { alerts()[0]![2].find((b) => b.text === 'Stop')!.onPress!(); });
+  await fireEvent.press(screen.getByLabelText('End booking early'));
+  expect(details().props.value).toBe('');
+  await act(async () => { fireEvent.press(screen.getByText('End booking now')); await jest.advanceTimersByTimeAsync(0); }); // no reason is chosen any more
+  expect(reasons).toEqual([]);
+});
+
+it('a report that was sent is not in the next one, and one that was refused stays to be sent again', async () => {
+  const answered = global.fetch;
+  let refused = true;
+  global.fetch = (async (url: string, init?: RequestInit) => (refused && String(url).endsWith('/report')
+    ? { ok: false, status: 429, json: async () => ({ error: 'rate_limited' }) } : answered(url as never, init))) as never;
+  await render(<BuddySafetyTools />);
+  await pass(0);
+  const details = () => screen.getByLabelText('Additional details (optional)');
+  const send = () => act(async () => { fireEvent.press(screen.getByText('Submit report')); await jest.advanceTimersByTimeAsync(1500); });
+  await fireEvent.press(screen.getByLabelText('Report traveller'));
+  await fireEvent.press(screen.getAllByRole('radio')[0]!);
+  await fireEvent.changeText(details(), 'He shouted at me');
+  await send();
+  expect(alerts().map(([title]) => title)).not.toContain('Report submitted');
+  await fireEvent.press(screen.getByLabelText('Report traveller'));
+  expect(details().props.value).toBe('He shouted at me');
+  refused = false;
+  await send();
+  expect(alerts().at(-1)![0]).toBe('Report submitted');
+  await fireEvent.press(screen.getByLabelText('Report traveller'));
+  expect(details().props.value).toBe('');
+});
+
 const unchecked: Answer = [503, { error:'degraded_unavailable', reason:'sign_in_unchecked', retryable:true }];
 
 it.each([

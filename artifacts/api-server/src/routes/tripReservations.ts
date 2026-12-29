@@ -511,16 +511,16 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
   }
   const { addToPlan } = parsed.data; if (addToPlan && await refuseTripActionIfRestricted(res, sc, (trip as any).id, userId, "change_shared_plan")) return; if (addToPlan && await refuseLinkedPrivatePlan(res, sc, reservation, userId)) return; // census-trips §84 / TRV2-08 (lane C reading): adding it to a GROUP trip's plan is hosting; refused before the confirm so nothing is half-done
 
-  const review=reviewAsWritten(reservation,parsed.data.reviewed); if(!review.ok)return sendError(res,review.code,review.message); const {reviewed,extraction}=review;
+  const again=()=>confirmedAsReviewed(res,sc,{userId,trip,addToPlan},reservation.id,parsed.data.reviewed); /* the reply to the same review was lost, or it came twice */ const review=reviewAsWritten(reservation,parsed.data.reviewed); if(!review.ok && review.code==='conflict' && await again())return; if(!review.ok)return sendError(res,review.code,review.message); const {reviewed,extraction}=review;
   const planClient=addToPlan ? await tripKernelClient(sc) : null;
   const apart=!!reviewed?.startsAt && !!reviewed.endsAt && Date.parse(reviewed.endsAt)<Date.parse(reviewed.startsAt); // a journey over two clocks: the plan item cannot hold this end, so the command below would refuse all of it
   if(reviewed && planClient && !apart) {
     const env=readCommandEnvelope(req);
-    if(!env.ok)return sendError(res,'invalid_payload',env.message); if(extraction){const {data:kept,error}=await sc.from("trip_reservations").update({starts_at:reviewed.startsAt,ends_at:reviewed.endsAt,extraction,updated_at:new Date().toISOString()}).eq("id",reservation.id).eq("trip_id",trip.id).eq("version",reviewed.version).select("version").maybeSingle();if(error)return sendError(res,'degraded_unavailable');if(!kept)return sendError(res,'conflict','The reservation changed. Review the latest version.');reviewed.version=Number((kept as any).version);} // the command below does not know the text: it comes first, with its times
+    if(!env.ok)return sendError(res,'invalid_payload',env.message); if(extraction){const {data:kept,error}=await sc.from("trip_reservations").update({starts_at:reviewed.startsAt,ends_at:reviewed.endsAt,extraction,updated_at:new Date().toISOString()}).eq("id",reservation.id).eq("trip_id",trip.id).eq("version",reviewed.version).select("version").maybeSingle();if(error)return sendError(res,'degraded_unavailable');if(!kept)return (await again()) || sendError(res,'conflict','The reservation changed. Review the latest version.');reviewed.version=Number((kept as any).version);} // the command below does not know the text: it comes first, with its times
     const confirm=(expected_trip:number|null)=>sc.rpc('trip_confirm_reviewed_reservation',{actor:userId,target:trip.id,item:reservation.id,
       p:reviewed,expected_trip}); let {data,error}=await confirm(env.expectedTripVersion??null);
     if(!error && data?.error==='conflict')({data,error}=await confirmPastLayovers({sc,planClient,userId,trip,log:req.log},{...reservation,...(extraction && {extraction,version:reviewed.version})},reviewed,env.expectedTripVersion??null,()=>confirm(null)) ?? {data,error}); if(error)return sendError(res,'degraded_unavailable');
-    if(!data || data.error)return sendError(res,data?.error==='forbidden'?'forbidden':'conflict','Review the current reservation and plan.');
+    if(data?.error==='conflict' && await again())return; if(!data || data.error)return sendError(res,data?.error==='forbidden'?'forbidden':'conflict','Review the current reservation and plan.');
     await afterReview(req,planClient,trip.id,userId,data);
     setTripVersionHeader(res,data.tripVersion);
     res.json(data.reservation?{...data,reservation:bookingAnswer(userId,data.reservation)}:data);return;
@@ -542,7 +542,7 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
   if(reviewed) confirming=confirming.eq("version",reviewed.version);
   let {data:updated,error}=await confirming.select("*").maybeSingle(); if(!error && !updated && !reviewed)({data:updated,error}=await alreadyInState(sc,reservation.id,"confirmed"));
   if(error){sendError(res,"db_error",error.message);return;}
-  if(!updated){sendError(res,"conflict","The reservation changed. Review the latest version.");return;}
+  if(!updated){if(await again())return; sendError(res,"conflict","The reservation changed. Review the latest version.");return;}
   let planItem: any = null;
   if (addToPlan) {
     // Duplicate guard: one plan item per reservation (source_id = reservation id).
@@ -893,3 +893,30 @@ async function placedMeanwhile(sc: any, tripId: string, bookingId: string, code:
   const { data } = await sc.from("trip_plan_items").select("id, version, starts_at, ends_at, category, notes").eq("trip_id", tripId).eq("source_type", "manual").eq("source_id", bookingId).is("removed_at", null).maybeSingle();
   return data ?? null;
 }
+
+/**
+ * The same review of a booking, sent once more: is it exactly what this review has made of it, and nothing since? Then it
+ * is answered as the first time, and nothing is written. The version tells: the review moves it by one, or by two where
+ * the text of the booking was stored first (reviewAsWritten). `false`: it is not, or that could not be read.
+ */
+async function confirmedAsReviewed(res: any, sc: any, { userId, trip, addToPlan }: { userId: string; trip: any; addToPlan: boolean }, id: string,
+  sent: { version: number; title: string; type: string; startsAt: string | null; endsAt: string | null; written?: string[]; exact?: string[] } | undefined): Promise<boolean> {
+  if (!sent) return false;
+  const { data: booking } = await sc.from("trip_reservations").select("*").eq("id", id).eq("trip_id", trip.id).eq("status", "confirmed").maybeSingle();
+  if (!booking) return false;
+  const kept = booking.extraction?.kept?.from === sent.version ? booking.extraction.kept : null, list = (fields?: string[]) => [...(fields ?? [])].sort().join();
+  const same = (a: string | null, b: string | null) => (a === null || b === null ? a === b : Date.parse(a) === Date.parse(b));
+  if (![sent.version + 1, ...(kept ? [Number(kept.at) + 1] : [])].includes(Number(booking.version))) return false;
+  if ((kept?.written ?? "") !== list(sent.written) || (kept?.exact ?? "") !== list(sent.exact)) return false;
+  if (booking.title !== sent.title || booking.type !== sent.type || !same(booking.starts_at, sent.startsAt) || !same(booking.ends_at, sent.endsAt)) return false;
+  let planItem = null;
+  if (addToPlan) {
+    ({ data: planItem } = await sc.from("trip_plan_items").select("*").eq("trip_id", trip.id).eq("source_type", "manual").eq("source_id", id).is("removed_at", null).maybeSingle());
+    if (!planItem || ["cancelled", "skipped"].includes(planItem.status) || !same(planItem.starts_at, booking.starts_at) || !same(planItem.ends_at, endForPlan(booking, planItem.notes ?? null).ends_at)) return false;
+  }
+  const tripVersion = await readTripVersion(sc, trip.id);
+  if (tripVersion !== null) setTripVersionHeader(res, tripVersion);
+  res.json({ reservation: bookingAnswer(userId, booking), planItem, ...(tripVersion !== null && { tripVersion }) });
+  return true;
+}
+import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js";

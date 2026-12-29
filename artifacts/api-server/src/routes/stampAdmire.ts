@@ -107,6 +107,7 @@ router.post("/stamps/:userStampId/admire", asyncHandler(async (req, res) => {
   const { error: insErr } = await sc
     .from("stamp_admires")
     .insert({ user_stamp_id: id, admirer_id: user.id });
+  if (insErr?.code === "23505") { res.json({ admired: true, duplicate: true }); return; } // the same tap was faster, and it told the owner
   if (insErr) { sendError(res, "db_error", insErr.message); return; }
 
   // Notify the owner — fire-and-forget.

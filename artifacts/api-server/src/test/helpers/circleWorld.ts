@@ -56,11 +56,12 @@ export function world(over: { fail?: (op: Op) => boolean; rpc?: (name: string, a
       if (kind === "delete") tables[table] = all.filter((r) => !rows.includes(r));
       if (kind !== "insert" && kind !== "upsert") return { data: structuredClone(rows), error: null };
       const keys = ({ circle_memberships: ["user_id", "other_id"], blocks: ["blocker_id", "blocked_id"], message_thread_members: ["thread_id", "user_id"] } as Row)[table] ?? ["id"];
-      const written = payload.filter((row) => {
+      const written = payload.flatMap((row) => { // as the database answers: the row that is stored now, with its id
         const there = kind === "upsert" ? all.find((r) => keys.every((k: string) => r[k] === row[k])) : undefined;
-        if (there && ignore) return false;
-        if (there) Object.assign(there, row); else all.push({ id: `row-${all.length}`, ...row });
-        return true;
+        if (there && ignore) return [];
+        const now: Row = there ? Object.assign(there, row) : { id: `row-${all.length}`, ...row };
+        if (!there) all.push(now);
+        return [now];
       });
       return { data: structuredClone(written), error: null };
     };

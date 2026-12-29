@@ -42,6 +42,14 @@ export function mapAcceptResultToAction(
     // Cancelled, expired or used-up link. A server older than the reason says this for an ended trip too.
     return { kind: 'set_gone', message: 'This invite link no longer works. Please ask the trip owner for a new one.' };
   }
+  if (result.error === 'invitation_pending') {
+    // They were invited by name. The link did not expire: their own invitation lets them in.
+    return { kind: 'alert', title: 'You are already invited', message: 'Open your invitation on the Trips tab and accept it to join.' };
+  }
+  if (result.error === 'invitation_closed') {
+    // Their own invitation was withdrawn or declined while they joined. The link itself still works.
+    return { kind: 'alert', title: 'Your invitation is no longer open', message: 'You can still use this link. Please try again.' };
+  }
   const message =
     result.error === 'not_authenticated'
       ? 'Please sign in and try again.'

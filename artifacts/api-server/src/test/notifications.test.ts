@@ -140,7 +140,7 @@ function makeFakeClient(state: FakeState = {}) {
       in(col: string, vals: any[])  { filters.push((r) => vals.includes(r[col])); return b; },
       is(col: string, val: any)     { filters.push((r) => val === null ? r[col] == null : r[col] === val); return b; },
       gt(col: string, val: any)     { filters.push((_r) => true); return b; }, // simplified
-      lt(col: string, val: any)     { filters.push((_r) => true); return b; },
+      lt(col: string, val: any)     { filters.push((_r) => true); return b; }, lte(_col: string, _val: any) { return b; },
       or(_expr: string)             { return b; }, // simplified
       ilike(col: string, pat: string) { return b; },
       order()  { return b; },

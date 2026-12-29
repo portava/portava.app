@@ -895,7 +895,7 @@ describe("the circle of an event and of a trip", () => {
       assert.equal((await told(w, ANA, "POST", point, POINT)).notices, inside ? "BCD" : "BC", role);
       assert.equal((await call(w, DAN, "GET", point)).status, inside ? 200 : 403, role);
       w.block(DAN, ANA);
-      assert.equal((await told(w, ANA, "POST", point, POINT)).notices, "BC", `${role} across a block with the host`);
+      assert.equal((await told(w, ANA, "POST", point, { venueLabel: "The next bridge" })).notices, "BC", `${role} across a block with the host`); // another point: the same one again tells nobody
     }
     assert.equal((await told(make({ fail: (op) => op.table === "event_roles" }), ANA, "POST", point, POINT)).notices, "", "who manages the event cannot be read");
   });

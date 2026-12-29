@@ -775,8 +775,8 @@ router.post("/posts", async (req, res) => {
   const { data, error } = result;
 
   if (error) {
-    req.log.error({ err: error }, "Failed to insert post");
-    sendError(res, "db_error", error.message);
+    const first = composerPublicationOperationId && (error as { code?: string }).code === '23505' ? await flagSc!.from('posts').select(POST_COLUMNS).eq('author_id', user.id).eq('composer_publication_operation_id', composerPublicationOperationId).maybeSingle() : null;
+    if (first?.data) await answerReplay(first.data); else { req.log.error({ err: error }, "Failed to insert post"); sendError(res, "db_error", error.message); } // sent twice at the same moment: the other one is the post
     return;
   }
   if (replayed) { await answerReplay(data); return; }
@@ -2834,12 +2834,12 @@ router.post("/posts/:postId/comments", async (req, res) => {
     }
   }
 
-  const { data: comment, error: insertErr } = await sc
-    .from("posts_comments")
-    .insert({ post_id: postId, user_id: user.id, body })
-    .select("id, post_id, user_id, body, created_at, updated_at")
-    .single();
-  if (insertErr) { sendError(res, "db_error", insertErr.message); return; }
+  const { data: comment, error: insertErr, repeated } = await storeComment(sc,
+    { post_id: postId, user_id: user.id, body },
+    req.get("Idempotency-Key"),
+  );
+
+  if (insertErr) { sendError(res, "db_error", insertErr.message); return; } if (!comment) { sendError(res, "not_found", "Comment not found"); return; } // it was stored before, and deleted since
 
   // Accurate count + sync — census-media §47: exact, and an unread count is answered null and named,
   // never stamped over the cached comment_count.
@@ -2852,7 +2852,7 @@ router.post("/posts/:postId/comments", async (req, res) => {
   // Write-time tagging for comments: enforce permissions, write rows, dispatch notifications.
   {
     const sc = getServiceClient();
-    if (sc && body.trim().length > 0) {
+    if (sc && !repeated && body.trim().length > 0) {
       try {
         const taggedIds = await processTagging({
           db: sc,
@@ -2904,7 +2904,7 @@ router.post("/posts/:postId/comments", async (req, res) => {
 
   // The post's author hears about the comment (after any @mention of them above,
   // which the dedup makes the one notification for that comment).
-  void notifyPostCommented(sc, { actorId: user.id, postId, authorId, commentId: (comment as any).id, body });
+  if (!repeated) void notifyPostCommented(sc, { actorId: user.id, postId, authorId, commentId: (comment as any).id, body });
 
   // Language detection for comment — fire-and-forget.
   if (body.trim()) {
@@ -2943,10 +2943,10 @@ router.patch("/posts/:postId/comments/:commentId", async (req, res) => {
   const { data: updated, error: updateErr } = await sc
     .from("posts_comments")
     .update({ body, updated_at: new Date().toISOString() })
-    .eq("id", commentId)
+    .eq("id", commentId).is("deleted_at", null) // it may have been deleted since it was read
     .select("id, post_id, user_id, body, created_at, updated_at")
-    .single();
-  if (updateErr) { sendError(res, "db_error", updateErr.message); return; }
+    .maybeSingle();
+  if (updateErr) { sendError(res, "db_error", updateErr.message); return; } if (!updated) { sendError(res, "not_found", "Comment not found"); return; }
 
   res.status(200).json({ ok: true, comment: updated });
 
@@ -2970,19 +2970,19 @@ router.delete("/posts/:postId/comments/:commentId", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   const { data: existing, error: existingErr } = await sc
-    .from("posts_comments").select("id, user_id")
-    .eq("id", commentId).eq("post_id", postId).is("deleted_at", null).maybeSingle();
+    .from("posts_comments").select("id, user_id, deleted_at") // a deleted one too: whoever may delete it asks again, and it is gone
+    .eq("id", commentId).eq("post_id", postId).maybeSingle();
   if (existingErr) { req.log.error({ err: existingErr }, "comment delete: comment read failed"); sendError(res, "db_error", existingErr.message); return; } if (!existing) { sendError(res, "not_found", "Comment not found"); return; } // census-media §47: an unread comment is not "not found"
 
   // Allow: comment author OR post owner
   if ((existing as any).user_id !== user.id) {
     const { data: postRow, error: postRowErr } = await sc.from("posts").select("author_id").eq("id", postId).maybeSingle(); if (postRowErr) { req.log.error({ err: postRowErr }, "comment delete: post read failed"); sendError(res, "db_error", postRowErr.message); return; } // §47: an unread post is not "forbidden"
     if (!postRow || (postRow as any).author_id !== user.id) {
-      sendError(res, "forbidden", "Cannot delete someone else's comment"); return;
+      if ((existing as any).deleted_at) sendError(res, "not_found", "Comment not found"); else sendError(res, "forbidden", "Cannot delete someone else's comment"); return;
     }
   }
 
-  const { error: softDeleteErr } = await sc.from("posts_comments").update({ deleted_at: new Date().toISOString() }).eq("id", commentId); if (softDeleteErr) { req.log.error({ err: softDeleteErr }, "comment delete: soft-delete refused"); sendError(res, "db_error", softDeleteErr.message); return; } // census-media §47: a refused delete is never ok:true
+  const { error: softDeleteErr } = await sc.from("posts_comments").update({ deleted_at: new Date().toISOString() }).eq("id", commentId).is("deleted_at", null); if (softDeleteErr) { req.log.error({ err: softDeleteErr }, "comment delete: soft-delete refused"); sendError(res, "db_error", softDeleteErr.message); return; } // census-media §47: a refused delete is never ok:true
 
   // census-media §47: an exact recount; an unread count is answered null and named, and is never stamped over
   // the cached comment_count.
@@ -3519,12 +3519,12 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
     }
   }
 
-  const { data: reply, error: insertErr } = await sc
-    .from("posts_comments")
-    .insert({ post_id: postId, user_id: user.id, body, parent_comment_id: commentId })
-    .select("id, post_id, user_id, body, created_at, updated_at, parent_comment_id")
-    .single();
-  if (insertErr) { sendError(res, "db_error", insertErr.message); return; }
+  const { data: reply, error: insertErr, repeated } = await storeComment(sc,
+    { post_id: postId, user_id: user.id, body, parent_comment_id: commentId },
+    req.get("Idempotency-Key"),
+  );
+
+  if (insertErr) { sendError(res, "db_error", insertErr.message); return; } if (!reply) { sendError(res, "not_found", "Comment not found"); return; } // it was stored before, and deleted since
 
   const { data: profile } = await sc.from("profiles").select("id, handle, name, avatar_url").eq("id", user.id).single();
 
@@ -3532,7 +3532,7 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
   {
     const scTagging = getServiceClient();
     const replyBody = (reply as any).body as string;
-    if (scTagging && replyBody.trim().length > 0) {
+    if (scTagging && !repeated && replyBody.trim().length > 0) {
       try {
         const taggedIds = await processTagging({
           db: scTagging,
@@ -3602,7 +3602,7 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
 
   // The parent comment's author, and the post's author when that is someone
   // else, hear about the reply (socialActivityNotifier.ts).
-  void notifyCommentReplied(sc, { actorId: user.id, postId, postAuthorId: authorId, parentCommentId: commentId, replyId: (reply as any).id, body });
+  if (!repeated) void notifyCommentReplied(sc, { actorId: user.id, postId, postAuthorId: authorId, parentCommentId: commentId, replyId: (reply as any).id, body });
 });
 
 /* ===========================================================================
@@ -3889,3 +3889,21 @@ import { leaveOut, leaveOutBoth, newestFirst, pageOf, readByIds, readByPairs, re
 /** A page of a feed. `cut`: it is short although the list goes on, because so much of what was looked at had to be left out. */
 interface ReadOn { data: any[] | null; error: any; cut?: boolean }
 const NOT_TO_THE_END = new Error("the page is short, but there are older posts that were not looked at");
+
+// ── A comment or reply that is sent again ────────────────────────────────────
+import { derivedUuid } from "../services/memory/memoryIdentity.js";
+
+/**
+ * Stores a comment or a reply once. The app sends an Idempotency-Key with what somebody wrote and keeps it until it hears
+ * that it was stored; the row's id follows from it, so the same words sent again meet the row they made before. That row is
+ * the answer (`repeated`: nobody is told a second time), or none is, when it was deleted since. Without a key, as from
+ * an older app, every request is a new comment.
+ */
+async function storeComment(sc: SupabaseClient, row: { post_id: string; user_id: string; body: string; parent_comment_id?: string }, key: string | undefined): Promise<{ data: any; error: { message: string } | null; repeated: boolean }> {
+  const columns = "id, post_id, user_id, body, created_at, updated_at, parent_comment_id";
+  const id = key && key.length <= 200 ? derivedUuid("post-comment-v1", JSON.stringify([row.user_id, row.post_id.toLowerCase(), row.parent_comment_id?.toLowerCase() ?? null, key, row.body])) : null;
+  const made = await sc.from("posts_comments").insert({ ...row, ...(id ? { id } : {}) }).select(columns).single();
+  if (!id || (made.error as { code?: string } | null)?.code !== "23505") return { data: made.data, error: made.error, repeated: false };
+  const stored = await sc.from("posts_comments").select(columns).eq("id", id).is("deleted_at", null).maybeSingle();
+  return { data: stored.data, error: stored.error, repeated: true };
+}

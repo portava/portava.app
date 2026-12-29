@@ -1,4 +1,4 @@
-import { canonicalOrigin } from '../../../constants/canonicalUrl.ts';
+import { isAppOrigin } from '../../../constants/canonicalUrl.ts';
 
 export type MediaShareRef = { objectType: 'POST' | 'MEDIA'; objectId: string };
 const route = /^\/(posts?|media-viewer)\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\/?$/i;
@@ -11,7 +11,7 @@ export function canonicalMediaLink(body: string | null | undefined): (MediaShare
   if (!last || /\s/.test(last)) return null;
   try {
     const url = new URL(last);
-    if (url.origin !== new URL(canonicalOrigin()).origin || url.username || url.password) return null;
+    if (!isAppOrigin(url.origin) || url.username || url.password) return null;
     const matched = route.exec(url.pathname);
     if (!matched) return null;
     return { objectType: matched[1].toLowerCase() === 'media-viewer' ? 'MEDIA' : 'POST', objectId: matched[2], caption: lines.join('\n').trim() || null };

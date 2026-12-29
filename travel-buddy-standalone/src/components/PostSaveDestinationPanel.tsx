@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx'; import { DraftDismiss, DraftInput } from './ui/Modal.tsx';
 import { PostSharePreview } from './PostReferenceCard.tsx';
 import { useSession } from '../context/SessionContext.tsx'; import { errorCopy } from '../lib/errorCopy.ts';
 import type { MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
@@ -74,14 +74,14 @@ export function PostSaveDestinationPanel({ postId, destination, active, showTitl
     {destination === 'profile' && <PostSharePreview target={{ legacyPostId: postId }} />}
     {destination === 'memory' && <>
       <Pressable accessibilityRole="radio" accessibilityState={{ checked: !selected }} disabled={busy} onPress={() => setSelected(null)} style={[s.option, !selected && s.selected]}><Text style={s.label}>Create a Memory</Text></Pressable>
-      {!selected && <TextInput accessibilityLabel="Memory name" placeholder="Name your Memory" value={title} onChangeText={setTitle} maxLength={120} editable={!busy} style={s.input} />}
+      {!selected && <DraftInput accessibilityLabel="Memory name" placeholder="Name your Memory" value={title} onChangeText={setTitle} maxLength={120} editable={!busy} style={s.input} />}
       {memories.map(m => <Pressable key={m.id} accessibilityRole="radio" accessibilityState={{ checked: selected === m.id }} disabled={busy}
         onPress={() => setSelected(m.id)} style={[s.option, selected === m.id && s.selected]}><Text style={s.label}>{m.title || 'Untitled Memory'}</Text><Text style={s.description}>{m.visibility.replaceAll('_', ' ')}</Text></Pressable>)}
       {loading && <ActivityIndicator accessible accessibilityLabel="Loading Memories" />}
       {listError && <><Text accessibilityRole="alert" style={s.error}>{listError}</Text><Pressable accessibilityRole="button" onPress={() => { const owner=ownerRef.current; if(owner?.isCurrent()) void load(owner); }}><Text style={s.link}>Retry Memories</Text></Pressable></>}
       {cursor && !loading && <Pressable accessibilityRole="button" onPress={() => { const owner=ownerRef.current; if(owner?.isCurrent()) void load(owner,cursor); }}><Text style={s.link}>Load more Memories</Text></Pressable>}
     </>}
-    <TextInput accessibilityLabel="Add a note" placeholder="Add a note (optional)" value={note} onChangeText={setNote} maxLength={500} multiline editable={!busy} style={s.input} />
+    <DraftInput accessibilityLabel="Add a note" placeholder="Add a note (optional)" value={note} onChangeText={setNote} maxLength={500} multiline editable={!busy} style={s.input} />
     {selected ? <Text style={s.description}>Uses this Memory’s existing audience: {memory?.visibility.replaceAll('_', ' ') ?? 'unchanged'}.</Text> : <View>
       <Text style={s.label}>Audience</Text>
       {[[false, 'Only me'], [true, 'Public']].map(([value,label]) => <Pressable key={String(value)} accessibilityRole="radio" accessibilityState={{ checked: publicAudience === value }} disabled={busy}
@@ -92,7 +92,7 @@ export function PostSaveDestinationPanel({ postId, destination, active, showTitl
     <Pressable accessibilityRole="button" accessibilityLabel={destination === 'memory' ? 'Save post to Memory' : destination === 'profile' ? 'Publish repost' : 'Publish Highlight'} accessibilityState={{ busy }} disabled={busy || !ownerRef.current?.isCurrent()} style={[s.save, busy && { opacity: .6 }]} onPress={() => void save()}>
       {busy ? <ActivityIndicator color="white" /> : <Text style={s.saveText}>{destination === 'memory' ? 'Save to Memory' : destination === 'profile' ? 'Publish repost' : 'Publish Highlight'}</Text>}
     </Pressable>
-    <Pressable accessibilityRole="button" disabled={busy} onPress={onCancel} style={s.option}><Text style={s.label}>Back</Text></Pressable>
+    <DraftDismiss accessibilityRole="button" disabled={busy} onPress={onCancel} style={s.option}><Text style={s.label}>Back</Text></DraftDismiss>
   </FormScrollView>;
 }
 const s = StyleSheet.create({ container: { padding: space.lg, gap: space.md }, title: { fontSize: 24, fontWeight: '700', color: color.ink },

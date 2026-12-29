@@ -394,7 +394,7 @@ describe("a person's identity across a block, in what a trip answers", () => {
     ["a pending invitation in the members", "carl", EVE, ALICE, `/api/trips/${TRIP}/members`,
       (b, id) => { const m = [...b.members, ...b.invited].find((u: any) => u.id === id); return { handle: m.handle, name: m.name, photo: m.avatarUrl }; },
       (id) => ({ handle: `h${id.slice(0, 4)}`, name: id.slice(0, 4), photo: `p/${id}` }), () => ({ handle: "", name: "", photo: null })],
-    ["the join requests", "alice", EVE, DORA, "/api/trips/join-requests",
+    ["the join requests, to a co-host", "carl", EVE, DORA, "/api/trips/join-requests",
       (b, id) => { const r = b.requests.find((q: any) => q.id === (id === EVE ? "99999999-0000-4000-8000-000000000001" : "99999999-0000-4000-8000-000000000003")); return { status: r.status, handle: r.user?.handle, photo: r.user?.avatarUrl }; },
       (id) => ({ status: "pending", handle: `h${id.slice(0, 4)}`, photo: `p/${id}` }), () => ({ status: "pending", handle: undefined, photo: undefined })],
     ["who came by an invite link", "alice", BOB, CARL, `/api/trips/${TRIP}/invite-links`,
@@ -429,22 +429,24 @@ describe("a person's identity across a block, in what a trip answers", () => {
   const id = { alice: ALICE, carl: CARL };
 
   for (const [name, viewer, other, control, path, row, named, bare] of DOORS) {
+    // A co-host answers requests to join. The organizer is not offered one across a block of theirs (tripPlaceDecisions.db.test.ts).
+    const crewAt = () => { const s = crew(); if (path.endsWith("/join-requests")) s.trip_members.find((m: any) => m.trip_id === TRIP && m.user_id === CARL)!.role = "co_host"; return s; };
     it(`${name}: everybody is named without a block (control)`, async () => {
-      await withServer(crew(), new Set(), async (port) => {
+      await withServer(crewAt(), new Set(), async (port) => {
         const r = await call(port, "GET", path, viewer);
         assert.equal(r.status, 200, JSON.stringify(r.body));
         assert.deepEqual([row(r.body, other), row(r.body, control)], [named(other), named(control)]);
       });
     });
     for (const [who, by, whom] of [["the viewer blocked them", id[viewer], other], ["they blocked the viewer", other, id[viewer]]] as const) it(`${name}: ${who}`, async () => {
-      await withServer(Object.assign(crew(), { blocks: [{ blocker_id: by, blocked_id: whom }] }), new Set(), async (port) => {
+      await withServer(Object.assign(crewAt(), { blocks: [{ blocker_id: by, blocked_id: whom }] }), new Set(), async (port) => {
         const r = await call(port, "GET", path, viewer);
         assert.equal(r.status, 200, JSON.stringify(r.body));
         assert.deepEqual([row(r.body, other), row(r.body, control)], [bare(other), named(control)]);
       });
     });
     it(`${name}: blocks that cannot be read name nobody else, and keep every row`, async () => {
-      await withServer(crew(), new Set(["blocks:list"]), async (port) => {
+      await withServer(crewAt(), new Set(["blocks:list"]), async (port) => {
         const r = await call(port, "GET", path, viewer);
         assert.equal(r.status, 200, JSON.stringify(r.body));
         assert.deepEqual([row(r.body, other), row(r.body, control)], [bare(other), bare(control)]);

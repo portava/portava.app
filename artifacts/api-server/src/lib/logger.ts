@@ -6,7 +6,7 @@ import pino from "pino";
 export function requestLogPath(url: string | undefined): string | undefined {
   const path = url?.split(/[?#]/, 1)[0].replace(/(\/admin\/deletion-requests\/+)[^/]+/i, "$1:user");
   if (!path) return path;
-  const link = /\/(invite|invite-link|share-link|event-passport)\/+/i.exec(path);
+  const link = /\/(invite|invite-link|share-link|event-passport|passport\/+event)\/+/i.exec(path);
   if (!link) return path;
   const prefix = path.slice(0, link.index + link[0].length);
   const action = /\/(accept|preview)\/?$/i.exec(path.slice(prefix.length));

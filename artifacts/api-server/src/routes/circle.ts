@@ -1052,7 +1052,7 @@ router.get("/circle/contexts/:type/:id/my-presence", async (req, res) => {
   const shaped = shapePresence(snippet, effectivePresence, visibilityMode, isStale, { type, id });
   // Override: viewer always has full access to their own row
   shaped.canMessage = false;
-  shaped.canViewProfile = true; if (effectivePresence?.status) shaped.status = effectivePresence.status as string; // their own call for help too, which others never read
+  shaped.canViewProfile = true; if (effectivePresence?.status) { shaped.status = effectivePresence.status as string; shaped.statusLabel = effectivePresence.status_label ?? null; } // their own call for help too, which others never read
 
   res.status(200).json(shaped);
 });
@@ -1101,25 +1101,8 @@ router.post("/circle/contexts/:type/:id/presence", async (req, res) => {
   const memberOk = await isAcceptedMember(sc, user.id, type as ContextType, id);
   if (!memberOk) { sendError(res, "forbidden", "Not a member of this context"); return; }
 
-  // Compute expires_at based on context end time
-  let expiresAt: string | null = null;
-  if (type === "trip") {
-    const { data: trip } = await sc.from("trips").select("end_date").eq("id", id).maybeSingle();
-    if ((trip as any)?.end_date) {
-      const end = new Date((trip as any).end_date + "T23:59:59Z");
-      end.setUTCHours(end.getUTCHours() + TRIP_PRESENCE_TTL_HOURS);
-      expiresAt = end.toISOString();
-    }
-  } else {
-    const { data: event } = await sc.from("events").select("ends_at").eq("id", id).maybeSingle();
-    if ((event as any)?.ends_at) {
-      const end = new Date((event as any).ends_at);
-      end.setUTCHours(end.getUTCHours() + EVENT_PRESENCE_TTL_HOURS);
-      expiresAt = end.toISOString();
-    }
-  }
-
   const upsertPayload: Record<string, unknown> = {
+    ...(await presenceEnd(sc, type as ContextType, id)),
     user_id:      user.id,
     context_type: type,
     context_id:   id,
@@ -1131,7 +1114,6 @@ router.post("/circle/contexts/:type/:id/presence", async (req, res) => {
   if (parsed.data.statusLabel !== undefined)      upsertPayload["status_label"]      = parsed.data.statusLabel;
   if (parsed.data.approximateLabel !== undefined) upsertPayload["approximate_label"] = parsed.data.approximateLabel;
   if (parsed.data.venueLabel !== undefined)       upsertPayload["venue_label"]       = parsed.data.venueLabel;
-  if (expiresAt !== null)                         upsertPayload["expires_at"]        = expiresAt;
 
   const { data, error } = await sc
     .from("circle_presence")
@@ -1239,7 +1221,7 @@ router.post("/circle/contexts/:type/:id/check-in", async (req, res) => {
   // and refusing after it has committed would invite a duplicate on retry. The
   // failure is stated instead -- ERROR log plus `presenceUpdated` in the body,
   // the same shape routes/blocks.ts uses for its `cleanup` residue.
-  const [checkinResult, presenceResult] = await Promise.all([
+  const ends = await presenceEnd(sc, type as ContextType, id); const [checkinResult, presenceResult] = await Promise.all([
     sc.from("circle_checkins").insert(checkinPayload).select("id, checkin_type, created_at").maybeSingle(),
     // Update presence snapshot
     sc.from("circle_presence").upsert(
@@ -1247,7 +1229,7 @@ router.post("/circle/contexts/:type/:id/check-in", async (req, res) => {
         user_id:          user.id,
         context_type:     type,
         context_id:       id,
-        status:           parsed.data.checkinType,
+        status:           parsed.data.checkinType, ...ends,
         venue_label:      parsed.data.venueLabel        ?? null,
         approximate_label: parsed.data.approximateLabel ?? null,
         checked_in:       true,
@@ -1305,7 +1287,7 @@ router.post("/circle/contexts/:type/:id/check-in", async (req, res) => {
     id:          (checkinResult.data as any)?.id           ?? null,
     checkinType: (checkinResult.data as any)?.checkin_type ?? null,
     createdAt:   (checkinResult.data as any)?.created_at   ?? null,
-    presenceUpdated: !presenceErr,
+    presenceUpdated: !presenceErr && !isOver(ends), // after the trip or event nobody sees it
   });
 });
 
@@ -1410,7 +1392,7 @@ router.get("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
   const memberOk = await isAcceptedMember(sc, user.id, type as ContextType, id);
   if (!memberOk) { sendError(res, "forbidden", "Not a member of this context"); return; }
 
-  const { data } = await sc
+  const { data, error } = await sc
     .from("circle_meeting_points")
     .select("id, venue_label, approximate_label, description, created_at, updated_at")
     .eq("context_type", type)
@@ -1418,7 +1400,7 @@ router.get("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
     .eq("is_active", true)
     .order("created_at", { ascending: false })
     .limit(1)
-    .maybeSingle();
+    .maybeSingle(); if (error) { sendError(res, "db_error", error.message); return; } // not read is not "there is none"
 
   if (!data) {
     res.status(200).json({ meetingPoint: null });
@@ -1451,7 +1433,7 @@ const MeetingPointSchema = z.object({
 });
 
 router.post("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
-  const auth = await requireUser(req, res);
+  const askedAt = new Date().toISOString(); const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
   const sc = getServiceClient();
@@ -1470,32 +1452,15 @@ router.post("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
     return;
   }
 
-  // Deactivate any existing active meeting point
-  const { error: deactivateErr } = await sc
-    .from("circle_meeting_points")
-    .update({ is_active: false, updated_at: new Date().toISOString() })
-    .eq("context_type", type)
-    .eq("context_id", id)
-    .eq("is_active", true);
-  if (deactivateErr) { sendError(res, "db_error", deactivateErr.message); return; }
-
-  const { data, error } = await sc
-    .from("circle_meeting_points")
-    .insert({
-      context_type:     type,
-      context_id:       id,
-      host_user_id:     user.id,
-      venue_label:      parsed.data.venueLabel        ?? null,
-      approximate_label: parsed.data.approximateLabel ?? null,
-      description:      parsed.data.description       ?? null,
-      is_active:        true,
-    })
-    .select("id, venue_label, approximate_label, description, created_at, updated_at")
-    .maybeSingle();
-
+  // The one that was there goes and the new one comes in one step; of two at once, the one that was asked last stands.
+  const { outcome, point: data, error } = await decideMeetingPoint(sc, "set", type, id, user.id, askedAt, {
+    venue_label: parsed.data.venueLabel ?? null, approximate_label: parsed.data.approximateLabel ?? null, description: parsed.data.description ?? null });
   if (error) { sendError(res, "db_error", error.message); return; }
+  if (outcome === "overtaken") { sendError(res, "conflict", MEETING_POINT_CHANGED); return; }
 
-  void writeAuditEvent(sc, {
+  // The same point again (a second tap, or a lost reply) is there already, and nobody hears of it twice.
+  const news = outcome !== "same";
+  if (news) void writeAuditEvent(sc, {
     actorUserId: user.id,
     contextType: type,
     contextId:   id,
@@ -1503,7 +1468,7 @@ router.post("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
   });
 
   // Notifications + Telegraph card (fire-and-forget)
-  void (async () => {
+  if (news) void (async () => {
     try {
       const [memberIds, actorName, contextTitle] = await Promise.all([
         getAcceptedMemberIds(sc, type as ContextType, id),
@@ -1540,7 +1505,7 @@ router.post("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
 // ── PATCH /circle/contexts/:type/:id/meeting-point (host only) ────────────────
 
 router.patch("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
-  const auth = await requireUser(req, res);
+  const askedAt = new Date().toISOString(); const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
   const sc = getServiceClient();
@@ -1559,24 +1524,17 @@ router.patch("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
     return;
   }
 
-  const updatePayload: Record<string, unknown> = { updated_at: new Date().toISOString() };
-  if (parsed.data.venueLabel !== undefined)       updatePayload["venue_label"]       = parsed.data.venueLabel;
-  if (parsed.data.approximateLabel !== undefined) updatePayload["approximate_label"] = parsed.data.approximateLabel;
-  if (parsed.data.description !== undefined)      updatePayload["description"]       = parsed.data.description;
+  const fields: Record<string, string | null> = {};
+  if (parsed.data.venueLabel !== undefined)       fields["venue_label"]       = parsed.data.venueLabel;
+  if (parsed.data.approximateLabel !== undefined) fields["approximate_label"] = parsed.data.approximateLabel;
+  if (parsed.data.description !== undefined)      fields["description"]       = parsed.data.description;
 
-  const { data, error } = await sc
-    .from("circle_meeting_points")
-    .update(updatePayload)
-    .eq("context_type", type)
-    .eq("context_id", id)
-    .eq("is_active", true)
-    .select("id, venue_label, approximate_label, description, created_at, updated_at")
-    .maybeSingle();
-
+  const { outcome, point: data, error } = await decideMeetingPoint(sc, "change", type, id, user.id, askedAt, fields);
   if (error) { sendError(res, "db_error", error.message); return; }
-  if (!data) { sendError(res, "not_found", "No active meeting point found"); return; }
+  if (outcome === "overtaken") { sendError(res, "conflict", MEETING_POINT_CHANGED); return; }
+  if (!data) { sendError(res, "not_found", "No active meeting point found"); return; } const news = outcome !== "same"; // as for a new one
 
-  void writeAuditEvent(sc, {
+  if (news) void writeAuditEvent(sc, {
     actorUserId: user.id,
     contextType: type,
     contextId:   id,
@@ -1584,7 +1542,7 @@ router.patch("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
   });
 
   // Notifications + Telegraph card (fire-and-forget) — same pattern as POST /meeting-point
-  void (async () => {
+  if (news) void (async () => {
     try {
       const [memberIds, actorName, contextTitle] = await Promise.all([
         getAcceptedMemberIds(sc, type as ContextType, id),
@@ -1620,7 +1578,7 @@ router.patch("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
 // ── DELETE /circle/contexts/:type/:id/meeting-point (host only) ───────────────
 
 router.delete("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
-  const auth = await requireUser(req, res);
+  const askedAt = new Date().toISOString(); const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
   const sc = getServiceClient();
@@ -1633,15 +1591,12 @@ router.delete("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
   const hostOk = await isContextHost(sc, user.id, type as ContextType, id);
   if (!hostOk) { sendError(res, "forbidden", "Only the host can remove meeting points"); return; }
 
-  const { error: removeErr } = await sc
-    .from("circle_meeting_points")
-    .update({ is_active: false, updated_at: new Date().toISOString() })
-    .eq("context_type", type)
-    .eq("context_id", id)
-    .eq("is_active", true);
+  const { outcome, error: removeErr } = await decideMeetingPoint(sc, "remove", type, id, user.id, askedAt, {});
   if (removeErr) { sendError(res, "db_error", removeErr.message); return; }
+  if (outcome === "overtaken") { sendError(res, "conflict", MEETING_POINT_CHANGED); return; }
+  const news = outcome === "removed"; // there was none any more: the wanted state is there
 
-  void writeAuditEvent(sc, {
+  if (news) void writeAuditEvent(sc, {
     actorUserId: user.id,
     contextType: type,
     contextId:   id,
@@ -1650,7 +1605,7 @@ router.delete("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
   });
 
   // Notify members that the meeting point was cleared (fire-and-forget)
-  void (async () => {
+  if (news) void (async () => {
     try {
       const [memberIds, actorName, contextTitle] = await Promise.all([
         getAcceptedMemberIds(sc, type as ContextType, id),
@@ -1695,7 +1650,9 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
     }
   }
 
-  // Update presence with needs_help=true (upsert)
+  // Update presence with needs_help=true (upsert). It ends with the trip or event, and has no end when that is over already:
+  // whoever asked for help keeps seeing that they did. The call does not wait long to learn when.
+  const ends = await needHelpWithin(needHelpDeadline(NEED_HELP_CONFIRM.waitMs), presenceEnd(sc, type as ContextType, id)).catch((): { expires_at?: string | null } => ({}));
   const { error: presenceErr } = await sc
     .from("circle_presence")
     .upsert(
@@ -1703,7 +1660,7 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
         user_id:      user.id,
         context_type: type,
         context_id:   id,
-        status:       "needs_help",
+        status:       "needs_help", ...(isOver(ends) ? { expires_at: null } : ends),
         needs_help:   true,
         last_seen_at: new Date().toISOString(),
         updated_at:   new Date().toISOString(),
@@ -1987,14 +1944,16 @@ router.get("/circle/compass-suggestions", async (req, res) => {
 // before the session ends.  This prevents stale "active" badges lingering
 // after the user closes the app.
 //
-// - Sets status = "paused" on every active circle_presence row for the caller.
+// - Pauses the caller's LIVE presence (status "active") in every context. A
+//   check-in, or a call for help, is something they told their circle: it stays.
+// - A pause that comes late leaves what was renewed since it was asked for.
 // - Notifies other members of each affected context (fire-and-forget).
-// - Does NOT delete presence — the user can resume without re-joining.
+// - Does NOT delete presence.
 //
 // Idempotent: calling it while already paused is a no-op (returns 200).
 
 router.post("/circle/pause-on-session-end", async (req, res) => {
-  const auth = await requireUser(req, res);
+  const askedAt = new Date().toISOString(); const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
   const sc = getServiceClient();
@@ -2002,41 +1961,27 @@ router.post("/circle/pause-on-session-end", async (req, res) => {
 
   if (!await requireFeatureEnabled(res, sc)) return;
 
-  // Fetch all active (non-paused) presence rows for the caller.
-  //
-  // `paused` was NOT a member of circle_presence_status_check
-  // (active | arrived | with_group | leaving | safe | needs_help) until
-  // migration 2298 admitted it. Until then the `.neq` below excluded nothing
-  // and — far worse — the UPDATE that follows was rejected 23514 on every
-  // press, so this endpoint has always returned db_error and Circle sharing
-  // could never actually be paused. The same rejected write sits on the
-  // deactivation path at routes/profile.ts:1413. 2298 is the fix; the code
-  // here was already saying the right thing.
-  const { data: presenceRows, error: fetchErr } = await sc
+  // One write decides, and what it changed is what is told: a row that a newer
+  // check-in renewed is neither paused nor announced as paused. ("paused" is
+  // admitted by circle_presence_status_check since migration 2298.)
+  const { data: presenceRows, error: updateErr } = await sc
     .from("circle_presence")
-    .select("context_type, context_id")
+    .update({ status: "paused", updated_at: new Date().toISOString() })
     .eq("user_id", user.id)
-    .neq("status", "paused");
+    .eq("status", "active")
+    .lte("updated_at", askedAt)
+    .select("context_type, context_id");
 
-  if (fetchErr) { sendError(res, "db_error", fetchErr.message); return; }
+  if (updateErr) { sendError(res, "db_error", updateErr.message); return; }
 
   if (!presenceRows || presenceRows.length === 0) {
-    // Already paused or not sharing in any context — idempotent OK.
+    // Already paused, checked in, or not sharing in any context — idempotent OK.
     res.status(200).json({ paused: 0 });
     return;
   }
 
-  // Bulk-update all active rows to "paused".
-  const { error: updateErr } = await sc
-    .from("circle_presence")
-    .update({ status: "paused", updated_at: new Date().toISOString() })
-    .eq("user_id", user.id)
-    .neq("status", "paused");
-
-  if (updateErr) { sendError(res, "db_error", updateErr.message); return; }
-
   // Owner decision A: the store's copies go with the rows' status.
-  revokeAllCirclePresence(user.id);
+  for (const row of presenceRows as any[]) revokeCirclePresence(user.id, row.context_type, row.context_id);
 
   // Audit one entry per affected context (fire-and-forget).
   for (const row of presenceRows as any[]) {
@@ -2411,3 +2356,62 @@ const NEED_HELP_MESSAGE: Readonly<Record<NeedHelpHostAlert, string>> = {
   uncertain: "Your request for help is saved, but we could not confirm whether your host was alerted. Please contact them directly.",
   unreachable: "Your request for help is saved, but your host can't receive alerts right now. Please contact them directly.",
 };
+
+/** When a presence in this context stops being shown: a while after the trip or event. Empty when it cannot be read, so that an end that is known stays. */
+async function presenceEnd(sc: any, type: ContextType, id: string): Promise<{ expires_at?: string | null }> {
+  const { data, error } = type === "trip" ? await sc.from("trips").select("end_date").eq("id", id).maybeSingle() : await sc.from("events").select("ends_at").eq("id", id).maybeSingle();
+  if (error || !data) return {};
+  const at = type === "trip" ? data.end_date && `${data.end_date}T23:59:59Z` : data.ends_at;
+  if (!at) return { expires_at: null };
+  const end = new Date(at);
+  if (Number.isNaN(end.getTime())) return {};
+  end.setUTCHours(end.getUTCHours() + (type === "trip" ? TRIP_PRESENCE_TTL_HOURS : EVENT_PRESENCE_TTL_HOURS));
+  return { expires_at: end.toISOString() };
+}
+
+const isOver = (ends: { expires_at?: string | null }): boolean => !!ends.expires_at && Date.parse(ends.expires_at) <= Date.now();
+
+const MEETING_POINT_CHANGED = "The meeting point was changed just now, so this was not saved. Take a look at it first.";
+const MEETING_POINT_COLUMNS = "id, venue_label, approximate_label, description, created_at, updated_at";
+type MeetingPointDecision = { outcome: "set" | "changed" | "same" | "removed" | "none" | "overtaken"; point?: any; error?: { message: string } };
+
+/**
+ * Sets, changes or removes the one meeting point of a context: circle_meeting_point_decide (4479). `same` when that very
+ * point is there, `overtaken` when something that was asked later is stored already. Without the function the newest
+ * active point counts and the others are taken away.
+ */
+async function decideMeetingPoint(sc: any, action: "set" | "change" | "remove", type: string, id: string, hostId: string, askedAt: string, fields: Record<string, string | null>): Promise<MeetingPointDecision> {
+  const { data, error } = await sc.rpc("circle_meeting_point_decide", { p_action: action, p_context_type: type, p_context_id: id, p_host: hostId, p_asked: askedAt, p_fields: fields });
+  if (!error) return data?.outcome ? data : { outcome: "none", error: { message: "circle_meeting_point_decide gave no answer" } };
+  if (error.code !== "PGRST202" && error.code !== "42883") return { outcome: "none", error };
+
+  const active = () => sc.from("circle_meeting_points").select(MEETING_POINT_COLUMNS).eq("context_type", type).eq("context_id", id).eq("is_active", true).order("created_at", { ascending: false }).order("id", { ascending: false });
+  const takeAway = () => sc.from("circle_meeting_points").update({ is_active: false, updated_at: new Date().toISOString() }).eq("context_type", type).eq("context_id", id).eq("is_active", true);
+  if (action === "remove") {
+    const gone = await takeAway().select("id");
+    return gone.error ? { outcome: "none", error: gone.error } : { outcome: Array.isArray(gone.data) && gone.data.length === 0 ? "none" : "removed" };
+  }
+  const says = (p: any) => Object.entries(fields).every(([name, value]) => (p[name] ?? null) === value);
+  const before = await active();
+  if (before.error) return { outcome: "none", error: before.error };
+  const [newest, ...others] = (before.data ?? []) as any[];
+  if (newest && others.length === 0 && says(newest)) return { outcome: "same", point: newest };
+  if (action === "change") {
+    if (!newest) return { outcome: "none" };
+    const { data: point, error: notStored } = await sc.from("circle_meeting_points").update({ ...fields, updated_at: new Date().toISOString() }).eq("id", newest.id).eq("is_active", true).select(MEETING_POINT_COLUMNS).maybeSingle();
+    if (notStored) return { outcome: "none", error: notStored };
+    if (!point) return { outcome: "overtaken" };
+    if (others.length > 0) await takeAway().neq("id", newest.id);
+    return { outcome: "changed", point };
+  }
+  const { error: notTaken } = await takeAway();
+  if (notTaken) return { outcome: "none", error: notTaken };
+  const { data: point, error: notStored } = await sc.from("circle_meeting_points").insert({ context_type: type, context_id: id, host_user_id: hostId, ...fields, is_active: true }).select(MEETING_POINT_COLUMNS).maybeSingle();
+  if (notStored) return { outcome: "none", error: notStored };
+  // Another one may have been set meanwhile. The newest stays; when all say the same, the oldest, which is announced already.
+  const after = await active();
+  if (after.error || !Array.isArray(after.data) || after.data.length === 0) return { outcome: "set", point };
+  const stays = after.data.every(says) ? after.data.at(-1) : after.data[0], go = after.data.filter((p: any) => p !== stays).map((p: any) => p.id);
+  if (go.length > 0) await takeAway().in("id", go);
+  return stays.id === point?.id ? { outcome: "set", point } : says(stays) ? { outcome: "same", point: stays } : { outcome: "overtaken" };
+}

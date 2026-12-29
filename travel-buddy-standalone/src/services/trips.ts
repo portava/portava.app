@@ -286,7 +286,7 @@ export interface CreateTripInput {
   showHeaderPublicly?: boolean;
 }
 
-export async function createTrip(input: CreateTripInput): Promise<TripRow | null> {
+/** `idempotencyKey` is the key of one tap: send it again with a second try, and the server answers with the trip it made for the first. */ export async function createTrip(input: CreateTripInput, idempotencyKey?: string): Promise<TripRow | null> {
   if (!isSupabaseConfigured) return null;
 
   // Get a fresh session token (refreshes only when near expiry).
@@ -305,7 +305,7 @@ export async function createTrip(input: CreateTripInput): Promise<TripRow | null
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${token}`, ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
     },
     body: JSON.stringify({
       title: input.title,
@@ -721,9 +721,11 @@ export async function revokeInviteLink(tripId: string, linkId: string): Promise<
 
 /**
  * Request access to a private trip. The server creates a pending access
- * request that the trip owner can approve or deny.
+ * request that the trip owner can approve or deny. `ok` means that a request
+ * waits; `alreadyMember`, that none is needed; `said` is the server's own word
+ * for a refusal.
  */
-export async function requestTripAccess(tripId: string): Promise<{ ok: boolean }> {
+export async function requestTripAccess(tripId: string): Promise<{ ok: boolean; alreadyMember?: true; said?: string }> {
   const token = await freshToken();
   if (!token) return { ok: false };
   const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -735,7 +737,9 @@ export async function requestTripAccess(tripId: string): Promise<{ ok: boolean }
         Authorization: `Bearer ${token}`,
       },
     });
-    return { ok: res.ok };
+    const body = await res.json().catch(() => null) as { status?: unknown; message?: unknown } | null;
+    if (res.ok) return body?.status === 'already_member' ? { ok: false, alreadyMember: true } : { ok: true };
+    return typeof body?.message === 'string' ? { ok: false, said: body.message } : { ok: false };
   } catch {
     return { ok: false };
   }

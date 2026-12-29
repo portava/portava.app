@@ -523,12 +523,13 @@ router.patch("/admin/stamps/catalog/:id/activate-version", asyncHandler(async (r
     return;
   }
   const { versionId, notes } = parsed.data;
-
+  const { data: before, error: beforeErr } = await sc.from("universal_stamp_catalog").select("status, active_version_id").eq("id", id).maybeSingle();
+  if (beforeErr) { sendError(res, "db_error", beforeErr.message); return; }
   // Approve the version row.
   // Guard: .neq("status","approved") ensures a second call with the same
   // versionId finds no matching row and returns null — preventing a duplicate
   // audit log entry.
-  const { data: versionRow, error: vErr } = await sc
+  let { data: versionRow, error: vErr } = await sc
     .from("stamp_artwork_versions")
     .update({
       status:              "approved",
@@ -561,7 +562,7 @@ router.patch("/admin/stamps/catalog/:id/activate-version", asyncHandler(async (r
       return;
     }
 
-    // Already approved — idempotent success, no duplicate audit log.
+    // Already approved, and the picture of the stamp — idempotent success, no duplicate audit log.
     const { data: existingCatalog, error: catFetchErr } = await sc
       .from("universal_stamp_catalog")
       .select()
@@ -578,22 +579,41 @@ router.patch("/admin/stamps/catalog/:id/activate-version", asyncHandler(async (r
       return;
     }
 
-    res.json({ entry: existingCatalog, version: existingVersion });
-    return;
+    if ((existingCatalog as any).status === "approved" && (existingCatalog as any).active_version_id === versionId) {
+      res.json({ entry: existingCatalog, version: existingVersion });
+      return;
+    }
+    // Approved earlier, but the stamp is rejected or shows another picture: approve it again and go on. The new time tells
+    // a bulk approval that is just taking its own approval of this picture back that this one is newer (publishCandidate.ts).
+    const { data: renewed, error: renewErr } = await sc.from("stamp_artwork_versions")
+      .update({ status: "approved", reviewed_by_admin_id: adminId, reviewed_at: new Date().toISOString() })
+      .eq("id", versionId).eq("catalog_id", id).select("id, public_url").maybeSingle();
+    if (renewErr) { sendError(res, "db_error", renewErr.message); return; }
+    versionRow = renewed ?? existingVersion;
   }
 
-  // Update catalog entry: set active version, approve status
-  const { data: catalogRow, error: catErr } = await sc
+  // Update catalog entry: set active version, approve status. Only while it is as this request found it: a rejection, or
+  // another picture, that came in between is newer.
+  let update = sc
     .from("universal_stamp_catalog")
     .update({
       active_version_id: versionId,
       status:            "approved",
       updated_at:        new Date().toISOString(),
     })
-    .eq("id", id)
-    .select()
-    .maybeSingle();
-
+    .eq("id", id);
+  if (before) {
+    const shown = (before as any).active_version_id;
+    update = update.eq("status", (before as any).status);
+    update = shown ? update.eq("active_version_id", shown) : update.is("active_version_id", null);
+  }
+  const { data: catalogRow, error: catErr } = await update.select().maybeSingle();
+  if (!catErr && !catalogRow && before) {
+    const { data: now } = await sc.from("universal_stamp_catalog").select().eq("id", id).maybeSingle();
+    if ((now as any)?.status === "approved" && (now as any).active_version_id === versionId) { res.json({ entry: now, version: versionRow }); return; } // the same activation was faster
+    sendError(res, "conflict", "Somebody else has decided about this stamp in the meantime. Look at it again before you decide.");
+    return;
+  }
   if (catErr || !catalogRow) {
     sendError(res, "db_error", catErr?.message ?? "Catalog update failed");
     return;
@@ -677,7 +697,7 @@ router.patch("/admin/stamps/catalog/:id/reject", asyncHandler(async (req, res) =
   }
 
   invalidateCatalogCache((data as any).canonical_location_key, (data as any).stamp_type);
-
+  // Its open picture jobs need nothing here: the worker paints and publishes nothing for a rejected stamp (generationWorker.ts).
   await writeAuditLog(sc, adminId, "reject", {
     catalogId: id,
     notes:     parsed.data.reason,
@@ -700,10 +720,13 @@ router.post("/admin/stamps/catalog/:id/regenerate", asyncHandler(async (req, res
   // Non-fatal on failure: the regenerate still proceeds, but the failure must
   // be observable in server logs — otherwise stale candidate versions silently
   // remain visible to the generation worker.
-  const { error: versionArchiveErr } = await sc
+  // The pictures of a job that is just being worked on stay: they are the new ones, no other job will be made below.
+  const old = await oldCandidates(sc, id);
+  const { error: versionArchiveErr } = old.error || old.ids.length === 0 ? old : await sc
     .from("stamp_artwork_versions")
     .update({ status: "archived" })
     .eq("catalog_id", id)
+    .in("id", old.ids)
     .eq("status", "candidate");
 
   if (versionArchiveErr) {
@@ -776,6 +799,9 @@ router.post("/admin/stamps/catalog/:id/regenerate", asyncHandler(async (req, res
       return;
     }
   }
+
+  // The stamp waits for a picture again BEFORE there is a job for it: the worker puts the job of a rejected stamp away.
+  const { error: waitErr } = await waitForPictureAgain(sc, id);
 
   // Reset failed jobs to queued (admin action also resets the auto-requeue cap).
   //
@@ -857,17 +883,15 @@ router.post("/admin/stamps/catalog/:id/regenerate", asyncHandler(async (req, res
     return;
   }
 
-  // Reset catalog status to pending_artwork if it was rejected.
+  // Reset catalog status to pending_artwork if it was rejected or archived.
+  // That is done above; only when it failed there it is tried once more, because
+  // by now a newer rejection could be what it finds.
   // The error is intentionally non-fatal: the queue insert already succeeded,
   // so the regeneration job is live. A catalog-reset failure leaves the status
   // stale (e.g. still "rejected") but does not lose the job. We log the error
   // so operators can observe and correct the stale status — the audit log alone
   // records the queue action but not whether this secondary step succeeded.
-  const { error: catalogResetErr } = await sc
-    .from("universal_stamp_catalog")
-    .update({ status: "pending_artwork", updated_at: new Date().toISOString() })
-    .eq("id", id)
-    .eq("status", "rejected");
+  const { error: catalogResetErr } = waitErr ? await waitForPictureAgain(sc, id) : { error: null };
 
   if (catalogResetErr) {
     console.error(
@@ -911,6 +935,12 @@ router.post("/admin/stamps/queue/:jobId/requeue", asyncHandler(async (req, res) 
   const admin = await requireAdmin(req, res);
   if (!admin) return;
   const { userId: adminId, sc } = admin;
+
+  // A rejected or archived stamp waits for a picture again first: otherwise the worker would put the job away.
+  const { data: failed, error: failedErr } = await sc.from("stamp_generation_queue").select("catalog_id")
+    .eq("id", jobId).in("status", ["retryable_failed", "permanently_failed"]).maybeSingle();
+  const waitErr = failedErr ?? (failed ? (await waitForPictureAgain(sc, (failed as any).catalog_id)).error : null);
+  if (waitErr) { sendError(res, "db_error", waitErr.message); return; }
 
   const { data, error } = await sc
     .from("stamp_generation_queue")
@@ -1295,7 +1325,7 @@ router.post("/admin/stamps/catalog/:id/merge-into/:targetId", asyncHandler(async
   // reached once every earner has been re-pointed and earn_count carried over.
   const { error: archiveSourceErr } = await sc
     .from("universal_stamp_catalog")
-    .update({ status: "archived", updated_at: new Date().toISOString() })
+    .update({ status: "archived", earn_count: 0, updated_at: new Date().toISOString() }) // its earns were handed over: they are not counted again if it comes back
     .eq("id", sourceId);
 
   if (archiveSourceErr) {
@@ -1611,3 +1641,23 @@ router.post("/admin/stamps/criteria/backfill-globe-trotters", asyncHandler(async
 }));
 
 export default router;
+
+/** An administrator asks for new pictures of a stamp that was rejected or put away: it waits for one again. */
+function waitForPictureAgain(sc: any, catalogId: string): PromiseLike<{ error: any }> {
+  return sc.from("universal_stamp_catalog").update({ status: "pending_artwork", updated_at: new Date().toISOString() })
+    .eq("id", catalogId).in("status", ["rejected", "archived"]);
+}
+
+/**
+ * The candidate pictures of a stamp that new ones are to replace. The worker stores its pictures while its job is still
+ * `generating`, and approves one after that: a candidate that is not older than such a job may be its own and is left out. The
+ * candidates are read before the job, so one that is stored after this look is not in the answer either.
+ */
+async function oldCandidates(sc: any, catalogId: string): Promise<{ ids: string[]; error: any }> {
+  const { data: candidates, error } = await sc.from("stamp_artwork_versions").select("id, created_at").eq("catalog_id", catalogId).eq("status", "candidate");
+  if (error) return { ids: [], error };
+  const { data: jobs, error: jobErr } = await sc.from("stamp_generation_queue").select("created_at, locked_until").eq("catalog_id", catalogId).eq("status", "generating");
+  if (jobErr) return { ids: [], error: jobErr };
+  const painting = ((jobs ?? []) as any[]).find((job) => !(job.locked_until != null && Date.parse(job.locked_until) < Date.now())); // as below: a lock that has run out is nobody's
+  return { ids: ((candidates ?? []) as any[]).filter((c) => !painting || Date.parse(c.created_at) < Date.parse(painting.created_at)).map((c) => c.id), error: null };
+}

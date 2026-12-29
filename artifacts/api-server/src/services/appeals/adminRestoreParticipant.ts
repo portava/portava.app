@@ -127,7 +127,7 @@ export function isApprovedRestorationSource(source: string): boolean {
 
 /** Trip statuses after which only the retained record is restored (tripStatus.ts: terminal or past). */
 export const ENDED_TRIP_STATUSES: readonly string[] = Object.freeze(["completed", "archived", "cancelled"]);
-export const LIVE_TRIP_STATUSES: readonly string[] = Object.freeze(["planning", "active"]);
+export const LIVE_TRIP_STATUSES: readonly string[] = Object.freeze(["planning", "upcoming", "active"]);
 
 /**
  * What an upheld trip-membership appeal restores, decided from the removal

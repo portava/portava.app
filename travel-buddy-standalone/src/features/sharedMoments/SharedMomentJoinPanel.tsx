@@ -38,10 +38,10 @@ export function SharedMomentJoinPanel({ preview, onJoined }: { preview: SharedMo
   const request = async () => {
     if (busy) return;
     setBusy('request');
-    const ok = await requestToJoinSharedMoment(moment.id);
+    const now = await requestToJoinSharedMoment(moment.id);
     setBusy(null);
-    if (!ok) { Alert.alert('Couldn’t send your request', 'Please try again.'); return; }
-    setStatus('requested');
+    if (!now) { Alert.alert('Couldn’t send your request', 'Please try again.'); return; }
+    if (now === 'accepted') onJoined(); else setStatus(now); // an invitation may have come first
   };
 
   return (

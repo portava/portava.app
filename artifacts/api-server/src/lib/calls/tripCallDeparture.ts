@@ -5,7 +5,7 @@
  * The seat ends as an ordinary leave, never as `removed`: that state is final, and would keep the person out of the
  * same room after a real return.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { logger } from "../logger.js";
 import { applyEvent, type RoomAdminPort } from "./callReconciler.js";
 import { makeCallStore } from "./callStoreAdapter.js";
 import { livekitEnvStatus, makeRoomAdmin, readLivekitEnv } from "./livekitService.js";
@@ -31,4 +31,25 @@ export async function endTripCallSeat(
   if (rooms) await rooms.removeParticipant!(session.roomName, userId);
   await applyEvent(store, rooms ?? { endRoom: async () => {} }, session, { type: "END" }, now, true);
   return "ended";
+}
+
+/** Replaced in tests. Whoever took the person off the trip does not wait longer than this for the call provider. */
+export const tripCallEffects: { rooms: () => RoomAdminPort | null; waitMs: number } = { rooms: () => configuredRooms(), waitMs: 3_000 };
+
+/**
+ * For a removal that is already stored: never throws, and does not hold up its answer for long. The place is read once
+ * more, by the rule of the sweep: somebody who is on the trip again keeps the seat, and without an answer nobody is taken
+ * out. The sweep finishes what fails here.
+ */
+export async function withdrawFromTripCall(sc: SupabaseClient, tripId: string, userId: string): Promise<void> {
+  const trip = tripId.toLowerCase(), person = userId.toLowerCase();
+  const work = (async () => {
+    if ((await makeCallStore(sc).readTripPlaces!(trip, [person])).has(person)) return;
+    await endTripCallSeat(sc, trip, person, { rooms: tripCallEffects.rooms() });
+  })().catch((err: unknown) => {
+    logger.error({ err, tripId, userId }, "trip call: a seat without a place was not ended; the next sweep tries again");
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([work, new Promise((done) => { timer = setTimeout(done, tripCallEffects.waitMs); })]);
+  clearTimeout(timer);
 }

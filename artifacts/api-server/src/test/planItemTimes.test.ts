@@ -1817,10 +1817,10 @@ describe("a move by Autopilot", () => {
     assert.deepEqual([m.r.blocked, m.at.shownStart, knownMoments(m.at).startsAt], [[], "2031-05-10T19:30:00", "2031-05-10T12:30:00.000Z"]);
   });
 
-  it("moves an item from where it stands now, not to an hour worked out from an older one", async () => {
+  it("leaves an item that stands elsewhere since the suggestion was made, and does not work out another hour for it", async () => {
     plan(dinner({ day_date: "2031-05-10", starts_at: "2031-05-10T20:00:00+00:00" }));
     const m = await shift(30, { starts_at: "2031-05-10T19:00:00+00:00", ends_at: "2031-05-10T21:00:00+00:00" });
-    assert.deepEqual([m.row.starts_at, m.row.ends_at], ["2031-05-10T20:30:00+00:00", null], "nor does it get back an end that was taken away since");
+    assert.deepEqual([m.r.applied, m.r.blocked, m.row.starts_at, m.row.ends_at], [0, ["Dinner: it was changed after this was suggested, so it stays as it is"], "2031-05-10T20:00:00+00:00", null], "nor does it get back an end that was taken away since");
   });
 
   it("moves nothing and says so where nobody can tell the hour", async () => {

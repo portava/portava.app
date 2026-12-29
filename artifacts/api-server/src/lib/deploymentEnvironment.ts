@@ -114,12 +114,12 @@ export function supabaseRefOf(url: string | undefined): string | null {
 export const PRODUCTION_API_HOST = "portava.replit.app";
 
 /**
- * Every host production answers on: the Replit name and the public domain in front of the same deployment
- * (rumazi.com, since 2026-11; travel-buddy-standalone/eas.json's production profile and .replit name it). Kept
- * identical to scripts/deployment-env-guard.sh's host alternation and to KNOWN_DEPLOYMENTS in
+ * Every host that is production's: the Replit name, the public domain, and the Render service whose API
+ * travel-buddy-standalone/eas.json's production profile and .replit name. Kept identical to
+ * scripts/deployment-env-guard.sh's host alternation and to KNOWN_DEPLOYMENTS in
  * travel-buddy-standalone/src/lib/deploymentConsistency.ts (scripts/src/beta-deployment-guard.test.ts).
  */
-export const PRODUCTION_API_HOSTS: readonly string[] = [PRODUCTION_API_HOST, "rumazi.com"];
+export const PRODUCTION_API_HOSTS: readonly string[] = [PRODUCTION_API_HOST, "rumazi.com", "rumazi-production-api.onrender.com"];
 
 /** The beta API / web origin host (the expected name of the Replit fork; docs/ops/beta-runtime-runbook.md). */
 export const BETA_API_HOST = "portava-beta.replit.app";

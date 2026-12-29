@@ -114,6 +114,21 @@ export function classifyPhotoReason(reason: string | null | undefined): PhotoRea
   return 'unknown';
 }
 
+/** A photo, or the answer that a place has none: asking again would only pay the provider twice. */
+export const PHOTO_KEEP_MS = 24 * 60 * 60 * 1000;
+/** Our own server did not answer, so no provider said anything. */
+export const PHOTO_RETRY_SOON_MS = 30 * 1000;
+/** The provider could not say. Each new question may cost, and an account or a key is not repaired in seconds. */
+export const PHOTO_RETRY_LATER_MS = 10 * 60 * 1000;
+
+/** How long an answer without a photo may stand before the same place is asked about again. */
+export function photoMissKeptMs(reason: string | null | undefined): number {
+  // The second one depends only on what was asked, and the same question is the same cache entry.
+  if (reason === 'no_photo_found' || reason === 'unverified_place_identity') return PHOTO_KEEP_MS;
+  if (reason === 'proxy_unreachable' || reason === 'proxy_http_error') return PHOTO_RETRY_SOON_MS;
+  return PHOTO_RETRY_LATER_MS;
+}
+
 export interface PhotoOutageRecord {
   provider: PhotoProvider;
   reason: string;

@@ -154,7 +154,7 @@ function makeFakeClient(state: FakeState = {}) {
       upsert(row: any, _opts?: any) { pendingInsert = row; return b; },
       delete() { pendingDelete = true; return b; },
       eq(col: string, val: any)    { filters.push((r) => r[col] === val); return b; },
-      neq(col: string, val: any)   { filters.push((r) => r[col] !== val); return b; },
+      neq(col: string, val: any)   { filters.push((r) => r[col] !== val); return b; }, lte(col: string, val: any) { filters.push((r) => r[col] == null || r[col] <= val); return b; },
       in(col: string, vals: any[]) { filters.push((r) => vals.includes(r[col])); return b; },
       is(col: string, val: any)    { filters.push((r) => val === null ? r[col] == null : r[col] === val); return b; },
       gt()    { return b; },

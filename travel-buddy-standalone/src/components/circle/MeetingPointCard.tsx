@@ -5,18 +5,17 @@ import {
   Pressable,
   StyleSheet,
   Linking,
-  TextInput,
   ActivityIndicator,
   Platform,
 } from 'react-native';
-import { Modal } from '../ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../ui/ClockRoom.tsx';
+import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../ui/ClockRoom.tsx';
 import { showAlert } from '../../lib/showAlert.ts';
 import { currentWebAlert } from '../../lib/webAlert.ts';
 import { endSafeReturnCheck } from '../safeReturn/useSafeReturnSetup.ts';
 import { KeyboardSafeView } from '../ui/KeyboardSafeView.tsx';
 import { MapPin, ExternalLink, Edit2, X, Check, Search } from 'lucide-react-native';
 import type { MeetingPoint } from '../../services/circle.ts';
-import { postMeetingPoint, patchMeetingPoint } from '../../services/circle.ts';
+import { getMeetingPoint, postMeetingPoint, patchMeetingPoint } from '../../services/circle.ts';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import type { Place } from '../../lib/location/placeTypes.ts';
 import { color, radius, type as t, avatar } from '../../theme/tokens.ts';
@@ -25,7 +24,7 @@ interface Props {
   meetingPoint: MeetingPoint | null;
   contextType: 'trip' | 'event';
   contextId: string;
-  onUpdate: (mp: MeetingPoint) => void;
+  onUpdate: (mp: MeetingPoint | null) => void;
   showUpdateAction?: boolean;
 }
 
@@ -125,6 +124,13 @@ export function MeetingPointCard({
       } else if (res.status === 403) {
         showAlert('Not allowed', 'Only the host can update the meeting point.');
         setEditOpen(false);
+      } else if (res.status === 409 || res.status === 404) {
+        // Changed or removed from somewhere else meanwhile: show what is there now.
+        const now = await getMeetingPoint(contextType, contextId);
+        if (now.ok) onUpdate(now.data.meetingPoint ?? null);
+        showAlert('Not saved', now.ok ? 'The meeting point was just changed. Take a look before you change it again.'
+          : 'The meeting point was just changed, and the new one could not be loaded. Refresh this page before you change it again.');
+        setEditOpen(false);
       } else {
         showAlert('Could not save', 'Please try again.');
       }
@@ -195,17 +201,17 @@ export function MeetingPointCard({
         animationType="slide"
         presentationStyle="pageSheet"
         onRequestClose={() => setEditOpen(false)}
-      ><ClockRoom sheet />
+      ><ClockRoom sheet /><DraftChoices now={[editState.venueLabel, editState.lat, editState.lng]} />
         <KeyboardSafeView offset={insets.top}>
           <View style={m.header}>
-            <Pressable
+            <DraftDismiss
               onPress={() => setEditOpen(false)}
               hitSlop={11}
               accessibilityRole="button"
               accessibilityLabel="Close meeting point editor"
             >
               <X size={22} color={color.ink} aria-hidden />
-            </Pressable>
+            </DraftDismiss>
             <Text style={m.title}>{sheetTitle}</Text>
             <Pressable
               ref={saveButton}
@@ -250,7 +256,7 @@ export function MeetingPointCard({
 
             <View style={m.field}>
               <Text style={m.fieldLabel}>Area or landmark (optional)</Text>
-              <TextInput
+              <DraftInput
                 style={m.input}
                 value={editState.approximateLabel}
                 onChangeText={(v) => setEditState((p) => ({ ...p, approximateLabel: v }))}
@@ -260,7 +266,7 @@ export function MeetingPointCard({
             </View>
             <View style={m.field}>
               <Text style={m.fieldLabel}>Notes (optional)</Text>
-              <TextInput
+              <DraftInput
                 style={[m.input, m.textarea]}
                 value={editState.description}
                 onChangeText={(v) => setEditState((p) => ({ ...p, description: v }))}

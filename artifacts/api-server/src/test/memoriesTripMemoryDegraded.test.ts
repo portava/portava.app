@@ -126,7 +126,7 @@ function makeClient(store: Record<string, any[]>, failReads: Set<string>) {
   }
   return {
     from(table: string) { return chain(table); },
-    rpc: async () => ({ data: null, error: { message: "no rpc" } }),
+    rpc: async () => ({ data: null, error: { code: "PGRST202", message: "no rpc" } }),
     storage: { from: () => ({ remove: async () => ({ data: null, error: null }) }) },
     auth: { getUser: async (token: string) => ({ data: { user: { id: token } }, error: null }) },
   };

@@ -242,7 +242,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
 
   // Monotonically-increasing counter so stale async callbacks from an old
   // load() call can detect they've been superseded and bail out safely.
-  const loadIdRef = React.useRef(0);
+  const loadIdRef = React.useRef(0); const pageRequest = React.useRef<AbortController | null>(null);  // the one read this list waits for
   const [scopeRevision, setScopeRevision] = useState(0);
   const renderedScope = currentDiscoveryScope(); const account = currentAccountKey();
   useEffect(() => {
@@ -268,7 +268,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   // Always keep the ordinary place page current, including its coverage. `keep`: the rows that may stay when a return gets no answer.
   const load = useCallback(async (isRefresh = false, keep: ForYouItem[] | null = null) => {
     if (!destination) return;
-    const myId = ++loadIdRef.current;
+    const myId = ++loadIdRef.current; pageRequest.current?.abort(); const { signal } = pageRequest.current = new AbortController();
     const stale = () => loadIdRef.current !== myId;
 
     if (!isRefresh) setLoading(true);
@@ -278,7 +278,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     const osmPromise = getDiscoveryPlaces(
       destination, 'for_you',
       { radiusKm: 25, openNow: false, minRating: null, sortBy: sortBy ?? null, ...(intentMode ? { intentMode } : {}) },
-      1, contextMode, null, null, null, lat, lng, nearestUserLat, nearestUserLng,
+      1, contextMode, null, null, null, lat, lng, nearestUserLat, nearestUserLng, false, undefined, { signal, onScreen: true },
     );
 
     // Show OSM content the instant it resolves — clears skeleton immediately.
@@ -316,7 +316,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     setSource(cachedResult?.places.length ? 'osm' : 'none');
     setOsmPartial(cachedResult?.refusal?.coverage === 'partial');
     void load(cachedResult !== null);
-    return () => { loadIdRef.current += 1; };
+    return () => { loadIdRef.current += 1; pageRequest.current?.abort(); };
   }, [load, forYouPde, scopeRevision]); // eslint-disable-line react-hooks/exhaustive-deps
   useReadOnReturn(() => { void load(true, baseline.filter(row => nobodyGave(row.place))); }, personalized.length === 0, [lat, lng, nearestUserLat, nearestUserLng].some((at) => at != null));  // while Compass's list is the one on the screen, it asks for itself (useCompassFeed)
   const handleRefresh = () => {

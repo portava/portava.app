@@ -78,13 +78,13 @@ export interface ResolvedEventPassport {
 export type EventPassportResult<T> =
   | { ok: true; enabled: true; data: T }
   | { ok: true; enabled: false; data: null }
-  | { ok: false; enabled: true; data: null; message: string; outage: boolean };
+  | { ok: false; enabled: true; data: null; message: string; outage: boolean; /** Sharing was stopped while this share was being made: nothing is shared, and sharing again is possible. */ stopped?: boolean };
 
 function disabled<T>(): EventPassportResult<T> {
   return { ok: true, enabled: false, data: null };
 }
-function failed<T>(message: string, outage: boolean): EventPassportResult<T> {
-  return { ok: false, enabled: true, data: null, message, outage };
+function failed<T>(message: string, outage: boolean, stopped = false): EventPassportResult<T> {
+  return { ok: false, enabled: true, data: null, message, outage, ...(stopped ? { stopped } : {}) };
 }
 
 /** A server status that means "could not check", not "no". */
@@ -112,7 +112,7 @@ async function call<T>(
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
     const body = await res.json().catch(() => null);
-    if (!res.ok) return failed<T>(body?.message ?? `API ${res.status}`, isOutageStatus(res.status));
+    if (!res.ok) return failed<T>(body?.message ?? `API ${res.status}`, isOutageStatus(res.status), res.status === 409);
     // The server's explicit "capability is off" envelope.
     if (body && body.enabled === false) return disabled<T>();
     const data = pick(body);

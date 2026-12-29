@@ -1883,8 +1883,8 @@ export function joinLayoverCrew(sessionId: string, crewId: string): Promise<Crew
   return crewAction(airportUrl('sessions', sessionId, 'crew', crewId, 'join'));
 }
 
-export function leaveLayoverCrew(sessionId: string): Promise<CrewActionOutcome> {
-  return crewAction(airportUrl('sessions', sessionId, 'crew', 'leave'));
+export function leaveLayoverCrew(sessionId: string, /** The crew on the screen: one that was formed or joined since stays, however late this request arrives. */ crewId: string): Promise<CrewActionOutcome> {
+  return crewAction(airportUrl('sessions', sessionId, 'crew', 'leave'), { crewId });
 }
 
 // ── §25.2 / census L269 — Layover Discovery ───────────────────────────────────

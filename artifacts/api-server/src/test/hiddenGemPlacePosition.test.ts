@@ -330,16 +330,19 @@ describe("loadGemPlaceContext", () => {
 
 describe("asking about a place, one after the other", () => {
   const ask = (key: string, over: Row = {}) => call("/v1/media/view-requests", "reader", { subjectId: PLACES[key]!.id, claimFamily: "crowd.level", question: "Is it busy?", city: "Da Nang", ...over });
+  /** The id of a request follows from its place, which the caller names; everything else has to be the same. */
+  const withoutItsId = (a: Awaited<ReturnType<typeof ask>>) => ({ ...a, headers: { ...a.headers, etag: undefined }, text: a.text.replace(/"requestId":"[0-9a-f-]{36}"/, '"requestId":"its id"') });
   const optins = { media_view_request_optins: [{ contributor_id: AUTHOR, opted_in: true, eligible: true, city: "Da Nang" }] };
 
   it("a view request near a gem is answered as any other, twice, with the same reads; and is given to nobody", async () => {
     const run = async (key: string, over: Row = {}) => {
       use([gemRow()], optins);
-      const answers = [await ask(key, over), await ask(key, over)];
+      const answers = [await ask(key, over), await ask(key, over), await ask(key, { ...over, question: "Is it raining?" })].map(withoutItsId);
       return { answers, reads: [...world.reads], tasks: world.tables.intel_mission_candidates!, ledger: world.tables.media_view_requests! };
     };
     const far = await run("far");
-    assert.deepEqual(far.answers.map((a) => a.status), [201, 409]);
+    assert.deepEqual(far.answers.map((a) => a.status), [201, 201, 409]);
+    assert.equal(far.answers[1]!.text, far.answers[0]!.text, "the same again is answered as the first one");
     assert.equal(JSON.parse(far.answers[0]!.text).recipientCount, 1);
     assert.deepEqual([far.tasks.length, far.tasks[0]!.status, far.ledger[0]!.recipient_count], [1, "candidate", 1]);
     for (const [key, over] of [["gem", {}], ["nextCell", {}], ["gem", { city: "Hoi An" }], ["far", { lat: PLACES.gem!.latitude, lng: PLACES.gem!.longitude }]] as Array<[string, Row]>) {

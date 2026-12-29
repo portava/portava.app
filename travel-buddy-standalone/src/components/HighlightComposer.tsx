@@ -9,7 +9,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, Pressable, StyleSheet, Switch,
   Image, ActivityIndicator,
-} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss } from './ui/Modal.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion } from '../services/tagging.ts';
@@ -263,16 +263,17 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
   const canSubmit = !!mediaUri && !submitting;
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
+    <Modal dirty={submitting ? false /* closing stops the sharing, and must do so at once */ : Boolean(caption) || undefined} visible={visible} transparent animationType="slide" onRequestClose={close}>
+      <DraftChoices now={[vis, expiresInHours, loc]} saved={['public', 24, { source: 'none' }]} />
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={close} accessible={false} importantForAccessibility="no" />
+        <DraftDismiss style={StyleSheet.absoluteFill} onPress={close} accessible={false} importantForAccessibility="no" />
         <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
           <View style={s.grab} />
           <View style={s.head}>
             <Text style={s.headTitle}>New Highlight</Text>
-            <Pressable onPress={close} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close new highlight">
+            <DraftDismiss onPress={close} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close new highlight">
               <X size={18} color={color.ink} />
-            </Pressable>
+            </DraftDismiss>
           </View>
 
           {/* Content-sized, shrinking only past the sheet's 90% cap. `flex: 1` (basis 0) inside this content-sized

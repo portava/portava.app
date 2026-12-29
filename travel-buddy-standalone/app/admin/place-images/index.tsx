@@ -16,10 +16,9 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
-import { Modal } from '../../../src/components/ui/Modal.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
+import { Modal, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { CachedImage } from '../../../src/components/CachedImage';
 import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -198,7 +197,10 @@ function PlaceImageReviewSheet({
   const [rejectReason, setRejectReason] = useState('');
 
   useEffect(() => {
-    if (!visible || !visualId) { setDetail(null); setShowReplace(false); return; }
+    if (!visible || !visualId) { // nothing begun about this picture is there for the next one
+      setDetail(null); setShowReplace(false); setReplaceUrl(''); setReplaceType('official'); setShowRejectForm(false); setRejectReason('');
+      return;
+    }
     setLoading(true);
     getPlaceImageDetail(visualId).then((res) => {
       if (res.ok) setDetail(res.data);
@@ -280,14 +282,14 @@ function PlaceImageReviewSheet({
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable accessible={false} style={sc.backdrop} onPress={onClose} />
+      <DraftDismiss accessible={false} style={sc.backdrop} onPress={onClose} />
       <View style={[sc.sheet, { paddingBottom: insets.bottom + space.md }]}>
         {/* Header */}
         <View style={sc.sheetHeader}>
           <Text style={sc.sheetTitle}>Image Review</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10} style={sc.closeBtn}>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10} style={sc.closeBtn}>
             <X size={20} color={color.ink} />
-          </Pressable>
+          </DraftDismiss>
         </View>
 
         <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
@@ -383,7 +385,7 @@ function PlaceImageReviewSheet({
               {showRejectForm && (
                 <View style={sc.replaceForm}>
                   <Text style={sc.sectionLabel}>Reject Image — Enter Reason</Text>
-                  <TextInput
+                  <DraftInput
                     style={sc.input}
                     value={rejectReason}
                     onChangeText={setRejectReason}
@@ -404,13 +406,13 @@ function PlaceImageReviewSheet({
                         : <Text style={sc.actionBtnText}>Confirm Reject</Text>
                       }
                     </Pressable>
-                    <Pressable accessibilityRole="button"
+                    <DraftDismiss accessibilityRole="button"
                       style={[sc.actionBtn, sc.actionGray]}
                       onPress={() => setShowRejectForm(false)}
                       disabled={!!busy}
                     >
                       <Text style={sc.actionBtnText}>Cancel</Text>
-                    </Pressable>
+                    </DraftDismiss>
                   </View>
                 </View>
               )}
@@ -419,7 +421,7 @@ function PlaceImageReviewSheet({
               {showReplace && (
                 <View style={sc.replaceForm}>
                   <Text style={sc.sectionLabel}>Replace Image</Text>
-                  <TextInput
+                  <DraftInput
                     style={sc.input}
                     value={replaceUrl}
                     onChangeText={setReplaceUrl}
@@ -428,7 +430,7 @@ function PlaceImageReviewSheet({
                     autoCapitalize="none"
                     keyboardType="url"
                   />
-                  <TextInput
+                  <DraftInput
                     style={sc.input}
                     value={replaceType}
                     onChangeText={setReplaceType}
@@ -486,14 +488,14 @@ function PlaceImageReviewSheet({
                   </Pressable>
                 )}
 
-                <Pressable accessibilityRole="button" accessibilityState={{ expanded: showReplace }}
+                <DraftDismiss accessibilityRole="button" accessibilityState={{ expanded: showReplace }}
                   style={[sc.actionBtn, sc.actionGray]}
-                  onPress={() => setShowReplace((v) => !v)}
+                  onPress={() => { if (showReplace) { setReplaceUrl(''); setReplaceType('official'); } setShowReplace((v) => !v); }}
                   disabled={!!busy}
                 >
                   <RefreshCw size={14} color="#fff" />
                   <Text style={sc.actionBtnText}>Replace</Text>
-                </Pressable>
+                </DraftDismiss>
               </View>
             </>
           )}

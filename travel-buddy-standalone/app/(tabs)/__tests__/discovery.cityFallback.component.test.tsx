@@ -28,7 +28,7 @@
  */
 
 import React from 'react';
-import { act, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { saveSortForCategory } from '../../../src/components/discovery/discoveryFilterStorage.ts';
 import DiscoveryHub from '../discovery.tsx';
 
@@ -414,7 +414,28 @@ describe('Category link', () => {
 
   it('counts from the same destination as the selected tab', async () => {
     await renderHub();
-    expect(counts()[0].slice(6)).toEqual([35.68, 139.69]);
+    expect(counts()[0].slice(6)).toEqual([35.68, 139.69, expect.any(AbortSignal)]);
+  });
+
+  it('counts nothing again when another tab with the same sort is opened', async () => {
+    await renderHub();
+    expect(counts()).toHaveLength(1);
+    await act(async () => { await fireEvent.press(screen.getByText('Nightlife')); });
+    expect(screen.queryByTestId('tab-coords')).toBeNull(); // the tab did change
+    expect(counts()).toHaveLength(1);
+  });
+
+  it('stops counting a city as soon as another one is chosen, and counts that one once it has settled', async () => {
+    const view = await renderHub();
+    const [tokyo] = counts();
+    expect(tokyo[8].aborted).toBe(false);
+    mockLocationState = { place: { city: 'Osaka', country: 'Japan' }, coords: { lat: 34.69, lng: 135.5 } };
+    await view.rerender(<DiscoveryHub />);
+    expect(shownCity()).toBe('Osaka');
+    expect(tokyo[8].aborted).toBe(true);
+    expect(counts()).toHaveLength(1);
+    await act(async () => { await new Promise((done) => setTimeout(done, 600)); }); // longer than the pause before the counts
+    expect(counts().slice(1).map((call: unknown[]) => [call[0], call[6], call[7]])).toEqual([['Osaka', 34.69, 135.5]]);
   });
 
   it('asks once more only when a later link brings a saved sort', async () => {

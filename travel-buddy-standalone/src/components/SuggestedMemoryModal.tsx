@@ -10,7 +10,7 @@ import React, { useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet,
   TextInput, ActivityIndicator,
-} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from './ui/ClockRoom.tsx';
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from './ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { X, MapPin, Globe, Users, Eye, Lock, Shield } from 'lucide-react-native';
 import type { PassportMemory, MemoryVisibility } from '../services/passportStamps.ts';
@@ -98,14 +98,14 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
   };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet /><DraftChoices now={[visibility]} saved={['private']} />
       <KeyboardSafeView offset={insets.top}>
         <View style={s.header}>
           <View style={s.headerLeft}>
             <Shield size={18} color={color.signal} />
             <Text style={s.headerTitle}>Memory suggestion</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close suggested memory" onPress={onClose} hitSlop={11}><X size={22} color={color.ink} /></Pressable>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close suggested memory" onPress={onClose} hitSlop={11}><X size={22} color={color.ink} /></DraftDismiss>
         </View>
 
         <View style={s.body}>
@@ -137,7 +137,7 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
           {/* Title */}
           <Text style={s.fieldLabel}>Memory title</Text>
           {editing ? (
-            <TextInput
+            <DraftInput
               style={s.input}
               value={title}
               onChangeText={setTitle}

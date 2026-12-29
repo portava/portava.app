@@ -10,7 +10,7 @@ export type FieldStyle = { file: string; line: number; name: string; node: ts.Ob
 type Sheet = { variable: string; name: string; node: ts.ObjectLiteralExpression };
 type Parsed = { source: ts.SourceFile; sheets: Sheet[]; imports: Map<string, string> };
 
-const FIELD = /^(TextInput|SmartInput)$/;
+const FIELD = /^(TextInput|DraftInput|SmartInput)$/;
 const lineOf = (source: ts.SourceFile, node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
 
 /** The line height a style ends up with: text sizes bring one along, `lineHeight: undefined` takes it away. */
@@ -51,7 +51,7 @@ export function fieldStyles(files: string[], root: string, multi = false): Field
   const read = (file: string) => cache.get(file) ?? (cache.set(file, parse(file, readFileSync(file, 'utf8'))), cache.get(file)!);
   const found: FieldStyle[] = [];
   for (const file of files) {
-    if (!/\b(TextInput|SmartInput)\b/.test(readFileSync(file, 'utf8'))) continue;
+    if (!/\b(TextInput|DraftInput|SmartInput)\b/.test(readFileSync(file, 'utf8'))) continue;
     const { source, sheets, imports } = read(file);
     const take = (f: string, name: string, node: ts.ObjectLiteralExpression, at: ts.Node) =>
       found.push({ file: relative(root, f), line: lineOf(read(f).source, node), name, node, usedAt: `${relative(root, file)}:${lineOf(source, at)}` });

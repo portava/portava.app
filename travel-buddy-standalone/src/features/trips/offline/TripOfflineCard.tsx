@@ -165,7 +165,7 @@ function OfflineTrip({
         </View>
       </View>
 
-      {stored && c && !staleness?.stale && c.plans.filter(p=>(p.status==='confirmed' || p.status==='active') && p.mayChange!==false).map(plan=>{
+      {stored && c && !staleness?.stale && c.plans.filter(p=>(p.status==='confirmed' || p.status==='moved' || p.status==='active') && p.mayChange!==false).map(plan=>{
         const queued=pending.some(e=>e.op.type==='COMPLETE_ACTIVITY' && e.op.payload.item_id===plan.id);
         return <Pressable key={plan.id} accessibilityRole="button" disabled={busy!==null || queued}
           style={s.button} testID={'trip-offline-complete-'+plan.id}

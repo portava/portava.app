@@ -34,15 +34,30 @@ describe('deploymentConsistencyProblem', () => {
     assert.equal(problem({ supabaseUrl: PROD_DB, apiBaseUrl: PROD_API, webOrigin: PROD_API }), null);
   });
 
-  it("production build on the public domain (eas.json's production profile since 2026-11): runs", () => {
-    assert.equal(problem({ supabaseUrl: PROD_DB, apiBaseUrl: PROD_DOMAIN, webOrigin: PROD_DOMAIN }), null);
-    assert.equal(problem({ supabaseUrl: PROD_DB, apiBaseUrl: `${PROD_DOMAIN}/`, webOrigin: 'https://RUMAZI.com' }), null);
-    // the Replit name and the public domain are the same deployment
-    assert.equal(problem({ supabaseUrl: PROD_DB, apiBaseUrl: PROD_DOMAIN, webOrigin: PROD_API }), null);
+  it('production API with the public domain as its web origin: runs', () => {
+    const api = 'https://rumazi-production-api.onrender.com';
+    for (const webOrigin of [PROD_DOMAIN, 'https://RUMAZI.com/', 'https://www.rumazi.com', api]) {
+      assert.equal(problem({ supabaseUrl: PROD_DB, apiBaseUrl: api, webOrigin }), null);
+      assert.equal(problem({ supabaseUrl: PROD_DB, apiBaseUrl: api, webOrigin, deploymentEnv: 'production' }), null);
+    }
+  });
+
+  it('REFUSED: the public website as the API, whatever the rest names (it has none since December 2026)', () => {
+    for (const apiBaseUrl of [PROD_DOMAIN, 'https://www.rumazi.com', 'https://RUMAZI.com./api']) {
+      for (const supabaseUrl of [PROD_DB, BETA_DB, undefined]) {
+        for (const deploymentEnv of [undefined, 'production', 'beta']) {
+          assert.ok(problem({ supabaseUrl, apiBaseUrl, webOrigin: PROD_DOMAIN, deploymentEnv }), `${apiBaseUrl} ${supabaseUrl} ${deploymentEnv}`);
+        }
+      }
+    }
+  });
+
+  it('REFUSED: the www name as the web origin of a beta build', () => {
+    assert.ok(problem({ supabaseUrl: BETA_DB, apiBaseUrl: BETA_API, webOrigin: 'https://www.rumazi.com' }));
   });
 
   it('REFUSED: beta database with the public production domain as its API or web origin', () => {
-    assert.match(String(problem({ supabaseUrl: BETA_DB, apiBaseUrl: PROD_DOMAIN })), /database is beta but its API is production/);
+    assert.match(String(problem({ supabaseUrl: BETA_DB, apiBaseUrl: PROD_DOMAIN })), /API address \(rumazi\.com\) is the public website/);
     assert.ok(problem({ supabaseUrl: BETA_DB, apiBaseUrl: BETA_API, webOrigin: PROD_DOMAIN }));
     assert.match(String(problem({ supabaseUrl: BETA_DB, apiBaseUrl: PROD_DOMAIN, deploymentEnv: 'beta' })), /its API \(rumazi\.com\)/);
     // a host that merely ends in the domain's letters is not it
@@ -201,4 +216,27 @@ describe('app/_layout.tsx wires the gate around the whole app', () => {
     assert.match(tail, /<DeploymentGate problem=\{DEPLOYMENT_PROBLEM\}>\s*<RootLayoutApp \/>\s*<\/DeploymentGate>/);
     assert.equal((layout.match(/export default function/g) ?? []).length, 1);
   });
+});
+
+it("the web bundle that .replit publishes runs, and calls the API the installed app calls", () => {
+  const replit = readFileSync(pathResolve(__dir, '../../../../.replit'), 'utf8');
+  const value = (name: string) => new RegExp(`^${name}\\s*=\\s*"([^"]+)"`, 'm').exec(replit)?.[1];
+  const production = JSON.parse(readFileSync(pathResolve(__dir, '../../../eas.json'), 'utf8')).build.production.env;
+  assert.equal(value('EXPO_PUBLIC_API_BASE_URL'), production.EXPO_PUBLIC_API_BASE_URL);
+  assert.equal(problem({ supabaseUrl: value('EXPO_PUBLIC_SUPABASE_URL'), apiBaseUrl: value('EXPO_PUBLIC_API_BASE_URL'), webOrigin: value('EXPO_PUBLIC_WEB_ORIGIN'), publishableKey: value('EXPO_PUBLIC_SUPABASE_ANON_KEY') }), null);
+});
+
+it('ships both API and share links on the matching Render service, never the marketing site', () => {
+  const builds = JSON.parse(readFileSync(pathResolve(__dir, '../../../eas.json'), 'utf8')).build;
+  for (const profile of ['preview', 'production', 'beta', 'beta-store']) {
+    const { env } = builds[profile];
+    const beta = profile.startsWith('beta');
+    const base = beta ? 'https://rumazi-staging.onrender.com' : 'https://rumazi-production-api.onrender.com';
+    assert.equal(env.EXPO_PUBLIC_API_BASE_URL, base);
+    const web = beta ? base : 'https://rumazi.com'; // links carry the public domain, a beta's its own server
+    assert.equal(env.EXPO_PUBLIC_WEB_ORIGIN, web);
+    const addresses = { supabaseUrl: env.EXPO_PUBLIC_SUPABASE_URL, apiBaseUrl: base, webOrigin: web, deploymentEnv: beta ? 'beta' : 'production' };
+    assert.equal(problem(addresses), null);
+    assert.ok(problem({...addresses, supabaseUrl: beta ? PROD_DB : BETA_DB}));
+  }
 });

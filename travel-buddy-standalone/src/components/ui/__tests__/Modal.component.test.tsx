@@ -1,7 +1,7 @@
 import React from 'react';
 import { Alert, Text, TextInput } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Modal } from '../Modal.tsx';
+import { Modal, DraftInput, DraftDismiss } from '../Modal.tsx';
 import { COVER_GONE_MS, closeCovers } from '../../../lib/covers.ts';
 
 beforeEach(() => { jest.useFakeTimers(); });
@@ -102,6 +102,38 @@ describe('while somebody types in it', () => {
   it('does not ask for a sheet that keeps the text or asks itself', async () => {
     const { question, back } = await open(true);
     expect(question).not.toHaveBeenCalled();
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a draft after the keyboard has closed', () => {
+  it('keeps edits on Back, prevents duplicate prompts, then allows explicit discard', async () => {
+    const question = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const back = jest.fn();
+    function Form() {
+      const [text, setText] = React.useState('already here');
+      return <Modal visible onRequestClose={back}>
+        <DraftInput testID="draft" value={text} onChangeText={setText} />
+        <DraftDismiss testID="outside" onPress={back} />
+      </Modal>;
+    }
+    await render(<Form />);
+    await fireEvent.changeText(screen.getByTestId('draft'), 'my changes');
+    await fireEvent(screen.getByTestId('draft'), 'requestClose', {});
+    await fireEvent.press(screen.getByTestId('outside'));
+    expect(question).toHaveBeenCalledTimes(1);
+    await act(async () => { question.mock.calls[0]![2]![0]!.onPress!(); });
+    expect(back).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('outside'));
+    await act(async () => { question.mock.calls[1]![2]![1]!.onPress!(); });
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+  it('lets Back work when the edit is undone', async () => {
+    const back = jest.fn();
+    await render(<Modal visible onRequestClose={back}><DraftInput testID="draft" value="initial" /></Modal>);
+    await fireEvent.changeText(screen.getByTestId('draft'), 'new');
+    await fireEvent.changeText(screen.getByTestId('draft'), 'initial');
+    await fireEvent(screen.getByTestId('draft'), 'requestClose', {});
     expect(back).toHaveBeenCalledTimes(1);
   });
 });

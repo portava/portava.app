@@ -146,7 +146,7 @@ export async function respondToInvitation(
   if (outcome === "accepted" || outcome === "declined") {
     return { ok: true, value: { outcome, experienceId: typeof r.value.experience_id === "string" ? r.value.experience_id : null } };
   }
-  if (outcome === "disabled") return fail("disabled", "the database refused: flag off");
+  const before = outcome === "not_found" ? await answeredBefore(sc, input) : null; if (before) return { ok: true, value: before }; if (outcome === "disabled") return fail("disabled", "the database refused: flag off");
   if (outcome === "memory_not_linkable") return fail("conflict", "that Memory cannot be linked: it is not yours, not live, or already linked");
   if (outcome === "not_invitable") return fail("not_found", "the invitation no longer stands");
   if (outcome === "host_memory_gone") return fail("not_found", "the Memory you were invited to is gone");
@@ -163,7 +163,7 @@ export async function leaveSharedExperience(
   // must never trap a person in it. The SQL admits only this user's accepted row.
   const r = await rpcOutcome(sc, "memory_shared_experience_leave", { p_experience_id: input.experienceId, p_user_id: input.userId });
   if (!r.ok) return r;
-  if (r.value.outcome === "left") return { ok: true, value: { left: true } };
+  if (r.value.outcome === "left" || await leftBefore(sc, input)) return { ok: true, value: { left: true } };
   return fail("not_found", "you are not a participant of that shared experience");
 }
 
@@ -257,11 +257,11 @@ export async function readSharedExperienceForMemory(
   }
   const owners = await askOwners(sc, input.viewerId, [hostId, ...[...linkedRows.values()].map((m) => String(m.owner_id))], undefined, "shared experience"); const readable = async (row: any): Promise<boolean> => (row ? canReadMemory(sc, row, input.viewerId, "single", undefined, undefined, owners) : false);
 
-  const pendingIds = viewerIsHost ? (invs.data as any[]).filter((i) => i.status === "pending").map((i) => String(i.invitee_id)) : [];
+  let pendingIds = viewerIsHost ? (invs.data as any[]).filter((i) => i.status === "pending").map((i) => String(i.invitee_id)) : [];
   let invitableIds: string[] = [];
   if (viewerIsHost) {
     const tags = await sc.from("memory_tags").select("tagged_user_id, status").eq("memory_id", hostMemoryId).eq("status", "approved");
-    if (tags.error || !Array.isArray(tags.data)) return fail("unavailable", `memory_tags: ${tags.error?.message ?? "no row array"}`);
+    if (tags.error || !Array.isArray(tags.data)) return fail("unavailable", `memory_tags: ${tags.error?.message ?? "no row array"}`); pendingIds = pendingIds.filter((id) => (tags.data as any[]).some((t) => t.tagged_user_id === id)); // an invitation ends with the name in the Memory
     const asked = new Set((invs.data as any[]).map((i) => String(i.invitee_id)));
     invitableIds = (tags.data as any[]).map((t) => String(t.tagged_user_id)).filter((id) => id !== hostId && !asked.has(id));
   }
@@ -316,7 +316,7 @@ export async function listMyInvitations(sc: any, viewerId: string): Promise<Shar
   if (rows.length === 0) return { ok: true, value: [] };
   const blocks = await blockedAmong(sc, viewerId, rows.map((r) => String(r.host_id)));
   if (!blocks.ok) return fail("unavailable", "blocks could not be read");
-  const kept = rows.filter((r) => !blocks.blocked.has(String(r.host_id)));
+  const named = await stillNamedIn(sc, viewerId, rows.map((r) => String(r.host_memory_id))); if (!named.ok) return named; const kept = rows.filter((r) => !blocks.blocked.has(String(r.host_id)) && named.value.has(String(r.host_memory_id)));
   const mems = await sc.from("memories").select(MEMORY_READ_COLUMNS).in("id", kept.map((r) => String(r.host_memory_id)));
   if (mems.error || !Array.isArray(mems.data)) return fail("unavailable", `memories: ${mems.error?.message ?? "no row array"}`);
   const byId = new Map((mems.data as any[]).map((m) => [String(m.id), m]));
@@ -396,3 +396,26 @@ export async function listMyExits(sc: any, viewerId: string): Promise<SharedResu
 }
 
 import { askOwners } from "../../lib/contentOwnerAccounts.js";
+
+/** The invitation was answered before, and with the same word: the same tap again, or a repeat after a lost reply. */
+async function answeredBefore(sc: any, input: { invitationId: string; inviteeId: string; accept: boolean }): Promise<{ outcome: "accepted" | "declined"; experienceId: string | null } | null> {
+  const outcome = input.accept ? "accepted" : "declined";
+  const { data, error } = await sc.from("memory_shared_experience_invitations").select("status, experience_id").eq("id", input.invitationId).eq("invitee_id", input.inviteeId).maybeSingle();
+  if (error || data?.status !== outcome || (input.accept && typeof data.experience_id !== "string")) return null;
+  return { outcome, experienceId: data.experience_id ?? null };
+}
+
+/** They left this shared experience before. One that nobody is left in is erased, and then nothing says who was in it. */
+async function leftBefore(sc: any, input: { experienceId: string; userId: string }): Promise<boolean> {
+  const exp = await sc.from("memory_shared_experiences").select("host_memory_id").eq("id", input.experienceId).maybeSingle();
+  if (exp.error || !exp.data) return false;
+  const { data, error } = await sc.from("memory_shared_experience_invitations").select("status").eq("host_memory_id", exp.data.host_memory_id).eq("invitee_id", input.userId).maybeSingle();
+  return !error && data?.status === "left";
+}
+
+/** The Memories that name this person. Whoever was taken out of one can no longer say yes, so they are not asked. */
+async function stillNamedIn(sc: any, userId: string, memoryIds: string[]): Promise<SharedResult<Set<string>>> {
+  const { data, error } = await sc.from("memory_tags").select("memory_id").eq("tagged_user_id", userId).eq("status", "approved").in("memory_id", memoryIds);
+  if (error || !Array.isArray(data)) return fail("unavailable", `memory_tags: ${error?.message ?? "no row array"}`);
+  return { ok: true, value: new Set((data as any[]).map((t) => String(t.memory_id))) };
+}

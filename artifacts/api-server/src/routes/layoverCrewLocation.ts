@@ -50,14 +50,14 @@ import {
   type LayoverSession,
 } from "../services/airport/LayoverSessionService.js";
 import { publishableUserIds, publishableInGoodStanding } from "../services/airport/LayoverPrivacyGuard.js"; import { insideOwnProtectedPlaces, loadPersonalProtectedZones } from "../lib/mapPersonalProtection.js";
-import { activeCrewForUser, crewMembers, type CrewRow } from "../services/layover/LayoverCrewStore.js";
+import { activeCrewForUser, crewMembers, layoverIsOver, type CrewRow } from "../services/layover/LayoverCrewStore.js";
 import { firstReentrySince } from "../services/layover/LayoverCheckpointStore.js";
 import {
   CREW_SHARE_MAX_MINUTES,
   crewLocationViewOf,
   crewShareSignalsFor,
   planCrewLocationShare,
-  projectCrewLocations,
+  projectCrewLocations, NOTHING_LEFT_TO_SHARE_FOR,
   type CrewGrantRow,
   type CrewLocationView,
 } from "../services/layover/LayoverCrewLocation.js";
@@ -229,7 +229,7 @@ router.post("/airport/sessions/:id/crew/location", asyncHandler(async (req, res)
   const nowMs = Date.now();
   const crew = await activeCrewForUser(sc, userId, new Date(nowMs).toISOString());
   if (!crew.ok) { sendError(res, "degraded_unavailable", UNREADABLE); return; }
-  if (!crew.value) { sendError(res, "conflict", "You are not in a crew, so there is nobody to share with.", { reason: "not_in_crew" }); return; }
+  if (!crew.value && layoverIsOver(session, nowMs)) { sendError(res, "conflict", NOTHING_LEFT_TO_SHARE_FOR, { reason: "layover_ending" }); return; } if (!crew.value) { sendError(res, "conflict", "You are not in a crew, so there is nobody to share with.", { reason: "not_in_crew" }); return; }
   if (crew.value.membership.sessionId !== session.id) {
     sendError(res, "conflict", "You joined this crew from another layover. Share from that one.", { reason: "crew_joined_from_another_layover" }); return;
   }

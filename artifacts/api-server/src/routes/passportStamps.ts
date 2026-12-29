@@ -329,20 +329,21 @@ router.post("/me/passport/memories", async (req, res) => {
     return;
   } if (namesAnotherPersonsFile(parsed.data.photoUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; }
 
+  const key = String(req.headers["idempotency-key"] ?? "").trim().slice(0, 200), again: { key: string; stored?: boolean } | undefined = key ? { key } : undefined;
   const id = await createMemory(sc, {
     userId: user.id,
     ...parsed.data,
     photoUrl: parsed.data.photoUrl ?? undefined,
     mediaType: parsed.data.mediaType ?? undefined,
     description: parsed.data.description ?? undefined,
-  });
+  }, again);
 
   if (!id) {
     sendError(res, "db_error", "Failed to create memory", { exposeDetail: true });
     return;
   }
 
-  if (sc && await isFlagEnabled("passport_contribution_events_enabled")) {
+  if (sc && !again?.stored && await isFlagEnabled("passport_contribution_events_enabled")) {
     await recordContribution(sc, {
       userId: user.id,
       eventType: "city_visit_verified",

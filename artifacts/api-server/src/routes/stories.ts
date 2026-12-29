@@ -853,7 +853,7 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
-
+  const attempt = async (): Promise<boolean> => { // It has answered, or it says false: nothing of it is left, and the story has to be looked at again.
   const { data: story, error: storyErr } = await sc
     .from("stories")
     .select("id, owner_id, media_url, media_type, caption, state, expires_at, saved_to_highlight_id, visibility, close_friends_only, hidden_user_ids, allowed_user_ids, trip_id")
@@ -863,11 +863,11 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
   if (storyErr) {
     req.log.error({ err: storyErr, storyId: id }, "stories: save-to-highlight pre-read failed");
     sendError(res, "db_error", storyErr.message);
-    return;
+    return true;
   }
-  if (!story || (story as any).state === "deleted" || (story as any).state === "removed") { sendError(res, "not_found", "Story not found"); return; } // a deleted or moderator-removed Story never becomes a Highlight
-  if ((story as any).owner_id !== user.id) { sendError(res, "forbidden", "Only the owner can save this story"); return; }
-  if ((story as any).saved_to_highlight_id) { res.status(200).json({ highlightId: (story as any).saved_to_highlight_id }); return; }
+  if (!story || (story as any).state === "deleted" || (story as any).state === "removed") { sendError(res, "not_found", "Story not found"); return true; } // a deleted or moderator-removed Story never becomes a Highlight
+  if ((story as any).owner_id !== user.id) { sendError(res, "forbidden", "Only the owner can save this story"); return true; }
+  const link: string | null = (story as any).saved_to_highlight_id ?? null, made = await savedBefore(req, res, sc, story as any); if (!made) return true; // it is saved, or cannot be
 
   // The Highlight's audience must never be WIDER than the Story's. This used to
   // hard-code `visibility: "public"`, so a close-friends Story became a public
@@ -892,7 +892,7 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
       highlightVisibility: null,
       promotableStoryVisibilities: PROMOTABLE_STORY_VISIBILITIES,
     });
-    return;
+    return true;
   }
 
   // Create a highlight from this story (24h highlight — saved stories get a 24h highlight window from now)
@@ -901,13 +901,13 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
   // the kernel writes highlight.created + highlight.published in the creating
   // transaction. Kernel OFF (the seed): the direct insert, moved verbatim.
   const envelope = readMemoryCommandEnvelope(req); // judged only on the kernel path (verifier F2)
-  const created = await dispatchMemoryCommand<{ id: string }>({
+  const created = await dispatchMemoryCommand<{ id: string; linked?: boolean }>({
     sc: client,
     commandType: "CREATE_HIGHLIGHT",
     memoryId: null,
     highlightId: null,
     actorUserId: user.id,
-    idempotencyKey: envelope.ok ? envelope.idempotencyKey : "",
+    idempotencyKey: made.key, // the same tap has one key until the highlight it made is over; the app sends one that never changes
     kernelEnvelopeError: envelope.ok ? null : envelope.message,
     legacyUnaudited: true,
     payload: {
@@ -917,9 +917,9 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
       visibility: decision.visibility,
       expires_in_hours: 24,
       filter_id: "original",
-      filter_intensity: 100,
+      filter_intensity: 100, source_story_id: id, // 4475 makes it and links the story in one step
     },
-    fromKernelResult: (r: any) => ({ id: String(r?.id ?? "") }),
+    fromKernelResult: (r: any) => ({ id: String(r?.id ?? ""), linked: r?.linked === true }),
     legacy: async () => {
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
@@ -946,11 +946,11 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
     },
   });
   if (!created.ok) {
-    if ("rejection" in created) { sendMemoryCommandRejection(res, created.rejection, req.log); return; }
+    if ("rejection" in created && created.rejection.reason === "HIGHLIGHT_STORY_CHANGED") return false; if ("rejection" in created) { sendMemoryCommandRejection(res, created.rejection, req.log); return true; }
     sendError(res, created.http.code as any, created.http.message);
-    return;
+    return true;
   }
-  const highlight = { id: created.body.id };
+  const highlight = { id: created.body.id }; if (created.duplicate) { if (!(await isShown(sc, user.id, highlight.id))) return false; } /* a tap whose highlight is over by now */ else if (created.body.linked) { res.status(201).json({ highlightId: highlight.id, linked: true }); return true; }
 
   // Link story → highlight.
   //
@@ -968,14 +968,14 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
   // honestly instead: `linked: false` says the Story is not marked saved and a
   // second call will mint a second Highlight, which a client can surface and an
   // operator can see in the log.
-  const { data: linkedRows, error: linkErr } = await client
+  const linking = client
     .from("stories")
     .update({ saved_to_highlight_id: (highlight as any).id, state: "saved" })
     .eq("id", id)
-    .eq("owner_id", user.id).in("state", ["active", "expired", "saved"]) // not one that was taken down or deleted in between
-    .select("id");
+    .eq("owner_id", user.id).in("state", ["active", "expired", "saved"]); // not one that was taken down or deleted in between
+  const { data: linkedRows, error: linkErr } = await (link === null ? linking.is("saved_to_highlight_id", null) : linking.eq("saved_to_highlight_id", link)).select("id"); // nor one that another tap saved
 
-  const linked = !linkErr && Array.isArray(linkedRows) && linkedRows.length > 0;
+  const kept = !linkErr && Array.isArray(linkedRows) && linkedRows.length > 0 ? { linked: true } : await settleUnlinked(req, res, sc, { id, link }, { ...highlight, ownerId: user.id, own: !created.duplicate }); if ("done" in kept) return kept.done; const linked = kept.linked;
   if (!linked) {
     req.log.error(
       { err: linkErr, storyId: id, highlightId: (highlight as any).id, rows: (linkedRows as any[] | null)?.length ?? null },
@@ -983,7 +983,7 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
     );
   }
 
-  res.status(201).json({ highlightId: (highlight as any).id, linked });
+  res.status(201).json({ highlightId: (highlight as any).id, linked }); return true; }; for (let look = 0; look < 4; look += 1) if (await attempt()) return; sendError(res, "degraded_unavailable", COULD_NOT_SAVE);
 }));
 
 // ── Expiry sweeper (called by health/cleanup cron) ────────────────────────────
@@ -1178,3 +1178,86 @@ export async function readStoryFor(sc: any, viewerId: string, id: string): Promi
 
 import { readByIds, readFirstByIds } from "../lib/idParts.js";
 import { FailedSources } from "../lib/feedReads.js";
+import { memoryKernelClient } from "../lib/memoryCommandBus.js";
+
+/**
+ * What was made of this story before: the highlights that are shown. `takenDown` when a moderator removed one: a removal is
+ * not undone by saving the story again.
+ */
+async function highlightsOf(sc: any, story: { owner_id: string; media_url: string; saved_to_highlight_id?: string | null }): Promise<{ ok: true; live: string[]; takenDown: boolean } | { ok: false; error: unknown }> {
+  const { data, error } = await sc.from("highlights").select("id, deleted_at, expires_at").eq("owner_id", story.owner_id).eq("media_url", story.media_url).order("created_at", { ascending: false }).limit(100);
+  if (error || !Array.isArray(data)) return { ok: false, error: error ?? "no list" };
+  const link = story.saved_to_highlight_id;
+  if (link && !data.some((h: any) => h.id === link)) { // the one it leads to counts too, wherever its file is by now
+    const linked = await sc.from("highlights").select("id, deleted_at, expires_at").eq("id", link).eq("owner_id", story.owner_id).maybeSingle();
+    if (linked.error) return { ok: false, error: linked.error };
+    if (linked.data) data.push(linked.data);
+  }
+  const live = data.filter(isLive).map((h: any) => String(h.id));
+  const deleted = new Map<string, number>(data.filter((h: any) => h.deleted_at).map((h: any) => [String(h.id), Date.parse(h.deleted_at)]));
+  if (deleted.size === 0) return { ok: true, live, takenDown: false };
+  // As in takenDownContent.ts: the record of a removal has the time of the deletion it made. Any other deletion is the owner's.
+  const removals = await sc.from("moderation_actions").select("metadata, created_at").eq("target_user_id", story.owner_id).eq("action_type", "content_removed").order("created_at", { ascending: false }).limit(1000);
+  if (removals.error || !Array.isArray(removals.data)) return { ok: false, error: removals.error ?? "no list" };
+  const takenDown = removals.data.some((a: any) => a.metadata?.target_type === "highlight" && deleted.get(String(a.metadata.target_id)) === Date.parse(a.created_at));
+  return { ok: true, live, takenDown };
+}
+
+const isLive = (h: any): boolean => !h.deleted_at && (!h.expires_at || Date.parse(h.expires_at) > Date.now());
+const A_MINUTE = 60_000; // two clocks: the server gives a story its time, the database a highlight
+/** Whether this highlight is shown, and will be for as long as `until`. Null when it cannot be read. */
+async function isShown(sc: any, ownerId: string, id: string, until?: string): Promise<boolean | null> {
+  const { data, error } = await sc.from("highlights").select("id, deleted_at, expires_at").eq("id", id).eq("owner_id", ownerId).maybeSingle();
+  return error ? null : Boolean(data) && isLive(data) && !(until && data.expires_at && Date.parse(data.expires_at) < Date.parse(until) - A_MINUTE);
+}
+
+/**
+ * The key of a save. The highlight that was made last of this very story keeps its key for as long as it is shown. Once it is
+ * over, or would be over before the story, which was posted again since, the next one is named after it. Null when the record
+ * of the kernel cannot be read; without the kernel no key is kept.
+ */
+async function saveKey(sc: any, story: { id: string; owner_id: string; expires_at: string }): Promise<string | null> {
+  const first = `story-highlight:${story.id}`;
+  if (!(await memoryKernelClient(sc))) return first;
+  const { data, error } = await sc.from("memory_command_receipts").select("idempotency_key, highlight_id").eq("actor_user_id", story.owner_id).eq("command_type", "CREATE_HIGHLIGHT").like("idempotency_key", `${first}%`).order("created_at", { ascending: false }).limit(1);
+  if (error || !Array.isArray(data)) return null;
+  if (data.length === 0) return first;
+  const shown = await isShown(sc, story.owner_id, data[0].highlight_id, story.expires_at);
+  return shown === null ? null : shown ? data[0].idempotency_key : `${first}:${data[0].highlight_id}`;
+}
+
+const COULD_NOT_SAVE = "This story could not be saved. Please try again.";
+
+/** Null when it has answered: the story is saved already, or it cannot be saved. */
+async function savedBefore(req: any, res: any, sc: any, story: { id: string; owner_id: string; media_url: string; expires_at: string; saved_to_highlight_id?: string | null }): Promise<{ key: string } | null> {
+  const made = await highlightsOf(sc, story), link = story.saved_to_highlight_id;
+  if (!made.ok) {
+    req.log.error({ err: made.error, storyId: story.id }, "stories: the highlights of this story are unreadable — nothing is written");
+    sendError(res, "degraded_unavailable", COULD_NOT_SAVE);
+  } else if (link && made.live.includes(link)) res.status(200).json({ highlightId: link }); // one that is over or deleted does not hold the story
+  else if (made.takenDown) sendError(res, "conflict", "This story can't be saved as a highlight.");
+  else {
+    const key = await saveKey(sc, story);
+    if (key) return { key };
+    req.log.error({ storyId: story.id }, "stories: the record of earlier saves is unreadable — nothing is written");
+    sendError(res, "degraded_unavailable", COULD_NOT_SAVE);
+  }
+  return null;
+}
+
+/**
+ * The highlight is there and the story was not marked. It stands for the story as it was read: of one that is gone by now it
+ * is taken back, and of one that was saved or posted again meanwhile as well; then (done: false) the story is looked at again.
+ */
+async function settleUnlinked(req: any, res: any, sc: any, story: { id: string; link: string | null }, highlight: { id: string; ownerId: string; own: boolean }): Promise<{ linked: boolean } | { done: boolean }> {
+  const { data: now, error } = await sc.from("stories").select("state, saved_to_highlight_id").eq("id", story.id).maybeSingle();
+  const gone = !error && (!now || now.state === "deleted" || now.state === "removed");
+  if (!error && !gone && now.saved_to_highlight_id === highlight.id) return { linked: true };
+  if (!error && !gone && (now.saved_to_highlight_id ?? null) === story.link) return { linked: false };
+  if (highlight.own) {
+    const { error: backErr } = await sc.from("highlights").update({ deleted_at: new Date(Date.now()).toISOString() }).eq("id", highlight.id).eq("owner_id", highlight.ownerId).is("deleted_at", null);
+    if (backErr) req.log.error({ err: backErr, storyId: story.id, highlightId: highlight.id }, "stories: a highlight of a story that changed could not be taken back — it is still shown");
+  }
+  if (error) sendError(res, "degraded_unavailable", COULD_NOT_SAVE); else if (gone) sendError(res, "not_found", "Story not found");
+  return { done: Boolean(error || gone) };
+}

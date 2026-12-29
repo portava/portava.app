@@ -149,7 +149,7 @@ describe("C — Compass memory tools honour the owner's per-Memory controls", ()
   });
 
   it("C2 H80: an unreadable hidden-photo read withholds the whole list (unavailable, never the captions)", async () => {
-    const f = fakeDb(world(), (t, cols) => (t === "memory_items" && cols === "memory_id, position" ? DENIED : null));
+    const f = fakeDb(world(), (t, cols) => (t === "memory_items" && cols === "id" ? DENIED : null));
     const bob: any = await executeMemoryCompassTool(f.client, BOB, "memory_get_evidence", { memoryId: M1 });
     assert.equal(bob.attached_artifacts, null);
     assert.equal(bob.attached_artifacts_unavailable, true);
@@ -157,7 +157,7 @@ describe("C — Compass memory tools honour the owner's per-Memory controls", ()
   });
 
   it("C3 3672 unapplied (the visibility column is absent): every photo is served as before, no crash", async () => {
-    const f = fakeDb(world(), (t, cols) => (t === "memory_items" && cols === "memory_id, position" ? { code: "42703", message: "column memory_items.visibility does not exist" } : null));
+    const f = fakeDb(world(), (t, cols) => (t === "memory_items" && cols === "id" ? { code: "42703", message: "column memory_items.visibility does not exist" } : null));
     const bob: any = await executeMemoryCompassTool(f.client, BOB, "memory_get_evidence", { memoryId: M1 });
     assert.equal(bob.attached_artifacts.length, 2);
   });

@@ -116,11 +116,11 @@ async function memoriesOfFile(
 ) {
   const { data, error } = await sc
     .from("memory_items")
-    .select("memory_id, position, memories!inner(id, owner_id, state, visibility, trip_id, allowed_user_ids, hidden_user_ids)")
+    .select("id, memory_id, memories!inner(id, owner_id, state, visibility, trip_id, allowed_user_ids, hidden_user_ids)")
     .in("media_url", urlForms).eq("memories.owner_id", owner).in("memories.state", states) // by owner: `media_url` has no index
     .order("created_at", { ascending: false }).limit(MEMORY_ITEM_CAP);
   noteLookupFailure("memory photos", error, where);
-  return error ? [] : ((data ?? []) as unknown as Array<{ memory_id: string; position: number; memories: Record<string, unknown> }>);
+  return error ? [] : ((data ?? []) as unknown as Array<{ id: string; memory_id: string; memories: Record<string, unknown> }>);
 }
 
 /**
@@ -136,7 +136,7 @@ async function memoryOpens(sc: SupabaseClient, owner: string, viewerId: string, 
     if (!hidden.ok) { noteLookupFailure("hidden memory photos", hidden.detail, where); return false; }
     const account = await askOwners(sc, viewerId, [owner], undefined, "memory photo");
     for (const item of items) {
-      if (hidden.keys.has(itemKey(item.memory_id, item.position))) continue;
+      if (hidden.keys.has(itemKey(item.id))) continue;
       if (await canReadMemory(sc, item.memories, viewerId, "single", undefined, undefined, account)) return true;
     }
     return await passportMemoryOpens(sc, owner, viewerId, urlForms, where);

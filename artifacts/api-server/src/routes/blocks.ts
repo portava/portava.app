@@ -29,9 +29,11 @@ router.post("/users/:userId/block", async (req, res) => {
   if (target === user.id) { sendError(res, "invalid_payload", "You cannot block yourself"); return; }
 
   // Permission engine — enforces suspension gate (suspended users cannot block)
+  let again = false; // the block is there already (a second tap, a lost reply): the same answer, and what the first one left is finished
   try {
     const perms = await resolveInteractionPermissions(client, user.id, target, { protective: true }); // a block must work when the restriction state cannot be read
-    if (!perms.canBlock) {
+    again = !perms.canBlock && perms.canUnblock;
+    if (!perms.canBlock && !again) {
       sendError(res, "forbidden", "Cannot block this user");
       return;
     }
@@ -120,7 +122,7 @@ router.post("/users/:userId/block", async (req, res) => {
       { user_id: target, target_user_id: user.id, cooldown_type: "message_request", expires_at: expiresAt },
       { user_id: target, target_user_id: user.id, cooldown_type: "friend_request",  expires_at: expiresAt },
       { user_id: target, target_user_id: user.id, cooldown_type: "follow",          expires_at: expiresAt },
-    ], { onConflict: "user_id,target_user_id,cooldown_type" });
+    ], { onConflict: "user_id,target_user_id,cooldown_type", ignoreDuplicates: again }); // a second tap adds a pause that is missing, and does not make one longer
     if (cooldownErr) {
       cooldownsSet = false;
       req.log.error({ err: cooldownErr, blockerId: user.id, blockedId: target }, "anti-retaliation cooldowns NOT set after block");
@@ -368,12 +370,21 @@ export default router;
 async function blockToRemove(req: Request, res: Response, client: SupabaseClient, userId: string, otherId: string): Promise<"ready" | "none" | "refused"> {
   const pair = await readPairDirections(client, userId, otherId);
   if (pair.ok && !pair.aBlockedB) return "none";
-  const cleared = !pair.ok ? [{ error: pair.reason }] : [await endCircleStanding(client, userId, otherId), await endCircleStanding(client, otherId, userId), await endUnfinishedAccepts(client, req.log, userId, otherId)];
+  const cleared = !pair.ok ? [{ error: pair.reason }] : [await endCircleStanding(client, userId, otherId), await endCircleStanding(client, otherId, userId), await endUnfinishedAccepts(client, req.log, userId, otherId), await endFollows(client, userId, otherId)];
   const left = cleared.find((c) => c.error);
   if (!left) return "ready";
-  req.log.error({ err: left.error, blockerId: userId, blockedId: otherId }, "unblock refused: the block could not be read, or a circle membership or an unfinished accept of the two not ended");
+  req.log.error({ err: left.error, blockerId: userId, blockedId: otherId }, "unblock refused: the block could not be read, or a circle membership, a follow or an unfinished accept of the two not ended");
   sendError(res, "degraded_unavailable", "We could not unblock this person right now. Please try again shortly.");
   return "refused";
 }
 
 import { readByIds } from "../lib/idParts.js"; import { inLowerCase } from "../lib/friendDecisions.js"; import { endUnfinishedAccepts } from "./messaging.js";
+
+/** A follow across the block, stored while the block was placed or left by a cleanup that failed, does not come back with it. */
+async function endFollows(client: SupabaseClient, a: string, b: string): Promise<{ error?: unknown }> {
+  for (const [from, to] of [[a, b], [b, a]] as const) {
+    const { error } = await client.from("user_follows").delete().eq("follower_id", from).eq("following_id", to);
+    if (error) return { error };
+  }
+  return {};
+}

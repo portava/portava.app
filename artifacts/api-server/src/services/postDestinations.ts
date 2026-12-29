@@ -37,7 +37,7 @@ export async function readPostReference(sc: any, referenceId: string, viewerId: 
     if (viewerId !== ref.owner_id) {
       const hidden = await hiddenItemKeys(sc, [item.data.memory_id]);
       if (!hidden.ok) throw new Error('destination_read_failed');
-      if (hidden.keys.has(itemKey(item.data.memory_id, item.data.position))) return null;
+      if (hidden.keys.has(itemKey(item.data.id))) return null;
     }
   } else if (ref.highlight_id) {
     const access = await decideHighlightViewAccess(sc, viewerId, ref.highlight_id);

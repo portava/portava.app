@@ -1895,7 +1895,7 @@ function sendEventShareRefusal(res: any, reason: string): void {
       return;
     case "revoked":
       sendError(res, "forbidden", "This event Passport was revoked");
-      return;
+      return; case "stopped": sendError(res, "conflict", "You stopped sharing while this was being set up. Share again if you still want to."); return;
     case "expired":
       sendError(res, "forbidden", "This event Passport has expired");
       return;

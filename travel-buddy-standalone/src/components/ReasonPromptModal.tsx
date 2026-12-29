@@ -6,7 +6,7 @@
  * the reject-reason modal in app/admin/stamps/[catalogId].tsx.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'; import { Modal } from './ui/Modal.tsx';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'; import { Modal, DraftInput, DraftDismiss } from './ui/Modal.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 
 export function ReasonPromptModal({
@@ -83,7 +83,7 @@ export function ReasonPromptModal({
               </View>
             </View>
           ) : null}
-          <TextInput
+          <DraftInput
             style={styles.input}
             value={value}
             onChangeText={setValue}
@@ -94,9 +94,9 @@ export function ReasonPromptModal({
             testID="reason-input"
           />
           <View style={styles.btnRow}>
-            <Pressable accessibilityRole="button" style={[styles.btn, styles.btnCancel]} onPress={onCancel} testID="reason-cancel-btn">
+            <DraftDismiss accessibilityRole="button" style={[styles.btn, styles.btnCancel]} onPress={onCancel} testID="reason-cancel-btn">
               <Text style={styles.btnCancelText}>Cancel</Text>
-            </Pressable>
+            </DraftDismiss>
             <Pressable accessibilityRole="button"
               style={[styles.btn, destructive ? styles.btnDestructive : styles.btnConfirm, disabled && styles.btnDisabled]}
               onPress={() => {

@@ -1,4 +1,5 @@
 import React from 'react';
+import { Alert } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { HighlightComposer } from '../HighlightComposer.tsx';
 import { uploadMedia } from '../../services/media.ts';
@@ -48,6 +49,25 @@ it('never publishes after the picker owner is replaced during an upload', async 
  await render(<HighlightComposer visible onClose={jest.fn()} />); await pick();
  await fireEvent.press(screen.getByText('Share Highlight'));
  expect(createHighlight).not.toHaveBeenCalled();
+});
+it('closing while it is shared stops that at once, without a question; before, a caption is asked about', async () => {
+ const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+ let release!: (r: typeof receipt) => void;
+ jest.mocked(uploadMedia).mockImplementationOnce((() => new Promise((done) => { release = done; })) as never);
+ const onClose = jest.fn();
+ await render(<HighlightComposer visible onClose={onClose} />); await pick();
+ await fireEvent.changeText(screen.getByPlaceholderText('Add a caption…'), 'Sunset');
+ await fireEvent.press(screen.getByLabelText('Close new highlight'));
+ expect(alert.mock.calls.map(([title]) => title)).toEqual(['Stop writing?']);
+ expect(onClose).not.toHaveBeenCalled();
+ await act(async () => { alert.mock.calls[0]![2]![0]!.onPress!(); });
+ await act(async () => { void fireEvent.press(screen.getByText('Share Highlight')); });
+ await fireEvent.press(screen.getByLabelText('Close new highlight'));
+ expect(alert).toHaveBeenCalledTimes(1);
+ expect(onClose).toHaveBeenCalledTimes(1);
+ await act(async () => { release(receipt); });
+ expect(createHighlight).not.toHaveBeenCalled();
+ alert.mockRestore();
 });
 
 // ── Close, Remove, Choose location and Clear location are four separate named actions ──────────────

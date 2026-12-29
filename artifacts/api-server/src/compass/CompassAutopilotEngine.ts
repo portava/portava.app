@@ -951,7 +951,7 @@ export async function applyProposal(
     // — the path CI runs. A kernel gate that short-circuited those checks would
     // make them untestable on the only path anyone exercises.
     if (!kernel) { blocked.push(`${c.title}: ${KERNEL_UNAVAILABLE_REASON}`); continue; }
-    if (typeof c.after?.startsAt === "string") { const time = await planTimesForShift(kernel, proposal.trip_id, c.itemId, (Date.parse(c.after.startsAt) - Date.parse(String(c.before?.startsAt ?? live.startsAt))) / 60_000); if (!time.ok) { blocked.push(`${c.title}: ${time.message}`); unread ||= time.code === "degraded_unavailable"; continue; } for (const k of ["startsAt", "endsAt", "dayDate"] as const) { delete patch[APPLYABLE_FIELDS[k]!]; if (k in time.patch) patch[APPLYABLE_FIELDS[k]!] = time.patch[k]; } } // by how much it moves: the stored value moved alone would lose what the hour means
+    const seen = await asProposed(kernel, proposal, c, live); if (seen.refusal) { blocked.push(`${c.title}: ${seen.refusal}`); unread ||= seen.unread === true; continue; } if (typeof c.after?.startsAt === "string") { const time = await planTimesForShift(kernel, proposal.trip_id, c.itemId, (Date.parse(c.after.startsAt) - Date.parse(String(c.before?.startsAt ?? live.startsAt))) / 60_000); if (!time.ok) { blocked.push(`${c.title}: ${time.message}`); unread ||= time.code === "degraded_unavailable"; continue; } for (const k of ["startsAt", "endsAt", "dayDate"] as const) { delete patch[APPLYABLE_FIELDS[k]!]; if (k in time.patch) patch[APPLYABLE_FIELDS[k]!] = time.patch[k]; } } // by how much it moves: the stored value moved alone would lose what the hour means
     // Trip Kernel path: one command per changed item — MOVE_PLAN for a time /
     // day change, CONFIRM_PLAN / CANCEL_PLAN / COMPLETE_ACTIVITY / UPDATE_PLAN
     // for a status change (§3.3 names). The actor is the proposal's owner (the
@@ -977,10 +977,10 @@ export async function applyProposal(
       // protection is the kernel's one scheme and not a second, weaker twin.
       idempotencyKey: `autopilot:${proposal.id}:${c.itemId}`,
       type: commandType,
-      payload: { item_id: c.itemId, patch: columns, updated_at },
+      payload: { item_id: c.itemId, patch: columns, updated_at, ...(seen.version !== undefined && { expected_plan_version: seen.version }) },
     });
     if (r.ok) { applied++; recordOpportunityCompletion(commandType, r.result, proposal.trip_id, r.duplicate); }
-    else { blocked.push(`${c.title}: ${r.reason}`); unread ||= r.reason === "TRIP_KERNEL_UNAVAILABLE"; }
+    else { blocked.push(`${c.title}: ${r.reason === "TRIP_PLAN_VERSION_CONFLICT" ? CHANGED_SINCE : r.reason}`); unread ||= r.reason === "TRIP_KERNEL_UNAVAILABLE"; }
   }
   return { applied, blocked, evidence, kernelAvailable: kernel !== null, ...(unread && { unread }) };
 }
@@ -1138,3 +1138,30 @@ function neighbours(items: PlanItem[]): PlanItem[][] {
     return [...before.map((b) => b.item), layover, ...after.map((b) => b.item)]; // in this order: of two that begin together the layover comes first
   })];
 }
+
+const CHANGED_SINCE = "it was changed after this was suggested, so it stays as it is";
+const OVER: Readonly<Record<string, string>> = { done: "it is done already", skipped: "it was skipped", cancelled: "it was cancelled" };
+
+/**
+ * Is the plan still as the suggestion found it? A time or a status that somebody has given it since is the newer decision,
+ * and a plan that is over is not moved. Times are compared as moments, because they are written down in more than one form.
+ *
+ * `version` goes with the command: a change that comes after this look makes the kernel refuse. A change that an earlier
+ * confirmation has carried out is not compared, because its own effect would be in the way: its receipt answers.
+ */
+async function asProposed(sc: any, proposal: Record<string, any>, c: ItemChange, live: PlanItem): Promise<{ version?: number; refusal?: string; unread?: true }> {
+  const unread = { refusal: "whether it was changed since could not be read just now", unread: true } as const;
+  const carriedOut = await acceptedCommands(sc, proposal.trip_id, [`autopilot:${proposal.id}:${c.itemId}`]);
+  if (carriedOut === null) return unread;
+  if (carriedOut > 0) return {};
+  const { data: row, error } = await sc.from("trip_plan_items").select("id, version, status, starts_at, ends_at").eq("id", c.itemId).eq("trip_id", proposal.trip_id).is("removed_at", null).maybeSingle();
+  if (error) return unread;
+  if (!row) return { refusal: "item no longer exists" };
+  if (OVER[row.status]) return { refusal: OVER[row.status] };
+  const was = c.before ?? {}, moment = (value: unknown) => (value == null ? null : Date.parse(String(value)));
+  const moves = ["startsAt", "endsAt", "dayDate"].some((k) => k in (c.after ?? {})); // who cancels a plan does not mind its hour
+  const same = (!("status" in was) || was.status === row.status) && (!moves || ((!("startsAt" in was) || moment(was.startsAt) === moment(row.starts_at))
+    && (!("endsAt" in was) || moment(was.endsAt) === moment(row.ends_at)) && (!("dayDate" in was) || was.dayDate === live.dayDate)));
+  return same ? { version: typeof row.version === "number" ? row.version : undefined } : { refusal: CHANGED_SINCE };
+}
+import { acceptedCommands } from "../domain/trips/commands/tripKernel.js";

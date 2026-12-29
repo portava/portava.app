@@ -9,9 +9,9 @@
 import React, { useState } from 'react';
 import { useReportOpening } from '../hooks/useReportOpening.ts';
 import {
-  View, Text, Pressable, StyleSheet, TextInput,
+  View, Text, Pressable, StyleSheet,
   ActivityIndicator, ScrollView,
-} from 'react-native'; import { Modal } from './ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx';
 import { X } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
@@ -98,13 +98,13 @@ export function PlaceReportSheet({
 
   return (
     <Modal
-      visible={visible}
+      visible={visible} dirty={step !== 3 && !submitting && details !== ''} draftFor={placeId}
       transparent
       animationType="slide"
       onRequestClose={handleClose}
     >
       <KeyboardSafeScrollView style={rs.overlay}>
-        <Pressable accessible={false} testID="place-report-sheet-backdrop" style={StyleSheet.absoluteFill} onPress={handleClose} />
+        <DraftDismiss accessible={false} testID="place-report-sheet-backdrop" style={StyleSheet.absoluteFill} onPress={handleClose} />
         <View style={rs.sheet}>
           <View style={rs.handle} />
 
@@ -113,9 +113,9 @@ export function PlaceReportSheet({
             <>
               <View style={rs.header}>
                 <Text style={rs.title}>Report place</Text>
-                <Pressable onPress={handleClose} hitSlop={12} testID="place-report-sheet-close" accessibilityRole="button" accessibilityLabel="Close report">
+                <DraftDismiss onPress={handleClose} hitSlop={12} testID="place-report-sheet-close" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
-                </Pressable>
+                </DraftDismiss>
               </View>
               <Text style={rs.sub}>What's the issue with {placeName ?? 'this place'}?</Text>
               <ScrollView showsVerticalScrollIndicator={false}>
@@ -156,13 +156,13 @@ export function PlaceReportSheet({
                   disabled={submitting} onPress={() => setStep(1)} hitSlop={8}>
                   <Text style={rs.backLabel}>← Back</Text>
                 </Pressable>
-                <Pressable onPress={handleClose} hitSlop={12} testID="place-report-sheet-close-2" accessibilityRole="button" accessibilityLabel="Close report">
+                <DraftDismiss onPress={handleClose} hitSlop={12} testID="place-report-sheet-close-2" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
-                </Pressable>
+                </DraftDismiss>
               </View>
               <Text style={rs.title}>Additional details</Text>
               <Text style={rs.sub}>Optional — helps us fix the listing faster.</Text>
-              <TextInput
+              <DraftInput
                 testID="place-report-sheet-details"
                 style={rs.detailInput}
                 placeholder="Describe the issue…"
@@ -197,9 +197,9 @@ export function PlaceReportSheet({
             <>
               <View style={rs.header}>
                 <Text style={rs.title} accessibilityRole="alert">{received ? 'Report received' : 'Report not confirmed'}</Text>
-                <Pressable onPress={handleClose} hitSlop={12} testID="place-report-sheet-done-close" accessibilityRole="button" accessibilityLabel="Close report">
+                <DraftDismiss onPress={handleClose} hitSlop={12} testID="place-report-sheet-done-close" accessibilityRole="button" accessibilityLabel="Close report">
                   <X size={20} color={color.ink} />
-                </Pressable>
+                </DraftDismiss>
               </View>
               <View style={rs.doneRow}>
                 {received && <Text style={rs.doneIcon}>✓</Text>}
@@ -209,9 +209,9 @@ export function PlaceReportSheet({
                     : 'We couldn’t confirm your report. Check your connection and try again.'}
                 </Text>
               </View>
-              <Pressable accessibilityRole="button" style={rs.doneBtn} onPress={handleClose} testID="place-report-sheet-done-btn">
+              <DraftDismiss accessibilityRole="button" style={rs.doneBtn} onPress={handleClose} testID="place-report-sheet-done-btn">
                 <Text style={rs.doneBtnLabel}>Done</Text>
-              </Pressable>
+              </DraftDismiss>
             </>
           )}
         </View>

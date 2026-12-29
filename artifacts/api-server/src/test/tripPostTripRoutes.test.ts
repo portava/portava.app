@@ -120,14 +120,14 @@ describe("POST /trips/:id/closeout/answers — §20.3 answered as RECORD_OUTCOME
     assert.equal(r.body.reason, "TRIP_KERNEL_UNAVAILABLE");
     assert.equal("recorded" in r.body, false);
   });
-  it("with the kernel: RECORD_OUTCOME with the answer as the outcome type, the plan, its day as occurred_at, the question as evidence, keyed by plan and answer", async () => {
+  it("with the kernel: RECORD_OUTCOME with the answer as the outcome type, the plan, its day as occurred_at, the question as evidence, keyed by plan, answer, person and what they answered before", async () => {
     const calls: Row[] = []; const t = fixture(); t.feature_flags.push({ flag: "trip_kernel_enabled", enabled: true }); install(t, kernel(calls));
     const r = await call("POST", "closeout/answers", { planId: PLAN_OPEN, answer: "skipped" }, "member-token");
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.equal(calls.length, 1);
     const c = calls[0]!;
     assert.equal(c.type, "RECORD_OUTCOME"); assert.equal(c.actor_user_id, MEMBER_ID);
-    assert.equal(c.idempotency_key, `closeout:answer:${PLAN_OPEN}:skipped`);
+    assert.equal(c.idempotency_key, `closeout:answer:${PLAN_OPEN}:skipped:${MEMBER_ID}:first`);
     assert.equal(c.payload.outcome_type, "skipped"); assert.equal(c.payload.plan_id, PLAN_OPEN);
     assert.equal(c.payload.occurred_at, "2026-09-14T23:59:59.000Z");
     assert.equal(c.payload.evidence_json.source, "closeout_answer");

@@ -56,7 +56,7 @@ export async function applyForGuide(
   // getGuideProfile does for a read error on this same table.
   const { data: existing, error: existingErr } = await db
     .from("local_guide_profiles")
-    .select("user_id, status")
+    .select("*")
     .eq("user_id", userId)
     .maybeSingle();
 
@@ -76,7 +76,7 @@ export async function applyForGuide(
     .select("*")
     .single();
 
-  if (error) throw error;
+  if (error) { const stored = error.code === "23505" ? await getGuideProfile(db, userId) : null; if (!stored) throw error; return stored; } // sent twice at the same moment: the other one stored it
   return data;
 }
 

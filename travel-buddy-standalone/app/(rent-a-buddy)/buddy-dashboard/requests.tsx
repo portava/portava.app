@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, FlatList, StyleSheet, Pressable, Alert,
-  TextInput, RefreshControl, ScrollView, AppState,
-} from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
+  RefreshControl, ScrollView, AppState,
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
@@ -36,23 +36,29 @@ const DECLINE_REASONS = [
 // ── Decline sheet ─────────────────────────────────────────────────────────────
 
 function DeclineSheet({
-  visible, onClose, onConfirm,
+  bookingId, onClose, onConfirm,
 }: {
-  visible: boolean;
+  /** The request that is being declined, or null while the sheet is closed. */
+  bookingId: string | null;
   onClose: () => void;
   onConfirm: (reason: string) => void;
 }) {
   const [reason, setReason] = useState('');
   const [custom, setCustom] = useState('');
+  const [about, setAbout] = useState(bookingId);
   const insets = useSafeAreaInsets();
+  const clear = () => { setReason(''); setCustom(''); };
+  // A reason that was not sent is there for another try, but never for the request of somebody else.
+  if (bookingId !== null && bookingId !== about) { setAbout(bookingId); clear(); }
+  const close = () => { clear(); onClose(); };
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
+    <Modal visible={bookingId !== null} dirty={custom !== ''} draftFor={bookingId ?? undefined} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}><ClockRoom sheet />
       <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={modal.header}>
           <Text style={modal.title}>Decline booking</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 19, bottom: 5, left: 12, right: 12 }}>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={close} hitSlop={{ top: 19, bottom: 5, left: 12, right: 12 }}>
             <X size={20} color={color.mute} />
-          </Pressable>
+          </DraftDismiss>
         </View>
         <KeyboardSafeView offset={insets.top}>
           <Text style={modal.sub}>Help us improve by sharing why you're declining.</Text>
@@ -69,7 +75,7 @@ function DeclineSheet({
             </Pressable>
           ))}
           {reason === 'Other' && (
-            <TextInput
+            <DraftInput saved=""
               style={modal.input}
               value={custom}
               onChangeText={setCustom}
@@ -152,12 +158,13 @@ function SuggestSheet({
 
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
+      <DraftChoices now={[date, time, location]} saved={[booking.bookingDate.slice(0, 10), booking.startTime ?? '', booking.meetingPlace ?? '']} />
       <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={modal.header}>
           <Text style={modal.title}>Suggest changes</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 19, bottom: 5, left: 12, right: 12 }}>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 19, bottom: 5, left: 12, right: 12 }}>
             <X size={20} color={color.mute} />
-          </Pressable>
+          </DraftDismiss>
         </View>
         <KeyboardSafeView offset={insets.top}>
           <Text style={modal.sub}>Propose alternative details. The traveller can accept or decline your suggestion.</Text>
@@ -192,7 +199,7 @@ function SuggestSheet({
             </View>
             <View style={{ flex: 1 }}>
               <Text style={modal.fieldLabel}>Duration (hours)</Text>
-              <TextInput
+              <DraftInput
                 style={modal.input}
                 value={duration}
                 onChangeText={setDuration}
@@ -219,7 +226,7 @@ function SuggestSheet({
           />
 
           <Text style={modal.fieldLabel}>Message to traveller</Text>
-          <TextInput
+          <DraftInput
             style={[modal.input, modal.multiline, { marginBottom: space.lg }]}
             value={message}
             onChangeText={setMessage}
@@ -611,7 +618,7 @@ export default function BuddyRequests() {
       )}
 
       <DeclineSheet
-        visible={declineId != null}
+        bookingId={declineId}
         onClose={() => setDeclineId(null)}
         onConfirm={handleDecline}
       />

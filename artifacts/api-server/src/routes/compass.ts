@@ -2381,7 +2381,7 @@ async function findPendingProposal(
   userId: string,
   conversationId: string,
   proposalId: string,
-): Promise<FoundProposal | { error: "not_found" | "already_resolved" | "expired" }> {
+): Promise<FoundProposal | { error: "not_found" | "expired" } | { error: "already_resolved"; proposal: AddToTripProposal | null; outcome: ProposalOutcome }> {
   // Conversation must belong to the caller.
   const { data: conv } = await sc
     .from("compass_conversations")
@@ -2399,12 +2399,12 @@ async function findPendingProposal(
     .limit(50);
 
   let proposal: AddToTripProposal | null = null;
-  let proposalCreatedAt: string | null = null;
+  let proposalCreatedAt: string | null = null; let outcome: ProposalOutcome | null = null;
   for (const m of (msgs ?? []) as any[]) {
     const p = m.payload as Record<string, unknown> | null;
     if (!p) continue;
     const resolved = Array.isArray(p.resolvedProposals) ? (p.resolvedProposals as string[]) : [];
-    if (resolved.includes(proposalId)) return { error: "already_resolved" };
+    if (resolved.includes(proposalId)) outcome ??= (p.proposalOutcome ?? {}) as ProposalOutcome;
     if (!proposal && Array.isArray(p.pendingProposals)) {
       const hit = (p.pendingProposals as any[]).find((pr) => pr?.proposalId === proposalId);
       if (hit) {
@@ -2413,7 +2413,7 @@ async function findPendingProposal(
       }
     }
   }
-  if (!proposal) return { error: "not_found" };
+  if (outcome && (!proposal || outcome.status !== "confirming")) return { error: "already_resolved", proposal, outcome }; if (!proposal) return { error: "not_found" };
 
   // Time-based expiry: a proposal older than the TTL must never execute.
   // A missing/unparsable created_at is treated as expired — fail closed.
@@ -2422,7 +2422,7 @@ async function findPendingProposal(
     return { error: "expired" };
   }
 
-  return { proposal };
+  return outcome ? { error: "already_resolved", proposal, outcome } : { proposal };
 }
 
 router.post("/compass/proposals/:proposalId/confirm", async (req, res) => {
@@ -2439,13 +2439,14 @@ router.post("/compass/proposals/:proposalId/confirm", async (req, res) => {
   const { proposalId } = req.params;
 
   const found = await findPendingProposal(sc, user.id, conversationId, proposalId);
-  if ("error" in found) {
-    if (found.error === "already_resolved") { sendError(res, "conflict", "This proposal was already confirmed or declined"); return; }
+  const underWay = "outcome" in found && found.outcome.status === "confirming" && found.proposal !== null; // a confirmation has not finished: this one may finish it
+  if ("error" in found && !underWay) {
+    if (found.error === "already_resolved") { const item = "outcome" in found && found.outcome.status === "confirmed" && found.proposal && await isAcceptedTripMember(sc, found.proposal.tripId, user.id) ? await addedItem(sc, user.id, found.proposal, found.outcome.itemId) : null; if (item) { res.json({ status: "confirmed", proposalId, item }); return; } sendError(res, "conflict", "This proposal was already confirmed or declined"); return; }
     if (found.error === "expired") { sendError(res, "gone", "This proposal has expired — ask Compass again if you still want to add it"); return; }
     sendError(res, "not_found", "Proposal not found");
     return;
   }
-  const { proposal } = found;
+  const proposal = (found as FoundProposal).proposal; let there: any = null;
 
   // Re-authorize at execution time — membership/permissions may have changed.
   const member = await isAcceptedTripMember(sc, proposal.tripId, user.id);
@@ -2482,19 +2483,21 @@ router.post("/compass/proposals/:proposalId/confirm", async (req, res) => {
       sendError(res, "degraded_unavailable", "We could not check your trip plan right now. Please try again shortly.");
       return;
     }
-    if (existing) { sendError(res, "conflict", "This place is already in your trip plan"); return; }
+    if (existing && underWay) there = await addedItem(sc, user.id, proposal, existing.id); if (existing && !there) { sendError(res, "conflict", "This place is already in your trip plan"); return; }
   }
-
+  const claim = await claimProposal(sc, conversationId, proposalId, `Adding "${proposal.title}" to your trip.`, { status: "confirming" }); // one answer counts, and this one says so before the plan is written
+  if (claim === "unread") { sendError(res, "degraded_unavailable", "We could not save this right now. Please try again shortly."); return; }
+  if (claim !== "mine" && claim.status !== "confirming") { const item = claim.status === "confirmed" ? await addedItem(sc, user.id, proposal, claim.itemId) : null; if (item) res.json({ status: "confirmed", proposalId, item }); else sendError(res, "conflict", "This proposal was already confirmed or declined"); return; }
   // Trip Kernel path (§4.1 ADD_PLAN, capability crew). The re-authorization
   // above (accepted member + canEditPlan, at execution time) is the
   // authorization; the kernel re-checks crew. The payload is the direct
   // insert's column set plus location_is_private = true, the table default the
   // insert relies on. Off => the insert below.
   const kernel = await tripKernelClient(sc);
-  let kernelItem: any = null;
-  if (kernel) {
+  let kernelItem: any = there, wrote = false;
+  if (kernel && !there) {
     const env = readCommandEnvelope(req);
-    if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
+    if (!env.ok) { await giveUpClaim(sc, claim, conversationId, proposalId); sendError(res, "invalid_payload", env.message); return; }
     const r = await executeTripCommand(kernel, {
       commandId: randomUUID(),
       tripId: proposal.tripId,
@@ -2514,13 +2517,13 @@ router.post("/compass/proposals/:proposalId/confirm", async (req, res) => {
         visibility:          "members",
       },
     });
-    if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
-    setTripVersionHeader(res, r.version);
-    kernelItem = r.result;
+    if (!r.ok && r.code === "23505") kernelItem = await addedItem(sc, user.id, proposal); // the same confirmation, sent twice, has put it there
+    if (!r.ok && !kernelItem) { if (r.reason !== "TRIP_KERNEL_UNAVAILABLE" || r.code) await giveUpClaim(sc, claim, conversationId, proposalId); sendKernelRejection(res, r, req.log); return; }
+    if (r.ok) { setTripVersionHeader(res, r.version); kernelItem = r.result; wrote = true; }
   }
 
   // trip-kernel:legacy-path — flag-off twin of ADD_PLAN above.
-  const { data: item, error } = kernelItem ? { data: kernelItem, error: null } : await sc
+  let { data: item, error } = kernelItem ? { data: kernelItem, error: null } : await sc
     .from("trip_plan_items")
     .insert({
       trip_id:       proposal.tripId,
@@ -2536,7 +2539,8 @@ router.post("/compass/proposals/:proposalId/confirm", async (req, res) => {
     })
     .select("*")
     .single();
-  if (error) {
+  if (error?.code === "23505" && (item = await addedItem(sc, user.id, proposal))) error = null;
+  if (error) { if (error.code) await giveUpClaim(sc, claim, conversationId, proposalId); // without a code nobody knows whether it was written
     req.log.error({ err: error }, "compass/proposals confirm: insert failed");
     sendError(res, "db_error", error.message);
     return;
@@ -2544,12 +2548,9 @@ router.post("/compass/proposals/:proposalId/confirm", async (req, res) => {
 
   // Record resolution so the proposal cannot be executed twice.
   try {
-    await appendMessage(
-      sc, conversationId, "assistant",
-      `Added "${proposal.title}" to your trip.`,
-      { resolvedProposals: [proposalId], proposalOutcome: { proposalId, status: "confirmed", itemId: (item as any)?.id ?? null } },
-      COMPASS_ASK_PROMPT_VERSION,
-    );
+    const answer = { content: `Added "${proposal.title}" to your trip.`, payload: { resolvedProposals: [proposalId], proposalOutcome: { proposalId, status: "confirmed", itemId: (item as any)?.id ?? null } } };
+    if (kernel && await declinedMeanwhile(sc, conversationId, proposalId, answer) && (!wrote || await takenBack(kernel, proposal, user.id, String((item as any)?.id)))) { sendError(res, "conflict", "This proposal was already confirmed or declined"); return; }
+    await sc.from("compass_conversation_messages").upsert({ id: answerId(conversationId, proposalId), conversation_id: conversationId, role: "assistant", prompt_version: COMPASS_ASK_PROMPT_VERSION, ...answer }); // over a claim that somebody has taken back meanwhile too: the plan is there
     await touchConversation(sc, conversationId);
   } catch { /* non-fatal */ }
 
@@ -2570,22 +2571,20 @@ router.post("/compass/proposals/:proposalId/decline", async (req, res) => {
   const { proposalId } = req.params;
 
   const found = await findPendingProposal(sc, user.id, conversationId, proposalId);
-  if ("error" in found) {
-    if (found.error === "already_resolved") { sendError(res, "conflict", "This proposal was already confirmed or declined"); return; }
+  if ("error" in found && !("outcome" in found && found.outcome.status === "confirming")) {
+    if ("outcome" in found && found.outcome.status === "declined") { res.json({ status: "declined", proposalId }); return; } if (found.error === "already_resolved") { sendError(res, "conflict", "This proposal was already confirmed or declined"); return; }
     if (found.error === "expired") { sendError(res, "gone", "This proposal has expired — no action needed"); return; }
     sendError(res, "not_found", "Proposal not found");
     return;
   }
 
-  try {
-    await appendMessage(
-      sc, conversationId, "assistant",
-      "Okay — I won't add that to your trip.",
-      { resolvedProposals: [proposalId], proposalOutcome: { proposalId, status: "declined" } },
-      COMPASS_ASK_PROMPT_VERSION,
-    );
-    await touchConversation(sc, conversationId);
-  } catch { /* non-fatal */ }
+  const claim = await claimProposal(sc, conversationId, proposalId, "Okay — I won't add that to your trip.", { status: "declined" }, found.proposal);
+  if (claim === "unread") { sendError(res, "degraded_unavailable", "We could not save this right now. Please try again shortly."); return; }
+  if (claim !== "mine" && claim.status !== "declined") { sendError(res, "conflict", claim.status === "confirming" ? "This is being added to your trip right now" : "This proposal was already confirmed or declined"); return; }
+  // The answer itself is stored by now.
+  if (claim === "mine") {
+    await touchConversation(sc, conversationId).catch(() => {});
+  }
 
   res.json({ status: "declined", proposalId });
 });
@@ -5421,3 +5420,70 @@ function saidNothingUnread(res: Response, page: { sections: ReadonlyArray<{ item
 
 /** What a page that does have items lacks because it could not be read. */
 const unreadSources = (unread: ReadonlySet<string>) => (unread.size > 0 ? { unreadSources: [...unread].sort() } : {});
+
+// ── The one answer to a suggestion ───────────────────────────────────────────
+
+/** `confirming`: the plan is being written. Older answers name `confirmed` or `declined` only. */
+type ProposalOutcome = { status?: "confirming" | "confirmed" | "declined"; itemId?: string | null };
+/** After this time a confirmation that has not finished is taken for one that was cut off. */
+const CONFIRMING_MS = 60_000;
+
+/** The id of the message that holds the answer to this suggestion. The table takes an id once, so one answer is stored. */
+function answerId(conversationId: string, proposalId: string): string {
+  const h = createHash("sha256").update(`${conversationId}:${proposalId}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/**
+ * Stores this answer, unless there is one: then that one is given back. Two devices can confirm and decline at the same
+ * moment, and the one that comes second is told what the first has said. With `declined` a confirmation that was cut off
+ * before the plan was written is replaced (`proposal` says where to look for the plan).
+ */
+async function claimProposal(sc: SupabaseClient, conversationId: string, proposalId: string, content: string, outcome: ProposalOutcome, proposal?: AddToTripProposal | null): Promise<"mine" | "unread" | ProposalOutcome> {
+  const id = answerId(conversationId, proposalId), payload = { resolvedProposals: [proposalId], proposalOutcome: { proposalId, ...outcome } };
+  const { error } = await sc.from("compass_conversation_messages").insert({ id, conversation_id: conversationId, role: "assistant", content, payload, prompt_version: COMPASS_ASK_PROMPT_VERSION });
+  if (!error) return "mine";
+  if (error.code !== "23505") return "unread";
+  const { data, error: unread } = await sc.from("compass_conversation_messages").select("payload, created_at").eq("id", id).maybeSingle();
+  if (unread || !data) return "unread";
+  const first = ((data as any).payload?.proposalOutcome ?? {}) as ProposalOutcome;
+  if (outcome.status !== "declined" || first.status !== "confirming" || !proposal || Date.now() - Date.parse(String((data as any).created_at)) < CONFIRMING_MS) return first;
+  const { data: item, error: itemUnread } = await ofSource(sc.from("trip_plan_items").select("id"), proposal);
+  if (itemUnread) return "unread";
+  if (item) return { status: "confirmed" };
+  const { data: replaced, error: failed } = await sc.from("compass_conversation_messages").update({ content, payload }).eq("id", id).eq("payload->proposalOutcome->>status", "confirming").select("id").maybeSingle();
+  return failed ? "unread" : replaced ? "mine" : first;
+}
+
+/** The plan was refused, so the suggestion is open again. Only the request that stored the answer takes it back. */
+async function giveUpClaim(sc: SupabaseClient, claim: "mine" | ProposalOutcome, conversationId: string, proposalId: string): Promise<void> {
+  if (claim === "mine") await sc.from("compass_conversation_messages").delete().eq("id", answerId(conversationId, proposalId)).eq("payload->proposalOutcome->>status", "confirming");
+}
+
+/**
+ * The plan is written, and the answer is stored where this suggestion is still being confirmed. True: it took so long that
+ * it was taken for cut off, and was declined. The person was told that it is not added, so that stands.
+ */
+async function declinedMeanwhile(sc: SupabaseClient, conversationId: string, proposalId: string, answer: { content: string; payload: Record<string, unknown> }): Promise<boolean> {
+  const row = () => sc.from("compass_conversation_messages"), id = answerId(conversationId, proposalId);
+  const { data: mine, error } = await row().update(answer).eq("id", id).eq("payload->proposalOutcome->>status", "confirming").select("id").maybeSingle();
+  if (mine || error) return false;
+  return (((await row().select("payload").eq("id", id).maybeSingle()).data as any)?.payload?.proposalOutcome?.status) === "declined";
+}
+/** Takes the plan that this confirmation has just written off the trip again. False: it is still there. */
+async function takenBack(kernel: any, proposal: AddToTripProposal, userId: string, itemId: string): Promise<boolean> {
+  return (await executeTripCommand(kernel, { commandId: randomUUID(), tripId: proposal.tripId, actorUserId: userId, idempotencyKey: `compass:declined:${itemId}`, type: "REMOVE_PLAN", payload: { item_id: itemId, removed_at: new Date().toISOString() } })).ok;
+}
+
+/** The live plan item with the source of this suggestion, whoever made it. */
+function ofSource(items: any, proposal: AddToTripProposal): PromiseLike<{ data: any; error: { message: string } | null }> {
+  return items.eq("trip_id", proposal.tripId).eq("source_type", proposal.placeId ? "place" : "compass").eq("source_id", proposal.placeId ?? proposal.proposalId).is("removed_at", null).maybeSingle();
+}
+/** The same for the caller: null when it is off the plan again, or somebody else's that they may not see. */
+async function addedItem(sc: SupabaseClient, userId: string, proposal: AddToTripProposal, id?: string | null): Promise<Record<string, any> | null> {
+  const items = sc.from("trip_plan_items").select("*");
+  const { data } = await (id ? items.eq("id", id).eq("trip_id", proposal.tripId).is("removed_at", null).maybeSingle() : ofSource(items, proposal));
+  return data && canSeePlanItemLocation(await planItemAccessFor(sc, proposal.tripId, userId), data) ? data : null;
+}
+import { canSeePlanItemLocation } from "../domain/trips/policies/privateAnchorAccess.js";
+import { planItemAccessFor } from "../server/trips/privateAnchorShares.js";

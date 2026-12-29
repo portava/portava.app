@@ -26,5 +26,5 @@ export function useNewMemoryVisibility<T extends string>(open: boolean, offered:
   const visibility = chosen ?? (Object.hasOwn(offered, saved) ? offered[saved as MemoryVisibility] : undefined) ?? offered.private;
   /** Before a save: a setting that arrives now no longer changes what is sent. */
   const keep = useCallback(() => choose(visibility), [visibility]);
-  return { visibility, choose, keep };
+  return { visibility, chosen, choose, keep };
 }

@@ -77,6 +77,11 @@ async function open() {
   return { ...spies, view };
 }
 
+/** Something was typed: the sheet asks first, and goes only with "Stop". */
+async function stopWriting(onClose: jest.Mock) {
+  expect(onClose).not.toHaveBeenCalled();
+  await act(async () => { jest.mocked(Alert.alert).mock.calls.at(-1)![2]!.find((b) => b.text === 'Stop')!.onPress!(); });
+}
 const close = () => screen.getByRole('button', { name: 'Close report' });
 
 async function toDetails() {
@@ -118,6 +123,7 @@ describe('ReportSheet — close from each step', () => {
     await toDetails();
     expectSeparateAction(close());
     await fireEvent.press(close());
+    await stopWriting(spies.onClose);
     expect(spies.onClose).toHaveBeenCalledTimes(1);
     expectNoOutcome(spies);
     await spies.view.rerender(sheet(false, spies));
@@ -131,6 +137,7 @@ describe('ReportSheet — close from each step', () => {
     const spies = await open();
     await toDetails();
     await fireEvent(modalHost(), 'requestClose');
+    await stopWriting(spies.onClose);
     expect(spies.onClose).toHaveBeenCalledTimes(1);
     expectNoOutcome(spies);
   });

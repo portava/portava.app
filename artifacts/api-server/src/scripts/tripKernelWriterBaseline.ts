@@ -177,7 +177,7 @@
  *     entry below has read { direct: 1, ungated: 0 } since then; this header
  *     said otherwise until census-trips §91 (TR435's "one of the two is stale").
  *
- *   services/appeals/resolveAppeal.ts (0 of its 1)  the 'trip_membership' case
+ *   services/appeals/resolveAppeal.ts (none left)  the 'trip_membership' case
  *     used to UPDATE trip_members SET role='member' — a statement that matched
  *     0 rows for the DELETED member an appeal is about, and changed nothing on
  *     a row already 'member'. It is GONE (census-trips §91, 2026-10-11): an
@@ -190,9 +190,9 @@
  *     unapplied (TRIP_COMMAND_UNKNOWN_TYPE), nothing is written and the appeal
  *     is held under_review. That is why the file's direct count fell to 1 (the
  *     'trip' case's flag-off twin) rather than staying at 2 with a marker.
- *     Its sibling 'trip' case was gated in the fifth pass: UPDATE_TRIP
- *     { status: 'planning' } with the appellant as actor, whose `owner`
- *     capability is exactly the legacy statement's `.eq("owner_id", appellant_id)`.
+ *     Its sibling 'trip' case was gated in the fifth pass as UPDATE_TRIP
+ *     { status: 'planning' }. It writes nothing any more, on either path: no
+ *     moderation changes a trip's state, so there was none to give back.
  */
 
 /** The Trip aggregate's own rows (Trips spec §2.2). */
@@ -263,7 +263,7 @@ export const TRIP_KERNEL_DIRECT_WRITERS: Record<string, WriterBaseline> = {
   "routes/tripReservations.ts":            { direct: 1, ungated: 0 }, // KERNEL-GATED (fourth pass): confirm + addToPlan -> ADD_PLAN (crew)
   "routes/trips-expansion.ts":             { direct: 7, ungated: 0 }, // ALL KERNEL-GATED: settings -> UPDATE_TRIP; cancel/complete/archive/delete -> CANCEL_TRIP/COMPLETE_TRIP/ARCHIVE_TRIP x2; join approve -> ADD_PARTICIPANT / SET_PARTICIPANT_ROLE (host, 2500); invite-link join -> JOIN_VIA_LINK (link_holder, 2500)
   "routes/trips.ts":                       { direct: 12, ungated: 0 }, // ALL KERNEL-GATED (contract v2)
-  "services/appeals/resolveAppeal.ts":     { direct: 1, ungated: 0 }, // 'trip' KERNEL-GATED (fifth pass) -> UPDATE_TRIP { status: planning } (owner = the appellant, key appeal:<id>:trip); 'trip_membership' has NO direct write since census-trips §91 (was direct: 2, ungated: 1 until then): ADMIN_RESTORE_PARTICIPANT only (see header)
+  "services/appeals/resolveAppeal.ts":     { direct: 0, ungated: 0 }, // NO direct write: 'trip' changes nothing on the trip (it wrote status = planning over every state); 'trip_membership' goes through ADMIN_RESTORE_PARTICIPANT only (see header). Kept listed at 0 so a new direct write here fails the check
   "services/contentTranslation.ts":        { direct: 1, ungated: 0, nonAggregate: 1 }, // single-quoted .from('trips') — DECLARED NON-AGGREGATE per column (fifth pass): original_language
   "services/hiddenGems/HiddenGemService.ts": { direct: 1, ungated: 0 }, // KERNEL-GATED (fourth pass): submitGem trip attach -> ADD_PLAN (crew); needs 2590
 };

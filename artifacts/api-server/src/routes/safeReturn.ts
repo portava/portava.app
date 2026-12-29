@@ -46,7 +46,7 @@ import {
   getActiveSession,
   getSessionById,
   listHistory,
-} from "../services/safeReturn/SafeReturnService";
+} from "../services/safeReturn/SafeReturnService"; import type { SafeReturnStart } from "../services/safeReturn/SafeReturnService"; import { awardSafeReturnStart } from "../services/safeReturn/SafeReturnStartAward.js";
 import {
   shouldSuggest,
   getSuggestionReason,
@@ -446,35 +446,35 @@ router.post("/me/safe-return/sessions", async (req, res) => {
         }
       : {}),
   });
-
-  // Fire-and-forget: award safe_return_ready stamp when user activates Safe Return.
-  void (async () => {
-    try {
-      const sc = getServiceClient();
-      if (!sc) return;
-      const result = await awardStamp(sc, {
-        userId:        user.id,
-        definitionSlug: "safe_return_ready",
-        sourceType:    "safe_return",
-        sourceId:      (session as any).id,
-      });
-      if (result.awarded) {
-        const { NotificationService } = await import("../services/notifications/NotificationService.js");
-        const { NotificationRouter }  = await import("../services/notifications/NotificationRouter.js");
-        const notifSvc    = new NotificationService(sc);
-        const notifRouter = new NotificationRouter(sc);
-        const row = await notifSvc.create({
-          userId:     user.id,
-          eventType:  "passport.stamp_earned",
-          sourceType: "safe_return",
-          sourceId:   (session as any).id,
-          params:     { location: "Safe Return" },
-        });
-        if (row) await notifRouter.route(row);
-      }
-    } catch {}
-  })();
+  // No stamp here: this timer is only saved. "Safety First" belongs to a timer that runs (awardStart).
 });
+
+/**
+ * "Safety First" is given when a timer starts to run, not when its setup is saved:
+ * somebody who saves a timer and never starts it has nobody watching over them.
+ *
+ * Only the request that really started the timer comes here. A replay (a lost
+ * answer, a second press, another server) got the receipt of an earlier start.
+ *
+ * The answer never waits for the stamp. When this process stops in between, the
+ * scheduler finishes the award (safeReturnScheduler.ts, finishSafeReturnAwards).
+ */
+function awardStart(
+  userId: string,
+  start: Extract<SafeReturnStart, { outcome: "ok" }>,
+): void {
+  const { id, status, timerStartAt } = start.session;
+  if (start.replayed || status !== "active" || !timerStartAt) return;
+
+  const sc = getServiceClient();
+  if (!sc) return;
+
+  // It never throws, and says in the log what is left to do.
+  void awardSafeReturnStart(sc, {
+    userId,
+    sessionId: id,
+  });
+}
 
 // ── POST /api/me/safe-return/sessions/:id/start ───────────────────────────────
 
@@ -542,7 +542,7 @@ router.post("/me/safe-return/sessions/:id/start", async (req, res) => {
   invalidateCompassProfile(user.id);
 
   // `replayed`: the timer was already running; this is its original receipt.
-  res.status(200).json({ ok: true, session: toPublicSession(started.session), ...(started.replayed ? { replayed: true } : {}) });
+  res.status(200).json({ ok: true, session: toPublicSession(started.session), ...(started.replayed ? { replayed: true } : {}) }); awardStart(user.id, started);
 });
 
 // ── GET /api/me/safe-return/sessions/active ───────────────────────────────────
@@ -652,8 +652,8 @@ router.post("/me/safe-return/sessions/:id/confirm", async (req, res) => {
   }
   const session = confirmed.session;
 
-  // Fire-and-forget: award a Safe Return stamp + suggested memory behind feature flag
-  void (async () => {
+  // Fire-and-forget: award a Safe Return stamp + suggested memory behind feature flag. A timer that was only saved never ran: closing it earns nothing
+  if (session.timerStartAt) void (async () => {
     try {
       const sc = getServiceClient();
       if (!sc) return;
@@ -725,7 +725,7 @@ router.post("/me/safe-return/sessions/:id/confirm", async (req, res) => {
         });
         if (row) await notifRouter.route(row);
       }
-    } catch {}
+    } catch (err) { req.log.error({ err, sessionId: req.params.id }, "safe-return confirm: the completion award was not finished"); }
   })();
 
   // Evict Compass profile cache — session confirmed/closed, safeReturnActive changes.

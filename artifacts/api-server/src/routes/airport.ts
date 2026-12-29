@@ -96,7 +96,7 @@ import {
   type CrewMember,
 } from "../services/airport/LayoverCrewService.js";
 import {
-  CREW_TTL_MINUTES, activeCrewForUser, crewMembers, createCrew, joinCrew, leaveCrew,
+  CREW_TTL_MINUTES, activeCrewForUser, crewMembers, createCrew, joinCrew, layoverIsOver, leaveCrew, leaveCrewsOfEndedLayover, leaveHiddenCrews, markedCrews, ownedLastCrew, type MarkedIn,
 } from "../services/layover/LayoverCrewStore.js";
 // §14 × the block list (census-layover §48): which crews a traveller may be
 // OFFERED, whether they may JOIN one, and which crewmates the solver may NAME —
@@ -2608,7 +2608,7 @@ router.delete("/airport/sessions/:id/stops/:stopId", async (req, res) => {
     .select("id")
     .maybeSingle();
   if (error) { sendError(res, "db_error", error.message); return; }
-  if (!removed) { sendError(res, "not_found", "Stop not found"); return; }
+  if (!removed) { await answerStopGone(sc, res, session, req.params.stopId); return; }
 
   // Compact remaining order.
   const remainingRead = await loadStops(sc, session.id);
@@ -3337,7 +3337,7 @@ router.get("/airport/sessions/:id/crew", async (req, res) => {
   // from people who are waiting for them.
   if (!mine.ok) { sendError(res, "degraded_unavailable", "Your crew could not be loaded. Please try again."); return; }
 
-  if (!LAYOVER_LIVE_SESSION_STATUSES.includes(session.status as any) || (mine.value && mine.value.membership.sessionId !== session.id)) { res.json({ ok: true, inCrew: false, city: null, crews: [], reason: !LAYOVER_LIVE_SESSION_STATUSES.includes(session.status as any) ? "layover_ended" : "crew_joined_from_another_layover" }); return; } if (mine.value) { // census-layover §85 (audit A1): the crew is read only through the LIVE session it was joined from
+  if (layoverEnded(session, nowMs) || (mine.value && mine.value.membership.sessionId !== session.id)) { res.json({ ok: true, inCrew: false, city: null, crews: [], reason: layoverEnded(session, nowMs) ? "layover_ended" : "crew_joined_from_another_layover" }); return; } if (mine.value) { // census-layover §85 (audit A1): the crew is read only through the LIVE session it was joined from
     const members = await crewMembers(sc, mine.value.crew.id);
     if (!members.ok) { sendError(res, "degraded_unavailable", "Your crew could not be loaded. Please try again."); return; }
     const payload = await crewPayload(sc, user.id, mine.value.crew, members.value, nowMs, await crewViewerLandside(sc, user.id, session, nowMs));
@@ -3409,7 +3409,7 @@ router.post("/airport/sessions/:id/crew", async (req, res) => {
   }
   // A crew is formed by a traveller who is still on their layover. A completed
   // or cancelled session has no deadline to certify anyone against.
-  if (!LAYOVER_LIVE_SESSION_STATUSES.includes(session.status as any)) {
+  if (layoverEnded(session, Date.now())) {
     sendError(res, "invalid_payload", "This layover has ended, so a crew cannot be formed for it."); return;
   }
 
@@ -3436,17 +3436,17 @@ router.post("/airport/sessions/:id/crew", async (req, res) => {
     expiresAt: crewExpiryFor(record, nowMs),
   }, nowIso);
 
-  if (!created.ok) {
+  if (!created.ok) { if (created.stored) await emitLayoverEvent(sc, session.id, user.id, "crew_created", { crewId: created.stored, city, title: parsed.data.title }); // the same tap again changes nothing and is not told
     if (created.reason === "already_in_a_crew") {
       sendError(res, "invalid_payload", "You are already in a crew for this layover."); return;
     }
     if (created.reason === "read_failed") {
       sendError(res, "degraded_unavailable", "Your crew could not be created just now. Please try again."); return;
-    }
+    } if (created.reason === "layover_over") { sendError(res, "invalid_payload", "This layover has ended, so a crew cannot be formed for it."); return; }
     sendError(res, "db_error", "Your crew could not be saved."); return;
   }
 
-  await emitLayoverEvent(sc, session.id, user.id, "crew_created", {
+  if (created.value.changed) await emitLayoverEvent(sc, session.id, user.id, "crew_created", {
     crewId: created.value.crew.id, city, title: parsed.data.title,
   });
 
@@ -3460,7 +3460,7 @@ router.post("/airport/sessions/:id/crew/:crewId/join", async (req, res) => {
   if (!ctx) return;
   const { sc, user, session } = ctx;
 
-  if (!LAYOVER_LIVE_SESSION_STATUSES.includes(session.status as any)) {
+  if (layoverEnded(session, Date.now())) {
     sendError(res, "invalid_payload", "This layover has ended, so you cannot join a crew from it."); return;
   }
 
@@ -3483,7 +3483,7 @@ router.post("/airport/sessions/:id/crew/:crewId/join", async (req, res) => {
   const nowIso = new Date(nowMs).toISOString(); const mineGate = crewMeetGateFor(sc, user.id, airport, session, nowMs, await sessionEntry(sc, airport, session)); // NOT a gate: joining a crew is not leaving the airport. `mineGate.landside` is read so the joiner's OWN view can say whether the landside part is open to THEM.
 
   const joined = await joinCrew(sc, { userId: user.id, sessionId: session.id, crewId: req.params.crewId, city, admit: blockAdmission(sc, user.id) }, nowIso); // §48
-  if (!joined.ok) {
+  if (!joined.ok) { if (joined.stored) await emitLayoverEvent(sc, session.id, user.id, "crew_joined", { crewId: joined.stored });
     if (joined.reason === "already_in_a_crew") {
       sendError(res, "invalid_payload", "You are already in another crew. Leave it first."); return;
     }
@@ -3498,7 +3498,7 @@ router.post("/airport/sessions/:id/crew/:crewId/join", async (req, res) => {
     }
     if (joined.reason === "crew_unavailable") {
       sendError(res, "not_found", "That crew is no longer open."); return;
-    }
+    } if (joined.reason === "layover_over") { sendError(res, "invalid_payload", "This layover has ended, so you cannot join a crew from it."); return; }
     if (joined.reason === "read_failed") {
       // The capacity limit is enforced from a READ, so an unreadable member
       // list is an unenforced limit. Refusing is the only safe answer.
@@ -3507,7 +3507,7 @@ router.post("/airport/sessions/:id/crew/:crewId/join", async (req, res) => {
     sendError(res, "db_error", "You could not be added to that crew."); return;
   }
 
-  await emitLayoverEvent(sc, session.id, user.id, "crew_joined", { crewId: joined.value.crew.id });
+  if (joined.value.changed) await emitLayoverEvent(sc, session.id, user.id, "crew_joined", { crewId: joined.value.crew.id });
 
   const payload = await crewPayload(sc, user.id, joined.value.crew, joined.value.members, nowMs, mineGate.landside);
   if (!payload.ok) { sendError(res, "degraded_unavailable", "You joined, but the crew could not be certified. Please refresh."); return; }
@@ -3519,20 +3519,20 @@ router.post("/airport/sessions/:id/crew/leave", async (req, res) => {
   if (!ctx) return;
   const { sc, user, session } = ctx;
 
-  const nowIso = new Date().toISOString();
-  const mine = await activeCrewForUser(sc, user.id, nowIso);
-  if (!mine.ok) { sendError(res, "degraded_unavailable", "Your crew could not be loaded. Please try again."); return; }
-  if (!mine.value) { sendError(res, "not_found", "You are not in a crew."); return; }
+  const nowIso = new Date().toISOString(), shown = z.string().uuid().optional().nullable().safeParse(req.body?.crewId); /* the crew on the traveller's screen; an app that does not say which means the one they are in */ if (!shown.success) { sendError(res, "invalid_payload", "crewId must be the id of a crew"); return; }
+  const asked = await markedCrews(sc, user.id, shown.data ?? null), mine = await activeCrewForUser(sc, user.id, nowIso);
+  if (!asked.ok || !mine.ok) { sendError(res, "degraded_unavailable", "Your crew could not be loaded. Please try again."); return; }
+  const here = mine.value; if (!here || /* or they came into it after `asked` was read: it stays */ !asked.value.some((m) => m.crew_id === here.crew.id && m.joined_at === here.membership.joinedAt)) { await answerNoCrewToLeave(sc, res, user.id, session.id, asked.value, shown.data ?? null); return; }
 
-  const left = await leaveCrew(sc, { userId: user.id, crewId: mine.value.crew.id }, nowIso);
+  const left = await leaveCrew(sc, { userId: user.id, crewId: here.crew.id, joinedAt: here.membership.joinedAt }, nowIso);
   if (!left.ok) {
-    if (left.reason === "crew_unavailable") { sendError(res, "not_found", "You are not in a crew."); return; }
+    if (left.reason === "crew_unavailable") { await answerNoCrewToLeave(sc, res, user.id, session.id, asked.value, shown.data ?? null); return; }
     if (left.reason === "read_failed") { sendError(res, "degraded_unavailable", "Your crew could not be loaded. Please try again."); return; }
     sendError(res, "db_error", "You could not be removed from that crew."); return;
   }
 
-  await emitLayoverEvent(sc, session.id, user.id, "crew_left", {
-    crewId: mine.value.crew.id, disbanded: left.value.disbanded,
+  if (left.value.changed) await emitLayoverEvent(sc, session.id, user.id, "crew_left", {
+    crewId: here.crew.id, disbanded: left.value.disbanded,
   });
   res.json({ ok: true, inCrew: false, disbanded: left.value.disbanded });
 });
@@ -4038,7 +4038,7 @@ router.delete("/airport/sessions/:id", async (req, res) => {
     return;
   }
   if (session.tripId) await retireLayoverMirror(sc, session.id, session.tripId, user.id, outcome); // its row in the trip's plan ends with it
-  const passportStamp = await writeElectedLayoverStamp(sc, {
+  await leaveCrewsOfEndedLayover(sc, { userId: user.id, sessionId: session.id }, new Date().toISOString()); const passportStamp = await writeElectedLayoverStamp(sc, {
     userId: user.id,
     session,
     outcome,
@@ -5726,13 +5726,13 @@ router.delete("/airport/sessions/:id/crew/plan", async (req, res) => {
   if (!ctx) return;
   const { sc, user, session } = ctx;
   if (!(await crewSplitPlansEnabled(sc))) { sendError(res, "feature_disabled", "Crew split plans are not switched on."); return; }
-  const nowMs = Date.now();
+  const nowMs = Date.now(), planId = z.string().uuid().optional().nullable().safeParse(req.body?.planId ?? req.query?.planId); /* the plan on the traveller's screen; an app that does not say which means the one that is live */ if (!planId.success) { sendError(res, "invalid_payload", "planId must be the id of a crew plan"); return; }
   const crew = await crewOfThisSession(sc, user.id, session.id, nowMs);
   if (!crew.ok) { sendError(res, "degraded_unavailable", "Your crew could not be loaded. Please try again."); return; }
   if (!crew.crew) { sendError(res, "not_found", "You are not in a crew on this layover."); return; }
-  const w = await withdrawCrewPlan(sc, crew.crew.id, new Date(nowMs).toISOString());
+  const w = await withdrawCrewPlan(sc, crew.crew.id, new Date(nowMs).toISOString(), planId.data ?? null);
   if (!w.ok) { sendError(res, "degraded_unavailable", "The crew plan could not be withdrawn. Please try again."); return; }
-  res.json({ ok: true, withdrawn: w.withdrawn });
+  res.json({ ok: true, withdrawn: w.withdrawn, ...(w.withdrawn === 0 && planId.data ? await livePlanOf(sc, user.id, crew.crew.id, crew.members, nowMs) : {}) });
 });
 
 // ── L2 mutual discovery (census L130, 3875) ──────────────────────────────────
@@ -6141,3 +6141,40 @@ async function asItWasInThisTrip(sc: any, session: LayoverSession, userId: strin
   return { privacy_scope: scope, visibility: visibilityForPrivacyScope(scope), notes: last.notes, lock_type: last.lock_type, sort_order: last.sort_order };
 }
 import { isTripPlanPrivacyScope, visibilityForPrivacyScope } from "../domain/trips/policies/tripPlanPrivacy.js";
+
+/** Is this layover behind the traveller: closed, or its flight has left although nobody has marked it yet? */
+function layoverEnded(session: LayoverSession, nowMs: number): boolean {
+  return !LAYOVER_LIVE_SESSION_STATUSES.includes(session.status as any) || layoverIsOver(session, nowMs);
+}
+
+/**
+ * Leaving when no crew is shown. A crew that only a passed departure time hides is really left, or a corrected time would
+ * bring them back into it. When there is none of those either, it is the same tap again after a lost answer: they are out.
+ * `asked` holds the crews they were marked in when the request came: one they have formed or joined since is not touched.
+ */
+async function answerNoCrewToLeave(sc: any, res: any, userId: string, sessionId: string, asked: MarkedIn[], crewId: string | null): Promise<void> {
+  const hidden = await leaveHiddenCrews(sc, userId, new Date().toISOString(), null, asked);
+  if (!hidden.ok && hidden.reason === "write_failed") { sendError(res, "db_error", "You could not be removed from that crew."); return; }
+  const owned = await ownedLastCrew(sc, { userId, sessionId, crewId });
+  if (!hidden.ok || owned === null) { sendError(res, "degraded_unavailable", "Your crew could not be loaded. Please try again."); return; }
+  for (const crew of hidden.value) await emitLayoverEvent(sc, sessionId, userId, "crew_left", { crewId: crew.crewId, disbanded: crew.disbanded });
+  res.json({ ok: true, inCrew: false, disbanded: owned || hidden.value.some((crew) => crew.disbanded) });
+}
+
+/** The plan that was to be withdrawn is no longer live: the one that is, or none. */
+async function livePlanOf(sc: any, userId: string, crewId: string, members: Array<{ userId: string; sessionId: string }>, nowMs: number): Promise<Record<string, unknown>> {
+  const cardsRead = await crewMemberCards(sc, userId, members.map((m) => m.userId).filter((id) => id !== userId));
+  const visibleIds = matchRead(cardsRead, { read: (c) => c.visibleIds, degraded: (fallback) => fallback.visibleIds }); // census L294: a degraded read names nobody; disclosed here
+  return { inCrew: true, ...(await crewSplitPlanCard(sc, userId, crewId, members, nowMs, visibleIds)), membersDegraded: readDisclosure(cardsRead).degraded };
+}
+
+/**
+ * Removing a stop took nothing away. When this layover's own record says that the stop was removed, it is the same tap
+ * again. Any other id is "not found", whether or not a stop of somebody else has it: nobody learns that from here.
+ */
+async function answerStopGone(sc: any, res: any, session: LayoverSession, stopId: string): Promise<void> {
+  const { data, error } = await sc.from("layover_events").select("metadata").eq("session_id", session.id).eq("event_type", "plan_stop_removed").order("created_at", { ascending: false }).limit(200);
+  if (error) { logger.warn({ code: error.code, sessionId: session.id }, "layover_events unreadable: whether a stop was removed before is not known"); sendError(res, "degraded_unavailable", "Your layover plan could not be loaded. Please try again."); return; }
+  if (!((data ?? []) as Array<{ metadata?: { stopId?: unknown } | null }>).some((e) => e.metadata?.stopId === stopId)) { sendError(res, "not_found", "Stop not found"); return; }
+  await respondWithStops(res, sc, session);
+}

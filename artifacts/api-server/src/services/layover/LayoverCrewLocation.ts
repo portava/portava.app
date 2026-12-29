@@ -197,7 +197,7 @@ export function planCrewLocationShare(body: unknown, ctx: CrewShareContext): Cre
   if (boardingMs < endMs) { endMs = boardingMs; endsBecause = "boarding"; } if (endsBecause === "boarding" && !ctx.sharerBoardingAt) endsBecause = "departure"; // no boarding time is known
   if (crewEndMs < endMs) { endMs = crewEndMs; endsBecause = "crew_ends"; }
   if (endMs <= ctx.nowMs) {
-    return refuse(409, "layover_ending", "The boarding or departure time of your flight has passed, or your crew has ended, so there is nothing left to share for.");
+    return refuse(409, "layover_ending", NOTHING_LEFT_TO_SHARE_FOR);
   }
 
   // ── what is stored ─────────────────────────────────────────────────────
@@ -466,3 +466,6 @@ function requestedEnd(b: { minutes?: number; expiresAt?: string }, nowMs: number
   if (b.minutes === undefined) return b.expiresAt ?? null;
   return new Date(nowMs + Math.min(b.minutes, CREW_SHARE_MAX_MINUTES + 1) * 60_000).toISOString();
 }
+
+/** Also what a share is told whose layover is over: from then on its traveller is in no crew. */
+export const NOTHING_LEFT_TO_SHARE_FOR = "The boarding or departure time of your flight has passed, or your crew has ended, so there is nothing left to share for.";

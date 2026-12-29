@@ -221,7 +221,7 @@ function makeClient(state: FakeState) {
 
   return {
     from,
-    rpc: async(name:string,args:unknown)=> name === 'memory_field_edits_ready' || name === 'memory_kernel_execute' ? editRpc(name,args) : (await memoryItemWriterFake({from},name,args))??{data:null,error:{message:'rpc not modelled'}},
+    rpc: async(name:string,args:unknown)=> name === 'memory_field_edits_ready' || name === 'memory_kernel_execute' ? editRpc(name,args) : (await memoryItemWriterFake({from},name,args))??{data:null,error:{code:'PGRST202',message:'rpc not modelled'}},
     auth: {
       getUser: async (token: string) => {
         const map: Record<string, { id: string }> = {

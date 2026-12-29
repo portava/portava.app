@@ -98,6 +98,17 @@ it('Keep booking closes the confirmation and cancels nothing', async () => {
   expect(cancelBooking).not.toHaveBeenCalled();
 });
 
+it('a reason that the traveller dropped is not there when they come back to it', async () => {
+  mockParams = { id: 'bk-1', intent: 'cancel' };
+  await open('requested');
+  await fireEvent.changeText(screen.getByLabelText('Reason for cancellation (optional)'), 'A private matter');
+  await fireEvent.press(screen.getByText('Keep booking'));
+  expect(alert.mock.calls.map(([title]) => title)).toEqual(['Stop writing?']);
+  await act(async () => { alert.mock.calls[0]![2].find((b: { text: string }) => b.text === 'Stop').onPress(); });
+  await fireEvent.press(screen.getByText('Cancel booking'));
+  expect(screen.getByLabelText('Reason for cancellation (optional)').props.value).toBe('');
+});
+
 it('does not open the confirmation without intent=cancel', async () => {
   await open('requested');
   expect(screen.queryByText('Cancel booking?')).toBeNull();

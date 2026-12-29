@@ -56,8 +56,10 @@ jest.mock('../../src/hooks/useBottomInset', () => ({ usePlainBottomInset: () => 
 jest.mock('../../src/components/ui/AppHeader', () => ({ AppHeader: () => null }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../src/components/circle/CircleMemberRow', () => ({ CircleMemberRow: () => null }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../src/components/circle/MeetingPointCard', () => ({ MeetingPointCard: () => null }));
+// NOTE: a marker for the card: it tells which meeting point this screen hands to it.
+jest.mock('../../src/components/circle/MeetingPointCard', () => ({
+  MeetingPointCard: ({ meetingPoint }: { meetingPoint: { venueLabel: string } | null }) => <mockNative.Text>{`Point: ${meetingPoint?.venueLabel ?? 'none'}`}</mockNative.Text>,
+}));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../src/components/circle/CircleMapSection', () => ({ CircleMapSection: () => null }));
 const mockNative = require('react-native');
@@ -513,5 +515,37 @@ describe('with the real Safe Return sheet, after the host alert failed', () => {
     await act(async () => { setDiscoveryViewerFromSession('other'); seedObservedOwnerSession('other', 'two'); });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)); });
     expect(alert).not.toHaveBeenCalled();
+  });
+});
+
+describe('the meeting point of this circle', () => {
+  const point = (venueLabel: string | null) => ({ ok: true, data: { meetingPoint: venueLabel && { id: 'p', venueLabel, lat: null, lng: null } } });
+  const comeBack = async () => { await act(async () => { leaveFocus(); }); await act(async () => { returnFocus(); }); };
+  beforeEach(() => { mockParams.isHost = 'true'; });
+  afterEach(() => { delete mockParams.isHost; mockParams.contextId = 'trip-1'; });
+
+  it('stays on the screen when it cannot be read again, and goes when the server says that there is none', async () => {
+    mockCircle.getMeetingPoint.mockResolvedValue(point('Gate 1'));
+    await render(<CirclePresence />);
+    expect(await screen.findByText('Point: Gate 1')).toBeTruthy();
+    // An empty card would send the next save as a new point, over the one that is there.
+    mockCircle.getMeetingPoint.mockResolvedValue({ ok: false, status: 500, error: 'db_error' });
+    await comeBack();
+    expect(mockCircle.getMeetingPoint).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Point: Gate 1')).toBeTruthy();
+    mockCircle.getMeetingPoint.mockResolvedValue(point(null));
+    await comeBack();
+    expect(screen.getByText('Point: none')).toBeTruthy();
+  });
+
+  it.each([['not allowed any more', { ok: false, status: 403, error: 'forbidden' }, 'trip-1'], ['of another trip', { ok: false, status: 500, error: 'db_error' }, 'trip-2']])('does not stay when it is %s', async (_why, answer, contextId) => {
+    mockCircle.getMeetingPoint.mockResolvedValue(point('Gate 1'));
+    const view = await render(<CirclePresence />);
+    expect(await screen.findByText('Point: Gate 1')).toBeTruthy();
+    mockCircle.getMeetingPoint.mockResolvedValue(answer);
+    mockParams.contextId = contextId;
+    if (contextId === 'trip-1') await comeBack(); else await view.rerender(<CirclePresence />);
+    expect(mockCircle.getMeetingPoint).toHaveBeenLastCalledWith('trip', contextId);
+    expect(await screen.findByText('Point: none')).toBeTruthy();
   });
 });

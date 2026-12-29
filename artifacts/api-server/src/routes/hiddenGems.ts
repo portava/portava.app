@@ -979,10 +979,10 @@ router.post("/hidden-gems/:id/verify-visit", async (req, res) => {
     const known = await getGem(sc, req.params.id); if (!known) { sendError(res, "not_found", "Gem not found"); return; } const reader = await pageReader(res, sc, known, user.id); if (!reader) return; const result = await recordGpsCheckin(sc, req.params.id, user.id, latitude, longitude, tripId, reader.viewer);
 
     if (result.error === "gem_not_found") { sendError(res, "not_found", "Gem not found"); return; }
-    if (result.error === "gem_not_active") { sendError(res, "invalid_payload", "Gem is not active"); return; } const noPoint = CHECKIN_WITHOUT_A_POINT[result.error ?? ""]; if (noPoint) { sendError(res, "invalid_payload", noPoint); return; } if (result.ok && !result.isSuspicious) recordGemArrivalIfAttributable(sc, { userId: user.id, gemId: req.params.id });
+    if (result.error === "gem_not_active") { sendError(res, "invalid_payload", "Gem is not active"); return; } const noPoint = CHECKIN_WITHOUT_A_POINT[result.error ?? ""]; if (noPoint) { sendError(res, "invalid_payload", noPoint); return; } if (!result.repeated) if (result.ok && !result.isSuspicious) recordGemArrivalIfAttributable(sc, { userId: user.id, gemId: req.params.id });
 
     // Fire-and-forget: Passport stamp + suggested memory after verified visit
-    if (result.ok && !result.isSuspicious) {
+    if (!result.repeated) if (result.ok && !result.isSuspicious) {
       void (async () => {
         try {
           const { data: passportFlag } = await sc
@@ -1050,7 +1050,7 @@ router.post("/hidden-gems/:id/verify-visit", async (req, res) => {
     }
 
     // Fire-and-forget: Pulse post after verified non-suspicious GPS check-in
-    if (result.ok && !result.isSuspicious) {
+    if (!result.repeated) if (result.ok && !result.isSuspicious) {
       void (async () => {
         try {
           const { data: pulseFlag } = await sc

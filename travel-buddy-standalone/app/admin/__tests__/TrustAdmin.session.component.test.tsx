@@ -305,6 +305,7 @@ it('does not submit an old restriction after cancelling and reopening the form',
   await fireEvent.changeText(screen.getByPlaceholderText(/Explain why/), 'cancelled reason');
   const submit = mockPressHandlers.get('trust-apply-restriction')!;
   await fireEvent.press(screen.getByText('Cancel'));
+  await act(async () => { (Alert.alert as jest.Mock).mock.calls.at(-1)![2].find((b: { text: string }) => b.text === 'Stop').onPress(); });
   await fireEvent.press(screen.getByText('+ Restriction'));
   await act(async () => { submit(); });
   expect(posted()).toHaveLength(0);

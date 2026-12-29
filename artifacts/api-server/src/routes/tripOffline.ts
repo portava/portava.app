@@ -232,7 +232,7 @@ router.post("/trips/:tripId/operations", asyncHandler(async (req, res) => {
   // silently did nothing.
   const kernelOn = await isTripKernelEnabled(sc);
   const results: Array<Record<string, unknown>> = [];
-  let version = currentVersion;
+  let version = currentVersion; const own = new Map<number, number>(); // from which version to which one the person's own operations have led
   for (const c of classified) {
     const op = c.operation;
     if (c.decision !== "replay") {
@@ -251,12 +251,12 @@ router.post("/trips/:tripId/operations", asyncHandler(async (req, res) => {
       results.push({ operationId: op.operationId, type: op.type, decision: "replay", ok: false, reasonCode: "TRIP_KERNEL_UNAVAILABLE", detail: `${TRIP_KERNEL_FLAG} is off: the queue is held and nothing was applied`, currentVersion: version });
       continue;
     }
-    const refused = await planItemRefusalOfCommand(sc, { tripId, userId: user.id, type: op.type, payload: op.payload }); if (refused) { results.push({ operationId: op.operationId, type: op.type, decision: "replay", ok: false, reasonCode: refused.reason, detail: refused.message, currentVersion: version }); continue; } const result = await executeTripCommand(sc, {
+    const refused = await planItemRefusalOfCommand(sc, { tripId, userId: user.id, type: op.type, payload: op.payload }); if (refused) { results.push({ operationId: op.operationId, type: op.type, decision: "replay", ok: false, reasonCode: refused.reason, detail: refused.message, currentVersion: version }); continue; } let expected = op.expectedTripVersion ?? null; while (expected !== null && own.has(expected)) expected = own.get(expected)!; const result = await executeTripCommand(sc, {
       commandId: randomUUID(),
       tripId,
       actorUserId: user.id,
       actorRole: "user",
-      expectedTripVersion: op.expectedTripVersion ?? null,
+      expectedTripVersion: expected, // a change of somebody else in between leaves a gap, and is still a conflict
       idempotencyKey: op.idempotencyKey,
       type: op.type as TripCommandType,
       payload: op.payload,
@@ -264,10 +264,10 @@ router.post("/trips/:tripId/operations", asyncHandler(async (req, res) => {
       correlationId: asTripCorrelationId(op.operationId), // the queue's operationId is schema-checked as a uuid
     });
     if (result.ok) {
-      version = Math.max(version, result.version);
+      version = Math.max(version, result.version); if (expected !== null && result.version === expected + 1) own.set(expected, result.version);
       results.push({ operationId: op.operationId, type: op.type, decision: "replay", ok: true, duplicate: result.duplicate, version: result.version, eventId: result.eventId, detail: result.duplicate ? "already applied: the receipt for this idempotency key was returned and no second transition happened (§22.4)" : c.detail });
     } else {
-      results.push({ operationId: op.operationId, type: op.type, decision: "replay", ok: false, reasonCode: result.reason, detail: result.detail ?? null, currentVersion: result.currentVersion ?? version, expectedVersion: result.expectedVersion ?? op.expectedTripVersion ?? null });
+      results.push({ operationId: op.operationId, type: op.type, decision: "replay", ok: false, reasonCode: result.reason, detail: result.detail ?? null, currentVersion: result.currentVersion ?? version, expectedVersion: result.expectedVersion ?? expected });
     }
   }
   res.json({

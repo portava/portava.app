@@ -54,7 +54,7 @@ export async function reportGem(
       notes: notes ?? null,
     });
 
-  if (error) throw error;
+  if (error) { if (error.code === "23505") return { ok: true, alreadyReported: true }; throw error; } // sent twice at the same moment: one report, one count
 
   // Increment report_count — direct UPDATE, no RPC dependency (non-fatal)
   {
@@ -116,7 +116,7 @@ export async function resolveGemReport(
   const now = new Date().toISOString();
 
   // 1. The gem's own fate.
-  const { error: updErr } = await db
+  const decision = db
     .from("hidden_gems")
     .update({
       status: outcome === "upheld" ? "hidden" : "active",
@@ -125,8 +125,8 @@ export async function resolveGemReport(
       ...(outcome === "dismissed" ? { report_count: 0 } : {}),
       updated_at: now,
     })
-    .eq("id", gemId);
-  if (updErr) throw updErr;
+    .eq("id", gemId); const { data: decided, error: updErr } = await (outcome === "dismissed" ? decision.neq("status", "merged") : decision).select("id");
+  if (updErr) throw updErr; if (outcome === "dismissed" && !decided?.length) await clearReportsOfMerged(db, gemId, now); // it lives on in another gem: a report about it that was wrong does not bring it back
 
   // 2. Close the reports themselves (non-fatal — the decision above is what matters).
   try {
@@ -338,4 +338,10 @@ export async function getDuplicateCandidates(
     if (out.length >= limit) break;
   }
   return out;
+}
+
+/** What a dismissed report leaves of a gem that was merged: it is out of the queue, and still merged. */
+async function clearReportsOfMerged(db: SupabaseClient, gemId: string, now: string): Promise<void> {
+  const { error } = await db.from("hidden_gems").update({ report_count: 0, updated_at: now }).eq("id", gemId).eq("status", "merged");
+  if (error) throw error;
 }

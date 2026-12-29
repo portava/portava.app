@@ -104,7 +104,7 @@ describe('a person who is not a member', () => {
   it('anyone may ask to join an approval-required Moment, and sees the request waiting', async () => {
     mockSm.loadSharedMoment.mockResolvedValue({ ok: false, code: 'not_member', message: 'x' });
     mockSm.getSharedMomentPreview.mockResolvedValue(ok({ moment: moment(null), myStatus: null, myRole: null }));
-    mockSm.requestToJoinSharedMoment.mockResolvedValue(true);
+    mockSm.requestToJoinSharedMoment.mockResolvedValue('requested');
     await render(<SharedMomentDetailScreen />);
     await act(async () => { fireEvent.press(await screen.findByTestId('moment-request-join')); });
     expect(mockSm.requestToJoinSharedMoment).toHaveBeenCalledWith(SM);

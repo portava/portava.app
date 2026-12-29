@@ -63,7 +63,7 @@ function makeFakeClient(capture: LockCapture) {
     const chain: any = {
       _isMaybeSingle: false,
       select(this: any) { return chain; },
-      eq() { return chain; },
+      eq() { return chain; }, neq() { return chain; },
       or() { return chain; },
       lt() { return chain; },
       in() { return chain; },

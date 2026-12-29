@@ -39,6 +39,7 @@ import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import { router } from 'expo-router';
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
 import { VerifiedBadge } from '../trust/VerifiedBadge.tsx';
+import { useDraftDismiss } from '../ui/Modal.tsx';
 
 export interface UserIdentityLinkProps {
   /** The profile owner's UUID. Pass '' when unavailable (disables block check). */
@@ -99,6 +100,7 @@ export function UserIdentityLink({
   children,
 }: UserIdentityLinkProps) {
   const { blockedIds, blockerIds, isLoading } = useBlockedIds();
+  const askFirst = useDraftDismiss(); // a sheet that this closes may hold something that was not sent
 
   // Blocked users still render (the parent component controls whether to show
   // the surface at all); navigation is silently suppressed, matching the
@@ -116,7 +118,7 @@ export function UserIdentityLink({
         onProfilePress();
       } else {
         const destination = userId && userId === currentUserId ? '/(tabs)/passport' : `/u/${handle}`;
-        if (onDismissBeforeNavigate) closeThenNavigate(onDismissBeforeNavigate, destination);
+        if (onDismissBeforeNavigate) askFirst(() => closeThenNavigate(onDismissBeforeNavigate, destination));
         else router.push(destination as any);
       }
     } catch {

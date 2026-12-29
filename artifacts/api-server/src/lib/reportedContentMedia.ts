@@ -60,7 +60,7 @@ async function ofMemory(sc: any, id: string, owner: string): Promise<ReportedCon
   const hidden = await hiddenItemKeys(sc, [id]);
   if (!hidden.ok) return unreadable("memory_items", hidden.detail);
   return openAll(sc, ((data ?? []) as any[]).map((item) => ({
-    ref: item.media_url, by: owner, type: item.media_type, words: item.caption, hidden: hidden.keys.has(itemKey(id, item.position)),
+    ref: item.media_url, by: owner, type: item.media_type, words: item.caption, hidden: hidden.keys.has(itemKey(item.id)),
   })));
 }
 

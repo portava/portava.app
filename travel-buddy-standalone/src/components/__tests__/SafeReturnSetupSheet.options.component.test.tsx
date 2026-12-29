@@ -412,3 +412,30 @@ test('only in-app recipients can be selected and a contact alert needs a recipie
   expect(drafts[0]).toMatchObject({ contacts: [{contactMethod:'in_app',contactUserId:'friend-id'}] });
   expect(JSON.stringify(drafts)).not.toMatch(/contactEmail|contactPhone|SMS contact/);
 });
+
+test('asks before chosen people and hours are dropped, and not when nothing was chosen', async () => {
+  const alert = jest.mocked(Alert.alert);
+  await render(sheet('trip'));
+  await screen.findByText('Full escalation');
+  await fireEvent.press(screen.getByLabelText('Close Safe Return setup'));
+  expect(alert).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledTimes(1);
+  await chooseFull();
+  await fireEvent.press(screen.getByLabelText('Close Safe Return setup'));
+  expect(alert.mock.calls.map(([title]) => title)).toEqual(['Discard your changes?']);
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+test('asks nothing while the timer is being started: the form closes when that has succeeded', async () => {
+  let answer!: (r: unknown) => void;
+  create = () => new Promise((done) => { answer = done; });
+  await render(sheet('trip'));
+  await chooseFull();
+  await act(async () => { void fireEvent.press(screen.getByText('Start Safe Return')); });
+  await fireEvent(screen.getByText('Safe Return'), 'requestClose', {});
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  await act(async () => { answer(response({ok:true, session:{id:'timer-a',status:'pending'}},201)); });
+  expect(started).toHaveBeenCalledWith('timer-a');
+  expect(close).toHaveBeenCalledTimes(1);
+});

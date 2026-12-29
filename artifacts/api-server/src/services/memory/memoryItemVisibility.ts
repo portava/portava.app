@@ -16,8 +16,8 @@
  *     than serving photos it could not check (fail closed).
  * The owner never needs the read: the owner sees every photo.
  *
- * Items are keyed by `${memory_id}#${position}` because every reader in
- * routes/memories.ts selects those two, and the cover reads select no id.
+ * Items are keyed by their id, so every reader selects it. The place in the
+ * row is no key: two photos can have the same one, and hiding one hid both.
  */
 export const HIDDEN_ITEM_VISIBILITY = "only_me";
 /** PostgREST's max-rows on Supabase. A read that returns this many may be truncated. */
@@ -25,7 +25,7 @@ export const ITEM_PAGE = 1000;
 
 export type HiddenItems = { ok: true; keys: ReadonlySet<string> } | { ok: false; detail: string };
 
-export const itemKey = (memoryId: unknown, position: unknown): string => `${String(memoryId)}#${String(position)}`;
+export const itemKey = (itemId: unknown): string => String(itemId);
 
 /** The column is not deployed — and only that. A missing TABLE is not this. */
 function visibilityColumnAbsent(error: unknown): boolean {
@@ -46,7 +46,7 @@ export async function hiddenItemKeys(sc: any, memoryIds: readonly string[]): Pro
     try {
       const { data, error } = await sc
         .from("memory_items")
-        .select("memory_id, position")
+        .select("id")
         .in("memory_id", batch)
         .eq("visibility", HIDDEN_ITEM_VISIBILITY);
       if (error) {
@@ -57,7 +57,7 @@ export async function hiddenItemKeys(sc: any, memoryIds: readonly string[]): Pro
       // A FULL page may be truncated (PostgREST max-rows): the keys past it would
       // be missing, and a missing key SERVES the photo. Fail closed instead.
       if (data.length >= ITEM_PAGE) return { ok: false, detail: `memory_items hidden-photo page full (${data.length} rows): refusing rather than serving photos past it` };
-      for (const r of data as Array<{ memory_id: string; position: number }>) keys.add(itemKey(r.memory_id, r.position));
+      for (const r of data as Array<{ id: string }>) keys.add(itemKey(r.id));
     } catch (err) {
       return { ok: false, detail: String((err as { message?: unknown })?.message ?? err) };
     }

@@ -583,10 +583,12 @@ describe("POST /stories/:id/recover", () => {
     assert.deepEqual(store.updates, []);
   });
 
-  it("refuses to recover a story that was never deleted", async () => {
+  it("refuses to recover a story that is posted; one that is in the archive is there already, as after the first tap", async () => {
+    store.rows = [{ ...deletedStory(5), state: "active", deleted_at: null }];
+    assert.equal((await post(`/api/stories/${STORY}/recover`)).status, 400);
     store.rows = [{ ...deletedStory(5), state: "expired", deleted_at: null }];
-    const res = await post(`/api/stories/${STORY}/recover`);
-    assert.equal(res.status, 400);
+    const again = await post(`/api/stories/${STORY}/recover`);
+    assert.deepEqual([again.status, again.body.id, again.body.state], [200, STORY, "expired"]);
     assert.deepEqual(store.updates, []);
   });
 

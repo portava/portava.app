@@ -14,7 +14,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, Pressable, TextInput, ScrollView,
   ActivityIndicator, StyleSheet, KeyboardAvoidingView, Platform,
-} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../ui/Modal.tsx';
 import { DollarSign, Sliders, X, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts'; import { typedNumber } from '../../lib/typedNumber.ts';
 import {
@@ -184,6 +184,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
+      <DraftChoices now={selectedCategories} saved={[]} />
       <KeyboardAvoidingView
         style={styles.sandboxOverlay}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -192,9 +193,9 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
           {/* Header */}
           <View style={styles.sandboxHeader}>
             <Text style={styles.sandboxTitle}>What if…</Text>
-            <Pressable accessibilityRole="button" onPress={handleClose} hitSlop={12} accessibilityLabel="Close">
+            <DraftDismiss accessibilityRole="button" onPress={handleClose} hitSlop={12} accessibilityLabel="Close">
               <X size={20} color={color.ink} />
-            </Pressable>
+            </DraftDismiss>
           </View>
           <Text style={styles.sandboxSub}>Adjust trip parameters and see how the cost estimate changes.</Text>
 
@@ -202,7 +203,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
             {/* Inputs */}
             <View style={styles.sandboxInputGroup}>
               <Text style={styles.inputLabel}>Extra days</Text>
-              <TextInput
+              <DraftInput
                 style={styles.sandboxInput}
                 value={extraDays}
                 onChangeText={setExtraDays}
@@ -215,7 +216,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
 
             <View style={styles.sandboxInputGroup}>
               <Text style={styles.inputLabel}>Daily spend override (amount)</Text>
-              <TextInput
+              <DraftInput
                 style={styles.sandboxInput}
                 value={dailyOverride}
                 onChangeText={setDailyOverride}
@@ -228,7 +229,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
 
             <View style={styles.sandboxInputGroup}>
               <Text style={styles.inputLabel}>Budget delta (positive = more, negative = less)</Text>
-              <TextInput
+              <DraftInput
                 style={styles.sandboxInput}
                 value={budgetDelta}
                 onChangeText={setBudgetDelta}
@@ -394,9 +395,9 @@ function BreakdownEditSheet({
           {/* Header */}
           <View style={styles.sandboxHeader}>
             <Text style={styles.sandboxTitle}>Budget breakdown</Text>
-            <Pressable accessibilityRole="button" onPress={onClose} hitSlop={12} accessibilityLabel="Close">
+            <DraftDismiss accessibilityRole="button" onPress={onClose} hitSlop={12} accessibilityLabel="Close">
               <X size={20} color={color.ink} />
-            </Pressable>
+            </DraftDismiss>
           </View>
           <Text style={styles.sandboxSub}>
             Enter planned amounts per category. Leave blank to exclude a category.
@@ -408,7 +409,7 @@ function BreakdownEditSheet({
                 <Text style={styles.inputLabel}>
                   {cat.charAt(0).toUpperCase() + cat.slice(1)}
                 </Text>
-                <TextInput
+                <DraftInput
                   style={styles.sandboxInput}
                   editable={!saving}
                   value={values[cat]}

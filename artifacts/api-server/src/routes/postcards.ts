@@ -766,7 +766,7 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
     sendError(res, 'conflict', 'This upload is no longer pending.');
     return;
   }
-
+  if ((mediaRow as any).processing_status === 'pending' && (mediaRow as any).moderation_status === 'pending') await renewPendingSlot(sc, mediaId); // its owner is here: the clean-up of abandoned uploads waits. If this fails, the write at the end still decides
   // Compute bare bucket/path reference (bucket will be private; client hydration signs on demand)
   const storagePath = (mediaRow as any).storage_path as string;
   const publicUrl = `${STORAGE_BUCKET}/${storagePath}`;
@@ -1697,7 +1697,7 @@ export default router;
 // placement does not change evaluation order.
 import { probeVideoContainer, resolveStoredDuration, type VideoProbe } from '../lib/videoMetadata.js';
 import { admissiblePosterPath } from '../lib/mediaPosterPath.js';
-import { sweepAbandonedPendingUploads, PENDING_UPLOAD_ORPHAN_CUTOFF_MS } from '../services/media/PendingUploadSweep.js';  // census-discovery §56 (DV-77)
+import { sweepAbandonedPendingUploads, renewPendingSlot, PENDING_UPLOAD_ORPHAN_CUTOFF_MS } from '../services/media/PendingUploadSweep.js';  // census-discovery §56 (DV-77)
 
 // census-media §37 (MD269/MD283): the §36 safety-moderation stage decides the value /complete
 // writes. Off (the seed), it is 'approved', as before. Imported at the TAIL, like the block above.

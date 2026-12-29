@@ -239,24 +239,22 @@ describe("L131/L186 — §14.1 shared_return_by is a minimum over the crew", () 
   });
 
   it("an uncertifiable member makes the deadline ABSENT, never later", async () => {
-    // B's session is `completed`, so no record can be produced for them. The
+    // B's session cannot be found, so no record can be produced for them. The
     // tempting behaviour -- take the minimum over the members we CAN certify --
     // would hand the crew A's much later deadline and call it shared.
-    stage({ sessionBStatus: "completed" });
+    stage();
     const created = await call(A_TOKEN, "POST", crewUrl(SESSION_A), { title: "Ramen" });
     const crewId = created.body.crew.id;
 
-    // B cannot join from an ended layover, so seed the membership directly --
-    // this is the state a crew reaches when a member's layover ends underneath
-    // it, which is the case that matters.
-    const tables = stage({
+    const withMemberB = (sessionId: string, sessionBStatus?: string) => stage({
       crews: [{ ...toCrewRow(created.body.crew, USER_A, SESSION_A), id: crewId }],
       members: [
         { crew_id: crewId, user_id: USER_A, session_id: SESSION_A, role: "owner", joined_at: new Date().toISOString(), left_at: null },
-        { crew_id: crewId, user_id: USER_B, session_id: SESSION_B, role: "member", joined_at: new Date().toISOString(), left_at: null },
+        { crew_id: crewId, user_id: USER_B, session_id: sessionId, role: "member", joined_at: new Date().toISOString(), left_at: null },
       ],
-      sessionBStatus: "completed",
+      sessionBStatus,
     });
+    const tables = withMemberB("session-nobody-can-read");
     assert.equal(tables.layover_crew_members.length, 2);
 
     const read = await call(A_TOKEN, "GET", crewUrl(SESSION_A));
@@ -271,6 +269,14 @@ describe("L131/L186 — §14.1 shared_return_by is a minimum over the crew", () 
     // …and the member is still COUNTED. Dropping them would make the crew look
     // smaller and the deadline look settled.
     assert.equal(read.body.crew.memberCount, 2);
+
+    // A layover that is KNOWN to be over is another thing: B is not on it any
+    // more, so B is not in the crew, and A's own deadline is the whole truth.
+    withMemberB(SESSION_B, "completed");
+    const over = await call(A_TOKEN, "GET", crewUrl(SESSION_A));
+    assert.equal(over.body.crew.memberCount, 1, JSON.stringify(over.body));
+    assert.ok(Math.abs(Date.parse(over.body.solution.sharedReturnBy) - Date.parse(created.body.solution.sharedReturnBy)) < 60_000, JSON.stringify(over.body.solution));
+    assert.equal(over.body.solution.feasible, true);
   });
 });
 
