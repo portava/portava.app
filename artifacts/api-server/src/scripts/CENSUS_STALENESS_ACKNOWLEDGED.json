@@ -2482,7 +2482,7 @@
         "artifacts/api-server/src/lib/calls/callPermissionEngine.ts": "beb40bf063a1ed559b9926d5b123637549a10474",
         "artifacts/api-server/src/lib/chatSync.ts": "35e3354f291ba70a0cfb7734e471c143e80b3ac5",
         "artifacts/api-server/src/lib/circleAccessGuard.ts": "70b3448dae6ae40c3dceac886baa04e8d925e36a",
-        "artifacts/api-server/src/lib/deletionDispositions.ts": "14775bb93af21ed6846c61ed26b1995a9867e24f",
+        "artifacts/api-server/src/lib/deletionDispositions.ts": "1d6a7595b706161731a9b718ee3500471f0174e7",
         "artifacts/api-server/src/lib/eventViewAccess.ts": "2f9e5c7d90cb2d04484dbc78e0c9b5dd1c3b888a",
         "artifacts/api-server/src/lib/exclusionSet.ts": "daba5db633b1e7a95718ce5f0ceb97a4a3f1f393",
         "artifacts/api-server/src/lib/invisibleMode.ts": "73a038240ffa6591ff11237cde5c843cbd9e4945",
@@ -2803,7 +2803,8 @@
       "review20261229IntegrationSources": "The suggestion writer supplies both command identifiers when it has a key and checks the thread before inserting. T230 now cites that line. The wiring test also checks that the keyboard hides the rail, preserving the existing transition key assertion. The location test models updates and inserts with a returned row. Those two tests and the six additional paths watched by the checker do not change message delivery or device permissions.",
       "review20261229SourceChanges": "The changed code covers repeat sends and edits, request limits, membership, carried content, coordination, attachment recovery and reader position. Replay preserves authorization and current deletion state. These paths do not establish universal offline delivery or encryption. Earlier database paths remain separate.",
       "reviewDec29LocalAudit": "Chat access checks the current trip and accepted role before returning content. T319 and F-08 cover removal before reconciliation. The linked fixtures keep asserted access only for active members and owners. The read-only inverse audit now checks exact restrictive permissions, commands and roles for eight SQL sources.",
-      "review20261229AppLinks": "The Passport aggregate and the identity-only variant share the disclosure check. Shared web pages render visible prints only. No new message writer, delivery mechanism or thread membership rule follows from these changes."
+      "review20261229AppLinks": "The Passport aggregate and the identity-only variant share the disclosure check. Shared web pages render visible prints only. No new message writer, delivery mechanism or thread membership rule follows from these changes.",
+      "review20261229StampDeletion": "4463 adds an optional design attached to an award. The design and reset revision are removed by the user_stamps foreign key. This registration adds no account column and changes no deletion logic for telegraph."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -6927,7 +6928,7 @@
         "artifacts/api-server/src/test/db/safeReturnWorkerRestart.db.test.ts": "1a35f6379efd266dbd77dd6b2a617e57c1bbe36d",
         "artifacts/api-server/src/test/db/signOutAcrossProcesses.db.test.ts": "bcfc3ab74877eae14afe310718eab6f046c42b5b",
         "artifacts/api-server/src/test/db/signOutApiProcess.ts": "7ab2f510afbcdb2e47c254e644d60ac007d7aa8e",
-        "artifacts/api-server/src/test/db/targetCatalogCheck.db.test.ts": "c60c6da3532eb4e5d591d96401da6c3300529ae8",
+        "artifacts/api-server/src/test/db/targetCatalogCheck.db.test.ts": "2a12826ef44f83a1d6c88e3909bdd8529bb8c3e1",
         "artifacts/api-server/src/test/db/trailDepartureLostDispute.db.test.ts": "bb6a87cccde97ca2da78d34def15ba5ecb37ae13",
         "artifacts/api-server/src/test/db/trailDrainRehearsal.db.test.ts": "2d7a6e7da83cd0462b366e4abc827bb3e2c8dd3d",
         "artifacts/api-server/src/test/db/tripChatEveryRole.db.test.ts": "9cc2b32a3877779ced54eddd3f97f69fc7c5854c",
@@ -6962,7 +6963,7 @@
         "artifacts/api-server/src/domain/trips/services/tripReadiness.ts": "db55067528d741e0fc00de3d99bec8749ace5bff",
         "artifacts/api-server/src/index.ts": "deb36e9c35ff8549216a4ec6465e5ebb943fd4d9",
         "artifacts/api-server/src/lib/delayedPostPublisher.ts": "5dde73c773da087b3066bfd0cac885102ab1a0db",
-        "artifacts/api-server/src/lib/deletionDispositions.ts": "14775bb93af21ed6846c61ed26b1995a9867e24f",
+        "artifacts/api-server/src/lib/deletionDispositions.ts": "1d6a7595b706161731a9b718ee3500471f0174e7",
         "artifacts/api-server/src/lib/inputAssistance/searchCandidates.ts": "62559ccd4c29c43d541e76f716d035a6bfafce50",
         "artifacts/api-server/src/lib/placeIdBridge.ts": "0da4325b08a4d4291ee8458d09be554d3a371316",
         "artifacts/api-server/src/lib/tripTrustGate.ts": "0d2e33f3dc180eec67742fbfbb70d6d7df564414",
@@ -7369,7 +7370,9 @@
       "review20261228Through4484": "Trip editing rechecks its input before computing status. Membership appeals use the restore command. Trip proposal and place checks now run under the kernel lock. The report distinguishes the former ungated writer from the current baseline. The new catalogue tests check the invoker path and privilege mode. Existing grades still describe the recorded census revision. The added suites exercise later decisions, trip place locking, edit status and the Safe Return start award.",
       "review20261229IntegrationSources": "Migration 4473 locks the trip and checks membership before changing the role alone. The legacy path and its version limitation stay in the report. The Circle interruption test derives its fixture type from the harness signature. Only the type import and cast change in that test.",
       "review20261229SourceChanges": "The new read helper checks access to an existing item. The other new files are six database suites, including the 4476 migration tests. The wider decision, rollback, payment, client and recovery tests exercise the current behavior. They add no production command issuers. The updated inventory still identifies direct writes around the kernel.",
-      "review20261229AppLinks": "Terminal trip states close requests and meetups on the client. A generic 404 is distinguished from a confirmed missing trip. Stamp rendering and traveler list reads do not change the eligibility or authorization of a trip mutation."
+      "review20261229AppLinks": "Terminal trip states close requests and meetups on the client. A generic 404 is distinguished from a confirmed missing trip. Stamp rendering and traveler list reads do not change the eligibility or authorization of a trip mutation.",
+      "review20261229StampCatalog": "The target catalog tests now check the stamp save grant, column and service permissions, and the Discovery item index. Each test rolls its change back. The trip handover and earlier booking checks are unchanged. All 42 tests passed on PostgreSQL 16 and 17.",
+      "review20261229StampDeletion": "4463 adds an optional design attached to an award. The design and reset revision are removed by the user_stamps foreign key. This registration adds no account column and changes no deletion logic for trips."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -9165,7 +9168,7 @@
         "travel-buddy-standalone/src/features/wall/components/objects/__tests__/PostcardWallItem.decorativeText.component.test.tsx": "2199941b14d5745ee93cd9ea38bd034fe13c6d96",
         "travel-buddy-standalone/src/features/wall/hooks/__tests__/useWallFeed.offlineCache.component.test.tsx": "3e450d2ea09dd6195b90b58ea577ffbab90c9e66",
         "travel-buddy-standalone/src/features/wall/services/wallCompass.ts": "2d07d3a1a4c3059158d5dabbfa1d44b852229841",
-        "artifacts/api-server/src/lib/deletionDispositions.ts": "14775bb93af21ed6846c61ed26b1995a9867e24f",
+        "artifacts/api-server/src/lib/deletionDispositions.ts": "1d6a7595b706161731a9b718ee3500471f0174e7",
         "artifacts/api-server/src/lib/inputAssistance/gateway.ts": "2e61cb2f276965ea69c2b226d536745f3fb06f3a",
         "artifacts/api-server/src/lib/media/mediaProjection.ts": "edfbb170fb71fe498292dd04fa38d85b465adba7",
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
@@ -9220,7 +9223,8 @@
       "review20261228Through4484": "Posts and postcards now account for later media and publishing decisions. The changes do not measure query count or feed latency. Existing grades still describe the recorded census revision.",
       "review20261229IntegrationSources": "The cited query helper requires available_now and an absent or future end time. Naming the shared predicate corrects the description of the strip without changing the rollout switches or the status checks.",
       "review20261229SourceChanges": "The availability predicate removes expired offers at read time. The test doubles, metadata reader and retry paths leave the separation between promotion and factual confidence intact.",
-      "review20261229AppLinks": "Public postcard decorations reference visible awards. Buddy enrichment and traveler lookup scheduling changed. Android routes and login recovery preserve shared destinations. These changes do not authorize a feed item or bypass its visibility checks."
+      "review20261229AppLinks": "Public postcard decorations reference visible awards. Buddy enrichment and traveler lookup scheduling changed. Android routes and login recovery preserve shared destinations. These changes do not authorize a feed item or bypass its visibility checks.",
+      "review20261229StampDeletion": "4463 adds an optional design attached to an award. The design and reset revision are removed by the user_stamps foreign key. This registration adds no account column and changes no deletion logic for wall."
     },
     {
       "review20261223Chat15Circles": "Highlight reply replay distinguishes old replies from removals. It does not restore deleted text or certify delivery on another device.",
@@ -9665,7 +9669,7 @@
         "artifacts/api-server/src/compass/TelegraphConversationTools.ts": "11628b7483fb51ad93e42e4879bf0c1601757d29",
         "artifacts/api-server/src/domain/trips/commands/tripKernel.ts": "647eba7d62335a7cfc7697f419b1c084b0ad7903",
         "artifacts/api-server/src/index.ts": "deb36e9c35ff8549216a4ec6465e5ebb943fd4d9",
-        "artifacts/api-server/src/lib/deletionDispositions.ts": "14775bb93af21ed6846c61ed26b1995a9867e24f",
+        "artifacts/api-server/src/lib/deletionDispositions.ts": "1d6a7595b706161731a9b718ee3500471f0174e7",
         "artifacts/api-server/src/lib/locateFriendsSession.ts": "e3509503f69ad33f398cb59b45943f1fab81374b",
         "artifacts/api-server/src/lib/placeIdBridge.ts": "0da4325b08a4d4291ee8458d09be554d3a371316",
         "artifacts/api-server/src/lib/places/placeCollectionsWorker.ts": "db6149f2fba89f1ad55fdec26ead1beac4b0754f",
@@ -9859,7 +9863,8 @@
       "review20261228Through4484": "Tag approval still rejects a later removal. The trip memory kernel has a single creation path and item filtering follows item IDs. The visibility and photo changes require separate withdrawal tests on devices. Existing grades still describe the recorded census revision. The revocation report now identifies the story link cleared by the delete route.",
       "review20261229IntegrationSources": "The post release milestone and safe return start paths call awardStamp with their own source identifiers. The updated inventory includes both callers. The basis for the H4 assessment remains the criteria and guards for each award.",
       "review20261229SourceChanges": "The revised read inventory includes the award source lookup. Owner checks, plan retries, anonymous links and upload recovery leave the publication and tagging permissions in place. The historical evidence for the award basis still applies.",
-      "review20261229AppLinks": "Public stamp and postcard readers recheck award visibility and presence. Artwork receives the filtered place. The reader inventory includes the style editor and public prints. Traveler lists omit denied profiles. These are sharing and identity changes, with no new permission to read a memory."
+      "review20261229AppLinks": "Public stamp and postcard readers recheck award visibility and presence. Artwork receives the filtered place. The reader inventory includes the style editor and public prints. Traveler lists omit denied profiles. These are sharing and identity changes, with no new permission to read a memory.",
+      "review20261229StampDeletion": "4463 adds an optional design attached to an award. The design and reset revision are removed by the user_stamps foreign key. This registration adds no account column and changes no deletion logic for highlights memories."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",
@@ -10512,7 +10517,7 @@
         "artifacts/api-server/src/compass/CompassTools.ts": "775c0577f631214e9695290d3e8df61367040e3d",
         "artifacts/api-server/src/compass/TelegraphConversationTools.ts": "11628b7483fb51ad93e42e4879bf0c1601757d29",
         "artifacts/api-server/src/index.ts": "deb36e9c35ff8549216a4ec6465e5ebb943fd4d9",
-        "artifacts/api-server/src/lib/deletionDispositions.ts": "14775bb93af21ed6846c61ed26b1995a9867e24f",
+        "artifacts/api-server/src/lib/deletionDispositions.ts": "1d6a7595b706161731a9b718ee3500471f0174e7",
         "artifacts/api-server/src/lib/entryRequirements.ts": "c11e6f893547d2f9f1caacb3768d5f5ad473f7d0",
         "artifacts/api-server/src/lib/featureFlags.ts": "2734dd93bfa10913d318875044f30747d4e7edae",
         "artifacts/api-server/src/lib/push.ts": "592a7e1d22b48f915b551e8f39dcb9b2773354a7",
@@ -10683,7 +10688,8 @@
       "review20261228MemoryReplay": "Historical fixtures that omit the 4096 memory kernel also omit its dependent migration 4475. Full replays still apply both. The trip and layover test clients are unchanged.",
       "review20261228Through4484": "Crew actions now serialize with discovery and protect the current plan. The configuration distinguishes the staging and production API hosts. Crew delivery, push and location on actual devices remain separate checks. Existing grades still describe the recorded census revision.",
       "review20261229SourceChanges": "Session, disruption, timer, trip and chat decisions now check for a newer state. The changed controls let a traveller stop an existing share. The time budget, permission to start sharing and the need to verify a journey still apply. Earlier database paths retain their stated limitations.",
-      "review20261229AppLinks": "Stamp artwork and the share image change Passport presentation. Buddy enrichment and Compass list requests change scheduling after access checks. The mobile preview profile selects its EAS environment. These edits do not change reminder ownership, sensing authority or return-time calculations."
+      "review20261229AppLinks": "Stamp artwork and the share image change Passport presentation. Buddy enrichment and Compass list requests change scheduling after access checks. The mobile preview profile selects its EAS environment. These edits do not change reminder ownership, sensing authority or return-time calculations.",
+      "review20261229StampDeletion": "4463 adds an optional design attached to an award. The design and reset revision are removed by the user_stamps foreign key. This registration adds no account column and changes no deletion logic for layover."
     }
   ],
   "retired": [

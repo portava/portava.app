@@ -385,9 +385,9 @@ describe("stamp style RPC attribution", () => {
   it("fails closed on missing or changed SQL and ignores comments and unrelated calls", () => {
     const root = mkdtempSync(join(tmpdir(), "stamp-writer-"));
     try {
-      const file = "qualification/app-links/4463_passport_stamp_styles.sql";
+      const file = "src/migrations/4463_passport_stamp_styles.sql";
       const route = join(root, "src/routes/stamps.ts");
-      mkdirSync(join(root, "qualification/app-links"), { recursive: true });
+      mkdirSync(join(root, "src/migrations"), { recursive: true });
       mkdirSync(join(root, "src/routes"), { recursive: true });
       writeFileSync(route, 'sc.rpc("save_passport_stamp_style", {});');
       assert.throws(() => stampStyleWriters(root), /ENOENT/);

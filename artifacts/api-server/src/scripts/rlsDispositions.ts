@@ -335,6 +335,7 @@ export const POST_BASELINE_RLS_DISPOSITIONS: Record<string, RlsDisposition & { m
   "notification_dispatch_resolutions": postBaselineDeny("4387_notification_cutover.sql", "no service read"),
   "official_post_media_commands": postBaselineDeny("4010_official_post_media_registration.sql", "service read"),
   "passport_memory_sources": postBaselineDeny("4035_passport_memory_source_association.sql", "service read"),
+  "passport_stamp_styles": postBaselineDeny("4463_passport_stamp_styles.sql", "service read"),
   "passport_telemetry_events": { class: "RLS_REQUIRED", policyCount: 1, migration: "2287_passport_telemetry_events.sql" },
   "passport_travel_dna_prefs": { class: "RLS_REQUIRED", policyCount: 4, migration: "2261_passport_travel_dna_prefs.sql" },
   "payment_account_balances": postBaselineDeny("3822_payment_posting_and_balances.sql", "service read"),

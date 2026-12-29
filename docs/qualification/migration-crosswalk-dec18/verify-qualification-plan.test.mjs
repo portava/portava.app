@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { evidenceFile } from './evidence-rows.mjs';
 import { followupControls } from './verifier-evidence.mjs';
 import { proposePlan } from './propose-plan.mjs';
-import { before4485, combinedPlan, verifyReleasePlan, earlierQualification, qualificationPlan, reconciledPlan, through4475, through4484, recordedPlan, verifyQualificationPlan } from './verify-release-plan.mjs';
+import { approvedPlan, before4485, combinedPlan, verifyReleasePlan, earlierQualification, qualificationPlan, reconciledPlan, through4475, through4484, recordedPlan, verifyQualificationPlan } from './verify-release-plan.mjs';
 
 function fixture(server = '17.0', plan = qualificationPlan) {
   const pending = plan.trim().split('\n').slice(1).map(line => line.split(',')[1]);
@@ -15,7 +15,8 @@ function fixture(server = '17.0', plan = qualificationPlan) {
     plan === reconciledPlan ? 'rollback-through-4472.csv' :
     plan === through4475 ? 'rollback-through-4475.csv' :
     plan === through4484 ? 'rollback-through-4484.csv' :
-    plan === before4485 ? 'rollback-approved-143.csv' : 'rollback.csv';
+    plan === before4485 ? 'rollback-approved-143.csv' :
+    plan === approvedPlan ? 'rollback-approved-144.csv' : 'rollback.csv';
   const path = new URL('evidence/' + evidenceFile('rollback.csv', server).replace('rollback.csv', filename), import.meta.url);
   const steps = readFileSync(path, 'utf8').trimEnd().split('\n').slice(1).map(line => {
     const [, file, rollback, outcome, left, retained, drops] = line.split(',');
@@ -217,29 +218,59 @@ test('the 143-file rehearsals retain all seven original controls', () => {
 });
 
 test('both 144-file rehearsals detected the missing Buddy decision function and restored the verdict', () => {
-  assert.equal(followupControls.size, 61);
-  checkRehearsals('dec29-controls-with-4485.json', 144, followupControls.size, ['4485']);
+  checkRehearsals('dec29-controls-with-4485.json', 144, 61, ['4485']);
 });
 
 test('4485 at position 142 preserves the 143 earlier inputs and outcomes', () => {
   const file = '4485_rab_application_decision.sql';
   const inputs = text => text.trimEnd().split('\n').slice(1).map(line => line.split(',').slice(1));
-  const current = inputs(qualificationPlan);
+  const current = inputs(approvedPlan);
   assert.equal(current.length, 144);
   assert.deepEqual(current.slice(-4).map(([name]) => name.slice(0, 4)), ['4484', '4485', '4491', '4492']);
   assert.deepEqual(current.filter(([name]) => name !== file), inputs(before4485));
   for (const server of ['16.0', '17.0']) {
     const previous = fixture(server, before4485);
-    const run = fixture(server);
+    const run = fixture(server, approvedPlan);
     const { steps } = run[1];
     assert.deepEqual(steps.filter(step => step.file !== file), previous[1].steps);
     assert.deepEqual(steps.slice(0, 4).map(s => s.file.slice(0, 4)), ['4492', '4491', '4485', '4484']);
     assert.deepEqual(steps[2], { file, rollback: '2026-12-29-4485-rab-application-decision-rollback.sql',
       outcome: 'ran', left: 0, receiptKept: false, drops: '' });
-    verifyQualificationPlan(...run);
+    verifyReleasePlan(...run);
+    assert.throws(() => verifyQualificationPlan(...run), { actual: 144, expected: 151 });
     assert.throws(() => verifyQualificationPlan(...previous, before4485), /Qualification plan SHA-256/);
     const changed = structuredClone(run);
     changed[1].steps[2].receiptKept = true;
-    assert.throws(() => verifyQualificationPlan(...changed), /4485/);
+    assert.throws(() => verifyReleasePlan(...changed), /4485/);
+  }
+});
+
+const stylesAndDiscovery = ['4463', '4464', '4465', '4493', '4494', '4495', '4496'];
+
+test('the stamp and Discovery controls catch each change and return to the original verdict', () => {
+  assert.equal(followupControls.size, 68);
+  checkRehearsals('dec29-controls-4496.json', 151, followupControls.size, stylesAndDiscovery);
+});
+
+test('the new qualification preserves every approved input, reversal and position relative to its peers', () => {
+  const inputs = plan => plan.trimEnd().split('\n').slice(1).map(line => line.split(',').slice(1));
+  const current = inputs(qualificationPlan);
+  const added = file => stylesAndDiscovery.includes(file.slice(0, 4));
+  assert.equal(current.length, 151);
+  assert.deepEqual(current.filter(([file]) => !added(file)), inputs(approvedPlan));
+  assert.deepEqual(current.filter(([file]) => added(file)).map(([file]) => file.slice(0, 4)), stylesAndDiscovery);
+  for (const version of ['16.0', '17.0']) {
+    const [run, report] = fixture(version);
+    verifyQualificationPlan(run, report);
+    const prior = fixture(version, approvedPlan);
+    assert.deepEqual(report.steps.filter(s => !added(s.file)), prior[1].steps);
+    const changes = report.steps.filter(s => added(s.file));
+    assert.deepEqual(changes.map(s => s.file.slice(0, 4)), stylesAndDiscovery.toReversed());
+    assert.ok(changes.every(s => s.outcome === 'ran' && s.left === 0 && !s.receiptKept));
+    for (const step of changes) {
+      const altered = structuredClone(report);
+      altered.steps.find(s => s.file === step.file).receiptKept = true;
+      assert.throws(() => verifyQualificationPlan(run, altered), new RegExp(step.file.slice(0, 4)));
+    }
   }
 });

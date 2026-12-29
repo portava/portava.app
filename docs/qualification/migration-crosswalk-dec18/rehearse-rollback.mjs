@@ -19,7 +19,7 @@ import { checkFareRollback } from './check-fare-rollback.mjs';
 import { dataSnapshot } from './data-snapshot.mjs';
 import { localDatabase } from './local-database.mjs';
 import { evidenceFile } from './evidence-rows.mjs';
-import { PAUSED, readRollback, ROAM_OFF, ROLLBACKS as dir, rollbackOf } from './rollback-files.mjs';
+import { pausesFor, readRollback, ROAM_OFF, ROLLBACKS as dir, rollbackOf } from './rollback-files.mjs';
 import { overrides, overridesFor, readTrees, REPAIR } from './trees.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(resolve(process.argv[process.argv.indexOf('--out') + 1]), 'shared-ci');
@@ -56,7 +56,7 @@ for (const file of [...pending].reverse()) {
   const rollback = rollbackOf(file);
   if (file === '4320_trail_fare_disputes.sql') checkFareRollback(psql, readFileSync(join(dir, rollback), 'utf8'));
   let outcome = null;
-  let setup = PAUSED;
+  let setup = pausesFor(rollback);
   if (sharedPrefixes.has(file)) {
     const number = file.slice(0, 4);
     const snapshot = JSON.parse(readFileSync(join(OUT, `before-${number}.json`), 'utf8'));

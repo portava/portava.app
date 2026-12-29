@@ -17,9 +17,9 @@ class PlanTests(unittest.TestCase):
     def test_baseline(self):
         result = pf.inspect()
         self.assertEqual(result["errors"], [])
-        self.assertEqual((result["forward"], result["reverse"]), (144, 143))
+        self.assertEqual((result["forward"], result["reverse"]), (151, 150))
         self.assertEqual(result["approved_forward"], 144)
-        self.assertEqual(result["qualification_only"], [])
+        self.assertEqual(result["qualification_only"], ["4463", "4464", "4465", "4493", "4494", "4495", "4496"])
         self.assertEqual(result["paired"], ["4362", "4387"])
         self.assertEqual(result["refused"], ["4386", "4392", "4393", "4394"])
         self.assertEqual([v.split(".")[0] for v in result["restore_versions"]], ["16", "17"])
@@ -48,26 +48,37 @@ class PlanTests(unittest.TestCase):
                 return changed if path.name == name else (pf.ROOT / path).read_bytes()
 
             digest = pf.sha256(changed).hexdigest()
-            with patch.object(pf, "QUALIFICATION_PIN", digest), patch.object(pf, "APPROVED_PIN", digest):
+            with patch.object(pf, "APPROVED_PIN", digest):
                 with self.assertRaisesRegex(ValueError, "approved rows changed"):
                     pf.inspect(read=read)
 
     def test_approval_does_not_change_the_qualification_pin(self):
-        name = "dec29-with-4485.csv"
+        name = "dec29-through-4496.csv"
         changed = (pf.ROOT / pf.CROSS / name).read_bytes().replace(b"4485_rab", b"4486_rab")
 
         def read(path):
             return changed if path.name == name else (pf.ROOT / path).read_bytes()
 
-        with patch.object(pf, "APPROVED_PIN", pf.sha256(changed).hexdigest()):
-            with self.assertRaisesRegex(ValueError, "qualification plan differs"):
-                pf.inspect(read=read)
+        approved = (pf.ROOT / pf.CROSS / "dec29-with-4485.csv").read_bytes()
+        self.assertEqual(pf.sha256(approved).hexdigest(), pf.APPROVED_PIN)
+        with self.assertRaisesRegex(ValueError, "qualification plan differs"):
+            pf.inspect(read=read)
+
+    def test_unapproved_changes_cannot_replace_a_prior_row(self):
+        name = "dec29-through-4496.csv"
+        original = (pf.ROOT / pf.CROSS / name).read_bytes()
+        for changed in (original.replace(b"4485_rab", b"4486_rab"), original.replace(b"4494_coalesce", b"4468_coalesce")):
+            def read(path):
+                return changed if path.name == name else (pf.ROOT / path).read_bytes()
+            with patch.object(pf, "QUALIFICATION_PIN", pf.sha256(changed).hexdigest()):
+                with self.assertRaisesRegex(ValueError, "approved rows changed"):
+                    pf.inspect(read=read)
 
     def test_changed_file(self):
-        with (pf.ROOT / pf.CROSS / "dec29-with-4485.csv").open() as f:
+        with (pf.ROOT / pf.CROSS / "dec29-through-4496.csv").open() as f:
             rows = list(csv.DictReader(f))
-        samples = rows[:1] + [r for r in rows if r["migration"][:4] in [*pf.ADDITIONS, "4485"]]
-        self.assertEqual(len(samples), 9)
+        samples = rows[:1] + [r for r in rows if r["migration"][:4] in [*pf.ADDITIONS, "4485", *pf.STAMPS_AND_DISCOVERY]]
+        self.assertEqual(len(samples), 16)
         paths = [pf.MIG / r["migration"] for r in samples] + [pf.UNDO / r["rollback_file"] for r in samples]
         for path in paths:
             with self.subTest(path=path):
@@ -105,6 +116,9 @@ class PlanTests(unittest.TestCase):
             "dec29-with-4485.csv",
             "dec29-rollback-with-4485.sha256",
             "dec29-with-4485-rehearsal.jsonl",
+            "dec29-through-4496.csv",
+            "dec29-rollback-4496.sha256",
+            "dec29-through-4496-rehearsal.jsonl",
             "SHARED_PREFIXES.json",
             "ORDER_OVERRIDES.json",
         ):

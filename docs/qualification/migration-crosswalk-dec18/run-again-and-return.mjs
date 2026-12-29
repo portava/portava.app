@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { classifyMigration, planApply, runPlan } from '../../../scripts/src/apply-migrations.ts';
 import { dataSnapshot } from './data-snapshot.mjs';
 import { localDatabase } from './local-database.mjs';
-import { PAUSED, readRollback, ROAM_OFF, rollbackOf, WRITTEN_ORDERS } from './rollback-files.mjs';
+import { pausesFor, readRollback, ROAM_OFF, rollbackOf, WRITTEN_ORDERS } from './rollback-files.mjs';
 import { overrides, overridesFor, readTrees } from './trees.mjs';
 
 const opt = (name, otherwise) => { const i = process.argv.indexOf(`--${name}`); if (i < 0 && otherwise === undefined) throw new Error(`--${name} is required`); return i < 0 ? otherwise : process.argv[i + 1]; };
@@ -86,7 +86,7 @@ for (const file of files.filter((f) => f >= from).reverse()) {
   if (file === PATCH) continue;
   const script = rollbackOf(file);
   seen.script = script ?? 'none';
-  if (script) { try { psql(PAUSED + readRollback(script)); seen.back = 'ran'; } catch (e) { seen.back = short(e); } } else seen.back = 'no rollback file';
+  if (script) { try { psql(pausesFor(script) + readRollback(script)); seen.back = 'ran'; } catch (e) { seen.back = short(e); } } else seen.back = 'no rollback file';
   const now = catalog(false);
   Object.assign(seen, { receiptKept: receiptOf(file) }, leftBy(file, was, now));
   if (file === OWNER && result.files[PATCH]) Object.assign(result.files[PATCH], { script, back: seen.back, receiptKept: receiptOf(PATCH) }, leftBy(PATCH, now, now));
@@ -114,7 +114,7 @@ for (const order of WRITTEN_ORDERS) {
   psql(ROAM_OFF);
   const step = (name) => {
     const script = /^\d{4}$/.test(name) ? rollbackOf(files.find((f) => f.startsWith(name)) ?? trees.ownRelease.find((f) => f.startsWith(name))) : name;
-    try { psql(PAUSED + readRollback(script)); return { script, result: 'ran' }; } catch (e) { return { script, result: short(e) }; }
+    try { psql(pausesFor(script) + readRollback(script)); return { script, result: 'ran' }; } catch (e) { return { script, result: short(e) }; }
   };
   const back = order.steps.map(step), below = ledger().length, first = order.forward.map(step);
   result.writtenOrders.push({ ...order, back, first, receiptsTaken: endLedger.length - below, return: await forward() });

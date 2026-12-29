@@ -1,8 +1,12 @@
 # Evidence provenance
 
+## December 29 local reversals through 4496
+
+The [151-file local qualification](../dec29-through-4496.md) uses the shared CI order and disposable data. Its current reversal records are [rollback.csv](rollback.csv) on PostgreSQL 16 and [pg17/rollback.csv](pg17/rollback.csv) on PostgreSQL 17. The prior approvals keep their own records. Production and beta remain on hold.
+
 ## December 29 local reversals with 4485
 
-The [approved 144-file list](../dec29-with-4485.md) was rehearsed on both engines. The rehearsal produced [rollback.csv](rollback.csv) and [pg17/rollback.csv](pg17/rollback.csv). The earlier 143-file approval uses the [PostgreSQL 16](rollback-approved-143.csv) and [PostgreSQL 17](pg17/rollback-approved-143.csv) records. No hosted evidence was refreshed.
+The [approved 144-file list](../dec29-with-4485.md) was rehearsed on both engines. Its original results remain in [the 16.15 record](rollback-approved-144.csv) and [the 17.11 record](pg17/rollback-approved-144.csv). The earlier 143-file approval uses the [PostgreSQL 16](rollback-approved-143.csv) and [PostgreSQL 17](pg17/rollback-approved-143.csv) records. No hosted evidence was refreshed.
 
 ## December 29 local reversals through 4492
 

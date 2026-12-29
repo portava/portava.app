@@ -11,6 +11,11 @@ const scripts = readdirSync(ROLLBACKS).filter((f) => f.endsWith('-rollback.sql')
 export const PAUSED = [
   'discovery_writers', 'event_writers', 'memory_callers', 'postcard_writers', 'group_call_writers', 'fare_writers', 'roam_delivery', 'notification_writers',
 ].map((group) => `SET rumazi.${group}_paused = 'on';\n`).join('');
+// Only the new stamp reversals need this additional acknowledgement. Extra SET
+// lines in unrelated scripts would also change the locations of recorded refusals.
+export function pausesFor(script) {
+  return /^2026-12-29-446[345]-/.test(script) ? PAUSED + "SET rumazi.stamp_writers_paused = 'on';\n" : PAUSED;
+}
 /** The Roam scripts read the switch itself. */
 export const ROAM_OFF = `INSERT INTO public.feature_flags(flag, enabled) VALUES ('shared_moments_enabled', false) ON CONFLICT (flag) DO UPDATE SET enabled = false;`;
 

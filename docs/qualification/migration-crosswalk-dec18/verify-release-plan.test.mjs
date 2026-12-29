@@ -10,7 +10,8 @@ function fixture(server = '17.0', plan = approvedPlan) {
   const pending = plan.trim().split('\n').slice(1).map(line => line.split(',')[1]);
   const name = plan === recordedPlan ? 'rollback-through-4406.csv' :
     plan === through4484 ? 'rollback-through-4484.csv' :
-    plan === before4485 ? 'rollback-approved-143.csv' : 'rollback.csv';
+    plan === before4485 ? 'rollback-approved-143.csv' :
+    plan === approvedPlan ? 'rollback-approved-144.csv' : 'rollback.csv';
   const path = new URL('evidence/' + evidenceFile('rollback.csv', server).replace('rollback.csv', name), import.meta.url);
   const steps = readFileSync(path, 'utf8').trimEnd().split('\n').slice(1).map(line => {
     const [, file, rollback, outcome, left, retained, drops] = line.split(',');
@@ -122,5 +123,14 @@ test('approval rejects an expanded rehearsal and a changed 4485 receipt', () => 
     const [original, report] = fixture(server);
     report.steps.find(step => step.file.startsWith('4485_')).receiptKept = true;
     assert.throws(() => verifyReleasePlan(original, report), /4485/);
+  }
+});
+
+test('the new local rehearsal cannot substitute for the 144 approved files', () => {
+  for (const version of ['16.0', '17.0']) {
+    const [run, rollback] = fixture(version, qualificationPlan);
+    assert.throws(() => verifyReleasePlan(run, rollback), { actual: 151, expected: 144 });
+    assert.throws(() => verifyReleasePlan(run, rollback, qualificationPlan), /Approved file list SHA-256/);
+    verifyReleasePlan(...fixture(version, approvedPlan));
   }
 });

@@ -3,7 +3,7 @@
 set -euo pipefail
 unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS
 base=$(cd "$(dirname "$0")" && pwd)
-migration="${1:-$base/../qualification/app-links/4468_coalesce_canonical_discovery_ticks.sql}"
+migration="${1:-$base/../src/migrations/4494_coalesce_canonical_discovery_ticks.sql}"
 tmp=$(mktemp -d /tmp/rumazi-ticks.XXXXXXXX)
 export PGHOST="$tmp" PGPORT=57183 PGDATABASE=postgres PGUSER="$(id -un)"
 initdb -D "$tmp/data" --encoding=UTF8 --locale=C --auth-local=trust --auth-host=reject > "$tmp/init.log"

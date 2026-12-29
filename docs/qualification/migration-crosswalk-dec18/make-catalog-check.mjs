@@ -13,7 +13,7 @@
 import { trySql } from './local-database.mjs';
 
 /** The last migration in the database that the committed file was made from. */
-const THROUGH = '4492';
+const THROUGH = '4496';
 
 // kind, object, roadmap rows, the last migration that changed what is compared. Kinds:
 //   function  body, arguments with names and defaults, rights, search path, owner, form and grants; another function of the same name is a fault
@@ -22,6 +22,15 @@ const THROUGH = '4492';
 //   index, column, constraint  only the one that is named
 // These are the objects that the rows name. walk() below adds what they use, with the rows of the users.
 const SCOPE = [
+  ['function', 'public.save_passport_stamp_style(uuid, uuid, jsonb, integer)', '40, 393', '4463'],
+  ['relation', 'public.passport_stamp_styles', '40, 393', '4465'],
+  ['constraint', 'public.passport_stamp_styles.passport_stamp_styles_user_stamp_id_fkey', '40, 393', '4463'],
+  ['constraint', 'public.passport_stamp_styles.stamp_style_shape', '40, 393', '4464'],
+  ['index', 'public.rank_events_behavior_observations_idx', '393', '4493'],
+  ['function', 'public.rebuild_place_momentum_canonical(timestamp with time zone)', '393', '4494'],
+  ['index', 'public.rank_events_discovery_item_served_idx', '393', '4495'],
+  ['function', 'public.discovery_trend_place_context_canonical()', '393', '4496'],
+  ['function', 'public.discovery_trend_windows_v2_canonical(timestamp with time zone, text)', '393', '4496'],
   ['function', 'public.rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb)', '393', '4492'],
   ['function', 'public.rab_change_refusal(public.rent_buddy_bookings, text, jsonb, timestamp with time zone)', '393', '4492'],
   ['function', 'public.rab_raise_booking_change(uuid, uuid, text, jsonb, text)', '393', '4467'],

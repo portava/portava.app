@@ -20,13 +20,16 @@ ROLLBACK_PIN = "3e9d57850a85348ca1761bc0bffaccf6d6537a029ee1b9d12af9fe9b4e3ee838
 RESTORE_PIN = "c1083702a82f5e735f70c2aca01a103207b434c2b53c9dea17db440b61e7d46e"
 PRIOR_143_ROLLBACK_PIN = "9c753ce6bd65eaf5330f79c9db7e38ce0043bde485a981c08f093e2ae2684101"
 PRIOR_143_RESTORE_PIN = "3c26a46fbe1f2e7af1d7677d959715019cd49b40535b0e64e61e8182dec1ea6e"
-QUALIFICATION_PIN = "4279c72076706aeb29a6f0bdb3b5046a4b771b64bfa441a8ce1a223109fc3657"
-QUALIFIED_ROLLBACK_PIN = "e48fa2acaa3ce5d49e1d389ecc6d7672c1bb78aef787904d6544534c30800023"
-QUALIFIED_RESTORE_PIN = "15de18d2f2324d60cff7eb11b55e6418db4f919ca2fef11a987e23195a2af225"
+APPROVED_ROLLBACK_PIN = "e48fa2acaa3ce5d49e1d389ecc6d7672c1bb78aef787904d6544534c30800023"
+APPROVED_RESTORE_PIN = "15de18d2f2324d60cff7eb11b55e6418db4f919ca2fef11a987e23195a2af225"
+QUALIFICATION_PIN = "6a6ca3966ef599cffe68c7371832f623dd70b194c13fa4993593105ece0f244c"
+QUALIFIED_ROLLBACK_PIN = "453708d8b18a19e87deb1b0091251140eef467e69f9f6cae4361e327145e62f5"
+QUALIFIED_RESTORE_PIN = "63850519ec3d27e7cbda5f23e39e3a8ef8f36075a0f6ff476cbf1aebe407514e"
+STAMPS_AND_DISCOVERY = ["4463", "4464", "4465", "4493", "4494", "4495", "4496"]
 ADDITIONS = ["4476", "4477", "4480", "4482", "4483", "4491", "4492"]
 INVENTORY = {
-    MIG: "7ed226f7481336663b826975e35b407e55f27ba6750401dcefc464180b3f699f",
-    UNDO: "e659d9df45b7d7c075b7ff6a0516b105fd607fc03eb534c38a9d20447141c010",
+    MIG: "8933df5c5267b18c70d35a49b76c201690d7655bb78bdffd872a236132f50d93",
+    UNDO: "32bf17043035b14f7390d778dd18340a75eaf1b50223d66bfaabc6b3c3ecb2fc",
 }
 
 
@@ -59,9 +62,11 @@ def inspect(root=ROOT, read=None):
     historical = manifest(checked(HERE.relative_to(ROOT) / "rollback.sha256", ROLLBACK_PIN, "rollback manifest"))
     checked(CROSS / "dec29-through-4492-rehearsal.jsonl", PRIOR_143_RESTORE_PIN, "prior 143-file restore")
     prior_143_reverse = manifest(checked(CROSS / "dec29-rollback-4492.sha256", PRIOR_143_ROLLBACK_PIN, "prior 143-file rollback"))
-    current = checked(CROSS / "dec29-with-4485.csv", QUALIFICATION_PIN, "qualification plan")
-    raw = checked(CROSS / "dec29-with-4485-rehearsal.jsonl", QUALIFIED_RESTORE_PIN, "qualification restore")
-    reverse = manifest(checked(CROSS / "dec29-rollback-with-4485.sha256", QUALIFIED_ROLLBACK_PIN, "qualification rollback"))
+    checked(CROSS / "dec29-with-4485-rehearsal.jsonl", APPROVED_RESTORE_PIN, "approved restore")
+    approved_reverse = manifest(checked(CROSS / "dec29-rollback-with-4485.sha256", APPROVED_ROLLBACK_PIN, "approved rollback"))
+    current = checked(CROSS / "dec29-through-4496.csv", QUALIFICATION_PIN, "qualification plan")
+    raw = checked(CROSS / "dec29-through-4496-rehearsal.jsonl", QUALIFIED_RESTORE_PIN, "qualification restore")
+    reverse = manifest(checked(CROSS / "dec29-rollback-4496.sha256", QUALIFIED_ROLLBACK_PIN, "qualification rollback"))
     rows = list(csv.DictReader(io.StringIO(current)))
     approved_rows = list(csv.DictReader(io.StringIO(approved)))
 
@@ -80,18 +85,18 @@ def inspect(root=ROOT, read=None):
         raise ValueError("approved file count")
     verify_extension(prior, prior_rows, ADDITIONS)
     verify_extension(prior_rows, approved_rows, ["4485"])
-    qualification_only = verify_extension(approved_rows, rows, [])
-    if len(historical) != 135 or len(prior_143_reverse) != 142 or not (
-        historical.items() <= prior_143_reverse.items() <= reverse.items()
+    qualification_only = verify_extension(approved_rows, rows, STAMPS_AND_DISCOVERY)
+    if len(historical) != 135 or len(prior_143_reverse) != 142 or len(approved_reverse) != 143 or not (
+        historical.items() <= prior_143_reverse.items() <= approved_reverse.items() <= reverse.items()
     ):
         raise ValueError("approved rollback scripts changed")
     names = [row["migration"] for row in rows]
     files = [row["rollback_file"] for row in rows]
     if (
-        len(names) != 144
+        len(names) != 151
         or len(set(names)) != len(names)
         or set(files) != set(reverse)
-        or len(reverse) != 143
+        or len(reverse) != 150
         or any(r["position"] != str(i) or r["missing_claims"] != "not read" for i, r in enumerate(rows, 1))
     ):
         raise ValueError("plan membership")
@@ -157,7 +162,7 @@ def inspect(root=ROOT, read=None):
         if (
             evidence["plan"] != "verified"
             or evidence["arm"] != "shared-ci"
-            or evidence["ran"] != 139
+            or evidence["ran"] != 146
             or evidence["refused"] != 4
             or evidence["receiptsLeft"] != 8
             or reapply["pending"] != len(rows)

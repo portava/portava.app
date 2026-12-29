@@ -223,6 +223,18 @@ granted AS (
   UNION ALL SELECT 10, 'STOP', CASE WHEN o.md5 = '' THEN 'object present, but the receipts say it should not be' WHEN f.key IS NULL THEN 'object missing' ELSE 'object is not the expected one' END, format('%s %s (%s)', o.kind, o.key, o.filename)
     FROM expected_object o JOIN receipt r ON r.filename = o.filename AND r.state = 'proven' LEFT JOIN facts f ON f.kind = o.kind AND f.key = o.key
     WHERE CASE o.md5 WHEN '' THEN f.key IS NOT NULL ELSE md5(CASE WHEN o.kind LIKE 'grant-%' THEN regexp_replace(f.def, ',?MAINTAIN\\*?', '') ELSE f.def END) IS DISTINCT FROM o.md5 END
+  -- Cross-version grant fingerprints omit MAINTAIN. Check effective service
+  -- privileges separately, including grants inherited through another role.
+  UNION ALL SELECT 10, 'STOP', 'stamp service permissions differ', 'public.passport_stamp_styles (4465)'
+    FROM receipt r
+    CROSS JOIN (SELECT to_regrole('service_role')::oid AS svc, to_regclass('public.passport_stamp_styles')::oid AS styles) p
+    WHERE r.filename = '4465_passport_stamp_styles_service_permissions.sql' AND r.state = 'proven'
+      AND (has_table_privilege(p.svc, p.styles, 'DELETE,TRUNCATE,TRIGGER,REFERENCES') IS NOT FALSE
+        OR has_any_column_privilege(p.svc, p.styles, 'REFERENCES') IS NOT FALSE
+        OR EXISTS (SELECT FROM unnest(ARRAY['SELECT','INSERT','UPDATE']) privilege
+                    WHERE has_table_privilege(p.svc, p.styles, privilege) IS NOT TRUE)
+        OR CASE WHEN current_setting('server_version_num')::int >= 170000
+                THEN has_table_privilege(p.svc, p.styles, 'MAINTAIN') IS NOT FALSE ELSE false END)
   UNION ALL SELECT 11, CASE WHEN n = 'absent' OR n = '0' THEN 'OK' WHEN n = 'hidden' THEN 'STOP' WHEN before_file <> '' AND before_state = 'proven' THEN 'INFO' ELSE verdict END, 'rows: ' || label, CASE n WHEN 'absent' THEN 'the table or column does not exist here' WHEN 'hidden' THEN 'this role cannot count them' ELSE n END FROM counted
   UNION ALL SELECT 12, CASE WHEN f.enabled THEN 'STOP' ELSE 'OK' END, 'PR 827 feature flag ' || feature.flag, CASE WHEN f.flag IS NULL THEN 'absent' WHEN f.enabled THEN 'ON; release-only servers do not support it' ELSE 'off' END FROM feature LEFT JOIN public.feature_flags f ON f.flag = feature.flag
   UNION ALL SELECT 13, CASE answer WHEN 'true' THEN 'OK' ELSE 'STOP' END, 'readiness ' || fn, CASE answer WHEN 'hidden' THEN 'this role cannot ask' ELSE coalesce(answer, 'no answer') END FROM probe

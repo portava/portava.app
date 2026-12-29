@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { HEADER, proposePlan, recordedRollback, STATUS } from './propose-plan.mjs';
 import { approvedPlan, before4485, qualificationPlan, recordedPlan, through4484, verifyReleasePlan } from './verify-release-plan.mjs';
 
-const text = readFileSync(new URL('dec29-proposal-with-4485.csv', import.meta.url), 'utf8');
+const text = readFileSync(new URL('dec29-proposal-4496.csv', import.meta.url), 'utf8');
 const rows = text.trimEnd().split('\n').slice(1).map((l) => l.split(','));
 const files = rows.map((r) => r[2]);
 
@@ -14,14 +14,19 @@ test('the proposal holds the order, the digests and the shapes of the files as t
   assert.deepEqual(files, [...files].sort());
 });
 
-test('the held proposal matches the approved and qualified order and covers every release file from 4407 on', () => {
+test('the held proposal preserves the approved order and covers every release file from 4407 on', () => {
   const later = readdirSync(new URL('../../../artifacts/api-server/src/migrations/', import.meta.url)).filter((f) => /^\d{4}_.*\.sql$/.test(f) && f >= '4407').sort();
   assert.deepEqual(files.filter((f) => f >= '4407'), later);
   assert.equal(text.trimEnd().split('\n').map(line => line.slice(line.indexOf(',') + 1)).join('\n') + '\n', qualificationPlan);
-  assert.equal(qualificationPlan, approvedPlan);
-  const previous = before4485.trimEnd().split('\n').slice(1).map(line => line.split(',')[1]);
+  assert.notEqual(qualificationPlan, approvedPlan);
+  const previous = approvedPlan.trimEnd().split('\n').slice(1).map(line => line.split(',')[1]);
   assert.deepEqual(files.filter(file => previous.includes(file)), previous);
-  assert.deepEqual(files.filter(file => !previous.includes(file)), ['4485_rab_application_decision.sql']);
+  assert.deepEqual(files.filter(file => !previous.includes(file)), [
+    '4463_passport_stamp_styles.sql', '4464_stamp_print_editions.sql',
+    '4465_passport_stamp_styles_service_permissions.sql', '4493_rank_events_behavior_observations.sql',
+    '4494_coalesce_canonical_discovery_ticks.sql', '4495_discovery_event_range.sql',
+    '4496_optimize_discovery_context_and_window_joins.sql',
+  ]);
 });
 
 test('the deployment proposal remains held and cannot substitute for the approved file list', () => {
@@ -54,4 +59,11 @@ test('reproduce the earlier 143 files from their own rollback records', () => {
   const rebuilt = proposePlan(order, recordedRollback('rollback-approved-143.csv'), recordedRollback('pg17/rollback-approved-143.csv'));
   assert.equal(rebuilt, previous);
   assert.equal(rebuilt.trimEnd().split('\n').map(row => row.slice(row.indexOf(',') + 1)).join('\n') + '\n', before4485);
+});
+
+test('rebuild the exact approved 144-file proposal with its original reversals', () => {
+  const order = approvedPlan.trimEnd().split('\n').slice(1).map(line => line.split(',')[1]);
+  const original = readFileSync(new URL('dec29-proposal-with-4485.csv', import.meta.url), 'utf8');
+  assert.equal(proposePlan(order, recordedRollback('rollback-approved-144.csv'),
+    recordedRollback('pg17/rollback-approved-144.csv')), original);
 });

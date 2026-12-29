@@ -105,6 +105,11 @@ export const followupControls = new Map([
   ['4462', ['object missing | column public.notification_devices.layover_return_reminders_capable',
     'ALTER TABLE public.notification_devices RENAME layover_return_reminders_capable TO crosswalk_gone',
     'ALTER TABLE public.notification_devices RENAME crosswalk_gone TO layover_return_reminders_capable']],
+  ['4463', fnGone('save_passport_stamp_style(uuid, uuid, jsonb, integer)')],
+  ['4464', constraintGone('passport_stamp_styles', 'stamp_style_shape')],
+  ['4465', ['stamp service permissions differ | public.passport_stamp_styles (4465)',
+    'GRANT DELETE ON public.passport_stamp_styles TO service_role',
+    'REVOKE DELETE ON public.passport_stamp_styles FROM service_role']],
   ['4467', indexGone('buddy_booking_change_requests_one_open')],
   ['4468', constraintGone('rent_buddy_bookings', 'rab_local_booking_no_overlap')],
   ['4469', triggerGone('blocks', 'friend_pair_blocked')],
@@ -126,6 +131,10 @@ export const followupControls = new Map([
   ['4485', fnGone('rab_decide_application(uuid, jsonb, jsonb)')],
   ['4491', fnGone('rab_check_coordinated_charge()')],
   ['4492', fnGone('rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb)')],
+  ['4493', indexGone('rank_events_behavior_observations_idx')],
+  ['4494', fnGone('rebuild_place_momentum_canonical(timestamp with time zone)')],
+  ['4495', indexGone('rank_events_discovery_item_served_idx')],
+  ['4496', fnGone('discovery_trend_windows_v2_canonical(timestamp with time zone, text)')],
 ]);
 
 /** What the check missed, for the results of the controls above, by the number of the file. */

@@ -91,6 +91,14 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
 
   it("the migrated chain has no difference", () => passes(report(CHECK)));
 
+  it("detects direct client access to the stamp RPC and an altered Discovery index", () => {
+    const rpc = inside("GRANT EXECUTE ON FUNCTION public.save_passport_stamp_style(uuid, uuid, jsonb, integer) TO authenticated;");
+    assert.ok(rpc.stops.some(line => line.includes("unexpected grant to authenticated") && line.includes("public.save_passport_stamp_style(")));
+    const index = inside(`DROP INDEX public.rank_events_discovery_item_served_idx;
+      CREATE INDEX rank_events_discovery_item_served_idx ON public.rank_events(item_id);`);
+    assert.ok(index.stops.some(line => line.includes("public.rank_events_discovery_item_served_idx")));
+  });
+
   it("recognises only the reviewed invoker path and still rejects a changed trigger", () => {
     passes(inside("ALTER FUNCTION public.prevent_default_collection_delete() SET search_path = public, pg_temp;"));
     const wrongPath = inside("ALTER FUNCTION public.prevent_default_collection_delete() SET search_path = pg_temp, public;");
@@ -309,7 +317,7 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
 
 // verify-target.sql compares receipts, and what each recorded file must have left behind. up.sh records nothing and the files of
 // PR 827 are not here, so the release receipts are written first, and only the lines that a change adds are looked at.
-describe("the receipt check of a target, on the four functions that hand a Roam request over and on what 4468 and 4472 retire", { skip: !HAVE_DB && "LOCAL_DB_URL required" }, () => {
+describe("the receipt check for Roam handovers, stamp permissions and the rules retired by 4468 and 4472", { skip: !HAVE_DB && "LOCAL_DB_URL required" }, () => {
   const rows = /WITH expected\(part, filename, sha256\) AS \(VALUES\n([\s\S]*?)\n\)/.exec(RECEIPTS)![1]!.split("\n").filter((l) => l.startsWith("  ('release "));
   const followups = /'(release 4407-\d+)'/.exec(rows.join())![1]!;
   // A replayed database has receipts and a merely migrated one has none. Both start from none here, so both answer alike.
@@ -328,6 +336,22 @@ describe("the receipt check of a target, on the four functions that hand a Roam 
   it("CONTROL: with the receipts in place none of the four is reported", () => {
     assert.ok(plain.length > 0 && rows.length > 200);
     assert.deepEqual(plain.filter((l) => /roam_/.test(l)), []);
+  });
+
+  it("checks effective stamp permissions even when the 4465 receipt matches", () => {
+    const warning = "STOP | stamp service permissions differ | public.passport_stamp_styles (4465)";
+    assert.ok(!plain.includes(warning));
+    for (const change of [
+      "GRANT REFERENCES (revision) ON public.passport_stamp_styles TO service_role;",
+      "REVOKE UPDATE ON public.passport_stamp_styles FROM service_role;",
+      `DO $guard$ BEGIN
+         IF current_setting('server_version_num')::integer >= 170000 THEN
+           EXECUTE 'GRANT MAINTAIN ON public.passport_stamp_styles TO service_role';
+         ELSE
+           GRANT TRUNCATE ON public.passport_stamp_styles TO service_role;
+         END IF;
+       END $guard$;`,
+    ]) assert.ok(added(change).includes(warning), change);
   });
 
   it("the earlier booking rule and the earlier deadline of a review, although their files are recorded", () => {

@@ -1,4 +1,10 @@
-# Target checks through 4475
+# Target checks through 4496
+
+The [151-file candidate](dec29-through-4496.md) is under a release hold. Run both read-only checks together when a target review is authorized. The [catalog comparison](verify-target-catalog.sql) covers 3,441 facts across 589 objects. It normalizes the PostgreSQL 17 MAINTAIN privilege for compatibility with PostgreSQL 16. The [receipt check](verify-target.sql) separately verifies the effective service permissions on stamp styles when 4465 is proven, including MAINTAIN on PostgreSQL 17.
+
+The synthetic fixtures leave two review items. Check service access to ranking debug samples and whether any samples still identify a viewer. The fixture counts do not describe any hosted database. Keep 4383 withheld.
+
+## Historical example through 4475
 
 The December 28 replay through 4475 matched 2,868 facts across 475 objects on PostgreSQL 16.15 and 17.11. The synthetic merged fixture returned zero stops and two reviews. The second review records one ranking debug sample that still names a viewer. Check both conditions against each target. The file list approval leaves deployment on hold.
 

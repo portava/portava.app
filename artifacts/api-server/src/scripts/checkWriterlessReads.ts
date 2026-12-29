@@ -374,12 +374,12 @@ export function rehearsalViews(files = REHEARSAL_VIEW_FILES, root = API_ROOT): S
 }
 
 /**
- * The stamp save RPC lives in separately reviewed SQL outside the release list.
- * Count only the table written by that exact body, and only while the server
- * calls it. Attribution here says nothing about installation in a given DB.
+ * Check the reviewed SQL and the server call together. The migration scanner
+ * can identify the write itself, but cannot see a removed RPC caller. This
+ * check also requires that call, independently of schema installation.
  */
 export function stampStyleWriters(root = API_ROOT): Set<string> {
-  const sql = resolve(root, "qualification/app-links/4463_passport_stamp_styles.sql");
+  const sql = resolve(root, "src/migrations/4463_passport_stamp_styles.sql");
   const digest = createHash("sha256").update(readFileSync(sql)).digest("hex");
   if (digest !== "ab597571c7c6fc469ad7f9146e1a42a1148c05c8a288a0e953228d2a8b4c09a2") {
     throw new Error("Stamp style RPC differs from the reviewed 4463 SQL");
@@ -409,7 +409,7 @@ async function main(): Promise<void> {
   const elsewhere = extractTableAccess(WRITER_ONLY_DIRS, REPO_ROOT);
   const sqlFiles = listSqlFiles(SQL_DIRS);
   const sqlWritten = extractSqlWrittenTables(sqlFiles);
-  const stampWriters = stampStyleWriters();
+  if (!stampStyleWriters().size) throw new Error("Missing server call or table write for the stamp style RPC");
   // A VIEW is never written directly; reading one with no writer is not a defect.
   const views = new Set([...extractViewNames(sqlFiles), ...rehearsalViews()]);
 
@@ -417,7 +417,6 @@ async function main(): Promise<void> {
     ...server.writes.keys(),
     ...elsewhere.writes.keys(),
     ...sqlWritten,
-    ...stampWriters,
     ...views,
   ]);
 
@@ -427,9 +426,6 @@ async function main(): Promise<void> {
       `(${server.writes.size} server TS, ${elsewhere.writes.size} client/scripts TS, ${sqlWritten.size} SQL, ` +
       `${views.size} view(s) excluded).`,
   );
-  if (stampWriters.size) {
-    console.log("  passport_stamp_styles has a save RPC in separate SQL 4463 outside the approved migration list.");
-  }
   if (server.sawDynamicFrom || elsewhere.sawDynamicFrom) {
     console.log(
       "  note: at least one dynamic .from(expr) was seen, so writer attribution is incomplete.\n" +

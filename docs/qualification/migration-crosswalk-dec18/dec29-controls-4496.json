@@ -1,0 +1,104 @@
+[
+  {
+    "pg": "16.15 (Homebrew)",
+    "stages": [
+      {
+        "stage": "1-release",
+        "applied": 118,
+        "trialFeeRule": "not there yet"
+      },
+      {
+        "stage": "2-pr827",
+        "applied": 53,
+        "trialFeeRule": "off"
+      },
+      {
+        "stage": "3-release",
+        "applied": 151,
+        "trialFeeRule": "off"
+      }
+    ],
+    "withheld": "4383_restore_service_grants.sql",
+    "fixtureRefused": [],
+    "baseline": "RESULT | REVIEW | 0 stop, 2 review",
+    "followupCount": 68,
+    "controls": {
+      "4463": [
+        "STOP | function missing | public.save_passport_stamp_style(uuid, uuid, jsonb, integer) (expected from release 4407-4496)",
+        "STOP | object missing | grant-function public.save_passport_stamp_style(p_user_stamp_id uuid, p_owner_id uuid, p_style jsonb, p_expected_revision integer) TO service_role (4463_passport_stamp_styles.sql)"
+      ],
+      "4464": [
+        "STOP | object missing | constraint public.passport_stamp_styles.stamp_style_shape (4464_stamp_print_editions.sql)"
+      ],
+      "4465": [
+        "STOP | object is not the expected one | grant-relation public.passport_stamp_styles TO service_role (4465_passport_stamp_styles_service_permissions.sql)",
+        "STOP | stamp service permissions differ | public.passport_stamp_styles (4465)"
+      ],
+      "4493": [
+        "STOP | object missing | index public.rank_events_behavior_observations_idx (4493_rank_events_behavior_observations.sql)"
+      ],
+      "4494": [
+        "STOP | function missing | public.rebuild_place_momentum_canonical(timestamp with time zone) (expected from release 4407-4496)"
+      ],
+      "4495": [
+        "STOP | object missing | index public.rank_events_discovery_item_served_idx (4495_discovery_event_range.sql)"
+      ],
+      "4496": [
+        "STOP | function missing | public.discovery_trend_windows_v2_canonical(timestamp with time zone, text) (expected from release 4407-4496)"
+      ]
+    },
+    "problems": [],
+    "restored": "RESULT | REVIEW | 0 stop, 2 review"
+  },
+  {
+    "pg": "17.11 (Homebrew)",
+    "stages": [
+      {
+        "stage": "1-release",
+        "applied": 118,
+        "trialFeeRule": "not there yet"
+      },
+      {
+        "stage": "2-pr827",
+        "applied": 53,
+        "trialFeeRule": "off"
+      },
+      {
+        "stage": "3-release",
+        "applied": 151,
+        "trialFeeRule": "off"
+      }
+    ],
+    "withheld": "4383_restore_service_grants.sql",
+    "fixtureRefused": [],
+    "baseline": "RESULT | REVIEW | 0 stop, 2 review",
+    "followupCount": 68,
+    "controls": {
+      "4463": [
+        "STOP | function missing | public.save_passport_stamp_style(uuid, uuid, jsonb, integer) (expected from release 4407-4496)",
+        "STOP | object missing | grant-function public.save_passport_stamp_style(p_user_stamp_id uuid, p_owner_id uuid, p_style jsonb, p_expected_revision integer) TO service_role (4463_passport_stamp_styles.sql)"
+      ],
+      "4464": [
+        "STOP | object missing | constraint public.passport_stamp_styles.stamp_style_shape (4464_stamp_print_editions.sql)"
+      ],
+      "4465": [
+        "STOP | object is not the expected one | grant-relation public.passport_stamp_styles TO service_role (4465_passport_stamp_styles_service_permissions.sql)",
+        "STOP | stamp service permissions differ | public.passport_stamp_styles (4465)"
+      ],
+      "4493": [
+        "STOP | object missing | index public.rank_events_behavior_observations_idx (4493_rank_events_behavior_observations.sql)"
+      ],
+      "4494": [
+        "STOP | function missing | public.rebuild_place_momentum_canonical(timestamp with time zone) (expected from release 4407-4496)"
+      ],
+      "4495": [
+        "STOP | object missing | index public.rank_events_discovery_item_served_idx (4495_discovery_event_range.sql)"
+      ],
+      "4496": [
+        "STOP | function missing | public.discovery_trend_windows_v2_canonical(timestamp with time zone, text) (expected from release 4407-4496)"
+      ]
+    },
+    "problems": [],
+    "restored": "RESULT | REVIEW | 0 stop, 2 review"
+  }
+]

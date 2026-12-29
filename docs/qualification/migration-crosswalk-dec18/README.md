@@ -1,6 +1,6 @@
 # Migration crosswalk: PR 827 and PR 832, December 18
 
-**Production and beta held.** The owner approved the [ordered 144-file list](dec29-with-4485.csv) after [local qualification of 4485](dec29-with-4485.md). See [the approval boundary](#approved-file-list-and-release-hold) and [rollback order](#what-stops-a-rollback-on-a-database-in-use).
+**Production and beta held.** The owner approved the [ordered 144-file list](dec29-with-4485.csv) after [local qualification of 4485](dec29-with-4485.md). The [151-file local qualification](dec29-through-4496.md) adds the stamp trio and four renumbered Discovery migrations. Approval remains at 144 files. See [the approval boundary](#approved-file-list-and-release-hold) and [rollback order](#what-stops-a-rollback-on-a-database-in-use).
 
 Roadmap 36 and 387. This compares the 53 migrations that exist only in PR 827 (`6417cb3cc`, files 4044 to 4096) with the 189 that exist only in the release branch (`9d4f743c2`, files 4075, 4076 and 4200 to 4390). Both trees share the same 901 migrations through 4043. On December 18 the owner decided D1: PR 827's limits on four server permissions stay. `ORDER_OVERRIDES.json` therefore leaves release 4383 out, so 188 of the 189 files run.
 
@@ -661,6 +661,18 @@ It does not compare what a trigger function in turn uses, columns, constraints a
 **Without such rows the scripts do run.** On December 27 the same `shared-ci` order ran on PostgreSQL 16.15 without the synthetic rows, so with no payout that may have been sent. There all 121 files from 4462 down to 4318 went back, newest first, 4394 and the three behind it included. The planner then applied 117 of them again. Thirteen catalog facts differed at the end: the column order of two tables, and the server's right to call eleven functions of the four suspended features. Those four keep their receipt, so the planner leaves them alone, and only their resume scripts give the right back. [The table of that run](evidence/run-again-without-rows-2026-12-27.csv) has every file, and those thirteen in its last row. This does not make the scripts a way back for a database in use. There many of them refuse long before 4394.
 
 ### What stops a rollback on a database in use
+
+For the [151-file candidate](dec29-through-4496.md#recovery), first reverse 4496, 4495, 4494 and 4493. Insert 4465, 4464 and 4463 after 4467 in the sequence below. Pause the affected writers and check which receipts predate the change. Each reversal checks its receipt and refuses a mismatch.
+
+| Candidate addition | What stops reversal or survives it |
+| --- | --- |
+| 4496 | Changed context or window functions. Restore both prior definitions together. |
+| 4495 | Changed Discovery event index. Event rows remain. |
+| 4494 | Changed scheduler function. Existing momentum rows remain. |
+| 4493 | Changed behavioral observation index. Rank events remain. |
+| 4465 | Saved styles, reset revisions or unexpected grants. Broad service grants stay revoked. |
+| 4464 | Any style row, an outstanding 4465 receipt or a changed constraint. Restore the original style check. |
+| 4463 | Any style row, later stamp receipts or a changed save function or table. Remove the empty schema only. |
 
 **December 29 file list, release held.** The [144-file rehearsal](dec29-with-4485.md) adds 4485 and preserves the original 4467 receipt.
 The 4485 reversal and the seven additions in the [143-file rehearsal](dec29-through-4492.md) ran on both engines. The same four older scripts refused. Full backup recovery remains necessary.
