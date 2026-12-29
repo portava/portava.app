@@ -67,7 +67,7 @@ The serve paths are the ones §47.2 of the census maps. "Rows examined" is the h
 
 ### QP-09 Local momentum over candidate ids
 
-`lib/discoveryLocalMomentum.ts` (behind 2289): `discovery` rows for a candidate id set in a time window, paged. **Index:** `rank_events_discovery_served_at` (3391). Harness: Index Scan Backward over the Discovery rows in the window, filtered by id. **Without 3391's index the same query was a Parallel Seq Scan over all 250,000 rows** (QP-09-before-3391 in the script). 3391 was written for QP-19, and it changes this existing path's plan too. The change is stated here because a new index moving an existing plan is exactly what §4 asks to be verified.
+`lib/discoveryLocalMomentum.ts` (behind 2289): `discovery` rows for a candidate id set in a time window, paged. Migration 4495 adds an item-first index for candidate sets that exclude analytics. Its size is bounded by the number of non-analytics Discovery rows. Queries without that exclusion can still use `rank_events_discovery_served_at` (3391). The earlier harness measured 3391. Index Scan Backward over the Discovery rows in the window, filtered by id. **Without 3391's index the same query was a Parallel Seq Scan over all 250,000 rows** (QP-09-before-3391 in the script). 3391 was written for QP-19, and it changes this existing path's plan too. The change is stated here because a new index moving an existing plan is exactly what §4 asks to be verified.
 
 ### QP-10 An outcome bound to its exposure by recommendation id
 
@@ -182,6 +182,10 @@ scan for 99 current opens from one traveler and an index scan for the 50 expired
 ### QP-34 A shared recommendation through booking confirmation
 
 Share issuance looks up the signed actor’s single Discovery impression by recommendation ID, then checks active approvals for that recipient and listing. One impression and approval produce at most one share link. A booking selects the latest qualifying tap for its traveler and listing in the preceding 168 hours. The traveler, time and sequence index bounds this read. The booking’s own traveler must affirm completion. The audit lookup uses the existing booking index. A captured processor intent and that evidence can arrive in either order. Repeating either operation preserves the original verified timestamp.
+
+### QP-35 Graph observations by viewer, item and outcome
+
+The Compass graph job reads the observation view in pages ordered by observation key. Each group represents one viewer, item and outcome. Both graph reads exclude impressions and analytics. Index 4493 covers the remaining events in group order and breaks ties on time and event ID. Its upper bound is the number of qualifying event rows. A rebuild may read the entire qualifying subset. The index adds one entry per qualifying insert.
 
 ## 3. Findings this document does not fix
 
@@ -356,6 +360,8 @@ One row per table or index that a migration in `artifacts/api-server/src/migrati
 | index | `trail_retired_replacements_rab_key` | `trail_retired_replacements` | 4369 | QP-32 | Refuses reuse of the fenced Buddy operation during registration. |
 | index | `trail_retired_replacements_roam_key` | `trail_retired_replacements` | 4369 | QP-32 | Refuses reuse of the fenced Roam operation during registration. |
 | index | `trail_retired_replacements_request` | `trail_retired_replacements` | 4369 | QP-32 | Locates reviews by request, trip and organizer in predecessor and retirement order. |
+| index | `rank_events_behavior_observations_idx` | `rank_events` | 4493 | QP-35 | Groups observations by viewer, item and outcome. Excludes impressions and analytics. |
+| index | `rank_events_discovery_item_served_idx` | `rank_events` | 4495 | QP-09 | Seeks each requested Discovery item by time, newest first. Includes one entry per Discovery event except analytics. |
 
 ## 5. What would turn this red
 
