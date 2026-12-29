@@ -331,7 +331,7 @@ describe("B. structural — every events.state writer in the server asks the tra
     assert.ok(!/patch\.state\s*=/.test(san), "a route assembles state into a raw patch");
     const pat = code("routes/events.ts", 'router.patch("/events/:id",', 'router.delete("/events/:id",');
     assert.ok(pat.has(/const stateWrite = await writeEventState\(sc, id, \(current as any\)\.state, b\.state as EventState\);/), "PATCH's state does not go through writeEventState");
-    assert.ok(pat.has(/const patch: Record<string, any> = \{ updated_at: new Date\(\)\.toISOString\(\) \};/));
+    assert.ok(pat.has(/const patch: Record<string, any> = \{ updated_at: new Date\(nowMs\)\.toISOString\(\) \};/));
     const patchKeys = [...sanitize(pat.text).matchAll(/patch\.(\w+)\s*=/g)].map((m) => m[1]);
     assert.ok(patchKeys.length >= 20 && !patchKeys.includes("state"), `PATCH's raw patch takes state: ${patchKeys.join(", ")}`);
     const circle = code("routes/events.ts", 'router.post("/events/:id/link-circle",', "router.");

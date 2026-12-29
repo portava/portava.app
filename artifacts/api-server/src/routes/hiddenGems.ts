@@ -1374,7 +1374,7 @@ router.post("/hidden-gems/:id/plan", async (req, res) => {
         type: "ADD_PLAN",
         payload: { ...rest, location_is_private: true },
       });
-      if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
+      if (!r.ok) { if (await inPlanMeanwhile(client, r.code, tripId, user.id, gem)) { res.status(409).json({ error: "duplicate", message: "This gem is already in your trip plan" }); return; } sendKernelRejection(res, r, req.log); return; }
       setTripVersionHeader(res, r.version);
       kernelPlanItemId = r.result.id;
     }
@@ -1388,7 +1388,7 @@ router.post("/hidden-gems/:id/plan", async (req, res) => {
       .select("id")
       .single();
 
-    if (error) { sendError(res, "db_error", error.message); return; }
+    if (error) { if (await inPlanMeanwhile(client, error.code, tripId, user.id, gem)) { res.status(409).json({ error: "duplicate", message: "This gem is already in your trip plan" }); return; } sendError(res, "db_error", error.message); return; }
 
     res.status(201).json({ ok: true, planItemId: (data as any).id });
   } catch (err: any) {
@@ -1897,3 +1897,8 @@ async function ofOpenSubmitters<T extends object>(
   return rows.filter((row) => { const by = submitterOf(row); return !by || accounts.isOpen(by); });
 }
 import { askOwners } from "../lib/contentOwnerAccounts.js";
+
+/** The insert met the unique index: was the gem added at the same moment, by this person or as an item they may see? */
+async function inPlanMeanwhile(client: any, code: string | undefined, tripId: string, userId: string, gem: any): Promise<boolean> {
+  return code === "23505" && (await findOwnOrVisibleGemItem(client, tripId, userId, gem)).item !== null;
+}

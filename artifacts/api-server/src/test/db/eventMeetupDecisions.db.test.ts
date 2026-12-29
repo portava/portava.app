@@ -121,7 +121,7 @@ async function open(copy: string, withMigration: boolean): Promise<void> {
   invalidateFlagsCache();
   const app = express();
   app.use(express.json(), (req, _res, next) => { (req as any).log = { info() {}, warn() {}, debug() {}, error() {} }; next(); });
-  for (const name of ["meetups", "events", "plan", "trips", "compass"]) app.use("/api", (await import(`../../routes/${name}.js`)).default);
+  for (const name of ["meetups", "events", "plan", "trips", "compass", "hiddenGems"]) app.use("/api", (await import(`../../routes/${name}.js`)).default);
   app.use((err: any, _req: any, res: any, _next: any) => res.status(599).json({ error: String(err?.message ?? err) }));
   server = createServer(app);
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
@@ -226,6 +226,20 @@ function plans(withMigration: boolean) {
         assert.match(late.body.message, /already in your trip plan/);
         assert.equal(a.live(source).length, 1);
       }
+    }));
+    it(`a place and a gem that are added twice at once through the doors of the trip and of the gem are in the plan once, and the later one is told so${way}`, kernel(async () => {
+      const a = trip(), gem = randomUUID(), own = randomUUID(), place = randomUUID(), start = "2027-03-02T10:00:00.000Z";
+      exec(`INSERT INTO places(id,name,normalized_name,city,primary_category) VALUES('${place}','Trevi','trevi','Rome','landmark');
+        INSERT INTO hidden_gems(id,name,category,city,submitted_by,status,sensitivity_level) VALUES('${gem}','Quiet square','other','Rome','${a.owner}','active','public'),('${own}','Quiet yard','other','Rome','${a.b}','active','reveal_after_acceptance')`);
+      await switched("hidden_gems_enabled", true, async () => {
+        for (const [source, path, body] of [[place, `/trips/${a.t}/plan/items`, { title: "Trevi", category: "activity", sourceType: "place", sourceId: place, startsAt: start }], [gem, `/hidden-gems/${gem}/plan`, { tripId: a.t }], [own, `/hidden-gems/${own}/plan`, { tripId: a.t }]] as const) {
+          const add = () => call(a.b, "POST", path, body);
+          const [late, first] = await during(ADDS, add, add);
+          assert.equal(first.status, 201, `${path} ${got(first)}`);
+          assert.deepEqual([late.status, late.body.error], [409, "duplicate"], `${path} ${got(late)}`);
+          assert.equal(a.live(source).length, 1);
+        }
+      });
     }));
     it(`a suggestion of Compass that is confirmed twice at once is in the plan once, and both are told it is there${way}`, kernel(async () => {
       const a = trip(), conversation = randomUUID(), p = randomUUID();

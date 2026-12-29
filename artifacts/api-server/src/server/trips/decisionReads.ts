@@ -22,12 +22,13 @@ export function proposalAsItStands(sc: SupabaseClient, proposalId: string): Read
 export interface PlanSource { tripId: string; type: string; id: string }
 
 /** The live item with this source that this person added. Since 4480 others can have one of their own. */
-export function ownItemFrom(sc: SupabaseClient, source: PlanSource, userId: string): Read<Record<string, any>> {
-  return sc.from("trip_plan_items").select("*").eq("trip_id", source.tripId).eq("creator_id", userId).eq("source_type", source.type).eq("source_id", source.id).is("removed_at", null).maybeSingle();
+export function ownItemId(sc: SupabaseClient, source: PlanSource, userId: string): Read<{ id: string }> {
+  return sc.from("trip_plan_items").select("id").eq("trip_id", source.tripId).eq("creator_id", userId).eq("source_type", source.type).eq("source_id", source.id).is("removed_at", null).maybeSingle();
 }
 
-/** The same, or the item with this id. Null when it is off the plan again, may not be seen by this person, or cannot be read now. */
+/** The same in full, or the item with this id. Null when it is off the plan again, may not be seen by this person, or cannot be read now. */
 export async function itemForItsAdder(sc: SupabaseClient, source: PlanSource, userId: string, id?: string | null): Promise<Record<string, any> | null> {
-  const { data, error } = await (id ? sc.from("trip_plan_items").select("*").eq("id", id).eq("trip_id", source.tripId).is("removed_at", null).maybeSingle() : ownItemFrom(sc, source, userId));
+  const live = sc.from("trip_plan_items").select("*").eq("trip_id", source.tripId).is("removed_at", null);
+  const { data, error } = await (id ? live.eq("id", id) : live.eq("creator_id", userId).eq("source_type", source.type).eq("source_id", source.id)).maybeSingle();
   return !error && data && canSeePlanItemLocation(await planItemAccessFor(sc, source.tripId, userId), data) ? data : null;
 }
