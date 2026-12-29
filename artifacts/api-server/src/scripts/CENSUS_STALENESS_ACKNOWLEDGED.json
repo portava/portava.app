@@ -2477,7 +2477,7 @@
         "artifacts/api-server/src/compass/CompassSenseEngine.ts": "b28ccd868bbec4117f6b529fc94c6a172e5ba23b",
         "artifacts/api-server/src/compass/CompassTools.ts": "775c0577f631214e9695290d3e8df61367040e3d",
         "artifacts/api-server/src/compass/TelegraphConversationTools.ts": "11628b7483fb51ad93e42e4879bf0c1601757d29",
-        "artifacts/api-server/src/domain/telegraph/policies/conversationMemoryBoundary.ts": "7f8150ae2edb085b527c139b5987a48915ada8f3",
+        "artifacts/api-server/src/domain/telegraph/policies/conversationMemoryBoundary.ts": "bed525062f2c826b2f9cb365f8a98e4760ba4a0f",
         "artifacts/api-server/src/domain/telegraph/services/telegraphObservability.ts": "62124095ed9921207a9766c991346af533296ba7",
         "artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts": "c6839d1483d80222445c14e23d3cd198ea487ae5",
         "artifacts/api-server/src/lib/accountStateGate.ts": "814ffc08225a9fbcaf8be13454ca655404d5e584",
@@ -2544,7 +2544,7 @@
         "artifacts/api-server/src/test/rentBuddyReliabilityRoutes.test.ts": "af172e11c561102b06a537ac7b380c9ef5002ceb",
         "artifacts/api-server/src/test/silentSchemaErrorCatches.test.ts": "5d28b2604d1b42fb71a1d6fffe6309a11b3c342a",
         "artifacts/api-server/src/test/telegraphConversationCapabilities.test.ts": "08dc43a164ab58e9e9b2d23fc58d9364e50b9b49",
-        "artifacts/api-server/src/test/telegraphConversationMemoryBoundary.test.ts": "c0e88bf905b05c775c71383b397d8bf4bfb5f5fc",
+        "artifacts/api-server/src/test/telegraphConversationMemoryBoundary.test.ts": "a571227dcc78444c738bd2d78c14f594257f51e4",
         "artifacts/api-server/src/test/telegraphEventAttendance.test.ts": "2c723dbe667ab5c5dac6aff5ea822fa6baac4c03",
         "artifacts/api-server/src/test/telegraphMembershipHonesty.test.ts": "b01ee90fcf8e063c8bf3bafe9825e635f787b3d7",
         "artifacts/api-server/src/test/telegraphMemory.test.ts": "da650dfeb10d90ec921fcc8aa7ec0a40da88ae08",
@@ -2807,7 +2807,8 @@
       "review20261229SourceChanges": "The changed code covers repeat sends and edits, request limits, membership, carried content, coordination, attachment recovery and reader position. Replay preserves authorization and current deletion state. These paths do not establish universal offline delivery or encryption. Earlier database paths remain separate.",
       "reviewDec29LocalAudit": "Chat access checks the current trip and accepted role before returning content. T319 and F-08 cover removal before reconciliation. The linked fixtures keep asserted access only for active members and owners. The read-only inverse audit now checks exact restrictive permissions, commands and roles for eight SQL sources.",
       "review20261229AppLinks": "The Passport aggregate and the identity-only variant share the disclosure check. Shared web pages render visible prints only. No new message writer, delivery mechanism or thread membership rule follows from these changes.",
-      "reviewDec29SharedCatalog": "T297 still cites the four schema checks. The inverse check verifies exact replay, bootstrap and historical evidence for the named shared CI target. It issues only catalog reads and leaves the production ledger intact."
+      "reviewDec29SharedCatalog": "T297 still cites the four schema checks. The inverse check verifies exact replay, bootstrap and historical evidence for the named shared CI target. It issues only catalog reads and leaves the production ledger intact.",
+      "reviewDec29Viewer": "The restored viewer clears the current login attempt. The added T366 pin checks both call sites, the navigation decision and the null-only write. No message payload is stored."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
