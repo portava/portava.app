@@ -288,6 +288,31 @@ function approvals() {
     await a.approve(request);
     assert.equal(a.place(a.owner), "owner/accepted");
   });
+  both("an old request of somebody who is a co-host by now is closed, and they stay co-host", async () => {
+    const a = trip(), [cohost, promoted, viewer] = [person("racecohost"), person("racecohost"), person("raceguest")];
+    const asked = [await a.ask(cohost), await a.ask(promoted), await a.ask(viewer)] as const;
+    a.join(cohost, "co_host"); a.join(promoted); a.join(viewer, "viewer");
+    const first = await a.approve(asked[0]), again = await a.approve(asked[0]);
+    assert.deepEqual([first.status, a.place(cohost), a.request(asked[0])!.status], [200, "co_host/accepted", "approved"], got(first));
+    assert.deepEqual([again.status, again.body.message], [409, "Request is already approved"], got(again));
+    // Made a co-host after the approval had read the place.
+    const [meanwhile] = await during(CLAIM, () => a.approve(asked[1]), async () => exec(`UPDATE trip_members SET role='co_host' WHERE trip_id='${a.t}' AND user_id='${promoted}'`));
+    assert.deepEqual([meanwhile.status, a.place(promoted), a.request(asked[1])!.status], [200, "co_host/accepted", "approved"], got(meanwhile));
+    const seen = await a.approve(asked[2]);
+    assert.deepEqual([seen.status, a.place(viewer)], [200, "member/accepted"], got(seen));
+    await settled();
+    assert.deepEqual([cohost, promoted, viewer].map((who) => notices(who, "trip.join_approved")), [1, 1, 1], "each hears it once");
+  });
+  both("a co-host who leaves while their old request is approved stays away", async () => {
+    const a = trip(), cohost = person("racecohost"), request = await a.ask(cohost);
+    a.join(cohost, "co_host");
+    const [approved, left] = await during(CLAIM, () => a.approve(request), () => a.leave(cohost));
+    assert.equal(left.status, 200, got(left));
+    assert.equal(a.place(cohost)?.split("/")[1], "left", got(approved));
+    assert.ok(approved.status >= 400 && approved.status < 500, got(approved));
+    await settled();
+    assert.deepEqual([a.request(request), notices(cohost, "trip.join_approved")], [{ status: "pending", held: false }, 0]);
+  });
   it("a database that does not know the change of a role under the lock approves an invited person as before", () => withKernel(false, async () => {
     const a = trip(), guest = person("raceguest"), request = await a.ask(guest);
     await a.invite(guest);

@@ -5,8 +5,9 @@
  * whole of app/trip/join-requests.tsx across every trip the viewer owns.
  * Approve is the kernel's ADD_PARTICIPANT behind the route and is sent with a
  * key minted for that tap; a response that never arrived is offered again with
- * the same key, so the member cannot be added twice. A request leaves the list
- * only when the server says it was approved or declined — never on the tap.
+ * the same key, so the member cannot be added twice. After a refusal (409) the
+ * next tap is a new approval with a new key. A request leaves the list only
+ * when the server says it was approved or declined — never on the tap.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
@@ -58,6 +59,8 @@ export function JoinRequestsList({
     if (decision === 'approve') {
       approveKeys.current[r.id] ??= intentKey(`join-approve:${r.id}`);
       result = await approve(r.tripId, r.id, approveKeys.current[r.id]!);
+      // Refused: the same key would only bring the same refusal again. Without an answer it stays, because the approval may be stored.
+      if (result.state === 'refused' && result.status === 409) delete approveKeys.current[r.id];
     } else {
       result = await decline(r.tripId, r.id);
     }
