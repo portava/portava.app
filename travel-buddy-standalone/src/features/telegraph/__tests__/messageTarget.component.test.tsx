@@ -6,7 +6,7 @@
  * messages do, so a place worked out from the average row is wrong until the rows around it are measured.
  */
 import React from 'react';
-import { Alert, FlatList, Keyboard, Platform, ScrollView } from 'react-native';
+import { Alert, AppState, FlatList, Keyboard, Platform, ScrollView } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import TelegraphThread from '../../../../app/messages/[id].tsx';
 import { fetchConversationHeader } from '../sharedContext/api.ts';
@@ -16,6 +16,8 @@ import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../
 import { fetchConversationProjection } from '../conversation/conversationProjection.ts';
 import { fetchCoordination, postQuickState } from '../coordination/coordinationApi.ts';
 import * as messaging from '../../../services/messaging.ts';
+import { fetchLayers } from '../layers/layersApi.ts';
+import { sendTypedFromChat } from '../kinds/sendTypedFromChat.ts';
 
 const mockParams: Record<string, string> = {};
 const mockSession = { isAuthed: true, userId: 'viewer', sessionRevision: 1 };
@@ -55,10 +57,32 @@ jest.mock('../sharedContext/api.ts', () => ({ ...jest.requireActual('../sharedCo
 jest.mock('../safety/safetyModeApi.ts', () => ({ ...jest.requireActual('../safety/safetyModeApi.ts'), fetchSafetyMode: jest.fn() }));
 jest.mock('../coordination/coordinationApi.ts', () => ({ ...jest.requireActual('../coordination/coordinationApi.ts'), fetchCoordination: jest.fn(async () => ({ ok: false })), postQuickState: jest.fn() }));
 /** Says to the screen that an edit was saved. The sheets themselves are the real ones. */
-let mockEdited: () => void = () => {};
+let mockEdited: (messageId?: string) => void = () => {};
 jest.mock('../messageActions/ThreadActionSheets.tsx', () => {
   const real = jest.requireActual('../messageActions/ThreadActionSheets.tsx');
-  return { ...real, ThreadActionSheets: (p: { onEdited: () => void }) => { mockEdited = p.onEdited; return real.ThreadActionSheets(p); } };
+  return { ...real, ThreadActionSheets: (p: { onEdited: (messageId?: string) => void }) => { mockEdited = p.onEdited; return real.ThreadActionSheets(p); } };
+});
+
+jest.mock('../layers/layersApi.ts', () => ({ ...jest.requireActual('../layers/layersApi.ts'), fetchLayers: jest.fn(async () => ({ ok: false })) }));
+jest.mock('../kinds/sendTypedFromChat.ts', () => ({ ...jest.requireActual('../kinds/sendTypedFromChat.ts'), sendTypedFromChat: jest.fn() }));
+// NOTE: intentional stubs — the sheets that send have their own suites; here each says to the screen what became of it.
+type Said = { onSent: (first?: unknown) => void; onUnconfirmed: () => void };
+const mockSheets: Record<string, any> = {};
+jest.mock('../gifs/GifPickerSheet.tsx', () => ({ GifPickerSheet: (p: object) => { mockSheets.gif = p; return null; } }));
+jest.mock('../voice/VoiceRecorderSheet.tsx', () => ({ VoiceRecorderSheet: (p: object) => { mockSheets.voice = p; return null; } }));
+jest.mock('../composer/TypedComposePrompt.tsx', () => ({ ...jest.requireActual('../composer/TypedComposePrompt.tsx'), TypedComposePrompt: (p: object) => { mockSheets.typed = p; return null; } }));
+jest.mock('../composer/PortavaTripShareSheet.tsx', () => {
+  const real = jest.requireActual('../composer/PortavaTripShareSheet.tsx');
+  return { ...real, PortavaTripShareSheet: (p: object) => { mockSheets.trip = p; return null; }, usePortavaTripComposer: (...all: unknown[]) => (mockSheets.trips = real.usePortavaTripComposer(...all)) };
+});
+let mockPhoto: { media: object; send: jest.Mock } | null = null;
+jest.mock('../../../hooks/useMessageMediaPicker', () => {
+  const real = jest.requireActual('../../../hooks/useMessageMediaPicker');
+  return { ...real, useMessageMediaPicker: () => { const picker = real.useMessageMediaPicker(); return mockPhoto ? { ...picker, media: mockPhoto.media, clearMedia: () => { mockPhoto = null; } } : picker; } };
+});
+jest.mock('../media/useChosenMediaSend.ts', () => {
+  const real = jest.requireActual('../media/useChosenMediaSend.ts');
+  return { ...real, useChosenMediaSend: (picker: object) => { const own = real.useChosenMediaSend(picker); return mockPhoto ? { sending: false, send: mockPhoto.send } : own; } };
 });
 
 // NOTE: intentional stubs — the drawer and Ask read the server and have their own suites; here each hands back what was tapped in it.
@@ -506,5 +530,196 @@ describe.each(['drawer', 'ask'] as const)('a result tapped in the conversation: 
     await tap('m90', 4000);
     expect(alert).toHaveBeenCalledTimes(1);
     expect(device.offCentre('m90')).toBeLessThan(2);
+  });
+});
+
+describe('a found message that the strip above the list draws', () => {
+  const OPEN = { ok: true as const, data: { threadId: 'thread', partitioned: true as const, now: [], talk: [],
+    plan: [{ messageId: 'm90', senderId: 'other', createdAt: 'x', layer: 'PLAN' as const, kind: 'ACTION_PROPOSAL', title: 'Dinner at eight', openReason: 'action_unanswered' as const, nowReason: null }] } };
+  beforeEach(() => { jest.mocked(fetchLayers).mockResolvedValue(OPEN); });
+  afterEach(() => { jest.mocked(fetchLayers).mockResolvedValue({ ok: false, error: 'x' }); });
+  const inTheStrip = () => {
+    expect(alert).not.toHaveBeenCalled();
+    expect(screen.getByText('Dinner at eight')).toBeTruthy();
+    expect(screen.queryByText('row 90.')).toBeNull();
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+    expect(screen.queryByTestId('chat-looking')).toBeNull();
+  };
+
+  it('opened by a link, it is there, and the list stands at its end', async () => {
+    await open('m90', 1500);
+    inTheStrip();
+    await device.run(3000);
+    inTheStrip();
+  });
+
+  it('also when the strip hears of it only after the message was found', async () => {
+    jest.mocked(fetchLayers).mockImplementation(async () => { await new Promise((r) => setTimeout(r, 900)); return OPEN; });
+    await open('m90', 4000);
+    inTheStrip();
+  });
+
+  it.each(['drawer', 'ask'] as const)('tapped in the conversation: %s', async (from) => {
+    await open();
+    await act(async () => { mockTapped[from]('m90'); });
+    await device.run(3000);
+    inTheStrip();
+  });
+});
+
+describe('something sent while an older message is being read', () => {
+  const arrive = () => { history = [...history, row(201, { senderId: 'viewer' })]; };
+  const ways: Record<string, () => Promise<void>> = {
+    'a GIF': async () => { arrive(); (mockSheets.gif as Said).onSent(); },
+    'a voice message': async () => { arrive(); (mockSheets.voice as Said).onSent(null); },
+    'a structured message': async () => { jest.mocked(sendTypedFromChat).mockResolvedValue({ state: 'sent' }); arrive(); await mockSheets.typed.onSubmit('LOCATION', {}, () => false); },
+    'a trip': async () => { arrive(); mockSheets.trip.onSent(mockSheets.trip.intent); },
+    'a photo': async () => { arrive(); await fireEvent.press(screen.getByLabelText('Send message')); },
+  };
+  afterEach(() => { mockPhoto = null; jest.mocked(fetchConversationProjection).mockResolvedValue(null as never); });
+
+  it.each(Object.keys(ways))('%s is in front of the person who sent it', async (what) => {
+    jest.mocked(fetchConversationHeader).mockResolvedValue({ ok: true, data: { threadId: 'thread', threadType: 'trip', title: 'Porto', context: { kind: 'trip', id: 't' }, availabilityEnabled: false, participants: [] } } as never);
+    jest.mocked(fetchConversationProjection).mockResolvedValue({ conversationId: 'thread', conversationType: 'trip', capabilities: { canSendMessage: true }, reasons: {}, degraded: false, conversation: { memberCount: 3, isE2ee: false, degraded: false } });
+    if (what === 'a photo') mockPhoto = { media: { uri: 'file:///p.jpg', mediaType: 'image' }, send: jest.fn(async () => ({ ok: true })) };
+    await open('m90');
+    if (what === 'a trip') await act(async () => { mockSheets.trips.open(); });
+    slowly();
+    await act(async () => { await ways[what]!(); });
+    device = new Device();
+    await device.run(3000);
+    expect(screen.getByText('row 201.')).toBeTruthy();
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+    // What is read again after that, for instance because a share was ended, looks for nothing further back.
+    await act(async () => { (mockSheets.gif as Said).onUnconfirmed(); });
+    device = new Device();
+    await device.run(3000);
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it.each(['gif', 'voice'])('without a confirmation the reader keeps the place: %s', async (what) => {
+    await open('m90');
+    slowly();
+    await act(async () => { (mockSheets[what] as Said).onUnconfirmed(); });
+    device = new Device();
+    await device.run(3000);
+    expect(device.offCentre('m90')).toBeLessThan(2);
+    expect(alert).not.toHaveBeenCalled();
+  });
+});
+
+it('the conversation read again twice, the second time on the way back: still the same place', async () => {
+  await open('m90');
+  slowly(1000);
+  await act(async () => { mockEdited(); });
+  device = new Device();
+  await device.run(1200); // its end is there, the older pages are on their way
+  await act(async () => { mockEdited(); });
+  device = new Device();
+  await device.run(9000);
+  expect(device.offCentre('m90')).toBeLessThan(2);
+  expect(alert).not.toHaveBeenCalled();
+});
+
+it('read again while the list is still settling on a message: it is brought back, and nobody says it is missing', async () => {
+  await open('m90', 400);
+  slowly();
+  await act(async () => { mockEdited(); });
+  device = new Device();
+  await device.run(5000);
+  expect(device.offCentre('m90')).toBeLessThan(2);
+  expect(alert).not.toHaveBeenCalled();
+});
+
+describe('what this person may read of the conversation changes on the way back', () => {
+  const appState = AppState.currentState;
+  beforeEach(() => { AppState.currentState = 'active'; }); // else nothing is polled
+  afterEach(() => { AppState.currentState = appState; });
+  /** An edit at m90, and while the older pages are still on their way a poll brings the conversation under a new revision. */
+  const cutShort = async () => {
+    await open('m90');
+    let revision = 'r', older = 6000;
+    pages.mockImplementation(async (before?: number) => {
+      await new Promise((r) => setTimeout(r, before === undefined ? 100 : older));
+      const now = page(before);
+      return { ...now, data: { ...now.data, historyRevision: revision } };
+    });
+    await act(async () => { mockEdited('m90'); });
+    device = new Device();
+    await device.run(1000);
+    expect(pages).toHaveBeenLastCalledWith(151); // the way back has begun
+    revision = 'r2'; older = 100;
+    const reads = pages.mock.calls.length;
+    await device.run(9000);
+    expect(pages.mock.calls.slice(reads)).toContainEqual([undefined]); // the poll that told of it
+  };
+
+  it('the reader is at the end, as after any way back that cannot be gone', async () => {
+    await cutShort();
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('the place is forgotten: a later edit at the end leaves the reader there', async () => {
+    await cutShort();
+    device.asked = { y: device.content };
+    await device.run(1000);
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+    const reads = pages.mock.calls.length;
+    await act(async () => { mockEdited('m200'); });
+    device = new Device();
+    await device.run(5000);
+    expect(pages.mock.calls.slice(reads).every(([before]) => before === undefined)).toBe(true);
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+    expect(alert).not.toHaveBeenCalled();
+  });
+});
+
+describe('a message taller than the screen', () => {
+  const tall = (n: number) => (n === 90 ? 1500 : 0);
+  const into = async () => {
+    device.extra = tall;
+    await open('m90');
+    device.asked = { y: device.rows().at.get('m90')!.y + 500 };
+    await device.run(1000);
+    slowly();
+  };
+  const back = async () => { device = new Device(); device.extra = tall; await device.run(3000); };
+
+  it('was changed: the reader is still in it', async () => {
+    await into();
+    await act(async () => { mockEdited('m90'); });
+    await back();
+    expect(device.offCentre('m90')).toBeLessThan(2);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('was deleted: the reader is at the one before it', async () => {
+    jest.spyOn(messaging, 'deleteMessage').mockResolvedValue({ ok: true } as never);
+    await into();
+    await fireEvent(screen.getByText('row 90.'), 'longPress');
+    await fireEvent.press(screen.getByTestId('telegraph-delete-for-everyone'));
+    history = history.map((m) => m.id === 'm90' ? { ...m, deleted: true, body: null, displayBody: null, originalBody: null } as never : m);
+    await answer('Delete for everyone');
+    alert.mockClear();
+    await back();
+    expect(device.offCentre('m89')).toBeLessThan(2);
+    expect(alert).not.toHaveBeenCalled();
+  });
+});
+
+describe('a scroll that is no finger drag also ends the jump', () => {
+  const scrolled = async (how: string) => {
+    await open('m160', 300);
+    await act(async () => { device.list()!.props[how]?.(device.scrollEvent()); });
+    device.asked = { y: 0 };
+    await device.run(2500);
+    expect(device.offset).toBe(0);
+  };
+  it('a tap on the status bar', () => scrolled('onScrollToTop'));
+  it.each(['onWheel', 'onTouchMove'])('in the browser: %s', async (how) => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    await scrolled(how);
   });
 });

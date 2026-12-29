@@ -20,19 +20,23 @@ export function useMessageJump(
   list: RefObject<Pick<FlatList, 'scrollToIndex' | 'scrollToOffset'> | null>,
   find: (id: string) => number, // -1 for a row that is not drawn, or is deleted
   viewport: Viewport,
-  missing: () => void,
+  missing: (id: string) => void, // also for one that is `elsewhere`
+  elsewhere: (id: string) => boolean = () => false, // on this screen, but not in the list
 ) {
   const jump = useRef<Jump | null>(null);
-  const now = useRef({ find, viewport, missing });
-  now.current = { find, viewport, missing };
+  const now = useRef({ find, viewport, missing, elsewhere });
+  now.current = { find, viewport, missing, elsewhere };
 
-  const stop = useCallback(() => {
-    if (!jump.current) return;
-    clearTimeout(jump.current.timer);
+  /** Answers with the message it was still going to, if there was one. */
+  const stop = useCallback((): string | null => {
+    const going = jump.current;
+    if (!going) return null;
+    clearTimeout(going.timer);
     jump.current = null;
     now.current.viewport.release();
+    return going.id;
   }, []);
-  useEffect(() => stop, [stop]);
+  useEffect(() => () => { stop(); }, [stop]);
 
   const place = useCallback((move: Jump, animated: boolean) => {
     const index = now.current.find(move.id);
@@ -46,6 +50,8 @@ export function useMessageJump(
   const later = useCallback((move: Jump) => {
     move.timer = setTimeout(() => {
       if (jump.current !== move) return;
+      const gone = now.current.find(move.id) < 0;
+      if (gone && now.current.elsewhere(move.id)) { stop(); now.current.missing(move.id); return; }
       if (move.landedAt !== null && !move.failed) {
         if (Date.now() - move.landedAt < SETTLE_MS) { later(move); return; }
         place(move, false); // the rows have their heights by now
@@ -53,9 +59,8 @@ export function useMessageJump(
         return;
       }
       if (++move.tries > RETRIES) {
-        const gone = now.current.find(move.id) < 0;
         stop();
-        if (gone) now.current.missing(); // a row that is there but never measured is left where it was estimated
+        if (gone) now.current.missing(move.id); // a row that is there but never measured is left where it was estimated
         return;
       }
       place(move, false);
@@ -66,7 +71,7 @@ export function useMessageJump(
   /** `coming`: the row was just added to the conversation and may not be drawn yet. */
   const open = useCallback((id: string, coming = false) => {
     stop();
-    if (!coming && (now.current.find(id) < 0 || !list.current)) { now.current.missing(); return; }
+    if (!coming && (now.current.find(id) < 0 || !list.current)) { now.current.missing(id); return; }
     const move: Jump = { id, tries: 0, failed: false, landedAt: null };
     jump.current = move;
     place(move, !coming);

@@ -17,7 +17,7 @@ import {
   Animated,
   Share,
   Switch,
-  TextInput,
+  TextInput, Platform,
 } from 'react-native';
 import { Modal } from '../../src/components/ui/Modal.tsx';
 import { closeThenNavigate, closeThenRun } from '../../src/lib/deferredNavigate.ts';
@@ -906,8 +906,8 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const contextId = named ? (belongsTo?.kind === threadType ? belongsTo?.id ?? undefined : undefined) : sameContext ? params.contextId : undefined;
   const title = isDirect ? (dmProfile ? primaryIdentityText(dmProfile) : undefined)
     : named && (threadType !== 'group' || telegraphHeader.response?.title) ? telegraphHeader.response?.title ?? undefined : sameContext ? params.title : undefined; // null hides a closed trip, circle or event; a group without a name hides nothing
-  const { messages, loading, error, sending, send, reload, seekMessage, fetched, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
-  const { data: langSettings } = useLanguageSettings();
+  const { messages, loading, error, sending, send, reload: readThread, seekMessage, fetched, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
+  const { data: langSettings } = useLanguageSettings(); const readAgain = useRef<(gone?: string, near?: string) => void>(() => {}), showSent = useRef(false), reload = useCallback(() => readAgain.current(), []); // keeps the reader's place, or shows what was just sent
   const [input, setInput] = useState('');
   const [lastSentMessage, setLastSentMessage] = useState<string | undefined>(undefined);
   const { sendFailed, setSendFailed, setLastSent, storedId } = useFailedText(messages, id);
@@ -921,7 +921,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   // §24 / census T295: the plan control, the E2EE badge/edit affordance and the member count come
   // from GET /threads/:id/capabilities (server-built), not from message_thread_members / message_threads.
   const conversationProjection = useConversationProjection(id ?? null);
-  const tripComposer = usePortavaTripComposer(id ?? null, userId ?? null, conversationProjection, () => { void reload(); });
+  const trips = usePortavaTripComposer(id ?? null, userId ?? null, conversationProjection, () => { void reload(); }); const tripComposer = { ...trips, sent: (done: Parameters<typeof trips.sent>[0]) => { if (done.isCurrent()) showSent.current = true; trips.sent(done); } };
   useFocusEffect(useCallback(() => tripComposer.close, [tripComposer.close]));
   const isAcceptedMember = offersPlanControl(conversationProjection);
   const chatEncrypted = conversationProjection.status === 'ready' ? conversationProjection.isE2ee : null; const isE2ee = showsE2eeBadge(conversationProjection); // the lock badge: only an affirmative server answer draws it (still behind E2EE_CLAIM_UI_ENABLED)
@@ -1195,9 +1195,9 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const currentRows = useRef(listItems);
   currentRows.current = listItems;
   const unavailable = () => Alert.alert('Message unavailable', 'This message is not in the loaded conversation.');
+  const layeredNow = useRef(layeredIds); layeredNow.current = layeredIds; const inTheStrip = (messageId: string) => layeredNow.current.has(messageId); // drawn above the list, not in it
   const jump = useMessageJump(listRef, (messageId) => currentRows.current.findIndex(row => row._t === 'msg' &&
-    row.data.threadId === id && row.data.id === messageId && !row.data.deleted), viewport, unavailable);
-  useFocusEffect(useCallback(() => jump.stop, [jump.stop]));
+    row.data.threadId === id && row.data.id === messageId && !row.data.deleted), viewport, (messageId) => { if (inTheStrip(messageId)) viewport.jumpToLatest(); else unavailable(); }, inTheStrip); useFocusEffect(useCallback(() => jump.stop, [jump.stop]));
   // A saved or searched message, or a link: `target` is looked for once, in what the server lets this person read.
   const openedResult = useRef<string | null>(null);
   const shownFromCopy = useRef<string | null>(null);
@@ -1217,21 +1217,21 @@ function ThreadContent({ params, userId, sessionRevision }: {
     if (shown) jump.open(messageId);
   };
   // Reading the conversation again brings only its end. Who was further up is taken back to the same place, without a word.
-  const comeBackTo = useRef<string | null>(null);
-  const readAgainHere = useCallback((gone?: string) => {
-    const seen = viewport.visibleMessageIds.filter(seenId => seenId !== gone);
-    comeBackTo.current = viewport.away && (!target || openedResult.current === target) ? seen[seen.length >> 1] ?? null : null;
-    void reload();
-  }, [reload, target, viewport.away, viewport.visibleMessageIds]);
+  const comeBackTo = useRef<string | null>(null); useEffect(() => () => { comeBackTo.current = null; showSent.current = false; }, [id]);
+  readAgain.current = (gone?: string, near?: string) => { // `near`: where the reader is while no message is seen well enough to count, as in one taller than the screen
+    const going = jump.stop() ?? comeBackTo.current, seen = viewport.visibleMessageIds.filter(seenId => seenId !== gone);
+    const places = !showSent.current && (viewport.away || going) && (!target || openedResult.current === target) ? [going, seen[seen.length >> 1], near, rowBefore(currentRows.current, gone)] : [];
+    comeBackTo.current = places.find(place => place && place !== gone) ?? null; if (showSent.current) viewport.jumpToLatest(); void readThread();
+  };
   useFocusEffect(useCallback(() => {
-    if (!id || loading || error) return;
+    if (!id || loading || error) return; showSent.current = false;
     if (target && openedResult.current !== target) comeBackTo.current = null; // a new link goes before the way back
     const back = comeBackTo.current;
     if (back) {
       let here = true;
       const arrive = (result: MessageSeek) => {
-        if (!here || result === 'left') return;
-        comeBackTo.current = null;
+        if (!here) return; // still wanted on returning to this screen
+        comeBackTo.current = null; // also after 'left': given up while the reader is here, it must not pull them up later
         if (result === 'found') jump.open(back, true); else viewport.jumpToLatest(); // the list was built anew, and stands at its top
       };
       void seekMessage(back, () => here && activeRoute.current).then(arrive, () => arrive('failed'));
@@ -1404,8 +1404,8 @@ function ThreadContent({ params, userId, sessionRevision }: {
   // Handle delete for me from the action sheet
   const handleDeleteForMe = useCallback(async (msgId: string) => {
     const deleted = await deleteMessage(msgId); if (!deleted.ok) Alert.alert('Not deleted', errorCopy(deleted.message, 'That message could not be deleted. Everyone in this conversation can still see it.', UNCONFIRMED_CHANGE)); // a refused delete used to close the sheet in silence, as if it had worked
-    readAgainHere(deleted.ok ? msgId : undefined);
-  }, [readAgainHere]);
+    readAgain.current(deleted.ok ? msgId : undefined, msgId);
+  }, []);
 
   async function handleSend() {
     const text = input.trim(); if (!text && mediaPicker.media === null) return;
@@ -1440,7 +1440,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       reportThreadSend(id, res.ok); if (res.ok) { // §45 G320: a held New Telegraph pick, reported on its send (no-op without consent)
         if (res.removed) showAlert(res.removed.title, res.removed.message); else mediaPicker.clearMedia(); // only the file that was sent; another one stays, with its words
         if (text && !res.removed) setInput((now) => (now.trim() === text ? '' : now));
-        listRef.current?.scrollToEnd({ animated: true });
+        showSent.current = true;
         reload();
       } else {
         tellNotSent(res.why, id); void reload();
@@ -1823,7 +1823,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         initialNumToRender={18}
         maxToRenderPerBatch={12}
         ref={listRef}
-        onScrollToIndexFailed={jump.onScrollToIndexFailed} onScrollBeginDrag={jump.stop}
+        onScrollToIndexFailed={jump.onScrollToIndexFailed} onScrollBeginDrag={jump.stop} onScrollToTop={jump.stop} {...(Platform.OS === 'web' ? { onWheel: jump.stop, onTouchMove: jump.stop } : null)} /* a browser tells of no drag */
         data={listItems}
         keyExtractor={(item) => item._t === 'day' ? item.key : item.data.id}
         keyboardShouldPersistTaps="handled"
@@ -2147,10 +2147,10 @@ function ThreadContent({ params, userId, sessionRevision }: {
         threadId={id ?? ''}
         replyToId={replyingTo?.id ?? null} encrypted={chatEncrypted}
         onClose={() => setShowVoiceRecorder(false)}
-        onSent={(repliedTo) => { setReplyingTo((now) => (now?.id === repliedTo ? null : now)); void reload(); }} onUnconfirmed={() => void reload()}
+        onSent={(repliedTo) => { setReplyingTo((now) => (now?.id === repliedTo ? null : now)); showSent.current = true; void reload(); }} onUnconfirmed={() => void reload()}
       />
 
-      <GifPickerSheet visible={showGifPicker&&!safetyQuiet} threadId={id??''} encrypted={chatEncrypted} onClose={()=>setShowGifPicker(false)} onSent={()=>void reload()} onUnconfirmed={()=>void reload()}/>
+      <GifPickerSheet visible={showGifPicker&&!safetyQuiet} threadId={id??''} encrypted={chatEncrypted} onClose={()=>setShowGifPicker(false)} onSent={()=>{showSent.current=true;void reload();}} onUnconfirmed={()=>void reload()}/>
 
       <TypedComposePrompt
         kind={typedCompose} initialLocation={locationDraft}
@@ -2161,14 +2161,14 @@ function ThreadContent({ params, userId, sessionRevision }: {
           if (!id) return true;
           const res = await sendTypedFromChat(id, kind, payload, chatEncrypted, cancelled); const ok = res.state === 'sent'; if (servedByMeetAt) reportMeetAtSend(ok); reportThreadSend(id, ok); // §45 G320 (no-op without consent)
           // One without a confirmation may be in the chat already.
-          if (res.state === 'sent' || res.state === 'unconfirmed') void reload();
+          if (res.state === 'sent' && !res.earlier) showSent.current = true; if (res.state === 'sent' || res.state === 'unconfirmed') void reload();
           if (res.state === 'sent') { if (res.earlier) { showAlert('Already in the chat', res.earlier, [{ text: 'OK', onPress: () => tellOtherShares(res.otherShares, () => void reload(), false) }]); return false; } if (res.anyway) tellSentAnyway({ ...res, anyway: res.anyway }, kind, payload, () => void reload()); else tellOtherShares(res.otherShares, () => void reload()); return true; }
           tellNotSent(res, id);
           return res.state === 'ended'; // false: the sheet stays open and keeps the words
         }}
       />
 
-      <ThreadActionSheets threadId={id ?? ''} editing={editingMsg} onCloseEdit={() => setEditingMsg(null)} onEdited={() => readAgainHere()} history={historyMsg} onCloseHistory={() => setHistoryMsg(null)} askVisible={showAsk} onCloseAsk={() => setShowAsk(false)}
+      <ThreadActionSheets threadId={id ?? ''} editing={editingMsg} onCloseEdit={() => setEditingMsg(null)} onEdited={(edited) => readAgain.current(undefined, edited)} history={historyMsg} onCloseHistory={() => setHistoryMsg(null)} askVisible={showAsk} onCloseAsk={() => setShowAsk(false)}
         onOpenAskHit={openDrawerMessage} /><ContentDrawerSheet
         key={showContentDrawer ? 'open' : 'closed'}
         onOpenMessage={(messageId) => closeThenRun(() => setShowContentDrawer(false), () => openDrawerMessage(messageId))}
@@ -2294,7 +2294,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
                 approximateDate: meetup.approximateDate ?? undefined,
                 timeBlock: meetup.timeBlock ?? undefined,
                 plannedByName,
-              }); if (draftMayLeavePhone(conversationProjection)) void send(card, { msgType: 'system', subtype: 'meetup' }); else void newMeetupIntoChat(id, card, meetup, { encrypted: chatEncrypted, chatOpen: () => activeRoute.current }).then(() => reload());
+              }); if (draftMayLeavePhone(conversationProjection)) void send(card, { msgType: 'system', subtype: 'meetup' }); else void newMeetupIntoChat(id, card, meetup, { encrypted: chatEncrypted, chatOpen: () => activeRoute.current }).then(() => { showSent.current = true; reload(); });
             }
           }}
         />
@@ -2366,7 +2366,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           if (!id) return;
           keepMessage(id, msg.id);
         }}
-        onUnsent={readAgainHere} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? 'Block this person' : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { if (!telegraphHeader.isCurrent()) return; setBlockingUser(true); const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); })(); } : undefined}
+        onUnsent={(unsent) => readAgain.current(unsent)} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? 'Block this person' : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { if (!telegraphHeader.isCurrent()) return; setBlockingUser(true); const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); })(); } : undefined}
         onForward={flagEnabled('telegraph_forwarding_enabled') && actionMsg && !actionMsg.deleted && actionMsg.deliveryStatus !== 'sending' && actionMsg.deliveryStatus !== 'failed' && !isE2ee ? (msg) => closeThenNavigate(() => setActionMsg(null), { pathname: '/messages/conversation-tools', params: { threadId: id, messageId: msg.id, mode: 'forward' } } as never) : undefined}
         onForwardPermission={flagEnabled('telegraph_forwarding_enabled') && actionMsg && !actionMsg.deleted && actionMsg.deliveryStatus !== 'sending' && actionMsg.deliveryStatus !== 'failed' && !isE2ee ? (msg) => closeThenNavigate(() => setActionMsg(null), { pathname: '/messages/conversation-tools', params: { threadId: id, messageId: msg.id, mode: 'permission' } } as never) : undefined}
         receipt={actionMsgMine && actionMsg ? receiptForLongPress(actionMsg) : null}
@@ -2402,7 +2402,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
               description: card.description,
               imageUrl:    card.imageUrl,
             });
-            const sent = await sendSharedCard(id, payload, { msgType: 'system', subtype: 'compass_card' }, { chatOpen: () => activeRoute.current, encrypted: chatEncrypted, encryptedText: () => encryptedShareText(compassShareRef(card), card.title ?? '') }); if (sent.state !== 'sent') tellNotSent(sent, id);
+            const sent = await sendSharedCard(id, payload, { msgType: 'system', subtype: 'compass_card' }, { chatOpen: () => activeRoute.current, encrypted: chatEncrypted, encryptedText: () => encryptedShareText(compassShareRef(card), card.title ?? '') }); if (sent.state !== 'sent') tellNotSent(sent, id); else showSent.current = true;
             reload();
           }}
         />
@@ -2781,3 +2781,12 @@ const makeAddToPlanStyles = (p: TelegraphPalette) => StyleSheet.create({
   cancelBtn: { paddingVertical: 10, alignItems: 'center' },
   cancelLabel: { ...t.body, color: p.mute },
 });
+
+/** The nearest message above this one that is still there. */
+function rowBefore(rows: readonly ({ _t: 'day' } | { _t: 'msg'; data: Message })[], id: string | undefined): string | null {
+  for (let i = id ? rows.findIndex(row => row._t === 'msg' && row.data.id === id) - 1 : -1; i >= 0; i--) {
+    const row = rows[i]!;
+    if (row._t === 'msg' && !row.data.deleted) return row.data.id;
+  }
+  return null;
+}
