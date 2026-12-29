@@ -532,7 +532,9 @@ describe("Admission must be acknowledged before attendee, trust, queue and notif
 describe("A lost admission reply cannot move an attendee back into the queue", () => {
   for (const path of ["rsvp","join"]) {
     it(`${path} after the event filled`, async () => {
-      const d = install(world({ state: "full", going: [A1,W1], queue: [[W2,1,null]] }));
+      const w = world({ state: "full", going: [A1,W1], queue: [[W2,1,null]] });
+      w.seed.event_attendees!.push({ event_id: EV, user_id: W1 }); // the first request finished: nothing is missing
+      const d = install(w);
       const r = await call("POST", `/events/${EV}/${path}`, "w1", { status: "going" });
       assert.equal(r.status,200,r.raw);
       assert.deepEqual(r.body,path === "rsvp" ? { status:"going", eventId:EV } : { ok:true });

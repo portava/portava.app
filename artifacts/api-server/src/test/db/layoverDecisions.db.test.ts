@@ -1,9 +1,11 @@
 /**
  * A layover keeps what its traveller decided last: the times, the plan, the trip row, sharing, the way back and the Safe
- * Return timer. Over HTTP through the real routes and PostgreSQL, on two structures:
+ * Return timer. Over HTTP through the real routes and PostgreSQL, on three structures:
  *
- *   without 4477   a copy of the database this suite is given, with 4477 taken out where it is installed
- *   with 4477      every check, also those that only the database can hold
+ *   without 4477         a copy of the database this suite is given, with 4477 and 4490 taken out where they are installed
+ *   with 4477            every check, also those that only the database can hold
+ *   with 4477 and 4490   what a reported flight changes: its times, the report, the timer. The delay is counted from the
+ *                        original departure here only: before 4490 the departure and its report are stored one by one
  *
  * `during` lets a second request finish at the moment the first one is about to send the named statement, after everything
  * it has read. `together` lets several requests stand inside the database at the same moment, which is what the locks are
@@ -33,6 +35,9 @@ const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
 const file = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const MIGRATION = "../../migrations/4477_layover_decisions.sql";
 const ROLLBACK = "../../../../../db/rollback/2026-12-28-4477-layover-decisions-rollback.sql";
+const MOVE = "../../migrations/4490_layover_departure_with_its_report.sql";
+const MOVE_ROLLBACK = "../../../../../db/rollback/2026-12-29-4490-layover-departure-with-its-report-rollback.sql";
+const moveInstalled = () => scalar("SELECT to_regprocedure('public.layover_disruption_move(uuid,uuid,uuid,jsonb,jsonb,jsonb)') IS NOT NULL") === "t";
 const installed = () => scalar("SELECT to_regprocedure('public.layover_plan_stop_write(uuid,uuid,jsonb,integer)') IS NOT NULL") === "t";
 const run = (sql: string) => { const r = psql(sql); assert.equal(r.status, 0, r.stderr); };
 
@@ -101,6 +106,22 @@ async function together<T>(at: RegExp, held: string, requests: Array<() => Promi
     return await answers;
   } finally { crowd = null; await holder.query("ROLLBACK"); holder.release(); }
 }
+/**
+ * `late` has read everything before `early` stores its new time, and overtakes it: `early` waits before its statement `at`
+ * until `late` has its answer.
+ */
+async function overtaking(at: RegExp, early: () => Promise<Answer>, late: () => Promise<Answer>): Promise<[Answer, Answer]> {
+  let first: Promise<Answer> | undefined, waits = false;
+  meeting = { at: SESSION, go: () => new Promise<void>((ok) => {
+    meeting = { at, go: async () => { waits = true; ok(); await second.catch(() => {}); } };
+    first = early();
+    first.finally(ok).catch(() => {});
+  }) };
+  const second = late(), answer = await second;
+  meeting = null;
+  assert.ok(first && waits, `the two never met: ${got(answer)}`);
+  return [await first, answer];
+}
 /** The server's clock stands still meanwhile, so the layover keeps one snapshot. */
 async function inOneMinute(what: () => Promise<void>): Promise<void> {
   const clock = Date.now, now = clock();
@@ -129,12 +150,14 @@ async function settled(): Promise<void> {
   for (let quiet = 0; quiet < 50;) { await new Promise((ok) => setTimeout(ok, 1)); quiet = busy === 0 ? quiet + 1 : 0; }
 }
 
-async function open(copy: string, withMigration: boolean): Promise<void> {
+async function open(copy: string, withMigration: boolean, withMove: boolean): Promise<void> {
   onServer(`DROP DATABASE IF EXISTS "${copy}" WITH (FORCE)`);
   onServer(`CREATE DATABASE "${copy}" TEMPLATE "${pressedPostgresServer(LOCAL_DB_URL).pathname.slice(1)}"`);
   useDatabase(urlOf(copy));
-  airports = withMigration ? ["HKG", "AMS"] : ["SIN", "LHR"];
+  airports = withMove ? ["KUL", "CDG"] : withMigration ? ["HKG", "AMS"] : ["SIN", "LHR"];
+  if (!withMove && moveInstalled()) run(file(MOVE_ROLLBACK));
   if (withMigration !== installed()) run(file(withMigration ? MIGRATION : ROLLBACK));
+  if (withMove && !moveInstalled()) run(file(MOVE));
   pool = new pg.Pool({ connectionString: urlOf(copy), max: 8 });
   bridge = makeBridge(engine, { url: "https://layover-decisions.invalid", tokens: () => signedIn });
   globalThis.fetch = (() => Promise.reject(new Error("no other computer"))) as typeof fetch;
@@ -226,7 +249,7 @@ async function layover(over: Row = {}, who = person("transit")) {
 type Layover = Awaited<ReturnType<typeof layover>>;
 /** The write of a layover's row in the plan of its trip, through the trip kernel or directly. */
 const PLAN_ROW = /public\."trip_kernel_execute"|(INSERT INTO|UPDATE) public\."trip_plan_items"/;
-const SESSION = /UPDATE public\."layover_sessions"/;
+const SESSION = /UPDATE public\."layover_sessions"|public\."layover_disruption_move"/;
 const STOP = /public\."layover_plan_stop_write"|(INSERT INTO|UPDATE) public\."layover_plan_stops"/;
 
 // ── The times ────────────────────────────────────────────────────────────────
@@ -320,7 +343,7 @@ async function connection() {
     goBack: () => call(who, "POST", `/airport/sessions/${id}/return-now`, {}),
     edit: (body: Row) => call(who, "PATCH", `/airport/sessions/${id}`, body),
     leaves: (hours: number) => call(who, "POST", `/trips/${t}/flight-segments/${onward}/status`, { estimatedDepartureLocal: wall(hours) }),
-    changed: (hours: number) => call(who, "PATCH", `/trips/${t}/flight-segments/${onward}`, { departureLocal: wall(hours), arrivalLocal: wall(hours + 1.5) }, { "idempotency-key": randomUUID() }) };
+    changed: (hours: number, key: string = randomUUID()) => call(who, "PATCH", `/trips/${t}/flight-segments/${onward}`, { departureLocal: wall(hours), arrivalLocal: wall(hours + 1.5) }, { "idempotency-key": key }) };
 }
 type Connection = Awaited<ReturnType<typeof connection>>;
 /** That hour as the clock in London shows it, on the minute. */
@@ -360,6 +383,36 @@ function flights() {
       assert.ok(after <= deadline, "and not after the new deadline");
     });
   }
+  for (const move of ["leaves", "changed"] as const) for (const snapshot of [true, false]) {
+    it(`a linked flight whose timer could not be moved to the earlier time does not say that all is well, and tries again when it is sent again: ${move === "leaves" ? "reported" : "edited in the trip"}${snapshot ? "" : " (snapshot switch off)"}`, async () => {
+      flags({ layover_canonical_snapshot_enabled: snapshot });
+      const c = await connection(), key = randomUUID();
+      assert.equal((await call(c.who, "POST", `/airport/sessions/${c.id}/checkpoints`, { type: "LANDSIDE_EXIT", operationId: randomUUID() })).status, 201);
+      const made = await call(c.who, "POST", "/me/safe-return/sessions", { layoverSessionId: c.id, timerMinutes: 480 }), timer = made.body["session"].id as string;
+      assert.equal((await call(c.who, "POST", `/me/safe-return/sessions/${timer}/start`, {})).status, 200);
+      const ends = () => Date.parse(one(`SELECT timer_end_at FROM safe_return_sessions WHERE id='${timer}'`)["timer_end_at"]), before = ends();
+      // Sent again by the person, and, for an edit, by an app that did not get the answer.
+      const ways = move === "leaves" ? [() => c.leaves(5)] : [() => c.changed(5, key), () => c.changed(5, key), () => c.changed(5)];
+      for (const [n, send] of [...ways, ways.at(-1)!].entries()) {
+        const moved = await refusing(/UPDATE public\."layover_safe_return_links"/, 99, send);
+        assert.deepEqual([minute(c.stored()["departure_time"]), ends()], [minute(at(5)), before], "the layover has the new time, the timer has not");
+        if (move === "leaves") {
+          assert.deepEqual([moved.status, moved.body["ok"], moved.body["error"], moved.body["retryable"]], [503, false, "degraded_unavailable", true], got(moved));
+          assert.match(moved.body["message"], /Safe Return timer/);
+          assert.deepEqual(moved.body["outcome"].sessions.map((s: Row) => [s["sessionId"], s["safeReturnTimer"]]), [[c.id, "not_tightened"]]);
+        } else {
+          assert.deepEqual([moved.status, moved.body["degraded"], moved.body["degradedReasons"], moved.body["layovers"].notUpdated], [200, true, ["layovers_unreadable"], 0], got(moved));
+          if (n === 0) assert.equal(moved.body["layovers"].updated, 1);
+        }
+      }
+      assert.equal(rows(`SELECT 1 FROM trip_plan_items WHERE trip_id='${c.t}' AND source_type='layover_session' AND source_id='${c.id}' AND to_char(ends_at,'YYYY-MM-DD HH24:MI')=to_char('${at(5)}'::timestamptz,'YYYY-MM-DD HH24:MI')`).length, 1, "the plan of the trip has the new time all the same");
+      const again = await ways[Math.min(1, ways.length - 1)]!();
+      assert.deepEqual([again.status, again.body["ok"], again.body["degraded"]], [200, true, undefined], got(again));
+      await settled();
+      const deadline = Date.parse((await call(c.who, "GET", `/airport/sessions/${c.id}/safety`)).body["hardReturnTime"]);
+      assert.ok(ends() < before && ends() <= deadline, "sent again, it moves the timer");
+    });
+  }
   it("a flight that is edited in the trip moves a layover on its way back", async () => {
     const c = await connection();
     assert.equal((await c.goBack()).status, 200);
@@ -380,7 +433,7 @@ function flights() {
 
 // ── Disruption ───────────────────────────────────────────────────────────────
 
-const RECORD = /public\."layover_disruption_record"|INSERT INTO public\."layover_events"[^;]*disruption/;
+const RECORD = /public\."layover_disruption_(record|move)"|INSERT INTO public\."layover_events"[^;]*disruption/;
 function disruption(withMigration: boolean) {
   const recorded = (l: Layover) => l.events("session_updated").filter((m) => m["disruption"]).map((m) => m["disruption"].state);
   it("a cancelled flight stays cancelled when a delay reported before it is stored after it", async () => {
@@ -403,6 +456,78 @@ function disruption(withMigration: boolean) {
     const [first, second] = l.events("session_updated").filter((m) => m["disruption"]).map((m) => m["disruption"]);
     assert.equal(second.previousState, first.state);
     assert.equal(second.state, "CANCELLED");
+  });
+}
+
+/** The delay is counted from the departure the layover had before the first report, whatever happens to the reports. */
+function original() {
+  const inTrip = async () => { const who = person("late flight"), t = trip(who); return layover({ tripId: t }, who); };
+  const reports = (l: Layover) => l.events("session_updated").filter((m) => m["disruption"]).map((m) => m["disruption"] as Row);
+  const delay = (hours: number) => ({ kind: "delay", newDepartureTime: at(hours) });
+  /** This answer, and what the layover remembers. */
+  const counts = async (l: Layover, answer: Answer, hours: number, minutes: number) => {
+    assert.equal(answer.status, 200, got(answer));
+    same(answer.body["disruption"].baselineDepartureTime, at(9), "the original departure");
+    assert.deepEqual([answer.body["disruption"].event.delayMinutes, answer.body["disruption"].state], [minutes, minutes >= 180 ? "SEVERE_DELAY" : "DELAYED"]);
+    const newest = reports(l).at(-1)!;
+    same(l.stored()["departure_time"], at(hours));
+    same(newest["departureTime"], at(hours), "the last report is about the time that is stored");
+    same(newest["baselineDepartureTime"], at(9));
+    assert.equal(newest["event"].delayMinutes, minutes);
+    const shown = (await l.go("GET", "/overview")).body["disruption"];
+    assert.equal(shown.state, newest["state"]);
+  };
+  for (const kernel of [true, false]) {
+    // The second one is answered while the first has stored the new time and does no more: a lost reply, or a server that stopped.
+    it(`the same delay sent again before the first report is finished${kernel ? "" : " (trip kernel off)"}`, async () => {
+      flags({ trip_kernel_enabled: kernel });
+      const l = await inTrip();
+      const [first, again] = await during(PLAN_ROW, () => l.report(delay(11)), async () => { const a = await l.report(delay(11)); await counts(l, a, 11, 120); return a; });
+      for (const answer of [again, first]) await counts(l, answer, 11, 120);
+      await counts(l, await l.report(delay(12.5)), 12.5, 210);
+    });
+  }
+  it("the same delay from two phones, and the later one overtakes", async () => {
+    const l = await inTrip();
+    for (const answer of await overtaking(PLAN_ROW, () => l.report(delay(11)), () => l.report(delay(11)))) await counts(l, answer, 11, 120);
+  });
+  it("two different new times from two phones, and the later one overtakes", async () => {
+    const l = await inTrip();
+    const [early, late] = await overtaking(PLAN_ROW, () => l.report(delay(10)), () => l.report(delay(12.5)));
+    await counts(l, late, 12.5, 210);
+    assert.equal(early.status, 200, got(early));
+    same(early.body["disruption"].baselineDepartureTime, at(9));
+  });
+  it("a delay whose report the database refused is counted in full when it is sent again", async () => {
+    const l = await inTrip();
+    const refused = await refusing(RECORD, 1, () => l.report(delay(11)));
+    assert.ok(refused.status >= 500, got(refused));
+    await counts(l, await l.report(delay(11)), 11, 120);
+  });
+  it("two different new times at the same moment", async () => {
+    const l = await inTrip();
+    const answers = await together(SESSION, `SELECT FROM layover_sessions WHERE id='${l.id}' FOR UPDATE`, [() => l.report(delay(10)), () => l.report(delay(12.5))]);
+    assert.deepEqual(answers.map((a) => [a.status, a.body["disruption"].event.delayMinutes]), [[200, 60], [200, 210]]);
+    const stored = reports(l).map((d) => Math.round((Date.parse(d["departureTime"]) - T0) / H * 2) / 2);
+    assert.deepEqual([...stored].sort((a, b) => a - b), [10, 12.5], "each is stored once");
+    await counts(l, answers[stored[1] === 10 ? 0 : 1]!, stored[1]!, stored[1] === 10 ? 60 : 210);
+  });
+  it("a time that was corrected before the first report is stored is the original one", async () => {
+    const l = await inTrip();
+    const [late, edited] = await during(SESSION, () => l.report(delay(11)), () => l.edit({ departureTime: at(10) }));
+    assert.equal(edited.status, 200, got(edited));
+    same(late.body["disruption"].baselineDepartureTime, at(10));
+    assert.equal(late.body["disruption"].event.delayMinutes, 60);
+    assert.equal(late.body["recompute"].scheduleDeltaMinutes, 60);
+  });
+  it("a new boarding time is stored with the new departure, stays when none is given, and can be taken away", async () => {
+    const l = await layover({ boardingTime: at(8.5) });
+    assert.equal((await l.report({ ...delay(11), newBoardingTime: at(10.5) })).status, 200);
+    same(l.stored()["boarding_time"], at(10.5));
+    assert.equal((await l.report(delay(12))).status, 200);
+    same(l.stored()["boarding_time"], at(10.5));
+    await counts(l, await l.report({ ...delay(12.5), newBoardingTime: null }), 12.5, 210);
+    assert.equal(l.stored()["boarding_time"], null);
   });
 }
 
@@ -944,7 +1069,7 @@ function chat() {
 
 // ── The Safe Return timer ────────────────────────────────────────────────────
 
-function timers(withMigration: boolean) {
+function timers(withMigration: boolean, withMove = false) {
   const timer = (l: Layover) => call(l.who, "POST", "/me/safe-return/sessions", { layoverSessionId: l.id, timerMinutes: 480 });
   const on = (l: Layover, id: string, what: string) => call(l.who, "POST", `/me/safe-return/sessions/${id}/${what}`, {});
   const all = (l: Layover) => rows<Row>(`SELECT status FROM safe_return_sessions WHERE user_id='${l.who}' ORDER BY created_at`).map((r) => r["status"]);
@@ -1003,6 +1128,42 @@ function timers(withMigration: boolean) {
     const reported = await refusing(/UPDATE public\."layover_safe_return_links"/, 2, () => l.report({ kind: "delay", newDepartureTime: at(7) }), "40P01");
     assert.equal(reported.status, 200, got(reported));
     assert.ok(Date.parse(one(`SELECT timer_end_at FROM safe_return_sessions WHERE id='${id}'`)["timer_end_at"]) < Date.parse(made.body["session"].timerEndAt));
+  });
+  it("a report whose timer could not be moved to the earlier time does not say that all is well", async () => {
+    const l = await layover();
+    await l.left();
+    const made = await timer(l), id = made.body["session"].id as string;
+    assert.equal((await on(l, id, "start")).status, 200);
+    const ends = () => Date.parse(one(`SELECT timer_end_at FROM safe_return_sessions WHERE id='${id}'`)["timer_end_at"]);
+    const before = ends(), report = () => l.report({ kind: "delay", newDepartureTime: at(7) });
+    const answer = await refusing(/UPDATE public\."layover_safe_return_links"/, 99, report);
+    assert.equal(ends(), before, "the timer still has the later time");
+    assert.deepEqual([answer.status, answer.body["ok"], answer.body["error"]], [503, false, "degraded_unavailable"], got(answer));
+    assert.match(answer.body["message"], /Safe Return timer/);
+    same(l.stored()["departure_time"], at(7));
+    assert.ok(Date.parse(answer.body["recompute"].after.hardReturnTime) < before, "and says when to be back");
+    assert.equal(answer.body["disruption"].stateRecorded, true);
+    const again = await report();
+    assert.deepEqual([again.status, again.body["ok"]], [200, true], got(again));
+    assert.ok(ends() <= Date.parse(again.body["recompute"].after.hardReturnTime), "sent again, it moves the timer");
+  });
+  // With 4490 the new time and its report are stored in one step, or neither.
+  if (!withMove) it("a report that could not be recorded, and whose timer could not be moved either, says both", async () => {
+    const l = await layover();
+    await l.left();
+    const made = await timer(l);
+    assert.equal((await on(l, made.body["session"].id, "start")).status, 200);
+    const REPORT = /public\."layover_disruption_record"|INSERT INTO public\."layover_events"[^;]*disruption/, LINK = /UPDATE public\."layover_safe_return_links"/;
+    const neither = await refusing(new RegExp(`${REPORT.source}|${LINK.source}`), 99, () => l.report({ kind: "delay", newDepartureTime: at(7) }));
+    assert.deepEqual([neither.status, neither.body["ok"], neither.body["disruption"].stateRecorded], [500, false, false], got(neither));
+    assert.match(neither.body["message"], /could not record it\. Your Safe Return timer could not be checked/);
+    same(l.stored()["departure_time"], at(7));
+    const other = await layover();
+    await other.left();
+    assert.equal((await on(other, (await timer(other)).body["session"].id, "start")).status, 200);
+    const unrecorded = await refusing(REPORT, 99, () => other.report({ kind: "delay", newDepartureTime: at(7) }));
+    assert.equal(unrecorded.status, 500, got(unrecorded));
+    assert.doesNotMatch(unrecorded.body["message"], /Safe Return/, "the timer has the new time");
   });
   if (!withMigration) return;
   /** As the server from before 4477 stores a link, and as this one does. */
@@ -1113,15 +1274,41 @@ function migration() {
   });
 }
 
-for (const [name, withMigration] of [["the database without 4477", false], ["with 4477", true]] as const) {
+// ── 4490 itself ──────────────────────────────────────────────────────────────
+
+function moveMigration() {
+  const all = () => scalar("SELECT md5(string_agg(e::text,';' ORDER BY id)) FROM layover_events e");
+  it("can run again and be taken out without touching a row, and is not taken out twice or when it was changed later", () => {
+    const before = all(), refusedWith = (sql: string, why: RegExp) => { const r = psql(sql); assert.notEqual(r.status, 0); assert.match(r.stderr, why); };
+    run(file(MOVE));
+    const text = one<{ text: string }>("SELECT pg_get_functiondef('public.layover_disruption_move(uuid,uuid,uuid,jsonb,jsonb,jsonb)'::regprocedure) AS text").text;
+    exec(text.replace("DECLARE s ", "/* later */ DECLARE s "));
+    refusedWith(file(MOVE_ROLLBACK), /ROLLBACK REFUSED \(4490\): layover_disruption_move is not the text of 4490/);
+    refusedWith(file(MOVE), /PRECONDITION FAILED \(4490\)/);
+    exec(text);
+    run(file(MOVE_ROLLBACK));
+    assert.equal(moveInstalled(), false);
+    refusedWith(file(MOVE_ROLLBACK), /ROLLBACK REFUSED \(4490\): it is not installed/);
+    run(file(MOVE));
+    assert.equal(all(), before);
+  });
+}
+
+for (const [name, withMigration, withMove] of [["the database without 4477", false, false], ["with 4477", true, false], ["with 4477 and 4490", true, true]] as const) {
   describe(`a layover keeps the last decision: ${name}`, { skip }, () => {
-    const copy = `layover_decisions_${process.pid}_${withMigration ? "with" : "without"}`;
-    before(() => open(copy, withMigration));
+    const copy = `layover_decisions_${process.pid}_${withMove ? "move" : withMigration ? "with" : "without"}`;
+    before(() => open(copy, withMigration, withMove));
     beforeEach(() => flags(ON));
     after(() => close(copy));
     describe("times", times);
-    describe("linked flights", flights);
     describe("disruption", () => disruption(withMigration));
+    if (withMove) {
+      describe("original departure", original);
+      describe("Safe Return", () => timers(withMigration, withMove));
+      describe("the update", moveMigration);
+      return;
+    }
+    describe("linked flights", flights);
     describe("plan", () => plan(withMigration));
     describe("sharing", sharing);
     describe("trip row", tripRow);

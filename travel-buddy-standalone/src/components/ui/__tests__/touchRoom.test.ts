@@ -18,7 +18,7 @@ import { sheetsOf, written, type Style } from './appStyles.ts';
 import { avatar, dot, icon, layout, space } from '../../../theme/tokens.ts';
 
 const ROOM = 44;
-const PRESSED = /^(ImagePressable|Pressable|TouchableOpacity|TouchableHighlight)$/;
+const PRESSED = /^(ImagePressable|Pressable|DraftDismiss|TouchableOpacity|TouchableHighlight)$/;
 const TOKENS: Record<string, Record<string, number>> = { space, icon, iconToken: icon, avatar, dot };
 
 /** `8`, `space.sm + 2`, `-space.xs`; `null` for what is not a number that stands here. */
@@ -179,6 +179,7 @@ test('an icon button that is smaller than 44 points with its hitSlop is found', 
   assert.deepEqual(close('style={s.pad} hitSlop={{ top: 8, bottom: 8, left: 4, right: 20 }}'), [[52, 44]].filter(([w, h]) => w! < 44 || h! < 44));
   assert.deepEqual(close('style={s.pad} hitSlop={{ top: 8, bottom: 8, left: 4 }}'), [[32, 44]]);
   assert.deepEqual([close('style={s.box}'), close('style={[s.box, busy && s.off]}'), close('style={({ pressed }) => [s.box, pressed && s.off]}')], [[[30, 30]], [[30, 30]], [[30, 30]]]);
+  assert.deepEqual(sizes('<DraftDismiss onPress={close} hitSlop={8}><X size={20} /></DraftDismiss>'), [[36, 36]]);
   assert.deepEqual(sizes('<TouchableOpacity onPress={go}>{open ? <X size={16} /> : <Plus size={18} />}</TouchableOpacity>'), [[18, 18]]);
   assert.deepEqual(sizes('<Pressable onPress={go} style={st.dismiss} hitSlop={10}><X size={13} /></Pressable>', '', 'const { styles: st } = useTelegraphTheme(makeStyles);'), [[37, 37]]);
 });

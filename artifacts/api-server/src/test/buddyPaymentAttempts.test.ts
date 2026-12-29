@@ -176,6 +176,52 @@ describe("one attempt", () => {
     });
   }
 
+  for (const revised of [false, true]) {
+    it(`gives the payer nothing for the old price when a new one is accepted while the checkout runs, ${revised ? "as a revision" : "on the booking"}`, async () => {
+      let agreed: number | null = null;
+      if (revised) deps = { ...deps, agreedServiceMinor: async () => ({ ok: true, value: agreed }) };
+      during("store", "insertPayment", "before", () => (revised ? (agreed = 3000) : booking({ serviceMinor: 3000 })));
+      const late = await checkout();
+      assert.deepEqual([late.httpStatus, late.body["error"], late.body["clientSecret"]], [409, "price_revision_superseded", undefined], JSON.stringify(late.body));
+      const [old] = attempts();
+      assert.deepEqual([old!.components.serviceMinor, old!.state, await atProvider(old!), bookingStatus()], [4000, "canceled", "canceled", "not_required"]);
+      assert.notEqual(await lateConfirm(old!), "ok");
+      const again = await startBookingCheckout(deps, { bookingId: BOOKING, actorUserId: TRAVELER, expectedTotalMinor: 3300 });
+      assert.equal(again.httpStatus, 201, JSON.stringify(again.body));
+      assert.deepEqual(attempts().map((p) => p.components.serviceMinor), [4000, 3000]);
+    });
+  }
+
+  it("an attempt left open at a price that is no longer agreed is ended by the next checkout", async () => {
+    assert.equal((await checkout()).httpStatus, 201);
+    booking({ serviceMinor: 3000 });
+    const next = await checkout(), [old] = attempts();
+    assert.deepEqual([next.httpStatus, next.body["error"]], [409, "price_revision_superseded"], JSON.stringify(next.body));
+    assert.deepEqual([await atProvider(old!), (await checkout()).httpStatus, attempts().at(-1)!.components.serviceMinor], ["canceled", 201, 3000]);
+  });
+
+  // The attempt that a second press opens at the new price, just before the slow request goes on with the old one.
+  for (const [slow, part, call, revised] of [
+    ["checkout", "provider", "validateRecipient", false], ["checkout", "provider", "validateRecipient", true],
+    ["confirm", "store", "listPaymentsForBooking", false],
+  ] as const) {
+    it(`a ${slow} that still holds the old price leaves the attempt at the new one alone, ${revised ? "as a revision" : "on the booking"}`, async () => {
+      let agreed: number | null = null, second: SliceOutcome | undefined;
+      if (revised) deps = { ...deps, agreedServiceMinor: async () => ({ ok: true, value: agreed }) };
+      const plain = deps;
+      during(part, call, "before", async () => {
+        if (revised) agreed = 3000; else booking({ serviceMinor: 3000 });
+        second = await startBookingCheckout(plain, { bookingId: BOOKING, actorUserId: TRAVELER, expectedTotalMinor: 3300 });
+      });
+      const late = await (slow === "checkout" ? checkout() : confirm());
+      assert.equal(second!.httpStatus, 201, JSON.stringify(second!.body));
+      const [only, ...more] = attempts();
+      assert.deepEqual([only!.components.serviceMinor, only!.state, await atProvider(only!), more.length], [3000, "awaiting_payment", "requires_confirmation", 0], JSON.stringify(late.body));
+      assert.deepEqual([late.httpStatus, late.body["error"], late.body["clientSecret"]], [409, "price_revision_superseded", undefined], JSON.stringify(late.body));
+      assert.equal((await confirm()).httpStatus, 200, "it can still be paid");
+    });
+  }
+
   it("uses the accepted revision when the original booking still shows the old price", async () => {
     deps = { ...deps, agreedServiceMinor: async () => ({ ok: true, value: 3500 }) };
     const review = await checkout();

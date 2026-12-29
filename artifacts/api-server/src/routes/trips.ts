@@ -14,7 +14,7 @@ import {
   setTripVersionHeader,
   planCommandTypeForPatch,
   planStatusTransitionRefused,
-  IDEMPOTENCY_KEY_HEADER, refusedPlace,
+  IDEMPOTENCY_KEY_HEADER, isTripFull, refusedPlace,
 } from "../domain/trips/commands/tripKernel.js";
 import { computeTripStatus } from "../domain/trips/invariants/tripStatus.js";
 import { z } from "zod";
@@ -1296,7 +1296,7 @@ router.post("/trips/:tripId/invite", async (req, res) => {
 
   // trip-kernel:legacy-path — the flag-off twin of INVITE_PARTICIPANT above.
   const { error } = kernelInvited ? { error: null } : await client.from("trip_members").insert({ trip_id: tripId, user_id: userId, role: "invited" });
-  if (refusedPlace(error)) { sendKernelRejection(res, refusedPlace(error)!, req.log); return; } if (error) { req.log.error({ err: error }, "trip invite: insert failed"); sendError(res, "db_error", error.message); return; }
+  const refused = refusedRow(error); if (refused) { sendKernelRejection(res, refused, req.log); return; } if (error) { req.log.error({ err: error }, "trip invite: insert failed"); sendError(res, "db_error", error.message); return; }
 
   // Fire-and-forget: notify the invitee they've been invited.
   (async () => {
@@ -2371,7 +2371,7 @@ router.post("/trips/:tripId/members", async (req, res) => {
 
   // trip-kernel:legacy-path — the flag-off twin of ADD_PARTICIPANT above.
   const { error } = kernelMembered ? { error: null } : await client.from("trip_members").insert({ trip_id: tripId, user_id: userId, role });
-  if (refusedPlace(error)) { sendKernelRejection(res, refusedPlace(error)!, req.log); return; } if (error) { req.log.error({ err: error }, "trip member add: insert failed"); sendError(res, "db_error", error.message); return; }
+  const refused = refusedRow(error); if (refused) { sendKernelRejection(res, refused, req.log); return; } if (error) { req.log.error({ err: error }, "trip member add: insert failed"); sendError(res, "db_error", error.message); return; }
 
   syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed"));
 
@@ -2794,4 +2794,10 @@ function changedSince(asked: Record<string, unknown>, written: Record<string, un
   if (!written || !current || withheld) return {};
   const value = (row: Record<string, unknown>, key: string) => { const v = row[key] ?? null; return (key === "starts_at" || key === "ends_at") && typeof v === "string" ? Date.parse(v) : v; };
   return Object.keys(asked).some((key) => key !== "updated_at" && key in written && value(written, key) !== value(current, key)) ? { changedSince: true } : {};
+}
+
+/** A place or an invitation that the database refused to add, in the words that the kernel has for it: the same tap came twice at once, or the trip is full, or what 4473 says. Null: it is another error. */
+function refusedRow(error: { code?: string; message?: string } | null | undefined): ReturnType<typeof refusedPlace> {
+  const reason = error?.code === "23505" ? "TRIP_PARTICIPANT_ALREADY_EXISTS" : isTripFull(error) ? "TRIP_PARTICIPANT_CAPACITY_REACHED" : null;
+  return reason ? { ok: false, reason, contractVersion: null } : refusedPlace(error);
 }

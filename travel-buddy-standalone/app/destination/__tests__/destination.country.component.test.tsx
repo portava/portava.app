@@ -130,6 +130,23 @@ describe('country guide', () => {
     expect(await screen.findByText('Quiet in Iceland — for now')).toBeTruthy();
   });
 
+  it('posts without a picture leave no heading over nothing, and the page says that it is quiet without denying them', async () => {
+    mockGetPulse.mockResolvedValue({ ok: true, data: { posts: [{ id: 'p1', mediaUrls: [] }, { id: 'p2', media: [{ url: null }] }] } });
+    await render(<Destination />);
+    expect(await screen.findByText('Quiet in Iceland — for now')).toBeTruthy();
+    expect(screen.queryByText('From Travelers')).toBeNull();
+    expect(screen.queryByText(/traveler posts here yet/)).toBeNull();
+    expect(screen.getByText('No gems, events, or photos from travelers here yet.')).toBeTruthy();
+  });
+
+  it('of posts with and without a picture only the pictures are shown, under the heading', async () => {
+    mockGetPulse.mockResolvedValue({ ok: true, data: { posts: [{ id: 'p1', mediaUrls: [] }, { id: 'p2', mediaUrls: ['https://x.test/2.jpg'] }] } });
+    await render(<Destination />);
+    expect(await screen.findByText('From Travelers')).toBeTruthy();
+    expect(screen.getAllByLabelText('Traveler post')).toHaveLength(1);
+    expect(screen.queryByText(/Quiet in/)).toBeNull();
+  });
+
   it('a late answer for the previous guide never lands on the next one', async () => {
     let lateIceland!: () => void;
     mockListGems.mockReturnValueOnce(new Promise((res) => { lateIceland = () => res([gem('g1', 'Reykjavik Bathhouse')]); }));

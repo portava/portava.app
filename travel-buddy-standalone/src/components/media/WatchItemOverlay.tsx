@@ -25,18 +25,18 @@ import { RecordingStampBadge } from '../../features/capture-stamps/RecordingStam
 import React, { useState, useCallback } from 'react';
 import Animated from 'react-native-reanimated';
 import {
+  ActivityIndicator,
   View,
   Text,
   Pressable,
   Platform,
   StyleSheet,
-  Share,
   Alert,
   Dimensions, useWindowDimensions, type LayoutChangeEvent,
 } from 'react-native';
 import { Avatar } from '../ui/Avatar.tsx';
 import { recordMediaShare, mediaSignalRecorder } from '../../services/mediaInteractions.ts'; import { emitMediaSignal, emitMediaNorthStar } from '../../features/media/telemetry/mediaTelemetry.ts';
-import { ShareSheet } from '../ShareSheet.tsx'; import { withLink } from '../../lib/shareLink.ts'; import { canonicalUrl } from '../../constants/canonicalUrl.ts';
+import { ShareSheet } from '../ShareSheet.tsx'; import { sharePostLink, usePostLinkCheck } from '../../lib/sharePostLink.ts';
 import { formatCompactCount } from '../../lib/counterFormat.ts'; import { spokenCount, UNREAD_COUNT_MARK, unreadCountLabel } from '../../lib/unreadCount.ts';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { useLayoverAwareBottomInset } from '../../hooks/useBottomInset.ts'; import { getOverlayHeaderTotalHeight } from '../ui/AppHeader.tsx'; // census-media §40.11: the rail's vertical budget
@@ -117,9 +117,11 @@ interface ActionBtnProps {
   active?: boolean;
   activeColor?: string;
   label: string;
+  /** The press is being worked on: a spinner stands where the icon was. */
+  busy?: boolean;
 }
 
-function ActionBtn({ icon, count, onPress, onLongPress, label }: ActionBtnProps) {
+function ActionBtn({ icon, count, onPress, onLongPress, label, busy = false }: ActionBtnProps) {
   return (
     <Pressable
       onPress={onPress}
@@ -127,10 +129,10 @@ function ActionBtn({ icon, count, onPress, onLongPress, label }: ActionBtnProps)
       delayLongPress={500}
       style={s.actionBtn}
       accessibilityRole="button"
-      accessibilityLabel={label} accessibilityValue={spokenValue(spokenCount(count))}
+      accessibilityLabel={label} accessibilityValue={spokenValue(spokenCount(count))} accessibilityState={{ busy }}
       hitSlop={6}
     >
-      {icon}
+      {busy ? <ActivityIndicator size="small" color="#fff" style={s.actionSpinner} /> : icon}
       {count === null ? <Text style={s.actionCount} accessibilityLabel={unreadCountLabel(label)}>{UNREAD_COUNT_MARK}</Text> : count !== undefined && count > 0 ? (
         <Text style={s.actionCount}>{formatCompactCount(count)}</Text>
       ) : null}
@@ -181,6 +183,7 @@ export function WatchItemOverlay({
   const insets = useSafeAreaInsets(); const contextFirst = useMediaSurfaceDecisions().contextOverlay; // census-media §34 (F2): false — the seed, and any unread flag — renders exactly today's overlay
   const [captionExpanded, setCaptionExpanded] = useState(false);
   const [sendSheetVisible, setSendSheetVisible] = useState(false);
+  const checkingShare = usePostLinkCheck(item.id);
 
   const handleCreate = useCallback(() => {
     if (isGemsMode) {
@@ -192,15 +195,9 @@ export function WatchItemOverlay({
 
   const handleShare = useCallback(async () => {
     // The link of the post: its page carries the picture for the preview, and it opens the app.
-    const message = item.caption || 'Check this out on Rumazi!';
-    try {
-      const result = await Share.share(withLink(message, canonicalUrl(`/posts/${item.id}`)));
-      if (result.action === Share.dismissedAction) return;
-      // Record share event in background — never block on this
-      recordMediaShare(item.id, 'native').catch(() => {});
-    } catch {
-      // User dismissed — no share event recorded
-    }
+    if (!await sharePostLink(item.id, item.caption || 'Check this out on Rumazi!')) return;
+    // Record share event in background — never block on this
+    recordMediaShare(item.id, 'native').catch(() => {});
   }, [item.id, item.caption]);
 
   // Defensive fallback: if the profile join for this post's author fails to
@@ -440,6 +437,7 @@ export function WatchItemOverlay({
             icon={<PortavaShareIcon size={26} color="#fff" />}
             onPress={handleShare}
             label="Share"
+            busy={checkingShare}
           />
 
           <ActionBtn
@@ -624,6 +622,7 @@ const s = StyleSheet.create({
     minHeight: 44,
     gap: 4,
   },
+  actionSpinner: { width: 26, height: 26 }, // the size of the share icon: the rail does not move
   actionCount: {
     ...t.stamp,
     color: color.onInk,

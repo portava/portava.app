@@ -167,11 +167,12 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
 
   /** Also from a send that began before Discovery changed, as long as it is still this opening. */
   function closeOpening() {
+    const shown = opening.stillHere();
     opening.close();
     currentContext.current.active = false;
     resetSearch();
     setThreads([]);
-    onClose();
+    if (shown) onClose();
   }
 
   useLayoutEffect(() => {
@@ -266,7 +267,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
     try {
       const threadRes = await openDirectThread(user.id);
       if (!isCurrentAction()) {
-        if (opening.stillHere()) showAlert('Could not send', 'Nothing was sent. Please try again.');
+        if (opening.notClosed()) showAlert('Could not send', 'Nothing was sent. Please try again.');
         return;
       }
       if (!threadRes.ok || !threadRes.data) {
@@ -286,12 +287,12 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         caption: caption.trim() || undefined,
       };
       const sent = await sendSharedCard(threadId, JSON.stringify(payload), { msgType: 'system', subtype: 'discovery_card' }, forChat(undefined, payload)); // the list may be from before this chat was encrypted
-      const here = opening.stillHere();
+      const here = opening.notClosed();
       if (here && (sent.state === 'sent' || sent.state === 'waiting')) closeOpening();
       if (sent.state !== 'sent') tellNotSent(sent, threadId); // also after the sheet was closed
       else if (here) showAlert('Sent!', 'Discovery place shared to your chat.');
     } catch {
-      if (opening.stillHere()) showAlert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.notClosed()) showAlert('Could not send', 'Something went wrong. Please try again.');
     } finally {
       if (endSend()) {
         sendingRef.current = false;
@@ -334,12 +335,12 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         caption: caption.trim() || undefined,
       };
       const sent = await sendSharedCard(selectedId, JSON.stringify(payload), { msgType: 'system', subtype: 'discovery_card' }, forChat(listedEncryption(thread), payload));
-      const here = opening.stillHere();
+      const here = opening.notClosed();
       if (here && (sent.state === 'sent' || sent.state === 'waiting')) closeOpening();
       if (sent.state !== 'sent') tellNotSent(sent, selectedId); // also after the sheet was closed
       else if (here) showAlert('Sent!', 'Discovery place shared to your chat.');
     } catch {
-      if (opening.stillHere()) showAlert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.notClosed()) showAlert('Could not send', 'Something went wrong. Please try again.');
     } finally {
       if (endSend()) {
         sendingRef.current = false;

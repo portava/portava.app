@@ -26,3 +26,9 @@ it("the page names every step of the order that the database test takes back", (
   assert.match(section, /^\| \d+ \| \[4346\].*on its own/m);
   assert.deepEqual(order.filter(n => n !== 4346), chain);
 });
+
+it("whoever takes the optional step after 4440 also reads which script undoes it", () => {
+  assert.match(section, /^\| \d+ \| \[4440\].*2026-12-27-4440-return-to-previous-server\.sql/m);
+  const again = section.split("\n").find(line => line.includes("To install again"));
+  assert.match(again ?? "", /2026-12-27-4440-rows-back-after-previous-server\.sql\) first.*ascending order/);
+});

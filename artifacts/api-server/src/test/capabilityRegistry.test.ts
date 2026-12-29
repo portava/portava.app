@@ -567,6 +567,28 @@ describe("v2 migration checks on the service client", () => {
       }
     }
   });
+  it("sends neither request of 4340 while the ledger cannot be read, and both once it can", async () => {
+    const unreadable: Record<string, () => Response> = {
+      "an error answer": () => new Response(null, { status: 503 }),
+      "no answer": () => { throw new TypeError("fetch failed"); },
+      "something that is not a list": () => Response.json({}),
+    };
+    for (const name of ["reviewed_trail_options", "reviewed_trail_option_bookings"]) for (const [how, answer] of Object.entries(unreadable)) {
+      let readable = false;
+      const sent: string[] = [];
+      const guarded = withV2SchemaCapability(base, async (input) => {
+        if (String(input).includes("schema_migration_ledger")) return readable ? Response.json(ledger) : answer();
+        sent.push(new URL(String(input)).pathname);
+        return Response.json({});
+      });
+      const ask = () => guarded(`${url}rpc/${name}`, { method: "POST", body: "{}" });
+      const refused = await ask();
+      assert.deepEqual([refused.status, (await refused.json()).code, sent], [503, "SCHEMA_UNKNOWN", []], `${name}: ${how}`);
+      readable = true;
+      assert.equal((await ask()).status, 200, `${name}: ${how}, and then the ledger`);
+      assert.deepEqual(sent, [`/rest/v1/rpc/${name}`]);
+    }
+  });
   it("gates disputed fare reads and recording independently of group review withdrawal",async()=>{
     for(const mode of ["missing","mismatch","present"]) {
       const guarded=withV2SchemaCapability(base,async input=>{

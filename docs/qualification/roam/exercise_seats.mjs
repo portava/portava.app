@@ -1,6 +1,7 @@
 import { exerciseReplacements } from "./exercise_replacements.mjs";
 import { exerciseExtensions } from "./exercise_extensions.mjs";
 import { exerciseAssistance } from "./exercise_assistance.mjs";
+import { comesOffBefore } from "./written_order.mjs";
 import { writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
@@ -930,7 +931,7 @@ async function exerciseSeats() {
   await renew();
   const renewed = await enqueue();
   assert.notEqual(renewed.operation,queued.operation);
-  const op = { operation:renewed.operation,review:(await owner.review(link)).review };
+  let op = { operation:renewed.operation,review:(await owner.review(link)).review };
   await coordinate("manager",{action:"execute",...revoked},409);
   assert.equal((await receive(startCoordinator("recover"))).state,"fenced");
   const fenced = { operation: randomUUID(), review: op.review };
@@ -954,114 +955,157 @@ async function exerciseSeats() {
       },
     );
   }
-  // Roll the owner flag back while the first worker holds a native reservation.
-  // A second process takes the expired lease while rollout is still paused.
-  const paused = startCoordinator("pause_before_execute");
-  const pausedAt = await receive(paused);
-  assert.equal(pausedAt.ready,true);
   const sharedFlag="update feature_flags set enabled=";
-  // A live worker cannot be sent back to the original deadline behavior.
-  // Inspect metadata and job state around a real down/up migration on this clone.
   const migrate = file => spawnSync("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1", "-f", file],
     { encoding: "utf8" });
-  const down = "../../db/rollback/2026-12-15-4323-roam-coordinator-expiry-rollback.sql";
-  const up = "src/migrations/4323_roam_coordinator_expiry.sql";
-  const pendingState = () => sql(`select jsonb_build_array(to_jsonb(j),to_jsonb(n),to_jsonb(l),
-    p.oid,p.proowner,p.proacl,p.prosecdef,p.proconfig)
-    from roam_core_jobs j join roam_coord_operations n using (principal,operation,link,review)
-    join roam_trip_links l on l.id=j.link
-    join pg_proc p on p.oid='roam_coordinate(uuid,uuid,text,jsonb)'::regprocedure
-    where j.operation='${op.operation}' and j.state='queued' and n.state='reserved'`);
-  const original = pendingState();
-  assert.ok(original);
-  const withdrawalDown = "../../db/rollback/2026-12-17-4363-roam-dispatch-withdrawal-rollback.sql";
-  // 4391 patches owners that 4363 and earlier restore. Take it off first and put it back last.
-  const holdDown = "../../db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql";
-  const holdUp = "src/migrations/4391_roam_withdrawal_hold.sql";
-  const holdInstalled = sql("select to_regprocedure('public.roam_my_withdrawals(uuid)') is not null")==="t";
-  const integrated=sql("select to_regclass('public.trail_mixed_recoveries') is not null")==="t";
-  const retirementDown = "../../db/rollback/2026-12-17-4369-trail-retired-replacement-rollback.sql";
-  const retirementUp = "src/migrations/4369_trail_retired_replacement.sql";
-  const retirementInstalled = sql("select to_regprocedure('public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)') is not null")==="t";
   const setOwner = enabled => sql(sharedFlag+enabled+" where flag='shared_moments_enabled'");
   const install = file => {
     const result=migrate(file);
     assert.equal(result.status,0,result.stderr);
   };
-  const refuse = (file,reason) => {
-    const rejected=migrate(file);
-    assert.notEqual(rejected.status,0,file);
-    assert.match(rejected.stderr,reason);
-    assert.equal(pendingState(),original);
-  };
-  const ownerOn=/Pause the Roam owner before rollback/;
-  // With every later file gone, each script still refuses while the owner is on.
-  const undo = file => {
-    setOwner(true);
-    refuse(file,ownerOn);
-    setOwner(false);
-    install(file);
-    assert.equal(pendingState(),original);
-  };
-  // 4434 has to go before 4391, and it does not go while a worker holds a request that was not sent. Then nothing below
-  // it goes either, and the second worker takes the lease over on the schema as it is.
-  const expiryDown = "../../db/rollback/2026-12-27-4434-roam-unsent-expiry-rollback.sql";
-  const expiryInstalled = sql("select to_regprocedure('public.roam_end_unsubmitted(uuid,text)') is not null")==="t";
-  if (expiryInstalled) {
-    refuse(expiryDown,ownerOn);
-    refuse(holdDown,/Roll back 4434 before 4391/);
-  }
-  // The check of the order comes before the check of the pause.
-  refuse(withdrawalDown,expiryInstalled ? /Roll back 4434 before 4363/ : holdInstalled ? /Roll back 4391 before 4363/ : retirementInstalled ? /Roll back 4369 before 4363/ : ownerOn);
-  refuse(down,ownerOn);
-  try {
-    if (expiryInstalled) {
+  const expiryInstalled = () => sql("select to_regprocedure('public.roam_end_unsubmitted(uuid,text)') is not null")==="t";
+  const withPendingReservation = async expiryInstalled => {
+    // Roll the owner flag back while the first worker holds a native reservation.
+    // A second process takes the expired lease while rollout is still paused.
+    const paused = startCoordinator("pause_before_execute");
+    const pausedAt = await receive(paused);
+    assert.equal(pausedAt.ready,true);
+    // A live worker cannot be sent back to the original deadline behavior.
+    // Inspect metadata and job state around a real down/up migration on this clone.
+    const down = "../../db/rollback/2026-12-15-4323-roam-coordinator-expiry-rollback.sql";
+    const up = "src/migrations/4323_roam_coordinator_expiry.sql";
+    const pendingState = () => sql(`select jsonb_build_array(to_jsonb(j),to_jsonb(n),to_jsonb(l),
+      p.oid,p.proowner,p.proacl,p.prosecdef,p.proconfig)
+      from roam_core_jobs j join roam_coord_operations n using (principal,operation,link,review)
+      join roam_trip_links l on l.id=j.link
+      join pg_proc p on p.oid='roam_coordinate(uuid,uuid,text,jsonb)'::regprocedure
+      where j.operation='${op.operation}' and j.state='queued' and n.state='reserved'`);
+    const original = pendingState();
+    assert.ok(original);
+    const withdrawalDown = "../../db/rollback/2026-12-17-4363-roam-dispatch-withdrawal-rollback.sql";
+    // 4391 patches owners that 4363 and earlier restore. Take it off first and put it back last.
+    const holdDown = "../../db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql";
+    const holdUp = "src/migrations/4391_roam_withdrawal_hold.sql";
+    const holdInstalled = sql("select to_regprocedure('public.roam_my_withdrawals(uuid)') is not null")==="t";
+    const integrated=sql("select to_regclass('public.trail_mixed_recoveries') is not null")==="t";
+    const retirementDown = "../../db/rollback/2026-12-17-4369-trail-retired-replacement-rollback.sql";
+    const retirementUp = "src/migrations/4369_trail_retired_replacement.sql";
+    const retirementInstalled = sql("select to_regprocedure('public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)') is not null")==="t";
+    const refuse = (file,reason) => {
+      const rejected=migrate(file);
+      assert.notEqual(rejected.status,0,file);
+      assert.match(rejected.stderr,reason);
+      assert.equal(pendingState(),original);
+    };
+    const ownerOn=/Pause the Roam owner before rollback/;
+    // With every later file gone, each script still refuses while the owner is on.
+    const undo = file => {
+      setOwner(true);
+      refuse(file,ownerOn);
       setOwner(false);
-      refuse(expiryDown,/A worker still holds an unsent request/);
+      install(file);
+      assert.equal(pendingState(),original);
+    };
+    // 4434 has to go before 4391, and it does not go while a worker holds a request that was not sent. Then nothing below
+    // it goes either, and the second worker takes the lease over on the schema as it is.
+    const expiryDown = "../../db/rollback/2026-12-27-4434-roam-unsent-expiry-rollback.sql";
+    if (expiryInstalled) {
+      refuse(expiryDown,ownerOn);
       refuse(holdDown,/Roll back 4434 before 4391/);
-    } else {
-      if (holdInstalled) undo(holdDown);
-      if (retirementInstalled) {
+    }
+    // The check of the order comes before the check of the pause.
+    refuse(withdrawalDown,expiryInstalled ? /Roll back 4434 before 4363/ : holdInstalled ? /Roll back 4391 before 4363/ : retirementInstalled ? /Roll back 4369 before 4363/ : ownerOn);
+    refuse(down,ownerOn);
+    try {
+      if (expiryInstalled) {
         setOwner(false);
-        refuse(withdrawalDown,/Roll back 4369 before 4363/);
-        install(retirementDown);
-        assert.equal(pendingState(),original);
+        refuse(expiryDown,/A worker still holds an unsent request/);
+        refuse(holdDown,/Roll back 4434 before 4391/);
+      } else {
+        if (holdInstalled) undo(holdDown);
+        if (retirementInstalled) {
+          setOwner(false);
+          refuse(withdrawalDown,/Roll back 4369 before 4363/);
+          install(retirementDown);
+          assert.equal(pendingState(),original);
+        }
+        undo(withdrawalDown);
+        undo("../../db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql");
+        if (integrated) undo("../../db/rollback/2026-12-16-4334-trail-dispatch-owner-rollback.sql");
+        undo("../../db/rollback/2026-12-16-4330-roam-trip-replacement-consent-rollback.sql");
+        undo(down);
       }
-      undo(withdrawalDown);
-      undo("../../db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql");
-      if (integrated) undo("../../db/rollback/2026-12-16-4334-trail-dispatch-owner-rollback.sql");
-      undo("../../db/rollback/2026-12-16-4330-roam-trip-replacement-consent-rollback.sql");
-      undo(down);
+      const waiting=receive(paused);
+      paused.send({continue:true});
+      assert.equal((await waiting).state,"waiting");
+      sql(`update roam_core_jobs set due=now() where operation='${op.operation}'`);
+      const second=await receive(startCoordinator("recover"));
+      assert.notEqual(second.pid,pausedAt.pid);
+      assert.equal(second.state,"waiting");
+      assert.equal(sql(`select state from roam_core_jobs where operation='${op.operation}'`),"queued");
+      assert.equal(sql(`select state from roam_coord_operations where operation='${op.operation}'`),"reserved");
+      assert.equal(sql(`select count(*) from roam_admission_receipts where outing_id='${future}' and action_key='${link}'`),"0");
+      const reclaimed = pendingState();
+      assert.ok(reclaimed);
+      assert.notEqual(JSON.parse(reclaimed)[0].lease, JSON.parse(original)[0].lease);
+      if (!expiryInstalled) {
+        install(up);
+        install("src/migrations/4330_roam_trip_replacement_consent.sql");
+        if (integrated) install("src/migrations/4334_trail_dispatch_owner.sql");
+        install("src/migrations/4343_roam_trip_access.sql");
+        install("src/migrations/4363_roam_dispatch_withdrawal.sql");
+        if (retirementInstalled) install(retirementUp);
+        if (holdInstalled) install(holdUp);
+        assert.equal(pendingState(), reclaimed);
+      }
+      log(expiryInstalled ? "Two workers kept the pending reservation while Roam was paused, and no rollback went past it"
+        : "Two workers preserved the pending reservation during flag and schema rollback", {
+        workers:2, newReceipts:0, refusedWhileEnabled:true, migration:expiryInstalled ? 4434 : 4323, ownershipAndGrantsPreserved:true,
+      });
+    } finally {
+      setOwner(true);
     }
-    const waiting=receive(paused);
-    paused.send({continue:true});
-    assert.equal((await waiting).state,"waiting");
-    sql(`update roam_core_jobs set due=now() where operation='${op.operation}'`);
-    const second=await receive(startCoordinator("recover"));
-    assert.notEqual(second.pid,pausedAt.pid);
-    assert.equal(second.state,"waiting");
-    assert.equal(sql(`select state from roam_core_jobs where operation='${op.operation}'`),"queued");
-    assert.equal(sql(`select state from roam_coord_operations where operation='${op.operation}'`),"reserved");
-    assert.equal(sql(`select count(*) from roam_admission_receipts where outing_id='${future}' and action_key='${link}'`),"0");
-    const reclaimed = pendingState();
-    assert.ok(reclaimed);
-    assert.notEqual(JSON.parse(reclaimed)[0].lease, JSON.parse(original)[0].lease);
-    if (!expiryInstalled) {
-      install(up);
-      install("src/migrations/4330_roam_trip_replacement_consent.sql");
-      if (integrated) install("src/migrations/4334_trail_dispatch_owner.sql");
-      install("src/migrations/4343_roam_trip_access.sql");
-      install("src/migrations/4363_roam_dispatch_withdrawal.sql");
-      if (retirementInstalled) install(retirementUp);
-      if (holdInstalled) install(holdUp);
-      assert.equal(pendingState(), reclaimed);
+  };
+  await withPendingReservation(expiryInstalled());
+  if (expiryInstalled()) {
+    // The way to 4323 with 4434 on it: the files that the page names before 4391 come off first. 4434 closes the pending
+    // reservation when it goes, so the booker hands over again and that one is taken through 4323 and back.
+    const state = () => sql(`select j.state||' '||n.state||' '||coalesce(j.lease::text,'free')||' '||(select count(*) from roam_admission_receipts where action_key='${link}')
+      from roam_core_jobs j join roam_coord_operations n using (principal,operation) where j.operation='${op.operation}'`);
+    const waited = () => sql(`update roam_core_jobs set due=now() where operation='${op.operation}'`); // the 30 seconds of the last lease
+    const handOverAgain = async () => {
+      const closed = op.operation;
+      await coordinate("booker",{action:"undelegate"});
+      await renew();
+      const { operation } = await enqueue();
+      assert.notEqual(operation,closed);
+      op = { operation, review:(await owner.review(link)).review };
+      assert.equal((await owner.command(link,"reserve",op)).state,"reserved");
+    };
+    const later = comesOffBefore("4391",sql);
+    setOwner(false);
+    try {
+      waited();
+      for (const { down } of later) install(down);
+      assert.equal(expiryInstalled(),false);
+      assert.equal(state(),"needs_review fenced free 0");
+    } finally {
+      setOwner(true);
     }
-    log(expiryInstalled ? "Two workers kept the pending reservation while Roam was paused, and no rollback went past it"
-      : "Two workers preserved the pending reservation during flag and schema rollback", {
-      workers:2, newReceipts:0, refusedWhileEnabled:true, migration:expiryInstalled ? 4434 : 4323, ownershipAndGrantsPreserved:true,
-    });
-  } finally {
-    setOwner(true);
+    await handOverAgain();
+    await withPendingReservation(false);
+    setOwner(false);
+    try {
+      waited();
+      for (const { up } of [...later].reverse()) install(up);
+      assert.equal(expiryInstalled(),true);
+      assert.equal(state(),"needs_review fenced free 0");
+    } finally {
+      setOwner(true);
+    }
+    await handOverAgain();
+    log("4434 and the files on it came off in the written order, a pending reservation went through 4323 and back, and they returned",
+      { files:later.map(file=>file.n), handedOverAgain:2, newReceipts:0 });
   }
   sql(`update roam_core_jobs set due=now() where operation='${op.operation}'`);
   const firstProcess = startCoordinator("interrupt");

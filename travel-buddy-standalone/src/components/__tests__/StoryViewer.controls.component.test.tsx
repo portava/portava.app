@@ -170,6 +170,32 @@ it.each([
   alert.mockRestore();
 });
 
+describe.each([
+  ['Next', () => press('Next story')],
+  ['a tap on the right half', () => tap(700)],
+])('%s after the last story', (_name, goOn) => {
+  it.each([['of this story', 1], ['of an earlier story', 0]])('asks before a reply %s that was not sent is dropped', async (_which, writtenAt) => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const answer = async (text: string) => { await act(async () => { alert.mock.calls.at(-1)![2]!.find((b) => b.text === text)!.onPress!(); }); };
+    const onClose = jest.fn();
+    await render(<StoryViewer visible feedUser={feedUser([story('s1'), story('s2')]) as never} onClose={onClose} />);
+    if (writtenAt === 0) await fireEvent.changeText(screen.getByLabelText('Reply to this story'), 'Lovely!');
+    await press('Next story');
+    if (writtenAt === 1) await fireEvent.changeText(screen.getByLabelText('Reply to this story'), 'Lovely!');
+    shown('s2');
+    await goOn();
+    expect(alert.mock.calls.map(([title]) => title)).toEqual(['Stop writing?']);
+    await answer('Keep writing');
+    expect(onClose).not.toHaveBeenCalled();
+    shown('s2');
+    expect(btn('Pause story')).toBeTruthy(); // the press asked, it did not pause
+    await goOn();
+    await answer('Stop');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    alert.mockRestore();
+  });
+});
+
 it('escape and back close the viewer list first, never the stories underneath', async () => {
   mockUserId = OWNER;
   mockViewers.mockResolvedValue({ ok: true, viewers: [], hidden: false });

@@ -7,6 +7,7 @@ import { isLiveTripMember } from "../../lib/http.js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { readEveryRow } from "../../lib/moderationCounts.js";
 import { exactly, storedMs } from "../../domain/trips/services/PlanItemTime.js";
+import { checkEventEligibility, opensForReader } from "../../routes/events.js"; // it reads this file too: both use the other only when a request is answered
 
 const logger = rootLogger.child({ service: "planSources" });
 
@@ -43,7 +44,6 @@ export type EventsBehindPlan = { calledOff: string[]; moved: Map<string, MovedTo
 
 /** The rule of the event page. Throws when it cannot be read. */
 async function mayOpen(sc: any, event: any, viewerId: string): Promise<boolean> {
-  const { opensForReader, checkEventEligibility } = await import("../../routes/events.js"); // it reads this file too
   return await opensForReader(sc, event, viewerId) && (await checkEventEligibility(sc, event, viewerId)).ok;
 }
 

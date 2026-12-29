@@ -469,6 +469,41 @@ describe("Telegraph live references — the routes", () => {
     assert.equal(JSON.stringify(read.body).includes("Han Market"), false);
   });
 
+  it("a repeated share says as little of a withdrawn place as reading its card, and all of it again once the place is back", async () => {
+    const clientId = "0b9a5c0e-1111-4111-8111-0b9a5c0e1111";
+    const place = { id: PLACE_ID, name: "Han Market", status: "active", moderation_status: "visible", merged_into_place_id: null as string | null };
+    const row = storedCard(sharedReference(), { idempotency_key: clientId });
+    const state = world([ON], { places: [place], messages: [row] });
+    app = await startRouterApp(telegraphLiveReferencesRouter, state, { token: TOKEN, userId: VIEWER });
+    const inserted: Inserted = { rows: [] };
+    writableMessages(app, inserted);
+    const again = () => post(THREAD, { subjectId: PLACE_ID, kind: "experience_state", clientId });
+    const is = async (status: number, error: string | undefined, name: string | undefined) => {
+      const [repeat, read] = [await again(), await get(MESSAGE_ID)];
+      assert.deepEqual([repeat.status, repeat.body.error, repeat.body.reference?.subject.name], [status, error, name], JSON.stringify(repeat.body));
+      assert.deepEqual([read.status, read.body.reference], [status, repeat.body.reference]);
+      if (!name) assert.doesNotMatch(JSON.stringify(repeat.body), /Han Market|packed/);
+    };
+    await is(200, undefined, "Han Market");
+    for (const gone of [{ moderation_status: "withheld" }, { status: "archived" }, { merged_into_place_id: OTHER_THREAD }]) {
+      const before = { ...place };
+      Object.assign(place, gone);
+      await is(404, "not_found", undefined);
+      Object.assign(place, before);
+      await is(200, undefined, "Han Market");
+    }
+    // Withdrawn after the earlier card was found.
+    const places = state.places;
+    Object.defineProperty(state, "places", { get() { place.moderation_status = "withheld"; return places; } });
+    const late = await again();
+    assert.equal(late.status, 404, JSON.stringify(late.body));
+    // A card that its author deleted is answered as that, wherever the place is.
+    Object.assign(row, { deleted_at: iso(0), body: "" });
+    const deleted = await again();
+    assert.deepEqual([deleted.status, deleted.body.messageId, deleted.body.reference], [200, MESSAGE_ID, null]);
+    assert.equal(inserted.rows.length, 0);
+  });
+
   it("GET: a changed state resolves with changedSinceShare true", async () => {
     app = await startRouterApp(
       telegraphLiveReferencesRouter,

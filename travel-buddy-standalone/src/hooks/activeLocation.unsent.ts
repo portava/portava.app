@@ -132,6 +132,7 @@ export const decisionsOf = (ownerId: string | null): number => decisions.get(own
 export function keepUnsent(ownerId: string | null, change: UnsentLocation): Promise<UnsentLocation> {
   if (!ownerId) return Promise.resolve(change);
   if (change.withdrawnAt || change.city) decisions.set(ownerId, decisionsOf(ownerId) + 1);
+  if (change.withdrawnAt) switchedOffAt.set(ownerId, Math.max(performance.now(), positionsUntil.get(ownerId) ?? 0));
   const before = confirmed.get(ownerId);
   return apply(ownerId, unsent => {
     const next = { ...unsent, ...change };
@@ -161,6 +162,34 @@ export function settleUnsent(ownerId: string, done: UnsentLocation, body?: CityN
 export function forgetUnsentCity(ownerId: string): Promise<boolean> {
   confirmed.delete(ownerId);
   return inOrder(keyOf(ownerId), async () => { await write(ownerId, { withdrawnAt: (await read(ownerId)).withdrawnAt }); return true; }).catch(() => false);
+}
+
+// ── Since when it is switched off ────────────────────────────────────────────
+// The server compares a switch-off with the time that a position was asked for, and counts both back from their arrival.
+// A position that was long on its way seems to be asked for later than it was, at most when it reached the server. A
+// switch-off is therefore never said to be older than that for a position from before it: in doubt the position goes.
+// By performance.now(), which only goes forward: a clock that is set forward would make the switch-off older than it is.
+
+/** When each account last withdrew its position while the app runs, or until when one from before that can still arrive. */
+const switchedOffAt = new Map<string, number>();
+/** Until when the positions of each account that were sent so far can arrive. */
+const positionsUntil = new Map<string, number>();
+
+/** `send` answers whether the server has the position. */
+export async function sendPosition(ownerId: string, send: () => Promise<boolean>): Promise<boolean> {
+  const offBefore = switchedOffAt.get(ownerId);
+  const heard = await send();
+  const until = Math.max(performance.now() + (heard ? 0 : LATE_MS), positionsUntil.get(ownerId) ?? 0);
+  positionsUntil.set(ownerId, until);
+  const off = switchedOffAt.get(ownerId);
+  if (off !== undefined && off !== offBefore) switchedOffAt.set(ownerId, Math.max(off, until)); // withdrawn meanwhile
+  return heard;
+}
+
+/** For the request of a withdrawal that goes out now. Nothing when it is not known, as after a start: then the server takes the arrival. */
+export function switchedOffAgo(ownerId: string): { switchedOffAgoMs?: number } {
+  const ago = performance.now() - (switchedOffAt.get(ownerId) ?? Infinity);
+  return ago >= 0 ? { switchedOffAgoMs: Math.floor(ago) } : {};
 }
 
 // ── Against the server ───────────────────────────────────────────────────────

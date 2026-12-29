@@ -69,8 +69,8 @@
 
 import { getServiceClient } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
-import { eligibleWaitlisted, WAITLIST_PROMOTE_SCAN, notifyWaitlistOffer, claimWaitlistSeatForSweeper, settleAfterLapsedOffers } from "../routes/events.js"; import { pushWaitlistOffer } from "./eventOfferPush.js";
-import { readFlagState } from "./capability/schemaCapability.js"; // wave 5 follow-up B2: the four-state reader the routes use for events_waitlist_enabled
+import { eligibleWaitlisted, WAITLIST_PROMOTE_SCAN, notifyWaitlistOffer, claimWaitlistSeatForSweeper, settleAfterLapsedOffers, offerEachPlace } from "../routes/events.js"; import { offerStillStands, pushWaitlistOffer } from "./eventOfferPush.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js";
+import { readFlagState } from "./capability/schemaCapability.js"; import { readEveryRow } from "./moderationCounts.js"; import { offerEventStands } from "./pushRetrySafety.js"; // wave 5 follow-up B2: the four-state reader the routes use for events_waitlist_enabled
 const logger = rootLogger.child({ service: "EventWaitlistSweeper" });
 
 // ── Configuration ─────────────────────────────────────────────────────────────
@@ -333,7 +333,7 @@ export function startEventWaitlistSweeper(): void {
   logger.info({ startupDelayMs: STARTUP_DELAY_MS, intervalMs: SWEEP_INTERVAL_MS }, "EventWaitlistSweeper scheduled");
 
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runSweep().finally(() => {
+    void runSweep().then(tellOfOffers).then(offerToOpenQueues).finally(() => {
       if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, SWEEP_INTERVAL_MS); _timer.unref?.(); } // a stop() during the run must not re-arm
     });
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
@@ -421,4 +421,58 @@ async function promoteUnderEventLock(sc: any, out: SweepPassResult, eventId: str
   logger.info({ eventId, promotedCount: claimed.length, contended: taken, freed }, "promoted next waitlisted users under the event lock");
   for (const userId of claimed) await notifyWaitlistOffer(sc, eventId, userId, offerExpiresAt); for (const userId of claimed) await pushWaitlistOffer(sc, eventId, userId, logger, offerExpiresAt); // D33-11: every in-app notice is written before the first push, which can hang; a restart then loses pushes only
   return { unlocked, settled: claimed.length + taken };
+}
+
+/**
+ * When a limit is lifted, the server that took the request offers the places one after another, after its answer
+ * (offerPlacesToQueue in routes/events.ts). If it stops before the last one, the event is open and those who still wait
+ * hear nothing. So each pass goes on with the queue of every event that is open and has not begun. It never throws.
+ */
+async function offerToOpenQueues(): Promise<void> {
+  try {
+    const sc: any = getServiceClient();
+    if (!sc) return;
+    const waiting = await readEveryRow((from, to, count) => sc.from("event_waitlist").select("event_id, events!inner(state, starts_at)", { count })
+      .is("offer_expires_at", null).eq("events.state", "open").eq("events.rsvp_closed", false).order("event_id").order("user_id").range(from, to));
+    if (waiting.error || !waiting.data) { logger.error({ err: waiting.error }, "the queues of open events could not be read — the next pass tries again"); return; }
+    for (const eventId of new Set(waiting.data.filter((r) => offerEventStands(r.events, Date.now())).map((r) => String(r.event_id)))) {
+      try { await offerEachPlace(sc, eventId); } catch (err) { logger.error({ err, eventId }, "open event: the offers to its queue stopped — the next pass goes on"); }
+    }
+  } catch (err) { logger.error({ err }, "the queues of open events were not looked at — the next pass tries again"); }
+}
+
+/** Whoever makes an offer tells its person at once. An offer that is older than this and has no notice is told here. */
+const TOLD_WITHIN_MS = 60_000;
+
+/**
+ * An offer is stored first, and its person is told after that. If the server stops in between, somebody holds a place for a
+ * day and does not know it. So each pass looks for running offers without a notice, and tells those people. It never throws.
+ */
+async function tellOfOffers(): Promise<void> {
+  try {
+    const sc: any = getServiceClient();
+    if (!sc) return;
+    const nowMs = Date.now(), now = new Date(nowMs).toISOString(), madeBefore = new Date(nowMs + OFFER_WINDOW_MS - TOLD_WITHIN_MS).toISOString();
+    const offers = await readEveryRow((from, to, count) => sc.from("event_waitlist").select("event_id, user_id, offer_expires_at, events!inner(state, starts_at)", { count })
+      .gt("offer_expires_at", now).lt("offer_expires_at", madeBefore).order("event_id").order("user_id").range(from, to));
+    if (offers.error || !offers.data) { logger.error({ err: offers.error }, "the running offers could not be read — the next pass looks whether everybody was told"); return; }
+    const open = offers.data.filter((r) => offerEventStands(r.events, nowMs));
+    const offerOf = (userId: unknown, eventId: unknown, expiresAt: unknown) => `${userId} ${eventId} ${Date.parse(String(expiresAt))}`;
+    for (let i = 0; i < open.length; i += 100) {
+      const some = open.slice(i, i + 100);
+      const notices = await readEveryRow((from, to, count) => sc.from("notifications").select("user_id, metadata", { count })
+        .eq("event_type", "event.waitlist_offer").in("user_id", [...new Set(some.map((r) => r.user_id))]).gt("expires_at", now).order("id").range(from, to));
+      if (notices.error || !notices.data) { logger.error({ err: notices.error }, "the notices of the running offers could not be read — nobody is told twice, the next pass looks again"); return; }
+      const told = new Set(notices.data.map((n) => offerOf(n.user_id, n.metadata?.eventId, n.metadata?.offerExpiresAt)));
+      for (const r of some.filter((o) => !told.has(offerOf(o.user_id, o.event_id, o.offer_expires_at)))) await tellOfOffer(sc, String(r.event_id), String(r.user_id), new Date(r.offer_expires_at).toISOString());
+    }
+  } catch (err) { logger.error({ err }, "whether everybody was told of their offer was not looked at — the next pass tries again"); }
+}
+
+/** Tells this person of their offer, if it still stands and they may hear of the event. Only who writes the notice sends the push. */
+async function tellOfOffer(sc: any, eventId: string, userId: string, offerExpiresAt: string): Promise<void> {
+  try {
+    if (await offerStillStands(sc, eventId, userId, offerExpiresAt, Date.now()) !== true || !(await whoMayHearOfEvent(sc, eventId, [userId])).has(userId)) return;
+    if (await notifyWaitlistOffer(sc, eventId, userId, offerExpiresAt)) await pushWaitlistOffer(sc, eventId, userId, logger, offerExpiresAt);
+  } catch (err) { logger.error({ err, eventId, userId }, "a person with an offer could not be told — the next pass tries again"); }
 }

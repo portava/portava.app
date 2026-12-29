@@ -13,7 +13,9 @@ import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { chatsOff, migration, noticesOff, rollback, script } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
-const UNCHECKED = chatsOff(), ROLLBACK = rollback(4329), REPAIR = script("2026-12-16-4329-trip-chat-departure-resume");
+const UNCHECKED = chatsOff(), ROLLBACK = rollback(4329);
+/** The step after a rollback alone, and the one after an older server has run (docs/qualification/trip-invitations/README.md). */
+const REPAIRS = ["2026-12-16-4329-trip-chat-departure-resume", "2026-12-29-4329-chat-starts-after-previous-server"].map((name) => ({ name, REPAIR: script(name) }));
 const RECOVERY = migration(4442), RECOVERY_UNDO = rollback(4442);
 
 it("the rollback refuses before its first change, and names the step that repairs what it cannot see", () => {
@@ -23,7 +25,7 @@ it("the rollback refuses before its first change, and names the step that repair
   assert.match(ROLLBACK, /-- 2026-12-16-4329-trip-chat-departure-resume\.sql: it gives those rows their start/);
 });
 
-describe("a returned traveler keeps the start of the trip chat", { skip: !HAVE_DB }, () => {
+for (const { name, REPAIR } of REPAIRS) describe(`a returned traveler keeps the start of the trip chat (${name})`, { skip: !HAVE_DB }, () => {
   let w: World;
   const notices: string[] = [];
   before(async () => {

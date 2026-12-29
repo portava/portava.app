@@ -186,6 +186,7 @@ export function useGemReport() {
     try {
       await reportGem(gemId, reason, notes);
       setDone(true);
+    } catch (error) { notDone('send this report', error); // also when the sheet was closed before the answer
     } finally {
       setLoading(false);
     }

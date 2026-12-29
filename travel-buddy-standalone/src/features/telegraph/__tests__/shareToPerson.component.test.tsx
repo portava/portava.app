@@ -36,6 +36,7 @@ jest.mock('../../../services/follows.ts', () => ({ searchUsers: () => mockSearch
 
 import { DiscoveryShareSheet } from '../../../components/DiscoveryShareSheet.tsx';
 import { ShareSheet } from '../../../components/ShareSheet.tsx';
+import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 
 const ID = '00000000-0000-4000-8000-000000000001';
 const SEARCH = 'Search chats or find someone…';
@@ -162,6 +163,73 @@ describe('the chat list was loaded while a new chat was being encrypted', () => 
     await times(1);
     expect(asked()).toEqual([]);
     expect(said()[0]![0]).toBe('Not sent yet');
+  });
+});
+
+describe('the page with the sheet is built anew while the share is on its way', () => {
+  /** As Watch and the post page: an unfollow, block or mute gives the page a new key, and its sheet is closed then. */
+  let shows = true;
+  function Page({ sheet }: { sheet: Sheet }) {
+    const [visible] = React.useState(shows);
+    shows = false;
+    return sheet === 'a place' ? <DiscoveryShareSheet visible={visible} onClose={closed} item={{ sourceId: `db/${ID}`, sourceType: 'place', title: 'Quiet bay', category: 'beach', city: 'Cebu' }} />
+      : <ShareSheet visible={visible} postId={ID} onClose={closed} onShareSuccess={counted} />;
+  }
+  function KeyedPage(props: { sheet: Sheet }) { return <Page key={usePrivateSurfaceKey()} {...props} />; }
+  const closed = jest.fn(), counted = jest.fn();
+  const mute = () => act(async () => { invalidateDiscoveryCaches(); });
+  /** Holds the answer to a request until the returned function is called. */
+  function hold(path: string) {
+    const right = routes[path]!; let go!: () => void;
+    routes[path] = () => new Promise((resolve) => { go = () => resolve(right()); });
+    return async () => { await act(async () => { go(); }); };
+  }
+  async function openPage(sheet: Sheet) {
+    shows = true; closed.mockClear(); counted.mockClear();
+    await render(<KeyedPage sheet={sheet} />);
+    if (sheet === 'a post') await fireEvent.press(screen.getByText('Send in a chat'));
+  }
+  const gone = () => expect(screen.queryByPlaceholderText(SEARCH)).toBeNull();
+
+  it.each(both)('%s: what was sent is told', async (sheet) => {
+    const go = hold('/api/threads/dm/messages');
+    await openPage(sheet);
+    await type('bob');
+    await pressBob();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    await mute();
+    gone();
+    await go();
+    await times(1);
+    expect(said()[0]![0]).toBe('Sent!');
+    expect(counted.mock.calls).toEqual(sheet === 'a post' ? [['dm']] : []);
+    expect(closed).not.toHaveBeenCalled(); // the sheet of the new page is another one
+  });
+
+  it.each(both)('%s: that nothing was sent is told, when it stopped before', async (sheet) => {
+    const go = hold('/api/users/bob/open-thread');
+    await openPage(sheet);
+    await type('bob');
+    await pressBob();
+    await waitFor(() => expect(requests.some(({ path }) => path.endsWith('/open-thread'))).toBe(true));
+    await mute();
+    gone();
+    await go();
+    await times(1);
+    expect(said()).toEqual([NOTHING_SENT]);
+    expect(sent()).toEqual([]);
+  });
+
+  it.each(both)('%s: another account hears nothing of it', async (sheet) => {
+    const go = hold('/api/threads/dm/messages');
+    await openPage(sheet);
+    await type('bob');
+    await pressBob();
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    await act(async () => { setDiscoveryViewerFromSession('other'); seedObservedOwnerSession('other', 'o'); });
+    await go();
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(said().filter(([title]) => title === 'Sent!')).toEqual([]);
   });
 });
 

@@ -1405,3 +1405,26 @@ async function selectedPlanStands(db: SupabaseClient, sessionId: string): Promis
   if (read.ok) return read.usable && read.plan?.phase === "selected";
   return read.reason !== "feature_disabled" && read.reason !== "not_found";
 }
+
+/**
+ * Stores the new departure and the report of it in one step, on the times that are in `read` and on the last report that was
+ * `seen`. `changed`: one of the two is another one by now, and nothing was written. `session` null: it has ended. Null: this
+ * database has not got the function (4490).
+ */
+export async function storeDepartureWithReport(
+  db: SupabaseClient, read: LayoverSession, seen: string | null, to: { departureTime: string; boardingTime?: string | null }, metadata: Record<string, unknown>,
+): Promise<{ ok: true; changed: boolean; session: LayoverSession | null } | { ok: false; message: string } | null> {
+  const { data, error } = await db.rpc("layover_disruption_move", {
+    p_session: read.id, p_user: read.userId, p_seen: seen,
+    p_times: { arrival_time: read.arrivalTime, departure_time: read.departureTime, boarding_time: read.boardingTime },
+    p_new: { departure_time: to.departureTime, ...(to.boardingTime === undefined ? {} : { boarding_time: to.boardingTime }) },
+    p_metadata: metadata,
+  });
+  if (error && isMissingFunction(error)) return null;
+  const answer = data as { result?: string; session?: any } | null;
+  if (error || !["recorded", "changed", "ended"].includes(String(answer?.result))) {
+    logger.error({ err: error, sessionId: read.id }, "a new departure and its report were not stored");
+    return { ok: false, message: String(error?.message ?? "layover_sessions unwritable") };
+  }
+  return { ok: true, changed: answer!.result === "changed", session: answer!.session ? await attachConstraintContext(db, rowToSession(answer!.session)) : null };
+}

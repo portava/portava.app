@@ -183,7 +183,7 @@ router.post(
     if (!currentMember.member) return sendError(res, "forbidden", "Not a member of this conversation");
     if (!isDeepStrictEqual(currentPlace, place)) return sendError(res, "not_found", "Place not found");
     const written = await insertLiveReferenceMessage(sc, { threadId: threadId.data, senderId: auth.user.id, reference: built.reference, idempotencyKey: first.key });
-    if (!written.ok) { if (written.reason === "repeated" && answerEarlierCard(res, await findEarlierCard(sc, threadId.data, auth.user.id, parsed.data))) return; // two at once: the other one was stored
+    if (!written.ok) { if (written.reason === "repeated" && await answerEarlierCard(res, sc, auth.user.id, await findEarlierCard(sc, threadId.data, auth.user.id, parsed.data))) return; // two at once: the other one was stored
       sendError(res, "db_error", "Could not write the reference");
       return;
     }
@@ -312,16 +312,21 @@ async function mayShareCard(res: any, sc: any, threadId: string, userId: string,
   if (!guard.ok) { sendThreadWriteRefusal(res, guard); return null; }
   const first = await earlier();
   if (first.kind === "none") return first;
-  answerEarlierCard(res, first);
+  await answerEarlierCard(res, sc, userId, first);
   return null;
 }
 
-/** Answers a card that is in the chat already, or a refused look-up. True when it has answered. */
-function answerEarlierCard(res: any, earlier: EarlierMessage): boolean {
+/** Answers a card that is in the chat already, or a refused look-up. True when it has answered. Its content goes out only as far as the GET above would show it now. */
+async function answerEarlierCard(res: any, sc: any, userId: string, earlier: EarlierMessage): Promise<boolean> {
   if (earlier.kind === "none") return false;
   if (earlier.kind === "refused") { sendError(res, earlier.code, earlier.message); return true; }
   const { row } = earlier;
   const reference = row.deleted_at ? null : parseLiveReference(row.body);
+  if (reference) {
+    const [now, place] = await Promise.all([readLiveReferenceMessage(sc, row.id, userId), readReferenceablePlace(sc, reference.subject.id)]);
+    if (!now.ok && now.reason !== "not_found") { sendError(res, "db_error", "Could not read the reference"); return true; }
+    if (!now.ok || !place || now.message.body !== row.body) { sendError(res, "not_found", "Reference not available"); return true; }
+  }
   res.status(200).json({
     ok: true, messageId: row.id, createdAt: row.created_at, reference, versionsPinned: Boolean(reference?.claims.some((c) => c.versionId !== null)),
     generatedAt: new Date().toISOString(), idempotentReplay: true, ...(row.deleted_at ? { deleted: true } : {}),

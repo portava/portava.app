@@ -119,10 +119,11 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
     if (request === requests.current.refresh) setRefreshing(false);
   }, [loadGems, loadEvents, loadPosts]);
 
+  const pictures = posts.items.map((p) => ({ id: p.id, uri: p.media?.[0]?.thumbnail_url || p.media?.[0]?.url || p.mediaUrls?.[0] })).filter((p) => p.uri);
   const anyLoading = gems.status === 'loading' || events.status === 'loading' || posts.status === 'loading';
   const allEmpty =
     !anyLoading &&
-    gems.items.length === 0 && events.items.length === 0 && posts.items.length === 0 &&
+    gems.items.length === 0 && events.items.length === 0 && pictures.length === 0 &&
     gems.status !== 'error' && events.status !== 'error' && posts.status !== 'error';
 
   // Called, not used as an element: a component made in here is a new one on every
@@ -249,24 +250,21 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
             <Text style={s.sectionTitle}>From Travelers</Text>
             <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.md }} />
           </View>
-        ) : posts.items.length > 0 ? (
+        ) : pictures.length > 0 ? (
           <View style={s.section}>
             <Text style={s.sectionTitle}>From Travelers</Text>
             <View style={s.postGrid}>
-              {posts.items.filter((p) => p.mediaUrls?.[0] || p.media?.[0]).slice(0, 6).map((p) => {
-                const uri = p.media?.[0]?.thumbnail_url ?? p.media?.[0]?.url ?? p.mediaUrls?.[0];
-                return (
-                  <Pressable
-                    key={p.id}
-                    style={s.postTile}
-                    onPress={() => router.push(`/post/${p.id}` as any)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Traveler post"
-                  >
-                    {uri ? <CachedImage source={{ uri }} style={s.postImg} fallbackLabel="" /> : null}
-                  </Pressable>
-                );
-              })}
+              {pictures.slice(0, 6).map(({ id, uri }) => (
+                <Pressable
+                  key={id}
+                  style={s.postTile}
+                  onPress={() => router.push(`/post/${id}` as any)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Traveler post"
+                >
+                  <CachedImage source={{ uri }} style={s.postImg} fallbackLabel="" />
+                </Pressable>
+              ))}
             </View>
           </View>
         ) : null}
@@ -286,7 +284,8 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
             <View style={s.emptyIcon}><MapPin size={30} color={color.deep} /></View>
             <Text style={s.emptyTitle}>Quiet in {cityName} — for now</Text>
             <Text style={s.emptySub}>
-              No gems, events, or traveler posts here yet. Be the first to put {cityName} on the map.
+              {posts.items.length > 0 ? 'No gems, events, or photos from travelers here yet.'
+                : `No gems, events, or traveler posts here yet. Be the first to put ${cityName} on the map.`}
             </Text>
           </View>
         ) : null}

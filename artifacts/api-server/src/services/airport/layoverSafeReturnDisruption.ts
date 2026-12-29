@@ -320,6 +320,15 @@ async function readDisruptionLedgerRows(
 // ═══ A report counts on top of the last one, not on top of the one that was read ═══
 
 const REPORT_TRIES = 4;
+type Prior = Extract<DisruptionStateRead, { ok: true }>;
+type Decided = { state: DisruptionState; event: DisruptionEvent; baselineDepartureTime: string };
+export type StoredReport = { written: DisruptionWrite; prior: Prior } & Decided;
+
+const entryOf = (prior: Prior, decided: Decided, departureTime: string | null, nowMs: number): DisruptionLedgerEntry => ({
+  ledgerVersion: LAYOVER_DISRUPTION_LEDGER_VERSION, state: decided.state, previousState: prior.state, event: decided.event,
+  baselineDepartureTime: decided.baselineDepartureTime, departureTime, recordedAt: new Date(nowMs).toISOString(),
+});
+
 /**
  * Records what was reported. `decide` says what a report means after the one before it. When another one was stored since
  * `prior` was read, it is decided again from that one, so a delay that is stored after a cancellation leaves the flight
@@ -328,15 +337,12 @@ const REPORT_TRIES = 4;
 export async function recordDisruptionState(
   db: SupabaseClient,
   input: { sessionId: string; userId: string; departureTime: string | null; nowMs: number; certification: Record<string, unknown> },
-  first: Extract<DisruptionStateRead, { ok: true }>,
-  decide: (prior: Extract<DisruptionStateRead, { ok: true }>) => { state: DisruptionState; event: DisruptionEvent; baselineDepartureTime: string },
-): Promise<{ written: DisruptionWrite; prior: Extract<DisruptionStateRead, { ok: true }>; state: DisruptionState; event: DisruptionEvent; baselineDepartureTime: string }> {
+  first: Prior,
+  decide: (prior: Prior) => Decided,
+): Promise<StoredReport> {
   let prior = first, decided = decide(prior);
   for (let tries = 0; tries < REPORT_TRIES; tries += 1) {
-    const entry: DisruptionLedgerEntry = {
-      ledgerVersion: LAYOVER_DISRUPTION_LEDGER_VERSION, state: decided.state, previousState: prior.state, event: decided.event,
-      baselineDepartureTime: decided.baselineDepartureTime, departureTime: input.departureTime, recordedAt: new Date(input.nowMs).toISOString(),
-    };
+    const entry = entryOf(prior, decided, input.departureTime, input.nowMs);
     const { data, error } = await db.rpc("layover_disruption_record", {
       p_session: input.sessionId, p_user: input.userId, p_seen: prior.rowId ?? null, p_metadata: { disruption: entry, certification: input.certification },
     });
@@ -352,4 +358,41 @@ export async function recordDisruptionState(
   }
   return { written: { ok: false, message: "the reports on this layover keep changing" }, prior, ...decided };
 }
-import { isMissingFunction } from "./LayoverSessionService.js";
+
+/**
+ * Stores a new departure together with the report of it. The original departure is the one that the layover has while it holds
+ * no report, and the first report fixes it for good. So the two are stored in one step (4490): afterwards nobody can find a
+ * departure that has moved without the report that says from where. When another edit or report was stored since `read` and
+ * `first` were read, `decide` is asked again with what is there now.
+ *
+ * Null: this database has not got the function. The caller then stores the departure first and the report of it afterwards.
+ */
+export async function moveDepartureAndRecord(
+  db: SupabaseClient,
+  read: LayoverSession,
+  input: { departureTime: string; boardingTime?: string | null; nowMs: number },
+  first: Prior,
+  decide: (prior: Prior, from: LayoverSession) => Decided & { certification: Record<string, unknown> },
+): Promise<{ ok: true; session: LayoverSession | null; before: LayoverSession; refusal?: string; report?: StoredReport } | { ok: false; message: string } | null> {
+  let prior = first, from = read;
+  for (let tries = 0; tries < REPORT_TRIES; tries += 1) {
+    const { certification, ...decided } = decide(prior, from);
+    const entry = entryOf(prior, decided, input.departureTime, input.nowMs);
+    const stored = await storeDepartureWithReport(db, from, prior.rowId ?? null, input, { disruption: entry, certification });
+    if (!stored || !stored.ok) return stored;
+    if (!stored.changed) return { ok: true, session: stored.session, before: from, report: { written: { ok: true, entry }, prior, ...decided } };
+    const now = await getSession(db, read.id, read.userId);
+    if (!now.ok) return now;
+    if (!now.session || !["active", "returning"].includes(now.session.status)) return { ok: true, session: null, before: from };
+    from = now.session;
+    const refusal = layoverWindowRefusal({
+      arrivalTime: from.arrivalTime, departureTime: input.departureTime, boardingTime: input.boardingTime === undefined ? from.boardingTime : input.boardingTime,
+    }, Date.now());
+    if (refusal) return { ok: true, session: null, before: from, refusal };
+    const last = await readDisruptionState(db, read.id, read.userId);
+    if (!last.ok) return last;
+    prior = last;
+  }
+  return { ok: false, message: "this layover keeps changing" };
+}
+import { getSession, isMissingFunction, layoverWindowRefusal, storeDepartureWithReport, type LayoverSession } from "./LayoverSessionService.js";

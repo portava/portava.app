@@ -29,6 +29,15 @@ export const place = (source: Source, n: ts.Node) => `${source.file}:${source.tr
 /** Every scrolling container behind this tag has a property, on the tag itself or on the way. */
 export const everyList = (kind: Kind, has: (n: Tag) => boolean) => kind.lists!.every(way => way.some(has));
 
+/** The components behind a name of their own: `createAnimatedComponent(Pressable)`, `last ? DraftDismiss : Pressable`. */
+export function standsFor(made: Made | string | null): string[] {
+  if (!made || typeof made === 'string') return [];
+  const { node } = made;
+  if (ts.isConditionalExpression(node)) return [node.whenTrue, node.whenFalse].map(n => n.getText().split('.').pop()!);
+  const animated = ts.isCallExpression(node) ? /createAnimatedComponent\(\s*(?:\w+\.)?(\w+)/.exec(node.getText()) : null;
+  return animated ? [animated[1]!] : [];
+}
+
 export function appSources(): Map<string, string> {
   const sources = new Map<string, string>();
   (function collect(dir: string) {

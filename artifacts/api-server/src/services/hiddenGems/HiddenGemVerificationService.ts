@@ -308,7 +308,7 @@ export async function recordGuideVerification(
 /**
  * Admin final verification.
  *
- * Returns false when no gem has this id; throws when the status write is
+ * Returns false when no gem has this id, or when it was merged into another; throws when the status write is
  * refused. The status UPDATE used to be unchecked, so a failed approval
  * answered the admin `{ ok: true }` and the gem stayed pending (testing-mode
  * WP-21 — the admin gem-review screen reports what this returns).
@@ -320,6 +320,12 @@ export async function recordAdminVerification(
   result: "approved" | "rejected" | "hidden",
   notes?: string,
 ): Promise<boolean> {
+  // It lives on in another gem, and the list was from before that. Asked again in the write below: this only keeps a
+  // decision that is not carried out off the record.
+  const { data: listed, error: listedErr } = await db.from("hidden_gems").select("status").eq("id", gemId).maybeSingle();
+  if (listedErr) throw listedErr;
+  if ((listed as { status?: string } | null)?.status === "merged") return false;
+
   // Same audit row, same reasoning as recordGuideVerification above.
   try {
     const { error: auditErr } = await db
@@ -358,7 +364,7 @@ export async function recordAdminVerification(
   const { data: updated, error: updErr } = await db
     .from("hidden_gems")
     .update(patch)
-    .eq("id", gemId).or(NOT_WITHDRAWN_FILTER) // one its submitter removed is not there to decide about
+    .eq("id", gemId).neq("status", "merged").or(NOT_WITHDRAWN_FILTER) // one its submitter removed is not there to decide about
     .select("id")
     .maybeSingle();
   if (updErr) throw updErr;

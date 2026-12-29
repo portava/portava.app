@@ -1,7 +1,7 @@
 import { RecordingStampBadge } from '../features/capture-stamps/RecordingStamp.tsx';
 import { Maximize2 } from 'lucide-react-native';
 import React, { useState, useEffect, useCallback, useRef, type RefObject } from 'react';
-import { View, Text, Pressable, StyleSheet, Alert, Share, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, View, Text, Pressable, StyleSheet, Alert, useWindowDimensions } from 'react-native';
 import { CachedImage } from './CachedImage.tsx';
 import { AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -48,7 +48,7 @@ import { PostWrongPlaceSheet } from './PostWrongPlaceSheet.tsx';
 import { useStamp } from '../hooks/useStamp.ts';
 import { useDoubleTapToStamp } from '../hooks/useDoubleTapToStamp.ts';
 import { PostCardStampBurst, type PostCardStampBurstHandle } from './stamps/PostCardStampBurst.tsx';
-import { canonicalUrl } from '../constants/canonicalUrl.ts'; import { withLink } from '../lib/shareLink.ts';
+import { sharePostLink, usePostLinkCheck } from '../lib/sharePostLink.ts';
 import { useMediaSurfaceActivity } from '../hooks/useMediaSurfaceActivity.ts';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -97,14 +97,8 @@ function AuthorRow({
     ? primaryIdentityText({ name: item.author.name, username: item.author.username })
     : '';
 
-  async function sharePost() {
-    const permalink = canonicalUrl(`/posts/${item.id}`);
-    try {
-      await Share.share(withLink('Check out this post!', permalink));
-    } catch {
-      // user cancelled or share unavailable — silent
-    }
-  }
+  const sharePost = () => sharePostLink(item.id, 'Check out this post!');
+  const checkingShare = usePostLinkCheck(item.id); // the menu is closed by then: its button shows the wait
 
   function openOverflow() {
     if (isOwner) {
@@ -185,8 +179,10 @@ function AuthorRow({
         ) : null}
         <Text style={[s.meta, light ? { color: color.onInkMute } : undefined]}>{item.timeAgo}{item.neighborhood ? ` · ${item.neighborhood}` : item.city ? ` · ${item.city}` : ''}</Text>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Post options" style={{ paddingLeft: 2 }} hitSlop={{ top: 13, bottom: 13, left: 8, right: 16 }} onPress={openOverflow} testID="overflow-menu-btn">
-        <MoreHorizontal size={18} color={light ? color.onInkMute : color.mute} />
+      <Pressable accessibilityRole="button" accessibilityLabel="Post options" accessibilityState={{ busy: checkingShare }} style={{ paddingLeft: 2 }} hitSlop={{ top: 13, bottom: 13, left: 8, right: 16 }} onPress={openOverflow} testID="overflow-menu-btn">
+        {checkingShare
+          ? <ActivityIndicator size="small" color={light ? color.onInkMute : color.mute} style={s.moreSpinner} />
+          : <MoreHorizontal size={18} color={light ? color.onInkMute : color.mute} />}
       </Pressable>
 
       {ringState?.highlights && (
@@ -1002,6 +998,7 @@ export function PulseFeedCard({ item, onDeleteSuccess, sessionId, autoplayVideo 
 const s = StyleSheet.create({
   card: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: space.sm, ...shadow.card },
   authorRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  moreSpinner: { width: 18, height: 18 },
   authorNameRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   avatar: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, backgroundColor: color.haze },
   avatarFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: color.deep },

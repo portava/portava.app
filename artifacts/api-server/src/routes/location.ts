@@ -255,7 +255,7 @@ router.post("/me/location-state", async (req, res) => {
   if (manualCity !== undefined) {
     patch.manual_city = manualCity;
     patch.manual_country = manualCountry ?? null;
-    if (manualCity) patch.manual_selected_at = now;
+    if (manualCity) patch.manual_selected_at = new Date(arrivedMs).toISOString(); // when it was picked, not when it is stored: compared with askedAt below
   } else if (lat != null && !staleObservation && source?.startsWith("gps")) { patch.manual_city = null; patch.manual_country = null; } // a written GPS fix replaces a manual city as the client's own state does, even from a client that does not say so: the published web bundle and the installed iPhone build send no manualCity key on a GPS save, and a surviving manual_city is restored first on every relaunch
 
   // The phone asked for this position before a city was picked on another phone, and the position came later: the city
@@ -264,9 +264,21 @@ router.post("/me/location-state", async (req, res) => {
   const askedAgoMs = lat != null && patch.manual_city === null ? body.coords?.askedAgoMs : null;
   const askedAt = typeof askedAgoMs === "number" && askedAgoMs >= 0 && askedAgoMs <= arrivedMs ? new Date(arrivedMs - askedAgoMs).toISOString() : null;
   // When this position was asked for, or reached the server: location that was switched off after that stays off
-  // (stillShared), however long this request has waited since.
-  const agoMs = body.coords?.askedAgoMs, fixAt = lat == null ? null : new Date(arrivedMs - (typeof agoMs === "number" && agoMs >= 0 && agoMs <= arrivedMs ? agoMs : 0)).toISOString();
-  const { error, overtakenBy, cityKept, withdrawn } = await saveLocationPatch(sc, observedFix, staleObservation !== null, askedAt, fixAt);
+  // (stillShared), however long this request has waited since. In the same way a switch-off counts from when the person
+  // decided it, or from its arrival, and not from when it is stored: they may have switched it on again before that.
+  const told = (agoMs: unknown): agoMs is number => typeof agoMs === "number" && agoMs >= 0 && agoMs <= arrivedMs; const since = (agoMs: unknown) => new Date(arrivedMs - (told(agoMs) ? agoMs : 0)).toISOString();
+  const fixAt = lat == null ? null : since(body.coords?.askedAgoMs);
+  const offAt = clearCoords ? since(body.switchedOffAgoMs) : null; // whatever the permission is by now: a withdrawal can be sent after it is back
+  // It stands beside the position, so that a switch-off or a city that is stored only after it is seen to be the older one. The arrival is not it: a position can be on its way since before the switch-off. Without a time any switch-off counts.
+  if (patch.lat != null) patch.position_asked_at = told(body.coords?.askedAgoMs) ? fixAt : null;
+  const decidedAt = offAt ?? (lat == null && manualCity ? since(null) : null);
+  let saved = await saveLocationPatch(sc, observedFix, staleObservation !== null, askedAt, fixAt, offAt, decidedAt, true);
+  // A database without these times (4501) refuses the first statement, so nothing is stored yet.
+  if (saved.error?.code === "42703" || saved.error?.code === "PGRST204") {
+    delete patch.position_asked_at;
+    saved = await saveLocationPatch(sc, observedFix, staleObservation !== null, askedAt, fixAt, null, null, false);
+  }
+  const { error, overtakenBy, cityKept, withdrawn, outdated, cityStored } = saved;
   if (overtakenBy) staleObservation = { observedAt: observedFix!, storedLastKnownAt: overtakenBy };
 
   if (error) {
@@ -275,9 +287,24 @@ router.post("/me/location-state", async (req, res) => {
     return;
   }
 
+  // IP–city mismatch: run asynchronously when a city is present — non-blocking. Of a request whose position or switch-off
+  // was refused only a picked city can have been stored
+  if (city && (cityStored || !(withdrawn || outdated))) {
+    const requestIp = req.ip ?? (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim();
+    checkIpCityMismatch(sc, user.id, city, requestIp).catch((err) => {
+      req.log.warn({ err }, "location-state: IP mismatch check failed (non-fatal)");
+    });
+  }
+
   if (withdrawn) {
     if (manualCity !== undefined) invalidateCompassHomeCache(user.id);
     res.status(200).json({ ok: true, observation: "withdrawn_ignored", reasonCode: "LOCATION_WITHDRAWN", detail: "location was switched off after this position was asked for, so it was not stored" });
+    return;
+  }
+
+  if (outdated) { // the row still holds the position, so its device stays bound
+    if (manualCity !== undefined) invalidateCompassHomeCache(user.id);
+    res.status(200).json({ ok: true, observation: "outdated_ignored", reasonCode: "LOCATION_ASKED_SINCE", detail: "a position was asked for after this was decided, so that position stays" });
     return;
   }
 
@@ -330,14 +357,6 @@ router.post("/me/location-state", async (req, res) => {
     });
   }
 
-  // IP–city mismatch: run asynchronously when a city is present — non-blocking
-  if (city) {
-    const requestIp = req.ip ?? (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim();
-    checkIpCityMismatch(sc, user.id, city, requestIp).catch((err) => {
-      req.log.warn({ err }, "location-state: IP mismatch check failed (non-fatal)");
-    });
-  }
-
   if (staleObservation) {
     // 200, not an error: the request was understood and the rest of it was
     // applied. The observation itself was older than the one held, so it was
@@ -369,13 +388,14 @@ router.post("/me/location-state", async (req, res) => {
    * contact sees), unless the request also carries a city the traveller picked.
    */
   async function saveLocationPatch(
-    sc: SupabaseClient, observedAt: string | null, alreadyStale: boolean, askedAt: string | null, fixAt: string | null,
-  ): Promise<{ error: { message: string } | null; overtakenBy?: string; cityKept?: boolean; withdrawn?: boolean }> {
-    const stillShared = `lat.not.is.null,permission_status.is.null,and(permission_status.neq.denied,permission_status.neq.unavailable),updated_at.lt.${fixAt}`;
+    sc: SupabaseClient, observedAt: string | null, alreadyStale: boolean, askedAt: string | null, fixAt: string | null, offAt: string | null, decidedAt: string | null, offTimeKept: boolean,
+  ): Promise<{ error: { message: string; code?: string } | null; overtakenBy?: string; cityKept?: boolean; withdrawn?: boolean; outdated?: boolean; cityStored?: boolean }> {
+    // Without the time of the switch-off, that of the last save has to do: it is never earlier.
+    const stillShared = offTimeKept ? `location_off_at.is.null,location_off_at.lt.${fixAt}` : `lat.not.is.null,permission_status.is.null,and(permission_status.neq.denied,permission_status.neq.unavailable),updated_at.lt.${fixAt}`;
     const withoutFix = async () => {
       const rest = { ...patch };
       for (const c of FIX_COLUMNS) {
-        if (patch.manual_city && !["lat", "lng", "accuracy_meters", "last_known_at"].includes(c)) continue;
+        if (patch.manual_city && !(POSITION_COLUMNS as readonly string[]).includes(c)) continue;
         delete rest[c];
       }
       if (!patch.manual_city) { delete rest.manual_city; delete rest.manual_country; }
@@ -383,15 +403,37 @@ router.post("/me/location-state", async (req, res) => {
       const { data, error } = await sc.from("user_location_state").update(rest).eq("user_id", patch.user_id as string).or(stillShared).select("user_id");
       return error || (Array.isArray(data) && data.length > 0) ? { error } : switchedOff();
     };
-    // Location was switched off since. Of this request only a city that the traveller picked still counts.
+    // Of a request whose position or switch-off is outdated only a city that the traveller picked still counts.
+    const picked = { ...patch };
+    for (const c of [...POSITION_COLUMNS, "permission_status"]) delete picked[c];
+    // Location was switched off since.
     const switchedOff = async () => {
       if (!patch.manual_city) return { error: null, withdrawn: true };
-      const picked = { ...patch };
-      for (const c of ["lat", "lng", "accuracy_meters", "last_known_at", "permission_status"]) delete picked[c];
-      return { error: (await sc.from("user_location_state").update(picked).eq("user_id", patch.user_id as string)).error, withdrawn: true };
+      return { error: (await sc.from("user_location_state").update(picked).eq("user_id", patch.user_id as string)).error, withdrawn: true, cityStored: true };
     };
     if (alreadyStale) return withoutFix();
-    if (fixAt === null) return { error: (await sc.from("user_location_state").upsert(patch, { onConflict: "user_id" })).error };
+    if (fixAt === null) {
+      const row = offAt ? { ...patch, location_off_at: offAt } : patch;
+      if (decidedAt === null) return { error: (await sc.from("user_location_state").upsert(row, { onConflict: "user_id" })).error };
+      // Over a position that was asked for before it, or at a time that nobody knows. Else insert, and once more: the insert loses only to a row that now exists.
+      for (const step of ["update", "insert", "update"] as const) {
+        const { data, error } = step === "insert"
+          ? await sc.from("user_location_state").upsert(row, { onConflict: "user_id", ignoreDuplicates: true }).select("user_id")
+          : await sc.from("user_location_state").update(row).eq("user_id", patch.user_id as string).or(`position_asked_at.is.null,position_asked_at.lte.${decidedAt}`).select("user_id");
+        if (error) return { error };
+        if (Array.isArray(data) && data.length > 0) return { error: null };
+      }
+      // The later position stays. One from before the switch-off is refused all the same.
+      if (!offAt) return { error: null, outdated: true };
+      const { error } = await sc.from("user_location_state").update({ location_off_at: offAt }).eq("user_id", patch.user_id as string);
+      if (error || manualCity === undefined) return { error, outdated: true };
+      // The city was decided apart from the switch-off, so it gets the rule of one that is sent alone: a pick counts from its arrival, and a cleared one always.
+      const cityRow = manualCity
+        ? sc.from("user_location_state").update(picked).eq("user_id", patch.user_id as string).or(`position_asked_at.is.null,position_asked_at.lte.${since(null)}`)
+        : sc.from("user_location_state").update({ manual_city: null, manual_country: null, updated_at: now }).eq("user_id", patch.user_id as string);
+      const { data: written, error: cityErr } = await cityRow.select("user_id");
+      return { error: cityErr, outdated: true, cityStored: !!manualCity && !!written?.length };
+    }
 
     const besideCity = { ...patch };
     for (const c of ["manual_city", "manual_country", "source", ...PLACE_COLUMNS]) delete besideCity[c];
@@ -413,8 +455,9 @@ router.post("/me/location-state", async (req, res) => {
       if (error) return { error };
       if (Array.isArray(data) && data.length > 0) return { error: null, cityKept: step === "beside" };
     }
-    const { data: held, error: heldErr } = await sc.from("user_location_state").select("last_known_at, lat, permission_status, updated_at").eq("user_id", patch.user_id as string).maybeSingle();
-    if (!heldErr && held && held.lat === null && ["denied", "unavailable"].includes(held.permission_status) && Date.parse(held.updated_at) >= Date.parse(fixAt)) return switchedOff();
+    const { data: held, error: heldErr } = await sc.from("user_location_state").select("*").eq("user_id", patch.user_id as string).maybeSingle();
+    const offSince = !held ? null : offTimeKept ? held.location_off_at : held.lat === null && ["denied", "unavailable"].includes(held.permission_status) ? held.updated_at : null;
+    if (!heldErr && offSince && Date.parse(offSince) >= Date.parse(fixAt)) return switchedOff();
     if (heldErr || typeof held?.last_known_at !== "string") return { error: heldErr ?? { message: "the location row could not be read back" } };
     return { ...(await withoutFix()), overtakenBy: held.last_known_at };
   }
@@ -774,4 +817,4 @@ function hasBodyKey(body: unknown, key: string): boolean {
 }
 
 /** What an overtaken fix may not write: its coordinates, and the place that was named from them. */
-const PLACE_COLUMNS = ["city", "district", "country", "country_code", "formatted_location"] as const; const FIX_COLUMNS = ["lat", "lng", "accuracy_meters", "last_known_at", ...PLACE_COLUMNS] as const;
+const PLACE_COLUMNS = ["city", "district", "country", "country_code", "formatted_location"] as const; const POSITION_COLUMNS = ["lat", "lng", "accuracy_meters", "last_known_at", "position_asked_at"] as const; const FIX_COLUMNS = [...POSITION_COLUMNS, ...PLACE_COLUMNS] as const;

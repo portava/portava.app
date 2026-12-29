@@ -66,6 +66,15 @@ export function captureOwnerWhileAnonymous(): Pick<MessagingOwnerRequest, 'isCur
   return { isCurrent: () => registry[observerKey] === observer && observer.active && observer.revision === revision && currentAccountKey() === account };
 }
 
+/**
+ * True until the login of this moment ends, for something the person pressed that has to end in its action or in a word. An
+ * unfollow, block or mute does not end it. Somebody who is signed out has only the scope to go by.
+ */
+export function captureSameLogin(): () => boolean {
+  const login = captureObservedOwnerSnapshot({ loginOnly: true }), scope = currentDiscoveryScope();
+  return () => (login ? login.isCurrent() : isCurrentDiscoveryScope(scope));
+}
+
 /** The account in use. A failed token refresh makes Discovery anonymous for a while;
  * the observed login tells that apart from signing out. */
 export function currentAccountKey(): string | undefined {

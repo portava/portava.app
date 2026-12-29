@@ -521,6 +521,19 @@ describe('Memory social actions in the detail session', () => {
       expect(sent()).toHaveLength(0);
     });
 
+    it.each(['the app goes to the background', 'a mute completes', 'the person closes it'])('%s before the link could be shared: that is told, unless the person closed the sheet', async way => {
+      let allow!: (value: unknown) => void;
+      await open();
+      const link = await screen.findByTestId('memory-share-link');
+      gate = () => new Promise(resolve => { allow = resolve; });
+      await fireEvent.press(link);
+      await ways[way]!();
+      await act(async () => allow(allowed()));
+      await act(async () => {});
+      expect(Share.share).not.toHaveBeenCalled();
+      expect(said()).toEqual(way === 'the person closes it' ? [] : [['Could not open sharing', 'Please try again.']]);
+    });
+
     it('an encrypted chat: a link that was sent is told after a mute, but not after the person closed the sheet', async () => {
       isE2ee = true;
       let arrive!: () => void;

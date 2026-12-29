@@ -13,6 +13,7 @@
  * Run with: node_modules/.bin/jest --runInBand --watchman=false --runTestsByPath src/components/__tests__/SubmitPlaceSheet.ratingControls.component.test.tsx
  */
 import React from 'react';
+import { Alert } from 'react-native';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { SubmitPlaceSheet } from '../discovery/SubmitPlaceSheet.tsx';
 import { submitCommunityPlace } from '../../services/discovery.ts';
@@ -20,16 +21,13 @@ import { submitCommunityPlace } from '../../services/discovery.ts';
 // NOTE: intentionally exhaustive — Modal's animation lifecycle corrupts act scopes (TESTING.md Rule 6).
 jest.mock('react-native', () => {
   const actual = jest.requireActual('react-native');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const R = require('react') as typeof import('react');
+  // One component for the whole file: a new one at each drawing would mount the sheet anew and lose what it remembers.
+  const Modal = ({ children, visible }: { children: React.ReactNode; visible?: boolean }) =>
+    visible ? R.createElement(actual.View as React.ComponentType, null, children) : null;
   return new Proxy(actual, {
-    get(target, prop, receiver) {
-      if (prop === 'Modal') {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const R = require('react') as typeof import('react');
-        return ({ children, visible }: { children: React.ReactNode; visible?: boolean }) =>
-          visible ? R.createElement(target.View as React.ComponentType, null, children) : null;
-      }
-      return Reflect.get(target, prop, receiver);
-    },
+    get: (target, prop, receiver) => (prop === 'Modal' ? Modal : Reflect.get(target, prop, receiver)),
   });
 });
 // NOTE: intentionally exhaustive — expo-image-picker needs native permission modules.
@@ -124,9 +122,8 @@ it('submits exactly the value on screen, locks the stars in flight, and keeps th
   expect(mockSubmit.mock.calls[1][0]).toEqual(expect.objectContaining({ rating: null }));
 });
 
-it('announces independent type, category and location state and supports escape', async () => {
-  const close = jest.fn();
-  await render(<SubmitPlaceSheet visible city="Paris" onClose={close} />);
+it('announces independent type, category and location state', async () => {
+  await render(<SubmitPlaceSheet visible city="Paris" onClose={jest.fn()} />);
   expect(screen.getByRole('radio', { name: 'Hidden Gem', checked: true })).toBeTruthy();
   await fireEvent.press(screen.getByRole('radio', { name: 'Traveler Pick' }));
   await fireEvent.press(screen.getByRole('radio', { name: 'Category, food' }));
@@ -134,8 +131,28 @@ it('announces independent type, category and location state and supports escape'
   expect(screen.getByRole('radio', { name: 'Category, food', checked: true })).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Set exact location (optional)', expanded: false }));
   expect(screen.getByRole('button', { name: 'Hide exact location', expanded: true })).toBeTruthy();
-  await fireEvent(screen.getByText('Share a Place'), 'accessibilityEscape');
+});
+
+it('escape closes an untouched sheet at once, and asks before a choice is dropped', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const answer = async (text: string) => { await act(async () => { alert.mock.calls.at(-1)![2]!.find((b) => b.text === text)!.onPress!(); }); };
+  const close = jest.fn();
+  const escape = () => fireEvent(screen.getByText('Share a Place'), 'accessibilityEscape');
+  await render(<SubmitPlaceSheet visible city="Paris" onClose={close} />);
+  await escape();
+  expect(alert).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledTimes(1);
+  await fireEvent.press(screen.getByRole('radio', { name: 'Traveler Pick' }));
+  await fireEvent.press(screen.getByRole('radio', { name: 'Category, food' }));
+  await escape();
+  expect(alert.mock.calls.map(([title]) => title)).toEqual(['Discard your changes?']);
+  await answer('Keep editing');
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('radio', { name: 'Category, food', checked: true })).toBeTruthy();
+  await escape();
+  await answer('Discard');
+  expect(close).toHaveBeenCalledTimes(2);
+  alert.mockRestore();
 });
 
 it.each(['pending', 'completed'])('never closes a new draft after a %s submission was dismissed', async (phase) => {

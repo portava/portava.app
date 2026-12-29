@@ -46,7 +46,7 @@ function makeClient(initial: Row | null, concurrentFix?: Row) {
                 assert.equal(table, "user_location_state");
                 assert.equal(key, "user_id");
                 assert.equal(id, USER_ID);
-                assert.match(filters.pop()!, /^lat\.not\.is\.null,permission_status\.is\.null,and\(permission_status\.neq\.denied,permission_status\.neq\.unavailable\),updated_at\.lt\./);
+                assert.match(filters.pop()!, /^location_off_at\.is\.null,location_off_at\.lt\.\d{4}-\d\d-\d\dT[\d:.]+Z$/);
                 if (!("last_known_at" in patch)) {
                   assert.deepEqual([filters, "lat" in patch], [[], false]);
                   if (state.row) { state.writes.push(patch); state.row = { ...state.row, ...patch }; }
