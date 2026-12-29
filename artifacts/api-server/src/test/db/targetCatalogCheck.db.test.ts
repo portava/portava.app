@@ -129,6 +129,19 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
     ]);
   });
 
+  it("4485 detects a changed decision body or changed access to Buddy approvals", () => {
+    const signature = "public.rab_decide_application(uuid, jsonb, jsonb)";
+    stops(inside(edit(signature, "IF state<>p_seen", "IF state IS DISTINCT FROM p_seen")), [
+      /^STOP \| body differs \| public\.rab_decide_application\(uuid, jsonb, jsonb\) \(row 147, 393\): expected [0-9a-f]{64}, found [0-9a-f]{64}$/,
+    ]);
+    stops(inside(`GRANT EXECUTE ON FUNCTION ${signature} TO authenticated;`), [
+      /^STOP \| unexpected grant to authenticated \| public\.rab_decide_application\(uuid, jsonb, jsonb\) \(row 147, 393\): found EXECUTE$/,
+    ]);
+    stops(inside(`REVOKE EXECUTE ON FUNCTION ${signature} FROM service_role;`), [
+      /^STOP \| grant to service_role missing \| public\.rab_decide_application\(uuid, jsonb, jsonb\) \(row 147, 393\): expected EXECUTE$/,
+    ]);
+  });
+
   it("identifies both original pricing bodies when 4467 is present without 4492", () => stops(inside(bare(rollback(4492))), [
     /^STOP \| body differs \| public\.rab_change_refusal\(public\.rent_buddy_bookings, text, jsonb, timestamp with time zone\) \(row 393\): it still is the body that 4467 left; expected the one of 4492$/,
     /^STOP \| body differs \| public\.rab_decide_booking_change\(uuid, uuid, uuid, text, text, jsonb\) \(row 393\): it still is the body that 4467 left; expected the one of 4492$/,

@@ -1067,6 +1067,49 @@ function migration(withMigration: boolean) {
 function decisionUpdate() {
   const known = "public.rab_decide_application(uuid,jsonb,jsonb)", stored = () => scalar(`SELECT md5((SELECT string_agg(a::text,'' ORDER BY id) FROM rent_buddy_applications a)||(SELECT string_agg(p::text,'' ORDER BY id) FROM rent_buddy_profiles p)||(SELECT string_agg(r::text,'' ORDER BY id) FROM rent_buddy_admin_actions r))`);
   const decided = (a: ReturnType<typeof application>) => actions(a.id, "status_changed_to_approved");
+  it("a suspended page inserted after the state comparison wins over an earlier approval", async () => {
+    const a = application();
+    const db = urlOf(scalar("SELECT current_database()")!);
+    const writer = new pg.Client(db), creator = new pg.Client(db);
+    // Pause the real decision in this disposable copy just after it has seen no page.
+    // Waiting before the comparison would exercise only the ordinary stale-state check.
+    const text = /CREATE OR REPLACE FUNCTION[^]*?\nEND\n\$\$;/.exec(DECISION)![0];
+    const compared = "IF state<>p_seen THEN RETURN jsonb_build_object('outcome','changed'); END IF;";
+    assert.ok(text.includes(compared));
+    await writer.connect();
+    try {
+      await creator.connect();
+      exec(text.replace(compared, compared + "\n  PERFORM pg_advisory_xact_lock(4485, 1);"));
+      await writer.query("SET ROLE service_role; SET statement_timeout='15s'");
+      const state = (await writer.query("SELECT public.rab_decide_application($1)->'state' AS s", [a.id])).rows[0].s;
+      assert.equal(state.page, null);
+      const pid = (await writer.query("SELECT pg_backend_pid() AS id")).rows[0].id;
+      await creator.query("BEGIN; SET LOCAL statement_timeout='10s'; SELECT pg_advisory_xact_lock(4485, 1)");
+      const page = { city: a.city, categories: ["city"], languages: ["en"], status: "active", admin_status: "active" };
+      const decision = { admin_id: admin, status: "approved", notes: null, decide: true, record: true, page };
+      const pending = writer.query("SELECT public.rab_decide_application($1,$2,$3)->>'outcome' AS outcome", [a.id, state, decision]);
+      try {
+        const until = Date.now() + 8000;
+        while (!(await creator.query("SELECT pg_backend_pid()=ANY(pg_blocking_pids($1)) AS waiting", [pid])).rows[0].waiting) {
+          assert.ok(Date.now() < until, "writer did not reach the state comparison");
+          await new Promise(resolve => setTimeout(resolve, 15));
+        }
+        await creator.query(`INSERT INTO rent_buddy_profiles(user_id,city,categories,languages,status,admin_status)
+          VALUES ($1,'Porto',ARRAY['food'],ARRAY['pt'],'suspended','disabled')`, [a.user]);
+        await creator.query("COMMIT");
+      } finally {
+        await creator.query("ROLLBACK");
+        assert.equal((await pending).rows[0].outcome, "changed");
+      }
+      assert.deepEqual([a.stored().status, actions(a.id)], ["pending", 0]);
+      assert.deepEqual(one(`SELECT city,categories,status,admin_status FROM rent_buddy_profiles WHERE user_id='${a.user}'`),
+        { city: "Porto", categories: ["food"], status: "suspended", admin_status: "disabled" });
+    } finally {
+      await creator.end();
+      await writer.end();
+      exec(text);
+    }
+  });
   it("4485 applies twice, can be undone and applied again, and what was decided with it holds without it", async () => {
     const a = application(), b = application(), press = (x: typeof a) => x.decide({ status: "approved", seenStatus: "pending" });
     ok(await press(a)); await settled();

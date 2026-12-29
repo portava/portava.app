@@ -11,7 +11,7 @@ DECLARE installed text;
 BEGIN
   SELECT md5(prosrc) INTO installed FROM pg_proc WHERE oid=to_regprocedure('public.rab_decide_application(uuid,jsonb,jsonb)');
   IF installed IS NULL THEN RAISE EXCEPTION '4485 is not installed'; END IF;
-  IF installed<>'a916ae85bad6ff069e1393cfaf1c4836' THEN
+  IF installed<>'5489548ec7d41522c84aa07d578a4321' THEN
     RAISE EXCEPTION 'rab_decide_application is not the text of 4485 (found %): undo what changed it later first',installed;
   END IF;
 END

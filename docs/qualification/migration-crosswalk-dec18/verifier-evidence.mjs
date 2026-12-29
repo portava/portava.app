@@ -123,6 +123,7 @@ export const followupControls = new Map([
   ['4482', constraintGone('rent_buddy_city_restrictions', 'rent_buddy_city_restrictions_key_nnd')],
   ['4483', fnGone('rb_accumulate_booking_tip_once(uuid, uuid, numeric, text, text)')],
   ['4484', fnGone('replace_stamp_showcase(uuid, uuid[], timestamp with time zone, timestamp with time zone)')],
+  ['4485', fnGone('rab_decide_application(uuid, jsonb, jsonb)')],
   ['4491', fnGone('rab_check_coordinated_charge()')],
   ['4492', fnGone('rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb)')],
 ]);

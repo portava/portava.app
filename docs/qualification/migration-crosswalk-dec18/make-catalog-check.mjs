@@ -118,6 +118,7 @@ const SCOPE = [
   ['function', 'public.replace_stamp_showcase(uuid, uuid[], timestamp with time zone, timestamp with time zone)', '393', '4484'],
   ['function', 'public.settle_push_token(uuid, text, timestamp with time zone, boolean)', '393', '4484'],
   ['function', 'public.stop_event_passport_share(uuid, uuid)', '393', '4484'],
+  ['function', 'public.rab_decide_application(uuid, jsonb, jsonb)', '147, 393', '4485'],
   ['function', 'public.reviewed_trail_options(uuid, uuid, uuid, uuid, bigint)', '98', '4340'],
   ['function', 'public.reviewed_trail_option_bookings(uuid, uuid, uuid, uuid, bigint)', '98', '4342'],
   ['function', 'public.trail_review_binding_matches(uuid, jsonb, jsonb)', '129', '4349'],

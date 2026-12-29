@@ -1,0 +1,66 @@
+[
+  {
+    "pg": "16.15 (Homebrew)",
+    "stages": [
+      {
+        "stage": "1-release",
+        "applied": 118,
+        "trialFeeRule": "not there yet"
+      },
+      {
+        "stage": "2-pr827",
+        "applied": 53,
+        "trialFeeRule": "off"
+      },
+      {
+        "stage": "3-release",
+        "applied": 144,
+        "trialFeeRule": "off"
+      }
+    ],
+    "withheld": "4383_restore_service_grants.sql",
+    "fixtureRefused": [],
+    "baseline": "RESULT | REVIEW | 0 stop, 2 review",
+    "followupCount": 61,
+    "controls": {
+      "4485": [
+        "STOP | function missing | public.rab_decide_application(uuid, jsonb, jsonb) (expected from release 4407-4492)",
+        "STOP | object missing | grant-function public.rab_decide_application(p_application uuid, p_seen jsonb, p_decision jsonb) TO service_role (4485_rab_application_decision.sql)"
+      ]
+    },
+    "problems": [],
+    "restored": "RESULT | REVIEW | 0 stop, 2 review"
+  },
+  {
+    "pg": "17.11 (Homebrew)",
+    "stages": [
+      {
+        "stage": "1-release",
+        "applied": 118,
+        "trialFeeRule": "not there yet"
+      },
+      {
+        "stage": "2-pr827",
+        "applied": 53,
+        "trialFeeRule": "off"
+      },
+      {
+        "stage": "3-release",
+        "applied": 144,
+        "trialFeeRule": "off"
+      }
+    ],
+    "withheld": "4383_restore_service_grants.sql",
+    "fixtureRefused": [],
+    "baseline": "RESULT | REVIEW | 0 stop, 2 review",
+    "followupCount": 61,
+    "controls": {
+      "4485": [
+        "STOP | function missing | public.rab_decide_application(uuid, jsonb, jsonb) (expected from release 4407-4492)",
+        "STOP | object missing | grant-function public.rab_decide_application(p_application uuid, p_seen jsonb, p_decision jsonb) TO service_role (4485_rab_application_decision.sql)"
+      ]
+    },
+    "problems": [],
+    "restored": "RESULT | REVIEW | 0 stop, 2 review"
+  }
+]

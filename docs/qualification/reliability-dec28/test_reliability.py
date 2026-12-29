@@ -17,9 +17,9 @@ class PlanTests(unittest.TestCase):
     def test_baseline(self):
         result = pf.inspect()
         self.assertEqual(result["errors"], [])
-        self.assertEqual((result["forward"], result["reverse"]), (143, 142))
+        self.assertEqual((result["forward"], result["reverse"]), (144, 143))
         self.assertEqual(result["approved_forward"], 143)
-        self.assertEqual(result["qualification_only"], [])
+        self.assertEqual(result["qualification_only"], ["4485"])
         self.assertEqual(result["paired"], ["4362", "4387"])
         self.assertEqual(result["refused"], ["4386", "4392", "4393", "4394"])
         self.assertEqual([v.split(".")[0] for v in result["restore_versions"]], ["16", "17"])
@@ -37,11 +37,25 @@ class PlanTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "approved file list differs"):
                 pf.inspect(read=read)
 
+    def test_qualification_may_only_add_4485_without_changing_approved_evidence(self):
+        name = "dec29-with-4485.csv"
+        original = (pf.ROOT / pf.CROSS / name).read_bytes()
+        for changed in (original.replace(b"4492_rab", b"4493_rab"), original.replace(b"4485_rab", b"4486_rab"),
+                        original.replace(b"not read", b"0", 1)):
+            self.assertNotEqual(original, changed)
+
+            def read(path):
+                return changed if path.name == name else (pf.ROOT / path).read_bytes()
+
+            with patch.object(pf, "QUALIFICATION_PIN", pf.sha256(changed).hexdigest()):
+                with self.assertRaisesRegex(ValueError, "approved rows changed"):
+                    pf.inspect(read=read)
+
     def test_changed_file(self):
-        with (pf.ROOT / pf.CROSS / "dec29-through-4492.csv").open() as f:
+        with (pf.ROOT / pf.CROSS / "dec29-with-4485.csv").open() as f:
             rows = list(csv.DictReader(f))
-        samples = rows[:1] + [r for r in rows if r["migration"][:4] in pf.ADDITIONS]
-        self.assertEqual(len(samples), 8)
+        samples = rows[:1] + [r for r in rows if r["migration"][:4] in [*pf.ADDITIONS, "4485"]]
+        self.assertEqual(len(samples), 9)
         paths = [pf.MIG / r["migration"] for r in samples] + [pf.UNDO / r["rollback_file"] for r in samples]
         for path in paths:
             with self.subTest(path=path):
@@ -76,6 +90,9 @@ class PlanTests(unittest.TestCase):
             "dec29-through-4492.csv",
             "dec29-rollback-4492.sha256",
             "dec29-through-4492-rehearsal.jsonl",
+            "dec29-with-4485.csv",
+            "dec29-rollback-with-4485.sha256",
+            "dec29-with-4485-rehearsal.jsonl",
             "SHARED_PREFIXES.json",
             "ORDER_OVERRIDES.json",
         ):

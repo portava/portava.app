@@ -63,7 +63,7 @@ BEGIN
   IF missing IS NOT NULL THEN RAISE EXCEPTION 'PRECONDITION FAILED (4485): a unique key that this function needs is missing (%)',missing; END IF;
   -- Nothing is replaced that is not the text of this file.
   SELECT string_agg(md5(prosrc),',') INTO installed FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname='rab_decide_application';
-  IF installed<>'a916ae85bad6ff069e1393cfaf1c4836' THEN
+  IF installed<>'5489548ec7d41522c84aa07d578a4321' THEN
     RAISE EXCEPTION 'PRECONDITION FAILED (4485): rab_decide_application is not a text this file knows (found %)',installed;
   END IF;
 END
@@ -80,8 +80,10 @@ BEGIN
   END IF;
   IF p_decision IS NOT NULL THEN
     PERFORM 1 FROM public.profiles WHERE id=(SELECT user_id FROM public.rent_buddy_applications WHERE id=p_application) FOR KEY SHARE;
-    PERFORM 1 FROM public.rent_buddy_applications WHERE id=p_application FOR NO KEY UPDATE;
-    PERFORM 1 FROM public.rent_buddy_profiles WHERE user_id=(SELECT user_id FROM public.rent_buddy_applications WHERE id=p_application) FOR NO KEY UPDATE;
+    SELECT * INTO app FROM public.rent_buddy_applications WHERE id=p_application FOR NO KEY UPDATE;
+    -- Use only the page we locked. If it was missing, a concurrent insert must cause
+    -- ON CONFLICT below to return changed, even if it commits after the state comparison.
+    SELECT * INTO page FROM public.rent_buddy_profiles WHERE user_id=app.user_id FOR NO KEY UPDATE;
   END IF;
 
   SELECT jsonb_build_object(
@@ -100,8 +102,6 @@ BEGIN
   IF p_decision IS NULL THEN RETURN jsonb_build_object('outcome','read','state',state); END IF;
   IF state<>p_seen THEN RETURN jsonb_build_object('outcome','changed'); END IF;
 
-  SELECT * INTO app FROM public.rent_buddy_applications WHERE id=p_application;
-  SELECT * INTO page FROM public.rent_buddy_profiles WHERE user_id=app.user_id;
   -- In whole milliseconds, as the server writes and reads times, and later than whatever is stored.
   at := date_trunc('milliseconds',greatest(clock_timestamp(),app.updated_at,page.updated_at))+interval '1 millisecond';
 
@@ -149,7 +149,7 @@ GRANT EXECUTE ON FUNCTION public.rab_decide_application(uuid,jsonb,jsonb) TO ser
 
 DO $post$
 BEGIN
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_decide_application(uuid,jsonb,jsonb)'::regprocedure)<>'a916ae85bad6ff069e1393cfaf1c4836' THEN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_decide_application(uuid,jsonb,jsonb)'::regprocedure)<>'5489548ec7d41522c84aa07d578a4321' THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4485): the function was not written as expected';
   END IF;
   IF EXISTS (SELECT FROM pg_proc f CROSS JOIN LATERAL aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) g

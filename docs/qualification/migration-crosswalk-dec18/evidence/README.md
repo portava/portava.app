@@ -1,8 +1,12 @@
 # Evidence provenance
 
+## December 29 local reversals with 4485
+
+The [144-file rehearsal](../dec29-with-4485.md) produced [rollback.csv](rollback.csv) and [pg17/rollback.csv](pg17/rollback.csv). The 143-file approval uses the earlier [PostgreSQL 16](rollback-approved-143.csv) and [PostgreSQL 17](pg17/rollback-approved-143.csv) records. No hosted evidence was refreshed.
+
 ## December 29 local reversals through 4492
 
-The [qualification](../dec29-through-4492.md) updates [rollback.csv](rollback.csv) for PostgreSQL 16.15 and [pg17/rollback.csv](pg17/rollback.csv) for 17.11. The earlier 136-file list retains its original [16.15](rollback-through-4484.csv) and [17.11](pg17/rollback-through-4484.csv) records. This run used only the shared CI order. The other order comparisons keep their original dates.
+The [qualification](../dec29-through-4492.md) produced [the 143-file record](rollback-approved-143.csv) for PostgreSQL 16.15 and [the corresponding record](pg17/rollback-approved-143.csv) for 17.11. The earlier 136-file list retains its original [16.15](rollback-through-4484.csv) and [17.11](pg17/rollback-through-4484.csv) records. This run used only the shared CI order. The other order comparisons keep their original dates.
 
 ## Local comparison on December 28 through 4472
 

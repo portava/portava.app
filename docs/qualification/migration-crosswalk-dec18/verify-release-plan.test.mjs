@@ -9,7 +9,8 @@ import { approvedPlan, qualificationPlan, reconciledPlan, recordedPlan, through4
 function fixture(server = '17.0', plan = approvedPlan) {
   const pending = plan.trim().split('\n').slice(1).map(line => line.split(',')[1]);
   const name = plan === recordedPlan ? 'rollback-through-4406.csv' :
-    plan === through4484 ? 'rollback-through-4484.csv' : 'rollback.csv';
+    plan === through4484 ? 'rollback-through-4484.csv' :
+    plan === approvedPlan ? 'rollback-approved-143.csv' : 'rollback.csv';
   const path = new URL('evidence/' + evidenceFile('rollback.csv', server).replace('rollback.csv', name), import.meta.url);
   const steps = readFileSync(path, 'utf8').trimEnd().split('\n').slice(1).map(line => {
     const [, file, rollback, outcome, left, retained, drops] = line.split(',');
@@ -93,11 +94,20 @@ test('both recorded 143-file runs pass approval and earlier batches stay histori
     '6adf9ff97d7f20167c124ee5fd1be66ebc0fbab4dff5c5a42ee3b8c991bba555');
   assert.equal(through4484.trimEnd().split('\n').length - 1, 136);
   for (const server of ['16.0', '17.0']) {
-    const current = fixture(server, qualificationPlan);
+    const current = fixture(server, approvedPlan);
     assert.equal(current[0].stages[0].applied, 143);
     verifyReleasePlan(...current);
     for (const historical of [recordedPlan, through4484]) {
       assert.throws(() => verifyReleasePlan(...fixture(server, historical)), assert.AssertionError);
     }
+  }
+});
+
+test('the 144-file rehearsal and its qualification digest cannot extend the owner approval', () => {
+  for (const server of ['16.0', '17.0']) {
+    const run = fixture(server, qualificationPlan);
+    assert.equal(run[0].stages[0].applied, 144);
+    assert.throws(() => verifyReleasePlan(...run), { actual: 144, expected: 143 });
+    assert.throws(() => verifyReleasePlan(...run, qualificationPlan), /Approved file list SHA-256/);
   }
 });
