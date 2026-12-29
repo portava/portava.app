@@ -381,7 +381,7 @@ NOT-BUILT · **?** = CANNOT-VERIFY. Backend paths are relative to
 | W119 | Place identity/state ← Places + Live Intelligence | C | `routes/wall.ts:468-488` reads `places`; state via `lib/liveClaimRead` only. |
 | W120 | Trip membership/saves ← Trips | C | `routes/wall.ts:224-235` reads `trip_members`; `:285-298` reads `trips`. |
 | W121 | Hidden Gem qualification ← Hidden Gem system | C | `routes/wall.ts:724#.from("hidden_gems")` reads `hidden_gems` (the earlier `:495-510` had rotted 177 lines onto `buildForYouRankViewer`; an UNANCHORED range cannot fail when the code moves, so it is anchored now); `ContextThreadService` uses `deriveGemProjection` from `services/hiddenGems/`. |
-| W122 | Buddy availability/service eligibility ← RAB | C | The opportunity loader reads `rent_buddy_profiles` and runs the canonical `enforceBookingCreationGates` imported from `routes/rentABuddy.ts` (`WallCandidateLoaders.ts:53`) — the Wall does not re-implement the gate. |
+| W122 | Buddy availability/service eligibility ← RAB | C | The opportunity loader reads `rent_buddy_profiles` and runs the canonical `enforceBookingCreationGates` imported from `routes/rentABuddy.ts` (`WallCandidateLoaders.ts:57#enforceBookingCreationGates`) — the Wall does not re-implement the gate. |
 | W123 | Viewer privacy/block eligibility ← Policy/Trust/Safety | C | `lib/postVisibility.decidePostReadable` and the `blocks` table are the only sources (`WallProjectionService.ts:208-222`). |
 | W124 | For You rank score ← Wall Ranking | C | `WallRankingService.rankForYou`. |
 | W125 | Feed session cursor ← Wall | C | `WallRankingService` + `FollowingFeedService` encode/decode; no other system reads them. |

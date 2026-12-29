@@ -226,7 +226,7 @@ an ABSENT profile a non-buddy's Buddy row reads "Not yet rated" rather than "Not
 **Coverage — does it reach every consumer?** **Yes, by construction, for the defect it targets.**
 There is one `buildTrust`; every consumer variant is projected from the one `PassportProjection`
 (`PassportConsumerProjections.buildConsumerProjection`). So the seven call sites —
-`routes/trips.ts:479#} catch {}`, `routes/rentABuddy.ts:1291`, `services/passport/EventPassportService.ts:423`,
+`routes/trips.ts:479#} catch {}`, `routes/rentABuddy.ts:1443#buildConsumerProjection(`, `services/passport/EventPassportService.ts:423`,
 `routes/discoverySearch.ts:602#buildConsumerProjection(sc,`, `routes/compass.ts:5280#buildConsumerProjection(sc,`, `routes/telegraph.ts:393#buildConsumerProjection(sc,`,
 `routes/safeReturn.ts:1305#buildConsumerProjection` — all inherit the fix. *(Cited as line 852 of that file until 2026-09-12; that line was never the call, which is at the `buildConsumerProjection(db, "safety", …)` site — a range-only citation that stayed green while wrong, the §37 class. Anchored now. The old number is spelled out rather than written as a citation because it went dead on 2026-09-22, when the suggest handler above it grew by 30 lines and line 852 became a closing brace.)* *(Three more repointed 2026-09-13 while acknowledging this census's staleness on `routes/discoverySearch.ts` and `routes/messaging.ts`, each re-derived by SEARCHING FOR THE CALL rather than by adding the diff's offset. Discovery search was cited at line 2087, then at line 2350 after a merge re-derived it by offset; the call is at line 2578 and has been the file's only `buildConsumerProjection(sc, "discovery_card", …)` throughout. Compass was cited at line 4225, then at line 4276 by the same offset re-derivation — and `routes/compass.ts` was BYTE-IDENTICAL between 3ca68cb06 and 75cc31d9e, the tree this sentence was measured in, so no offset was owed at all; line 4276 is a bare closing brace, a line that occurs 38 times in that file, which is not a citation. The call was at line 4393 there. **UPDATED 2026-09-13, because this sentence stopped being true four commits later and a census must not keep asserting it:** the Compass lane's `fa5d7c25d` added 184 lines to this file (census-compass §12's CP-01/CT-13 pass), so the byte-identical claim no longer reaches HEAD and is narrowed here to the window it was actually measured over. The call was re-resolved by SEARCHING FOR IT again rather than by adding that diff's offset, and is at line 4559 — still the file's only `buildConsumerProjection(sc, "discovery_card", …)`, which the anchored citation in the list above names and which resolves line-exact at HEAD. No verdict moves; the `fa5d7c25d` diff is argued hunk by hunk in this census's entry in `artifacts/api-server/src/scripts/CENSUS_STALENESS_ACKNOWLEDGED.json`. Both were already wrong at 3ca68cb06, so neither was broken by the diff being acknowledged; both, and Telegraph's, now carry a whitespace-free anchor that appears on exactly ONE line of the file it names. NOT repaired here, and still wrong, in files this census's scope shows UNCHANGED since 3ca68cb06 — so outside this acknowledgement's reach and owed a repointing pass of their own: Trips is cited at line 467, a route comment banner, for a call at line 590; Rent-a-Buddy at line 1248, a `.select()` chain, for a call at line 1386; and the variant ranges in the table below (PassportConsumerProjections 607-613, 666-672 and 770-773, plus computeTrustScore at rentABuddy line 1237) name unrelated code. No verdict rests on the numbers — every one of the seven is the same call it always was.)* But note what each actually ships:
 
@@ -235,7 +235,7 @@ There is one `buildTrust`; every consumer variant is projected from the one `Pas
 | Trips (`trips.ts:467`) | `trips` → `trustDomains` (`:770-773`) | **Yes** | **Yes** | **Yes** |
 | Full Passport / TrustScreen | aggregate | Yes | Yes | Yes |
 | Discovery search, Compass person card | `discovery_card` (`:607-613`) | No — label/publicLevel/confidence/strengths only | No (label is the honest "New Traveler") | Only `confidence` (P50) is wrong here, and #467 leaves it |
-| Rent-a-Buddy card | `buddy` (`:666-672`) + `computeTrustScore` (`rentABuddy.ts:1243`) | No | No (`score: null`, "New Traveler") | As discovery_card |
+| Rent-a-Buddy card | `buddy` (`:666-672`) + `computeTrustScore` (`rentABuddy.ts:1432#computeTrustScore(buddyUserId`) | No | No (`score: null`, "New Traveler") | As discovery_card |
 | Telegraph header, Safety | `telegraph`, `safety` | **No trust field at all** | No | No |
 
 So the lead "four new endpoints ship trust through `discovery_card`" is **false on measurement**:
@@ -1915,7 +1915,7 @@ the integration lead re-checked both findings personally before accepting them.
 **The rule reaches one route family, not the product.** Round 1 placed it in
 `lib/travelerVerification.ts#loadTravelerIdentity` on the stated reasoning that the helper had six
 consumers. **That premise is false.** `grep -rln loadTravelerIdentity --include=*.ts` returns four
-non-test files and all four are Rent-a-Buddy. Seven further age gates read
+non-test files and all four are Rent-a-Buddy (since 2026-12-29 only `routes/rentABuddy.ts` and `routes/rentABuddyRollout.ts` still call it; the short booking request reaches it through `enforceBookingCreationGates`). Seven further age gates read
 `profiles.date_of_birth` directly and call the helper **zero** times — measured, per file:
 
 | file | `date_of_birth` reads | `loadTravelerIdentity` calls |
@@ -1933,12 +1933,12 @@ birthday they typed and can RSVP to an 18+ meetup, accept an 18+ circle invite, 
 age-restricted event and its waitlist, be served adult media, and appear in age-restricted
 discovery. **`TV-5b` stays `NB`.**
 
-**A sibling booking route bypasses the gate that was fixed.**
-`artifacts/api-server/src/routes/rentABuddySpec.ts:399#router.post(` inserts a
+**A sibling booking route bypasses the gate that was fixed.** *(Closed since: the route has refused a verified minor before any launch control since 2026-09-15, and since 2026-12-29 it runs `enforceBookingCreationGates` itself. What follows is the finding as it was.)*
+`artifacts/api-server/src/routes/rentABuddySpec.ts:391#router.post("/rent-a-buddy/buddies/:buddyId/request"` inserts a
 `rent_buddy_bookings` row and never calls `enforceBookingCreationGates`, so it never reaches the
 new refusal; every age check it has sits inside its `if (launchCtrl)` branch. Verification proved
 a booking is seated for a verified minor when no launch control matches. The file states the
-invariant it breaks at `artifacts/api-server/src/routes/rentABuddy.ts:1788#no`.
+invariant it breaks at `artifacts/api-server/src/routes/rentABuddy.ts:1789#Invariant: no creation path may seat`.
 **Exposure is latent, not live:** the bypass branch requires `rent_buddy_launch_controls` to be
 empty and production holds 13 rows — and `identity_verifications` holds 0 rows with no configured
 provider, so the rule has never fired against real data at all.
@@ -3092,7 +3092,7 @@ line-neutrally (kill-switch refusal body names the switch; offer withdraw is
 compare-and-set on `pending`); the per-file argument is in this census's entry in
 `CENSUS_STALENESS_ACKNOWLEDGED.json`. The lines this census cites in them — the
 marketplace trust-score read behind A16, A17 and TV-U1, and
-`rentABuddySpec.ts:399#router.post(` — did not move.
+`rentABuddySpec.ts:391#router.post("/rent-a-buddy/buddies/:buddyId/request"` — did not move.
 
 **Controlled evidence only.** Route tests on a fake client
 (`artifacts/api-server/src/test/rentBuddyTestingModeWiring.test.ts`, RED 22/29 →
@@ -3963,7 +3963,7 @@ owner's 2026-10-04 answers are cited by their ids in `docs/ops/owner-decisions-2
    It is called from the shared gate stack
    (`artifacts/api-server/src/routes/rentABuddy.ts:1868#if (!await refuseKnownMinorTraveler(serviceClient, res, userId)) return false; if (!await requireVerifiedBookingParties`)
    and from the spec request path
-   (`artifacts/api-server/src/routes/rentABuddySpec.ts:510#} if (!await requireVerifiedBookingParties(serviceClient, res, { travelerId: auth.user.id, buddyUserId })) return;`).
+   (`artifacts/api-server/src/routes/rentABuddySpec.ts:498#if (!await enforceBookingCreationGates({`), which since 2026-12-29 runs that shared stack instead of calling the check itself.
    **Which restriction type covers booking is this lane's reading** of OD-TRUST-5's "limit each
    restriction to the actions … needed" (a booked meetup is hosted by the buddy and is a private plan
    for the traveller); it is recorded as a reading, not as an owner ruling.
@@ -4018,7 +4018,7 @@ approving `owner` or a policy-default source (4 red each), restoring full member
 
 ### 36.4 What would turn this red
 
-- `requireVerifiedBookingParties` removed from either call site: TRV2-08 returns to N.
+- `requireVerifiedBookingParties` removed from the shared gate stack, or that stack from any of the five creation paths: TRV2-08 returns to N. (Until 2026-12-29 the short request path had a call of its own.)
 - A Compass or Discovery action refusing a restricted user, with a test: TRV2-08 is a C candidate.
 - `provider_mode` defaulted, backfilled or written as `live` for an attempt made with a test key: every
   sandbox approval becomes a booking-grade identity, which is the bypass OD-PAY-10 forbids.
@@ -4145,7 +4145,7 @@ flag writers (F9) are not rows of this census. They are recorded in the lane rep
   (`artifacts/api-server/src/lib/restrictedAccountAccess.ts:60#Object.freeze({ method: "GET", path: "/api/appeals/me", why:`).
   A suspended or banned account the auth service still accepts reaches its own list, and RA1/RA2 cover the entry.
 - **TRV2-08's booking leg (F7).** Accepting a booking re-runs `requireBookingKyc` and `requireVerifiedBookingParties`.
-  A booking requested while both people were verified is not confirmed after either lapses.
+  A booking requested while both people were verified is not confirmed after either lapses. Since 2026-12-29 the same check also stands before a change of a booking that is already made is asked for, suggested or accepted, unless the change only makes it shorter or cheaper; the restriction sentences name booking, not changing a booking.
 - **D-24d (F12b).** `protectiveOnly` is driven with every capability true, and exactly the six safety capabilities
   survive. Adding `canMessage` to the protective set is now killed.
 
