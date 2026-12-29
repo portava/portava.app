@@ -859,3 +859,30 @@ describe("installed tax, booking decision and trip proposal checks", () => {
     });
   }
 });
+
+describe("4476 host selection after the proposed 4499", () => {
+  const file = "4476_telegraph_repeats_and_group_host.sql";
+  const later = "4499_telegraph_host_eligibility.sql";
+  const plan = (files: string[], source = sqlOf) => planPostconditionAmendments({
+    files: [file], applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS, sqlOf: source,
+  });
+  const original = "1a4fde66146a78c61b8035bdab444c62";
+  const installed = "095a3e372b808e6bea158000ecfc09d7";
+
+  it("checks the installed body in both the preflight and final assertions", () => {
+    const before = plan([file]), after = plan([file, later]);
+    assert.deepEqual(before.refused, []);
+    assert.deepEqual(after.refused, []);
+    assert.deepEqual(before.blocks.filter(b => b.text.includes(original)).map(b => b.line), [38, 256]);
+    assert.deepEqual(after.blocks, before.blocks.map(b => ({ ...b, text: b.text.replace(original, installed) })));
+  });
+
+  it("keeps the old checks if either source differs or a receipt is absent", () => {
+    for (const changed of [file, later]) {
+      const source = (f: string) => sqlOf(f) + (f === changed ? "\n-- unknown" : "");
+      for (const result of [plan([file, later], source), plan([file, later].filter(f => f !== changed))]) {
+        assert.ok(!result.blocks.some(b => b.text.includes(installed)));
+      }
+    }
+  });
+});

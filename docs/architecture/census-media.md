@@ -667,7 +667,7 @@ and can never inflate one.
 | MD212 | Created plans | **C** | north-star `media_plan`. |
 | MD213 | Started directions | **W** | `directions_tap` is in the batch allow-list (`mediaAnalyticsBatch.ts:47`) but the §45 `media_route` transition is declared *"reserved: no rail trigger yet"* (`mediaTelemetry.ts:69-71`) — the outcome name exists with no emitter. |
 | MD214 | Arrived / completed experience where safely measurable | **N** | `media_arrival` is likewise reserved with no emitter, and there is no arrival detector on any media path. |
-| MD215 | Views, Stamps, comments and shares remain social analytics but do not dominate the hierarchy | **W** | They dominate both places it matters: the ranker multiplies by `watchCompletionRate`/`qualifiedViewCount`/`rewatchRate` (`MediaFeedRankingService.ts:60-70`), and the shipped viewer's primary rail is Stamp/comment/save with compact counts (`WatchItemOverlay.tsx:397-431`, `:134` `formatCompactCount`). |
+| MD215 | Views, Stamps, comments and shares remain social analytics but do not dominate the hierarchy | **W** | They dominate both places it matters: the ranker multiplies by `watchCompletionRate`/`qualifiedViewCount`/`rewatchRate` (`MediaFeedRankingService.ts:60-70`), and the shipped viewer's primary rail is Stamp/comment/save with compact counts (`WatchItemOverlay.tsx:410#formatCompactCount(item.stampItCount!)`, `WatchItemOverlay.tsx:137#formatCompactCount(count)`). |
 
 ### §27 People Lens · §28 Object Semantics · §29 Passport Boundary · §30 My World
 
@@ -1427,7 +1427,7 @@ Both halves are wrong. At `3eaf2436f`, `post_hides` had **one writer and three r
 | READER | the following feed — `artifacts/api-server/src/routes/posts.ts:1237#.from("post_hides")` |
 | READER | the global feed — `artifacts/api-server/src/routes/posts.ts:1379#.from("post_hides")` |
 | READER | Pulse — `artifacts/api-server/src/routes/pulse.ts:184#const { data: hiddenRows } = await sc` |
-| CLIENT | `travel-buddy-standalone/src/services/posts.ts:701#export async function hidePost` , called from `travel-buddy-standalone/src/components/PulseFeedCard.tsx:147#const ok = await hidePost(item.id);` |
+| CLIENT | `travel-buddy-standalone/src/services/posts.ts:701#export async function hidePost` , called from `travel-buddy-standalone/src/components/PulseFeedCard.tsx:141#const ok = await hidePost(item.id);` |
 | TEST | `artifacts/api-server/src/test/postHide.test.ts:5#- Authenticated user can hide a post (upserts into post_hides, returns { hidden: true })` |
 
 ### 10.1 How the error was made, because the method is the point
@@ -3433,7 +3433,7 @@ and each says which.
 | MD29 | **W** | The dashboard is built; it is not the default page. | F1, as MD1. | As MD1. |
 | MD87 | **W** | Inside the shell every open is now an entry context — this pass closed the last generic open, NOW's "Changing now" cards (mC58/mC59). The viewer a user reaches is still the shipped `/media-viewer/[id]` from the Watch feed. | F1, and Watch-feed opens routed through an entry context rather than the paging player. | Integration owner + owner decision (Watch is the shipped surface). |
 | MD286 | **W** | Vertical autoplay is the seeded default (`artifacts/api-server/src/migrations/2037_media_tab_flags.sql:17#'MEDIA_VIEW_MODE_FULLSCREEN_ENABLED',`, seeded true). | That seed off or the default not `'watch'`, evidenced by the seed row and the store default. | Integration owner + owner decision. |
-| MD408 | **W** | The shipped overlay renders Stamp/comment/save counts as its primary rail (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:413#formatCompactCount(item.stampItCount!)`). Removing them changes the LIVE surface, which is a product decision, not a lane's. | The count rail no longer primary on the shipped overlay, or F1. | Owner decision, then the client lane. |
+| MD408 | **W** | The shipped overlay renders Stamp/comment/save counts as its primary rail (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:410#formatCompactCount(item.stampItCount!)`). Removing them changes the LIVE surface, which is a product decision, not a lane's. | The count rail no longer primary on the shipped overlay, or F1. | Owner decision, then the client lane. |
 | MD412 | **W** | Compass is a primary control in the dark rail and absent from the shipped overlay. | Compass primary on the surface that ships, or F1. | Owner decision + client lane. |
 | MD419 | **W** | F2 — the forbidden feed is built and is the default. | The full-screen paging feed is not the seeded default mode. | Integration owner + owner decision. |
 | MD424 | **W** | F2 — Stamp is the first and largest control on the default surface. | The Stamp/count rail is not the primary overlay. | Owner decision + client lane. |
@@ -3856,7 +3856,7 @@ renders only ids it knows and silently hid every other one (see §21.6):
 `travel-buddy-standalone/src/features/media/services/mediaActions.ts:674#export async function openDirectionsForPlace(` opens directions and calls back ONLY after the maps app opened, where the
 rail records Directions started and Media → Route `travel-buddy-standalone/src/features/media/components/MediaActionRail.tsx:243#void openRailDirections(exec.placeId, () => {`; the tap-time
 emission skips it `travel-buddy-standalone/src/features/media/components/MediaActionRail.tsx:159#if (emitsNorthStarOnTap(action.id)) emitMediaNorthStar(record, action.id, northStarCtx);`; `travel-buddy-standalone/src/features/media/telemetry/mediaTelemetry.ts:249#export const NORTH_STAR_ON_COMPLETION`. The Telegraph share goes through
-the existing share sheet as an object REFERENCE `travel-buddy-standalone/src/features/media/components/MediaActionRail.tsx:447#<TelegraphObjectShareSheet mediaId={mediaId} object={shareObject}`, `travel-buddy-standalone/src/components/ShareSheet.tsx:321#return sendSharedReference(threadId, reference` (which calls `travel-buddy-standalone/src/features/telegraph/sharing/sendSharedCard.ts:121#await shareObjectIntoThread(threadId, objectType, objectId`). Do This
+the existing share sheet as an object REFERENCE `travel-buddy-standalone/src/features/media/components/MediaActionRail.tsx:447#<TelegraphObjectShareSheet mediaId={mediaId} object={shareObject}`, `travel-buddy-standalone/src/components/ShareSheet.tsx:340#return sendSharedReference(threadId, reference` (which calls `travel-buddy-standalone/src/features/telegraph/sharing/sendSharedCard.ts:121#await shareObjectIntoThread(threadId, objectType, objectId`). Do This
 Experience shows the compiled plan and writes TENTATIVE items into one trip the
 user picks, only a trip the server named `travel-buddy-standalone/src/features/media/components/MediaActionPanels.tsx:142#export function TripChoicePanel(props:`, `travel-buddy-standalone/src/features/media/services/mediaActions.ts:775#export function planItemsFromCompiledPlan(`, `travel-buddy-standalone/src/features/media/services/mediaActions.ts:798#export async function applyCompiledPlan(`.
 Save Route completes each coordinate-free stop through the canonical place record,
@@ -3883,7 +3883,7 @@ saved from media `artifacts/api-server/src/routes/routePlan.ts:316#recordMediaEv
 emitted where the viewer did the thing, through `travel-buddy-standalone/src/features/media/telemetry/mediaTelemetry.ts:316#export function emitMediaSignal(` (forbidden-key
 guard included) and a non-hook sender `travel-buddy-standalone/src/services/mediaInteractions.ts:123#export async function recordMediaSignal(`: Comment only on a comment the
 server ACCEPTED, and only from the media comment sheet `travel-buddy-standalone/src/components/media/MediaCommentSheet.tsx:38#onCommentPosted={() => emitMediaSignal(mediaSignalRecorder, 'comment'`; Profile open
-`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:216#'profile_open'` and Place open `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:223#'place_open'` from the Watch overlay;
+`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:213#'profile_open'` and Place open `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:220#'place_open'` from the Watch overlay;
 Hidden Gem opened `travel-buddy-standalone/src/components/media/GemsFeed.tsx:248#'gem_open'`; Visual opportunity opened from the NOW lens's
 three card kinds `travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:136#'visual_opportunity_open', { surface: 'now_zone' }`. Tests: `src/test/mediaOutcomeSignals.test.ts`
 (15 cases, route-level where the route could be mounted) and the client suite.
@@ -3911,7 +3911,7 @@ co-host or are going to, near the post's own time — one predicate
 `artifacts/api-server/src/lib/mediaEventLinks.ts:72#export async function listLinkableEvents(` both OFFERS the action `artifacts/api-server/src/services/media/MediaActionResolver.ts:1096#id: "link_event",` and ACCEPTS the write
 `artifacts/api-server/src/routes/mediaActions.ts:565#"/media/:id/event-link",`, `artifacts/api-server/src/lib/mediaEventLinks.ts:140#.upsert({ post_id: postId, event_id: eventId }`. Dark behind `MEDIA_WORLD_SHELL_ENABLED`, like the rail
 that offers it. The ratchet entry is struck (the entry that followed it is now at
-`artifacts/api-server/src/scripts/checkWriterlessReads.ts:140#compass_user_profiles: {`). Client: `travel-buddy-standalone/src/features/media/services/mediaActions.ts:884#export async function linkMediaToEvent(`, `travel-buddy-standalone/src/features/media/components/MediaActionPanels.tsx:457#const r = await linkMediaToEvent(mediaId, eventId, { signal: request.context.signal });`. Test:
+`artifacts/api-server/src/scripts/checkWriterlessReads.ts:140#compass_user_profiles: {`). Client: `travel-buddy-standalone/src/features/media/services/mediaActions.ts:884#export async function linkMediaToEvent(`, `travel-buddy-standalone/src/features/media/components/MediaActionPanels.tsx:460#const r = await linkMediaToEvent(mediaId, eventId, { signal: request.context.signal });`. Test:
 `src/test/mediaEventLink.test.ts` (12 cases, route-level included).
 
 ### 21.2 Mutations, every one run on the final tree, and what each turned red
@@ -7400,9 +7400,9 @@ own formulas, and the test then measured each chosen value independently.
 
 | Surface | Line | Chosen | Tightest pair: before → after |
 | --- | --- | --- | --- |
-| Backing under the left column (name, handle, follow, caption, hashtags, chips, audio, featured badge, verified mark, quick actions) | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:495#paddingRight: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 12 pairs, each at 1.00 before; tightest after: featured badge 4.54 |
-| Backing under the action rail; idle stamp icon white (it was the shared StampIcon's `mute`) | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:618#backgroundColor: 'rgba(17,17,15,0.80)',`, `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:403#color={stampVisualIsStamped ? color.signal : '#fff'}` | 0.80 | 6 pairs at 1.00 before; tightest after: saved bookmark (`signal`) 3.11 |
-| Create button: a light wash became ink | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:602#backgroundColor: 'rgba(17,17,15,0.58)',` | 0.58 | 1.00 → 4.62 |
+| Backing under the left column (name, handle, follow, caption, hashtags, chips, audio, featured badge, verified mark, quick actions) | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:493#paddingRight: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 12 pairs, each at 1.00 before; tightest after: featured badge 4.54 |
+| Backing under the action rail; idle stamp icon white (it was the shared StampIcon's `mute`) | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:616#backgroundColor: 'rgba(17,17,15,0.80)',`, `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:400#color={stampVisualIsStamped ? color.signal : '#fff'}` | 0.80 | 6 pairs at 1.00 before; tightest after: saved bookmark (`signal`) 3.11 |
+| Create button: a light wash became ink | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:600#backgroundColor: 'rgba(17,17,15,0.58)',` | 0.58 | 1.00 → 4.62 |
 | Video cell failure overlay | `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:248#backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 3.34 → 4.59 |
 | Video cell buffering spinner on a badge | `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:224#<View style={tailStyles.spinnerBadge}>`, `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:264#spinnerBadge: { padding: 10, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.52)' },` | 0.52 | 1.00 → 3.04 |
 | Feed progress track: a light wash became an ink track | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:734#backgroundColor: 'rgba(17,17,15,0.80)',` | 0.80 | fill 1.00 → 3.11 |
@@ -11695,26 +11695,26 @@ server reads the fourth through `isFlagEnabled`.
 **F2 overlay: `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` (3341).**
 - *Unbuilt before:* Watch had one overlay. Its Stamp is the first and largest
   control and carries counts,
-  `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:413#formatCompactCount(item.stampItCount!)`.
+  `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:410#formatCompactCount(item.stampItCount!)`.
   It had no Compass control.
 - *Built:* the flag is read once per overlay,
-  `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:181#const contextFirst = useMediaSurfaceDecisions().contextOverlay;`.
+  `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:183#const contextFirst = useMediaSurfaceDecisions().contextOverlay;`.
   When it is on:
   - Ask Compass is the first rail control and the largest, a 52 pt onInk disc
     with a label,
-    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:398#{contextFirst ? <ContextCompassButton item={item} /> : null}`.
+    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:395#{contextFirst ? <ContextCompassButton item={item} /> : null}`.
     It hands the media id and the §15 rail's prompt to Compass, exactly as the
     rail does.
   - Stamp, comment and save keep their controls and lose their counts,
-    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:404#count={contextFirst ? undefined : stampVisualCount}`.
+    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:401#count={contextFirst ? undefined : stampVisualCount}`.
     The Stamp It count is not drawn:
-    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:410#{!contextFirst && (item.stampItCount ?? 0) > 0 ? (`.
+    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:407#{!contextFirst && (item.stampItCount ?? 0) > 0 ? (`.
   - The left column opens on the place, ahead of the creator:
-    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:269#{contextFirst ? <ContextPlaceHeader item={item} /> : null}`.
+    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:266#{contextFirst ? <ContextPlaceHeader item={item} /> : null}`.
     Tapping it opens that place's perspectives through the §14 entry context,
     on this perspective, falling back to the place screen when there is nothing
     to stage:
-    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:707#void openPlaceByIdPerspectives(placeId,`.
+    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:706#void openPlaceByIdPerspectives(placeId,`.
 
 **F2 autoplay: `MEDIA_WATCH_TAP_TO_PLAY_ENABLED` (3342).**
 - *Unbuilt before:* two paths play a cell with no tap. Viewability makes a
@@ -11908,12 +11908,12 @@ done for every row, and MD435 keeps an owner definition that no flag settles.
 | MD3 | W | **W** | IMPLEMENTATION done: the tab can open on a surface with no infinite feed. **ACTIVATION: as MD1, owner decision F1.** |
 | MD11 | W | **W** | IMPLEMENTATION done: the reached surface can be the outcome-ranked shell (F1), and Watch itself can be ranked by the §24 stage, which reads no watch time (`artifacts/api-server/src/routes/mediaFeed.ts:1798#const capped = watchStage24 ? await orderWatchCandidatesByStage24(`). **ACTIVATION: `MEDIA_TAB_WORLD_DEFAULT_ENABLED` = true with `MEDIA_WORLD_SHELL_ENABLED` = true, owner decision F1; for the Watch half, `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true, owner decision F2.** |
 | MD29 | W | **W** | IMPLEMENTATION done: the dashboard is the tab's opening page when F1 is on (`travel-buddy-standalone/src/features/media/screens/MediaWorldTabSurface.tsx:39#headerAccessory={modeSwitcher}`). **ACTIVATION: as MD1, owner decision F1.** |
-| MD87 | W | **W** | IMPLEMENTATION done: under F1 every open is a §14 entry context; under the F2 overlay a Watch place open goes through the entry context (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:707#void openPlaceByIdPerspectives(placeId,`). **ACTIVATION: F1 flags as MD1, and `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true, owner decisions F1 and F2.** The Grid tile's `/media-viewer/[id]` is untouched; it gains the §15 rail only with the shell flag (§19.6). |
+| MD87 | W | **W** | IMPLEMENTATION done: under F1 every open is a §14 entry context; under the F2 overlay a Watch place open goes through the entry context (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:706#void openPlaceByIdPerspectives(placeId,`). **ACTIVATION: F1 flags as MD1, and `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true, owner decisions F1 and F2.** The Grid tile's `/media-viewer/[id]` is untouched; it gains the §15 rail only with the shell flag (§19.6). |
 | MD215 | W | **W** | IMPLEMENTATION done: the watch multipliers are replaced by the §24 stage behind a flag, and the count rail is demoted behind a flag. **ACTIVATION: `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true AND `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true, owner decision F2.** |
 | MD286 | W | **W** | IMPLEMENTATION done: the default can be not-Watch (F1). **ACTIVATION: `MEDIA_TAB_WORLD_DEFAULT_ENABLED` = true with `MEDIA_WORLD_SHELL_ENABLED` = true (owner decision F1), or `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED` = false (owner decision F2).** The RED WHEN reads "that seed off or the default not 'watch'", and either satisfies it. |
 | MD402 | W | **W** | IMPLEMENTATION done: the reached surface can optimise neither minutes, scroll depth nor autoplay (F1), and Watch itself can drop all three (F2 ranker and autoplay flags). **ACTIVATION: F1 flags as MD1, owner decision F1; for Watch, `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true and `MEDIA_WATCH_TAP_TO_PLAY_ENABLED` = true, owner decision F2.** |
-| MD408 | W | **W** | IMPLEMENTATION done: an overlay with no Stamp, comment, save or Stamp It count (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:404#count={contextFirst ? undefined : stampVisualCount}`). **ACTIVATION: `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true (owner decision F2), or the F1 flags.** |
-| MD412 | W | **W** | IMPLEMENTATION done: Compass is the first and largest Watch control (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:398#{contextFirst ? <ContextCompassButton item={item} /> : null}`). **ACTIVATION: `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true (owner decision F2), or the F1 flags.** |
+| MD408 | W | **W** | IMPLEMENTATION done: an overlay with no Stamp, comment, save or Stamp It count (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:401#count={contextFirst ? undefined : stampVisualCount}`). **ACTIVATION: `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true (owner decision F2), or the F1 flags.** |
+| MD412 | W | **W** | IMPLEMENTATION done: Compass is the first and largest Watch control (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:395#{contextFirst ? <ContextCompassButton item={item} /> : null}`). **ACTIVATION: `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true (owner decision F2), or the F1 flags.** |
 | MD419 | W | **W** | IMPLEMENTATION done: the paging feed need not be the default mode. **ACTIVATION: F1 flags as MD1 (owner decision F1). Strict reading (no such feed at all): `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED` = false, existing flag, no code, owner decision F2.** |
 | MD424 | W | **W** | IMPLEMENTATION done: Stamp is neither first nor largest, and carries no count, on the context overlay. **ACTIVATION: `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true, owner decision F2.** |
 | MD425 | W | **W** | IMPLEMENTATION done: no cell plays without a tap (`travel-buddy-standalone/src/components/media/WatchFeedList.tsx:103#const [playbackState, setPlaybackState] = useState({`), and the default surface can be the shell, which has no autoplay. **ACTIVATION: `MEDIA_WATCH_TAP_TO_PLAY_ENABLED` = true (owner decision F2), or the F1 flags.** |
@@ -12706,13 +12706,13 @@ for it, so the H8 frames are unchanged.
 | 375×667, on | y 50–547 | y 503–555 | The same. A tap on "Ask Compass" lands on the header bar ("Watch"). |
 
 **Fix.** It is one hook, called on an existing blank line:
-`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:240#const rail = useWatchRailFit(insets.top, bottomPad, contextFirst);`.
+`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:237#const rail = useWatchRailFit(insets.top, bottomPad, contextFirst);`.
 It is applied to the rail at
-`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:398#onLayout={rail.onLayout} testID="watch-action-rail"`.
+`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:395#onLayout={rail.onLayout} testID="watch-action-rail"`.
 1. **The lift.** The rail's bottom edge now starts `space.sm` above the FAB's
    top edge. It is a `marginBottom` on the rail over the row's `bottomPad`,
    so the left column does not move:
-   `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:783#return { style: { marginBottom: railBottom - bottomPad, gap }, onLayout };`.
+   `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:782#return { style: { marginBottom: railBottom - bottomPad, gap }, onLayout };`.
    It uses the FAB's own inset hook, so insets and a layover pill lift both.
 2. **The fit.** The rail's top edge should stay below the header
    (`getOverlayHeaderTotalHeight`) and the mode selector (4 below it, 46
@@ -12720,7 +12720,7 @@ It is applied to the rail at
    - The rail is measured once through `onLayout`, gaps excluded.
    - If that height would cross the line, the gaps shrink from `space.xl`
      (24) toward `space.xs` (4):
-     `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:787#export function watchRailGap(budget: number, content: number, gaps: number): number {`.
+     `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:786#export function watchRailGap(budget: number, content: number, gaps: number): number {`.
    - Where the rail fits, the gap stays 24, as today.
 
 **After.** Every control is tappable at its centre in every case.
@@ -12929,7 +12929,7 @@ The api-server checks are in the report that carries this section.
 
 | File | Change |
 | --- | --- |
-| `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:240#const rail = useWatchRailFit` | The rail's lift and fit. Line-neutral, with a hook and a helper appended. |
+| `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:237#const rail = useWatchRailFit` | The rail's lift and fit. Line-neutral, with a hook and a helper appended. |
 | `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:102#const tabBarClearance` | The bottom content's tab-bar clearance. Line-neutral. |
 | `travel-buddy-standalone/app/media-viewer/[id].tsx:898#function pageDotWindow` | The nine-dot window. Line-neutral, with constants and a helper appended. |
 | `travel-buddy-standalone/src/components/media/GridTile.tsx:325#function verifiedStampMaxWidth` | The verified stamp's width. Line-neutral, with a constant and a helper appended. |
@@ -13032,7 +13032,7 @@ withhold the venue for everything else, an unknown mode included.
   - The client maps `locationName` to the card's `neighborhood`
     (`travel-buddy-standalone/src/services/pulse.ts:170#neighborhood: p.locationName ?? undefined,`),
     and the card renders it as the location chip
-    (`travel-buddy-standalone/src/components/PulseFeedCard.tsx:234#const chipLabel   = item.venueName ?? item.neighborhood ?? item.city;`).
+    (`travel-buddy-standalone/src/components/PulseFeedCard.tsx:230#const chipLabel   = item.venueName ?? item.neighborhood ?? item.city;`).
     The venue reached the screen.
 - **Discovery "Live from events"** (`lib/eventPostsDiscovery.ts`). Its one
   caller is GET /discovery/feed, for a signed-in viewer only
@@ -13658,7 +13658,7 @@ service_role privilege.
 | Exact position and presence evidence: the §42.6 item 5 minimum | `user_gps_lat`, `user_gps_lng`, `original_lat`, `original_lng`, `geog`, `location_distance_meters`, `exited_geofence_at`, `delayed_location_reason` | No mode makes these public. Neither post column list the API serves (the public one, and the owner's pending list) includes any of the eight, and the first says why (`artifacts/api-server/src/routes/posts.ts:354#NEVER include original_lat/original_lng or`). |
 | The place, which the API decides row by row | `location_name`, `location_place_id`, `location_lat`, `location_lng`, `public_lat`, `public_lng`, `public_location_label`, `venue_id`, `venue_name`, `canonical_location_id`, `canonical_place_id`, `perspective_vantage` | For a non-owner, mapPublicPost withholds the venue by mode and release, and the gem gate coarsens it by a second table. A grant cannot see the row. `perspective_vantage` is served "ONLY where the viewer may be told the place" (`artifacts/api-server/src/migrations/3352_media_perspective_vantage.sql:26#a vantage is served ONLY where the viewer may be told the place.`). |
 | City and country | `location_city`, `location_country` | The API serves these only on rows it serves. RLS also admits a delayed post still pending, and there the city is where its author is now. |
-| Delayed-publication and privacy state | `location_privacy_mode`, `location_sensitivity_level`, `post_status`, `geofence_radius_meters`, `publish_after_exit`, `publish_after_time`, `publish_eligible_at`, `published_at` | They show that a place is being withheld, how, and until when. `post_status = 'pending_location_exit'` means the author has not left yet. `publish_eligible_at` is the exit time plus a fixed window (`artifacts/api-server/src/routes/location.ts:626#Sets exited_geofence_at on the post and computes publish_eligible_at =`), so it discloses the private `exited_geofence_at`. |
+| Delayed-publication and privacy state | `location_privacy_mode`, `location_sensitivity_level`, `post_status`, `geofence_radius_meters`, `publish_after_exit`, `publish_after_time`, `publish_eligible_at`, `published_at` | They show that a place is being withheld, how, and until when. `post_status = 'pending_location_exit'` means the author has not left yet. `publish_eligible_at` is the exit time plus a fixed window (`artifacts/api-server/src/routes/location.ts:669#Sets exited_geofence_at on the post and computes publish_eligible_at =`), so it discloses the private `exited_geofence_at`. |
 | Location verification | `location_source`, `location_verified`, `location_verified_at`, `geotag_verified`, `geotag_credit_awarded` | They say the author was physically at the tagged place, which may be withheld, and when. |
 
 Two columns are optional: `tombstoned_at` (2141) and `perspective_vantage`
@@ -16027,7 +16027,7 @@ happened, which a screen would have repeated to the admin.
 
 - **Server, two honest answers, line-neutral in the route file.**
   `recordAdminVerification` now checks its status UPDATE and says whether a gem was found
-  (`artifacts/api-server/src/services/hiddenGems/HiddenGemVerificationService.ts:364#if (updErr) throw updErr;`);
+  (`artifacts/api-server/src/services/hiddenGems/HiddenGemVerificationService.ts:370#if (updErr) throw updErr;`);
   the route answers 404 for a gem id that matches nothing and `db_error` for a refused write
   (`artifacts/api-server/src/routes/hiddenGems.ts:1567#const gemFound = await recordAdminVerification(`).
   `setGuideStatus` returns the updated row or null and throws on a refused write

@@ -664,6 +664,20 @@ It does not compare what a trigger function in turn uses, columns, constraints a
 
 ### What stops a rollback on a database in use
 
+The following nine files are local proposals outside the approved 151. For a database that has all nine, undo them in reverse installation order before reverting their prerequisites. Restore compatible application code first. Each of 4497 through 4500 requires its exact ledger checksum. Stop and inspect any different function, view, trigger or default before reversing it.
+
+| Proposal | Conditions for reversal |
+| --- | --- |
+| 4501 | The switch-off function must still match. Export the timestamps first if they are needed. Reinstallation cannot recover them. |
+| 4500 | Restore the former trigger and index only after resolving conflicting private copies. The script refuses to choose a member’s copy. |
+| 4499 | The host selection function must have a recognized body and the restored permissions must pass verification. |
+| 4498 | Both momentum defaults must match. Undo later default changes first. Existing identifiers remain. |
+| 4497 | Undo later edits to the graph observations view first. Reversal verifies the restored view definition. |
+| 4490 | The disruption procedure must match this version. Reversal removes the atomic operation and keeps past reports. |
+| 4488 | The snapshot function must still match. Previous copies keep their contents. |
+| 4487 | The invitation slot reconciliation function must still match. Restore it before backing out its prerequisites. |
+| 4486 | The removal function must still match. Reversing the function does not reinstate removed travellers. |
+
 For the [approved 151-file list](dec29-through-4496.md#recovery), first reverse 4496, 4495, 4494 and 4493. Insert 4465, 4464 and 4463 after 4467 in the sequence below. Pause the affected writers and check which receipts predate the change. Each reversal checks its receipt and refuses a mismatch.
 
 | Candidate addition | What stops reversal or survives it |

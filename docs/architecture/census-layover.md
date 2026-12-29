@@ -10440,7 +10440,7 @@ ledger that filters by the columns each read names
 ### §69.3 Recorded limits (they do not block L99 under its wording; they are stated, not moved)
 
 - **Two edits of the traveller reach step 8 and its notice (corrected 2026-12-28):** the PATCH window edit, and linking a layover to its flights when that moves its times (`artifacts/api-server/src/routes/layoverJourney.ts:171#return { replan: await replanAfterSessionEdit(`). A reported disruption still does not: `POST /airport/sessions/:id/disruption` moves the departure
-  (`artifacts/api-server/src/routes/airport.ts:1567#const edited = await updateSessionTimes(sc, session, user.id, {`) with
+  (`artifacts/api-server/src/routes/airport.ts:1567#await moveDepartureAndRecord(sc, session,`) with
   no replan and no step 8. A disruption the traveller reports can change the required action with no warning and no
   ledger row.
 - **External events do not notify.** `layover_event_ingest_enabled` (2981) is seeded FALSE and is absent from the
@@ -13552,7 +13552,7 @@ the change is in census-trips, "Correction (2026-12-24, TR425)".
 - **A flight that changes moves the right layover.** A change made by a person moves that person's own layover; an approved
   feed moves every layover on the flight, each as its own traveller's (`artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:509#E1 the flight is rescheduled`,
   `artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:304#M11 an approved feed that moves every layover on a flight`). A flight that is taken out of
-  the trip leaves the layover running and says so (`artifacts/api-server/src/services/airport/LayoverFlightLinkSync.ts:182#export async function noteFlightRemoved(`).
+  the trip leaves the layover running and says so (`artifacts/api-server/src/services/airport/LayoverFlightLinkSync.ts:188#export async function noteFlightRemoved(`).
 
 No safety number is computed on the trip's side: the trip shows where a layover sits and when it ends, never whether there
 is time to leave the airport (L11's second half).
@@ -13649,7 +13649,7 @@ Nothing was run on a device or in production for this review.
 
 ## Source review, 29 December 2026
 
-A repeated start can recover the earlier session and preserve a later constraint declaration. A flight change can still update a session on the return journey. When disruption reports race, the service decides again against the newer record. Migration 4477 supplies the atomic comparison. Earlier schemas use an additional read. See `artifacts/api-server/src/services/airport/LayoverSessionService.ts:1334#function createSessionWrite`, `artifacts/api-server/src/services/airport/LayoverFlightLinkSync.ts:120#r.status === "returning"` and `artifacts/api-server/src/services/airport/layoverSafeReturnDisruption.ts:328#function recordDisruptionState`.
+A repeated start can recover the earlier session and preserve a later constraint declaration. A flight change can still update a session on the return journey. When disruption reports race, the service decides again against the newer record. Migration 4477 supplies the comparison. The proposed 4490 also saves the departure change and its report together. When the newer procedure is unavailable the route falls back to separate updates. See `artifacts/api-server/src/services/airport/LayoverSessionService.ts:1334#function createSessionWrite`, `artifacts/api-server/src/services/airport/LayoverFlightLinkSync.ts:82#row.status === "returning"` and `artifacts/api-server/src/services/airport/layoverSafeReturnDisruption.ts:337#function recordDisruptionState`.
 
 A newer snapshot can support a selected plan if its conditions and deadline still hold. While returning, the traveller can stop an existing share. They cannot start a new share from that control. Another outing requires evidence of airport reentry followed by a return landside. See `artifacts/api-server/src/services/airport/LayoverExperiencePlans.ts:180#function holdsInNewerSnapshot`, `travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:93#canStop && shareEnabled` and `artifacts/api-server/src/services/airport/LayoverSafeReturnService.ts:789#function inTheCityAgain`.
 

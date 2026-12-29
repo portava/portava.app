@@ -1598,13 +1598,13 @@ listed in §4.3.
   (`lib/liveReferenceMessages.ts:167#subtype`) — membership on ITS thread,
   a non-member answered exactly as an absent card so membership is not
   disclosed (`routes/telegraphLiveReferences.ts:223#not_found`;
-  `test/telegraphLiveReferencesRoute.test.ts:496#absent`), the stored body
+  `test/telegraphLiveReferencesRoute.test.ts:531#absent`), the stored body
   parsed, then the current envelopes through the same gate and the
   comparison (`routes/telegraphLiveReferences.ts:246#compareLiveReference`;
   `routes/telegraphLiveReferences.ts:247#current`), or the refused
   comparison when live intelligence is not servable
   (`routes/telegraphLiveReferences.ts:243#refusedComparison`;
-  `test/telegraphLiveReferencesRoute.test.ts:491#null`). The wire carries
+  `test/telegraphLiveReferencesRoute.test.ts:526#null`). The wire carries
   the current claims only through that gate; nothing person-shaped is on it
   (`test/telegraphLiveReferencesRoute.test.ts:305#forbidden`). Registered at
   the tail of `routes/index.ts:388#telegraphLiveReferencesRouter`.

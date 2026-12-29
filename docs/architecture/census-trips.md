@@ -696,7 +696,7 @@ Nothing in this section exists. The evidence is one grep, run over
 | TR55 | …validates dependent commitments | **N** | No commitments exist (TR15). |
 | TR56 | …validates sensitive-domain boundaries | **W** | Partially, by construction rather than by a validator: `trip_documents` and crew location have their own routes with their own gates (`routes/tripCrewLocation.ts:170-174`), so a plan write cannot touch them. There is no boundary *check* — there is simply no shared write path that could cross one. |
 | TR57 | Successful commands write canonical state plus an immutable domain event in the same transaction where feasible | **C** | **Moved N→C.** The row said "No event is written by any trip mutation." One plpgsql function does both writes in one transaction: `2590_trip_kernel_add_plan_attachment_columns.sql:798#version` bumps `trips.version` and `:804#trip_events` appends the event, with the outbox row at `:818#trip_outbox`. `logActivity` — the thing the row measured — is no longer the nearest artifact. |
-| TR63 + TR67 | §4.2 domain events `trip.participant_joined` and `trip.trip_completed` | **W** ×2 | `trip_activity_log` (`0079_trip_sub_tables.sql:240-247`) records these two through `logActivity` (`routes/trips-expansion.ts:55-66`): `join_request_approved` at `:745`, `joined_via_invite_link` at `:1386`, `trip_completed` at `:524`. **W** because the row carries no aggregate version, no sequence, no causation/correlation id and no schema version, and is written best-effort **outside** the transaction (`:62-65` `.then(undefined, () => {})`). |
+| TR63 + TR67 | §4.2 domain events `trip.participant_joined` and `trip.trip_completed` | **W** ×2 | `trip_activity_log` (`0079_trip_sub_tables.sql:240-247`) records these two through `logActivity` (`routes/trips-expansion.ts:142#async function logActivity(`). See `routes/trips-expansion.ts:1149#"join_request_approved"`, `routes/trips-expansion.ts:1858#"joined_via_invite_link"` and `routes/trips-expansion.ts:753#"trip_completed"`. **W** because the row carries no aggregate version, no sequence, no causation/correlation id and no schema version, and is written best-effort **outside** the transaction (`:62-65` `.then(undefined, () => {})`). |
 | TR58–TR62 + TR64–TR66 | §4.2 domain events `trip.plan_added` · `plan_moved` · `plan_confirmed` · `commitment_at_risk` · `free_window_created` · `proposal_accepted` · `stage_started` · `trip_disrupted` | **N** ×8 | None is emitted anywhere. Note the structural reason for the first three: `logActivity` is defined in `routes/trips-expansion.ts` and **every plan route lives in `routes/trips.ts`**, which never imports it — so no plan mutation logs anything at all. The other five have no underlying concept (commitments, free windows, proposals, stages, disruption). |
 | TR68 | The `TripEvent` envelope | **C** | **Moved N→C.** The row compared `trip_activity_log`'s six columns to the envelope's thirteen. The envelope is not that table: `2420_trip_kernel_foundation.sql:101#trip_events` carries event_id, trip_id, aggregate_version, sequence, type, actor_user_id, causation_id, correlation_id, payload, schema_version, occurred_at and recorded_at, append-only by trigger. |
 | TR69 | `aggregateVersion` on every event | **C** | **Moved N→C.** `2420_trip_kernel_foundation.sql:104#aggregate_version`, NOT NULL, with `trip_events_positive` requiring it > 0. |
@@ -949,7 +949,7 @@ PHOTO, EXPLORE, PLAY, LEARN, NIGHTLIFE, TRANSIT) appear nowhere as a vocabulary.
 | TR256 | Layer: hotel/private anchors, **access controlled** | **W** | The control exists at the item level: `trip_plan_items.location_is_private` and `0010:22-23`'s coordinate prohibition, plus the crew card's hotel-blur (`domain/trips/services/tripCrewLocation.ts:56-58`, `resolveExactCoords` at `:309#resolveExactCoords`). There is no *anchor* concept and no projection-level exclusion rule — the safety depends on each writer setting a flag. |
 | TR257 | Layer: active plans | **W** | `GET /trips/:tripId/plan/map` returns plan items; "active" cannot be expressed (no IN_PROGRESS, TR46). |
 | TR258 | Layer: confirmed commitments | **N** | TR122. |
-| TR259 | Layer: saved ideas | **C** | `trip_saved_places` (TR25), served at `routes/trips-expansion.ts:2666#trip_saved_places`, rendered by `src/hooks/useTripSavedPlaces.ts` on the trip page. |
+| TR259 | Layer: saved ideas | **C** | `trip_saved_places` (TR25), served at `routes/trips-expansion.ts:2669#trip_saved_places`, rendered by `src/hooks/useTripSavedPlaces.ts` on the trip page. |
 | TR260 | Layer: crew presence summaries | **C** | `GET /trips/:tripId/crew/map` (`routes/tripCrewLocation.ts:288#crew/map`) returns per-member summary cards with no coordinates unless a live-share grant exists — a summary layer in the spec's sense; `CrewMapSection.tsx:40-56#DensityMap` renders it as a density map with no SDK and no exact positions. |
 | TR261 | Layer: route chains | **W** | `route_plans` + `route_stops` + `route_legs` (`0058_trip_flow.sql:9,57,102`) are a chain and are a **parallel itinerary system**: `route_plans.trip_id` is nullable (`:12`), ~~the RLS policy is owner-only (`:29` `route_plans_owner_select`), so a trip's crew cannot see the trip's own route chain~~ — **STRUCK, see §32**: `route_plans_member_select` (`:32`), `route_stops_member_select` (`:86#route_stops_member_select`) and `route_legs_member_select` (`:128#route_legs_member_select`) all exist and RLS policies are a UNION. The row stays W for TR437's actual reason — a parallel itinerary attached through a nullable `trip_id` — and it is now a live layer in the §14.1 projection. See TR437. |
 | TR262 | Layer: meetup points | **W** | `trip_plan_items.category = 'meeting_point'` (`0010:11`) is a label on an ordinary item; there is no meetup object with participants, arrival state or an alternative set. |
@@ -2877,7 +2877,7 @@ The last column records the original audit distances. Current call sites move as
 
 | citation as written | what it claims | where it actually is | off by |
 |---|---|---:|---:|
-| `routes/trips-expansion.ts:2545` | the activity feed query (now `artifacts/api-server/src/routes/trips-expansion.ts:3173#.from("trip_activity_log")`) | then line 3186 | **641** |
+| `routes/trips-expansion.ts:2545` | the activity feed query (now `artifacts/api-server/src/routes/trips-expansion.ts:3176#.from("trip_activity_log")`) | then line 3186 | **641** |
 | `routes/trips.ts:1697#const start = new Date(tripStartDate + "T00:00:00Z").getTime();` | `DELETE /trips/:tripId/members/:userId` | `artifacts/api-server/src/routes/trips.ts:2386#router.delete("/trips/:tripId/members/:userId"` | **480** |
 | `routes/trips.ts:1528,1592` | `canEditPlanItem` call sites | `routes/trips.ts:2011#const auth = await canEditPlanItem`, `routes/trips.ts:2167#const auth = await canEditPlanItem` | **369** |
 | `routes/trips.ts:1468` | `canEditPlan` before plan create | `routes/trips.ts:1859#const permitted = await canEditPlan` | **219** |
@@ -3519,9 +3519,9 @@ reaching the client as a bare `forbidden` / `not_found`.
   envelope byte-identical.
 - **Eight call sites converted:** `routes/trips.ts:888` (PATCH → `canEditTrip`),
   `:1181` and `:2115` (invite, add member → `canInviteParticipant`);
-  `routes/trips-expansion.ts:1072#canManageJoinRequests`, `routes/trips-expansion.ts:1200#canManageJoinRequests` (approve/decline join request →
-  `canManageJoinRequests`), `routes/trips-expansion.ts:3356#canViewTrip` (`GET /trips/:tripId` → `canViewTrip`,
-  with the locked sentinel now carrying the reason at `routes/trips-expansion.ts:3397#reason: view.reason`);
+  `routes/trips-expansion.ts:1072#canManageJoinRequests`, `routes/trips-expansion.ts:1203#canManageJoinRequests` (approve/decline join request →
+  `canManageJoinRequests`), `routes/trips-expansion.ts:3359#canViewTrip` (`GET /trips/:tripId` → `canViewTrip`,
+  with the locked sentinel now carrying the reason at `routes/trips-expansion.ts:3400#reason: view.reason`);
   `routes/tripReservations.ts:97#const booking = await canManageBooking(sc, { userId: user.id }, tripId, "read"` (gate) and `routes/tripReservations.ts:685#const del = await canManageBooking(sc, { userId }, (trip as any).id, "delete"` (delete →
   `canManageBooking`); `routes/safeReturn.ts:341#canManageSafety` (session create →
   `canManageSafety`); `domain/trips/services/tripCrewLocation.ts:170` (`buildCrewCard` →
@@ -3573,7 +3573,7 @@ mistaken for "built".
 | TR442 `TRIP_VERSION_*` | N | **C** | *"No versioning (TR12)."* Falsified since 2420: `TRIP_VERSION_CONFLICT` is emitted by `trip_kernel_execute`, mapped to 409 with `currentVersion`/`expectedVersion` (`domain/trips/commands/tripKernel.ts` `sendKernelRejection`), and **proven live** — `tripKernelLive.test.ts` "§22 concurrency: a stale expectedTripVersion is refused TRIP_VERSION_CONFLICT". The §39 pattern, one more time. |
 | TR443 `TRIP_TEMPORAL_*` | N | **W** | `TRIP_TEMPORAL_RANGE_INVERTED` is emitted (kernel SQL and `domain/trips/commands/tripKernel.ts`). `_CONFLICT`, `_INFEASIBLE`, `_UNKNOWN` are declared and nothing emits them until §7's engine (§40.3). One of four: W. |
 | TR444 `TRIP_SPATIAL_*` | N | **N** | **Holds.** Four codes declared; `routes/tripFeasibility.ts`'s §7.4 findings are served as `consistency` entries without a reason code. Nothing emits. |
-| TR445 `TRIP_PRIVACY_*` | N | **C** | `TRIP_PRIVACY_NOT_VISIBLE` / `TRIP_PRIVACY_BUDDIES_ONLY` on the locked sentinel (`routes/trips-expansion.ts:3397#reason: view.reason`) — the first time a privacy refusal has said which rule refused. Route-tested (`tripPrivacy.test.ts`) and matrix-tested. |
+| TR445 `TRIP_PRIVACY_*` | N | **C** | `TRIP_PRIVACY_NOT_VISIBLE` / `TRIP_PRIVACY_BUDDIES_ONLY` on the locked sentinel (`routes/trips-expansion.ts:3400#reason: view.reason`) — the first time a privacy refusal has said which rule refused. Route-tested (`tripPrivacy.test.ts`) and matrix-tested. |
 | TR446 `TRIP_PRESENCE_*` | N | **W** | *"Presence refusals return a status label, not a reason code."* Half false already: `TRIP_PRESENCE_NOT_SELF` / `_NOT_FOUND` are emitted by 2768. `_GHOST` / `_HIDDEN` are now DECIDED by `canSeePresence` and consumed by `buildCrewCard` — but the crew card still renders a label, not the reason, so they do not reach the wire. W. |
 | TR447 `TRIP_BOOKING_*` | N | **C** | `TRIP_BOOKING_NOT_MEMBER` at `routes/tripReservations.ts:97#const booking = await canManageBooking(sc, { userId: user.id }, tripId, "read"`, `TRIP_BOOKING_NOT_CREATOR_OR_OWNER` at `routes/tripReservations.ts:685#const del = await canManageBooking(sc, { userId }, (trip as any).id, "delete"`, through `sendTripRefusal`. `tripReservations.test.ts`'s 403 cases pass unchanged against them. |
 | TR448 `TRIP_DISRUPTION_*` | N | **N** | **Holds.** Declared; no disruption model emits (§17.2 is §40's later work). |
@@ -5358,7 +5358,7 @@ mutations are named with the rows.
   started, or has no start date is not a future absence. The reason is
   Appendix B's new `TRIP_PRIVACY_FUTURE_ABSENCE`
   (`domain/trips/contracts/tripReasonCodes.ts:85#TRIP_PRIVACY_FUTURE_ABSENCE`). The route reads
-  the flag and passes the decision (`routes/trips-expansion.ts:3388#absenceDisclosure(t,`);
+  the flag and passes the decision (`routes/trips-expansion.ts:3391#absenceDisclosure(t,`);
   the serializer renders it — both dates null and
   `datesWithheld: "future_absence"`, the key absent otherwise so a preview
   that carries no dates because of the toggle is byte-for-byte what it was
@@ -5607,7 +5607,7 @@ under a mutation before its commit.
   (permission, manual city; not the place named from that fix) still applies, unless location was switched off in the meantime (below), and the client is told —
   200, `observation: "stale_ignored"`, `TRIP_PRESENCE_STALE`, both instants
   named. A client that sends no `observedAt` is the legacy shape and gets
-  the receipt time as before. Since 2026-12-28 no position, with or without `observedAt`, is stored while location is off, if it was switched off after that position was asked for (or, if the app does not say when it asked, after the request reached the server): location stays off, of the request only a city the traveller picked still applies, and the answer is 200 with `observation: "withdrawn_ignored"` and `LOCATION_WITHDRAWN` (`routes/location.ts:280#withdrawn_ignored`). Expiry and confidence were already
+  the receipt time as before. Since 2026-12-28 no position, with or without `observedAt`, is stored while location is off, if it was switched off after that position was asked for (or, if the app does not say when it asked, after the request reached the server): location stays off, of the request only a city the traveller picked still applies, and the answer is 200 with `observation: "withdrawn_ignored"` and `LOCATION_WITHDRAWN` (`routes/location.ts:301#withdrawn_ignored`). Expiry and confidence were already
   §10's (TR160, TR162). `test/tripPresenceNewestObservation.test.ts:122#stale_ignored`
   drives the app both ways and pins the skew rule. Mutation: the guard
   never firing (1 red).
@@ -5713,13 +5713,13 @@ reason beside the message it always had.
   refusals (update, cancel, complete, archive, delete, the three invite-link
   routes, remove member, reorder) ask `canEditTrip`
   (`routes/trips-expansion.ts:614#cancelAuth`); host gates (destinations,
-  budget, activity log) ask `canHostTrip` (`routes/trips-expansion.ts:1982#addDestAuth`);
+  budget, activity log) ask `canHostTrip` (`routes/trips-expansion.ts:1985#addDestAuth`);
   contributing gates (destination dates, checklist items) ask
-  `canContributeToTrip` (`routes/trips-expansion.ts:2161#datesAuth`); the
+  `canContributeToTrip` (`routes/trips-expansion.ts:2164#datesAuth`); the
   document / note / saved-place / checklist edits ask `canEditOwnOrAsOwner`
-  (`routes/trips-expansion.ts:2423#docEdit`); the document and note lists ask
+  (`routes/trips-expansion.ts:2426#docEdit`); the document and note lists ask
   `canAccessTripContent` and then `canSeePrivateContributions` for the
-  private rows (`routes/trips-expansion.ts:2295#canSeePrivateContributions(sc,`);
+  private rows (`routes/trips-expansion.ts:2298#canSeePrivateContributions(sc,`);
   the budget gate asks `tripRoleOf` (`routes/tripBudgetIntel.ts:76#tripRoleOf(sc,`);
   the plan-editability filter and the owner-skip on an invite notification
   use the pure helpers (`routes/trips.ts:1565#planEditPermits(trip,`). Every
@@ -7868,16 +7868,16 @@ close and its neighbours cannot.** Every fact is a table
 was carried out), `passport_memories` (`trip_id` — the trip became a memory),
 `safe_return_sessions` (the one disruption fact a deployment has, since the §17
 register 2785 is in no database).
-`artifacts/api-server/src/routes/trips-expansion.ts:3193#export async function readTripLifecycleFacts(`
+`artifacts/api-server/src/routes/trips-expansion.ts:3196#export async function readTripLifecycleFacts(`
 reads them, one `| null` per failed read, and
-`artifacts/api-server/src/routes/trips-expansion.ts:3262#router.get("/trips/:tripId/lifecycle"`
+`artifacts/api-server/src/routes/trips-expansion.ts:3265#router.get("/trips/:tripId/lifecycle"`
 serves the answer to accepted crew — no gate, no `feature_disabled`, and the
 test database carries an **empty** `feature_flags` table to prove it.
 
 **The privacy rule is deliberately narrower than the health projection's.** Only
 the viewer's own Safe Return session, or one whose owner set
 `notify_trip_crew_enabled`, counts toward DISRUPTED
-(`artifacts/api-server/src/routes/trips-expansion.ts:3225#const visible = String(s.user_id) === viewerId || (s.notify_trip_crew_enabled === true`),
+(`artifacts/api-server/src/routes/trips-expansion.ts:3228#const visible = String(s.user_id) === viewerId || (s.notify_trip_crew_enabled === true`),
 because this endpoint does not read sharing preferences and an un-shared alarm
 must not become a word the whole crew can read.
 
@@ -8127,7 +8127,7 @@ the work.
 
 | row | the census says | what is at that line now | where the claim actually is |
 | --- | --- | --- | --- |
-| TR25 | `trips-expansion.ts` lines 2091,2116,2169 serve saved places | 2091 and 2116 are **blank lines** | `artifacts/api-server/src/routes/trips-expansion.ts:2650#saved-places` |
+| TR25 | `trips-expansion.ts` lines 2091,2116,2169 serve saved places | 2091 and 2116 are **blank lines** | `artifacts/api-server/src/routes/trips-expansion.ts:2653#saved-places` |
 | TR30 | `trips-expansion.ts` line 2578 is `GET /trips/:tripId` | a `readUnavailable("trips", …)` throw | `artifacts/api-server/src/routes/trips-expansion.ts:232#router.get` |
 | TR52 | `routes/trips.ts` line 1716 is a plan MUTATION gate | the read path `GET /trips/:tripId/plan`, computing `canEdit` for the client | the create gate is `artifacts/api-server/src/routes/trips.ts:1859#canEditPlan` |
 | TR98 | `tripCrewLocation.ts` line 142 consumes the session expiry | a comment about accuracy banding | `artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts:222#expires_at` |
@@ -8852,7 +8852,7 @@ byte-identical in behaviour — verified by reading all four
 (`artifacts/api-server/src/routes/trips.ts:336#computeTripStatus`,
 `artifacts/api-server/src/routes/trips.ts:951#computeTripStatus`,
 `artifacts/api-server/src/routes/trips-expansion.ts:528#computeTripStatus` and
-`artifacts/api-server/src/routes/trips-expansion.ts:3236#computeTripStatus`), none
+`artifacts/api-server/src/routes/trips-expansion.ts:3239#computeTripStatus`), none
 of which passes one. `TR36` stays `C` — the lifecycle is still computed from
 canonical facts — and `TR429`'s purity claim is untouched. **No row in this census
 asserted the single-clock property**, which is why closing the defect closes no
@@ -9339,7 +9339,7 @@ added here writes a table directly.
 
 | write | path | why that path |
 | --- | --- | --- |
-| approve a join request | POST `/join-requests/:id/approve`, which issues `ADD_PARTICIPANT` / `SET_PARTICIPANT_ROLE` (`artifacts/api-server/src/routes/trips-expansion.ts:1115#type: existingRow ? "SET_PARTICIPANT_ROLE" : "ADD_PARTICIPANT",`) | participant family, flag-gated cutover; the client sends one `Idempotency-Key` per tap (`artifacts/api-server/src/domain/trips/commands/tripKernel.ts:566#export const IDEMPOTENCY_KEY_HEADER`) |
+| approve a join request | POST `/join-requests/:id/approve`, which issues `ADD_PARTICIPANT` / `SET_PARTICIPANT_ROLE` (`artifacts/api-server/src/routes/trips-expansion.ts:1117#type: existingRow ? "SET_PARTICIPANT_ROLE" : "ADD_PARTICIPANT",`) | participant family, flag-gated cutover; the client sends one `Idempotency-Key` per tap (`artifacts/api-server/src/domain/trips/commands/tripKernel.ts:566#export const IDEMPOTENCY_KEY_HEADER`) |
 | vote, accept, reject | POST `/trips/:id/commands` `VOTE_ON_PROPOSAL` / `ACCEPT_PROPOSAL` / `REJECT_PROPOSAL` (`artifacts/api-server/src/server/trips/commandRoute.ts:80#CREATE_PROPOSAL", "VOTE_ON_PROPOSAL", "ACCEPT_PROPOSAL", "REJECT_PROPOSAL",`) | §9.3; the kernel applies the rule against `trip_proposal_tally` |
 | cancel / complete / archive / delete | POST `/cancel`, `/complete`, `/archive`, DELETE `/trips/:id` (`artifacts/api-server/src/routes/trips-expansion.ts:730#type: "COMPLETE_TRIP",`) | trip family; "Mark trip as complete" no longer PATCHes `status` (`travel-buddy-standalone/app/trip/[id].tsx:327#runLifecycleAction(id, 'complete'`) |
 | transport policy | PUT `/transport-policy` (`artifacts/api-server/src/routes/tripFeasibility.ts:474#router.put("/trips/:tripId/transport-policy"`) | NOT a kernel command by 2793's design: a setting the feasibility check reads, `trips.version` does not move |
@@ -9428,10 +9428,10 @@ its foot.
   retry that intent (`travel-buddy-standalone/src/features/trips/shared/tripApi.ts:75#export async function sendTripWrite`).
 - **WP10-D3 — the requester's request id.** It is recovered from the
   join-request route's own idempotent answer while the request is pending
-  (`artifacts/api-server/src/routes/trips-expansion.ts:3667#status: "already_requested", requestId`).
+  (`artifacts/api-server/src/routes/trips-expansion.ts:3670#status: "already_requested", requestId`).
   No new read route was added.
 - **WP10-D4 — trip reminders are the member's own.** The route scopes them to
-  the caller (`artifacts/api-server/src/routes/trips-expansion.ts:3072#.from("trip_reminders")`),
+  the caller (`artifacts/api-server/src/routes/trips-expansion.ts:3075#.from("trip_reminders")`),
   so "shared" means account-synced, not crew-visible. Nothing server-side
   delivers them, so the setting device schedules the alert, and the tab says
   which reminders ring here. Crew-wide items belong in checklists and notes.
@@ -11969,7 +11969,7 @@ The rule is unchanged and has one home: `isLiveTripMember` for one person (`arti
 | the list of live shares, read by them and naming them; being chosen for a share, also when the place became a record in between | `artifacts/api-server/src/routes/tripCrewLocation.ts:144#if (what === "crew" && isOnlyTheRecord(member)) return { readable: true, role: null, onlyTheRecord: true };`, `artifacts/api-server/src/domain/trips/services/TripCrewSharingStanding.ts:86#withoutRecords(new Set([trip.owner_id` |
 | the sweep: a share of theirs that still runs is ended, and they are taken off the shares of others, as somebody who left | `artifacts/api-server/src/domain/trips/services/TripCrewSharingStanding.ts:52#&& !isOnlyTheRecord(row);` |
 | the attendance at a meeting place: opened by the organizer on the trip now, about who is on it now | `artifacts/api-server/src/routes/geofence.ts:933#isLiveTripMember(db, tripId, user.id)`, `artifacts/api-server/src/routes/geofence.ts:975#retainedAccessOf(m) !== "retained_record_only"` |
-| who of the crew is on the way home or needs help: the trip's safety page, the points on its map, its health and what is made from that (today, the Pulse, the opportunities), what a change would touch, and the lifecycle word | `artifacts/api-server/src/domain/trips/projections/TripSafetyProjection.ts:158#export function betweenThem(`, `artifacts/api-server/src/server/trips/readRoutes/tripMapProjection.ts:535#if (record.has(viewerId)) return new Set();`, `artifacts/api-server/src/domain/trips/projections/TripHealthProjection.ts:126#betweenThem(s, viewerId, recordOnly, now.getTime())`, `artifacts/api-server/src/routes/trips-expansion.ts:3225#!recordOnly!.has(viewerId)` |
+| who of the crew is on the way home or needs help: the trip's safety page, the points on its map, its health and what is made from that (today, the Pulse, the opportunities), what a change would touch, and the lifecycle word | `artifacts/api-server/src/domain/trips/projections/TripSafetyProjection.ts:158#export function betweenThem(`, `artifacts/api-server/src/server/trips/readRoutes/tripMapProjection.ts:535#if (record.has(viewerId)) return new Set();`, `artifacts/api-server/src/domain/trips/projections/TripHealthProjection.ts:126#betweenThem(s, viewerId, recordOnly, now.getTime())`, `artifacts/api-server/src/routes/trips-expansion.ts:3228#!recordOnly!.has(viewerId)` |
 | an open meeting point, who is on the way to it and who has arrived: the list, the trip's map, the bundle for reading without a connection, and the trip's health with what is made from it | `artifacts/api-server/src/domain/trips/services/TripOpenMeetingPoints.ts:16#export function arrivalsToldTo<`, `artifacts/api-server/src/domain/trips/services/TripMeetingCheckpoints.ts:90#told = isOpen ? arrivalsToldTo(`, `artifacts/api-server/src/server/trips/readRoutes/tripMapProjection.ts:248#told?.has(String(row.id))`, `artifacts/api-server/src/routes/tripOffline.ts:167#await openPointsToldTo(sc, tripId, userId, ids)`, `artifacts/api-server/src/domain/trips/projections/TripHealthProjection.ts:168#const parts = arrivalsToldTo(` |
 | that somebody of the crew shares their location now, on the page about closing the trip | `artifacts/api-server/src/domain/trips/services/TripCloseoutService.ts:54#holders.has(opts.viewerUserId ?? "") ? null` |
 | the alert that somebody of the crew did not check in, for the whole crew and for a smaller group of it, and the same alert sent again later | `artifacts/api-server/src/services/safeReturn/SafeReturnNotificationService.ts:496#!holders?.has(String(m.user_id))`, `artifacts/api-server/src/services/safeReturn/SafeReturnNotificationService.ts:679#await onTripNow(db, how.tripId, recipientId)` |

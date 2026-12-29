@@ -890,7 +890,7 @@ interface GuardSuccessor {
   withEarlier?: { file: string; turn: readonly Turned[] };
 }
 const installedGuards: Record<string, {
-  sha256: string; line: number; turn: readonly Turned[]; later?: readonly GuardSuccessor[];
+  sha256: string; line: number | readonly number[]; turn: readonly Turned[]; later?: readonly GuardSuccessor[];
 }> = {
   "4405_rab_booking_chat.sql": {
     sha256: "29c99705696747c0b2678af3e9d019ef3e62b657bf3a698fb8e565d42ce69e1f", line: 39,
@@ -987,7 +987,7 @@ const installedGuards: Record<string, {
   },
   // 4499 changes only the host ranking. Require both exact sources and the new installed body.
   "4476_telegraph_repeats_and_group_host.sql": {
-    sha256: "243e05fc81e816bec15a88b3f45d0215d8854b633122a78ac416cd7ab173b7e2", line: 256, turn: [],
+    sha256: "243e05fc81e816bec15a88b3f45d0215d8854b633122a78ac416cd7ab173b7e2", line: [38, 256], turn: [],
     later: [{ file: "4499_telegraph_host_eligibility.sql", sha256: "7e8d92e5ac892fbe2cd17617c6a6929d83b05f2336f9094e134365b3976d9845",
       turn: [["1a4fde66146a78c61b8035bdab444c62", "095a3e372b808e6bea158000ecfc09d7"]] }],
   },
@@ -1017,7 +1017,9 @@ const installedGuards: Record<string, {
 function installedGuardCheck(file: string, sql: string, block: PostconditionBlock, applied: ReadonlySet<string>,
   sqlOf: (name: string) => string | null): string | undefined {
   const spec = installedGuards[file];
-  if (!spec || block.firstLine !== spec.line || !applied.has(file)) return;
+  if (!spec || !applied.has(file)) return;
+  const lines = typeof spec.line === "number" ? [spec.line] : spec.line;
+  if (!lines.includes(block.firstLine)) return;
   const digest = (source: string) => createHash("sha256").update(source).digest("hex");
   if (digest(sql) !== spec.sha256) return;
   const turn = [...spec.turn];
