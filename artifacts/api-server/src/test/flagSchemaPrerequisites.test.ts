@@ -24,7 +24,7 @@
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { KNOWN } from "../scripts/checkFlagSchemaPrerequisites.js";
+import { KNOWN, worksWithout } from "../scripts/checkFlagSchemaPrerequisites.js";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { stripComments } from "../scripts/lib/stripComments.js";
@@ -527,5 +527,23 @@ describe("the script", () => {
     assert.equal(r.status, 1, r.stdout);
     assert.match(r.stdout, new RegExp(`STALE: KNOWN\\.${subject.flag}`));
     assert.ok(r.stdout.includes(subject.names), `the report must name ${subject.names}`);
+  });
+});
+
+describe("functions the server can do without", () => {
+  it("counts only a call that is followed by another way", () => {
+    const call = 'const { data, error } = await sc.rpc("start_once", { p_user: id });\n';
+    assert.equal(worksWithout(`${call}if (error?.code === "PGRST202") return startAsBefore(sc, id);`, "start_once()"), true);
+    assert.equal(worksWithout(`${call}if (error && isMissingFunction(error)) return startAsBefore(sc, id);`, "start_once()"), true);
+    assert.equal(worksWithout(`${call}if (error) throw error;`, "start_once()"), false);
+    assert.equal(worksWithout(`${call}if (error) throw error; // "PGRST202" never comes here`, "start_once()"), false, "a comment is no other way");
+    assert.equal(worksWithout(`${call}if (error?.code === "PGRST202") return null;\n${" ".repeat(2000)}${call}if (error) throw error;`, "start_once()"), false, "every call needs one");
+    assert.equal(worksWithout('if (error?.code === "PGRST202") return null;', "start_once()"), false, "nobody calls it here");
+    assert.equal(worksWithout('sc.from("start_once").select("PGRST202")', "start_once"), false, "a table is no function");
+  });
+  it("are named among the absent ones, and are no requirement", () => {
+    const named = Object.entries(KNOWN).flatMap(([flag, known]) => (known.worksWithout ?? []).map((fn) => [flag, fn] as const));
+    assert.ok(named.length > 0);
+    for (const [flag, fn] of named) assert.ok(KNOWN[flag]!.objects.includes(fn) && !CAPABILITIES[flag]?.requires.functions?.includes(fn.slice(0, -2)), `${flag} ${fn}`);
   });
 });
