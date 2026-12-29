@@ -13,9 +13,9 @@
  */
 import { detailSession, type MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts'; import { showAlert } from '../../../lib/showAlert.ts';
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, Share, StyleSheet, Text, View} from 'react-native';
 import { Link as LinkIcon } from 'lucide-react-native';
-import { PortavaSheet } from '../../../components/ui/PortavaSheet.tsx';
+import { PortavaSheet } from '../../../components/ui/PortavaSheet.tsx'; import { DraftInput } from '../../../components/ui/Modal.tsx';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { prepareMemoryShare, type MemoryShareReference } from '../../../services/memorySocial.ts';
 import { getMyThreads, type ThreadSummary } from '../../../services/messaging.ts'; import { ChatsNotLoaded } from '../../../components/ChatsNotLoaded.tsx';
@@ -192,7 +192,7 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
           ) : (
             <Text style={s.caption}>This memory is not public, so it can be shared into a chat but not as a link.</Text>
           )}
-          <TextInput
+          <DraftInput
             editable={sendingTo === null}
             value={note}
             onChangeText={setNote}

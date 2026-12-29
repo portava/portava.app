@@ -13,7 +13,7 @@
  * for it explicitly.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../../../components/ui/Modal.tsx';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
 import type { SendableKind } from '../kinds/kindsApi.ts';
@@ -72,14 +72,16 @@ export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initial
     void sent.catch(() => false).then((done) => { if (cancelled()) return; if (done) close(); else setSending(false); });
   };
 
+  // During delivery Cancel must invalidate the send immediately. A draft
+  // confirmation could let a location leave the phone while the user decides.
   return (
-    <Modal visible={kind !== null} transparent animationType="slide" onRequestClose={close}>
+    <Modal keepsText={sending} visible={kind !== null} transparent animationType="slide" onRequestClose={close}>
       <KeyboardSafeView style={styles.backdrop} contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }} scrollViewProps={{ bounces: false }}>
         <View style={styles.sheet} testID="telegraph-typed-compose">
           <Text style={styles.heading}>
             {scoped ? 'Share where you are, for a limited time' : kind === 'LOCATION' ? 'Share a location' : 'Write a Memory Note'}
           </Text>
-          <TextInput
+          <DraftInput
             value={text}
             onChangeText={setText} editable={!sending}
             placeholder={scoped ? 'Where are you? e.g. An Thuong night market' : kind === 'LOCATION' ? 'Where? e.g. An Thuong' : 'What happened?'}
@@ -127,9 +129,9 @@ export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initial
           ) : null}
           {scoped ? <Text style={styles.note}>Ends by itself after {durationLabel(minutes)}.</Text> : null}
           <View style={styles.actions}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={close} style={styles.secondary}>
+            <DraftDismiss accessibilityRole="button" accessibilityLabel="Cancel" onPress={close} style={styles.secondary}>
               <Text style={styles.secondaryText}>Cancel</Text>
-            </Pressable>
+            </DraftDismiss>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Send" accessibilityState={{ busy: sending, disabled: sending }}

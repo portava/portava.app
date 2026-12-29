@@ -19,7 +19,7 @@
  * Run with: node_modules/.bin/jest --runInBand --watchman=false --runTestsByPath src/components/__tests__/StoryViewer.controls.component.test.tsx
  */
 import React from 'react';
-import { Dimensions, StyleSheet } from 'react-native';
+import { Alert, Dimensions, StyleSheet } from 'react-native';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 
 let mockUserId = 'viewer';
@@ -153,6 +153,21 @@ it('Close, Android back (onRequestClose) and the accessibility escape each close
   expect(onClose).toHaveBeenCalledTimes(2);
   await fireEvent(screen.getByTestId('story-viewer-modal'), 'requestClose');
   expect(onClose).toHaveBeenCalledTimes(3);
+});
+
+it.each([
+  ['Close', () => press('Close stories')],
+  ['Android back', async () => { await fireEvent(screen.getByTestId('story-viewer-modal'), 'requestClose'); }],
+  ['the accessibility escape', async () => { await fireEvent(screen.getByTestId('story-viewer'), 'accessibilityEscape'); }],
+])('%s asks before a reply that was not sent is dropped', async (_name, leave) => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const onClose = jest.fn();
+  await render(<StoryViewer visible feedUser={feedUser() as never} onClose={onClose} />);
+  await fireEvent.changeText(screen.getByLabelText('Reply to this story'), 'Lovely!');
+  await leave();
+  expect(alert.mock.calls.map(([title]) => title)).toEqual(['Stop writing?']);
+  expect(onClose).not.toHaveBeenCalled();
+  alert.mockRestore();
 });
 
 it('escape and back close the viewer list first, never the stories underneath', async () => {

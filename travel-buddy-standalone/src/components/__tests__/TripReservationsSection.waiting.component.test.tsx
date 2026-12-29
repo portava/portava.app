@@ -92,3 +92,21 @@ it('says why a booking could not be dismissed, and shows it again', async () => 
   await fireEvent.press(screen.getByText('Dismiss'));
   expect(await screen.findByText('Failed to dismiss — try again')).toBeTruthy();
 });
+
+it('asks before a corrected kind of booking is dropped, and not once that booking is decided', async () => {
+  lists(booking('a', 'pending_confirm'), booking('b', 'pending_confirm'));
+  jest.mocked(confirmReservation).mockResolvedValue(true);
+  await render(<TripReservationsSection tripId="trip-1" zone="UTC" />);
+  const open = async () => { await fireEvent.press(await screen.findByRole('button', { name: /^Check and confirm/ })); };
+  await open();
+  await fireEvent.press(screen.getByLabelText('Close reservation import'));
+  expect(alert).not.toHaveBeenCalled();
+  await open();
+  await fireEvent.press(screen.getAllByText(/^flight$/i)[0]!);
+  await fireEvent.press(screen.getByLabelText('Close reservation import'));
+  expect(alert.mock.calls.map(([title]) => title)).toEqual(['Discard your changes?']);
+  await press('Keep editing');
+  await fireEvent.press(screen.getAllByLabelText('Confirm')[0]!);
+  await fireEvent.press(screen.getByLabelText('Close reservation import'));
+  expect(alert).toHaveBeenCalledTimes(1);
+});

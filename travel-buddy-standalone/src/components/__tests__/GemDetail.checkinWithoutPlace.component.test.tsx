@@ -9,6 +9,7 @@
  * The real useGemDetail and useGemCheckin run; only the service calls are faked.
  */
 import React from 'react';
+import { Alert } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import GemDetailScreen from '../../../app/gems/[id].tsx';
 import { getGem, verifyGemVisit } from '../../services/hiddenGems.ts';
@@ -147,6 +148,19 @@ describe('Gem detail: a refused check-in', () => {
     await checkIn();
     expect(screen.getByRole('alert')).toHaveTextContent('We could not check you in right now. Please try again.');
   });
+});
+
+it('a report that was dropped is not in the form the next time', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await open(answer({}));
+  await fireEvent.press(button('Report'));
+  await fireEvent.changeText(screen.getByLabelText('Additional notes (optional)'), 'This is my garden');
+  await fireEvent.press(screen.getByLabelText('Close report'));
+  expect(alert.mock.calls.map(([title]) => title)).toEqual(['Stop writing?']);
+  await act(async () => { alert.mock.calls[0]![2]!.find((b) => b.text === 'Stop')!.onPress!(); });
+  await fireEvent.press(button('Report'));
+  expect(screen.getByLabelText('Additional notes (optional)').props.value).toBe('');
+  alert.mockRestore();
 });
 
 it('a gem opened from a trip is read and checked in with that trip', async () => {

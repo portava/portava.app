@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, Pressable, StyleSheet, Alert,
   TextInput,
-} from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
+} from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../../../src/components/ui/Modal.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import {
@@ -327,8 +327,9 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
 
 function CancelModal({ visible, payer, terms, onClose, onConfirm }: { terms?: BuddyBooking['cancelTerms']; visible: boolean; payer: boolean; onClose: () => void; onConfirm: (reason: string) => void }) {
   const [reason, setReason] = useState('');
+  const close = () => { setReason(''); onClose(); }; // dropped is dropped; after changed terms the reason stays for the second look
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
       <KeyboardSafeScrollView>
       <View style={modal.overlay}>
         <View style={modal.sheet}>
@@ -337,7 +338,7 @@ function CancelModal({ visible, payer, terms, onClose, onConfirm }: { terms?: Bu
             ? 'A person will review your refund because the service start time is uncertain. A full refund is not guaranteed.'
             : terms?.basis === 'full' ? 'The changed terms qualify you for a full refund. This does not mean the money has been returned yet.'
             : payer ? 'If you cancel before the service starts, any payment collected through the app qualifies for a full refund. Money taken after you cancel is returned automatically. For money you paid before, ask for a refund on this page after you cancel.' : 'The traveler qualifies for a full refund of any payment collected through the app. It is returned without a request, whenever it was paid. If a refund of it failed or the payment was disputed, our support team checks it first.'}</Text>
-          <TextInput
+          <DraftInput
             style={modal.input}
             value={reason}
             onChangeText={setReason}
@@ -346,9 +347,9 @@ function CancelModal({ visible, payer, terms, onClose, onConfirm }: { terms?: Bu
             multiline
           />
           <View style={modal.actions}>
-            <Pressable accessibilityRole="button" style={modal.cancelBtn} onPress={onClose}>
+            <DraftDismiss accessibilityRole="button" style={modal.cancelBtn} onPress={close}>
               <Text style={modal.cancelBtnText}>Keep booking</Text>
-            </Pressable>
+            </DraftDismiss>
             <Pressable accessibilityRole="button" style={modal.confirmBtn} onPress={() => onConfirm(reason)}>
               <Text style={modal.confirmBtnText}>Cancel booking</Text>
             </Pressable>

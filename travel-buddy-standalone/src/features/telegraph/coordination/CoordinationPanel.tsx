@@ -103,7 +103,7 @@ export interface CoordinationPanelProps {
    * that set changes — empty while loading and when a read failed — so the
    * layers strip draws any it took out of the stream that the panel is not.
    */
-  onDrawnIdsChange?: (ids: ReadonlySet<string>) => void; /** False in a chat that is encrypted, or not known not to be: an announcement would go to the server as it is written, only to be refused there. */ mayPostNotice?: boolean; /** A notice may be in the chat although no answer said so: read the chat again. */ onUnconfirmed?: () => void;
+  onDrawnIdsChange?: (ids: ReadonlySet<string>) => void; /** False in a chat that is encrypted, or not known not to be: an announcement would go to the server as it is written, only to be refused there. */ mayPostNotice?: boolean; /** A notice may be in the chat although no answer said so: read the chat again. */ onUnconfirmed?: () => void; /** A message is being written and the keyboard needs the room: only a call for help and what became of it are drawn. What was begun here is kept. */ writing?: boolean;
 }
 
 export function CoordinationPanel(props: CoordinationPanelProps) {
@@ -146,7 +146,7 @@ function PlanCoordination({
   onOpenRecap,
   onShareLocation,
   refreshKey = null,
-  onDrawnIdsChange, mayPostNotice = true,
+  onDrawnIdsChange, mayPostNotice = true, writing = false,
   safeReturnChecking, onSafeReturn, askingForHelp, onNeedHelp,
 }: CoordinationPanelProps & { safeReturnChecking: boolean; onSafeReturn: (reason: string) => void; askingForHelp: boolean; onNeedHelp: () => Promise<boolean> }) {
   const palette = useTelegraphPalette();
@@ -347,7 +347,7 @@ function PlanCoordination({
   );
 
   if (loading && !data) {
-    return (
+    return writing ? null : (
       <View style={styles.loading} accessible accessibilityState={{ busy: true }} accessibilityLabel="Loading coordination">
         <ActivityIndicator size="small" color={palette.operational} />
       </View>
@@ -359,7 +359,7 @@ function PlanCoordination({
     </Text>
   ) : null;
   // Also beside a failed read: the last answer still says which statuses fit, and a call for help must not wait for the next one.
-  const affordances = data?.coordination.state ? STATE_AFFORDANCES[data.coordination.state] : [];
+  const affordances = (data?.coordination.state ? STATE_AFFORDANCES[data.coordination.state] : []).filter((s) => !writing || s === 'NEED_HELP');
   const stateChips = affordances.length > 0 ? (
     <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
       {affordances.map((s) => {
@@ -383,6 +383,7 @@ function PlanCoordination({
       })}
     </ScrollView>
   ) : null;
+  if (writing) return stateChips && <View style={styles.wrap}>{stateChips}</View>;
   // A failed read draws no panel: an empty coordination panel would say "the
   // plan is not happening", which is a different and wrong statement. It SAYS
   // it could not load (R1) — a person who saw a vote here should not see it

@@ -1,8 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import {
-  View, Text, Pressable, TextInput, ActivityIndicator,
+  View, Text, Pressable, ActivityIndicator,
   Alert, StyleSheet, useWindowDimensions,
-} from 'react-native'; import { Modal } from './ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx';
 import { router } from 'expo-router';
 import { MapPin, Pin, MoreHorizontal, Plus, Clock, AlertCircle, Layers, ChevronDown, Lock, Ban, EyeOff, CloudOff, Image as ImageIcon } from 'lucide-react-native';
 
@@ -118,14 +118,17 @@ function CardMenu({
     ]);
   };
 
+  const leaveNote = () => { setNoteText(card.note ?? ''); setNoteMode(false); };
+  const close = () => { leaveNote(); onClose(); };
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
-      <Pressable accessible={false} style={mn.overlay} onPress={onClose} />
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
+      <DraftDismiss accessible={false} style={mn.overlay} onPress={close} />
       <View style={mn.sheet}>
         {noteMode ? (
           <>
             <Text style={mn.sheetTitle}>Edit note</Text>
-            <TextInput
+            <DraftInput
               style={mn.noteInput}
               value={noteText}
               onChangeText={setNoteText}
@@ -136,7 +139,7 @@ function CardMenu({
               autoFocus
             />
             <View style={mn.noteActions}>
-              <Pressable accessibilityRole="button" style={mn.noteBtn} onPress={() => setNoteMode(false)}><Text style={mn.noteBtnText}>Cancel</Text></Pressable>
+              <DraftDismiss accessibilityRole="button" style={mn.noteBtn} onPress={leaveNote}><Text style={mn.noteBtnText}>Cancel</Text></DraftDismiss>
               <Pressable accessibilityRole="button" style={[mn.noteBtn, mn.noteSave]} onPress={doSaveNote}><Text style={[mn.noteBtnText, { color: color.onInk }]}>Save</Text></Pressable>
             </View>
             {card.note && (
@@ -166,9 +169,9 @@ function CardMenu({
             <Pressable accessibilityRole="button" style={mn.item} onPress={doDelete}>
               <Text style={[mn.itemText, mn.danger]}>Delete post</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" style={[mn.item, mn.cancelItem]} onPress={onClose}>
+            <DraftDismiss accessibilityRole="button" style={[mn.item, mn.cancelItem]} onPress={close}>
               <Text style={mn.itemText}>Cancel</Text>
-            </Pressable>
+            </DraftDismiss>
           </>
         )}
       </View>

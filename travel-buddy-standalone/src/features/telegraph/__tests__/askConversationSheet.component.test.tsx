@@ -6,7 +6,8 @@
  * matched"), and a failure with Try again.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 // NOTE: intentional stub — TESTING.md Rule 6 (Modal replaced by a synchronous View).
 jest.mock('react-native', () => {
@@ -51,6 +52,23 @@ it('answers structured plans first, then messages, from THIS thread', async () =
   await waitFor(() => expect(screen.getByTestId('telegraph-ask-structured')).toBeTruthy());
   expect(screen.getByTestId('telegraph-ask-prose')).toBeTruthy();
   expect(mockAsk).toHaveBeenCalledWith('t-1', 'when do we meet');
+});
+
+it('asks before a question is dropped that was not asked yet, and not after its answer', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const onClose = jest.fn();
+  mockAsk.mockResolvedValueOnce({ ok: true, structured: [], prose: [], degraded: false });
+  await render(<AskConversationSheet visible threadId="t-1" onClose={onClose} />);
+  await fireEvent.changeText(screen.getByTestId('telegraph-ask-input'), 'when do we meet');
+  await fireEvent.press(screen.getByText('Close'));
+  expect(alert.mock.calls.map(([title]) => title)).toEqual(['Stop writing?']);
+  await act(async () => { alert.mock.calls[0]![2]![0]!.onPress!(); });
+  await ask('when do we meet');
+  await waitFor(() => expect(screen.getByTestId('telegraph-ask-empty')).toBeTruthy());
+  await fireEvent.press(screen.getByText('Close'));
+  expect(alert).toHaveBeenCalledTimes(1);
+  expect(onClose).toHaveBeenCalledTimes(1);
+  alert.mockRestore();
 });
 
 it('a complete search with no answer says so plainly', async () => {

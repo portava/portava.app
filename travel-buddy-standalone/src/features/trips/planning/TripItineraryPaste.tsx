@@ -29,7 +29,7 @@
  * not rendered — the same rule `SmartInput` applies (`no_assistance` → plain).
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx'; import { ClockRoom } from '../../../components/ui/ClockRoom.tsx';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'; import { Modal, DraftDismiss } from '../../../components/ui/Modal.tsx'; import { ClockRoom } from '../../../components/ui/ClockRoom.tsx';
 import { AlertTriangle, CalendarClock, CheckCircle2 } from 'lucide-react-native'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
 
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
@@ -206,6 +206,10 @@ export function TripItineraryPaste({
   const results = Object.values(sends).filter((x) => x.result !== 'pending');
   const addedCount = results.filter((x) => x.result !== 'pending' && x.result.state === 'recorded').length;
 
+  // Review unmounts the input. Keep the paste protected across steps until
+  // all chosen stops have been recorded, including after any failed attempt.
+  const selectionSaved = !busy && addedCount > 0 && addedCount === results.length && queue.length === 0;
+
   const confirmLabel = queue.length === 0 ? (anySent ? 'Nothing left to add' : 'Tick what to add')
     : !batch.type ? 'Choose what these are'
     : retrying ? `Try again (${queue.length})`
@@ -218,13 +222,13 @@ export function TripItineraryPaste({
         <Text style={s.entryText}>Paste an itinerary with times</Text>
       </Pressable>
 
-      <Modal visible={open} animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={close} statusBarTranslucent testID="itinerary-paste-modal">
+      <Modal visible={open} dirty={text.length > 0 && !selectionSaved} animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={close} statusBarTranslucent testID="itinerary-paste-modal">
         <ClockRoom /><View style={s.screen} accessibilityViewIsModal testID="itinerary-paste-sheet">
           <View style={s.header}>
             <Text style={s.title} accessibilityRole="header">{phase === 'review' ? 'Review before adding' : 'Paste an itinerary'}</Text>
-            <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} testID="itinerary-paste-close">
+            <DraftDismiss onPress={close} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} testID="itinerary-paste-close">
               <Text style={s.link}>Close</Text>
-            </Pressable>
+            </DraftDismiss>
           </View>
 
           {phase === 'compose' || phase === 'error' ? (

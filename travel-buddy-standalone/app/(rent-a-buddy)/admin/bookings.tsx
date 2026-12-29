@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, FlatList, Pressable, TextInput,
   StyleSheet, ActivityIndicator, RefreshControl, ScrollView,
-} from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
+} from 'react-native'; import { Modal, DraftDismiss } from '../../../src/components/ui/Modal.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx'; import { closeThenNavigate } from '../../../src/lib/deferredNavigate.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, DollarSign, AlertTriangle } from 'lucide-react-native';
@@ -252,18 +252,18 @@ export default function AdminBookingsScreen() {
                   <Text style={detail.label}>CREATED</Text>
                   <Text style={detail.value}>{new Date(selected.createdAt).toLocaleString()}</Text>
                   {selected.telegraphThreadId && (
-                    <Pressable accessibilityRole="button" style={detail.threadBtn}
+                    <DraftDismiss accessibilityRole="button" style={detail.threadBtn}
                       onPress={() => {
                         closeThenNavigate(() => setSelected(null),
                           `/messages/${selected.telegraphThreadId}`);
                       }}>
                       <Text style={detail.threadBtnText}>View Booking Thread →</Text>
-                    </Pressable>
+                    </DraftDismiss>
                   )}
                 </FormScrollView>
-                <Pressable accessibilityRole="button" style={modal.closeBtn} onPress={() => setSelected(null)}>
+                <DraftDismiss accessibilityRole="button" style={modal.closeBtn} onPress={() => setSelected(null)}>
                   <Text style={modal.closeBtnText}>Close</Text>
-                </Pressable>
+                </DraftDismiss>
               </>
             )}
           </View>

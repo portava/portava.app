@@ -79,6 +79,20 @@ async function send(opens: TypedComposeKind, encrypted: boolean | null) {
 const cancel = async () => { await fireEvent.press(screen.getByRole('button', { name: 'Cancel' })); expect(screen.queryByTestId('telegraph-typed-compose')).toBeNull(); };
 const KINDS = ['LOCATION_SCOPE', 'LOCATION', 'MEMORY_NOTE'] as const;
 
+it('guards a location draft before Send and preserves the words on Keep writing', async () => {
+  await render(<Chat opens="LOCATION" encrypted={false} />);
+  const input = () => screen.getByTestId('telegraph-typed-compose-input');
+  await fireEvent.changeText(input(), 'Private meeting place');
+  await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  expect(said()).toEqual(['Stop writing?']);
+  await choose(0, 'Keep writing');
+  expect(input().props.value).toBe('Private meeting place');
+  await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  await choose(1, 'Stop');
+  expect(screen.queryByTestId('telegraph-typed-compose')).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+});
+
 describe('it has not left the phone', () => {
   it.each(KINDS)('%s: cancelled while the chat is asked whether it is encrypted, it is never sent', async (kind) => {
     const asked = held<Response>();

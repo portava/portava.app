@@ -23,10 +23,9 @@ import {
   Alert,
   Share,
   Switch,
-  TextInput,
   Animated,
 } from 'react-native';
-import { Modal } from './ui/Modal.tsx';
+import { Modal, DraftDismiss, DraftInput, DraftEscapeView } from './ui/Modal.tsx';
 import { notDone } from '../lib/notDone.ts';
 import { useThreadReadState } from '../features/telegraph/lifecycle/useThreadReadState.ts'; // §7.2/§7.3: seen + receipts (replaced a direct message_thread_members read)
 import { AvatarImage } from './ui/DisplayMediaImage.tsx';
@@ -165,9 +164,9 @@ function LongPressActionSheet({
   ];
   if (showReport) {
     return (
-      <Modal visible animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
-        <Pressable style={las.overlay} accessibilityRole="button" accessibilityLabel="Close message actions" onPress={onCancel} />
-        <View style={las.sheet} onAccessibilityEscape={onCancel}>
+      <Modal visible dirty={!reportSending && reportDetail !== ''} draftFor={message.id} animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
+        <DraftDismiss style={las.overlay} accessibilityRole="button" accessibilityLabel="Close message actions" onPress={onCancel} />
+        <DraftEscapeView style={las.sheet} onAccessibilityEscape={onCancel}>
           <View style={las.handle} />
           <Text style={las.reportTitle}>Report this message</Text>
           <Text style={las.reportSub}>What's wrong with this message?</Text>
@@ -183,7 +182,7 @@ function LongPressActionSheet({
             </Pressable>
           ))}
           {reportReason !== null && (
-            <TextInput
+            <DraftInput
               style={las.detailInput}
               value={reportDetail}
               onChangeText={setReportDetail}
@@ -206,20 +205,20 @@ function LongPressActionSheet({
           <Pressable style={las.backBtn} accessibilityRole="button" onPress={() => setShowReport(false)}>
             <Text style={las.backLabel}>Back</Text>
           </Pressable>
-        </View>
+        </DraftEscapeView>
       </KeyboardSafeView></Modal>
     );
   }
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}>
-      <Pressable style={las.overlay} accessibilityRole="button" accessibilityLabel="Close message actions" onPress={onCancel} />
-      <View style={las.sheet} onAccessibilityEscape={onCancel}>
+    <Modal visible dirty={!reportSending && reportDetail !== ''} draftFor={message.id} animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}>
+      <DraftDismiss style={las.overlay} accessibilityRole="button" accessibilityLabel="Close message actions" onPress={onCancel} />
+      <DraftEscapeView style={las.sheet} onAccessibilityEscape={onCancel}>
         <View style={las.handle} />
         {text.length > 0 && (
           <Text style={las.preview} numberOfLines={2}>{text}</Text>
         )}
-        {actions.filter(([key]) => key !== 'copy' || (!preview && text)).map(([key, label, Icon]) => (
-          <Pressable
+        {actions.filter(([key]) => key !== 'copy' || (!preview && text)).map(([key, label, Icon]) => { const Row = key === 'report' ? Pressable : DraftDismiss; /* the others leave the sheet, and a report begun in it */ return (
+          <Row
             key={key} accessibilityRole="button" accessibilityLabel={label}
             style={las.row}
             onPress={async () => {
@@ -243,8 +242,8 @@ function LongPressActionSheet({
           >
             <Icon size={18} color={palette.recvText} />
             <Text style={las.rowLabel}>{label}</Text>
-          </Pressable>
-        ))}
+          </Row>
+        ); })}
         {mine && (
           <Pressable
             style={las.row} accessibilityRole="button"
@@ -264,7 +263,7 @@ function LongPressActionSheet({
             <Text style={[las.rowLabel, { color: '#EF4444' }]}>Delete for me</Text>
           </Pressable>
         )}
-      </View>
+      </DraftEscapeView>
     </Modal>
   );
 }

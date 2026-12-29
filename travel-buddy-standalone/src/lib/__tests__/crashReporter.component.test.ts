@@ -41,6 +41,7 @@ it.each([true, false])('restricts crash text at each sink with development=%s', 
   err.stack = 'TypeError: PRIVATE_NOTE\n    at screen (file:///PRIVATE_USER/main.jsbundle:42:13)\nPRIVATE_TEXT';
   reportCrash(err,'at Row (/Users/PRIVATE_PERSON/Row.tsx:22:3)', {userId:id});
   expect(write).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(write.mock.calls)).not.toContain(id);
   expect(post).toHaveBeenCalledTimes(dev ? 0 : 1);
   expect(mockCapture).toHaveBeenCalledTimes(dev ? 0 : 1);
   if (!dev) {
@@ -145,7 +146,7 @@ it('nested errors, route parameters, breadcrumbs and attachments stay on the dev
     componentStack: '    at app:///index.android.bundle:22:3',
     userId: id,
   });
-  expect(JSON.parse(String(write.mock.calls[0]?.[1]))).toEqual(posted(post));
+  expect(JSON.parse(String(write.mock.calls[0]?.[1]))).toEqual({ ...posted(post), userId: undefined });
   const event = JSON.parse(bodies[0]!.trim().split('\n').pop()!);
   expect(event.exception.values).toHaveLength(1);
   expect(event.exception.values[0].type).toBe('TypeError');
@@ -220,7 +221,7 @@ it('each report names only the account it was given', () => {
   reportCrash(new Error('second'), '', {userId:other});
   reportCrash(new Error('signed out'), '');
   expect(post.mock.calls.map((_, call) => posted(post, call).userId)).toEqual([id, other, undefined]);
-  expect(write.mock.calls.map(call => JSON.parse(String(call[1])).userId)).toEqual([id, other, undefined]);
+  expect(write.mock.calls.map(call => JSON.parse(String(call[1])).userId)).toEqual([undefined, undefined, undefined]);
   expect(mockUser.mock.calls).toEqual([[{id}], [{id:other}]]);
 });
 

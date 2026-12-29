@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo, AppState, Platform } from 'react-native';
+import { AccessibilityInfo, Alert, AppState, Platform } from 'react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { moveAccessibilityFocusTo } from '../../platform/input-assistance/components/a11yFocus.ts';
 import { UserOverflowMenu } from '../interaction/UserOverflowMenu.tsx';
@@ -116,7 +116,10 @@ it('does not submit details hidden by a reason change or a cancelled draft', asy
   await fireEvent.press(button('Something else'));
   expect(button('Something else').props.accessibilityState.selected).toBe(true);
   await fireEvent.changeText(screen.getByLabelText('Report details'), 'Private draft');
+  const asked = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await fireEvent.press(button('Cancel'));
+  await act(async () => { asked.mock.calls.at(-1)![2]!.find((b) => b.text === 'Stop')!.onPress!(); });
+  asked.mockRestore();
   await choose('Report');
   expect(button('Submit report')).toBeDisabled();
   await fireEvent.press(button('Something else'));

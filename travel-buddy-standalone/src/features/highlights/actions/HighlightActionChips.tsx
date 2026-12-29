@@ -24,6 +24,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { Repeat, ListPlus, MapPin, Bookmark } from 'lucide-react-native';
 import { closeThenNavigate } from '../../../lib/deferredNavigate.ts';
+import { useDraftDismiss } from '../../../components/ui/Modal.tsx';
 import { saveMemory } from '../../../services/memorySocial.ts';
 import { getHighlightActions, type HighlightActionMenu, type HighlightActionName } from './highlightActionsApi.ts';
 
@@ -42,6 +43,7 @@ const ICON: Record<string, React.ComponentType<{ size?: number; color?: string }
 export function HighlightActionChips({ highlightId, onClose }: { highlightId: string; onClose: () => void }) {
   const [state, setState] = useState<State>({ s: 'loading' });
   const [saved, setSaved] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  const dismiss = useDraftDismiss(); // the viewer may hold a reply that was not sent
 
   const load = useCallback(async () => {
     setState({ s: 'loading' });
@@ -81,10 +83,11 @@ export function HighlightActionChips({ highlightId, onClose }: { highlightId: st
 
   const run = async (a: HighlightActionName) => {
     const memoryId = menu.sourceMemoryId;
-    if (a === 'VIEW_PLACE') { if (menu.place) closeThenNavigate(onClose, `/place/${menu.place.id}`); return; }
+    const placeId = menu.place?.id;
+    if (a === 'VIEW_PLACE') { if (placeId) dismiss(() => closeThenNavigate(onClose, `/place/${placeId}`)); return; }
     if (!memoryId) return;
-    if (a === 'DO_THIS') { closeThenNavigate(onClose, { pathname: '/memory/[id]', params: { id: memoryId, action: 'DO_AGAIN' } }); return; }
-    if (a === 'ADD_TO_TRIP') { closeThenNavigate(onClose, { pathname: '/memory/[id]', params: { id: memoryId, action: 'ADD_TO_TRIP' } }); return; }
+    if (a === 'DO_THIS') { dismiss(() => closeThenNavigate(onClose, { pathname: '/memory/[id]', params: { id: memoryId, action: 'DO_AGAIN' } })); return; }
+    if (a === 'ADD_TO_TRIP') { dismiss(() => closeThenNavigate(onClose, { pathname: '/memory/[id]', params: { id: memoryId, action: 'ADD_TO_TRIP' } })); return; }
     if (a === 'SAVE') {
       setSaved('saving');
       const r = await saveMemory(memoryId);

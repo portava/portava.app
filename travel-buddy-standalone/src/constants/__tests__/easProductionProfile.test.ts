@@ -3,10 +3,10 @@
  * production backend the published Replit app does.
  *
  * Until 2026-10-22 both profiles pinned only EXPO_PUBLIC_API_BASE_URL / EXPO_PUBLIC_WEB_ORIGIN, to
- * https://portava.replit.app (no longer production's live origin — .replit [userenv.production] names rumazi.com), and
+ * https://portava.replit.app (no longer production's live origin — .replit [userenv.production] named rumazi.com), and
  * carried no Supabase URL or publishable key, so a native build depended on whatever an EAS environment held. They now
- * name all four inlined values themselves, read here from .replit so the native build and the published bundle cannot
- * drift apart.
+ * name all four inlined values themselves. The Supabase values are read here from .replit. The API is Render's: since
+ * December 2026 rumazi.com is the public website and answers no /api request.
  *
  * And no profile may carry an empty env value: eas.json rejects one ("is not allowed to be empty"), and a single empty
  * value in the beta profiles made every eas command fail for every profile.
@@ -36,7 +36,7 @@ function replitValue(section: string, name: string): string {
 const PUBLISHED = {
   EXPO_PUBLIC_SUPABASE_URL: replitValue('userenv.shared', 'EXPO_PUBLIC_SUPABASE_URL'),
   EXPO_PUBLIC_SUPABASE_ANON_KEY: replitValue('userenv.shared', 'EXPO_PUBLIC_SUPABASE_ANON_KEY'),
-  EXPO_PUBLIC_API_BASE_URL: replitValue('userenv.production', 'EXPO_PUBLIC_API_BASE_URL'),
+  EXPO_PUBLIC_API_BASE_URL: 'https://rumazi-production-api.onrender.com',
 };
 
 describe('eas.json production-backed profiles', () => {
@@ -87,6 +87,17 @@ describe('eas.json production-backed profiles', () => {
     assert.equal(eas.build.production.environment, 'production');
     assert.equal(eas.build.production.autoIncrement, true);
     assert.equal(eas.build.preview.distribution, 'internal');
+  });
+
+  it('development never reaches production: it is staging as a whole, and passes the gate', () => {
+    const env = eas.build.development.env ?? {};
+    for (const name of ['EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_ANON_KEY', 'EXPO_PUBLIC_API_BASE_URL', 'EXPO_PUBLIC_WEB_ORIGIN']) {
+      assert.equal(env[name], eas.build.beta.env?.[name], name);
+    }
+    assert.equal(deploymentConsistencyProblem({
+      supabaseUrl: env.EXPO_PUBLIC_SUPABASE_URL, apiBaseUrl: env.EXPO_PUBLIC_API_BASE_URL,
+      webOrigin: env.EXPO_PUBLIC_WEB_ORIGIN, publishableKey: env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+    }), null);
   });
 
   it('build numbers are counted by EAS, not by whichever checkout ran the build', () => {

@@ -325,4 +325,14 @@ describe('L8 a no-show was reported', () => {
     expect((Alert.alert as jest.Mock).mock.calls.at(-1)[0]).toBe('Sent');
     expect(view.queryByTestId('no-show-account')).toBeNull();
   });
+
+  it('what the person dropped is not there the next time', async () => {
+    const view = await render(<BookingLifecyclePanel booking={booking('no_show_pending')} party="buddy" onChanged={jest.fn()} />);
+    await fireEvent.press(view.getByText('Say what happened'));
+    await fireEvent.changeText(view.getByTestId('no-show-account'), 'I was late');
+    await fireEvent.press(view.getByText('Never mind'));
+    await act(async () => { pressAlertButton('Stop'); });
+    await fireEvent.press(view.getByText('Say what happened'));
+    expect(view.getByTestId('no-show-account').props.value).toBe('');
+  });
 });

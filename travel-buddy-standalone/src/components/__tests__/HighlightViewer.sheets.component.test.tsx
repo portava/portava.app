@@ -211,4 +211,19 @@ describe('a reply', () => {
     await pressLabel('Send');
     expect(sent()).toEqual([['two', 'ben', 'For Ben']]);
   });
+
+  it.each([
+    ['Next on the last one', () => pressLabel('Next highlight'), []],
+    ['the way to the person', () => act(async () => { fireEvent.press(screen.getByTestId('highlight-author-identity')); }), ['/u/ana']],
+  ] as const)('is not dropped by %s without a question', async (_name, leave, then) => {
+    await open(highlight('one', 'ana'));
+    await pressLabel('Reply to this highlight');
+    await type('Lovely!');
+    await leave();
+    expect(jest.mocked(Alert.alert).mock.calls.map(([title]) => title)).toEqual(['Stop writing?']);
+    expect([screen.getByPlaceholderText('Send a reply…').props.value, ...now()]).toEqual(['Lovely!', 0, 'open', false]);
+    await act(async () => { jest.mocked(Alert.alert).mock.calls[0]![2]!.find((b) => b.text === 'Stop')!.onPress!(); });
+    await wait(3 * MOVE_MS);
+    expect([...now(), ...mockPushed]).toEqual([1, 'none', false, ...then]);
+  });
 });

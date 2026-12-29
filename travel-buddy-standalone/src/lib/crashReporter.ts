@@ -75,7 +75,7 @@ function deferRetry(attempt: number, body: string, apiBase: string): void {
  *   the API server log, then also writes to console.error for device logs,
  *   and forwards to Sentry. redactCrashInput takes userId and componentStack off there.
  *
- * PRIVACY: only userId (no email, name or other PII) is included, for the API and device logs.
+ * Device logs and retry payloads omit the account identifier.
  */
 export function reportCrash(
   error: Error,
@@ -102,7 +102,8 @@ function sendReport(error: Error, componentStack: string, context: CrashContext)
   };
 
   try {
-    console.error('[CrashReporter]', __DEV__ ? report : JSON.stringify(report));
+    const { userId: _omit, ...local } = report;
+    console.error('[CrashReporter]', __DEV__ ? local : JSON.stringify(local));
   } catch { /* Device logging is independent of both reports. */ }
   if (__DEV__) return;
 

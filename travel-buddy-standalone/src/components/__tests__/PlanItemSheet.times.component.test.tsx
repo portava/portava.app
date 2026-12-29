@@ -131,10 +131,18 @@ it('a day chosen before the page was left is still in the form after it; and a f
   await view.rerender(sheet(draft));
   expect(mockPickers.day!.value!.getDate()).toBe(12);
   expect(onDiscard).not.toHaveBeenCalled();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const answer = (text: string) => act(async () => { alert.mock.calls.at(-1)![2]!.find((b) => b.text === text)!.onPress!(); });
   await act(async () => { fireEvent.press(screen.getByLabelText('Close plan item')); });
+  await answer('Keep editing');
+  expect([onDiscard.mock.calls.length, onClose.mock.calls]).toEqual([0, []]);
+  await act(async () => { fireEvent.press(screen.getByLabelText('Close plan item')); });
+  await answer('Discard');
   expect([onDiscard.mock.calls.length, onClose.mock.calls]).toEqual([1, [[false]]]);
   await act(async () => { fireEvent.press(screen.getByLabelText('Cancel item editing')); });
+  await answer('Discard');
   expect(onDiscard).toHaveBeenCalledTimes(2);
+  alert.mockRestore();
 });
 
 it('sends the same save again with the same key, and another one with a new key', async () => {
@@ -300,6 +308,10 @@ it('leaving the form after such a save shows the plan as it is now', async () =>
   await open(item({ title: 'Walk' }), true);
   await act(async () => { fireEvent.changeText(screen.getByLabelText('Title'), 'Long walk'); });
   await save();
+  const asked = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await act(async () => { fireEvent.press(screen.getByLabelText('Cancel item editing')); });
+  expect(mockUpdated).not.toHaveBeenCalled(); // the title that was typed is not dropped without a question
+  await act(async () => { asked.mock.calls[0]![2]!.find((button) => button.text === 'Stop')!.onPress!(); });
+  asked.mockRestore();
   expect(mockUpdated).toHaveBeenCalledWith(newer);
 });

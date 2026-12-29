@@ -950,7 +950,7 @@ const TEXT_ON_HAZE: [file: string, lines: string[], ground: RegExp][] = [
   ['app/event/[id].tsx', ["archived:  { label: 'Archived',       bg: color.haze, fg: color.muteStrong },"], /archived: [^}]*bg: color\.haze/],
   ['app/events/list.tsx', ['placeholderTextColor={color.muteStrong}'], /searchBox: [^}]*backgroundColor: color\.haze/],
   ['app/memory/[id].tsx', ['emptyMediaText: { ...(t.body as object), color: color.muteStrong },'], /emptyMedia: \{[^}]*backgroundColor: color\.haze,/],
-  ['src/components/itinerary/PlanItemSheet.tsx', ['<TextInput accessibilityLabel="Title" style={ef.input} value={title} onChangeText={setTitle} placeholderTextColor={color.muteStrong} />',
+  ['src/components/itinerary/PlanItemSheet.tsx', ['<DraftInput saved={item.title} accessibilityLabel="Title" style={ef.input} value={title} onChangeText={setTitle} placeholderTextColor={color.muteStrong} />',
     'placeholder="Any extra details…" placeholderTextColor={color.muteStrong}', 'locationPlaceholder:  { ...t.body, color: color.muteStrong, flex: 1 },'], /input: +\{ backgroundColor: color\.haze/],
   ['src/components/passport/DestinationsTab.tsx', ['color: color.muteStrong,'], /chip: \{[^}]*backgroundColor: color\.haze,/],
   ['src/components/passport/DestinationsTab.web.tsx', ['color: color.muteStrong,'], /chip: \{[^}]*backgroundColor: color\.haze,/],

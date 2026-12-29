@@ -19,7 +19,7 @@
  * nothing is shown as saved that the server did not confirm.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, FlatList, Pressable, Alert, RefreshControl, TextInput, Switch, StyleSheet } from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx';
+import { View, Text, FlatList, Pressable, Alert, RefreshControl, TextInput, Switch, StyleSheet } from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../../../src/components/ui/Modal.tsx';
 import { Plus, Minus, Info } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
@@ -72,14 +72,14 @@ function NewControlSheet({ visible, unanswered, onClose, onCreate }: {
           <View style={m.sheet}>
             <Text style={m.title}>New launch control</Text>
             <Text style={m.sub}>A control applies to the country, city and category you give; leave one blank to mean "any".</Text>
-            <TextInput style={m.input} value={countryCode} onChangeText={(v) => setCountryCode(v.toUpperCase().slice(0, 2))} accessibilityLabel="Country code" placeholder="Country code (e.g. PT)" placeholderTextColor={color.mute} autoCapitalize="characters" testID="lc-country" />
-            <TextInput style={m.input} value={city} onChangeText={setCity} accessibilityLabel="City" placeholder="City (e.g. Lisbon)" placeholderTextColor={color.mute} testID="lc-city" />
-            <TextInput style={m.input} value={category} onChangeText={setCategory} accessibilityLabel="Category" placeholder="Category (e.g. city, food, nightlife)" placeholderTextColor={color.mute} autoCapitalize="none" testID="lc-category" />
+            <DraftInput style={m.input} value={countryCode} onChangeText={(v) => setCountryCode(v.toUpperCase().slice(0, 2))} accessibilityLabel="Country code" placeholder="Country code (e.g. PT)" placeholderTextColor={color.mute} autoCapitalize="characters" testID="lc-country" />
+            <DraftInput style={m.input} value={city} onChangeText={setCity} accessibilityLabel="City" placeholder="City (e.g. Lisbon)" placeholderTextColor={color.mute} testID="lc-city" />
+            <DraftInput style={m.input} value={category} onChangeText={setCategory} accessibilityLabel="Category" placeholder="Category (e.g. city, food, nightlife)" placeholderTextColor={color.mute} autoCapitalize="none" testID="lc-category" />
             <View style={m.switchRow}><Text style={m.label}>Bookings open</Text><Switch accessibilityLabel="Bookings open" value={enabled} onValueChange={setEnabled} testID="lc-new-enabled" /></View>
             <View style={m.switchRow}><Text style={m.label}>Require verified ID</Text><Switch accessibilityLabel="Require verified ID" value={requireId} onValueChange={setRequireId} /></View>
             <View style={m.switchRow}><Text style={m.label}>Require verified phone</Text><Switch accessibilityLabel="Require verified phone" value={requirePhone} onValueChange={setRequirePhone} /></View>
             <View style={c.actions}>
-              <Pressable accessibilityRole="button" style={[c.btn, { flex: 1 }]} onPress={onClose}><Text style={c.btnText}>Cancel</Text></Pressable>
+              <DraftDismiss accessibilityRole="button" style={[c.btn, { flex: 1 }]} onPress={onClose}><Text style={c.btnText}>Cancel</Text></DraftDismiss>
               <Pressable accessibilityRole="button"
                 style={[c.btn, c.btnPrimary, { flex: 1 }, !hasKey && { opacity: 0.4 }]}
                 disabled={!hasKey}

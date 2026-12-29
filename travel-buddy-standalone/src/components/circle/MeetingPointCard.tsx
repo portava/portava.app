@@ -5,11 +5,10 @@ import {
   Pressable,
   StyleSheet,
   Linking,
-  TextInput,
   ActivityIndicator,
   Platform,
 } from 'react-native';
-import { Modal } from '../ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../ui/ClockRoom.tsx';
+import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../ui/ClockRoom.tsx';
 import { showAlert } from '../../lib/showAlert.ts';
 import { currentWebAlert } from '../../lib/webAlert.ts';
 import { endSafeReturnCheck } from '../safeReturn/useSafeReturnSetup.ts';
@@ -202,17 +201,17 @@ export function MeetingPointCard({
         animationType="slide"
         presentationStyle="pageSheet"
         onRequestClose={() => setEditOpen(false)}
-      ><ClockRoom sheet />
+      ><ClockRoom sheet /><DraftChoices now={[editState.venueLabel, editState.lat, editState.lng]} />
         <KeyboardSafeView offset={insets.top}>
           <View style={m.header}>
-            <Pressable
+            <DraftDismiss
               onPress={() => setEditOpen(false)}
               hitSlop={11}
               accessibilityRole="button"
               accessibilityLabel="Close meeting point editor"
             >
               <X size={22} color={color.ink} aria-hidden />
-            </Pressable>
+            </DraftDismiss>
             <Text style={m.title}>{sheetTitle}</Text>
             <Pressable
               ref={saveButton}
@@ -257,7 +256,7 @@ export function MeetingPointCard({
 
             <View style={m.field}>
               <Text style={m.fieldLabel}>Area or landmark (optional)</Text>
-              <TextInput
+              <DraftInput
                 style={m.input}
                 value={editState.approximateLabel}
                 onChangeText={(v) => setEditState((p) => ({ ...p, approximateLabel: v }))}
@@ -267,7 +266,7 @@ export function MeetingPointCard({
             </View>
             <View style={m.field}>
               <Text style={m.fieldLabel}>Notes (optional)</Text>
-              <TextInput
+              <DraftInput
                 style={[m.input, m.textarea]}
                 value={editState.description}
                 onChangeText={(v) => setEditState((p) => ({ ...p, description: v }))}

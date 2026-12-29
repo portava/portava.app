@@ -19,7 +19,7 @@
  *   - the request failed: the reason and Try again.
  */
 import React, { useState } from 'react';
-import { Pressable, Text, TextInput, View, ActivityIndicator, ScrollView } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
+import { Pressable, Text, TextInput, View, ActivityIndicator, ScrollView } from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../components/ui/Modal.tsx';
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
 import { askConversation, type TelegraphSearchError } from '../services/telegraphSearch.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts';
 import type { SearchHit } from '../types/index.ts';
@@ -52,7 +52,7 @@ function when(iso: string): string {
 }
 
 export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage }: AskConversationSheetProps) { const { palette, sheet } = useMessageActionSheet();
-  const [question, setQuestion] = useState('');
+  const [question, setQuestion] = useState(''), [asked, setAsked] = useState('');
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +68,7 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
     const r = await askConversation(threadId, question);
     setBusy(false);
     if (!r.ok) { setError(askErrorCopy(r.error)); return; }
-    setAnswer({ structured: r.structured, prose: r.prose, degraded: r.degraded });
+    setAnswer({ structured: r.structured, prose: r.prose, degraded: r.degraded }); setAsked(question);
   }
 
   const renderHit = (h: SearchHit, kind: 's' | 'p') => (
@@ -87,13 +87,13 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
   const empty = answer && answer.structured.length === 0 && answer.prose.length === 0;
 
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeScrollView>
-      <Pressable accessible={false} style={sheet.overlay} onPress={onClose} />
+    <Modal visible dirty={question === asked ? false : undefined /* answered: nothing is lost */} animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeScrollView>
+      <DraftDismiss accessible={false} style={sheet.overlay} onPress={onClose} />
       <View style={sheet.sheet} testID="telegraph-ask-sheet">
         <View style={sheet.handle} />
         <Text style={sheet.title}>Ask this conversation</Text>
         <Text style={sheet.sub}>Answers come only from messages you can see here.</Text>
-        <TextInput
+        <DraftInput
           value={question}
           onChangeText={setQuestion}
           onSubmitEditing={() => { void ask(); }}
@@ -155,9 +155,9 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
           </ScrollView>
         ) : null}
 
-        <Pressable style={sheet.secondaryBtn} onPress={onClose} accessibilityRole="button">
+        <DraftDismiss style={sheet.secondaryBtn} onPress={onClose} accessibilityRole="button">
           <Text style={sheet.secondaryLabel}>Close</Text>
-        </Pressable>
+        </DraftDismiss>
       </View>
     </KeyboardSafeScrollView></Modal>
   );

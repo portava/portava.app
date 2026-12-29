@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet,
-  Alert, TextInput, Platform, Animated, RefreshControl,
-} from 'react-native'; import { Modal } from '../../src/components/ui/Modal.tsx';
+  Alert, Platform, Animated, RefreshControl,
+} from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../../src/components/ui/Modal.tsx';
 import PassportDocumentScreen from '../passport/[username]';
 import { Redirect, useLocalSearchParams, useFocusEffect, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
@@ -170,7 +170,7 @@ function FriendButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
 function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
   const { verdict, loading, send, isCurrent, error, reload } = useMessagePermission(isOwn ? null : userId);
   const [showComposer, setShowComposer] = useState(false);
-  const [previewText, setPreviewText] = useState('');
+  const [previewText, setPreviewText] = useState(''); const dropRequest = () => { setShowComposer(false); setPreviewText(''); };
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState(false);
   const [sent, setSent] = useState(false);
@@ -234,16 +234,16 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
           <Text style={[st.btnText, { color: color.ink }]}>Message</Text>
         </Pressable>
 
-        <Modal visible={showComposer} transparent animationType="slide" onRequestClose={() => setShowComposer(false)}>
+        <Modal visible={showComposer} transparent animationType="slide" onRequestClose={dropRequest}>
           <KeyboardSafeView style={st.modalOverlay} contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }} scrollViewProps={{ bounces: false }}>
             <View style={st.modalCard}>
               <View style={st.modalHeader}>
                 <Text style={st.modalTitle}>Send a message request</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="Close message request" onPress={() => setShowComposer(false)} hitSlop={12}>
+                <DraftDismiss accessibilityRole="button" accessibilityLabel="Close message request" onPress={dropRequest} hitSlop={12}>
                   <X size={20} color={color.ink} />
-                </Pressable>
+                </DraftDismiss>
               </View>
-              <TextInput
+              <DraftInput
                 style={st.composerInput}
                 placeholder="Introduce yourself… (optional)" accessibilityLabel="Message request (optional)"
                 placeholderTextColor={color.mute}

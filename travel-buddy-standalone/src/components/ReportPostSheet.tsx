@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet,
-  Alert, ActivityIndicator, TextInput,
-} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
+  Alert, ActivityIndicator,
+} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { X } from 'lucide-react-native';
 import { reportContent, type ReasonCode } from '../services/reports.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
@@ -13,7 +13,7 @@ import {
   resetReportSheet,
   REPORT_POST_REASONS,
 } from './ReportPostSheet.state';
-import { errorCopy } from '../lib/errorCopy.ts';
+import { errorCopy } from '../lib/errorCopy.ts'; import { useReportOpening } from '../hooks/useReportOpening.ts';
 
 export { REPORT_POST_REASONS };
 
@@ -33,6 +33,8 @@ export function ReportPostSheet({
   const [submitting, setSubmitting] = useState(INITIAL_REPORT_SHEET_STATE.submitting);
   const [done, setDone]           = useState(INITIAL_REPORT_SHEET_STATE.done);
 
+  const { dismiss, begin } = useReportOpening(visible, postId, reset);
+
   function reset() {
     const s = resetReportSheet();
     setReason(s.reason);
@@ -42,33 +44,37 @@ export function ReportPostSheet({
   }
 
   function handleClose() {
+    dismiss();
     onClose();
-    reset();
   }
 
   async function submit() {
     if (!canSubmitReport({ reason, detail, submitting, done })) return;
+    const opening = begin();
+    if (!opening) return;
     setSubmitting(true);
     const res = await reportContent({
       target_type: 'post',
       target_id: postId,
       reason_code: reason!,
       reason_detail: detail.trim() || undefined,
-    });
+    }).catch(() => ({ ok: false as const, error: undefined }));
+    opening.finish();
+    if (res.ok && opening.same()) onReported?.();
+    if (!opening.active()) return; // closed meanwhile, or about another post by now
     setSubmitting(false);
     if (res.ok) {
       setDone(true);
-      onReported?.();
-      setTimeout(() => handleClose(), 2500);
+      setTimeout(() => { if (opening.active()) handleClose(); }, 2500);
     } else {
       Alert.alert('Error', errorCopy(res.error, 'Could not submit report'));
     }
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
+    <Modal visible={visible} dirty={!done && !submitting && detail !== ''} draftFor={postId} transparent animationType="slide" onRequestClose={handleClose}>
       <KeyboardSafeScrollView style={rps.overlay}>
-        <Pressable accessible={false} testID="report-post-backdrop" style={StyleSheet.absoluteFill} onPress={handleClose} />
+        <DraftDismiss accessible={false} testID="report-post-backdrop" style={StyleSheet.absoluteFill} onPress={handleClose} />
         <View style={rps.sheet}>
           <View style={rps.handle} />
           {done ? (
@@ -81,9 +87,9 @@ export function ReportPostSheet({
             <>
               <View style={rps.header}>
                 <Text style={rps.title}>Report post</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="Close" testID="report-post-close" onPress={handleClose} hitSlop={{ top: 15, bottom: 9, left: 12, right: 12 }}>
+                <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" testID="report-post-close" onPress={handleClose} hitSlop={{ top: 15, bottom: 9, left: 12, right: 12 }}>
                   <X size={20} color={color.ink} />
-                </Pressable>
+                </DraftDismiss>
               </View>
               <Text style={rps.sub}>Why are you reporting this post?</Text>
               <FormScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -101,7 +107,7 @@ export function ReportPostSheet({
                   </Pressable>
                 ))}
                 {reason === 'other' && (
-                  <TextInput
+                  <DraftInput
                     style={rps.detailInput}
                     placeholder="Tell us more (optional)" accessibilityLabel="Tell us more (optional)"
                     placeholderTextColor={color.mute}

@@ -7,8 +7,10 @@
       "developmentClient": true,
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://portava.replit.app",
-        "EXPO_PUBLIC_WEB_ORIGIN": "https://portava.replit.app"
+        "EXPO_PUBLIC_SUPABASE_URL": "https://emfpckykpzfturllshly.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_7yEaIX8v9uM34PbbPOHM6Q_YeoIBLZC",
+        "EXPO_PUBLIC_API_BASE_URL": "https://rumazi-staging.onrender.com",
+        "EXPO_PUBLIC_WEB_ORIGIN": "https://rumazi-staging.onrender.com"
       },
       "ios": {
         "resourceClass": "m-medium"
@@ -19,8 +21,8 @@
       "env": {
         "EXPO_PUBLIC_SUPABASE_URL": "https://ajrurzioarfkagpuxfnb.supabase.co",
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_xp3JiB50mBYHn1S_XjzOAg_rIoEqZKS",
-        "EXPO_PUBLIC_API_BASE_URL": "https://rumazi.com",
-        "EXPO_PUBLIC_WEB_ORIGIN": "https://rumazi.com"
+        "EXPO_PUBLIC_API_BASE_URL": "https://rumazi-production-api.onrender.com",
+        "EXPO_PUBLIC_WEB_ORIGIN": "https://rumazi-production-api.onrender.com"
       },
       "ios": {
         "resourceClass": "m-medium"
@@ -63,8 +65,8 @@
       "env": {
         "EXPO_PUBLIC_SUPABASE_URL": "https://ajrurzioarfkagpuxfnb.supabase.co",
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_xp3JiB50mBYHn1S_XjzOAg_rIoEqZKS",
-        "EXPO_PUBLIC_API_BASE_URL": "https://rumazi.com",
-        "EXPO_PUBLIC_WEB_ORIGIN": "https://rumazi.com"
+        "EXPO_PUBLIC_API_BASE_URL": "https://rumazi-production-api.onrender.com",
+        "EXPO_PUBLIC_WEB_ORIGIN": "https://rumazi-production-api.onrender.com"
       },
       "ios": {
         "resourceClass": "m-medium"

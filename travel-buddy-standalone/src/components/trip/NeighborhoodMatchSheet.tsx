@@ -17,7 +17,7 @@ import {
   TextInput,
   Platform,
 } from 'react-native';
-import { Modal } from '../ui/Modal.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+import { Modal, DraftChoices, DraftDismiss } from '../ui/Modal.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { showAlert } from '../../lib/showAlert.ts';
 import { notDone } from '../../lib/notDone.ts';
 import Slider from '@react-native-community/slider';
@@ -596,16 +596,16 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}><ClockRoom sheet />
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}><ClockRoom sheet />{step === 1 ? <DraftChoices now={[prefs]} saved={[DEFAULT_PREFS]} /> : null}
       <View style={[styles.container, { paddingTop: space.sm }]}>
         {/* Header */}
         <View style={styles.header}>
           <Text style={styles.headerTitle}>
             {step === 1 ? 'Where should I stay?' : 'Neighborhood matches'}
           </Text>
-          <Pressable accessibilityRole="button" onPress={handleClose} hitSlop={11} accessibilityLabel="Close">
+          <DraftDismiss accessibilityRole="button" onPress={handleClose} hitSlop={11} accessibilityLabel="Close">
             <X size={22} color={color.mute} />
-          </Pressable>
+          </DraftDismiss>
         </View>
 
         <StepIndicator step={step} />
