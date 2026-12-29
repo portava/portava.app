@@ -13,6 +13,7 @@
  *   { ask, run, now? }      "sweep"    one pass of the missed check-in job
  *                           "publish"  one pass of the start receipts
  *                           "push"     one pass of the push queue, at the time `now`
+ *                           "award"    one pass that finishes the stamps of started timers
  */
 import type { AddressInfo } from "node:net";
 import express from "express";
@@ -20,13 +21,13 @@ import express from "express";
 import { _setTestClient } from "../../lib/http.ts";
 import { _setTestFetch } from "../../lib/push.ts";
 import { PushRetryQueue, _setTestNow } from "../../lib/pushRetryQueue.ts";
-import { processExpiredSessions, publishSafeReturnStarts } from "../../lib/safeReturnScheduler.ts";
+import { finishSafeReturnAwards, processExpiredSessions, publishSafeReturnStarts } from "../../lib/safeReturnScheduler.ts";
 import { _markPostgrestBackedForTest } from "../../lib/supabase.ts";
 import safeReturn from "../../routes/safeReturn.ts";
 import { gatewayClient } from "./roamLocalGateway.ts";
 
-export type Point = "start" | "start-event" | "publish" | "miss" | "retry-claim" | "notice" | "acknowledge";
-type Message = { stop?: Point; when?: "before" | "after"; release?: Point; ask?: number; run?: "sweep" | "publish" | "push"; now?: string };
+export type Point = "start" | "start-event" | "publish" | "miss" | "retry-claim" | "notice" | "acknowledge" | "stamp";
+type Message = { stop?: Point; when?: "before" | "after"; release?: Point; ask?: number; run?: "sweep" | "publish" | "push" | "award"; now?: string };
 
 const cfg = JSON.parse(process.argv[2] ?? "null") as { gateway: string; service: string; sink: string } | null;
 const LOOPBACK = /^http:\/\/127\.0\.0\.1:\d+$/;
@@ -40,6 +41,7 @@ function pointOf(method: string, path: string, body: string): Point | null {
   if (method === "PATCH" && path === "/safe_return_pending_alerts") return "retry-claim";
   if (method === "DELETE" && path === "/safe_return_pending_alerts") return "acknowledge";
   if (method === "POST" && path === "/rpc/notification_insert_unless_duplicate") return "notice";
+  if (method === "POST" && path === "/user_stamps") return "stamp";
   return null;
 }
 const stops = new Map<Point, "before" | "after">();
@@ -74,6 +76,7 @@ _markPostgrestBackedForTest(client);
 const run = {
   sweep: () => processExpiredSessions(client),
   publish: () => publishSafeReturnStarts(client),
+  award: () => finishSafeReturnAwards(client),
   push: async (now?: string) => { _setTestNow(now ? () => now : null); try { await new PushRetryQueue(client).processQueue(); } finally { _setTestNow(null); } },
 };
 process.on("message", (m: Message) => {

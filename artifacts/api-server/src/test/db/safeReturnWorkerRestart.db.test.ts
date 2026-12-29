@@ -5,6 +5,7 @@
  *   a start          the timer starts once, with one receipt, one event and its original end
  *   a missed check-in  each person is told once: one notice and one push, none lost, none twice,
  *                      when the process dies before the provider is asked or after the push is recorded
+ *   a first stamp    two processes that finish it at once leave one record, one stamp, one notice and one push
  *
  * The processes (safeReturnWorkerProcess.ts) run the production routes and jobs through supabase-js
  * and a local PostgREST, on a copy of the test database that is dropped afterwards. Synthetic are
@@ -73,14 +74,14 @@ describe("Safe Return across a killed API process", { skip: HAVE_DB ? false : "L
       stopAt: (point: Point, when: "before" | "after") => { child.send({ stop: point, when }); },
       reached: (point: Point) => hear(`it is at ${point}`, (m) => m.at === point),
       release: (point: Point) => { child.send({ release: point }); },
-      async run(job: "sweep" | "publish" | "push", now?: string) {
+      async run(job: "sweep" | "publish" | "push" | "award", now?: string) {
         const ask = ++asked; child.send({ ask, run: job, now });
         const said = await hear(`${job} has ended`, (m) => m.answer === ask);
         assert.equal(said.error, undefined);
         return said.value;
       },
       /** Starts a pass that is not expected to end. */
-      begin(job: "sweep" | "publish") { child.send({ ask: ++asked, run: job }); },
+      begin(job: "sweep" | "publish" | "award") { child.send({ ask: ++asked, run: job }); },
       async post(path: string, person: string, body: object = {}) {
         const r = await fetch(`http://127.0.0.1:${ready}/api/me/safe-return/sessions${path}`, { method: "POST",
           headers: { authorization: `Bearer ${person}`, "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -287,5 +288,29 @@ describe("Safe Return across a killed API process", { skip: HAVE_DB ? false : "L
     assert.deepEqual([t.told(t.owner), t.told(t.friend)], [1, 1]);
     A.release("notice");
     await toldOnce(t);
+  });
+
+  // ── the stamp of a first timer ───────────────────────────────────────────
+  it("two processes finish an interrupted stamp at once: its record, the stamp, one notice and one push are there", async () => {
+    const owner = person("srkillstamp");
+    const { id } = (await B.post("", owner.id, { timerMinutes: 30 })).body.session;
+    assert.equal((await B.post(`/${id}/start`, owner.id)).status, 200); // stamps are still off: this start awards nothing
+    // What a process leaves that recorded the award and stopped before the stamp. The oldest start is the first one of a pass.
+    exec(`UPDATE public.safe_return_sessions SET timer_start_at=now()-interval '23 hours' WHERE id='${id}';
+      INSERT INTO public.stamp_award_events(user_id,stamp_definition_id,source_type,source_id,idempotency_key,status)
+        SELECT '${owner.id}',d.id,'safe_return','${id}','${owner.id}:'||d.id||':safe_return:${id}','awarded' FROM public.stamp_definitions d WHERE d.slug='safe_return_ready';
+      INSERT INTO public.feature_flags(flag,enabled) VALUES ('stamp_system_v2_enabled',true),('passport_stamps_enabled',true) ON CONFLICT (flag) DO UPDATE SET enabled=true;`);
+    A.stopAt("stamp", "before");
+    A.begin("award");
+    await A.reached("stamp");
+    await B.run("award");
+    A.release("stamp");
+    await A.run("award"); await B.run("award");
+    const stored = rows(`SELECT (SELECT count(*)::int FROM public.stamp_award_events WHERE user_id='${owner.id}' AND status='awarded') AS records,
+      (SELECT count(*)::int FROM public.user_stamps WHERE user_id='${owner.id}' AND NOT is_revoked) AS stamps`);
+    assert.deepEqual([stored, notices(id).length], [[{ records: 1, stamps: 1 }], 1]);
+    await until("the push", () => pushes.some((p) => p.to === owner.phone));
+    await sleep(500);
+    assert.equal(pushes.filter((p) => p.to === owner.phone).length, 1);
   });
 });

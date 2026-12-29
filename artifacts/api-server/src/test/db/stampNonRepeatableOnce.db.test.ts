@@ -92,6 +92,50 @@ describe("non-repeatable stamps are held once", { skip }, () => {
     assert.equal(live(person, once), 1);
   });
 
+  /** An award that was recorded by a process that stopped before it stored the stamp. */
+  function interrupted(person: string, slug: string): string {
+    const source = randomUUID();
+    exec(`INSERT INTO stamp_award_events(user_id,stamp_definition_id,source_type,source_id,idempotency_key,status)
+      VALUES('${person}','${defId(slug)}','rent_buddy','${source}','${person}:${defId(slug)}:rent_buddy:${source}','awarded')`);
+    return source;
+  }
+
+  it("two that finish one interrupted award at once leave its stamp and its record", async () => {
+    const { awardStamp } = await import("../../services/passport/StampAwardEngine.js");
+    const db = creatorPsqlClient({ flags: { stamp_system_v2_enabled: true } });
+    const person = seedUser("stampheal"); users.push(person);
+    const once = definition(false), sourceId = interrupted(person, once);
+    const award = () => awardStamp(db, { userId: person, definitionSlug: once, sourceType: "rent_buddy", sourceId });
+    const results = await Promise.all([award(), award()]);
+    assert.equal(live(person, once), 1);
+    assert.equal(awardEvents(person, once), 1, "the stamp comes from this award, so its record stays");
+    assert.deepEqual(results.map((r) => r.reason).sort(), ["already_awarded", "awarded"]);
+    assert.equal((await award()).reason, "already_awarded");
+  });
+
+  it("whose stamp refused the award cannot be read: the record stays until it can, and then goes", async () => {
+    const { awardStamp } = await import("../../services/passport/StampAwardEngine.js");
+    const db = creatorPsqlClient({ flags: { stamp_system_v2_enabled: true } });
+    const person = seedUser("stampunread"); users.push(person);
+    const once = definition(false), sourceId = interrupted(person, once);
+    exec(insertStamp(person, once)); // held from another source
+    let inserted = false;
+    const unreadable: any = { select: () => unreadable, eq: () => unreadable, is: () => unreadable, maybeSingle: async () => ({ data: null, error: { code: "57014", message: "fixture" } }) };
+    const failing = { ...db, from(table: string) {
+      if (table !== "user_stamps") return db.from(table);
+      if (inserted) return unreadable;
+      const real = db.from(table), insert = real.insert.bind(real);
+      real.insert = (row: unknown) => { inserted = true; return insert(row); };
+      return real;
+    } };
+    const input = { userId: person, definitionSlug: once, sourceType: "rent_buddy", sourceId };
+    assert.deepEqual(await awardStamp(failing as any, input), { awarded: false, reason: "eligibility_unavailable" });
+    assert.ok(inserted);
+    assert.deepEqual([live(person, once), awardEvents(person, once)], [1, 1]);
+    assert.equal((await awardStamp(db, input)).reason, "already_earned");
+    assert.deepEqual([live(person, once), awardEvents(person, once)], [1, 0]);
+  });
+
   it("a REPEATABLE READ writer cannot add a second live copy that committed after its snapshot", async () => {
     const person = seedUser("stamprr"); users.push(person);
     const once = definition(false);

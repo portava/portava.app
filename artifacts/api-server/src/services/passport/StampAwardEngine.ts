@@ -503,6 +503,13 @@ async function _awardStampCore(
       // lands here again.
       const constraintText = `${(stampErr as any).message ?? ""} ${(stampErr as any).details ?? ""}`;
       if (/user_stamps_live_once/.test(constraintText)) {
+        // The trigger refuses under this name also when the stamp that is held
+        // comes from THIS source: another process finished the same award
+        // first. Then the record belongs to that stamp and stays. When it
+        // cannot be read whose stamp it is, nothing is withdrawn.
+        const held = await holdsStampFrom(sc, userId, definition.id, sourceType, sourceId);
+        if (held === null) return { awarded: false, reason: "eligibility_unavailable" };
+        if (held) return { awarded: false, reason: "already_awarded" };
         const { error: withdrawErr } = await sc
           .from("stamp_award_events")
           .delete()
@@ -1263,4 +1270,14 @@ export async function recalculateForUser(
   }
 
   return { checked, awarded, skipped };
+}
+
+/** Whether the person holds a live stamp from exactly this source. Null: it could not be read. */
+async function holdsStampFrom(
+  sc: SupabaseClient, userId: string, definitionId: string, sourceType: string, sourceId: string,
+): Promise<boolean | null> {
+  const live = sc.from("user_stamps").select("id").eq("user_id", userId)
+    .eq("stamp_definition_id", definitionId).eq("source_type", sourceType).eq("is_revoked", false);
+  const { data, error } = await (sourceId === "none" ? live.is("source_id", null) : live.eq("source_id", sourceId)).maybeSingle();
+  return error ? null : data !== null;
 }

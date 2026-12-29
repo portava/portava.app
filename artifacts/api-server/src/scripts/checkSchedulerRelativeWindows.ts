@@ -221,8 +221,8 @@ export const ALLOWLIST: readonly AllowEntry[] = [
     requires: ["const WINDOW_MS = 24 * 60 * 60", "awardSafeReturnStart(db, {"],
     reason:
       "A repair pass, not the path that awards: the request that starts a timer awards first, and this read looks for a " +
-      "start whose stamp or notice is missing. Every tick reads the whole last day again and marks nothing as done, so a " +
-      "gap between two ticks skips no start unless no server runs for a day. The limit is deliberate: a notice about a " +
+      "start whose stamp or notice is missing. Nothing is marked as done: a tick reads the whole last day again, or, after " +
+      "one that ran out of time, the rest of it first. So a gap between two ticks skips no start unless no server runs for a day. The limit is deliberate: a notice about a " +
       "timer of last week would confuse, and stamps of earlier starts are not handed out afterwards.",
   },
   {

@@ -100,9 +100,9 @@ const REGISTRY: readonly ReadSite[] = [
   {
     file: "services/passport/StampAwardEngine.ts",
     select: /^"id"(, \{ count: "exact", head: true \})?$/,
-    count: 6,
+    count: 7,
     verdict: "writer",
-    why: "idempotency / heal / non-repeatable / max-awards checks inside the award path",
+    why: "idempotency / heal / non-repeatable / max-awards checks inside the award path, and whose stamp refused an award",
   },
   {
     file: "services/passport/StampAwardEngine.ts",
@@ -331,7 +331,7 @@ const LITERALS: Readonly<Record<string, number>> = {
   "services/passport/PassportJourneyService.ts": 1,
   "services/passport/PassportMapService.ts": 2,
   "services/passport/SharedContextService.ts": 1,
-  "services/passport/StampAwardEngine.ts": 15,
+  "services/passport/StampAwardEngine.ts": 16,
   "services/passport/UnifiedStampService.ts": 1,
   "services/passport/tripStampProgress.ts": 1,
   "services/safeReturn/SafeReturnStartAward.ts": 1,
@@ -538,6 +538,6 @@ describe("H4 (wave 5): every stamp read site is enumerated and classified", () =
   it("the verdict tally (the report's per-reader table is this registry)", () => {
     const tally: Record<string, number> = {};
     for (const s of REGISTRY) tally[s.verdict] = (tally[s.verdict] ?? 0) + (s.count ?? 1);
-    assert.deepEqual(tally, { gated: 23, writer: 7, count_only: 3, no_place: 9, admin_raw: 3, maintenance: 6 });
+    assert.deepEqual(tally, { gated: 23, writer: 8, count_only: 3, no_place: 9, admin_raw: 3, maintenance: 6 });
   });
 });

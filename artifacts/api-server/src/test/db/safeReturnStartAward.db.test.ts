@@ -260,4 +260,65 @@ describe("Safety First for a timer that runs, as stored", { skip: PRESSED_SKIP_R
     await call(`/sessions/${ranId}/start`, ran); await call(`/sessions/${ranId}/confirm`, ran, {}); await settled(ran, "safe_return_completed");
     assert.equal(await trusted(ran), 1);
   });
+
+  it("looking for a notice names the owners, so that it does not read everybody's notices", async () => {
+    const u = await user("sfowners"); await activateOnly((await create(u)).body.session.id);
+    const owners: Array<string | null> = [];
+    const watch = (r: { method: string; target: string; params: URLSearchParams }) => { if (r.method === "GET" && r.target === "notifications" && r.params.get("source_type") === "eq.safe_return") owners.push(r.params.get("user_id")); return null; };
+    db.bridge.faults.push(watch);
+    try {
+      await later(); assert.deepEqual(await counts(u), ONE);
+      await db.exec(`DELETE FROM public.notifications WHERE user_id='${u.id}'`);
+      await later(); assert.deepEqual(await counts(u), ONE); // asks for the page, and once more for this person
+    } finally { db.bridge.faults.splice(db.bridge.faults.indexOf(watch), 1); }
+    assert.ok(owners.length >= 3, String(owners.length));
+    assert.ok(owners.every((named) => named?.includes(u.id)), JSON.stringify(owners));
+  });
+
+  it("a pass that runs out of time stops, and the next one goes on behind it: a start that always fails holds up nobody", async () => {
+    await later();
+    const people: PressedUser[] = [];
+    for (const hours of [3, 2, 1]) {
+      const u = await user(`sflong${hours}`), id = (await create(u)).body.session.id; people.push(u);
+      await activateOnly(id); await db.exec(`UPDATE public.safe_return_sessions SET timer_start_at=now()-interval '${hours} hours' WHERE id='${id}'`);
+    }
+    const [stuck, second, third] = people as [PressedUser, PressedUser, PressedUser];
+    const short = () => finishSafeReturnStartAwards(db.client, Date.now() + 61_000, 0); // time for one person
+    await db.exec(`CREATE FUNCTION public.sf_stuck() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.user_id='${stuck.id}' THEN RAISE EXCEPTION 'fixture'; END IF; RETURN NEW; END $$;
+      CREATE TRIGGER sf_stuck BEFORE INSERT ON public.user_stamps FOR EACH ROW EXECUTE FUNCTION public.sf_stuck()`);
+    try {
+      assert.deepEqual(await short(), { settled: 0, waiting: 1 });
+      assert.deepEqual(await short(), { settled: 1, waiting: 0 });
+      assert.deepEqual([await counts(second), await counts(third)], [ONE, NONE]);
+      assert.deepEqual(await short(), { settled: 1, waiting: 0 });
+      assert.deepEqual([(await counts(stuck)).stamps, await counts(second), await counts(third)], [0, ONE, ONE]);
+      assert.deepEqual(await short(), { settled: 0, waiting: 1 }, "after the last one it begins again with the first");
+    } finally { await db.exec("DROP TRIGGER sf_stuck ON public.user_stamps; DROP FUNCTION public.sf_stuck()"); }
+    assert.deepEqual(await later(), { settled: 1, waiting: 0 });
+    assert.deepEqual(await counts(stuck), ONE);
+  });
+
+  it("an account that is closed or being deleted gets no stamp and no notice; everybody else in that pass does, and so does somebody who comes back", async () => {
+    const noStamp = await user("sfleaving"), noNotice = await user("sfleft"), staying = await user("sfstays");
+    const left = (await create(noNotice)).body.session.id;
+    await call(`/sessions/${left}/start`, noNotice); assert.deepEqual(await settled(noNotice), ONE);
+    await db.exec(`DELETE FROM public.notifications WHERE user_id='${noNotice.id}'`); // an early step of the deletion
+    for (const u of [noStamp, staying]) await activateOnly((await create(u)).body.session.id);
+    const set = (to: string) => db.exec(`UPDATE public.profiles SET account_status='${to}' WHERE id IN ('${noStamp.id}','${noNotice.id}')`);
+    for (const state of ["deactivated", "pending_deletion"]) {
+      await set(state); await later();
+      assert.deepEqual([await counts(noStamp), await counts(noNotice), await counts(staying)], [NONE, { events: 1, stamps: 1, notices: 0 }, ONE], state);
+    }
+    await set("active"); await later();
+    assert.deepEqual([await counts(noStamp), await counts(noNotice)], [ONE, ONE]);
+  });
+
+  it("the state of an account cannot be read: nothing is given, and the next pass gives it", async () => {
+    const u = await user("sfstate"); await activateOnly((await create(u)).body.session.id);
+    const blind = (r: { method: string; target: string; params: URLSearchParams }) => r.method === "GET" && r.target === "profiles" && r.params.get("select") === "account_status" ? { status: 500, body: { code: "57014", message: "fixture" } } : null;
+    db.bridge.faults.push(blind);
+    try { assert.equal(await later(), null); } finally { db.bridge.faults.splice(db.bridge.faults.indexOf(blind), 1); }
+    assert.deepEqual(await counts(u), NONE);
+    await later(); assert.deepEqual(await counts(u), ONE);
+  });
 });

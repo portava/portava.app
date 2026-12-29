@@ -23,7 +23,12 @@ const SOURCE = "safe_return";
 const GRACE_MS = 60_000;
 /** Earlier starts are left as they are: this finishes what was interrupted, and does not hand out stamps for the past. */
 const WINDOW_MS = 24 * 60 * 60_000;
-const PAGE = 100;
+/** One read names each timer and its owner in its address. More of them would come close to the 8 KB a gateway accepts. */
+const PAGE = 50;
+/** A pass stops after this long, before the scheduler starts the next one of this server. */
+const PASS_MS = 45_000;
+/** Where a pass that ran out of time stopped. The next one goes on there: starts that fail every time must not hold up the later ones. */
+let goOnFrom: string | null = null;
 
 /** Nothing is left to do for this timer. */
 const SETTLED = new Set(["already_awarded", "already_earned"]);
@@ -34,7 +39,7 @@ const FOR_EVERYBODY = new Set([...SWITCHED_OFF, "switch_unreadable", "definition
 const NO_NOTICE = new Set(["duplicate", "privacy_blocked", "switched_off"]);
 
 export type StartAward = { settled: boolean; reason: string };
-type Started = { id: string; user_id: string };
+type Started = { id: string; user_id: string; timer_start_at: string };
 type Stamp = { user_id: string; source_id: string | null; is_revoked: boolean };
 
 async function rowsOf<T>(what: string, query: PromiseLike<{ data: unknown; error: unknown }>): Promise<T[]> {
@@ -43,10 +48,13 @@ async function rowsOf<T>(what: string, query: PromiseLike<{ data: unknown; error
   return data as T[];
 }
 
-/** Which of these timers have a stamp notice. An earlier server told people when the timer was saved, under another id. */
-async function toldOf(db: SupabaseClient, sessionIds: string[]): Promise<Set<string>> {
+/**
+ * Which of these timers have a stamp notice. An earlier server told people when the timer was saved, under another id.
+ * The owners are named because the notices are indexed by owner: without them every look reads the whole table.
+ */
+async function toldOf(db: SupabaseClient, sessionIds: string[], userIds: string[]): Promise<Set<string>> {
   const rows = await rowsOf<{ source_id: string }>("the notices", db.from("notifications").select("source_id")
-    .eq("event_type", NOTICE).eq("source_type", SOURCE).in("source_id", sessionIds));
+    .in("user_id", userIds).eq("event_type", NOTICE).eq("source_type", SOURCE).in("source_id", sessionIds));
   return new Set(rows.map((row) => row.source_id));
 }
 
@@ -57,7 +65,7 @@ export async function awardSafeReturnStart(db: SupabaseClient, start: { userId: 
     const result = await awardStamp(db, { userId, definitionSlug: "safe_return_ready", sourceType: SOURCE, sourceId: sessionId });
     const reason = result.awarded ? "awarded" : result.reason;
     // "Already awarded" is this timer's own award. Whoever made it may have stopped before the notice.
-    if (result.awarded || (reason === "already_awarded" && !(await toldOf(db, [sessionId])).has(sessionId))) {
+    if (result.awarded || (reason === "already_awarded" && !(await toldOf(db, [sessionId], [userId])).has(sessionId))) {
       const made = await new NotificationService(db).createDetailed({
         idempotentId: derivedUuid("safe-return:start-award", sessionId),
         userId, eventType: NOTICE, sourceType: SOURCE, sourceId: sessionId, params: { location: "Safe Return" },
@@ -79,10 +87,11 @@ export async function awardSafeReturnStart(db: SupabaseClient, start: { userId: 
 
 /** The timers that have no stamp, or a stamp of this very timer without its notice. */
 async function owed(db: SupabaseClient, definitionId: string, started: Started[]): Promise<Started[]> {
+  const owners = [...new Set(started.map((s) => s.user_id))];
   const [stamps, told] = await Promise.all([
     rowsOf<Stamp>("the stamps", db.from("user_stamps").select("user_id, source_id, is_revoked")
-      .eq("stamp_definition_id", definitionId).in("user_id", [...new Set(started.map((s) => s.user_id))])),
-    toldOf(db, started.map((s) => s.id)),
+      .eq("stamp_definition_id", definitionId).in("user_id", owners)),
+    toldOf(db, started.map((s) => s.id), owners),
   ]);
   return started.filter((s) => {
     const own = stamps.filter((stamp) => stamp.user_id === s.user_id);
@@ -92,24 +101,37 @@ async function owed(db: SupabaseClient, definitionId: string, started: Started[]
   });
 }
 
-/** One look at the last day. Null: it could not be done, and the next minute tries again. */
-export async function finishSafeReturnStartAwards(db: SupabaseClient, now = Date.now()): Promise<{ settled: number; waiting: number } | null> {
-  const pass = { settled: 0, waiting: 0 };
+/**
+ * A closed account, or one that is being deleted, gets nothing new: a deletion removes the notices early and the stamp
+ * last, and in between it would look as if the notice were missing. Somebody who comes back within the day still gets it.
+ * A ban or a suspension is no account_status and makes no difference here.
+ */
+async function isActive(db: SupabaseClient, userId: string): Promise<boolean> {
+  const [account] = await rowsOf<{ account_status: string }>("the account", db.from("profiles").select("account_status").eq("id", userId).limit(1));
+  return account?.account_status === "active";
+}
+
+/** One look at the last day, or at the rest of it after a pass that ran out of time. Null: it could not be done, and the next minute tries again. */
+export async function finishSafeReturnStartAwards(db: SupabaseClient, now = Date.now(), passMs = PASS_MS): Promise<{ settled: number; waiting: number } | null> {
+  const pass = { settled: 0, waiting: 0 }, began = Date.now(), outOfTime = () => Date.now() - began >= passMs;
   try {
     const [definition] = await rowsOf<{ id: string }>("the stamp definition",
       db.from("stamp_definitions").select("id").eq("slug", "safe_return_ready").eq("is_active", true).limit(1));
     if (!definition) return pass;
-    const since = new Date(now - WINDOW_MS).toISOString(), until = new Date(now - GRACE_MS).toISOString();
+    const oldest = now - WINDOW_MS, since = goOnFrom && Date.parse(goOnFrom) > oldest ? goOnFrom : new Date(oldest).toISOString(), until = new Date(now - GRACE_MS).toISOString();
     for (let from = 0; ; from += PAGE) {
-      const started = await rowsOf<Started>("the started timers", db.from("safe_return_sessions").select("id, user_id")
+      const started = await rowsOf<Started>("the started timers", db.from("safe_return_sessions").select("id, user_id, timer_start_at")
         .gte("timer_start_at", since).lte("timer_start_at", until)
         .order("timer_start_at").order("id").range(from, from + PAGE - 1));
       for (const s of started.length > 0 ? await owed(db, definition.id, started) : []) {
+        if (pass.settled + pass.waiting > 0 && outOfTime()) { goOnFrom = s.timer_start_at; return pass; }
+        if (!(await isActive(db, s.user_id))) continue;
         const result = await awardSafeReturnStart(db, { userId: s.user_id, sessionId: s.id });
         pass[result.settled ? "settled" : "waiting"] += 1;
         if (FOR_EVERYBODY.has(result.reason)) return pass;
       }
-      if (started.length < PAGE) return pass;
+      if (started.length < PAGE) { goOnFrom = null; return pass; }
+      if (outOfTime()) { goOnFrom = started[started.length - 1]!.timer_start_at; return pass; }
     }
   } catch (err) {
     logger.error({ err }, "Safe Return start awards: could not look for unfinished ones");
