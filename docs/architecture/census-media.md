@@ -3898,7 +3898,7 @@ linked to what the same visitor reported within 72 hours `artifacts/api-server/s
 gem state's own polarity sets, and summarised `artifacts/api-server/src/services/hiddenGems/HiddenGemOutcomeService.ts:133#export function summarizeGemOutcomes(` behind a privacy floor —
 below `artifacts/api-server/src/services/hiddenGems/HiddenGemOutcomeService.ts:43#export const OUTCOME_MIN_REPORTERS = 3;` reporting visitors NO number is shown, not even the visitor
 count. The gem detail carries it `artifacts/api-server/src/routes/hiddenGems.ts:804#(safe as any).visitOutcomes = await import(`; the gem page states it in one
-sentence only when there is a number `travel-buddy-standalone/app/gems/[id].tsx:575#gemVisitOutcomeSentence(gem.visitOutcomes) ?`, `travel-buddy-standalone/src/services/hiddenGemsMappers.ts:95#export function gemVisitOutcomeSentence(`. Tests:
+sentence only when there is a number `travel-buddy-standalone/app/gems/[id].tsx:576#gemVisitOutcomeSentence(gem.visitOutcomes) ?`, `travel-buddy-standalone/src/services/hiddenGemsMappers.ts:95#export function gemVisitOutcomeSentence(`. Tests:
 `src/test/hiddenGemOutcome.test.ts` (11 cases, route-level included) and the
 client suite.
 
@@ -8321,9 +8321,9 @@ exists at that storage key yet. It writes an honest zero and stages the row
 (`artifacts/api-server/src/lib/mediaAssets.ts:873#sizeBytes: 0,`,
 `artifacts/api-server/src/lib/mediaAssets.ts:875#processingStatus: "processing",`).
 It is called for four entity types, not three:
-- a Passport memory (`artifacts/api-server/src/services/passport/PassportMemoryService.ts:140#entityType: "memory",`),
+- a Passport memory (`artifacts/api-server/src/services/passport/PassportMemoryService.ts:145#entityType: "memory",`),
   which is private unless its owner picks otherwise
-  (`artifacts/api-server/src/services/passport/PassportMemoryService.ts:111#visibility: input.visibility ?? "private",`);
+  (`artifacts/api-server/src/services/passport/PassportMemoryService.ts:112#visibility: input.visibility ?? "private",`);
 - a hidden gem (`artifacts/api-server/src/services/hiddenGems/HiddenGemService.ts:194#entityType: "hidden_gem",`);
 - a postcard (`artifacts/api-server/src/routes/postcards.ts:1246#entityType: 'postcard',`);
 - a post, through `recordPostMediaAttachments`
@@ -9474,7 +9474,7 @@ part that needs no choice:
 | upload route (`recordMediaAssetDetailed` after §52; formerly the `recordMediaAsset` wrapper) | the uploaded file; same original canonical write, now returns its version | undeclared — `artifacts/api-server/src/routes/posts.ts:302#ownerUserId: user.id, sourceType: MEDIA_SOURCE_UNDECLARED,` |
 | postcard completion | the existing canonical asset, staged before EXIF stripping and reused on retry | undeclared — the capture timestamp establishes neither camera/library source nor location; `artifacts/api-server/src/routes/postcards.ts:820#width: img.width, height: img.height, sourceType: MEDIA_SOURCE_UNDECLARED,` |
 | postcard auto-create | the post's first ready file | undeclared — `artifacts/api-server/src/routes/postcards.ts:1248#isCover: true, sourceType: MEDIA_SOURCE_UNDECLARED,` |
-| memory create | the memory's photo | undeclared — `artifacts/api-server/src/services/passport/PassportMemoryService.ts:142#isCover: true, sourceType: MEDIA_SOURCE_UNDECLARED,` |
+| memory create | the memory's photo | undeclared — `artifacts/api-server/src/services/passport/PassportMemoryService.ts:147#isCover: true, sourceType: MEDIA_SOURCE_UNDECLARED,` |
 | post attachments | each file of a new post | undeclared — `artifacts/api-server/src/lib/mediaAssets.ts:1100#isCover: i === 0, sourceType: MEDIA_SOURCE_UNDECLARED,` |
 | gem submit | the gem's photo | `community`, unchanged — `artifacts/api-server/src/services/hiddenGems/HiddenGemService.ts:197#sourceType: "community",` |
 | backfill script | twelve legacy sources undeclared; event media and gem photos `community` | the default parameter is removed, so every call states its source — `artifacts/api-server/src/scripts/backfill-media-assets.ts:33#async function upsertAsset(owner: string, publicUrl: string, sourceType: MediaSourceType)` |
@@ -10685,7 +10685,7 @@ nothing was built.
 (`artifacts/api-server/baseline/20260819_baseline_structure.sql:7801#media_url text NOT NULL,`).
 So the only value it could keep was the held or removed file's URL. The
 Postcards tab renders that URL as its last fallback
-(`travel-buddy-standalone/src/components/PostcardsTab.tsx:226#card.mediaUrl);`).
+(`travel-buddy-standalone/src/components/PostcardsTab.tsx:229#card.mediaUrl);`).
 
 **The rule.** One rule, in `repointPassportCover`, decides the cover:
 - A cover that is one of the post's files that no longer counts, or the file
@@ -13658,7 +13658,7 @@ service_role privilege.
 | Exact position and presence evidence: the §42.6 item 5 minimum | `user_gps_lat`, `user_gps_lng`, `original_lat`, `original_lng`, `geog`, `location_distance_meters`, `exited_geofence_at`, `delayed_location_reason` | No mode makes these public. Neither post column list the API serves (the public one, and the owner's pending list) includes any of the eight, and the first says why (`artifacts/api-server/src/routes/posts.ts:354#NEVER include original_lat/original_lng or`). |
 | The place, which the API decides row by row | `location_name`, `location_place_id`, `location_lat`, `location_lng`, `public_lat`, `public_lng`, `public_location_label`, `venue_id`, `venue_name`, `canonical_location_id`, `canonical_place_id`, `perspective_vantage` | For a non-owner, mapPublicPost withholds the venue by mode and release, and the gem gate coarsens it by a second table. A grant cannot see the row. `perspective_vantage` is served "ONLY where the viewer may be told the place" (`artifacts/api-server/src/migrations/3352_media_perspective_vantage.sql:26#a vantage is served ONLY where the viewer may be told the place.`). |
 | City and country | `location_city`, `location_country` | The API serves these only on rows it serves. RLS also admits a delayed post still pending, and there the city is where its author is now. |
-| Delayed-publication and privacy state | `location_privacy_mode`, `location_sensitivity_level`, `post_status`, `geofence_radius_meters`, `publish_after_exit`, `publish_after_time`, `publish_eligible_at`, `published_at` | They show that a place is being withheld, how, and until when. `post_status = 'pending_location_exit'` means the author has not left yet. `publish_eligible_at` is the exit time plus a fixed window (`artifacts/api-server/src/routes/location.ts:605#Sets exited_geofence_at on the post and computes publish_eligible_at =`), so it discloses the private `exited_geofence_at`. |
+| Delayed-publication and privacy state | `location_privacy_mode`, `location_sensitivity_level`, `post_status`, `geofence_radius_meters`, `publish_after_exit`, `publish_after_time`, `publish_eligible_at`, `published_at` | They show that a place is being withheld, how, and until when. `post_status = 'pending_location_exit'` means the author has not left yet. `publish_eligible_at` is the exit time plus a fixed window (`artifacts/api-server/src/routes/location.ts:626#Sets exited_geofence_at on the post and computes publish_eligible_at =`), so it discloses the private `exited_geofence_at`. |
 | Location verification | `location_source`, `location_verified`, `location_verified_at`, `geotag_verified`, `geotag_credit_awarded` | They say the author was physically at the tagged place, which may be withheld, and when. |
 
 Two columns are optional: `tombstoned_at` (2141) and `perspective_vantage`
@@ -18104,11 +18104,11 @@ route; verifier V-739 found this half as an adjacent defect.
    `checkPostAccess` entries leave the unchecked-reads allowlist. The likers list was already block-filtered
    (`readBlockExclusions` over the page, 503 when unreadable) and is unchanged.
 3. **GET /me/blocker-ids**
-   (`artifacts/api-server/src/routes/blocks.ts:298#router.get("/me/blocker-ids", async (req, res) => {`) walks
+   (`artifacts/api-server/src/routes/blocks.ts:300#router.get("/me/blocker-ids", async (req, res) => {`) walks
    `blocks` by keyset on `id` until an EMPTY page
-   (`artifacts/api-server/src/routes/blocks.ts:305#const read = await readAllByIdKeyset(`). A page that fails
+   (`artifacts/api-server/src/routes/blocks.ts:307#const read = await readAllByIdKeyset(`). A page that fails
    fails the answer: db_error, as before, and never a prefix. Past 10,000 rows it refuses with 503
-   (`artifacts/api-server/src/routes/blocks.ts:313#if (read.truncated) {`). A 200 is always the whole list, and the
+   (`artifacts/api-server/src/routes/blocks.ts:315#if (read.truncated) {`). A 200 is always the whole list, and the
    client's `!ok` path already marks the list "not known". Line-neutral, because census-telegraph cites this file by
    line.
 
@@ -18253,7 +18253,7 @@ cases were green on main).
 - **HEIC is refused, not stripped.** This libvips has no HEVC decoder, and both transports fail closed
   (`artifacts/api-server/src/routes/posts.ts:191#FAIL-CLOSED FOR EVERY IMAGE, HEIC INCLUDED.`). No HEIC fixture could be built here, so the claim is the refusal, not a strip.
 - **Admin stamp artwork is stored as sent.** `POST /admin/stamps/catalog/:id/upload` stores the admin's bytes unchanged
-  in the public `stamp-artwork` bucket (`artifacts/api-server/src/routes/stampCatalog.ts:1053#.upload(path, buffer, { contentType: mimeType, upsert: false });`).
+  in the public `stamp-artwork` bucket (`artifacts/api-server/src/routes/stampCatalog.ts:1083#.upload(path, buffer, { contentType: mimeType, upsert: false });`).
   The route claims no strip, and no Media row covers it. A phone photo uploaded there would publish the admin's
   capture location. This is listed as **OQ-PRIV2-1** (58.5) and not changed: the stated rule (MD217/MD258) is about
   users' media.

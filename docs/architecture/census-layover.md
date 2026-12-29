@@ -7193,17 +7193,12 @@ something about this repository that is not true.
 **§32 says, in as many words:** *"this session has no API base URL or credential
 with which to probe the deployed build"*.
 
-**The API base URL is in the repository.** All three EAS build profiles set it,
-to the same host:
+**The API base depends on the build profile.** The client now distinguishes staging
+(`travel-buddy-standalone/eas.json:12#https://rumazi-staging.onrender.com`) and production
+(`travel-buddy-standalone/eas.json:24#https://rumazi-production-api.onrender.com`).
+The configured URL alone does not establish that a particular build is deployed or reachable.
 
-`travel-buddy-standalone/eas.json:10#"EXPO_PUBLIC_API_BASE_URL": "https://portava.replit.app",`
-
-That is the base the shipped client is built against, so it is the deployed API
-by the client's own configuration. §32 did not look, and wrote the absence of a
-search as the absence of a fact — the same defect this census has now recorded
-three times (§25 against §24.6, §32 against §24.6 again, §34 against six N rows).
-
-**The verification is still blocked, for a DIFFERENT and honest reason.** A
+**Historical probe of the superseded host.** A
 read-only `GET https://portava.replit.app/healthz` from this session is refused
 before it leaves the machine:
 

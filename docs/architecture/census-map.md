@@ -2836,9 +2836,9 @@ check loosened, one map call site reverted — each reddened the suite; all rest
 
 ### 46.3 MAP-F08 — the circle need-help button
 
-- The route: `artifacts/api-server/src/routes/circle.ts:1673#router.post("/circle/contexts/:type/:id/need-help"`.
+- The route: `artifacts/api-server/src/routes/circle.ts:1628#router.post("/circle/contexts/:type/:id/need-help"`.
   It marks the caller `needs_help`, logs a check-in and an audit event, and sends ONE push to the
-  context's HOST with no location (`artifacts/api-server/src/routes/circle.ts:1734#// Alert the context host only (fire-and-forget).`).
+  context's HOST with no location (`artifacts/api-server/src/routes/circle.ts:1691#// Alert the context host only (fire-and-forget).`).
 - **Decision: the button says what the route does, not what the catalogue's intent line says.**
   The flow catalogue describes "circle members get an alert with your location". The route
   deliberately does neither — host only, no GPS — and that is the privacy position its own comments
