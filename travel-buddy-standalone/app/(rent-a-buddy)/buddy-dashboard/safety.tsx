@@ -41,7 +41,7 @@ function chooseInDialogs(c: Choosing, [b, ...rest]: Named[] = c.list): void {
 /** What the person was shown when they opened an action. It is sent about exactly that, whatever is read meanwhile. */
 type Shown = { found: Found | null | undefined; account: string | undefined };
 /** Whom a form was sent about; a new one for each time. */
-type SentAbout = { travelerId: string };
+type SentAbout = { travelerId?: string };
 
 const REPORT_REASONS = [
   'Harassment or disrespectful behaviour',

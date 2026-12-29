@@ -41,6 +41,7 @@ export interface SafetyListBooking {
   updatedAt?: string | null;
   confirmedAt?: string | null;
   cancelledAt?: string | null;
+  travelerId?: string;
   /** Null when the server could not read it. */
   travelerName?: string | null;
 }
