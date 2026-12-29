@@ -158,20 +158,27 @@ test('the rollback rehearsal holds the run to the local list and then to the app
 // run-again-and-return.mjs rehearses these lists. A guide that changes its order has to change the rehearsal too.
 test('the rehearsed orders are the ones their guides write down', () => {
   const [drain, trips] = WRITTEN_ORDERS.map((o) => readFileSync(join(ROOT, o.guide), 'utf8'));
-  assert.match(drain, /undo 4411 and then 4403 .*If 4440 is installed, undo it next \(4471 and 4441 before it, .*\n(?:.*\n)*4\. When the preflight reports ready.*\n\s+run `db\/rollback\/2026-12-18-4395-/);
-  assert.deepEqual(WRITTEN_ORDERS[0].steps, ['4411', '4403', '4471', '4441', '4440', '4395']);
-  const back = trips.split('The way back:')[1].split('Each file is one transaction.')[0];
+  assert.match(drain, /undo 4411 and then 4403 .*If 4440 is installed, undo it next \(4474, 4473, 4471 and 4441 before it, the last once its notices are drained\).*\n(?:.*\n)*4\. When the preflight reports ready.*\n\s+run `db\/rollback\/2026-12-18-4395-/);
+  assert.deepEqual(WRITTEN_ORDERS[0].steps, ['4411', '4403', '4474', '4473', '4471', '4441', '4440', '4395']);
+  const [rollout, wayBack] = trips.split('\n## The steps\n')[1].split('The way back:');
+  const back = wayBack.split('Each file is one transaction.')[0];
   const steps = [...back.matchAll(/^\d\. (?:The rollback files? of ([\d, and]+)\.|`(2026-[\w-]+\.sql)`)/gm)].flatMap(([, files, script]) => script ?? files.match(/\d{4}/g));
   assert.deepEqual(WRITTEN_ORDERS[1].steps, steps);
-  for (const s of WRITTEN_ORDERS.flatMap((o) => [...o.steps, ...o.forward])) assert.ok(readRollback(/^\d{4}$/.test(s) ? rollbackOf(s) : s).includes('BEGIN;'), s);
+  // Going forward again is step 3 of the same page: a script, then every file that came off, then the script that needs them.
+  const again = [.../^3\. [^]*?(?=^4\. )/m.exec(rollout)[0].matchAll(/`(2026-[\w-]+\.sql)`|\b(4\d{3})\b/g)].map(([, script, file]) => script ?? file);
+  assert.deepEqual([...WRITTEN_ORDERS[1].forward, ...steps.filter((s) => /^\d{4}$/.test(s)).sort(), ...WRITTEN_ORDERS[1].afterwards], again);
+  for (const s of WRITTEN_ORDERS.flatMap((o) => [...o.steps, ...o.forward, ...o.afterwards])) assert.ok(readRollback(/^\d{4}$/.test(s) ? rollbackOf(s) : s).includes('BEGIN;'), s);
 });
 
 test('the recorded rehearsal ran every step of the written orders', () => {
   const lines = readFileSync(join(HERE, 'evidence/written-orders.csv'), 'utf8').trimEnd().split('\n').slice(1);
   for (const o of WRITTEN_ORDERS) {
-    const own = lines.filter((l) => l.startsWith(`${o.name},`)), steps = [...o.steps, ...o.forward].map((s) => (/^\d{4}$/.test(s) ? rollbackOf(s) : s));
-    assert.deepEqual(own.slice(0, -1), steps.map((script, i) => `${o.name},${o.guide},${i + 1},${script},ran`));
-    assert.match(own.at(-1), /,the planner,"\d+ files applied again, same end[^"]*"$/);
+    const own = lines.filter((l) => l.startsWith(`${o.name},`)), before = [...o.steps, ...o.forward];
+    const steps = [...before, 'the planner', ...o.afterwards].map((s) => (/^\d{4}$/.test(s) ? rollbackOf(s) : s));
+    const [planner] = own.splice(before.length, 1), at = (script) => `${o.name},${o.guide},${steps.indexOf(script) + 1},${script}`;
+    assert.deepEqual(own, steps.filter((s) => s !== 'the planner').map((script) => `${at(script)},ran`));
+    assert.ok(planner.startsWith(`${at('the planner')},`), planner);
+    assert.match(planner, /,the planner,"\d+ files applied again, same end[^"]*"$/);
   }
 });
 

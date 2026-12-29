@@ -33,7 +33,15 @@ A row that stays is somebody else's session or a waiting statement. Find out whi
 
 1. Leave the older server running. Today's server may already run beside it: it refuses invitation answers and changes nothing.
 2. **Stop every server, the older ones and today's, as above.**
-3. Apply 4325, 4326, 4327, 4328, 4329, 4427, 4440, 4441, 4442, 4443, 4471. Then `NOTIFY pgrst, 'reload schema';`.
+3. **If step 5 of the way back ran on this database**, run `2026-12-27-4440-rows-back-after-previous-server.sql` first, now
+   that no older server is left. No file below asks for it: without it whoever had left a trip stays out of `trip_members`,
+   and their right to edit the plan stays away too. Then apply 4325, 4326, 4327, 4328, 4329, 4427, 4440, 4441, 4442, 4443,
+   4471, 4473 and 4474. **If step 7 of the way back ran on this database**, run
+   `2026-12-29-4329-chat-starts-after-previous-server.sql` now, before any server starts, and repeat it until it reports
+   0: it takes at most 500 rows a run. Without it whoever came back to a trip on the older server goes on seeing the
+   chat messages from their absence, and the co-hosts and viewers stay out of the trip chats. Do not use the older
+   script that ends in `-chat-departure-resume.sql` for it: it would also hide what others wrote after that person came
+   back. Then `NOTIFY pgrst, 'reload schema';`.
 4. Start today's server and let traffic in. **Never start an older one again on this database.**
 
 The way back:
@@ -45,16 +53,28 @@ The way back:
 2. Look for the refusals in the table below and settle them, as long as there is a server to do it with.
 3. Stop every server as above. Count the notices once more. If the count is not 0, start that server again without traffic
    until it is, and stop it.
-4. The rollback files of 4471, 4443, 4442, 4441 and 4440.
-5. `2026-12-27-4440-return-to-previous-server.sql`: a server from before 4440 takes a person who left for a traveler.
-6. The rollback files of 4427, 4329, 4328, 4327 and 4326. From here a server from before 4326 can run.
-7. The rollback file of 4325. From here a server from before 4325 can run.
-8. `NOTIFY pgrst, 'reload schema';`, then start that server.
+4. The rollback files of 4474, 4473, 4471, 4443, 4442, 4441 and 4440.
+5. `2026-12-27-4440-return-to-previous-server.sql`: a server from before 4440 takes a person who left for a traveler. It
+   moves these people to `trip_left_members`. Going forward again starts with the script that brings them back (step 3 above).
+6. The rollback files of 4427, 4329, 4328, 4327 and 4326.
+7. `2026-12-29-4329-return-to-previous-server.sql`: an older server opens closed trip chats again. For a traveler who had
+   come back to the trip before, the database refuses that, and with it that server's whole write: **nobody** could open
+   the chat of that trip. After this script the write succeeds, and that traveler's chat starts at the moment it is opened
+   again. From here a server from before 4326 can run. It gives a traveler who comes back now no start in the trip chat.
+   - **The older server keeps to a start only while `telegraph_history_bound_enabled` is on.** While it is off, everybody
+     who left and came back sees there what was written while they were away. Turning it on before step 3, by the three
+     steps in the head of 4442, prevents that. It then limits all chats, so the owner decides about it beforehand.
+   - **On the older server co-hosts and viewers have no trip chat.** The first time anybody opens it, that server closes
+     their seats. The script notes who has one. Going forward again ends with the script that opens these seats as they
+     were, and gives a traveler who came back meanwhile their start (step 3 above).
+8. The rollback file of 4325. From here a server from before 4325 can run.
+9. `NOTIFY pgrst, 'reload schema';`, then start that server.
 
 Each file is one transaction. One that refuses has changed nothing, but the files before it are already off:
 
 | File | It refuses while | What to do |
 | --- | --- | --- |
+| 4471 | 4474 or 4473 is installed (`trip_kernel_execute is not the text of 4471`) | Take 4474 back first, then 4473 |
 | 4441 | a departure notice waits (`Drain departure notices before rollback`) | Step 1 |
 | 4440 | 4471 is installed (`Roll back 4471 before 4440`), or somebody who left has an unfinished Trail payment | Take 4471 back first. Settle that payment |
 | 4427 | the holder of a trip's record has an unanswered invitation | Cancel it, or `trip_close_return_invite(trip, traveler)` |
@@ -63,7 +83,7 @@ Each file is one transaction. One that refuses has changed nothing, but the file
 | 4328 | a return invitation is pending | Have it answered, or cancel it |
 | any | `could not obtain lock` or `lock timeout`: somebody still writes | Back to the query above |
 
-The rehearsal met only the first of these.
+The rehearsal met only the waiting departure notice.
 
 ## What came out
 
@@ -90,6 +110,14 @@ members in one statement. So a forgotten older server opens nothing, and it brea
 
 ## Run it again
 
+`artifacts/api-server/src/test/db/tripInvitationWayBack.db.test.ts` reads steps 4 to 8 of the way back and step 3 of the
+steps from this page and runs their files, and nothing else, on a copy of a test database through 4484. Somebody who had
+left a trip is back at their place at the end. Somebody who came back in between sees everything written since, however
+often the chat was opened, and nothing from their absence. The chat also opens on the older server when a returned traveler
+has closed it or was removed and taken in again. A co-host and a viewer are out of the chat there. After going forward they
+see what they saw before and everything since. No server takes part in it: the test makes the older one's two writes to the
+chat itself. The rehearsal with two servers below is of 27 December, before 4471, 4473, 4474 and the script of step 7.
+
 From `artifacts/api-server`, with a disposable database that has the full chain, and the two older versions unpacked with
 `git archive <commit> artifacts/api-server lib` into a folder of their own that links to this package's `node_modules`:
 
@@ -108,3 +136,17 @@ versions, without a database: SIGTERM ended each within 30 ms and cut the reques
 The approved older build is not named: the two commits stand for it. PostgREST ran alone here, so the hosted schema reload
 and a deployment that replaces servers one by one were not tried. "Stop new traffic" was only this: the rehearsal sent
 nothing more. How the hosted front does that has to be settled before the window.
+
+The older server keeps to a start only while `telegraph_history_bound_enabled` is on. Whether to turn it on before the way
+back is not decided (step 7 of the way back).
+
+A co-host or viewer who closes the trip chat on the older server, before anybody has opened it there, is back in it after
+going forward: the database cannot tell that from the seats which that server closes.
+
+The last script of step 3 finds a traveler by their return invitation. Somebody who left, never got one, and came back on the
+older server by an ordinary invitation is not found. They see the messages from their absence while
+`telegraph_history_bound_enabled` is off. No file here gives them a start.
+
+Both older servers write the chat members when somebody joins, but do not wait for it. If that write is lost and nobody
+opens the chat before the way forward, a person who was removed and taken in again there stays out of the chat. Their row
+looks like that of somebody who closed the chat themself, and that one stays closed.

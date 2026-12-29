@@ -16,7 +16,7 @@ The existing 3675 check still finds an extra synthetic memory edge. In release-f
 
 [Overlaps](overlaps.csv) grew from 2,085 to 2,261. All 176 additions come from 4467–4472, with one existing trip function also updated in each of four orders. [Verifier results](verifier.csv) include all 46 follow-up controls. Both PostgreSQL versions passed all 99 last-batch checks after backup restoration and reapplication. Run the verifier against the intended deployment database before drawing conclusions about that database.
 
-[written-orders.csv](written-orders.csv) was recorded again on December 28 with 4471 in both orders, on the `merged` order through 4472 and PostgreSQL 16.15 only. The record of December 27, from `shared-ci` and `pr827-first` on 16 and 17 and without 4471, is in the history of this repository. `run-again.csv` still ends at 4462.
+[written-orders.csv](written-orders.csv) was recorded again on December 29 with 4474, 4473 and 4471 in both orders, on the `merged` order through 4485 and PostgreSQL 16.15 only. Updates after 4485 were not in that run. The record of December 27, from `shared-ci` and `pr827-first` on 16 and 17 and without 4471, is in the history of this repository. `run-again.csv` still ends at 4462.
 
 ## December 21 combined replay through 4406
 

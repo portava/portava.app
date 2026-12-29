@@ -6,7 +6,7 @@
 //   2. Do the written rollbacks take these files back, newest first, and does the planner put them back to the same end?
 //      What does each one leave behind: objects its file had added, and objects its file had changed or removed,
 //      and what the script itself did to objects that its file never touched?
-//   3. Do the two orders that guides write down run, and does the planner end at the same place after each?
+//   3. Do the two orders that guides write down run, with the scripts before and after the planner, and is the end the same?
 // Writes <out>/<arm>/run-again.json, <out>/comparison/run-again-<arm>.csv and <out>/comparison/written-orders-<arm>.csv.
 // Ends 1 when a return is not exact or a step of a written order does not run.
 import { spawnSync } from 'node:child_process';
@@ -96,10 +96,12 @@ writeFileSync(join(OUT, 'catalog-taken-back.tsv'), [...catalog()].map(([k, d]) =
 const onDisk = trees.merged.map((filename) => ({ filename, sql: trees.read(filename) }));
 const byName = new Map(onDisk.map((m) => [m.filename, m.sql]));
 const receipts = (l) => JSON.stringify(l.map((r) => [r.filename, r.checksum, r.applied_by]));
-const forward = async () => {
+const forward = async (afterwards = () => []) => {
   const plan = planApply(onDisk, ledger(), [], overridesFor(trees.merged, overrides));
   const outcomes = await runPlan(plan.pending, (f) => byName.get(f), async (f, sql) => { psql(sql); }, { appliedBy: 'ci', notes: 'disposable crosswalk return' });
+  const last = afterwards();
   return {
+    last,
     pending: plan.pending, applied: outcomes.filter((o) => o.status === 'applied').length, stoppedAt: outcomes.find((o) => o.status !== 'applied') ?? null,
     facts: differing(end, catalog()), tables: tables(pausedData, data()), receiptsSame: receipts(endLedger) === receipts(ledger()),
   };
@@ -117,7 +119,8 @@ for (const order of WRITTEN_ORDERS) {
     try { psql(PAUSED + readRollback(script)); return { script, result: 'ran' }; } catch (e) { return { script, result: short(e) }; }
   };
   const back = order.steps.map(step), below = ledger().length, first = order.forward.map(step);
-  result.writtenOrders.push({ ...order, back, first, receiptsTaken: endLedger.length - below, return: await forward() });
+  const { last, ...outcome } = await forward(() => order.afterwards.map(step));
+  result.writtenOrders.push({ ...order, back, first, last, receiptsTaken: endLedger.length - below, return: outcome });
 }
 admin([`DROP DATABASE IF EXISTS ${COPY} WITH (FORCE);`]);
 writeFileSync(join(OUT, 'run-again.json'), JSON.stringify(result, null, 1));
@@ -131,7 +134,7 @@ mkdirSync(join(OUT, '../comparison'), { recursive: true });
 writeFileSync(join(OUT, '../comparison', `run-again-${arm}.csv`), table(csv));
 const said = (o) => exact(o.return, o.differs) ? `${o.return.applied} files applied again, same end${o.differs.length ? ` apart from ${o.differs.join(', ').replaceAll('\t', ' ')}` : ''}` : `NOT THE SAME END: ${JSON.stringify({ ...o.return, pending: undefined })}`;
 writeFileSync(join(OUT, '../comparison', `written-orders-${arm}.csv`), table([['order', 'guide', 'step', 'script', 'result'],
-  ...result.writtenOrders.flatMap((o) => [...o.back, ...o.first, { script: 'the planner', result: said(o) }].map((s, i) => [o.name, o.guide, i + 1, s.script, s.result]))]));
+  ...result.writtenOrders.flatMap((o) => [...o.back, ...o.first, { script: 'the planner', result: said(o) }, ...o.last].map((s, i) => [o.name, o.guide, i + 1, s.script, s.result]))]));
 const all = Object.values(result.files), back = all.filter((s) => s.back);
 console.log(`${arm}, PostgreSQL ${result.server}: ${files.length} files run again, ${all.filter((s) => s.again === 'runs').length} ran, ${all.filter((s) => s.again !== 'runs').length} refused, ${all.filter((s) => s.facts.length || s.tables.length).length} changed something`);
 console.log(`${arm}: ${back.filter((s) => s.back === 'ran').length} of ${back.length} rollbacks ran; ${result.return.applied} of ${result.return.pending.length} files applied again; ${result.return.facts.length} facts and ${result.return.tables.length} tables differ from the end of the replay, receipts ${result.return.receiptsSame ? 'the same' : 'DIFFER'}`);
@@ -142,7 +145,7 @@ for (const [f, s] of Object.entries(result.files)) {
 const fail = (m) => { console.error(`::error::${arm}: ${m}`); process.exitCode = 1; };
 if (!exact(result.return)) fail(`the return is not exact: ${JSON.stringify({ ...result.return, pending: undefined }).slice(0, 1500)}`);
 for (const o of result.writtenOrders) {
-  const ran = [...o.back, ...o.first], stopped = ran.filter((s) => s.result !== 'ran');
+  const ran = [...o.back, ...o.first, ...o.last], stopped = ran.filter((s) => s.result !== 'ran');
   console.log(`${arm}: ${o.name}: ${ran.length - stopped.length} of ${ran.length} scripts ran, ${o.receiptsTaken} receipts taken back, ${said(o).slice(0, 1500)}`);
   for (const s of stopped) fail(`${o.name}: ${s.script}: ${s.result}`);
   if (!exact(o.return, o.differs)) fail(`${o.name}: the return is not exact`);

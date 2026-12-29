@@ -17,7 +17,7 @@ import { buildApplyStatement, checksumOf, classifyMigration } from "../../../../
 import { migrationContracts } from "../../lib/capability/v2MigrationContracts.ts";
 import { exec, HAVE_DB, psql } from "./localDb.ts";
 import { paidChangeWorld, WorkerGone, type Person, type World } from "./paidChangeWorld.ts";
-import { migration, noticesOff, rollback } from "./proposalFixtures.ts";
+import { migration, rollback } from "./proposalFixtures.ts";
 import { approvedPayment, heldPayment, UNNAMED, type Payment } from "./withdrawalSchedules.ts";
 
 type Worker = Awaited<ReturnType<World["worker"]>>;
@@ -29,7 +29,13 @@ const said = (start: string) => {
   assert.equal(found.length, 1, `DRAIN.md has one ${start}`);
   return found[0]!;
 };
-const TOP_DOWN = [4411, 4403, 4441, 4440] as const, REAL = { PAID_CHANGE_LEDGER: "1" };
+/** What comes off before 4395, in the order in which "Rolling back 4395" says it. */
+const ABOVE_4395 = (() => {
+  const step = /undo (\d{4}) and then (\d{4}) .*undo it next \(([^()]*) before it, the \w+ once its notices are drained\)/.exec(page);
+  assert.ok(step, "DRAIN.md names the files that come off before 4395");
+  return [step[1]!, step[2]!, ...step[3]!.match(/\d{4}/g)!, "4440"].map(Number);
+})();
+const REAL = { PAID_CHANGE_LEDGER: "1" };
 const PAUSED = [503, "degraded_unavailable", true, "payments_paused"];
 
 describe("the drain of DRAIN.md, with two API processes", { skip: !HAVE_DB }, () => {
@@ -74,7 +80,9 @@ describe("the drain of DRAIN.md, with two API processes", { skip: !HAVE_DB }, ()
   const preflight = () => { const r = psql(PREFLIGHT); return { status: r.status, said: r.stdout + r.stderr }; };
   const ready = () => { const r = preflight(); assert.equal(r.status, 0, r.said); };
   const notReady = (why: RegExp) => { const r = preflight(); assert.equal(r.status, 3, r.said); assert.match(r.said, why); };
-  const undo = (n: number) => exec(n === 4441 ? noticesOff() : rollback(n));
+  const undo = (n: number) => exec(rollback(n));
+  /** What the notice worker does before 4441 comes off. Other suites leave departures behind, and here nobody waits for them. */
+  const drained = () => exec("DELETE FROM public.trip_departure_notices;");
   /** As `db:apply-migrations` does it: the file and its receipt in one transaction. */
   const install = (n: number) => {
     const filename = readdirSync(MIGRATIONS).find((f) => f.startsWith(`${n}_`))!, sql = migration(n);
@@ -131,7 +139,14 @@ describe("the drain of DRAIN.md, with two API processes", { skip: !HAVE_DB }, ()
 
   it("rolling back 4395: refused above 4411, 4403 and 4440, then ready, and a hold that nobody took is not in the way", async () => {
     await b.stop();
-    for (const [n, why] of [[4411, /4411 is installed/], [4403, /4403 is installed/], [4441, /4440 is installed/], [4440, /4440 is installed/]] as const) { notReady(why); undo(n); }
+    const tooEarly = (n: number, why: RegExp) => assert.throws(() => undo(n), why);
+    for (const n of ABOVE_4395) {
+      notReady(new RegExp(`${n === 4411 || n === 4403 ? n : 4440} is installed`));
+      // A file that is not at its turn says so and changes nothing.
+      if (n === 4474) tooEarly(4471, /is not the text of 4471 .*undo what changed it later first/);
+      if (n === 4441) { tooEarly(4440, /Roll back 4441 before 4440/); drained(); }
+      undo(n);
+    }
     ready();
     await a.stop();
     ready();
@@ -178,7 +193,8 @@ describe("the drain of DRAIN.md, with two API processes", { skip: !HAVE_DB }, ()
     a = await w.worker(undefined, REAL);
     assert.deepEqual([(await act(a, allowed, "place_hold")).status, await w.standing(allowed.instruction)], [503, null], "4385 alone is not enough");
     await a.stop();
-    for (const n of [4395, 4403, 4411, 4440, 4441, 4471, 4473, 4474]) install(n);
+    // The applier goes by the number of the file.
+    for (const n of [4395, ...ABOVE_4395].sort((one, two) => one - two)) install(n);
     const receipts = await w.all<{ filename: string; checksum: string }>(said("SELECT filename, checksum FROM public.schema_migration_ledger"));
     assert.deepEqual(receipts.map((r) => r.filename), ["4385_trail_capture_withdrawal_fence.sql", "4395_trail_payment_cancellation.sql"]);
     for (const r of receipts) assert.ok(page.includes(r.checksum), `${r.filename} has the checksum of the page`);

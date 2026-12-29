@@ -7573,8 +7573,11 @@ is three steps, which the head of the file lists.
 open.
 
 **The 4329 rollback** now refuses while 4440 or 4442 is installed, while a returned traveler has no row in the trip chat,
-and while one still waits for it. After 4329 was away and is installed again, run
-`db/rollback/2026-12-16-4329-trip-chat-departure-resume.sql`: it repairs the rows made meanwhile.
+and while one still waits for it. After 4329 was away and is installed again, a script repairs the rows made meanwhile. If
+only the newer server ran, that is `db/rollback/2026-12-16-4329-trip-chat-departure-resume.sql`. If a server from before 4326
+ran, it is `db/rollback/2026-12-29-4329-chat-starts-after-previous-server.sql` and never the other one, which would also hide
+what others wrote after the traveler came back. Such a server also needs a script before it starts:
+[the whole way back](qualification/trip-invitations/README.md).
 
 **Proofs.** `src/test/db/tripReturnChatRecovery.db.test.ts` and `src/test/db/tripChatReturnFloor.db.test.ts`, each with a
 control on the schema from before; `rollbackOrderGuards` (order, receipt, planner).
@@ -7599,7 +7602,7 @@ on without the people the guard refuses: the chat opens for the others, and an o
 while 4443 is installed or while somebody it would open still waits. The stricter limit on direct reads stays. The guard
 of 4329 comes back; seats that are open stay open.
 
-**Order of the rollbacks around returning to a trip:** 4471, 4441 and 4440; 4442 and 4443 in either order;
+**Order of the rollbacks around returning to a trip:** 4474, 4473, 4471, 4441 and 4440; 4442 and 4443 in either order;
 4329 and 4427 in either order; 4328 last. The 4328 rollback refuses while 4329 is installed. [Rehearsed with an older server](qualification/trip-invitations/README.md).
 
 **Proofs.** `src/test/db/tripRemovedChatReturn.db.test.ts`, with a control on the schema from before, and

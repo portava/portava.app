@@ -1,4 +1,5 @@
 import { delayed } from "./exercise_roster.mjs";
+import { comesOffBefore } from "./written_order.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import assert from "node:assert/strict";
@@ -176,7 +177,9 @@ export async function exerciseMixedDispatch({
     const rotated=claim();
     assert.notEqual(rotated,third);
     assert.equal(dispatchClaim(),third);
-    const baseline=unchanged();
+    let baseline=unchanged();
+    // The time a request was queued goes with 4434 and is not invented again. Everything else has to stay.
+    const kept=()=>unchanged().replace(/"(enqueued_at|unsent_reason)": (null|"[^"]*"),? ?/g,"").replaceAll(", }","}");
     const refused=(file,reason)=>{
       const unsafe=migrate(file);
       assert.notEqual(unsafe.status,0);
@@ -193,6 +196,17 @@ export async function exerciseMixedDispatch({
       if (expiryInstalled) {
         refused(down,/Roll back 4391 before 4348/);
         refused(holdDown,/Roll back 4434 before 4391/);
+        // In the written order 4434 goes beside a request that was sent. 4431 does not, because its host could never answer
+        // it afterwards, so nothing gets to 4348 until the request is over. What went returns.
+        const later=comesOffBefore("4348",sql), end=later.findIndex(file=>file.n==="4431"), before=kept();
+        assert.ok(end>later.findIndex(file=>file.n==="4434"));
+        for (const {down:file} of later.slice(0,end)) { install(file); assert.equal(kept(),before); }
+        const waits=migrate(later[end].down);
+        assert.notEqual(waits.status,0);
+        assert.match(waits.stderr,/A paired request still waits for its host/);
+        assert.equal(kept(),before);
+        for (const {up:file} of later.slice(0,end).reverse()) { install(file); assert.equal(kept(),before); }
+        baseline=unchanged();
       } else withoutHold(()=>{
         install(down);
         assert.equal(installed(),false);
@@ -207,7 +221,7 @@ export async function exerciseMixedDispatch({
       sql("update feature_flags set enabled=true where flag='shared_moments_enabled'");
     }
     assert.equal(recorded(),"1");
-    log(expiryInstalled ? "No paused rollback goes past 4434, and the submitted request, dispatch evidence and new worker stay"
+    log(expiryInstalled ? "No paused rollback goes past 4431, and the submitted request, dispatch evidence and new worker stay"
       : "Preserved the submitted request, dispatch evidence and new worker through paused rollback",
       {rotated:true,requests:1,privateHelpers:2,unsafeRollback:"refused"});
     const decision=cmd("approve",{requestId:target.id,bookerId:booker,party:2});
@@ -273,6 +287,31 @@ export async function exerciseMixedDispatch({
     assert.equal(recorded(),"1");
     log("Reclaimed the same operation after fresh approval and reconciled a lost reply",
       {originalRequests:1,duplicateWithdrawals:1,calendarEntriesAfterWithdrawal:0});
+    if (expiryInstalled) {
+      // The request is over. Now every file of the written order goes, 4348 after them, and all of them return.
+      const later=comesOffBefore("4348",sql), before=kept();
+      sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
+      try {
+        sql("begin;"+restore+"commit;");
+        for (const {down:file} of later) { install(file); assert.equal(kept(),before); }
+        install(down);
+        assert.equal(installed(),false);
+        assert.equal(kept(),before);
+        install(up);
+        for (const {up:file} of [...later].reverse()) { install(file); assert.equal(kept(),before); }
+        assert.equal(installed(),true);
+        assert.deepEqual(definitions(),saved);
+        sql("begin;"+standIns+"commit;");
+      } finally {
+        sql("update feature_flags set enabled=true where flag='shared_moments_enabled'");
+      }
+      assert.equal(recorded(),"1");
+      assert.equal(proofCount(),1);
+      assert.deepEqual(await withdraw(),released);
+      await compass();
+      await seats();
+      log("4348 and the files on it came off in the written order beside the finished request, and returned",{files:[...later.map(file=>file.n),"4348"],requests:1});
+    }
   } finally {
     sql("begin;"+restore+"drop table if exists fixture_review;commit;");
   }

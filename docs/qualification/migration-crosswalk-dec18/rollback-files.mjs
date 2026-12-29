@@ -24,12 +24,14 @@ export const readRollback = (script) => readFileSync(join(ROLLBACKS, script), 'u
 
 /**
  * The two orders that a guide writes down and that are not newest first. A number stands for the rollback of that file.
- * `forward` runs before the planner puts the files back. `differs` is all that may differ then: 4329 drops a column of
- * the chat members and adds it again, and PostgreSQL puts a new column last. crosswalk.test.mjs holds the lists to the guides.
+ * `forward` runs before the planner puts the files back, `afterwards` once they are back. `differs` is all that may differ
+ * then: 4329 drops a column of the chat members and adds it again, and PostgreSQL puts a new column last. crosswalk.test.mjs
+ * holds the lists to the guides.
  */
 export const WRITTEN_ORDERS = [
-  { name: 'way back of 4395', guide: 'docs/qualification/rc-capture-withdrawal/DRAIN.md', steps: ['4411', '4403', '4471', '4441', '4440', '4395'], forward: [], differs: [] },
+  { name: 'way back of 4395', guide: 'docs/qualification/rc-capture-withdrawal/DRAIN.md', steps: ['4411', '4403', '4474', '4473', '4471', '4441', '4440', '4395'], forward: [], afterwards: [], differs: [] },
   { name: 'way back of the trip invitations', guide: 'docs/qualification/trip-invitations/README.md',
-    steps: ['4471', '4443', '4442', '4441', '4440', '2026-12-27-4440-return-to-previous-server.sql', '4427', '4329', '4328', '4327', '4326', '4325'],
-    forward: ['2026-12-27-4440-rows-back-after-previous-server.sql'], differs: ['column-order\tpublic.message_thread_members'] },
+    steps: ['4474', '4473', '4471', '4443', '4442', '4441', '4440', '2026-12-27-4440-return-to-previous-server.sql', '4427', '4329', '4328', '4327', '4326', '2026-12-29-4329-return-to-previous-server.sql', '4325'],
+    forward: ['2026-12-27-4440-rows-back-after-previous-server.sql'], afterwards: ['2026-12-29-4329-chat-starts-after-previous-server.sql'],
+    differs: ['column-order\tpublic.message_thread_members'] },
 ];
