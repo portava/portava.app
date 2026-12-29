@@ -260,6 +260,16 @@ describe('"Flight time changed?" is an answer about the flight', () => {
     expect(screen.queryByTestId('flight-change-trip')).toBeNull();
   });
 
+  it('when the trip has the time and only the Safe Return timer could not be checked, the card says that, and the trip counts as told', async () => {
+    const timer = 'This flight is saved. Your Safe Return timer could not be checked against it. Go by the return time of your layover.';
+    mockSend.mockImplementation(async () => { stored(SOONER.ends); return { state: 'done', status: 503, data: { ok: false, outcome: { recorded: true } }, warning: timer }; });
+    await open();
+    await fireEvent.press(screen.getByText('15m earlier'));
+    await quiet(); await quiet();
+    expect(screen.getByTestId('flight-change-trip').props.children).toBe(timer);
+    expect([underTheBar()[0], none('layover-journey-times')]).toEqual(['LHR', true]);
+  });
+
   it('a later time that the trip could not be told is not contradicted either: what the trip has is said to be the trip\'s', async () => {
     const LATER = { ends: '2027-06-02T16:50:00.000Z', endsLocal: '17:50', back: '2027-06-02T15:05:00.000Z', backLocal: '16:05', left: '4h 5m' };
     jest.mocked(updateLayoverSession).mockImplementation(async () => { stored(OLD.ends, LATER); return { session: {}, replan } as any; });

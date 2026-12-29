@@ -220,6 +220,8 @@ export interface ApplyOptions {
    * delay twice.
    */
   recalculate?: boolean;
+  /** What the person says of the flight. A layover that has another time than the one they name gets it, also when the flight had it already: an earlier try may have failed after the flight was saved. */
+  named?: Pick<FlightObservation, "estimatedArrivalAt" | "estimatedDepartureAt">;
   /** Cap on sessions per segment (the port's own default bound). */
   sessionLimit?: number; /** Called once per flight when a session's times moved. A service may not import a route, so whoever owns the trip-timeline mirror passes it in (routes/airport.ts remirrorSyncedSessions). A failure here is logged and changes nothing that was written. */ afterSync?: (outcome: SegmentOutcome) => Promise<void>; /** What moved the flight, as the layover's own history names it: an observation of it (default), or an edit of its booked times. */ cause?: "flightStatus" | "flightEdit";
 }
@@ -277,7 +279,7 @@ async function applyToSegment(db: SupabaseClient, u: FlightStatusUpdate, before:
   const linked = await readActiveSessionRowsByFlightSubjects(db, [before.id], opts.sessionLimit ?? 200, "live");
   if (!linked.ok) { outcome.refusal = "sessions_unreadable"; tellOthers(); return outcome; }
   const rows = linked.rows.filter((r) => u.source === "feed" || String(r.user_id) === u.actorUserId);
-  try { return await recalculateLinkedSessions(db, outcome, { rows, before, after, changes, source: u.source, feedId: u.feedId, observedAt }, opts); } finally { tellOthers(); }
+  try { return await recalculateLinkedSessions(db, outcome, { rows, before, after, changes, source: u.source, feedId: u.feedId, observedAt }, u.source === "traveller" ? { ...opts, named: u.observation } : opts); } finally { tellOthers(); }
 }
 /** Steps 3 to 6 for `rows`, once the Trips write has committed. Exported for LayoverFlightLinkSync: an edited flight moves the layovers linked to it by these rules, not by a second set. */
 export async function recalculateLinkedSessions(db: SupabaseClient, outcome: SegmentOutcome, f: FlightMove, opts: ApplyOptions): Promise<SegmentOutcome> {
@@ -320,7 +322,7 @@ async function recalcSession(
   if (tc) out.terminalChange = { side: role, from: tc.from, to: tc.to };
 
   // The airport this session is certified against (the replan port's rule: a degraded read is no answer).
-  const airport = await sessionAirport(db, row);
+  const found = await sessionAirport(db, row), airport = found === "unreadable" ? null : found;
   // The other flight of the connection, for its status and best-known time.
   const otherId = role === "arrival" ? row.departure_segment_id : row.arrival_segment_id;
   const other = typeof otherId === "string" ? await readFlightSegmentsByIds(db, [otherId]) : { ok: true as const, segments: [] };
@@ -338,8 +340,9 @@ async function recalcSession(
   // 4. the schedule follows the segment
   if (opts.recalculate !== false) {
     const patch: { arrivalTime?: string; departureTime?: string; boardingTime?: string | null } = {};
-    if (role === "arrival" && changes.arrivalMovedMinutes !== null && bestKnownArrival(after).at) patch.arrivalTime = bestKnownArrival(after).at!;
-    if (role === "departure" && changes.departureMovedMinutes !== null && bestKnownDeparture(after).at) patch.departureTime = bestKnownDeparture(after).at!;
+    const sentAgain = (named: string | null | undefined, has: string): boolean => !!named && Math.abs(Date.parse(named) - Date.parse(has)) >= 60_000;
+    if (role === "arrival" && (changes.arrivalMovedMinutes !== null || sentAgain(opts.named?.estimatedArrivalAt, session.arrivalTime)) && bestKnownArrival(after).at) patch.arrivalTime = bestKnownArrival(after).at!;
+    if (role === "departure" && (changes.departureMovedMinutes !== null || sentAgain(opts.named?.estimatedDepartureAt, session.departureTime)) && bestKnownDeparture(after).at) patch.departureTime = bestKnownDeparture(after).at!;
     if (patch.arrivalTime || patch.departureTime) {
       const arr = Date.parse(patch.arrivalTime ?? session.arrivalTime);
       const dep = Date.parse(patch.departureTime ?? session.departureTime);
@@ -356,7 +359,7 @@ async function recalcSession(
       }
     }
   }
-  if (airport) { const certified = await certifiedRecordFor(db, airport, session, opts.nowMs); out.after = windowOf(certified); if (opts.recalculate !== false && !out.syncRefusal && !(await syncLayoverSafeReturnDeadline(db, sessionId, certified)).ok) out.safeReturnTimer = "not_tightened"; } // a running timer never ends later than the deadline; also when the session had this time already, because an earlier try may have failed
+  if (airport) { const certified = await certifiedRecordFor(db, airport, session, opts.nowMs); out.after = windowOf(certified); if (opts.recalculate !== false && !out.syncRefusal && !(await syncLayoverSafeReturnDeadline(db, sessionId, certified)).ok) out.safeReturnTimer = "not_tightened"; } else if (found === "unreadable" && opts.recalculate !== false && !out.syncRefusal) out.safeReturnTimer = "not_tightened"; // a running timer never ends later than the deadline; also when the session had this time already, because an earlier try may have failed
 
   // 5. missed-connection risk, on the TWO FLIGHTS' best-known times (not the session's, which a
   // refused sync leaves where it was) and their statuses. A flight not linked: the session's own time.
@@ -405,28 +408,32 @@ async function certifiedRecordFor(db: SupabaseClient, airport: AirportProfile, s
   return (await consumerLayoverRecord(db, airport, session, nowMs)) ?? certifySessionFeasibility(airport, session, { nowMs, entry: null });
 }
 
+/** The flight is saved, and it is not known whether every layover on it has its time: one could not be read, or could not be given it. */
+export const layoverMayBeBehind = (o: SegmentOutcome): boolean => o.refusal === "sessions_unreadable" || o.sessions.some((s) => s.syncRefusal === "session_unreadable" || s.syncRefusal === "write_failed");
+
 /** For layovers that have their flight's times already: tries once more what may have failed when they got them. False: a running Safe Return timer may still end too late. */
 export async function timersFollow(db: SupabaseClient, rows: ReadonlyArray<Record<string, any>>, nowMs: number): Promise<boolean> {
   let all = true;
   for (const row of rows) {
     const [airport, loaded] = [await sessionAirport(db, row), await readSessionsByIds(db, [String(row.id)], 1)];
-    if (!loaded.ok) { all = false; continue; }
+    if (!loaded.ok || airport === "unreadable") { all = false; continue; }
     const session = loaded.sessions[0];
     if (airport && session && !(await syncLayoverSafeReturnDeadline(db, session.id, await certifiedRecordFor(db, airport, session, nowMs))).ok) all = false;
   }
   return all;
 }
 
-async function sessionAirport(db: SupabaseClient, row: Record<string, any>): Promise<AirportProfile | null> {
+/** Null: no airport is known for this layover, and asking again changes nothing. "unreadable": it could not be read this time. */
+async function sessionAirport(db: SupabaseClient, row: Record<string, any>): Promise<AirportProfile | null | "unreadable"> {
   if (typeof row.airport_id === "string" && row.airport_id) {
     const { data, error } = await db.from("airport_profiles").select("*").eq("id", row.airport_id).maybeSingle();
-    if (error) { logger.warn({ err: error.message }, "airport profile unreadable for a flight-status recalculation"); return null; }
+    if (error) { logger.warn({ err: error.message }, "airport profile unreadable for a flight-status recalculation"); return "unreadable"; }
     if (data) return airportRowToProfile(data);
   }
   const iata = typeof row.manual_iata === "string" ? row.manual_iata.trim().toUpperCase() : "";
   if (!iata || iata === "UNK") return null;
   const looked = await lookupByIata(db, iata);
-  return looked.kind === "read" ? looked.value.airport : null;
+  return looked.kind === "read" ? looked.value.airport : "unreadable";
 }
 
 // ── (a) the traveller, through the existing disruption route ─────────────────

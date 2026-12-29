@@ -4,7 +4,9 @@
  * post-trip). Every client in src/features/trips/ used to restate it; the
  * five new ones share it so the three states are drawn the same way:
  *
- *   ok / done     the server answered and the answer is the data.
+ *   ok / done     the server answered and the answer is the data. Also when it
+ *                 stored the write and says that something which follows it could
+ *                 not be done (`outcome.recorded`): `warning` is what it says.
  *   refused       the server considered the request and said no, by name
  *                 (`reason` is the route's error code or the kernel's reason).
  *   unavailable   the request did not get an answer — offline, any 5xx, an
@@ -28,7 +30,7 @@ export type ApiRead<T> =
   | { state: 'unavailable'; detail: string; status?: number; reason?: string };
 
 export type ApiWrite<T> =
-  | { state: 'done'; data: T; status: number; /** A Trail payment of the person acting that this write did not end (X-Trail-Payment). */ payment?: TrailPaymentNotice }
+  | { state: 'done'; data: T; status: number; /** A Trail payment of the person acting that this write did not end (X-Trail-Payment). */ payment?: TrailPaymentNotice; /** It is stored, and this is what the server says could not be done with it. */ warning?: string }
   | { state: 'refused'; status: number; reason: string; detail: string }
   | { state: 'unavailable'; detail: string; /** No request was made, so nothing can be stored. */ sent?: false };
 
@@ -37,7 +39,7 @@ export function intentKey(prefix: string): string {
   return `${prefix}:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 10)}`;
 }
 
-type ErrBody = { error?: string; reason?: string; message?: string; detail?: string } | null;
+type ErrBody = { error?: string; reason?: string; message?: string; detail?: string; outcome?: { recorded?: boolean } | null } | null;
 
 /**
  * GET a JSON body and accept it only when `valid` says it has the shape the
@@ -107,6 +109,7 @@ export async function sendTripWrite<T = unknown>(
   const err = (parsed ?? null) as ErrBody;
   // A 500 also comes when the database stored the write and only its reply was lost.
   if (res.status >= 500) {
+    if (err?.outcome?.recorded === true) return { state: 'done', data: parsed as T, status: res.status, ...told, warning: err.message ?? 'not finished' };
     return { state: 'unavailable', detail: err?.detail ?? err?.message ?? err?.reason ?? 'service unavailable' };
   }
   if (!err || (typeof err.reason !== 'string' && typeof err.error !== 'string')) {
