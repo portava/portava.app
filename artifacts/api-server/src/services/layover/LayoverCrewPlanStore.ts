@@ -191,15 +191,15 @@ export async function proposeCrewPlan(
 
 export type CrewPlanWithdraw = { ok: true; withdrawn: number } | { ok: false; reason: "plans_disabled" | "write_failed" };
 
-/** Withdraw the crew's live plan (any live member may). Idempotent: no live plan is `withdrawn: 0`. */
-export async function withdrawCrewPlan(db: SupabaseClient, crewId: string, nowIso: string): Promise<CrewPlanWithdraw> {
+/** Withdraw the crew's live plan (any live member may): the plan `planId`, the one the traveller was looking at, or for an app that does not say which, whatever is live. Idempotent: `withdrawn: 0` when that plan is no longer live, and a newer one stays. */
+export async function withdrawCrewPlan(db: SupabaseClient, crewId: string, nowIso: string, planId: string | null = null): Promise<CrewPlanWithdraw> {
   if (!(await crewSplitPlansEnabled(db))) return { ok: false, reason: "plans_disabled" };
-  const { data, error } = await db
+  const live = db
     .from("layover_crew_plans")
     .update({ status: "withdrawn", ended_at: nowIso })
     .eq("crew_id", crewId)
-    .eq("status", "proposed")
-    .select("id");
+    .eq("status", "proposed");
+  const { data, error } = await (planId ? live.eq("id", planId) : live).select("id");
   if (error) {
     logger.warn({ err: error.message, crewId }, "crew plan withdraw failed");
     return { ok: false, reason: "write_failed" };

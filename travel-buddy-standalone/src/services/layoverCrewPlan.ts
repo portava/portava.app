@@ -3,7 +3,7 @@
  *
  *   GET    /api/airport/sessions/:id/crew/plan     the crew's live plan, certified against every member branch NOW
  *   POST   /api/airport/sessions/:id/crew/plan     propose a split (refused with the reasons when it does not certify)
- *   DELETE /api/airport/sessions/:id/crew/plan     withdraw it
+ *   DELETE /api/airport/sessions/:id/crew/plan     withdraw it: the plan `planId`, the one that was shown
  *
  * Its own file rather than `services/layover.ts`, whose lines are cited by the census. Every call RESOLVES: a failed
  * read is `{ ok: false }`, never "no plan" — a traveller told there is no split would follow the crew's shared deadline
@@ -46,10 +46,11 @@ export async function proposeCrewPlan(sessionId: string, proposal: CrewPlanPropo
   return parseCrewPlanPropose(r.status, r.json);
 }
 
-export async function withdrawCrewPlan(sessionId: string): Promise<{ ok: true } | { ok: false; message: string }> {
-  const r = await call(planUrl(sessionId), { method: 'DELETE' });
+/** `newer`: that plan was replaced before, the crew has another one now, and nothing was withdrawn. */
+export async function withdrawCrewPlan(sessionId: string, planId: string): Promise<{ ok: true; newer: boolean } | { ok: false; message: string }> {
+  const r = await call(`${planUrl(sessionId)}?planId=${encodeURIComponent(planId)}`, { method: 'DELETE' });
   if (!r) return { ok: false, message: 'Could not reach Rumazi. Nothing was changed — try again.' };
-  const j = r.json as { ok?: unknown; message?: unknown } | null;
-  if (r.status >= 200 && r.status < 300 && j?.ok === true) return { ok: true };
+  const j = r.json as { ok?: unknown; message?: unknown; withdrawn?: unknown; plan?: unknown } | null;
+  if (r.status >= 200 && r.status < 300 && j?.ok === true) return { ok: true, newer: j.withdrawn === 0 && !!j.plan };
   return { ok: false, message: typeof j?.message === 'string' ? j.message : 'The plan could not be withdrawn. Please try again.' };
 }

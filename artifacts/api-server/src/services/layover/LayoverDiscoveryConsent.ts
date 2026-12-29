@@ -62,7 +62,7 @@ export interface ConsentRow {
   status: ConsentStatus;
   requestedAt: string;
   respondedAt: string | null;
-  expiresAt: string;
+  expiresAt: string; /** Who ended it; null while it is open. */ endedByUserId?: string | null;
 }
 
 export interface DiscoveryCard {
@@ -81,7 +81,7 @@ export interface MutualRoster {
 }
 
 const EMPTY_ROSTER: MutualRoster = Object.freeze({ count: 0, travelers: [], visibleUserIds: [], consents: [] }) as MutualRoster;
-const COLS = "id, requester_session_id, target_session_id, requester_user_id, target_user_id, status, requested_at, responded_at, expires_at";
+const COLS = "id, requester_session_id, target_session_id, requester_user_id, target_user_id, status, requested_at, responded_at, expires_at, ended_by_user_id";
 
 function toConsent(r: Record<string, any>): ConsentRow {
   return {
@@ -93,7 +93,7 @@ function toConsent(r: Record<string, any>): ConsentRow {
     status: r.status as ConsentStatus,
     requestedAt: new Date(r.requested_at).toISOString(),
     respondedAt: r.responded_at ? new Date(r.responded_at).toISOString() : null,
-    expiresAt: new Date(r.expires_at).toISOString(),
+    expiresAt: new Date(r.expires_at).toISOString(), endedByUserId: r.ended_by_user_id ? String(r.ended_by_user_id) : null,
   };
 }
 
@@ -156,7 +156,7 @@ async function cardsFor(db: SupabaseClient, ids: string[]): Promise<DiscoveryCar
   return out;
 }
 
-/** Of these sessions, the ones still live, owned by the user named for them, and not yet departed. */
+/** Of these sessions, the ones still live, owned by the user named for them, not yet departed, and still sharing their city: whoever turned that off on this layover is shown to nobody. */
 async function liveSessions(
   db: SupabaseClient,
   want: Array<{ sessionId: string; userId: string }>,
@@ -165,7 +165,7 @@ async function liveSessions(
   if (want.length === 0) return new Set();
   const { data, error } = await db
     .from("layover_sessions")
-    .select("id, user_id, status, departure_time")
+    .select("id, user_id, status, departure_time, share_city_status")
     .in("id", [...new Set(want.map((w) => w.sessionId))]);
   if (error) {
     logger.warn({ err: error.message }, "mutual discovery: sessions unreadable — nobody is shown");
@@ -177,7 +177,7 @@ async function liveSessions(
     const id = String(s.id);
     if (owner.get(id) !== String(s.user_id)) continue;
     if (!(LIVE as readonly string[]).includes(String(s.status))) continue;
-    if (!(Date.parse(s.departure_time) > nowMs)) continue;
+    if (!(Date.parse(s.departure_time) > nowMs) || s.share_city_status !== true) continue;
     live.add(id);
   }
   return live;
@@ -430,10 +430,11 @@ export async function answerDiscoveryRequest(
     const { data: row, error: rErr } = await db.from("layover_discovery_consents").select(COLS).eq("id", args.consentId).limit(1);
     if (rErr) return { ok: false, reason: "read_failed" };
     const c = ((row ?? []) as any[])[0] ? toConsent(((row ?? []) as any[])[0]) : null;
-    if (!c || consentSide(c, args.viewerId, args.sessionId) !== "target" || c.status !== "requested") return { ok: false, reason: "not_found" };
+    if (!c || consentSide(c, args.viewerId, args.sessionId) !== "target" || !(c.status === "requested" || alreadyAnswered(c, args))) return { ok: false, reason: "not_found" };
     const blocks = await readBlockExclusions(db, args.viewerId, { among: [c.requesterUserId] });
     if (!blocks.ok) return { ok: false, reason: "read_failed" };
     if (blocks.ids.has(c.requesterUserId)) return { ok: false, reason: "not_found" };
+    if (c.status === "accepted") return { ok: true, status: "accepted" }; // the same answer again
   }
   const patch = args.accept
     ? { status: "accepted", responded_at: nowIso }
@@ -452,43 +453,49 @@ export async function answerDiscoveryRequest(
     logger.warn({ err: error.message }, "mutual discovery: answering a request failed");
     return { ok: false, reason: "write_failed" };
   }
-  if (!Array.isArray(data) || data.length !== 1) return { ok: false, reason: "not_found" };
+  if (!Array.isArray(data) || data.length !== 1) return await storedAnswer(db, args); // answered already, by the same tap or by something newer
   return { ok: true, status: args.accept ? "accepted" : "declined" };
 }
 
 /**
  * Either party ends a consent on this session: accepted → revoked (either side), requested → withdrawn (the
  * requester) or declined (the target). Takes effect on the next read.
+ *
+ * The other side may answer between the look and the write. Then nothing was written, and the new state is ended
+ * instead: somebody who took their request back must not stay visible because the answer came first.
  */
 export async function endDiscoveryConsent(
   db: SupabaseClient,
   args: { viewerId: string; sessionId: string; consentId: string; nowMs: number },
 ): Promise<ConsentAnswer> {
   if (!(await mutualDiscoveryEnabled(db))) return { ok: false, reason: "disabled" };
-  const { data: row, error: rErr } = await db.from("layover_discovery_consents").select(COLS).eq("id", args.consentId).limit(1);
-  if (rErr) { logger.warn({ err: rErr.message }, "mutual discovery: consent unreadable for revocation"); return { ok: false, reason: "read_failed" }; }
-  const c = ((row ?? []) as any[])[0] ? toConsent(((row ?? []) as any[])[0]) : null;
-  if (!c) return { ok: false, reason: "not_found" };
-  const side = consentSide(c, args.viewerId, args.sessionId);
-  if (!side) return { ok: false, reason: "not_found" };
-  const next = endingTransition(c, side);
-  if (!next) return { ok: false, reason: "not_found" };
-  const nowIso = new Date(args.nowMs).toISOString();
-  const patch: Record<string, unknown> = { status: next, ended_at: nowIso, ended_by_user_id: args.viewerId };
-  if (next === "declined") patch.responded_at = nowIso;
-  const { data, error } = await db
-    .from("layover_discovery_consents")
-    .update(patch)
-    .eq("id", c.id)
-    .eq("status", c.status)
-    .select("id");
-  if (error) {
-    if ((error as { code?: string }).code === "23514") return { ok: false, reason: "refused" };
-    logger.warn({ err: error.message }, "mutual discovery: ending a consent failed");
-    return { ok: false, reason: "write_failed" };
+  for (let tries = 0; tries < END_TRIES; tries += 1) {
+    const { data: row, error: rErr } = await db.from("layover_discovery_consents").select(COLS).eq("id", args.consentId).limit(1);
+    if (rErr) { logger.warn({ err: rErr.message }, "mutual discovery: consent unreadable for revocation"); return { ok: false, reason: "read_failed" }; }
+    const c = ((row ?? []) as any[])[0] ? toConsent(((row ?? []) as any[])[0]) : null;
+    if (!c) return { ok: false, reason: "not_found" };
+    const side = consentSide(c, args.viewerId, args.sessionId);
+    if (!side) return { ok: false, reason: "not_found" };
+    const next = endingTransition(c, side);
+    if (!next) return c.endedByUserId === args.viewerId ? { ok: true, status: c.status } : { ok: false, reason: "not_found" }; // the same tap again
+    const nowIso = new Date(args.nowMs).toISOString();
+    const patch: Record<string, unknown> = { status: next, ended_at: nowIso, ended_by_user_id: args.viewerId };
+    if (next === "declined") patch.responded_at = nowIso;
+    const { data, error } = await db
+      .from("layover_discovery_consents")
+      .update(patch)
+      .eq("id", c.id)
+      .eq("status", c.status)
+      .select("id");
+    if (error) {
+      if ((error as { code?: string }).code === "23514") return { ok: false, reason: "refused" };
+      logger.warn({ err: error.message }, "mutual discovery: ending a consent failed");
+      return { ok: false, reason: "write_failed" };
+    }
+    if (Array.isArray(data) && data.length === 1) return { ok: true, status: next };
   }
-  if (!Array.isArray(data) || data.length !== 1) return { ok: false, reason: "not_found" };
-  return { ok: true, status: next };
+  logger.warn("mutual discovery: a consent kept changing while it was being ended");
+  return { ok: false, reason: "write_failed" };
 }
 
 /**
@@ -518,4 +525,21 @@ export async function withdrawDiscoveryByHandle(
     else if (res.reason === "write_failed" || res.reason === "read_failed") return { ok: false, reason: res.reason };
   }
   return { ok: true, ended };
+}
+
+/** A consent changes twice at most before it is ended for good (requested, accepted, ended). One more than that. */
+const END_TRIES = 4;
+
+/** Did this target give exactly this answer before? An acceptance counts while it still runs. */
+function alreadyAnswered(c: ConsentRow, args: { accept: boolean; nowMs: number }): boolean {
+  return args.accept ? c.status === "accepted" && Date.parse(c.expiresAt) > args.nowMs : c.status === "declined";
+}
+
+/** Nothing was written: the answer that is stored, when it is the one that was given, and "no longer open" otherwise. */
+async function storedAnswer(db: SupabaseClient, args: { viewerId: string; sessionId: string; consentId: string; accept: boolean; nowMs: number }): Promise<ConsentAnswer> {
+  const { data, error } = await db.from("layover_discovery_consents").select(COLS).eq("id", args.consentId).limit(1);
+  if (error) { logger.warn({ err: error.message }, "mutual discovery: a stored answer is unreadable"); return { ok: false, reason: "read_failed" }; }
+  const c = ((data ?? []) as any[])[0] ? toConsent(((data ?? []) as any[])[0]) : null;
+  if (!c || consentSide(c, args.viewerId, args.sessionId) !== "target" || !alreadyAnswered(c, args)) return { ok: false, reason: "not_found" };
+  return { ok: true, status: c.status };
 }

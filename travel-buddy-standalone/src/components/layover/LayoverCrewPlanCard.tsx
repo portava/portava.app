@@ -98,11 +98,12 @@ export function LayoverCrewPlanCard({ sessionId, timezone, refreshKey = 0, now =
     await refresh();
   }, [leaving, sessionId, t1, t2, refresh]);
 
-  const withdraw = useCallback(async () => {
+  const withdraw = useCallback(async (planId: string) => {
     setBusy(true); setNotice(null);
-    const out = await withdrawCrewPlan(sessionId);
+    const out = await withdrawCrewPlan(sessionId, planId);
     setBusy(false);
     if (!out.ok) { setNotice(errorCopy(out.message, 'The plan could not be withdrawn. Please try again.')); return; }
+    if (out.newer) setNotice('Someone in your crew has made a newer plan. It is shown here, and nothing was withdrawn.');
     await refresh();
   }, [sessionId, refresh]);
 
@@ -133,7 +134,7 @@ export function LayoverCrewPlanCard({ sessionId, timezone, refreshKey = 0, now =
           </View>
           {plan.branches.map((b) => <BranchRow key={b.key} b={b} timezone={timezone} />)}
           {plan.certifiedAt ? <Text style={styles.footnote}>Checked {fmtClock(plan.certifiedAt, timezone)}. Each crewmate still checks their own gate.</Text> : null}
-          <Pressable onPress={() => { void withdraw(); }} disabled={busy} accessibilityRole="button" accessibilityLabel="Withdraw the split plan" style={styles.secondaryBtn}>
+          <Pressable onPress={() => { void withdraw(plan.id); }} disabled={busy} accessibilityRole="button" accessibilityLabel="Withdraw the split plan" style={styles.secondaryBtn}>
             <Text style={styles.secondaryBtnText}>Withdraw plan</Text>
           </Pressable>
         </View>
