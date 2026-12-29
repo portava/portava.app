@@ -57,7 +57,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { planGroupFormation, type CarryForwardSelection, type GroupFormationPlan } from "../../domain/telegraph/invariants/groupFormationInvariants.js";
 import { isBlockedBetween } from "../../lib/blockGuard.js";
 import { isKillSwitchEngaged, readFlagState } from "../../lib/featureFlags.js";
-import { guardTelegraphThreadWrite, messagingStopUnknownRefusal } from "../../lib/telegraphThreadWrite.js";
+import { guardTelegraphThreadWrite, messagingStopUnknownRefusal, sendRateRefusal } from "../../lib/telegraphThreadWrite.js";
 import { resolveInteractionPermissions } from "../interactionPermissions.js";
 import { getRestrictionState } from "../trust/TrustRestrictionService.js";
 import { restrictionSentence } from "../trust/TrustPrivacyGuard.js";
@@ -84,11 +84,11 @@ export type GroupFormationRefusalCode =
   | "degraded_unavailable"
   | "forbidden"
   | "not_found"
-  | "invalid_payload"
+  | "invalid_payload" | "conflict"
   | "db_error";
 
 export type GroupFormationOutcome =
-  | { ok: true; threadId: string; memberUserIds: string[]; carriedForward: Array<{ kind: "PLAN" | "PLACE"; objectId: string; messageId: string }>; inboxOrderStale?: true }
+  | { ok: true; threadId: string; memberUserIds: string[]; carriedForward: Array<{ kind: "PLAN" | "PLACE"; objectId: string; messageId: string }>; inboxOrderStale?: true; /** An earlier request with this id made it. */ already?: true }
   | { ok: false; code: GroupFormationRefusalCode; message: string; refusal?: string };
 
 export interface GroupFormationRequest {
@@ -97,7 +97,7 @@ export interface GroupFormationRequest {
   addedUserIds: readonly string[];
   carryForward?: readonly CarryForwardSelection[];
   title?: string | null;
-  nowIso?: string;
+  nowIso?: string; /** One id for one form, kept when it is sent again. It makes one group (message_threads.formation_request_id, 4476). */ requestId?: string;
 }
 
 const refuse = (code: GroupFormationRefusalCode, message: string, refusal?: string): GroupFormationOutcome =>
@@ -149,7 +149,7 @@ export async function formGroupFromDirect(
   if ((req.carryForward ?? []).length > MAX_CARRY_FORWARD) {
     return refuse("invalid_payload", `At most ${MAX_CARRY_FORWARD} plans or places can be carried forward`);
   }
-  if (added.includes(req.actorId)) return refuse("invalid_payload", "You are already in this conversation");
+  if (added.includes(req.actorId)) return refuse("invalid_payload", "You are already in this conversation"); const earlier = req.requestId ? await earlierFormation(permissionClient(sc, flagSc), req, added) : "not installed"; if (earlier && earlier !== "not installed") return earlier;
 
   // 2. The source: a DIRECT thread with exactly two ACTIVE members, one the actor.
   const { data: source, error: sourceErr } = await sc
@@ -284,7 +284,7 @@ export async function formGroupFromDirect(
   }
 
   // ── Writes ────────────────────────────────────────────────────────────────
-  const title = typeof req.title === "string" && req.title.trim() ? req.title.trim().slice(0, MAX_GROUP_TITLE) : null;
+  const title = typeof req.title === "string" && req.title.trim() ? req.title.trim().slice(0, MAX_GROUP_TITLE) : null; if (req.requestId && earlier === null) { const formed = await formAtOnce(permSc, req.actorId, req.requestId, title, plan, nowIso); if (formed) return formed; }
   const { data: thread, error: threadErr } = await sc
     .from("message_threads")
     .insert({ thread_type: "group", created_by: req.actorId, title, created_at: nowIso, updated_at: nowIso })
@@ -360,3 +360,75 @@ export async function formGroupFromDirect(
 
   return { ok: true, threadId, memberUserIds: plan.memberUserIds, carriedForward: carried };
 }
+
+const permissionClient = (sc: SupabaseClient, flagSc: SupabaseClient | null): SupabaseClient => flagSc ?? sc;
+const USED_FOR_ANOTHER_GROUP = "This request was already used for a different group. Please start again.";
+
+/** The objects a group was made with, in the order they were chosen. One whose message is gone is left out. */
+function carriedWith(selections: readonly CarryForwardSelection[], messageIds: unknown): Array<{ kind: "PLAN" | "PLACE"; objectId: string; messageId: string }> {
+  const ids = Array.isArray(messageIds) ? messageIds : [];
+  return selections.flatMap((item, i) => (typeof ids[i] === "string" ? [{ kind: item.kind as "PLAN" | "PLACE", objectId: item.objectId, messageId: ids[i] as string }] : []));
+}
+
+/**
+ * The group an earlier request with this id made. Asked before the people are checked: the group is there, and a block or
+ * a departure since then does not make a second one the right answer. Null: there is none yet.
+ */
+async function earlierFormation(sc: SupabaseClient, req: GroupFormationRequest, added: readonly string[]): Promise<GroupFormationOutcome | "not installed" | null> {
+  const { data: made, error } = await sc
+    .from("message_threads")
+    .select("id")
+    .eq("created_by", req.actorId)
+    .eq("formation_request_id", req.requestId!)
+    .maybeSingle();
+  if (error) return isMissingColumn(error) ? "not installed" : refuse("degraded_unavailable", RETRY_MESSAGE);
+  if (!made) return null;
+  const { data: members, error: membersErr } = await sc.from("message_thread_members").select("user_id").eq("thread_id", (made as { id: string }).id);
+  if (membersErr) return refuse("degraded_unavailable", RETRY_MESSAGE);
+  // The partner of the first request is in the group and is not named again; the function compares all of them.
+  const partner = ((members ?? []) as Array<{ user_id: string }>).map((m) => m.user_id).filter((id) => id !== req.actorId && !added.includes(id));
+  // Whom this request means is said by its chat of two. Only somebody who is in it is told that it is with another person.
+  const { data: chat, error: chatErr } = await sc.from("message_thread_members").select("user_id, left_at").eq("thread_id", req.sourceThreadId);
+  if (chatErr) return refuse("degraded_unavailable", RETRY_MESSAGE);
+  const now = ((chat ?? []) as Array<{ user_id: string; left_at: string | null }>).filter((m) => m.left_at == null).map((m) => m.user_id);
+  const another = now.length === 2 && now.includes(req.actorId) && now.some((id) => id !== req.actorId && !partner.includes(id));
+  if (partner.length > 1 || another) return refuse("conflict", USED_FOR_ANOTHER_GROUP);
+  const selections = dedupeSelections(req.carryForward ?? []);
+  return callFormation(sc, req.actorId, req.requestId!, null, [req.actorId, ...partner, ...added], new Date().toISOString(), selections);
+}
+
+/** Stores the group, its members and what is carried into it in one step. Null: the database has no 4476. */
+async function formAtOnce(sc: SupabaseClient, actorId: string, requestId: string, title: string | null, plan: GroupFormationPlan, nowIso: string): Promise<GroupFormationOutcome | null> {
+  // What the shared send guard asks beyond the checks above is the burst limit: carried objects count like shares.
+  for (let i = 0; i < plan.carriedForward.length; i += 1) {
+    const rate = await sendRateRefusal(sc, actorId);
+    if (rate) return refuse("degraded_unavailable", rate.message);
+  }
+  return callFormation(sc, actorId, requestId, title, plan.memberUserIds, nowIso, plan.carriedForward);
+}
+
+async function callFormation(sc: SupabaseClient, actorId: string, requestId: string, title: string | null, memberUserIds: string[], nowIso: string, carry: readonly CarryForwardSelection[]): Promise<GroupFormationOutcome | null> {
+  const { data, error } = await sc.rpc("telegraph_form_group", {
+    p_actor_id: actorId,
+    p_request_id: requestId,
+    p_title: title,
+    p_member_ids: memberUserIds,
+    p_at: nowIso,
+    p_carried: carry.map((item) => ({
+      body: JSON.stringify(buildPortavaObjectBody(CARRY_FAMILY[item.kind as "PLAN" | "PLACE"], item.objectId, null)),
+      msg_type: msgTypeOf("PORTAVA_OBJECT"),
+      subtype: item.kind === "PLAN" ? "plan" : "place",
+    })),
+  });
+  if (error && String((error as { code?: unknown }).code ?? "") === "PGRST202") return null;
+  const formed = data as { outcome?: string; threadId?: string; carried?: unknown } | null;
+  if (formed?.outcome === "conflict") return refuse("conflict", USED_FOR_ANOTHER_GROUP);
+  if (error || !formed?.threadId || (formed.outcome !== "formed" && formed.outcome !== "already")) {
+    log.error({ err: error?.message }, "group formation was not stored");
+    return refuse("db_error", "Failed to create the group");
+  }
+  return { ok: true, threadId: formed.threadId, memberUserIds, carriedForward: carriedWith(carry, formed.carried), ...(formed.outcome === "already" ? { already: true as const } : {}) };
+}
+
+/** 42703 / PGRST204: the column of 4476 is not there. */
+const isMissingColumn = (error: { code?: string }) => error.code === "42703" || error.code === "PGRST204";

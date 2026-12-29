@@ -18,7 +18,7 @@ import { Router } from 'express';
 import { decoratePlatformReads } from '../services/telegraph/platformReadDecorations.js';
 import { getServiceClient } from '../lib/supabase.js'; import { checkForOffAppWords } from './messaging.js';
 import { requireUser, sendError, isAcceptedTripMember, requireTripMember } from '../lib/http';
-import { isUuid } from '../lib/followDecisions'; import { refuseEditOnEncryptedThread } from '../services/telegraph/editE2eeGate'; import { refuseRecordingByEdit } from '../services/telegraph/voiceRecordings';
+import { isUuid } from '../lib/followDecisions'; import { refuseEditByWriteRules, refuseEditOnEncryptedThread } from '../services/telegraph/editE2eeGate'; import { refuseRecordingByEdit } from '../services/telegraph/voiceRecordings';
 import { syncTripChatMembers, syncCircleChatMembers } from '../lib/chatSync';
 import {
   translateMessageForThread,
@@ -514,19 +514,19 @@ router.patch('/messages/:messageId', asyncHandler(async (req, res) => {
     refuseUnreadable(req, res, 'message_thread_members', { threadId: m.thread_id, userId: user.id });
     return;
   }
-  if (!active) { sendError(res, 'forbidden', 'You no longer have access to this thread'); return; } if (await refuseEditOnEncryptedThread(sc, req, res, m.thread_id, messageId)) return; // WP-08: no plaintext edit on an E2EE thread, on this route either
+  if (!active) { sendError(res, 'forbidden', 'You no longer have access to this thread'); return; } if (await refuseEditOnEncryptedThread(sc, req, res, m.thread_id, messageId)) return; if (await refuseEditByWriteRules(sc, res, m.thread_id, user.id, newBody)) return; // WP-08: no plaintext edit on an E2EE thread, on this route either; and the rules for a new text hold for an edited one
   if (refuseRecordingByEdit(res, newBody, m.body)) return;
   const now = new Date().toISOString();
-  const { error: updateErr } = await sc
+  const { data: edited, error: updateErr } = await sc
     .from('messages')
     .update({ body: newBody, edited_at: now })
-    .eq('id', messageId);
+    .eq('id', messageId).is('deleted_at', null).select('id');
 
   if (updateErr) {
     req.log.error({ err: updateErr }, 'message edit failed');
     sendError(res, 'db_error', updateErr.message);
     return;
-  }
+  } if (!edited?.length) { sendError(res, 'invalid_payload', 'Cannot edit a deleted message'); return; } // withdrawn since it was read above
 
   res.status(200).json({
     id: messageId,
@@ -594,8 +594,8 @@ router.delete('/messages/:messageId', asyncHandler(async (req, res) => {
   }
   if (!msgRow) { sendError(res, 'not_found', 'Message not found'); return; }
   const m = msgRow as any;
-  if (m.deleted_at) { sendError(res, 'invalid_payload', 'Message is already deleted'); return; }
   if (m.sender_id !== user.id) { sendError(res, 'forbidden', 'Only the sender can delete this message'); return; }
+  if (m.deleted_at) { res.status(200).json({ id: messageId, deleted: true }); return; } // asked again after a lost answer: it is gone, and the others know
 
   const { active, unreadable } = await isActiveThreadMember(sc, m.thread_id, user.id);
   if (unreadable) {
@@ -605,7 +605,7 @@ router.delete('/messages/:messageId', asyncHandler(async (req, res) => {
   if (!active) { sendError(res, 'forbidden', 'You no longer have access to this thread'); return; }
 
   const now = new Date().toISOString();
-  const { error } = await sc
+  const { data: removed, error } = await sc
     .from('messages')
     // body: '' not null. messages.body is `text NOT NULL` (verified on production),
     // so `body: null` raised 23502 and this handler returned db_error to the
@@ -614,7 +614,7 @@ router.delete('/messages/:messageId', asyncHandler(async (req, res) => {
     // never surface it either way, because they substitute
     // `body: isDeleted ? null : m.body` off deleted_at.
     .update({ deleted_at: now, body: '' })
-    .eq('id', messageId);
+    .eq('id', messageId).is('deleted_at', null).select('id'); // the first time stays, and an unsent message stays unsent
 
   if (error) {
     req.log.error({ err: error }, 'message delete failed');
@@ -622,7 +622,7 @@ router.delete('/messages/:messageId', asyncHandler(async (req, res) => {
     return;
   }
 
-  res.status(200).json({ id: messageId, deleted: true });
+  res.status(200).json({ id: messageId, deleted: true }); if (!removed?.length) return; // another device did it and has told the others
 
   // Telegraph §13.2 `message.deleted`. Published AFTER the 201/200, like every
   // other Telegraph event, so realtime can never fail a write — the bus

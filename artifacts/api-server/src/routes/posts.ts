@@ -127,7 +127,7 @@ router.post(
  * (routes/messageMediaTransport.ts) stores assembled bytes through exactly the
  * same path — no second, weaker pipeline.
  */
-export async function storeVerifiedMediaUpload(req: any, res: any, sc: any, user: { id: string }, rawBody: Buffer, declaredMime: string): Promise<void> {
+export async function storeVerifiedMediaUpload(req: any, res: any, sc: any, user: { id: string }, rawBody: Buffer, declaredMime: string, uploadId?: string): Promise<void> {
     const declaredInfo = ALLOWED_MEDIA_MIME[declaredMime];
     if (!declaredInfo) {
       sendError(res, "invalid_payload", `Unsupported media type: ${declaredMime}`);
@@ -228,7 +228,7 @@ export async function storeVerifiedMediaUpload(req: any, res: any, sc: any, user
     const operation = req.headers?.['x-composer-operation'];
     if (operation !== undefined && (typeof operation !== 'string' || !COMPOSER_OPERATION_RE.test(operation))) { sendError(res, 'invalid_payload', 'Invalid upload operation.'); return; }
     const captureToken = req.headers?.['x-portava-capture-token'];
-    let basePath = operation ? `${user.id}/composer-drafts/${operation}` : `${user.id}/${Date.now()}`;
+    let basePath = operation ? `${user.id}/composer-drafts/${operation}` : `${user.id}/${Date.now()}`; const named = operation === undefined && captureToken === undefined && uploadId !== undefined; if (named) basePath = `${user.id}/${uploadId}`; // finishing one upload twice stores one file
     let path = `${basePath}.${uploadExt}`;
     if (captureToken !== undefined) {
       if (sniffed.kind !== 'video' || !videoProbe?.durationMs || !videoProbe.width || !videoProbe.height) {
@@ -250,9 +250,9 @@ export async function storeVerifiedMediaUpload(req: any, res: any, sc: any, user
       }
     }
     if (operation && !await reserveComposerUpload(sc, user.id, operation, path, uploadBuf)) { sendError(res, 'conflict', 'Draft upload is unavailable.'); return; }
-    const { error } = await sc.storage
+    const store = () => sc.storage
       .from(STORAGE_BUCKET)
-      .upload(path, uploadBuf, { contentType: uploadMime, upsert: false });
+      .upload(path, uploadBuf, { contentType: uploadMime, upsert: false }); let { error } = await store(); const again = named && nameTaken(error) && await holdsSameBytes(sc, path, uploadBuf); if (again) error = null; else if (named && nameTaken(error)) { basePath = `${user.id}/${Date.now()}`; path = `${basePath}.${uploadExt}`; ({ error } = await store()); }
     // A retried token can only name this immutable path and its exact stored digest.
     const duplicateCapture = (captureToken !== undefined || operation !== undefined) && (error?.statusCode === '409' || error?.statusCode === 409 || error?.error === 'Duplicate');
     if (error && !duplicateCapture) {
@@ -268,7 +268,7 @@ export async function storeVerifiedMediaUpload(req: any, res: any, sc: any, user
       const { error: tErr } = await sc.storage
         .from(STORAGE_BUCKET)
         .upload(thumbnailPath, thumb.buffer, { contentType: thumb.mime, upsert: false });
-      if (tErr && !(operation && (String(tErr.statusCode) === '409' || tErr.error === 'Duplicate'))) {
+      if (tErr && !((operation || again) && (String(tErr.statusCode) === '409' || tErr.error === 'Duplicate'))) {
         req.log.warn({ err: tErr }, "Thumbnail upload failed — continuing without");
         thumbnailPath = null;
       } else {
@@ -285,7 +285,7 @@ export async function storeVerifiedMediaUpload(req: any, res: any, sc: any, user
       const { error: fErr } = await sc.storage
         .from(STORAGE_BUCKET)
         .upload(feedPath, feed.buffer, { contentType: feed.mime, upsert: false });
-      if (fErr && !(operation && (String(fErr.statusCode) === '409' || fErr.error === 'Duplicate'))) {
+      if (fErr && !((operation || again) && (String(fErr.statusCode) === '409' || fErr.error === 'Duplicate'))) {
         req.log.warn({ err: fErr }, "Feed-variant upload failed — continuing without");
         feedPath = null;
       } else {
@@ -298,7 +298,7 @@ export async function storeVerifiedMediaUpload(req: any, res: any, sc: any, user
 
     // Register the canonical asset through the existing flag-gated writer.
     const canonicalWrite = canonicalModerationAtBirth(sc).then(async atBirth => {
-      return recordMediaAssetDetailed(sc, { ...atBirth, preserveExisting: Boolean(operation),
+      return recordMediaAssetDetailed(sc, { ...atBirth, preserveExisting: Boolean(operation) || again,
       ownerUserId: user.id, sourceType: MEDIA_SOURCE_UNDECLARED, // §6 source: this route receives bytes and a Content-Type, never camera vs library (census-media §35, MD37)
       storageBucket: STORAGE_BUCKET,
       storagePath: path,
@@ -3906,4 +3906,13 @@ async function storeComment(sc: SupabaseClient, row: { post_id: string; user_id:
   if (!id || (made.error as { code?: string } | null)?.code !== "23505") return { data: made.data, error: made.error, repeated: false };
   const stored = await sc.from("posts_comments").select(columns).eq("id", id).is("deleted_at", null).maybeSingle();
   return { data: stored.data, error: stored.error, repeated: true };
+}
+
+/** Storage already holds a file with this name. */
+const nameTaken = (error: any): boolean => String(error?.statusCode) === "409" || error?.error === "Duplicate";
+
+/** Whether the file with this name is the one that was to be stored. An unreadable file is not. */
+async function holdsSameBytes(sc: any, path: string, bytes: Buffer): Promise<boolean> {
+  const { data, error } = await sc.storage.from(STORAGE_BUCKET).download(path);
+  return !error && Boolean(data) && bytes.equals(Buffer.from(await data.arrayBuffer()));
 }

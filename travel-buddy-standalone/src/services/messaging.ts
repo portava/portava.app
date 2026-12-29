@@ -336,14 +336,14 @@ async function apiGet<T>(path: string, owner?: MessagingOwnerRequest, scope?: La
   }
 }
 
-/** `leave`: asked in the same step as fetch, so what was ended or cancelled before, also while the token was renewed, never leaves the phone ('cancelled', without `unconfirmed`). */ async function apiPost<T>(path: string, body?: unknown, owner?: MessagingOwnerRequest, method: 'POST' | 'PUT' | 'DELETE' = 'POST', leave?: { signal: AbortSignal; mayLeave: () => boolean }): Promise<MsgResult<T>> {
+/** `leave`: asked in the same step as fetch, so what was ended or cancelled before, also while the token was renewed, never leaves the phone ('cancelled', without `unconfirmed`). */ async function apiPost<T>(path: string, body?: unknown, owner?: MessagingOwnerRequest, method: 'POST' | 'PUT' | 'DELETE' = 'POST', leave?: { signal: AbortSignal; mayLeave: () => boolean }, headers?: Record<string, string>): Promise<MsgResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const token = owner ? await messagingOwnerToken(owner, { keepWithoutToken: true }) : await freshToken();
   if (!token || (owner && !owner.isCurrent())) return noSignIn(owner, 'changed', !token); if (leave && (leave.signal.aborted || !leave.mayLeave())) return { ok: false, data: null, errorKind: 'cancelled' };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { ...headers, 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: body !== undefined ? JSON.stringify(body) : undefined, ...(leave ? { signal: leave.signal } : {}),
     });
     if (owner && !owner.isCurrent()) return noSignIn(owner);
@@ -1165,8 +1165,8 @@ export function getThreadControls(threadId: string, owner: MessagingOwnerRequest
 export function updateThreadControls(threadId: string, controls: Partial<ThreadControls>, owner: MessagingOwnerRequest): Promise<MsgResult<{ controls: ThreadControls }>> {
   return apiPost(`${threadPath(threadId)}/controls`, controls, owner, 'PUT');
 }
-export function formConversationGroup(threadId: string, input: { userIds: string[]; title?: string; carryForward?: CarryForwardSelection[] }, owner: MessagingOwnerRequest): Promise<MsgResult<{ threadId: string; threadType: 'group'; historyFrom: 'formation'; memberUserIds: string[] }>> {
-  return apiPost(`${threadPath(threadId)}/add-people`, input, owner);
+export function formConversationGroup(threadId: string, { requestId, ...input }: { userIds: string[]; title?: string; carryForward?: CarryForwardSelection[]; /** the same for every try of one form: it makes one group. Sent as a header, because an older server refuses an unknown field and passes over a header */ requestId?: string }, owner: MessagingOwnerRequest): Promise<MsgResult<{ threadId: string; threadType: 'group'; historyFrom: 'formation'; memberUserIds: string[] }>> {
+  return apiPost(`${threadPath(threadId)}/add-people`, input, owner, 'POST', undefined, requestId ? { 'Idempotency-Key': requestId } : undefined);
 }
 export function forwardThreadMessage(targetThreadId: string, sourceMessageId: string, owner: MessagingOwnerRequest, requestId?: string): Promise<MsgResult<{ id: string; threadId: string }>> {
   return apiPost(`${threadPath(targetThreadId)}/forward`, { sourceMessageId, ...(requestId ? { requestId } : {}) }, owner);

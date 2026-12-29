@@ -220,7 +220,7 @@ function makeClient(state: State = {}) {
   return {
     _db: db,
     from,
-    rpc: async () => ({ data: null, error: { message: "rpc not modelled" } }),
+    rpc: async () => ({ data: null, error: { code: "PGRST202", message: "rpc not modelled" } }), // as a database without the function answers
     auth: { getUser: async (token: string) => ({ data: { user: { id: token } }, error: null }) },
   } as any;
 }

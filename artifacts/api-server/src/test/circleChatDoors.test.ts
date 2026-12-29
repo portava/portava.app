@@ -449,7 +449,7 @@ describe("the list of the doors", () => {
     "routes/telegraphChat.ts": [1, 1],
     "routes/telegraphCoordination.ts": [6, 3, "rosters after the gate, two forms of one read", "GET /threads/:threadId/coordination", "GET /threads/:threadId/announcements", "GET /me/coordination-sessions", "GET /me/coordination-sessions (2)"],
     "routes/telegraphForward.ts": [2, 1, "two forms of one read", "canSeeMessage", "canSeeMessage (2)"],
-    "routes/telegraphGroups.ts": [3, 1, "groups with a host only", "moderationTarget", "POST /threads/:threadId/moderation/:userId/remove"],
+    "routes/telegraphGroups.ts": [4, 1, "groups with a host only", "moderationTarget", "departedAt", "POST /threads/:threadId/moderation/:userId/remove"],
     "routes/telegraphKinds.ts": [1, 1],
     "routes/telegraphLifecycle.ts": [5, 1, "the roster of a receipt and the own row, after the gate", "readMembers", "readMembers (2)", "POST /threads/:threadId/seen", "POST /threads/:threadId/seen (2)"],
     "routes/telegraphLinkPreview.ts": [3, 2, "two forms of one read", "linkPreviewGetHandler", "linkPreviewGetHandler (2)"],
@@ -470,7 +470,7 @@ describe("the list of the doors", () => {
     "services/telegraph/contextKernel.ts": [2, 1, "the roster, after the gate", "assembleContextKernel (2)"],
     "services/telegraph/coordinationNotifications.ts": [1, 1],
     "services/telegraph/directConversation.ts": [7, 0, "conversations of two people", "findDirectThreadBetween", "findDirectThreadBetween (2)", "pickDirectThread", "rejoin", "ensureDirectPair", "ensureDirectPair (2)", "chatDespiteMessageSetting"],
-    "services/telegraph/groupFormation.ts": [2, 0, "starts from a conversation of two people; a circle is refused", "formGroupFromDirect", "formGroupFromDirect (2)"],
+    "services/telegraph/groupFormation.ts": [4, 0, "starts from a conversation of two people; a circle is refused, the group read again is one the person made, and the chat beside it says only whether its other person is in that group", "formGroupFromDirect", "formGroupFromDirect (2)", "earlierFormation", "earlierFormation (2)"],
     "services/telegraph/inboxReads.ts": [1, 0, "the people in the inbox's threads, after the gate", "readRosterPaged"],
     "services/telegraph/memorySource.ts": [1, 1],
     "services/telegraph/messageNotifications.ts": [1, 1],
@@ -505,6 +505,7 @@ describe("the list of the doors", () => {
     // The steps of an account deletion: whether somebody else is still in a chat, and whether the change for it is installed. They show nobody anything.
     "services/accountDeletion/approvedHolds.ts": ["account_table_doors_ready in account_table_doors_ready"], "services/accountDeletion/approvedRulings.ts": ["account_table_doors_ready in account_table_doors_ready", "account_table_rulings_ready in approvedRulingsReady", "apply_account_table_ruling in carryOut"],
     "services/telegraph/forwardAttachments.ts": ["telegraph_finish_media_forward in copyForwardAttachments", "telegraph_prepare_media_forward in copyForwardAttachments"], // after canSeeMessage and the send gate in routes/telegraphForward.ts
+    "services/telegraph/groupFormation.ts": ["telegraph_form_group in callFormation"], // after the send gate of the conversation of two people, or for a group the person made
     "services/telegraph/sequenceState.ts": ["telegraph_ack_message in acknowledgeMessage"], // after memberGate or circleSeatRefusal in routes/telegraphLifecycle.ts
     "services/telegraph/unsend.ts": ["telegraph_unsend_message_before_seen in unsendBeforeSeen"], // after memberGate there, and the gate in server/telegraph/commandRoute.ts
   };

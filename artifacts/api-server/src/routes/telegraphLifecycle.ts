@@ -310,11 +310,11 @@ router.post(
       return;
     }
 
-    if (verdict.outcome !== "unsent") {
-      // `already_deleted` and `already_unsent` are one answer on the wire. The
-      // function distinguishes them because the §13.1 command endpoint
-      // publishes two reason codes; this endpoint published one, and keeps
-      // publishing one.
+    if (verdict.outcome !== "unsent" && verdict.outcome !== "already_unsent") {
+      // `already_unsent` is not a refusal: the sender asks again because the
+      // first answer was lost, and gets that answer with its first time below.
+      // `already_deleted` stays one: that message was deleted, not unsent.
+      // (The §13.1 command endpoint names both with its own reason codes.)
       const refusal: UnsendRefusal = refusalForOutcome(verdict.outcome);
 
       res.status(refusal === "not_sender" || refusal === "not_a_member" ? 403 : 409).json({
@@ -337,7 +337,7 @@ router.post(
     //
     // The transactional outbox owns delivery when enabled. Otherwise retain
     // direct fan-out, so an unconfigured queue cannot suppress the event.
-    void publishMessageMutation(client, threadId, {
+    if (verdict.outcome === "unsent") void publishMessageMutation(client, threadId, { // the others were told the first time
       type: "message.unsent",
       payload: { messageId, unsentAt, senderId: user.id },
     }, { excludeUserId: user.id });

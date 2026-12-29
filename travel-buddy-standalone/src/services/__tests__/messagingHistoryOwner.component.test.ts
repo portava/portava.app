@@ -1,3 +1,5 @@
+import { captureMessagingOwnerRequest } from '../messagingOwnerRequest.ts';
+import { formConversationGroup } from '../messaging.ts';
 import { getMessagePermission, sendMessageRequest, getIncomingMessageRequests, getOutgoingRequestStatus, acceptMessageRequest, declineMessageRequest, cancelMessageRequest, getMyThreads, getThreadMessages, resumeThreadMessages, sendTyping, retryTranslation } from '../messaging.ts';
 import { realCryptoPort } from '../../lib/e2ee/realPort.ts';
 import { seedObservedOwnerSession, disposeObservedOwnerSession, observedOwnerAccessToken } from './observedOwnerSessionFixture.ts';
@@ -112,4 +114,14 @@ it.each([
   setDiscoveryViewerFromSession('owner-b'); seedObservedOwnerSession('owner-b','session-b');
   resolve({requestId:'request',threadId:'thread',requests:[{previewText:'private'}]});
   expect(await work).toMatchObject({ok:false,data:null,errorKind:'unauthenticated'});
+});
+
+it('sends the id of a new group as a header, so that a server from before it makes the group too', async () => {
+  await formConversationGroup('thread', { userIds: ['new'], title: 'Pier', requestId: 'one-form' }, captureMessagingOwnerRequest()!);
+  await formConversationGroup('thread', { userIds: ['new'] }, captureMessagingOwnerRequest()!);
+  const [first, second] = jest.mocked(global.fetch).mock.calls.map(([url, init]) => ({ url, body: JSON.parse(String(init!.body)), headers: init!.headers as Record<string, string> }));
+  expect(first).toMatchObject({ url: 'https://api.test/api/threads/thread/add-people', headers: { 'Idempotency-Key': 'one-form' } });
+  expect(first.headers.Authorization).toMatch(/^Bearer /);
+  expect(first.body).toEqual({ userIds: ['new'], title: 'Pier' });
+  expect(second.headers).not.toHaveProperty('Idempotency-Key');
 });

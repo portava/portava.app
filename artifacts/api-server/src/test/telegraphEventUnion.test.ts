@@ -122,7 +122,7 @@ function makeClient(state: State) {
     const preds: Array<(r: any) => boolean> = [];
     let _limit: number | null = null;
     let nFilters = 0;
-    let pendingInsert: any[] | null = null;
+    let pendingInsert: any[] | null = null; let pendingUpdate: any = null;
 
     const rowsNow = () => {
       const rows = (db[table] ?? []).filter((r) => preds.every((f) => f(r)));
@@ -158,7 +158,7 @@ function makeClient(state: State) {
         return proxy;
       },
       update(patch: any) {
-        for (const r of rowsNow()) Object.assign(r, patch);
+        pendingUpdate = patch; // applied when it is awaited, to the rows that all filters leave
         return proxy;
       },
       eq(col: string, val: any) { nFilters++; preds.push((r) => String(r[col]) === String(val)); return proxy; },
@@ -183,7 +183,7 @@ function makeClient(state: State) {
         const err = injected();
         if (err) return Promise.resolve({ data: null, error: err, count: null }).then(resolve, reject);
         if (pendingInsert) { pendingInsert = null; return Promise.resolve({ data: null, error: null }).then(resolve, reject); }
-        const rows = rowsNow();
+        const rows = rowsNow(); if (pendingUpdate) for (const r of rows) Object.assign(r, pendingUpdate);
         return Promise.resolve({ data: rows, error: null, count: rows.length }).then(resolve, reject);
       },
     };

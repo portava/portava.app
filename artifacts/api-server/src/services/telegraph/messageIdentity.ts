@@ -61,7 +61,7 @@ export async function findEarlierMedia(sc: any, id: MessageIdentity, sent: { med
   let otherWords = false;
   const earlier = await findEarlierMessage(sc, id, what, (row) => {
     if (row.msg_type !== "media" || row.media_url !== sent.mediaUrl || row.media_type !== sent.mediaType) return false;
-    otherWords = !row.deleted_at && (row.body ?? "") !== (sent.body ?? "");
+    otherWords = !row.deleted_at && !row.edited_at && (row.body ?? "") !== (sent.body ?? "");
     return !otherWords;
   });
   return otherWords
@@ -74,7 +74,7 @@ export function storedMediaAnswer(row: ReplayRow, clientId: string | null): Reco
   const deleted = Boolean(row.deleted_at);
   const body = deleted ? null : row.body ?? "";
   return {
-    id: row.id, threadId: row.thread_id, senderId: row.sender_id, body, deleted, createdAt: row.created_at, editedAt: null,
+    id: row.id, threadId: row.thread_id, senderId: row.sender_id, body, deleted, createdAt: row.created_at, editedAt: deleted ? null : row.edited_at ?? null,
     displayBody: body, originalBody: body, originalLanguage: null, translated: false, translationStatus: null,
     translationLabel: null, canShowOriginal: false, msgType: "media", subtype: null, clientId, replyToId: null,
     mediaUrl: deleted ? null : row.media_url ?? null,

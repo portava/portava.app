@@ -21,7 +21,7 @@ import {
   LIVE_REFERENCE_MSG_TYPE,
   liveReferenceBody,
   type LiveReference,
-} from "./liveReference.js"; import { isTableAbsentError } from "./tableAbsence.js"; // one line: census-sensing cites this file by line
+} from "./liveReference.js"; import { isTableAbsentError } from "./tableAbsence.js"; import { isIdempotencyConflict } from "../services/telegraphReliability.js"; // one line: census-sensing cites this file by line
 
 import { readPairExclusion, isExcluded } from "./exclusionSet.js";
 import { readFlagState } from "./featureFlags.js";
@@ -104,12 +104,12 @@ export async function readLatestVersions(sc: any, subjectId: string, claimTypes:
   }
 }
 
-export type InsertReferenceResult = { ok: true; messageId: string; createdAt: string | null } | { ok: false; reason: "no_client" | "error" };
+export type InsertReferenceResult = { ok: true; messageId: string; createdAt: string | null } | { ok: false; reason: "no_client" | "error" | /** The key is on a card already. */ "repeated" };
 
 /** Write the card. Service client — see the header — after the caller established membership. */
 export async function insertLiveReferenceMessage(
   sc: any,
-  input: { threadId: string; senderId: string; reference: LiveReference },
+  input: { threadId: string; senderId: string; reference: LiveReference; idempotencyKey?: string | null },
 ): Promise<InsertReferenceResult> {
   if (!sc) return { ok: false, reason: "no_client" };
   try {
@@ -120,11 +120,11 @@ export async function insertLiveReferenceMessage(
         sender_id: input.senderId,
         body: liveReferenceBody(input.reference),
         msg_type: LIVE_REFERENCE_MSG_TYPE,
-        subtype: LIVE_REFERENCE_MSG_SUBTYPE,
+        subtype: LIVE_REFERENCE_MSG_SUBTYPE, ...(input.idempotencyKey ? { idempotency_key: input.idempotencyKey } : {}),
       })
       .select("id, created_at")
       .single();
-    if (error || !data || typeof (data as any).id !== "string") return { ok: false, reason: "error" };
+    if (error || !data || typeof (data as any).id !== "string") return { ok: false, reason: isIdempotencyConflict(error) ? "repeated" : "error" };
     const createdAt = (data as any).created_at;
     return { ok: true, messageId: (data as any).id, createdAt: typeof createdAt === "string" ? createdAt : null };
   } catch {

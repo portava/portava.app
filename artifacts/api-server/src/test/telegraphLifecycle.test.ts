@@ -710,14 +710,14 @@ describe("§7.4 — the read-vs-unsend race is LOCKED, not compensated", () => {
     assert.equal(row.body, "");
   });
 
-  it("a repeat unsend is refused as already_gone, on the wire exactly as before", async () => {
+  it("a repeat unsend, after a lost answer, gets the first answer again", async () => {
     useState({});
     const first = await call("POST", `/api/threads/${THREAD}/messages/${M_UNSEEN}/unsend`, ALICE);
     assert.equal(first.status, 200);
     const second = await call("POST", `/api/threads/${THREAD}/messages/${M_UNSEEN}/unsend`, ALICE);
-    assert.equal(second.status, 409);
-    assert.equal(second.body.error, "already_gone",
-      "the function tells already_unsent from already_deleted; this endpoint published one word and still does");
+    // This was a 409 "already_gone": the sender was told that their own successful unsend had failed.
+    assert.equal(second.status, 200);
+    assert.deepEqual(second.body, first.body);
   });
 });
 

@@ -287,7 +287,7 @@ describe("cancel — same swap, same guarantee", () => {
     setBroadcastHook((ids, event) => remote.push({ ids, event }));
     try {
       assert.equal((await cancel()).status, 200);
-      assert.equal((await cancel()).status, 400);
+      assert.equal((await cancel()).status, 200); // the same withdrawal again after a lost answer: no error, and no second signal
       const event = seen[0]![0];
       assert.equal(event?.type, "request.cancelled");
       assert.ok(event?.ts);

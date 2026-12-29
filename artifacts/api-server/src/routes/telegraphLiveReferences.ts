@@ -33,14 +33,14 @@ import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { isFlagEnabled } from "../lib/featureFlags.js";
+import { isFlagEnabled } from "../lib/featureFlags.js"; import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js"; import { findEarlierMessage, type EarlierMessage } from "../services/telegraph/messageIdentity.js";
 import { liveLabelsServable, readLiveClaimEnvelopes } from "../lib/liveClaimRead.js";
 import { truthOfEnvelopes } from "../lib/liveEnvelopeTruth.js";
 import { detectTransitions, type WorldTransition } from "../lib/wallMoments.js";
 import { readPreviousReadings } from "../lib/wallMomentRead.js";
 import {
   LIVE_REFERENCE_CLAIM_TYPES,
-  LIVE_REFERENCE_KINDS,
+  LIVE_REFERENCE_KINDS, LIVE_REFERENCE_MSG_SUBTYPE, LIVE_REFERENCE_MSG_TYPE,
   LIVE_REFERENCE_NOTE_MAX,
   buildLiveReference,
   compareLiveReference,
@@ -64,7 +64,7 @@ const uuid = z.string().uuid();
 const shareSchema = z.object({
   subjectId: uuid,
   kind: z.enum(LIVE_REFERENCE_KINDS),
-  note: z.string().max(LIVE_REFERENCE_NOTE_MAX).optional(),
+  note: z.string().max(LIVE_REFERENCE_NOTE_MAX).optional(), /** The same for one tap, however often it is sent: it makes one card. */ clientId: z.string().max(200).optional(),
 });
 
 interface PlaceRow {
@@ -136,7 +136,7 @@ router.post(
       sendError(res, "forbidden", "Not a member of this conversation");
       return;
     }
-    const { subjectId, kind, note } = parsed.data; if (!(await rawBodyProtected(sc))) return sendError(res, "degraded_unavailable", "Sharing live references is awaiting its database upgrade");
+    const { subjectId, kind, note } = parsed.data; const first = await mayShareCard(res, sc, threadId.data, auth.user.id, parsed.data); if (!first) return; if (!(await rawBodyProtected(sc))) return sendError(res, "degraded_unavailable", "Sharing live references is awaiting its database upgrade");
     const place = await readReferenceablePlace(sc, subjectId);
     if (!place) {
       sendError(res, "not_found", "Place not found");
@@ -182,8 +182,8 @@ router.post(
     if (!currentMember.ok) return sendError(res, "db_error", "Could not read thread membership");
     if (!currentMember.member) return sendError(res, "forbidden", "Not a member of this conversation");
     if (!isDeepStrictEqual(currentPlace, place)) return sendError(res, "not_found", "Place not found");
-    const written = await insertLiveReferenceMessage(sc, { threadId: threadId.data, senderId: auth.user.id, reference: built.reference });
-    if (!written.ok) {
+    const written = await insertLiveReferenceMessage(sc, { threadId: threadId.data, senderId: auth.user.id, reference: built.reference, idempotencyKey: first.key });
+    if (!written.ok) { if (written.reason === "repeated" && answerEarlierCard(res, await findEarlierCard(sc, threadId.data, auth.user.id, parsed.data))) return; // two at once: the other one was stored
       sendError(res, "db_error", "Could not write the reference");
       return;
     }
@@ -286,4 +286,45 @@ async function rawBodyProtected(sc: any): Promise<boolean> {
   const { data, error } = await sc.from("schema_migration_ledger").select("filename, checksum")
     .eq("filename", LIVE_REFERENCE_PROTECTION.filename).maybeSingle();
   return !error && data?.checksum === LIVE_REFERENCE_PROTECTION.checksum;
+}
+
+/**
+ * The card an earlier request with this clientId wrote. It is the same request when it is about the same place, in the
+ * same way and with the same words; what the place looked like then stays as it was shared.
+ */
+function findEarlierCard(sc: any, threadId: string, senderId: string, asked: { subjectId: string; kind: string; note?: string; clientId?: string }): Promise<EarlierMessage> {
+  return findEarlierMessage(sc, { threadId, senderId, clientId: asked.clientId }, "card", (row) => {
+    if (row.msg_type !== LIVE_REFERENCE_MSG_TYPE || row.subtype !== LIVE_REFERENCE_MSG_SUBTYPE) return false;
+    if (row.deleted_at) return true;
+    const stored = parseLiveReference(row.body);
+    return stored !== null && stored.subject.id === asked.subjectId && stored.kind === asked.kind && (stored.note ?? "") === (asked.note ?? "").trim();
+  });
+}
+
+/**
+ * Whoever may not write a text here may not share a card either: a block, a mute, a host's rule, a closed or an encrypted
+ * chat. Null when the request has its answer: a refusal, or the card that an earlier request with this clientId wrote.
+ */
+async function mayShareCard(res: any, sc: any, threadId: string, userId: string, asked: Parameters<typeof findEarlierCard>[3]): Promise<Extract<EarlierMessage, { kind: "none" }> | null> {
+  let looked: Promise<EarlierMessage> | undefined;
+  const earlier = () => (looked ??= findEarlierCard(sc, threadId, userId, asked));
+  const guard = await guardTelegraphThreadWrite(sc, threadId, userId, { groupSend: { text: asked.note }, isRepeat: async () => (await earlier()).kind === "found" });
+  if (!guard.ok) { sendThreadWriteRefusal(res, guard); return null; }
+  const first = await earlier();
+  if (first.kind === "none") return first;
+  answerEarlierCard(res, first);
+  return null;
+}
+
+/** Answers a card that is in the chat already, or a refused look-up. True when it has answered. */
+function answerEarlierCard(res: any, earlier: EarlierMessage): boolean {
+  if (earlier.kind === "none") return false;
+  if (earlier.kind === "refused") { sendError(res, earlier.code, earlier.message); return true; }
+  const { row } = earlier;
+  const reference = row.deleted_at ? null : parseLiveReference(row.body);
+  res.status(200).json({
+    ok: true, messageId: row.id, createdAt: row.created_at, reference, versionsPinned: Boolean(reference?.claims.some((c) => c.versionId !== null)),
+    generatedAt: new Date().toISOString(), idempotentReplay: true, ...(row.deleted_at ? { deleted: true } : {}),
+  });
+  return true;
 }

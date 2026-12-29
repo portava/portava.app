@@ -71,7 +71,7 @@ export interface ReplayRow {
   created_at: string;
   msg_type: string | null;
   subtype: string | null;
-  deleted_at: string | null;
+  deleted_at: string | null; edited_at?: string | null;
   reply_to_id?: string | null; media_url?: string | null; media_type?: string | null; media_thumbnail_url?: string | null; media_duration_seconds?: number | null;
 }
 
@@ -94,7 +94,7 @@ export async function findIdempotentReplay(
   try {
     const { data, error } = await sc
       .from("messages")
-      .select("id, thread_id, sender_id, body, ciphertext, created_at, msg_type, subtype, deleted_at, reply_to_id, media_url, media_type, media_thumbnail_url, media_duration_seconds")
+      .select("id, thread_id, sender_id, body, ciphertext, created_at, msg_type, subtype, deleted_at, edited_at, reply_to_id, media_url, media_type, media_thumbnail_url, media_duration_seconds")
       .eq("thread_id", threadId)
       .eq("sender_id", senderId)
       .eq("idempotency_key", key)
@@ -129,8 +129,8 @@ export function isIdempotencyConflict(err: unknown): boolean {
  *     fresh ciphertext each call), so ciphertext can never match and the server
  *     never sees plaintext to compare. The key is the client's own uuid for one
  *     composed message; msgType/subtype must agree, ciphertext is not compared.
- *   • Otherwise the full payload must agree, or the key was reused for a
- *     different message (409).
+ *   • Otherwise the full payload must agree, or the key was reused for a different message
+ *     (409). EDITED since: its text is a later one and is not compared; the sender gets the message as it is now.
  */
 export function replayDecision(
   row: ReplayRow,
@@ -142,7 +142,7 @@ export function replayDecision(
   if (isE2ee) {
     return (row.msg_type ?? "text") === sent.msgType && (row.subtype ?? null) === (sent.subtype ?? null) ? "replay" : "conflict";
   }
-  return sameSendPayload(row, sent) ? "replay" : "conflict";
+  return sameSendPayload(row.edited_at ? { ...row, body: sent.body } : row, sent) ? "replay" : "conflict";
 }
 
 export function sameSendPayload(
@@ -166,7 +166,7 @@ export function sameSendPayload(
  */
 export function replayResponseBody(row: ReplayRow, clientId: string | null): Record<string, unknown> {
   const deleted = Boolean(row.deleted_at);
-  const body = deleted ? null : row.body;
+  const body = deleted || (row.ciphertext && !row.body) ? null : row.body;
   return {
     id: row.id,
     threadId: row.thread_id,
@@ -174,7 +174,7 @@ export function replayResponseBody(row: ReplayRow, clientId: string | null): Rec
     body,
     deleted,
     createdAt: row.created_at,
-    editedAt: null,
+    editedAt: deleted ? null : row.edited_at ?? null,
     displayBody: body,
     originalBody: body,
     originalLanguage: null,

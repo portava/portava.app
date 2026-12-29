@@ -61,10 +61,10 @@ import { nameVisibilitySet, sanitizeIdentity, resolveHandle, presentedName, acto
 import { getServiceClient } from '../lib/supabase';
 import { resolveInteractionPermissions } from '../services/interactionPermissions.js';
 import { isKillSwitchEngaged } from '../lib/featureFlags.js';
-import { appStorageUrlInfo } from '../lib/mediaUrl.js'; import { whoLetsOthersSee } from '../services/location/locationSharingAllowed.js'; import { insideOwnProtectedPlaces } from '../lib/mapPersonalProtection.js';
+import { appStorageUrlInfo } from '../lib/mediaUrl.js'; import { readAllByIdKeyset } from '../lib/keysetRead.js'; import { whoLetsOthersSee } from '../services/location/locationSharingAllowed.js'; import { insideOwnProtectedPlaces } from '../lib/mapPersonalProtection.js';
 import { findEarlierMedia, storedMediaAnswer } from '../services/telegraph/messageIdentity.js'; import { classifyMemoryMediaUrl } from '../services/memory/memoryMediaOrigin.js'; import { namesAnotherPersonsFile, storedFileAddress } from '../lib/mediaPathOwnership.js'; import { ONLY_AS_VOICE_MESSAGE, recordingOf, refuseRecordingByEdit } from '../services/telegraph/voiceRecordings.js';
 import { messagingStopUnknownRefusal, refuseSendOverRate, refuseRestrictedSend, refuseRetainedTripThreadSend, resolveClientDiscriminator, refuseByGroupControls, threadAcceptsWrites, THREAD_ARCHIVED_MESSAGE } from '../lib/telegraphThreadWrite.js';
-import { isUuid } from '../lib/followDecisions'; import { REPORT_REASON_CODES, reportSeverityFor, type ReportReasonCode } from '../lib/reportReasons'; import { refuseEditOnEncryptedThread } from '../services/telegraph/editE2eeGate';
+import { isUuid } from '../lib/followDecisions'; import { REPORT_REASON_CODES, reportSeverityFor, type ReportReasonCode } from '../lib/reportReasons'; import { refuseEditByWriteRules, refuseEditOnEncryptedThread } from '../services/telegraph/editE2eeGate';
 import {
   translateMessageForThread,
   markTranslationsPending,
@@ -623,12 +623,12 @@ router.post('/users/:userId/message-request', async (req, res) => {
   // first-ever request does, and the INSERT below then delivers a SECOND
   // unsolicited request from the same sender. That reaches another person and
   // cannot be recalled, so an unreadable table refuses the send.
-  const { data: existing, error: existingErr } = await sc
-    .from('message_requests')
-    .select('id, status')
+  const { data: earlier, error: existingErr } = await sc
+    .from('message_requests') // there can be several: a closed request does not stop a new one
+    .select('id, status, created_at')
     .eq('sender_id', user.id)
-    .eq('recipient_id', recipientId)
-    .maybeSingle();
+    .eq('recipient_id', recipientId);
+  const existing = openRequest(earlier);
 
   if (existingErr) {
     req.log.error({ err: existingErr, recipientId }, 'message-request: existing-request check unavailable');
@@ -650,7 +650,7 @@ router.post('/users/:userId/message-request', async (req, res) => {
       res.status(200).json({ requestId: ex.id, status: 'accepted' });
       return;
     }
-  }
+  } const end = noMoreRequests(earlier); if (end) { sendError(res, end.code, end.message); return; }
 
   const previewText = typeof req.body?.previewText === 'string'
     ? req.body.previewText.slice(0, 280)
@@ -684,11 +684,11 @@ router.post('/users/:userId/message-request', async (req, res) => {
     .select('id')
     .single();
 
-  if (error) {
+  if (error) { const open = (error as { code?: string }).code === '23505' ? await sc.from('message_requests').select('id, status').eq('sender_id', user.id).eq('recipient_id', recipientId).eq('status', 'pending').limit(1) : null; if (open?.data?.length) { res.status(200).json({ requestId: (open.data[0] as any).id, status: 'pending', idempotent: true }); return; } // a double tap: the other one was stored
     req.log.error({ err: error }, 'message_requests insert failed');
     sendError(res, 'db_error', error.message);
     return;
-  }
+  } const over = await takenBackAsTooMany(sc, user.id, recipientId, (newReq as any).id); if (over) { sendError(res, over.code, over.message); return; }
 
   res.status(201).json({ requestId: (newReq as any).id, status: 'pending' });
 
@@ -1073,8 +1073,8 @@ router.post('/message-requests/:requestId/decline', async (req, res) => {
   }
   if (!mr) { sendError(res, 'not_found', 'Message request not found'); return; }
   const req_ = mr as any;
-  if (req_.recipient_id !== user.id) { sendError(res, 'forbidden', 'Only the recipient can decline this request'); return; } if (req_.status === 'accepted') { await declineUnfinishedAccept(sc, req, res, req_); return; }
-  if (req_.status !== 'pending') { sendError(res, 'invalid_payload', `Request is already ${req_.status}`); return; }
+  if (req_.recipient_id !== user.id) { sendError(res, 'forbidden', 'Only the recipient can decline this request'); return; } if (req_.status === 'accepted') { await declineUnfinishedAccept(sc, req, res, req_); return; } const again = () => res.status(200).json({ status: 'declined', requestId });
+  if (req_.status === 'declined') { again(); return; } if (req_.status !== 'pending') { sendError(res, 'invalid_payload', `Request is already ${req_.status}`); return; }
 
   const now = new Date().toISOString();
 
@@ -1121,7 +1121,7 @@ router.post('/message-requests/:requestId/decline', async (req, res) => {
     // the write. Nothing was changed, so nothing may be reported as changed —
     // and in particular the realtime `request.declined` below must not fire.
     req.log.warn({ requestId }, 'message_requests decline lost a race — no longer pending');
-    if (await acceptedForGood(sc, req.log, req_)) sendError(res, 'invalid_payload', 'Request is already accepted', ALREADY_ACCEPTED); else sendError(res, 'invalid_payload', 'Request is no longer pending');
+    if (await requestStatusIs(sc, requestId, 'declined')) again(); else if (await acceptedForGood(sc, req.log, req_)) sendError(res, 'invalid_payload', 'Request is already accepted', ALREADY_ACCEPTED); else sendError(res, 'invalid_payload', 'Request is no longer pending');
     return;
   }
 
@@ -1173,8 +1173,8 @@ router.post('/message-requests/:requestId/cancel', async (req, res) => {
   }
   if (!mr) { sendError(res, 'not_found', 'Message request not found'); return; }
   const req_ = mr as any;
-  if (req_.sender_id !== user.id) { sendError(res, 'forbidden', 'Only the sender can cancel this request'); return; }
-  if (req_.status !== 'pending') { sendError(res, 'invalid_payload', `Request is already ${req_.status}`, await acceptedForGood(sc, req.log, req_) ? ALREADY_ACCEPTED : undefined); return; }
+  if (req_.sender_id !== user.id) { sendError(res, 'forbidden', 'Only the sender can cancel this request'); return; } const again = () => res.status(200).json({ status: 'cancelled', requestId });
+  if (req_.status === 'cancelled') { again(); return; } if (req_.status !== 'pending') { sendError(res, 'invalid_payload', `Request is already ${req_.status}`, await acceptedForGood(sc, req.log, req_) ? ALREADY_ACCEPTED : undefined); return; }
 
   // Same blind write as decline had: no `{ error }`. A failed UPDATE was
   // reported to the sender as HTTP 200 `{ status: 'cancelled' }` while the
@@ -1200,7 +1200,7 @@ router.post('/message-requests/:requestId/cancel', async (req, res) => {
 
   if (!Array.isArray(cancelled) || cancelled.length === 0) {
     req.log.warn({ requestId }, 'message_requests cancel lost a race — no longer pending');
-    if (await acceptedForGood(sc, req.log, req_)) sendError(res, 'invalid_payload', 'Request is already accepted', ALREADY_ACCEPTED); else sendError(res, 'invalid_payload', 'Request is no longer pending');
+    if (await requestStatusIs(sc, requestId, 'cancelled')) again(); else if (await acceptedForGood(sc, req.log, req_)) sendError(res, 'invalid_payload', 'Request is already accepted', ALREADY_ACCEPTED); else sendError(res, 'invalid_payload', 'Request is no longer pending');
     return;
   }
 
@@ -2216,14 +2216,14 @@ router.get('/threads/:threadId/messages', async (req, res) => {
       'thread type unreadable — stranger-media shielding will treat this thread as direct');
   }
 
-  let query: any = seqRead?.ok || canonicalSequence
+  const threadRows = (): any => seqRead?.ok || canonicalSequence
     ? sc.from('messages').select(`id, thread_id, sender_id, body, ciphertext, deleted_at, created_at, edited_at, original_language, msg_type, subtype, content_ref, media_url, media_type, media_thumbnail_url, media_duration_seconds, sequence, client_message_id, profile:profiles!messages_sender_id_fkey(${PROFILE_PUBLIC})`).eq('thread_id', threadId) // T233: the same columns plus the sequence (2810), only with the capability ON
     : sc
     .from('messages')
     .select(`id, thread_id, sender_id, body, ciphertext, deleted_at, created_at, edited_at, original_language, msg_type, subtype, content_ref, media_url, media_type, media_thumbnail_url, media_duration_seconds, profile:profiles!messages_sender_id_fkey(${PROFILE_PUBLIC})`)
-    .eq('thread_id', threadId);
+    .eq('thread_id', threadId); const byTime = resumeAfter === null && !canonicalSequence; let query = threadRows(); // two messages can share a time, never a sequence
   if (resumeAfter !== null) query = query.gt('sequence', resumeAfter).order('sequence', { ascending: true }).limit(RESUME_PAGE_MAX + 1); // T233: forward from the cursor, oldest first; one extra row says whether there is more
-  else query = query.order(canonicalSequence ? 'sequence' : 'created_at', { ascending: false }).limit(limit);
+  else query = query.order(canonicalSequence ? 'sequence' : 'created_at', { ascending: false }).limit(byTime ? limit + 1 : limit); // one extra row says whether the page ends within one time
 
   if (resumeAfter === null) {
     if (canonicalSequence && beforeSequence !== null) query = query.lt('sequence', beforeSequence);
@@ -2239,7 +2239,7 @@ router.get('/threads/:threadId/messages', async (req, res) => {
   // `thread_id`, the cursor and the ordering stay AND-ed outside it.
   query = applyHistoryWindow(query, visibleFrom, user.id);
 
-  const { data, error } = await query;
+  let { data, error } = await query; if (!error && byTime && data?.length > limit) ({ data, error } = await wholeTimes(data, limit, (at) => applyHistoryWindow(threadRows().eq('created_at', at), visibleFrom, user.id)));
   if (error) {
     req.log.error({ err: error }, 'messages query failed');
     sendError(res, 'db_error', error.message);
@@ -2471,7 +2471,7 @@ router.get('/threads/:threadId/messages', async (req, res) => {
       senderHandle: resolveHandle(p),
       senderName: p.name ?? p.full_name ?? null,
       senderAvatarUrl: p.avatar_url ?? null,
-      body: isDeleted ? null : m.body,
+      body: isDeleted || (m.ciphertext && !m.body) ? null : m.body,
       ciphertext: isDeleted ? null : (m.ciphertext ?? null),
       ...((seqRead?.ok || canonicalSequence) ? { clientId: m.client_message_id ?? null } : {}),
       deleted: isDeleted,
@@ -2802,8 +2802,8 @@ router.post('/threads/:threadId/messages', async (req, res) => {
     .insert({
       thread_id: threadId,
       sender_id: user.id,
-      // E-2: body is null for E2EE messages; ciphertext carries the opaque blob.
-      body: isE2ee ? null : body,
+      // E-2: the text is empty for E2EE messages (the column takes no null); ciphertext carries the opaque blob.
+      body: isE2ee ? '' : body,
       ciphertext: isE2ee ? ciphertext : null,
       ...(!isE2ee && legacyCardWrite.contentRef ? { content_ref: legacyCardWrite.contentRef } : {}),
       created_at: now,
@@ -2942,12 +2942,12 @@ router.post('/threads/:threadId/messages', async (req, res) => {
     id: m.id,
     threadId: m.thread_id,
     senderId: m.sender_id,
-    body: m.body,
+    body: isE2ee ? null : m.body,
     deleted: false,
     createdAt: m.created_at,
     editedAt: null,
-    displayBody: m.body,
-    originalBody: m.body,
+    displayBody: isE2ee ? null : m.body,
+    originalBody: isE2ee ? null : m.body,
     originalLanguage: null,
     translated: false,
     translationStatus: null,
@@ -3623,7 +3623,7 @@ router.patch('/threads/:threadId/messages/:messageId', async (req, res) => {
   if (!msgRow) { sendError(res, 'not_found', 'Message not found'); return; }
   const m = msgRow as any;
   if (m.deleted_at) { sendError(res, 'invalid_payload', 'Cannot edit a deleted message'); return; }
-  if (m.sender_id !== user.id) { sendError(res, 'forbidden', 'Only the sender can edit this message'); return; } if (await refuseEditOnEncryptedThread(sc, req, res, threadId, messageId)) return; // WP-08: never write an edit in the clear on an E2EE thread
+  if (m.sender_id !== user.id) { sendError(res, 'forbidden', 'Only the sender can edit this message'); return; } if (await refuseEditOnEncryptedThread(sc, req, res, threadId, messageId)) return; if (await refuseEditByWriteRules(client, res, threadId, user.id, newBody)) return; // WP-08: never write an edit in the clear on an E2EE thread. And an edited text reaches the others like a new one, so it asks the same rules
   if (refuseRecordingByEdit(res, newBody, m.body)) return;
   const now = new Date().toISOString();
 
@@ -3687,12 +3687,12 @@ router.patch('/threads/:threadId/messages/:messageId', async (req, res) => {
     }
   }
 
-  const { error: updateErr } = await sc
+  const { data: edited, error: updateErr } = await sc
     .from('messages')
     .update({ body: newBody, edited_at: now })
-    .eq('id', messageId);
+    .eq('id', messageId).is('deleted_at', null).select('id');
 
-  if (updateErr) {
+  if (updateErr || !edited?.length) {
     // Compensate the version row we already wrote. Left behind it would claim
     // an edit that never happened AND burn that version number under
     // UNIQUE (message_id, version), so the next real edit would collide.
@@ -3707,7 +3707,7 @@ router.patch('/threads/:threadId/messages/:messageId', async (req, res) => {
           'message_edits compensation failed — an orphan version row remains for this message');
       }
     }
-    req.log.error({ err: updateErr }, 'message edit failed');
+    if (!updateErr) { sendError(res, 'invalid_payload', 'Cannot edit a deleted message'); return; } req.log.error({ err: updateErr }, 'message edit failed'); // no row: it was withdrawn since it was read above
     sendError(res, 'db_error', updateErr.message);
     return;
   }
@@ -4239,7 +4239,7 @@ router.get('/me/saved-messages', async (req, res) => {
 
   const { data: msgRows, error: msgErr } = await sc
     .from('messages')
-    .select('id, thread_id, sender_id, body, deleted_at, created_at, msg_type, subtype, content_ref, media_url, media_type, media_thumbnail_url')
+    .select('id, thread_id, sender_id, body, ciphertext, deleted_at, created_at, msg_type, subtype, content_ref, media_url, media_type, media_thumbnail_url')
     .in('id', Object.keys(savedAtById))
     .is('deleted_at', null);
 
@@ -4286,7 +4286,7 @@ router.get('/me/saved-messages', async (req, res) => {
       messageId: m.id as string,
       threadId: m.thread_id as string,
       senderId: (m.sender_id as string | null) ?? null,
-      body: (m.body as string | null) ?? null,
+      body: m.ciphertext && !m.body ? null : ((m.body as string | null) ?? null), // null: encrypted, to be read in the chat (as the thread read answers it)
       createdAt: m.created_at as string,
       savedAt: savedAtById[m.id as string],
       msgType: (m.msg_type as string) ?? 'text',
@@ -4820,4 +4820,63 @@ async function acceptedForGood(sc: any, log: DedupeLogger, req_: { id: string })
   if (!request) return false;
   const progress = await readAcceptProgress(sc, log, request);
   return progress.state === 'finished' || (progress.state === 'answered' && progress.met);
+}
+
+type EarlierRequest = { id: string; status: string; created_at?: string };
+/** This many requests that ended without a yes, to one person within a day, are enough for that day. */
+const CLOSED_REQUESTS_A_DAY = 3;
+
+/**
+ * Every request reaches the other person at once, also one that is taken back a moment later. So after their first no only
+ * one more reaches them, whatever becomes of it, and without a no there is an end for the day. Null: another one may go out.
+ */
+function noMoreRequests(earlier: unknown): { code: 'forbidden' | 'rate_limited'; message: string } | null {
+  const closed = ((earlier ?? []) as EarlierRequest[]).filter((r) => r.status === 'declined' || r.status === 'cancelled')
+    .sort((a, b) => Date.parse(a.created_at ?? '') - Date.parse(b.created_at ?? ''));
+  const firstNo = closed.findIndex((r) => r.status === 'declined');
+  if (firstNo >= 0 && firstNo < closed.length - 1) return { code: 'forbidden', message: 'You cannot send this person another message request.' };
+  const today = closed.filter((r) => Date.parse(r.created_at ?? '') > Date.now() - 24 * 60 * 60_000);
+  return today.length >= CLOSED_REQUESTS_A_DAY ? { code: 'rate_limited', message: 'You sent this person several requests today. Please try again tomorrow.' } : null;
+}
+
+/**
+ * Asked once more when the new request is stored and before anybody hears of it. Two requests are never open at the same
+ * time, so by then every earlier one can be read, also one that was sent and taken back while this one was on its way. The
+ * first request between two people is asked about too: when it looked there may have been none, and several since.
+ */
+async function takenBackAsTooMany(sc: any, senderId: string, recipientId: string, requestId: string): Promise<ReturnType<typeof noMoreRequests>> {
+  const { data, error } = await sc.from('message_requests').select('id, status, created_at').eq('sender_id', senderId).eq('recipient_id', recipientId).neq('id', requestId);
+  const end = error ? null : noMoreRequests(data);
+  if (!end) return null;
+  const taken = await sc.from('message_requests').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', requestId).eq('status', 'pending').select('id');
+  return taken.data?.length ? end : null; // not taken back: it stands, and that is what is said
+}
+
+/** The request that is still open between two people, or the accepted one. */
+function openRequest(earlier: unknown): { id: string; status: string } | null {
+  const rows = (earlier ?? []) as Array<{ id: string; status: string }>;
+  return rows.find((r) => r.status === 'pending') ?? rows.find((r) => r.status === 'accepted') ?? null;
+}
+
+/** What a request that stopped being pending has become. An unreadable one is not known to be `status`. */
+async function requestStatusIs(sc: any, requestId: string, status: string): Promise<boolean> {
+  const { data, error } = await sc.from('message_requests').select('status').eq('id', requestId).maybeSingle();
+  return !error && data?.status === status;
+}
+
+/**
+ * The first `limit` of `rows` (newest first, one more than that), ended where a time ends. The app asks for the next page
+ * with the time of the oldest message it has, so of several messages with one time either all are on a page or none. Those
+ * that do not fit wait for the next page, where they come first; a page is only longer than `limit` when all of it has one
+ * time. `at` asks for the messages of one time.
+ */
+async function wholeTimes(rows: any[], limit: number, at: (time: string) => any): Promise<{ data: any[] | null; error: any }> {
+  const next = rows[limit].created_at;
+  const page = rows.slice(0, limit);
+  if (page[limit - 1].created_at !== next) return { data: page, error: null };
+  const whole = page.filter((m) => m.created_at !== next);
+  if (whole.length > 0) return { data: whole, error: null };
+  const same = await readAllByIdKeyset(() => at(next), 10_000);
+  if (!same.ok) return { data: null, error: same.error };
+  return same.truncated ? { data: null, error: new Error('more messages of one time than can be read') } : { data: same.rows, error: null };
 }

@@ -7,7 +7,7 @@ import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../
 import type { TravelerSearchResult } from '../../../services/follows.ts';
 import { recordSuggestionSelection } from '../../../platform/input-assistance/services/selectionRecorder.ts';
 import { useInputAssistance } from '../../../platform/input-assistance/hooks/useInputAssistance.ts';
-import { formConversationGroup, forwardThreadMessage, getMyThreads, getThreadControls, moderateThreadMember, updateMessageContentCapability, updateThreadControls, type CarryForwardSelection, type MessageContentCapability, type MsgResult, type ThreadControlState, type ThreadSummary } from '../../../services/messaging.ts';
+import { formConversationGroup, forwardThreadMessage, getMyThreads, getThreadControls, moderateThreadMember, updateMessageContentCapability, updateThreadControls, type CarryForwardSelection, type MessageContentCapability, type MsgResult, type ThreadControls, type ThreadControlState, type ThreadSummary } from '../../../services/messaging.ts';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
 
 import { CarryForwardPicker } from './CarryForwardPicker.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
@@ -30,13 +30,13 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
   const ownerRef = useRef<MessagingOwnerRequest | null>(null);
   const busyRef = useRef(false);
   const forwardRequests = useRef(new Map<string, string>());
-  const forwardRequestId = (target: string) => {
-    const key = `${userId}:${messageId}:${target}`;
+  const forwardRequestId = (target: string) => requestIdFor(`${userId}:${messageId}:${target}`);
+  const requestIdFor = (key: string) => { // one id for one action, kept when it is tried again
     if (!forwardRequests.current.has(key)) forwardRequests.current.set(key, 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const n = Math.floor(Math.random() * 16); return (c === 'x' ? n : (n & 3) | 8).toString(16); }));
     return forwardRequests.current.get(key)!;
   };
   const [threads, setThreads] = useState<ThreadSummary[]>([]); const [someMissing, setSomeMissing] = useState(false); // the server left conversations out
-  const [controls, setControls] = useState<ThreadControlState | null>(null);
+  const [controls, setControls] = useState<ThreadControlState | null>(null); const stored = useRef<ThreadControls | null>(null); // the settings as the server last gave them
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +69,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
     else { setThreads(list.data.threads); setSomeMissing(!!list.data.degraded?.length); }
     if (settings) {
       if (!settings.ok || !settings.data) setError(errorCopy(settings.message, 'Group settings are unavailable. Try again.'));
-      else { setControls(settings.data); setSlowMode(String(settings.data.controls.slowModeSeconds)); }
+      else { stored.current = settings.data.controls; setControls(settings.data); setSlowMode(String(settings.data.controls.slowModeSeconds)); }
     }
     setLoading(false);
   }, [threadId, mode]);
@@ -115,6 +115,13 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
   function button(label: string, onPress: () => void, disabled = false, key = label) {
     return <Pressable key={key} accessibilityRole="button" accessibilityState={{ disabled: disabled || busy }} disabled={disabled || busy} onPress={onPress} style={[s.button, { backgroundColor: p.operational, opacity: disabled || busy ? 0.5 : 1 }]}><Text style={[s.buttonText, { color: p.operationalOn }]}>{label}</Text></Pressable>;
   }
+  const groupForm = () => ({ userIds: selected.map((person) => person.id), title: title.trim() || undefined, ...(carried.length ? { carryForward: carried } : {}) });
+  const groupKey = () => `${userId}:${threadId}:${JSON.stringify(groupForm())}`;
+  // Only what was changed on this screen: another host may have changed the rest since it was opened.
+  function changedControls(shown: ThreadControls): Partial<ThreadControls> {
+    const now = { ...shown, slowModeSeconds: Number(slowMode) };
+    return Object.fromEntries(Object.entries(now).filter(([key, value]) => value !== stored.current?.[key as keyof ThreadControls]));
+  }
   function moderate(memberId: string, action: 'mute' | 'unmute' | 'remove') {
     const label = action === 'remove' ? 'Remove member' : action === 'mute' ? 'Mute member for 1 hour' : 'Unmute member';
     Alert.alert(label, action === 'remove' ? 'This person will lose access to this group. Earlier messages stay in the conversation.' : 'This changes their ability to send messages in this conversation.', [
@@ -143,7 +150,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
         }, selected.length >= 10, person.id))}
         <Text style={[s.body, secondary]}>{selected.length}/10 people selected</Text>
         <CarryForwardPicker key={`${userId}:${threadId}`} threadId={threadId} owner={ownerRef.current} selected={carried} onChange={setCarried} disabled={busy} />
-        {button('Create group', () => void run((owner) => formConversationGroup(threadId, { userIds: selected.map((person) => person.id), title: title.trim() || undefined, ...(carried.length ? { carryForward: carried } : {}) }, owner), (data) => router.replace({ pathname: '/messages/[id]', params: { id: data.threadId, threadType: 'group', title: title.trim() || 'Group chat' } } as never)), selected.length === 0 || !currentThread)}
+        {button('Create group', () => void run((owner) => formConversationGroup(threadId, { ...groupForm(), requestId: requestIdFor(groupKey()) }, owner), (data) => { forwardRequests.current.delete(groupKey()); router.replace({ pathname: '/messages/[id]', params: { id: data.threadId, threadType: 'group', title: title.trim() || 'Group chat' } } as never); }), selected.length === 0 || !currentThread)}
       </>}
       {!loading && mode === 'forward' && <>
         <Text style={[s.body, secondary]}>Choose a conversation. The original message’s forwarding and access rules still apply.</Text>
@@ -160,7 +167,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
         {(['postingPolicy', 'mediaPolicy', 'linkPolicy'] as const).map((key, index) => <View key={key} style={s.row}><Text style={[s.body, text]}>{['Only hosts can post', 'Only hosts can send media', 'Only hosts can send links'][index]}</Text><Switch accessibilityLabel={['Only hosts can post', 'Only hosts can send media', 'Only hosts can send links'][index]} disabled={!controls.isHost || busy} value={controls.controls[key] === 'hosts_only'} onValueChange={(value) => setControls({ ...controls, controls: { ...controls.controls, [key]: value ? 'hosts_only' : 'everyone' } })} /></View>)}
         <Text style={[s.body, text]}>Seconds between messages (0–3600)</Text>
         <TextInput accessibilityLabel="Slow mode seconds" editable={controls.isHost && !busy} keyboardType="number-pad" value={slowMode} onChangeText={setSlowMode} style={[s.input, text, { borderColor: p.hairline }]} />
-        {controls.isHost && button('Save group settings', () => void run((owner) => updateThreadControls(threadId, { ...controls.controls, slowModeSeconds: Number(slowMode) }, owner), (data) => { setControls({ ...controls, controls: data.controls }); setNotice('Group settings saved.'); }), !/^\d+$/.test(slowMode) || Number(slowMode) > 3600)}
+        {controls.isHost && button('Save group settings', () => void run((owner) => updateThreadControls(threadId, changedControls(controls.controls), owner), (data) => { stored.current = data.controls; setControls({ ...controls, controls: data.controls }); setSlowMode(String(data.controls.slowModeSeconds)); setNotice('Group settings saved.'); }), !/^\d+$/.test(slowMode) || Number(slowMode) > 3600)}
         <Text accessibilityRole="header" style={[s.heading, text]}>Members</Text>
         {currentThread?.otherMembers.map((member) => <View key={member.id} style={[s.member, { borderColor: p.hairline }]}><Text style={[s.body, text]}>{primaryIdentityText(member)}</Text>{controls.isHost && <>{button('Mute for 1 hour', () => moderate(member.id, 'mute'), false, 'mute')}{button('Unmute member', () => moderate(member.id, 'unmute'), false, 'unmute')}{currentThread.threadType === 'group' && button('Remove member', () => moderate(member.id, 'remove'), false, 'remove')}</>}</View>)}
         {currentThread?.threadType !== 'group' && controls.isHost && <Text style={[s.body, secondary]}>Manage trip or circle membership from its own page.</Text>}

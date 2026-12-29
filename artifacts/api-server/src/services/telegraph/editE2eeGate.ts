@@ -21,7 +21,7 @@
  *
  * Returns true when it has already answered the request.
  */
-import { sendError } from "../../lib/http.js";
+import { sendError } from "../../lib/http.js"; import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../../lib/telegraphThreadWrite.js";
 
 interface GateLog { error: (obj: unknown, msg?: string) => void }
 
@@ -48,4 +48,18 @@ export async function refuseEditOnEncryptedThread(
     return true;
   }
   return false;
+}
+
+/**
+ * An edited text reaches the other people like a new one, so whoever may not write a new message (a block in a chat of
+ * two, a host's mute or link rule, a restriction) may not speak by an edit. The same gates with the same words as every other
+ * write. An edit is not one more message: slow mode and the burst limit do not count it, and an archived chat allows it.
+ *
+ * Returns true when it has already answered the request.
+ */
+export async function refuseEditByWriteRules(client: any, res: unknown, threadId: string, editorId: string, text: string): Promise<boolean> {
+  const guard = await guardTelegraphThreadWrite(client, threadId, editorId, { groupSend: { text }, edit: true, isRepeat: async () => true });
+  if (guard.ok) return false;
+  sendThreadWriteRefusal(res as never, guard);
+  return true;
 }

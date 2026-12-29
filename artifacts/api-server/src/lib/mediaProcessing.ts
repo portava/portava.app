@@ -426,3 +426,9 @@ export async function makeVideoPoster(input: Buffer, maxDim: number): Promise<Pr
     .toBuffer({ resolveWithObject: true });
   return { buffer: data, width: info.width, height: info.height, mime: "image/jpeg", ext: "jpg" };
 }
+
+/** Width and height of an image that processImage has made (its orientation is already applied). */
+export async function imageDimensions(processed: Buffer): Promise<{ width: number | null; height: number | null }> {
+  const { width, height } = await sharp(processed).metadata();
+  return { width: width ?? null, height: height ?? null };
+}

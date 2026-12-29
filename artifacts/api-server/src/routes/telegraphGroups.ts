@@ -86,19 +86,27 @@ router.post(
       return;
     }
 
+    // One id for one form, the same however often it is sent: it makes one group. It is a header, because a server from
+    // before it refuses a field that it does not know, and passes over a header.
+    const requestId = req.headers["idempotency-key"];
+    if (requestId !== undefined && !UUID.test(requestId)) {
+      sendError(res, "invalid_payload", "Idempotency-Key must be a UUID");
+      return;
+    }
+
     const outcome = await formGroupFromDirect(client, getServiceClient(), {
       actorId: user.id,
       sourceThreadId: threadId,
       addedUserIds: parsed.data.userIds,
       carryForward: parsed.data.carryForward ?? [],
-      title: parsed.data.title ?? null,
+      title: parsed.data.title ?? null, requestId,
     });
     if (!outcome.ok) {
       if (outcome.code === "db_error") req.log?.error?.({ threadId }, "group formation write failed");
       sendError(res, outcome.code, outcome.message);
       return;
     }
-    res.status(201).json({
+    res.status(outcome.already ? 200 : 201).json({
       threadId: outcome.threadId,
       threadType: "group",
       memberUserIds: outcome.memberUserIds,
@@ -272,35 +280,41 @@ router.put(
     }
     const g = await controlGate(req, res, true);
     if (!g.ok) return;
-    const { data: existing, error: readErr } = await g.sc
-      .from("telegraph_thread_controls")
-      .select("slow_mode_seconds, posting_policy, media_policy, link_policy")
-      .eq("thread_id", g.thread.id)
-      .maybeSingle();
-    if (readErr) {
-      sendError(res, "degraded_unavailable", "We could not read this conversation's settings right now. Please try again shortly.");
-      return;
-    }
-    const cur = controlsFromRow(existing as Record<string, unknown> | null) ?? NO_CONTROLS;
+    // Only what was sent is written, in one step: a setting that somebody changes on another device at the same moment
+    // stays as they set it. What was never set keeps the default of the table, which is NO_CONTROLS.
     const next = {
       thread_id: g.thread.id,
-      slow_mode_seconds: parsed.data.slowModeSeconds ?? cur.slowModeSeconds,
-      posting_policy: parsed.data.postingPolicy ?? cur.postingPolicy,
-      media_policy: parsed.data.mediaPolicy ?? cur.mediaPolicy,
-      link_policy: parsed.data.linkPolicy ?? cur.linkPolicy,
+      ...(parsed.data.slowModeSeconds === undefined ? {} : { slow_mode_seconds: parsed.data.slowModeSeconds }),
+      ...(parsed.data.postingPolicy === undefined ? {} : { posting_policy: parsed.data.postingPolicy }),
+      ...(parsed.data.mediaPolicy === undefined ? {} : { media_policy: parsed.data.mediaPolicy }),
+      ...(parsed.data.linkPolicy === undefined ? {} : { link_policy: parsed.data.linkPolicy }),
       updated_at: new Date().toISOString(),
     };
-    const { error: writeErr } = existing
-      ? await g.sc.from("telegraph_thread_controls").update(next).eq("thread_id", g.thread.id)
-      : await g.sc.from("telegraph_thread_controls").insert(next);
-    if (writeErr) {
+    const { data: stored, error: writeErr } = await g.sc
+      .from("telegraph_thread_controls")
+      .upsert(next, { onConflict: "thread_id" })
+      .select("slow_mode_seconds, posting_policy, media_policy, link_policy")
+      .single();
+    if (writeErr || !stored) {
       req.log?.error?.({ threadId: g.thread.id }, "group controls write failed");
       sendError(res, "db_error", "Failed to save these settings");
       return;
     }
-    res.status(200).json({ threadId: g.thread.id, controls: controlsFromRow(next) });
+    res.status(200).json({ threadId: g.thread.id, controls: controlsFromRow(stored as Record<string, unknown>) });
   }),
 );
+
+/** When somebody who was in this conversation left it or was removed. Null for a member, a stranger and a failed read. */
+async function departedAt(sc: any, threadId: string, userId: string): Promise<string | null> {
+  if (!UUID.test(userId)) return null;
+  const { data, error } = await sc
+    .from("message_thread_members")
+    .select("left_at")
+    .eq("thread_id", threadId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  return error ? null : ((data as { left_at?: string | null } | null)?.left_at ?? null);
+}
 
 const MuteSchema = z.object({ minutes: z.number().int().min(1).max(MAX_MUTE_MINUTES).nullish() }).strict();
 
@@ -318,24 +332,17 @@ router.post(
     if (!(await moderationTarget(res, g.sc, g.thread, g.userId!, targetId))) return;
     const mutedUntil = parsed.data.minutes ? new Date(Date.now() + parsed.data.minutes * 60_000).toISOString() : null;
     const row = { thread_id: g.thread.id, user_id: targetId, muted_by: g.userId, muted_until: mutedUntil };
-    const { data: existing, error: readErr } = await g.sc
+    // One step, whether there is a mute already or somebody lifts it at this moment; the answer is what is stored.
+    const { data: stored, error: writeErr } = await g.sc
       .from("telegraph_thread_member_mutes")
-      .select("user_id")
-      .eq("thread_id", g.thread.id)
-      .eq("user_id", targetId)
-      .maybeSingle();
-    if (readErr) {
-      sendError(res, "degraded_unavailable", "We could not verify this conversation right now. Please try again shortly.");
-      return;
-    }
-    const { error: writeErr } = existing
-      ? await g.sc.from("telegraph_thread_member_mutes").update({ muted_by: g.userId, muted_until: mutedUntil }).eq("thread_id", g.thread.id).eq("user_id", targetId)
-      : await g.sc.from("telegraph_thread_member_mutes").insert(row);
-    if (writeErr) {
+      .upsert(row, { onConflict: "thread_id,user_id" })
+      .select("muted_until")
+      .single();
+    if (writeErr || !stored) {
       sendError(res, "db_error", "Failed to mute this member");
       return;
     }
-    res.status(200).json({ threadId: g.thread.id, userId: targetId, mutedUntil: mutedUntil ?? "indefinite" });
+    res.status(200).json({ threadId: g.thread.id, userId: targetId, mutedUntil: (stored as { muted_until?: string | null }).muted_until ?? "indefinite" });
   }),
 );
 
@@ -375,6 +382,7 @@ router.post(
       return;
     }
     const targetId = String(req.params.userId);
+    const goneAt = await departedAt(g.sc, g.thread.id, targetId); if (goneAt) { res.status(200).json({ threadId: g.thread.id, userId: targetId, removedAt: goneAt }); return; } // asked again after a lost answer
     if (!(await moderationTarget(res, g.sc, g.thread, g.userId!, targetId))) return;
     const now = new Date().toISOString();
     const { data: closed, error } = await g.sc
@@ -387,7 +395,9 @@ router.post(
       sendError(res, "db_error", "Failed to remove this member");
       return;
     }
-    res.status(200).json({ threadId: g.thread.id, userId: targetId, removedAt: now }); if (closed?.length) void announceDeparture(g.sc, g.thread.id, targetId);
+    const removedAt = closed?.length ? now : await departedAt(g.sc, g.thread.id, targetId); // no row: they went at this moment
+    if (!removedAt) { sendError(res, "degraded_unavailable", "We could not verify this conversation right now. Please try again shortly."); return; }
+    res.status(200).json({ threadId: g.thread.id, userId: targetId, removedAt }); if (closed?.length) void announceDeparture(g.sc, g.thread.id, targetId);
   }),
 );
 

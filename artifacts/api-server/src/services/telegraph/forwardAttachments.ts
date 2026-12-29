@@ -25,8 +25,8 @@ export async function copyForwardAttachments(sc: any, input: { source: ForwardSo
   }
   const id=randomUUID();
   const prep=await sc.rpc('telegraph_prepare_media_forward',{p_id:id,p_request:input.requestId??randomUUID(),p_source:input.source.id,p_target:input.targetThreadId,p_actor:input.actorId,p_asset_count:attachments.length,p_source_snapshot:[input.source.body??null,input.source.media_url??null,input.source.media_type??null,input.source.msg_type??null,input.source.subtype??null]});
-  if(prep.error || !prep.data) throw new Error('attachment_prepare_failed');
-  if(prep.data.outcome==='replay') return {outcome:'forwarded',messageId:String(prep.data.id),createdAt:null,replay:true,capability:prep.data.capability};
+  if(prep.error) throw refusalOf(prep.error) ?? new Error('attachment_prepare_failed'); if(!prep.data) throw new Error('attachment_prepare_failed');
+  if(prep.data.outcome==='replay') return {outcome:'forwarded',messageId:String(prep.data.id),createdAt:null,replay:true,capability:prep.data.capability,...(prep.data.deleted===true?{deleted:true}:{})};
   if(prep.data.outcome!=='prepared' || prep.data.id!==id) throw new Error('attachment_forward_in_progress');
   const bucket=sc.storage.from('post-media');
   const assets:Array<{url:string;mediaType:'image'|'video';thumbnailUrl:string|null}>=[];
@@ -120,3 +120,14 @@ export async function sweepForwardMedia(sc:any){
 }
 
 import { isExactObjectPath } from '../../lib/mediaUrl.js';
+
+/** The database refused this copy for good: sending it again changes nothing. `conflict`: the request id belongs to another forward. */
+export class ForwardRefused extends Error {
+  constructor(readonly refusal: 'restricted' | 'conflict') { super(`forward_${refusal}`); }
+}
+function refusalOf(error: { code?: string; message?: string }): ForwardRefused | null {
+  if (error.code !== 'P0001') return null;
+  const why = error.message ?? '';
+  if (why.includes('forward_key_conflict')) return new ForwardRefused('conflict');
+  return why.includes('forward_unavailable') || why.includes('forward_restricted') ? new ForwardRefused('restricted') : null;
+}

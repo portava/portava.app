@@ -27,13 +27,13 @@ import { encodeObjectReference } from '../services/telegraph/objectReference.js'
  * caller has never seen.
  */
 import { boundedServiceFetch } from "../lib/boundedServiceFetch.js";
-import { copyForwardAttachments } from "../services/telegraph/forwardAttachments.js";
+import { copyForwardAttachments, ForwardRefused } from "../services/telegraph/forwardAttachments.js";
 import { Router } from "express";
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { isFlagEnabled } from "../lib/featureFlags.js";
+import { isFlagEnabled } from "../lib/featureFlags.js"; import { findIdempotentReplay } from "../services/telegraphReliability.js"; import { isMissingIdentityColumn } from "../services/telegraph/sharedRideWrites.js";
 import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js";
 import { publishToThread } from "../lib/telegraphEvents.js"; import { notifyNewMessage } from "../services/telegraph/messageNotifications.js"; // census-telegraph T256 (wave 5 safety lane)
 import { logger as rootLogger } from "../lib/logger.js";
@@ -125,7 +125,7 @@ router.post(
     if (!(await isFlagEnabled(sc, "telegraph_forwarding_enabled"))) {
       sendError(res, "feature_disabled", "Forwarding is not available");
       return;
-    }
+    } if (await answerEarlierForward(res, sc, threadId, user.id, parsed.data)) return; // before the source is looked at: it may be gone since
 
     const { data: src, error: srcErr } = await sc
       .from("messages")
@@ -209,14 +209,14 @@ router.post(
         const result = await copyForwardAttachments(getServiceClient(boundedServiceFetch(300_000, 30_000, fetch, 120_000)), { source, targetThreadId: threadId, actorId: user.id, requestId: parsed.data.requestId, cleanupClient: () => getServiceClient(boundedServiceFetch(60_000)) }); // 120 s for one file: 100 MB, at 1 MB a second
         res.status(result.replay ? 200 : 201).json({ id: result.messageId, threadId, senderId: user.id,
           createdAt: result.createdAt, msgType: decision.msgType, subtype: null,
-          forwarded: { provenance: "COPIED_ATTACHMENT" }, contentCapability: result.capability });
+          forwarded: { provenance: "COPIED_ATTACHMENT" }, contentCapability: result.capability, ...(result.deleted ? { deleted: true } : {}) });
         if (!result.replay) {
           void notifyNewMessage(sc, { threadId, senderId: user.id, messageId: result.messageId, msgType: decision.msgType, subtype: null, nowMs: Date.parse(result.createdAt) || Date.now() }, { log });
           void publishToThread(sc, threadId, { type: "message.created", payload: { messageId: result.messageId, senderId: user.id, msgType: decision.msgType, createdAt: result.createdAt } });
         }
       } catch (error) {
         log.warn({ error, threadId }, "Attachment forward did not complete");
-        sendError(res, "degraded_unavailable", "We couldn't share this media right now. Please try again.");
+        if (error instanceof ForwardRefused) sendForwardRefusal(res, error.refusal); else sendError(res, "degraded_unavailable", "We couldn't share this media right now. Please try again.");
       }
       return;
     }
@@ -224,7 +224,7 @@ router.post(
     // ONE transaction: the derivative, its provenance row, and a re-check of the source and its
     // capability under a row lock (3665). Two PostgREST writes could leave a copy with no
     // provenance row — a copy that would never expire with its source.
-    const { data: rec, error: recErr } = await sc.rpc("telegraph_record_forward", {
+    const { data: rec, error: recErr } = await recordForward(sc, parsed.data.requestId, {
       p_source_message_id: source.id,
       p_target_thread_id: threadId,
       p_forwarder_id: user.id,
@@ -241,8 +241,8 @@ router.post(
       return;
     }
     const outcome = (rec as any).outcome as string;
-    if (outcome !== "forwarded") {
-      if (outcome === "source_gone") sendError(res, "not_found", GONE, { reason: "source_unavailable" });
+    if (outcome !== "forwarded") { if (outcome === "replay") { res.status(200).json(earlierAnswer(threadId, user.id, { id: String((rec as any).messageId), created_at: String((rec as any).createdAt), msg_type: decision.msgType, subtype: decision.subtype, deleted: (rec as any).deleted === true }, { provenance: decision.provenance, capability: (rec as any).capability })); return; } // the same request finished first and has told the others
+      if (outcome === "conflict") sendForwardRefusal(res, "conflict"); else if (outcome === "source_gone") sendError(res, "not_found", GONE, { reason: "source_unavailable" });
       else sendError(res, "forbidden", FORWARD_REFUSAL_MESSAGES.forward_restricted, { reason: "forward_restricted" });
       return;
     }
@@ -365,3 +365,51 @@ router.get(
 );
 
 export default router;
+
+// ── The same forward again ───────────────────────────────────────────────────
+// The app keeps one requestId for one tap and sends it again after a lost answer. It is stored with the message
+// (messages.idempotency_key, unique for each chat and sender), so the repeat gets the first message and nobody a second one.
+
+interface FirstForward { id: string; created_at: string; msg_type: string | null; subtype: string | null; deleted: boolean }
+
+function earlierAnswer(threadId: string, senderId: string, first: FirstForward, made: { provenance: string; capability: string }): Record<string, unknown> {
+  return {
+    id: first.id, threadId, senderId, createdAt: first.created_at, msgType: first.msg_type, subtype: first.subtype,
+    forwarded: { provenance: made.provenance }, contentCapability: made.capability, idempotentReplay: true, ...(first.deleted ? { deleted: true } : {}),
+  };
+}
+
+function sendForwardRefusal(res: any, refusal: "restricted" | "conflict"): void {
+  if (refusal === "conflict") sendError(res, "conflict", "This request was already used for a different message.");
+  else sendError(res, "forbidden", FORWARD_REFUSAL_MESSAGES.forward_restricted, { reason: "forward_restricted" });
+}
+
+/** Answers a request whose message is in the chat already, also when its source or the copy is gone. True when it has answered. */
+async function answerEarlierForward(res: any, sc: any, threadId: string, userId: string, asked: { sourceMessageId: string; requestId?: string }): Promise<boolean> {
+  if (!asked.requestId) return false;
+  const earlier = await findIdempotentReplay(sc, threadId, userId, asked.requestId);
+  if (earlier.kind === "none") return false;
+  if (earlier.kind === "failed" && isMissingIdentityColumn(earlier.err as { code?: unknown; message?: unknown })) return false;
+  const made = earlier.kind === "found"
+    ? await sc.from("message_forwards").select("source_message_id, provenance, capability").eq("target_message_id", earlier.row.id).maybeSingle()
+    : null;
+  if (earlier.kind === "failed" || made!.error) {
+    // Not "none": that would put a second copy into the chat.
+    sendError(res, "degraded_unavailable", "We could not check whether this message was already forwarded. Please try again shortly.");
+    return true;
+  }
+  const link = made!.data as { source_message_id: string | null; provenance: string; capability: string } | null;
+  // The link to the source is emptied when the source is erased.
+  if (!link || (link.source_message_id !== null && link.source_message_id !== asked.sourceMessageId)) sendForwardRefusal(res, "conflict");
+  else res.status(200).json(earlierAnswer(threadId, userId, { ...earlier.row, deleted: Boolean(earlier.row.deleted_at) }, link));
+  return true;
+}
+
+/** With a request id the database keeps it to one message (4476). A database without that function forwards as before. */
+async function recordForward(sc: any, requestId: string | undefined, forward: Record<string, unknown>): Promise<{ data: unknown; error: any }> {
+  if (requestId) {
+    const once = await sc.rpc("telegraph_forward_once", { ...forward, p_request: requestId });
+    if (once.error?.code !== "PGRST202") return once;
+  }
+  return sc.rpc("telegraph_record_forward", forward);
+}

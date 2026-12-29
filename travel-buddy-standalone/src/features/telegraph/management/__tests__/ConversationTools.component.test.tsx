@@ -42,7 +42,7 @@ it('creates a separate group only with explicitly selected people and never tran
   expect(recordSuggestionSelection).toHaveBeenCalledWith(expect.objectContaining({ entityId: 'new', entityType: 'user' }),
     expect.objectContaining({ query: expect.any(String) }));
   await fireEvent.press(screen.getByText('Create group'));
-  await waitFor(() => expect(api.formConversationGroup).toHaveBeenCalledWith('source', { userIds: ['new'], title: undefined }, mockOwner));
+  await waitFor(() => expect(api.formConversationGroup).toHaveBeenCalledWith('source', { userIds: ['new'], title: undefined, requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) }, mockOwner));
   expect(router.replace).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({ id: 'new-group', threadType: 'group' }) }));
 });
 it.each([
@@ -94,7 +94,39 @@ it('validates slow mode and saves host policies through the server', async () =>
   await fireEvent(screen.getByLabelText('Only hosts can send media'), 'valueChange', true);
   await fireEvent.press(screen.getByText('Save group settings'));
   await waitFor(() => expect(screen.getByText('Group settings saved.')).toBeTruthy());
-  expect(api.updateThreadControls).toHaveBeenCalledWith('source', expect.objectContaining({ slowModeSeconds: 30, mediaPolicy: 'hosts_only' }), mockOwner);
+  expect(api.updateThreadControls).toHaveBeenCalledWith('source', { slowModeSeconds: 30, mediaPolicy: 'hosts_only' }, mockOwner);
+});
+it('saves only what was changed here, so that a setting from another device stays', async () => {
+  jest.mocked(api.updateThreadControls).mockResolvedValue({ ok: true, data: { controls: { ...settings.controls, slowModeSeconds: 10, postingPolicy: 'hosts_only' } as any } });
+  await render(<ConversationTools threadId="source" mode="manage" />);
+  await waitFor(() => expect(screen.getByLabelText('Slow mode seconds')).toBeTruthy());
+  await fireEvent(screen.getByLabelText('Only hosts can post'), 'valueChange', true);
+  await fireEvent.press(screen.getByText('Save group settings'));
+  await waitFor(() => expect(screen.getByText('Group settings saved.')).toBeTruthy());
+  expect(api.updateThreadControls).toHaveBeenLastCalledWith('source', { postingPolicy: 'hosts_only' }, mockOwner);
+  expect(screen.getByLabelText('Slow mode seconds').props.value).toBe('10');
+  await fireEvent.changeText(screen.getByLabelText('Slow mode seconds'), '20');
+  await fireEvent.press(screen.getByText('Save group settings'));
+  await waitFor(() => expect(api.updateThreadControls).toHaveBeenLastCalledWith('source', { slowModeSeconds: 20 }, mockOwner));
+});
+it('asks for the same new group with the same id until the form changes', async () => {
+  jest.mocked(api.formConversationGroup).mockResolvedValue({ ok: false, data: null, message: 'Please retry.' });
+  await render(<ConversationTools threadId="source" mode="add" />);
+  await waitFor(() => expect(screen.getByLabelText('Search people')).toBeTruthy());
+  await fireEvent.changeText(screen.getByLabelText('Search people'), 'new');
+  await waitFor(() => expect(screen.getByText('Add New traveler')).toBeTruthy());
+  await fireEvent.press(screen.getByText('Add New traveler'));
+  const create = async (times: number) => {
+    await fireEvent.press(screen.getByText('Create group'));
+    await waitFor(() => expect(api.formConversationGroup).toHaveBeenCalledTimes(times));
+    await waitFor(() => expect(screen.getByText('Please retry.')).toBeTruthy());
+    return jest.mocked(api.formConversationGroup).mock.calls[times - 1][1].requestId;
+  };
+  const first = await create(1);
+  expect(first).toMatch(/^[0-9a-f-]{36}$/);
+  expect(await create(2)).toBe(first);
+  await fireEvent.changeText(screen.getByLabelText('Group name'), 'Pier');
+  expect(await create(3)).not.toBe(first);
 });
 it('does not expose host writes to an ordinary member', async () => {
   jest.mocked(api.getThreadControls).mockResolvedValue({ ok: true, data: { ...settings, isHost: false } as any });
@@ -130,7 +162,7 @@ it('carries only explicitly checked plans and places into the new group', async 
   await waitFor(() => expect(screen.getByText('Add New traveler')).toBeTruthy());
   await fireEvent.press(screen.getByText('Add New traveler'));
   await fireEvent.press(screen.getByText('Create group'));
-  expect(api.formConversationGroup).toHaveBeenCalledWith('source', { userIds: ['new'], title: undefined, carryForward: [{ kind: 'PLAN', objectId: 'plan' }] }, mockOwner);
+  expect(api.formConversationGroup).toHaveBeenCalledWith('source', { userIds: ['new'], title: undefined, carryForward: [{ kind: 'PLAN', objectId: 'plan' }], requestId: expect.any(String) }, mockOwner);
 });
 it('checks older message pages without clearing explicit selections', async () => {
   const next = { createdAt: '2026-11-01T00:00:00Z', sequence: 5 };

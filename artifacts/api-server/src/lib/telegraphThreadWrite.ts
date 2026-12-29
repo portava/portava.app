@@ -103,7 +103,7 @@ export async function guardTelegraphThreadWrite(
      */
     safety?: boolean;
     /** §30A.12 gate 5b: what this send IS, for a host's group controls. Absent = an ordinary POST with no media and no text to scan. */
-    groupSend?: Omit<GroupSendShape, "safety">; /** Asked after every gate but slow mode and the burst limit: the caller has this message already (or cannot tell) and writes nothing new, so neither of those two applies. */ isRepeat?: () => Promise<boolean>;
+    groupSend?: Omit<GroupSendShape, "safety">; /** Asked after every gate but slow mode and the burst limit: the caller has this message already (or cannot tell) and writes nothing new, so neither of those two applies. */ isRepeat?: () => Promise<boolean>; /** The words of a message that is there already are corrected: an archived chat, which takes no new message, allows that. */ edit?: boolean;
   } = {},
 ): Promise<ThreadWriteGuard> {
   const flagSc = getServiceClient();
@@ -164,7 +164,7 @@ export async function guardTelegraphThreadWrite(
   // same predicate (messageDoorPolicy.threadAcceptsWrites). Safety included:
   // an archived thread is closed as a whole, like E2EE or non-membership. Read
   // after the block gate, so a blocked sender's refusal is unchanged.
-  if (!threadAcceptsWrites(meta as { status?: unknown } | null)) return { ok: false, code: "forbidden", message: THREAD_ARCHIVED_MESSAGE, reason: "TELEGRAPH_POLICY_THREAD_ARCHIVED" };
+  if (!opts.edit && !threadAcceptsWrites(meta as { status?: unknown } | null)) return { ok: false, code: "forbidden", message: THREAD_ARCHIVED_MESSAGE, reason: "TELEGRAPH_POLICY_THREAD_ARCHIVED" };
   if ((meta as any)?.is_e2ee === true) {
     return {
       ok: false,

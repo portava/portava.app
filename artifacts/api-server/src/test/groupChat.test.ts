@@ -600,12 +600,14 @@ describe('DELETE /api/messages/:messageId — soft-delete own message', () => {
     assert.equal(r.status, 403);
   });
 
-  it('33. already-deleted message returns 400', async () => {
+  it('33. deleting an own message again gives the first answer', async () => {
     const s = stateWithMessage(baseState());
     s.messages[0].deleted_at = '2026-01-01T02:00:00Z';
     const { app } = makeApp(s);
     const r = await req(app, 'DELETE', `/api/messages/${MSG_ID}`, 'alice-tok');
-    assert.equal(r.status, 400);
+    assert.equal(r.status, 200); // was 400: after a lost answer the person was told that their deletion had failed
+    assert.deepEqual(r.body, { id: MSG_ID, deleted: true });
+    assert.equal(s.messages[0].deleted_at, '2026-01-01T02:00:00Z');
   });
 
   it('34. non-existent message returns 404', async () => {

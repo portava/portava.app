@@ -34,7 +34,7 @@ import { logger as rootLogger } from "../lib/logger.js";
 import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js"; import { boundAnnouncementsForViewer, textOfPayload } from "../domain/telegraph/policies/groupControlsPolicy.js"; import { getServiceClient } from "../lib/supabase.js";
 import { emitCoordinationCompleted, publishToThread } from "../lib/telegraphEvents.js"; import { publishMessageCreated } from "../lib/telegraphOutboxDrainScheduler.js"; // census-telegraph T154 (V-TR F1)
 import { coordinationActOf, notifyCoordinationAct } from "../services/telegraph/coordinationNotifications.js"; import { createCoordinationSession } from "../services/telegraph/coordinationSessions.js"; import { readSessionRowsThroughCheckpoint } from "../services/telegraph/conversationSnapshots.js"; import { isNeedHelpQuickState, notifySafetySignal } from "../services/telegraph/safetyNotifications.js"; // census-telegraph T155 · wave 5 safety lane: NEED_HELP is §19 P0
-import { writeThreadEnvelope } from "../services/telegraph/threadEnvelopeWrites.js"; import { isFlagEnabled } from "../lib/featureFlags.js"; import { schemaToStamp, type SchemaStampResult } from "../services/telegraph/structuredSchemas.js"; // census-telegraph T429 (wave 5): the coordination write stamps its schema
+import { addCoordinationStep, countCoordinationSteps, STEP_SESSION_GONE, writeThreadEnvelope, type ThreadEnvelopeWriteResult } from "../services/telegraph/threadEnvelopeWrites.js"; import { isFlagEnabled } from "../lib/featureFlags.js"; import { schemaToStamp, type SchemaStampResult } from "../services/telegraph/structuredSchemas.js"; // census-telegraph T429 (wave 5): the coordination write stamps its schema
 import { projectCloseout, projectNextStep, projectSharedRides } from "../services/telegraph/coordinationStages.js";
 import { SHARED_RIDE_ACTION, findReplayedProposal, proposalAction, rideJoinRefusal } from "../services/telegraph/sharedRideWrites.js"; /* census-telegraph T107 */ import { findEarlierMessage, type EarlierMessage } from "../services/telegraph/messageIdentity.js"; import { isIdempotencyConflict, parseIdempotencyKey } from "../services/telegraphReliability.js"; // a repeated quick state
 import {
@@ -347,7 +347,7 @@ router.post(
      * insert does not read the thread a second time — and so `coordination.
      * completed` cannot be emitted for a transition the gate refused.
      */
-    let transitionSession: CoordinationSession | null = null;
+    let transitionSession: CoordinationSession | null = null, stepWritten: ThreadEnvelopeWriteResult | null = null;
 
     // §13.1 CREATE_COORDINATION_SESSION. One writer, two doors — see
     // `services/telegraph/coordinationSessions.ts`. It returns early because
@@ -467,7 +467,7 @@ router.post(
     // that merely marked the row `applied: false` after the fact would let a
     // client show CANCELLED -> ACTIVE optimistically and be contradicted on the
     // next read.
-    if (validated.kind === "COORDINATION_TRANSITION") {
+    for (let round = 0; validated.kind === "COORDINATION_TRANSITION"; round += 1) { // again when another step came between the reading and the writing
       const payload = (validated.envelope as any).payload as {
         sessionId: string;
         to: string;
@@ -478,8 +478,8 @@ router.post(
       if (!gate.ok) {
         sendError(res, gate.code, gate.message);
         return;
-      }
-      const session = await readSessionForTransition(client, threadId, payload.sessionId, gate.visibleFrom, gate.viewerId);
+      } const seen = await countCoordinationSteps(client, threadId); // before the reading below, so that no step is missed
+      const session = !seen.ok ? { kind: "db_error" as const, message: seen.message } : await readSessionForTransition(client, threadId, payload.sessionId, gate.visibleFrom, gate.viewerId);
       if (session.kind === "db_error") {
         log.error({ threadId, message: session.message }, "session read failed");
         sendError(res, "db_error", "Could not read that coordination session");
@@ -537,8 +537,8 @@ router.post(
         });
         return;
       }
-      transitionSession = session.session;
-    }
+      transitionSession = session.session; const step = await addCoordinationStep(getServiceClient() ?? client, { threadId, senderId: user.id, sessionId: payload.sessionId, envelope: validated.envelope, subtype: validated.subtype, seen: seen.ok ? seen.steps : null }, log); if (step !== "changed") { stepWritten = step; break; }
+      if (round >= 9) { sendError(res, "degraded_unavailable", "This meeting is changing right now. Please try again shortly."); return; } } if (stepWritten?.ok === false && stepWritten.code === STEP_SESSION_GONE) { sendError(res, "not_found", "No such coordination session in this conversation"); return; }
 
     // §8.2: an ACTION_RESPONSE must name an action proposal this member can
     // actually see, IN THIS THREAD. Without this the kind would be a free-text
@@ -661,7 +661,7 @@ router.post(
     const earlier: EarlierMessage = isState ? await look() : { kind: "none", key: null }; if (earlier.kind === "found") { answerEarlierQuickState(res, earlier.row); return; } if (earlier.kind === "refused") { log.warn({ err: earlier.err, threadId, code: earlier.code }, "repeated quick state not answered"); if (!needsHelp || earlier.code !== "degraded_unavailable") { sendError(res, earlier.code, earlier.message); return; } } const stateKey = earlier.kind === "none" ? earlier.key : isState ? parseIdempotencyKey(parsed.data.clientId) : null; // the app repeats a state whose answer was lost under the same clientId and gets the first one, without a second message or alert; a call for help goes on when only the look-up failed, and the unique index still stops a second copy
     // §13.1 — the ONE writer this route and the command bus share (services/telegraph/threadEnvelopeWrites.ts): insert, thread bump and
     // `message.created`, identically from either door.
-    const written = await writeThreadEnvelope(client, {
+    const written = stepWritten ?? await writeThreadEnvelope(client, {
       threadId,
       senderId: user.id,
       envelope: envelopeToWrite,

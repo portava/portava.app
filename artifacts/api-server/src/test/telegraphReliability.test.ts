@@ -359,7 +359,7 @@ describe("reply identity and atomic persistence", () => {
     assert.equal(retry.status, 200);
     assert.equal(changed.status, 409);
     assert.equal(state.inserts.length, 1);
-    assert.equal(state.inserts[0].body, null);
+    assert.equal(state.inserts[0].body, ""); // messages.body may not be null: a null made every encrypted send fail
     assert.equal(state.inserts[0].ciphertext, "cipher-original");
     assert.equal(state.inserts[0].reply_to_id, target.id);
   });

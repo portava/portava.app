@@ -94,7 +94,7 @@ describe("an accept that stopped before there was a conversation", () => {
     assert.deepEqual([reply.status, reply.body], [200, { status: "declined", requestId: REQUEST }]);
     assert.deepEqual(await list(api), []);
     assert.equal((await api.accept()).status, 400);
-    assert.equal((await decline(api)).status, 400, "it is declined once");
+    assert.deepEqual(await decline(api).then((r) => [r.status, r.body]), [200, reply.body], "the same decline again gets the same answer, and is told once (below)");
     await w.settle();
     const p = await w.picture();
     assert.deepEqual([p.request, p.conversations.length, p.empty, p.accepted], ["declined", 0, 0, 0]);
