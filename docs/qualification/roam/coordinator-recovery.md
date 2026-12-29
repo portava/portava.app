@@ -12,34 +12,36 @@ The v2 master requires the owner to recheck authority when acting and to reconci
 
 This order replaces every shorter one in the older sections below. Pause Roam (`shared_moments_enabled` off), stop the workers and stop new submissions before the first file, and keep it so until everything is installed again.
 Skip a file that is not installed. The dates below do not matter, only the order, and you have to keep to it yourself: not every file notices that its turn has not come.
-Started while everything newer is still installed, these refuse: 4440, 4429, 4391, 4369, 4368, 4363, 4353, 4348, 4343, 4334, 4333, 4332, 4331, 4330, 4323.
-These run without a warning: 4441, 4434, 4432, 4431, 4430, 4428, 4346.
+Started while everything newer is still installed, these refuse: 4471, 4440, 4429, 4391, 4369, 4368, 4363, 4353, 4348, 4343, 4334, 4333, 4332, 4331, 4330, 4323.
+These run without a warning: 4473, 4441, 4434, 4432, 4431, 4430, 4428, 4346.
 
 | | Take back | What it asks for |
 | --- | --- | --- |
-| 1 | [4471](../../../db/rollback/2026-12-28-4471-trip-proposal-expiry-rollback.sql) | Nothing. It is about trip proposals, and stands on what 4440 installs. |
-| 2 | [4441](../../../db/rollback/2026-12-27-4441-trip-departure-notices-rollback.sql) | No departure notice may be left: let the worker send them first. It runs only in a server with `TRIP_DEPARTURE_NOTICE_WORKER=1`; start the server without that setting afterwards. |
-| 3 | [4440](../../../db/rollback/2026-12-27-4440-trip-leave-rollback.sql) | 4471 first. Nobody who left may have an unfinished Trail payment. An older server may need the [optional step](../../../db/rollback/2026-12-27-4440-return-to-previous-server.sql) after it. |
-| 4 | [4434](../../../db/rollback/2026-12-27-4434-roam-unsent-expiry-rollback.sql) | Roam workers stopped for 30 seconds. A request that was sent has to be recorded on its job. It also refuses while the function `roam_notice_unsent_job` exists. |
-| 5 | [4432](../../../db/rollback/2026-12-27-4432-roam-fresh-handover-rollback.sql) | Roam stays paused from here until it is installed again. |
-| 6 | [4431](../../../db/rollback/2026-12-27-4431-trail-two-stop-admission-rollback.sql) | No paired request may still wait for its host. |
-| 7 | [4430](../../../db/rollback/2026-12-27-4430-roam-approval-restart-rollback.sql) | It gives no approval back. |
-| 8 | [4429](../../../db/rollback/2026-12-27-4429-trail-paired-reapproval-rollback.sql) | 4434 first. |
-| 9 | [4428](../../../db/rollback/2026-12-27-4428-roam-retirement-reconciliation-rollback.sql) | Roam stays paused from here until it is installed again. |
-| 10 | [4391](../../../db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql) | 4434 and 4429 first. No guest may have withdrawn from a request that is still open (`A withdrawn guest would be counted again`), and no withdrawal hold may still run. Both have to be settled while Roam is on, by the guest or the booker: [questions 3 and 4](apply-4428-4432.md#rollback). |
-| 11 | [4369](../../../db/rollback/2026-12-17-4369-trail-retired-replacement-rollback.sql) | 4429 and 4391 first. |
-| 12 | [4368](../../../db/rollback/2026-12-17-4368-trail-confirmed-generation-rollback.sql) | Mixed dispatch, host admission and departure stopped. |
-| 13 | [4363](../../../db/rollback/2026-12-17-4363-roam-dispatch-withdrawal-rollback.sql) | 4434, 4432, 4391 and 4369 first. |
-| 14 | [4353](../../../db/rollback/2026-12-17-4353-trail-mixed-native-payment-status-text-rollback.sql) | Mixed registration, dispatch and host admission stopped. |
-| 15 | [4348](../../../db/rollback/2026-12-16-4348-trail-host-admission-rollback.sql) | 4391 first. |
-| 16 | [4346](../../../db/rollback/2026-12-16-4346-roam-draft-party-rollback.sql) | Before 4343. `rollbackOrderGuards` takes it back on its own, the rollout rehearsal at this place. |
-| 17 | [4343](../../../db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql) | 4440 first. |
-| 18 | [4334](../../../db/rollback/2026-12-16-4334-trail-dispatch-owner-rollback.sql) | After 4343. |
-| 19 | [4333](../../../db/rollback/2026-12-16-4333-trail-dispatch-claim-rollback.sql) | 4431, 4369, 4348 and 4334 first. No paired request may still wait for its host. |
+| 1 | [4474](../../../db/rollback/2026-12-28-4474-trip-proposal-finished-plan-rollback.sql) | Nothing. It is about trip proposals and the people a plan is shared with. |
+| 2 | [4473](../../../db/rollback/2026-12-28-4473-trip-places-under-the-lock-rollback.sql) | Nothing. It is about places on a trip. |
+| 3 | [4471](../../../db/rollback/2026-12-28-4471-trip-proposal-expiry-rollback.sql) | 4474 and 4473 first. It is about trip proposals, and stands on what 4440 installs. |
+| 4 | [4441](../../../db/rollback/2026-12-27-4441-trip-departure-notices-rollback.sql) | No departure notice may be left: let the worker send them first. It runs only in a server with `TRIP_DEPARTURE_NOTICE_WORKER=1`; start the server without that setting afterwards. |
+| 5 | [4440](../../../db/rollback/2026-12-27-4440-trip-leave-rollback.sql) | 4471 first. Nobody who left may have an unfinished Trail payment. An older server may need the [optional step](../../../db/rollback/2026-12-27-4440-return-to-previous-server.sql) after it. |
+| 6 | [4434](../../../db/rollback/2026-12-27-4434-roam-unsent-expiry-rollback.sql) | Roam workers stopped for 30 seconds. A request that was sent has to be recorded on its job. It also refuses while the function `roam_notice_unsent_job` exists. |
+| 7 | [4432](../../../db/rollback/2026-12-27-4432-roam-fresh-handover-rollback.sql) | Roam stays paused from here until it is installed again. |
+| 8 | [4431](../../../db/rollback/2026-12-27-4431-trail-two-stop-admission-rollback.sql) | No paired request may still wait for its host. |
+| 9 | [4430](../../../db/rollback/2026-12-27-4430-roam-approval-restart-rollback.sql) | It gives no approval back. |
+| 10 | [4429](../../../db/rollback/2026-12-27-4429-trail-paired-reapproval-rollback.sql) | 4434 first. |
+| 11 | [4428](../../../db/rollback/2026-12-27-4428-roam-retirement-reconciliation-rollback.sql) | Roam stays paused from here until it is installed again. |
+| 12 | [4391](../../../db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql) | 4434 and 4429 first. No guest may have withdrawn from a request that is still open (`A withdrawn guest would be counted again`), and no withdrawal hold may still run. Both have to be settled while Roam is on, by the guest or the booker: [questions 3 and 4](apply-4428-4432.md#rollback). |
+| 13 | [4369](../../../db/rollback/2026-12-17-4369-trail-retired-replacement-rollback.sql) | 4429 and 4391 first. |
+| 14 | [4368](../../../db/rollback/2026-12-17-4368-trail-confirmed-generation-rollback.sql) | Mixed dispatch, host admission and departure stopped. |
+| 15 | [4363](../../../db/rollback/2026-12-17-4363-roam-dispatch-withdrawal-rollback.sql) | 4434, 4432, 4391 and 4369 first. |
+| 16 | [4353](../../../db/rollback/2026-12-17-4353-trail-mixed-native-payment-status-text-rollback.sql) | Mixed registration, dispatch and host admission stopped. |
+| 17 | [4348](../../../db/rollback/2026-12-16-4348-trail-host-admission-rollback.sql) | 4391 first. |
+| 18 | [4346](../../../db/rollback/2026-12-16-4346-roam-draft-party-rollback.sql) | Before 4343. `rollbackOrderGuards` takes it back on its own, the rollout rehearsal at this place. |
+| 19 | [4343](../../../db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql) | 4440 first. |
+| 20 | [4334](../../../db/rollback/2026-12-16-4334-trail-dispatch-owner-rollback.sql) | After 4343. |
+| 21 | [4333](../../../db/rollback/2026-12-16-4333-trail-dispatch-claim-rollback.sql) | 4431, 4369, 4348 and 4334 first. No paired request may still wait for its host. |
 
 4332, 4331, 4330 and 4323 come after 4333, in that order. To install again, apply the files in ascending order and verify each before Roam resumes.
 
-`rollbackOrderGuards.db.test.ts` takes back the files of this table in this order, without 4346, and lets the planner install them again on a local test database. It takes 4346 back and installs it again in a case of its own. `roamRolloutWindow.db.test.ts` takes back 4471 to 4343 in this order with 4346 at its place. No target has been through any of it.
+`rollbackOrderGuards.db.test.ts` takes back the files of this table in this order, without 4346, and lets the planner install them again on a local test database. It takes 4346 back and installs it again in a case of its own. `roamRolloutWindow.db.test.ts` takes back 4474 to 4343 in this order with 4346 at its place. No target has been through any of it.
 A request for a Trail with several stops that waits for its host stops 4431 and 4333 until it is answered or withdrawn. What to do when nobody answers is not decided.
 
 ## Repair and evidence

@@ -21,12 +21,11 @@ export const ABOVE: Readonly<Record<number, readonly number[]>> = { 4333: [4431]
 export const rollbackAbove = (n: number) => [...ABOVE[n]!].reverse().map(rollback);
 /** A script beside the rollbacks that is a step of its own, by its full name. */
 export const script = (name: string) => readFileSync(new URL(`${name}.sql`, ROLLBACKS), "utf8");
-/** 4471 taken out where it is installed, and 4474 before it: the rollback of 4440 refuses above them. */
-const proposalsOff = () => `DO $above$ BEGIN
-  IF position('-- 4474. The row' IN pg_get_functiondef('public.trip_kernel_execute(jsonb)'::regprocedure))>0 THEN EXECUTE $undo4474$${rollback(4474).replace(/^(BEGIN|COMMIT);$/gm, "")}$undo4474$; END IF;
-  IF position('-- 4471. A proposal' IN pg_get_functiondef('public.trip_kernel_execute(jsonb)'::regprocedure))>0 THEN EXECUTE $undo4471$${rollback(4471).replace(/^(BEGIN|COMMIT);$/gm, "")}$undo4471$; END IF;
-END $above$;`;
-/** What stands on 4440, for a clone: 4474, 4471, and 4441. Other suites leave departures behind, and here nobody waits for their notices. */
+/** 4474, 4473 and 4471 taken out where they are installed, newest first: the rollback of 4440 refuses above 4471, and the one of 4471 above the other two. */
+const proposalsOff = () => ([[4474, "-- 4474. The row is locked"], [4473, "-- 4473 begin"], [4471, "-- 4471. A proposal"]] as const).map(([n, mark]) => `DO $above$ BEGIN
+  IF position('${mark}' IN pg_get_functiondef('public.trip_kernel_execute(jsonb)'::regprocedure))>0 THEN EXECUTE $undo${n}$${rollback(n).replace(/^(BEGIN|COMMIT);$/gm, "")}$undo${n}$; END IF;
+END $above$;`).join("\n");
+/** What stands on 4440, for a clone: 4474, 4473 and 4471, and 4441. Other suites leave departures behind, and here nobody waits for their notices. */
 export const noticesOff = () => rollback(4441).replace(/^BEGIN;$/m, () => `BEGIN;\n${proposalsOff()}\nDELETE FROM public.trip_departure_notices;`);
 /** The 4329 rollback without its check on returned travelers: as it was before that check, or where only the order matters. */
 export const chatsOff = () => {

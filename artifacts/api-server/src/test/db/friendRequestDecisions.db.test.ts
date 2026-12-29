@@ -34,6 +34,8 @@ import { gatewayClient, localGateway, type Gateway } from "./roamLocalGateway.ts
 const file = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const DECIDE = file("../../migrations/4469_friend_request_decisions.sql");
 const BACK = file("../../../../../db/rollback/2026-12-28-4469-friend-request-decisions-rollback.sql");
+/** 4479 and 4475 count on the lock of 4469, so they come off before it. */
+const ABOVE = ["4479-circle-follow-trust-decisions", "4475-memory-highlight-story-decisions"].map((name) => file(`../../../../../db/rollback/2026-12-28-${name}-rollback.sql`));
 const installed = (w: World) => w.root.one<boolean>("SELECT to_regprocedure('public.friend_request_decide(uuid,uuid,text,uuid,text,timestamptz)') IS NOT NULL");
 const DOORS = ["profile", "inbox"] as const;
 
@@ -633,7 +635,7 @@ describe("friend requests: one decision for two people", { skip: !HAVE_DB }, () 
 
   it("without the function nothing is stored, and the answer says to try again", async () => { // last: it takes 4469 away
     const a = await person(), b = await person(), c = await person(true), id = await asked(a, b);
-    await w.script(BACK);
+    for (const sql of [...ABOVE, BACK]) await w.script(sql);
     for (const r of [await ask(b, c), await follow(b, c), await answer(b, "accept", id), await answer(b, "decline", id, "inbox"), await answer(a, "cancel", id)]) {
       assert.deepEqual([r.status, typeof r.body.message], [r.status === 503 ? 503 : 500, "string"], JSON.stringify(r.body));
     }
@@ -645,7 +647,7 @@ describe("4469 on a database with people in it", { skip: !HAVE_DB }, () => {
   let w: World;
   before(async () => {
     w = await bookingOwnerWorld("friend_rows");
-    if (await installed(w)) await w.script(BACK);
+    if (await installed(w)) for (const sql of [...ABOVE, BACK]) await w.script(sql);
   });
   afterEach(async () => { await w?.sweep(); }); // a case that fails leaves no transaction open for the next one
   after(async () => { await w?.close(); });

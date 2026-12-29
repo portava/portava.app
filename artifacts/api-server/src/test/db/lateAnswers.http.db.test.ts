@@ -32,8 +32,8 @@ import { pressedPostgresConnection, pressedPostgresServer } from "./pressedPostg
 
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
 const file = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-const MIGRATIONS = ["4470_meetup_confirm_and_invite_link", "4471_trip_proposal_expiry"].map((name) => file(`../../migrations/${name}.sql`));
-const ROLLBACKS = ["4474-trip-proposal-finished-plan", "4471-trip-proposal-expiry", "4470-meetup-confirm-and-invite-link"].map((name) => file(`../../../../../db/rollback/2026-12-28-${name}-rollback.sql`));
+const MIGRATIONS = ["4470_meetup_confirm_and_invite_link", "4471_trip_proposal_expiry", "4473_trip_places_under_the_lock", "4474_trip_proposal_finished_plan"].map((name) => file(`../../migrations/${name}.sql`));
+const ROLLBACKS = ["4474-trip-proposal-finished-plan", "4473-trip-places-under-the-lock", "4471-trip-proposal-expiry", "4470-meetup-confirm-and-invite-link"].map((name) => file(`../../../../../db/rollback/2026-12-28-${name}-rollback.sql`));
 const installed = () => scalar("SELECT to_regprocedure('public.confirm_meetup_time(uuid,uuid,timestamptz,timestamptz)') IS NOT NULL") === "t";
 const run = (sql: string) => { const r = psql(sql); assert.equal(r.status, 0, r.stderr); };
 

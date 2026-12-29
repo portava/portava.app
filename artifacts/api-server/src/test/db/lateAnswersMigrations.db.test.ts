@@ -81,7 +81,7 @@ describe("migrations 4470 and 4471", { skip }, () => {
   before(() => {
     onServer(`DROP DATABASE IF EXISTS "${COPY}" WITH (FORCE)`);
     onServer(`CREATE DATABASE "${COPY}" TEMPLATE "${pressedPostgresServer(LOCAL_DB_URL).pathname.slice(1)}"`);
-    if (has(CONFIRM)) for (const sql of [file("../../../../../db/rollback/2026-12-28-4474-trip-proposal-finished-plan-rollback.sql"), BACK4471, BACK4470]) run(sql); // 4474 changed the kernel after 4471; its rollback does nothing where it is not there
+    if (has(CONFIRM)) for (const sql of [file("../../../../../db/rollback/2026-12-28-4474-trip-proposal-finished-plan-rollback.sql"), file("../../../../../db/rollback/2026-12-28-4473-trip-places-under-the-lock-rollback.sql"), BACK4471, BACK4470]) run(sql); // 4473 and 4474 changed the kernel after 4471
     exec("UPDATE feature_flags SET enabled=true WHERE flag='trip_kernel_enabled'");
     organizer = seedUser("migrationowner"); trip = randomUUID();
     exec(`INSERT INTO trips(id,owner_id,title,destination_city,status) VALUES('${trip}','${organizer}','Rome','Rome','planning')`);
