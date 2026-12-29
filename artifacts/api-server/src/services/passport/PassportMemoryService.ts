@@ -126,8 +126,9 @@ export async function createMemory(
 
   if (error) {
     if (ownId && again && error.code === "23505") {
-      const { data: earlier } = await db.from("passport_memories").select("id").eq("id", ownId).eq("user_id", input.userId).maybeSingle();
+      const { data: earlier, error: unread } = await db.from("passport_memories").select("id").eq("id", ownId).eq("user_id", input.userId).maybeSingle();
       if (earlier) { again.stored = true; return ownId; }
+      if (unread) logger.warn({ table: "passport_memories", op: "select", message: unread.message }, "createMemory: the memory saved before could not be read");
     }
     logger.error({ table: "passport_memories", op: "insert", message: error.message }, "createMemory failed");
     return null;

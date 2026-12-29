@@ -606,6 +606,13 @@ function stamps(withMigration: boolean) {
     answered(await save(owner, collected(person("choicestamp"), 1))(), 400);
   });
 
+  if (!withMigration) it("a showcase that cannot be read back is an error, not a change made on another device", async () => {
+    const owner = person("choicestamp"), ids = collected(owner, 4);
+    const [late, first] = await refusing(/SELECT .*"rank".*FROM public\."user_stamp_showcase"/s, () => during(STORES, save(owner, ids), save(owner, ids)));
+    answered(first, 200); answered(late, 500);
+    assert.deepEqual(shown(owner), ids);
+  });
+
   if (withMigration) it("two different showcases saved at once are never mixed: the later one stands", async () => {
     const owner = person("choicestamp"), all = collected(owner, 9), four = all.slice(0, 4), five = all.slice(4);
     const [late, newer] = await during(STORES, save(owner, five), save(owner, four));

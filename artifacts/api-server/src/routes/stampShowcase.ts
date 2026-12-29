@@ -163,7 +163,7 @@ router.put("/stamps/showcase", asyncHandler(async (req, res) => {
       ids.map((userStampId, rank) => ({ user_id: user.id, user_stamp_id: userStampId, rank })),
     );
     // The same save at the same moment was faster: what counts is what is stored.
-    if (insErr?.code === "23505") { answerSaved(res, { data: await isStored(sc, user.id, ids) ? "saved" : "changed", error: null }, ids.length); return; }
+    if (insErr?.code === "23505") { answerSaved(res, await whatIsStored(sc, user.id, ids), ids.length); return; }
     if (insErr) { sendError(res, "db_error", insErr.message); return; }
   }
 
@@ -213,10 +213,11 @@ async function newestSave(sc: any, userId: string): Promise<string | null | unde
   const { data, error } = await sc.from("user_stamp_showcase").select("created_at").eq("user_id", userId).order("created_at", { ascending: false }).limit(1).maybeSingle();
   return error ? undefined : data?.created_at ?? null;
 }
-/** Is exactly this selection stored, in this order? */
-async function isStored(sc: any, userId: string, ids: string[]): Promise<boolean> {
-  const { data } = await sc.from("user_stamp_showcase").select("user_stamp_id, rank").eq("user_id", userId).order("rank");
-  return Array.isArray(data) && data.length === ids.length && data.every((row: any, i: number) => row.user_stamp_id === ids[i]);
+/** "saved" when exactly this selection is stored, in this order; "changed" when another one is. */
+async function whatIsStored(sc: any, userId: string, ids: string[]): Promise<{ data: "saved" | "changed" | null; error: any }> {
+  const { data, error } = await sc.from("user_stamp_showcase").select("user_stamp_id, rank").eq("user_id", userId).order("rank");
+  if (error) return { data: null, error };
+  return { data: data.length === ids.length && data.every((row: any, i: number) => row.user_stamp_id === ids[i]) ? "saved" : "changed", error: null };
 }
 function answerSaved(res: any, held: { data: any; error: any }, count: number): void {
   if (held.error) sendError(res, "db_error", held.error.message);

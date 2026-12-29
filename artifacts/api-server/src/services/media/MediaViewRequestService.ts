@@ -360,14 +360,14 @@ async function closeWhatIsOver(sc: any, ledger: LedgerRow[]): Promise<LedgerRow[
   const tasks = ledger.filter((r) => r.status === "open" && r.missionCandidateId).map((r) => r.missionCandidateId!);
   const read = tasks.length ? await sc.from("intel_mission_candidates").select("id, status").in("id", tasks) : null;
   const taskStatus = new Map<string, string>((Array.isArray(read?.data) ? read.data : []).map((t: any) => [t.id, t.status]));
-  const out: LedgerRow[] = [];
+  const out: LedgerRow[] = [], nowMs = Date.now(), now = new Date(nowMs).toISOString();
   for (const r of ledger) {
-    const state = r.status === "open" ? viewRequestState({ ...r, taskStatus: taskStatus.get(r.missionCandidateId ?? "") ?? null }, Date.now()) : r.status;
+    const state = r.status === "open" ? viewRequestState({ ...r, taskStatus: taskStatus.get(r.missionCandidateId ?? "") ?? null }, nowMs) : r.status;
     if (state !== r.status && state === "expired" && r.missionCandidateId) { // nobody is asked any more for what nobody waits for; who was asked already may still answer
-      const { error } = await sc.from("intel_mission_candidates").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", r.missionCandidateId).eq("status", "candidate");
+      const { error } = await sc.from("intel_mission_candidates").update({ status: "expired", updated_at: now }).eq("id", r.missionCandidateId).eq("status", "candidate");
       if (error) { out.push(r); continue; } // then the request keeps its place too: never two tasks to hand out
     }
-    if (state !== r.status) await sc.from("media_view_requests").update({ status: state, updated_at: new Date().toISOString() }).eq("id", r.id).eq("status", "open");
+    if (state !== r.status) await sc.from("media_view_requests").update({ status: state, updated_at: now }).eq("id", r.id).eq("status", "open");
     out.push({ ...r, status: state });
   }
   return out;
