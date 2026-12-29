@@ -8,7 +8,7 @@ import { Router, type Response } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireUser, isAcceptedTripMember, canEditPlan, sendError } from "../lib/http.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js"; import { getServiceClient as tripGateClient } from "../lib/supabase.js";
-import { asyncHandler } from "../lib/asyncHandler.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
+import { asyncHandler } from "../lib/asyncHandler.js"; import { addedMeanwhile, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
 import { isMissingColumnError } from "../lib/capability/schemaCapability.js"; import { meetupEntry, readMeetupTripPeople } from "../lib/meetupTripAccess.js";
 import { readDiscoveryPlaceFacts } from "../lib/discoveryPlaceGovernance.js"; import { planInOrder, planTimesForCreate, withPlanTime } from "../server/trips/planItemTimes.js"; import { timeFields } from "../domain/trips/services/PlanItemTime.js";
 import {
@@ -109,7 +109,7 @@ router.post("/meetups/:meetupId/add-to-trip-plan", asyncHandler(async (req, res)
         lock_type: lockType,
       },
     });
-    if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
+    if (!r.ok) { if (await addedMeanwhile(client, r.code, tripId, user.id, "meetup", meetupId)) { res.status(409).json({ error: "duplicate", message: "This meetup is already in your trip plan" }); return; } sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
     res.status(201).json(toCamel(await withPlanTime(tripGateClient() ?? client, tripId, r.result as Record<string, any>)));
     return;
@@ -135,7 +135,7 @@ router.post("/meetups/:meetupId/add-to-trip-plan", asyncHandler(async (req, res)
     .select("*")
     .single();
 
-  if (error) { req.log.error({ err: error }, "add meetup to plan"); sendError(res, "db_error", error.message); return; }
+  if (error && await addedMeanwhile(client, error.code, tripId, user.id, "meetup", meetupId)) { res.status(409).json({ error: "duplicate", message: "This meetup is already in your trip plan" }); return; } if (error) { req.log.error({ err: error }, "add meetup to plan"); sendError(res, "db_error", error.message); return; }
 
   res.status(201).json(toCamel(await withPlanTime(tripGateClient() ?? client, tripId, item)));
 }));
@@ -212,7 +212,7 @@ router.post("/places/:placeId/add-to-trip-plan", asyncHandler(async (req, res) =
         lock_type: lockType,
       },
     });
-    if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
+    if (!r.ok) { if (await addedMeanwhile(client, r.code, tripId, user.id, "place", placeId)) { res.status(409).json({ error: "duplicate", message: "This place is already in your trip plan" }); return; } sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
     res.status(201).json(toCamel(await withPlanTime(tripGateClient() ?? client, tripId, r.result as Record<string, any>)));
     return;
@@ -239,7 +239,7 @@ router.post("/places/:placeId/add-to-trip-plan", asyncHandler(async (req, res) =
     .select("*")
     .single();
 
-  if (error) { req.log.error({ err: error }, "add place to plan"); sendError(res, "db_error", error.message); return; }
+  if (error && await addedMeanwhile(client, error.code, tripId, user.id, "place", placeId)) { res.status(409).json({ error: "duplicate", message: "This place is already in your trip plan" }); return; } if (error) { req.log.error({ err: error }, "add place to plan"); sendError(res, "db_error", error.message); return; }
 
   res.status(201).json(toCamel(await withPlanTime(tripGateClient() ?? client, tripId, item)));
 }));

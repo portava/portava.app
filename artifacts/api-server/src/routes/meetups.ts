@@ -685,7 +685,7 @@ router.post("/meetups/:meetupId/rsvp", async (req, res) => {
     .upsert({ meetup_id: meetupId, user_id: user.id, status: parsed.data.status, updated_at: now }, { onConflict: "meetup_id,user_id" })
     .select("*")
     .single();
-  if (error) { req.log.error({ err: error }, "rsvp meetup"); sendError(res, "db_error", error.message); return; }
+  if (error?.code === "P4480") { sendError(res, "invalid_payload", "Cannot RSVP to a cancelled meetup"); return; } if (error) { req.log.error({ err: error }, "rsvp meetup"); sendError(res, "db_error", error.message); return; }
 
   const counts = { going: 0, maybe: 0, declined: 0, pending: 0 }; counts[parsed.data.status]++;
   for (const inv of invites ?? []) {
@@ -1556,7 +1556,7 @@ async function circleChatOpenTo(client: any, chat: { data: { id: string } | null
  * the primary key instead of making a second one, so no table of keys is needed.
  * The person's own id is part of it, so nobody can take or probe another's.
  */
-function onceId(...parts: (string | null | undefined)[]): string {
+export function onceId(...parts: (string | null | undefined)[]): string {
   const h = createHash("sha256").update(JSON.stringify(parts.map((p) => p?.toLowerCase() ?? null))).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${((parseInt(h[16]!, 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }

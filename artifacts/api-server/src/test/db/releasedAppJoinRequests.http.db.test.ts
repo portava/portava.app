@@ -723,7 +723,8 @@ describe("the released app's join requests and invitations, answered by today's 
     assert.deepEqual(await released(stranger).answerInvite(id, first, "accept"), { ok: false, message: "This invite is not for you" });
     const accepted = await released(yes).answerInvite(id, first, "accept");
     assert.deepEqual([accepted.ok, accepted.ok ? accepted.data.ok : accepted, await rsvp(id, yes)], [true, true, "going"]);
-    for (const late of ["accept", "decline"] as const) assert.deepEqual(await released(yes).answerInvite(id, first, late), closed);
+    assert.deepEqual(await released(yes).answerInvite(id, first, "accept"), accepted); // the same answer again after a lost reply
+    assert.deepEqual(await released(yes).answerInvite(id, first, "decline"), closed);
     const second = await invited(no);
     const declined = await released(no).answerInvite(id, second, "decline");
     assert.deepEqual([declined.ok, declined.ok ? declined.data.ok : declined], [true, true]);

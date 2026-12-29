@@ -190,7 +190,7 @@ import { buildCompassContext as buildLocationCompassContext } from "../services/
 import { buildCompassMediaContext, formatMediaContextLines } from "../compass/CompassMediaContext.js";
 import { resolveViewer as resolveMediaViewer } from "../services/media/MediaProjectionService.js";
 import { checkCompassActionRestriction, sendCompassRestrictionRefusal } from "../compass/CompassRestrictionGate.js";
-import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { acceptedTripRows } from "../compass/CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection, buildTripCompassTripsByOwnersProjection, buildTripCompassTripSummaryProjection } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { comingTripsTold } from "../domain/trips/policies/comingTripsTold.js"; import { buildTripCompassTripMemberIdsProjection } from "../domain/trips/projections/TripCompassMembershipProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // D-65 duplicate guard: lane C's one rule for every add-to-plan door; census-compass CT-02: Compass reads Trips through its typed projections (these imports are on this line so no cited line moves)
+import { addedMeanwhile, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { acceptedTripRows } from "../compass/CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection, buildTripCompassTripsByOwnersProjection, buildTripCompassTripSummaryProjection } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { comingTripsTold } from "../domain/trips/policies/comingTripsTold.js"; import { buildTripCompassTripMemberIdsProjection } from "../domain/trips/projections/TripCompassMembershipProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // D-65 duplicate guard: lane C's one rule for every add-to-plan door; census-compass CT-02: Compass reads Trips through its typed projections (these imports are on this line so no cited line moves)
 
 import { publishSurfaceConsent, readSurfaceConsent } from "../lib/masterRanking/publish.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
 const router = Router();
@@ -2518,7 +2518,7 @@ router.post("/compass/proposals/:proposalId/confirm", async (req, res) => {
       },
     });
     if (!r.ok && r.code === "23505") kernelItem = await addedItem(sc, user.id, proposal); // the same confirmation, sent twice, has put it there
-    if (!r.ok && !kernelItem) { if (r.reason !== "TRIP_KERNEL_UNAVAILABLE" || r.code) await giveUpClaim(sc, claim, conversationId, proposalId); sendKernelRejection(res, r, req.log); return; }
+    if (!r.ok && !kernelItem) { if (r.reason !== "TRIP_KERNEL_UNAVAILABLE" || r.code) await giveUpClaim(sc, claim, conversationId, proposalId); if (await inThePlanAlready(sc, r.code, user.id, proposal)) { sendError(res, "conflict", "This place is already in your trip plan"); return; } sendKernelRejection(res, r, req.log); return; }
     if (r.ok) { setTripVersionHeader(res, r.version); kernelItem = r.result; wrote = true; }
   }
 
@@ -2541,6 +2541,7 @@ router.post("/compass/proposals/:proposalId/confirm", async (req, res) => {
     .single();
   if (error?.code === "23505" && (item = await addedItem(sc, user.id, proposal))) error = null;
   if (error) { if (error.code) await giveUpClaim(sc, claim, conversationId, proposalId); // without a code nobody knows whether it was written
+    if (await inThePlanAlready(sc, error.code, user.id, proposal)) { sendError(res, "conflict", "This place is already in your trip plan"); return; }
     req.log.error({ err: error }, "compass/proposals confirm: insert failed");
     sendError(res, "db_error", error.message);
     return;
@@ -2578,7 +2579,7 @@ router.post("/compass/proposals/:proposalId/decline", async (req, res) => {
     return;
   }
 
-  const claim = await claimProposal(sc, conversationId, proposalId, "Okay — I won't add that to your trip.", { status: "declined" }, found.proposal);
+  const claim = await claimProposal(sc, conversationId, proposalId, "Okay — I won't add that to your trip.", { status: "declined" }, found.proposal && { proposal: found.proposal, userId: user.id });
   if (claim === "unread") { sendError(res, "degraded_unavailable", "We could not save this right now. Please try again shortly."); return; }
   if (claim !== "mine" && claim.status !== "declined") { sendError(res, "conflict", claim.status === "confirming" ? "This is being added to your trip right now" : "This proposal was already confirmed or declined"); return; }
   // The answer itself is stored by now.
@@ -5437,9 +5438,9 @@ function answerId(conversationId: string, proposalId: string): string {
 /**
  * Stores this answer, unless there is one: then that one is given back. Two devices can confirm and decline at the same
  * moment, and the one that comes second is told what the first has said. With `declined` a confirmation that was cut off
- * before the plan was written is replaced (`proposal` says where to look for the plan).
+ * before the plan was written is replaced (`asked` says where to look for the plan).
  */
-async function claimProposal(sc: SupabaseClient, conversationId: string, proposalId: string, content: string, outcome: ProposalOutcome, proposal?: AddToTripProposal | null): Promise<"mine" | "unread" | ProposalOutcome> {
+async function claimProposal(sc: SupabaseClient, conversationId: string, proposalId: string, content: string, outcome: ProposalOutcome, asked?: { proposal: AddToTripProposal; userId: string } | null): Promise<"mine" | "unread" | ProposalOutcome> {
   const id = answerId(conversationId, proposalId), payload = { resolvedProposals: [proposalId], proposalOutcome: { proposalId, ...outcome } };
   const { error } = await sc.from("compass_conversation_messages").insert({ id, conversation_id: conversationId, role: "assistant", content, payload, prompt_version: COMPASS_ASK_PROMPT_VERSION });
   if (!error) return "mine";
@@ -5447,8 +5448,8 @@ async function claimProposal(sc: SupabaseClient, conversationId: string, proposa
   const { data, error: unread } = await sc.from("compass_conversation_messages").select("payload, created_at").eq("id", id).maybeSingle();
   if (unread || !data) return "unread";
   const first = ((data as any).payload?.proposalOutcome ?? {}) as ProposalOutcome;
-  if (outcome.status !== "declined" || first.status !== "confirming" || !proposal || Date.now() - Date.parse(String((data as any).created_at)) < CONFIRMING_MS) return first;
-  const { data: item, error: itemUnread } = await ofSource(sc.from("trip_plan_items").select("id"), proposal);
+  if (outcome.status !== "declined" || first.status !== "confirming" || !asked || Date.now() - Date.parse(String((data as any).created_at)) < CONFIRMING_MS) return first;
+  const { data: item, error: itemUnread } = await ownItemFrom(sc, sourceOf(asked.proposal), asked.userId);
   if (itemUnread) return "unread";
   if (item) return { status: "confirmed" };
   const { data: replaced, error: failed } = await sc.from("compass_conversation_messages").update({ content, payload }).eq("id", id).eq("payload->proposalOutcome->>status", "confirming").select("id").maybeSingle();
@@ -5475,15 +5476,12 @@ async function takenBack(kernel: any, proposal: AddToTripProposal, userId: strin
   return (await executeTripCommand(kernel, { commandId: randomUUID(), tripId: proposal.tripId, actorUserId: userId, idempotencyKey: `compass:declined:${itemId}`, type: "REMOVE_PLAN", payload: { item_id: itemId, removed_at: new Date().toISOString() } })).ok;
 }
 
-/** The live plan item with the source of this suggestion, whoever made it. */
-function ofSource(items: any, proposal: AddToTripProposal): PromiseLike<{ data: any; error: { message: string } | null }> {
-  return items.eq("trip_id", proposal.tripId).eq("source_type", proposal.placeId ? "place" : "compass").eq("source_id", proposal.placeId ?? proposal.proposalId).is("removed_at", null).maybeSingle();
+/** What the plan item of this suggestion says about where it comes from. */
+const sourceOf = (proposal: AddToTripProposal) => ({ tripId: proposal.tripId, type: proposal.placeId ? "place" : "compass", id: proposal.placeId ?? proposal.proposalId });
+/** The plan item of this person's suggestion, or the one with this id; null when it is off the plan or not theirs to see. */
+const addedItem = (sc: SupabaseClient, userId: string, proposal: AddToTripProposal, id?: string | null) => itemForItsAdder(sc, sourceOf(proposal), userId, id);
+/** Somebody else added the same place at the same moment, and this person may see it. */
+async function inThePlanAlready(sc: SupabaseClient, code: string | undefined, userId: string, proposal: AddToTripProposal): Promise<boolean> {
+  return !!proposal.placeId && await addedMeanwhile(sc, code, proposal.tripId, userId, "place", proposal.placeId) !== null;
 }
-/** The same for the caller: null when it is off the plan again, or somebody else's that they may not see. */
-async function addedItem(sc: SupabaseClient, userId: string, proposal: AddToTripProposal, id?: string | null): Promise<Record<string, any> | null> {
-  const items = sc.from("trip_plan_items").select("*");
-  const { data } = await (id ? items.eq("id", id).eq("trip_id", proposal.tripId).is("removed_at", null).maybeSingle() : ofSource(items, proposal));
-  return data && canSeePlanItemLocation(await planItemAccessFor(sc, proposal.tripId, userId), data) ? data : null;
-}
-import { canSeePlanItemLocation } from "../domain/trips/policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../server/trips/privateAnchorShares.js";
+import { itemForItsAdder, ownItemFrom } from "../server/trips/decisionReads.js";

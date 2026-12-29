@@ -423,3 +423,38 @@ describe('an event that is a draft again because it was postponed', () => {
     expect(view.queryByText(NOTE)).toBeNull();
   });
 });
+
+describe('an event that is under way', () => {
+  const roleActions = jest.requireMock('../../../src/lib/eventRoleActions');
+  const real = jest.requireActual('../../../src/lib/eventRoleActions');
+  let stub: unknown;
+  beforeEach(() => { stub = roleActions.getAttendeeActionSet; roleActions.getAttendeeActionSet = real.getAttendeeActionSet; });
+  afterEach(() => { roleActions.getAttendeeActionSet = stub; });
+  const open = async (more: Record<string, unknown>) => {
+    const payload = makeEventPayload('2020-01-01T00:00:00Z', '2099-01-01T00:00:00Z');
+    mockGetEvent.mockReset().mockResolvedValue({ ...payload, data: { ...payload.data, rsvpOptions: ['going', 'maybe', 'cant_go'], ...more } });
+    const view = await render(<EventDetailScreen />);
+    await view.findAllByText('Badge Test Event');
+    return view;
+  };
+  const NOTE = 'This event has already started';
+
+  it('offers no RSVP once it has started, and says why', async () => {
+    const view = await open({ state: 'started' });
+    expect(view.queryByRole('button', { name: 'RSVP' })).toBeNull();
+    expect(view.getByText(NOTE)).toBeTruthy();
+  });
+
+  it('still offers it while the server has not started the event', async () => {
+    const view = await open({ state: 'open' });
+    expect(view.getByRole('button', { name: 'RSVP' })).toBeTruthy();
+    expect(view.queryByText(NOTE)).toBeNull();
+  });
+
+  it('whoever answered can still say that they can\'t come, and nothing else', async () => {
+    const view = await open({ state: 'started', myRsvp: 'going' });
+    await fireEvent.press(view.getByRole('button', { name: 'Change RSVP, Going' }));
+    for (const name of ['Going', "Can't go", 'Remove RSVP']) expect(view.getByRole('button', { name })).toBeTruthy();
+    expect(view.queryByRole('button', { name: 'Maybe' })).toBeNull();
+  });
+});

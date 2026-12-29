@@ -101,9 +101,9 @@ export function getAttendeeActionSet(
     return { canRsvp: false, canLeave: false, canJoinWaitlist: false };
   }
 
-  // RSVP is allowed during open, waitlist, and started states.
-  // 'started' is included so late arrivals can still RSVP while the event is live.
-  const joinable     = state === 'open' || state === 'waitlist' || state === 'started';
+  // RSVP is allowed during open and waitlist states. Once the server has started
+  // an event it gives nobody a new place, so nothing is offered that it refuses.
+  const joinable     = state === 'open' || state === 'waitlist';
   const cancellable  = isActive(state);
   const waitlistable = state === 'waitlist' || state === 'full';
 

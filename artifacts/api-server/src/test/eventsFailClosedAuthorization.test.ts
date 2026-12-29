@@ -480,8 +480,9 @@ describe("POST /events/:id/add-to-trip — Trip Kernel gating", () => {
     assert.equal(cmd.trip_id, TRIP);
     assert.equal(cmd.actor_user_id, ME, "the actor is the caller, never the body");
     assert.equal(cmd.actor_role, "user", "adding an event to your own trip is not an admin act");
-    // Derived, not random: a double-tap must replay the receipt rather than add twice.
-    assert.equal(cmd.idempotency_key, `event-to-trip:${TRIP}:${EVENT}`);
+    // A new key for each request: one derived from trip and event replayed the receipt of an item that was taken out of
+    // the plan since. The unique index of the plan refuses the second of a double tap.
+    assert.match(cmd.idempotency_key, /^[0-9a-f-]{36}$/);
     assert.equal(cmd.payload.source_type, "event");
     assert.equal(cmd.payload.source_id, EVENT);
     // The aggregate version reaches the client so it can hold an If-Match token.

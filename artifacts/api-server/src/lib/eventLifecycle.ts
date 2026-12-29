@@ -343,7 +343,7 @@ export async function runEventStartPass(
       const { data: changed, error: updErr } = await db
         .from("events")
         .update({ state: EVENT_STARTED_STATE, updated_at: nowIso })
-        .eq("id", row.id)
+        .eq("id", row.id).lte("starts_at", nowIso) // nor is one that was moved to a later time meanwhile
         .in("state", EVENT_STARTABLE_STATES)
         .select("id");
       if (updErr) {

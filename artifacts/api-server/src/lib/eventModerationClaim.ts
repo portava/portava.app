@@ -619,12 +619,12 @@ export async function refuseHostWriteUnderModeration(sc: any, eventId: string, w
 }
 
 /** What a host's visibility write is conditional on: the visibility it read, and (when given) the updated_at it read. */
-export type HostVisibilityGuard = { from: unknown; updatedAt?: unknown };
+export type HostVisibilityGuard = { from?: unknown; updatedAt?: unknown; notState?: string }; // notState: nor an event that is in this state by now
 
 /** Make a host's events UPDATE conditional on what it read (null: unconditional, as before). Zero rows = someone moved first. */
 export function guardHostVisibilityWrite<Q>(q: Q, g: HostVisibilityGuard | null): Q {
   if (!g) return q;
-  let out = guard(q, "visibility", g.from);
+  let out = "from" in g ? guard(q, "visibility", g.from) : q; if (g.notState) out = (out as any).neq("state", g.notState);
   if (g.updatedAt !== undefined) out = guard(out, "updated_at", g.updatedAt);
   return out as Q;
 }

@@ -19,7 +19,7 @@
  *   on waitlist, no offer → Leave waitlist
  *   event full + waitlist → Join waitlist
  *   event full + no waitlist → "Full — no waitlist"
- *   attendeeActions.canRsvp → RSVP dropdown (open/started; not banned)
+ *   attendeeActions.canRsvp → RSVP dropdown (open; not banned)
  */
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { recordCardEvidence } from '../../src/services/eventMenuEvidence'; import { forThisAccount } from '../../src/services/forThisAccount';
@@ -704,7 +704,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
   revalidateOnFocus.current = seatUnconfirmed || (event?.myWaitlistPosition != null && waitlistUiState !== 'event_closed');
 
   const attendeeActions = event
-    ? getAttendeeActionSet(event.myRole ?? null, displayState as EventLifecycleState)
+    ? getAttendeeActionSet(event.myRole ?? null, (displayState === 'started' ? event.state : displayState) as EventLifecycleState) // the clock alone closes nothing: the server decides
     : { canRsvp: false, canLeave: false, canJoinWaitlist: false };
   const postponed = displayState === 'draft' && !isHost && ['going', 'maybe'].includes(event?.myRsvp ?? ''); // nobody can answer a draft that was never open
   const stateBadge = postponed ? { ...STATE_BADGE.draft, label: 'Postponed' } : event ? (STATE_BADGE[displayState as string] ?? STATE_BADGE.open) : null;
@@ -1414,7 +1414,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
               <Check size={15} color="#059669" />
               <Text style={styles.requestSentText}>Request sent — waiting for host approval</Text>
             </View>
-          ) : event.visibility === 'invite_only' ? (
+          ) : event.visibility === 'invite_only' && event.state !== 'started' ? (
             /* ⑥ Invite-only — no request yet */
             <Pressable
               accessibilityRole="button"
@@ -1473,7 +1473,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
               <Text style={styles.cancelledText}>This event is full — no waitlist available</Text>
             </View>
           ) : attendeeActions.canRsvp ? (
-            /* ⑫ Open/started and not banned — RSVP picker */
+            /* ⑫ Open and not banned — RSVP picker */
             <Pressable
               style={styles.rsvpBtn}
               ref={rsvpFocus.opener}
@@ -1486,6 +1486,8 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 ? <ActivityIndicator color={color.onInk} />
                 : <Text style={styles.rsvpBtnText}>RSVP</Text>}
             </Pressable>
+          ) : event.state === 'started' ? (
+            <Text style={styles.cancelledText}>This event has already started</Text>
           ) : null}
         </View>
       )}
@@ -1497,7 +1499,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
           <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
             accessibilityLabel="Close RSVP menu" onPress={dismissRsvpMenu} />
           {event && <View style={[styles.rsvpMenu, { bottom: insets.bottom + 80 }]}>
-            {RSVP_OPTIONS.filter((o) => !postponed && (event.rsvpOptions ?? []).includes(o.key)).map((o) => (
+            {RSVP_OPTIONS.filter((o) => !postponed && (event.state !== 'started' || o.key === event.myRsvp || o.key === 'cant_go') && (event.rsvpOptions ?? []).includes(o.key)).map((o) => (
               <Pressable
                 key={o.key}
                 style={[styles.rsvpMenuItem, event.myRsvp === o.key && styles.rsvpMenuItemActive]}

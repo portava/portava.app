@@ -446,3 +446,12 @@ export function columnsAskedBy(patch: Record<string, unknown>): string[] {
 import type { Response } from "express";
 import { isSomebodyElsesPrivatePlan } from "../../domain/trips/policies/privateAnchorAccess.js"; import { isLiveTripMember, requireTripMember, sendError } from "../../lib/http.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js"; import { logger } from "../../lib/logger.js";
 const log = logger.child({ mod: "privateAnchorShares" });
+
+/**
+ * An add that the database refused because the plan has this already (23505: one live item per source): the same tap twice,
+ * or somebody else at the same moment, after both had looked. The item this viewer may see, or null, and then the refusal
+ * stands as it is. Another member's private item is never the answer (D-65).
+ */
+export async function addedMeanwhile(sc: SupabaseClient, code: string | undefined, tripId: string, viewerId: string, sourceType: string, sourceId: string): Promise<{ id: string } | null> {
+  return code === "23505" ? (await findVisibleSourcedPlanItem(sc, tripId, viewerId, sourceType, sourceId)).item : null;
+}

@@ -69,7 +69,7 @@
 
 import { getServiceClient } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
-import { eligibleWaitlisted, WAITLIST_PROMOTE_SCAN, notifyWaitlistOffer, claimWaitlistSeatForSweeper } from "../routes/events.js"; import { pushWaitlistOffer } from "./eventOfferPush.js";
+import { eligibleWaitlisted, WAITLIST_PROMOTE_SCAN, notifyWaitlistOffer, claimWaitlistSeatForSweeper, settleAfterLapsedOffers } from "../routes/events.js"; import { pushWaitlistOffer } from "./eventOfferPush.js";
 import { readFlagState } from "./capability/schemaCapability.js"; // wave 5 follow-up B2: the four-state reader the routes use for events_waitlist_enabled
 const logger = rootLogger.child({ service: "EventWaitlistSweeper" });
 
@@ -226,7 +226,7 @@ export async function runSweep(opts?: { client?: any }): Promise<SweepPassResult
           continue;
         }
         logger.info({ eventId, expiredCount: freed }, "cleared expired waitlist offers");
-        if (waitlistFlag !== "on") { out.held += freed; if (waitlistFlag === "unreadable") { out.unreadable += 1; out.lastError = "events_waitlist_enabled unreadable"; } continue; } // wave 5 follow-up B2: time expired the offer; the flag decides whether anyone is offered the seat
+        if (waitlistFlag !== "on") { out.held += freed; if (waitlistFlag === "unreadable") { out.unreadable += 1; out.lastError = "events_waitlist_enabled unreadable"; } else await settleAfterLapsedOffers(sc, eventId); continue; } // wave 5 follow-up B2: time expired the offer; the flag decides whether anyone is offered the seat
         // Promote up to the number of reservations we just freed — one per
         // seat actually freed — in queue order. The window reaches past
         // `freed` so an ineligible user near the head does not strand a seat.
@@ -269,7 +269,7 @@ export async function runSweep(opts?: { client?: any }): Promise<SweepPassResult
         if (promoteIds.length === 0) {
           if (pick.unavailable) continue;
           out.stranded += freed;
-          logger.info({ eventId, freed }, "queue exhausted — no one to promote");
+          logger.info({ eventId, freed }, "queue exhausted — no one to promote"); await settleAfterLapsedOffers(sc, eventId); // the places are for everybody again
           continue;
         }
 
@@ -359,7 +359,7 @@ export function _eventWaitlistSweeperArmed(): boolean {
 //                        never throws and never undoes the claim.
 //   off / absent       → the lapsed offers are still cleared (time decided
 //                        that), NOBODY is promoted, `held` counts the seats. A
-//                        disabled waitlist does nothing; this pass is clean.
+//                        disabled waitlist does nothing; this pass is clean. The event opens again when no other offer is out (settleAfterLapsedOffers).
 //   unreadable         → as off, and the pass is NOT clean: `unreadable` counts
 //                        the event, `consecutiveFailures` rises, warn. The seat
 //                        is HELD (the event's state is not touched here); the

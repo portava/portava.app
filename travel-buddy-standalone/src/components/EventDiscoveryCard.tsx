@@ -111,7 +111,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
 
   // CTA label
   let ctaLabel = '';
-  if (isOpen && !event.myRsvp) ctaLabel = 'RSVP';
+  if (isOpen && event.state !== 'started' && !event.myRsvp) ctaLabel = 'RSVP';
   else if (isFull || isWaitlist) ctaLabel = 'Waitlist';
 
   return (
@@ -269,7 +269,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
           <HideCardMenu card={fromEvent(event)} label={`Hide or mute from ${event.title}`} />
           {/* CTA button */}
           {hosting && <Text style={[styles.footMetaText, { fontWeight: '700' }]}>You host this</Text>}
-          {!hosting && isOpen && !event.myRsvp && onRsvp && (
+          {!hosting && isOpen && event.state !== 'started' && !event.myRsvp && onRsvp && ( // once the server has started it, nobody gets a new place
             <Pressable
               style={styles.rsvpBtn}
               onPress={(e) => { e.stopPropagation?.(); onRsvp('going'); }}

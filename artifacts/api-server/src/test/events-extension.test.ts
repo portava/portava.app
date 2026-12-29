@@ -708,9 +708,15 @@ describe("POST /api/events/:id/publish", () => {
     assert.equal(status, 403);
   });
 
-  it("publishing non-draft event returns 400", async () => {
-    const client2 = makeFakeClient({
+  it("publishing an event that is published already answers with it; a cancelled one returns 400", async () => {
+    _setTestClient(makeFakeClient({
       events: { rows: [ makeEvent({ id: ID.ev1, state: "open", host_id: ID.host1 }) ] },
+      event_roles: { rows: [ { event_id: ID.ev1, user_id: ID.host1, role: "host" } ] },
+    }), true);
+    const again = await req(port, "POST", `/api/events/${ID.ev1}/publish`, {}, ID.host1);
+    assert.deepEqual([again.status, again.body.id, again.body.state], [200, ID.ev1, "open"]);
+    const client2 = makeFakeClient({
+      events: { rows: [ makeEvent({ id: ID.ev1, state: "cancelled", host_id: ID.host1 }) ] },
       event_roles: { rows: [ { event_id: ID.ev1, user_id: ID.host1, role: "host" } ] },
     });
     _setTestClient(client2, true);
