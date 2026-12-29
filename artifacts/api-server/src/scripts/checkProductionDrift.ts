@@ -61,7 +61,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-
+import { observedObjects } from "./lib/catalogEvidence.js";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const API_SERVER_ROOT = join(HERE, "..", "..");
 const MIGRATIONS_DIR = join(API_SERVER_ROOT, "src", "migrations");
@@ -1384,7 +1384,11 @@ export function unappliedFooter(unapplied: readonly string[], production: Readon
 }
 
 function main(): void {
-  const production = readProductionSnapshot();
+  const captured = readProductionSnapshot();
+  const date = PRODUCTION_SNAPSHOT.slice(0, 8).replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3");
+  const observed = observedObjects(date).tables;
+  for (const table of observed.keys()) if (captured.has(table)) throw new Error(`Already captured: ${table}`);
+  const production = new Set([...captured, ...observed.keys()]);
   const declared = declaredTables();
   const excused = appliedAfterSnapshot();
 
@@ -1401,7 +1405,7 @@ function main(): void {
 
   console.log(
     `Compared ${declared.size} table(s) declared in src/migrations against ` +
-      `${production.size} table(s) in the production snapshot (${PRODUCTION_SNAPSHOT}).`,
+      `${captured.size} table(s) in the production snapshot (${PRODUCTION_SNAPSHOT}) and ${observed.size} later catalog observation(s).`,
   );
   console.log("  no credentials were used, and no database was contacted.");
   const excusedHere = [...excused.keys()].filter((t) => !production.has(t)).sort();
