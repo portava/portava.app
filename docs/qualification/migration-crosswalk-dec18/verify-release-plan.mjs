@@ -14,17 +14,18 @@ export const earlierQualification = readFileSync(new URL('dec28-qualification.cs
 export const combinedPlan = readFileSync(new URL('dec28-combined.csv', here), 'utf8');
 export const reconciledPlan = readFileSync(new URL('dec28-reconciled.csv', here), 'utf8');
 export const through4475 = readFileSync(new URL('dec28-through-4475.csv', here), 'utf8');
+export const through4484 = readFileSync(new URL('dec28-through-4484.csv', here), 'utf8');
 export const qualificationPlan = readFileSync(new URL('dec29-through-4492.csv', here), 'utf8');
 const pin = '06e80b26d15cf2e4e4a790a6f9f94fd61895c0c03c320b27cab2449f89a779ca';
 
-// Approved for this ordered file list only, after the 16.15 and 17.11 rehearsals.
+// Owner decision of December 29 covers the ordered 143 files only. Production and beta remain held.
 // Keep approval pinned separately so refreshing a qualification cannot approve its successor.
-export const approvedPlan = readFileSync(new URL('dec28-through-4484.csv', here), 'utf8');
-const approvedPin = '6adf9ff97d7f20167c124ee5fd1be66ebc0fbab4dff5c5a42ee3b8c991bba555';
+export const approvedPlan = readFileSync(new URL('dec29-through-4492.csv', here), 'utf8');
+const approvedPin = '06e80b26d15cf2e4e4a790a6f9f94fd61895c0c03c320b27cab2449f89a779ca';
 
 export function verifyReleasePlan(run, rollback, plan = approvedPlan) {
   assert.equal(createHash('sha256').update(plan).digest('hex'), approvedPin, 'Approved file list SHA-256');
-  verifyPlan(run, rollback, plan, 136);
+  verifyPlan(run, rollback, plan, 143);
 }
 
 export function verifyQualificationPlan(run, rollback, plan = qualificationPlan) {

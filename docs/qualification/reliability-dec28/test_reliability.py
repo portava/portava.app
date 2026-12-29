@@ -6,6 +6,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import pack
 import preflight as pf
@@ -17,12 +18,24 @@ class PlanTests(unittest.TestCase):
         result = pf.inspect()
         self.assertEqual(result["errors"], [])
         self.assertEqual((result["forward"], result["reverse"]), (143, 142))
-        self.assertEqual(result["approved_forward"], 136)
-        self.assertEqual(result["qualification_only"], ["4476", "4477", "4480", "4482", "4483", "4491", "4492"])
+        self.assertEqual(result["approved_forward"], 143)
+        self.assertEqual(result["qualification_only"], [])
         self.assertEqual(result["paired"], ["4362", "4387"])
         self.assertEqual(result["refused"], ["4386", "4392", "4393", "4394"])
         self.assertEqual([v.split(".")[0] for v in result["restore_versions"]], ["16", "17"])
         self.assertTrue(result["release_hold"] and result["requires_backup"])
+
+    def test_qualification_does_not_approve_an_edited_list(self):
+        name = "dec29-through-4492.csv"
+        changed = (pf.ROOT / pf.CROSS / name).read_bytes().replace(b"4492_rab", b"4493_rab")
+        self.assertNotEqual(pf.sha256(changed).hexdigest(), pf.QUALIFICATION_PIN)
+
+        def read(p):
+            return changed if p.name == name else (pf.ROOT / p).read_bytes()
+
+        with patch.object(pf, "QUALIFICATION_PIN", pf.sha256(changed).hexdigest()):
+            with self.assertRaisesRegex(ValueError, "approved file list differs"):
+                pf.inspect(read=read)
 
     def test_changed_file(self):
         with (pf.ROOT / pf.CROSS / "dec29-through-4492.csv").open() as f:

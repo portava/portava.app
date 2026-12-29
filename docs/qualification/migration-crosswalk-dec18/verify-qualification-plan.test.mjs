@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { evidenceFile } from './evidence-rows.mjs';
 import { followupControls } from './verifier-evidence.mjs';
 import { proposePlan } from './propose-plan.mjs';
-import { approvedPlan, combinedPlan, earlierQualification, qualificationPlan, reconciledPlan, through4475, recordedPlan, verifyQualificationPlan } from './verify-release-plan.mjs';
+import { combinedPlan, earlierQualification, qualificationPlan, reconciledPlan, through4475, through4484, recordedPlan, verifyQualificationPlan } from './verify-release-plan.mjs';
 
 function fixture(server = '17.0', plan = qualificationPlan) {
   const pending = plan.trim().split('\n').slice(1).map(line => line.split(',')[1]);
@@ -14,7 +14,7 @@ function fixture(server = '17.0', plan = qualificationPlan) {
     plan === earlierQualification ? 'rollback-through-4462.csv' :
     plan === reconciledPlan ? 'rollback-through-4472.csv' :
     plan === through4475 ? 'rollback-through-4475.csv' :
-    plan === approvedPlan ? 'rollback-through-4484.csv' : 'rollback.csv';
+    plan === through4484 ? 'rollback-through-4484.csv' : 'rollback.csv';
   const path = new URL('evidence/' + evidenceFile('rollback.csv', server).replace('rollback.csv', filename), import.meta.url);
   const steps = readFileSync(path, 'utf8').trimEnd().split('\n').slice(1).map(line => {
     const [, file, rollback, outcome, left, retained, drops] = line.split(',');
@@ -67,7 +67,7 @@ test('the combined batch retains all 123 earlier inputs and rejects the previous
   assert.equal(createHash('sha256').update(earlierQualification).digest('hex'),
     'c1fb0a6900c21282d38d454d38db31c5cb3a31e6eea0436cf6d9c72331bbbf7b');
   const inputs = plan => plan.trimEnd().split('\n').slice(1).map(line => line.split(',').slice(0, 5));
-  const current = inputs(approvedPlan);
+  const current = inputs(through4484);
   assert.deepEqual(current.slice(0, 123), inputs(earlierQualification));
   assert.deepEqual(current.slice(123).map(r => r[1].slice(0, 4)), ['4467', '4468', '4469', '4470', '4471', '4472', '4473', '4474', '4475', '4478', '4479', '4481', '4484']);
   for (const major of [16, 17]) {
@@ -148,12 +148,12 @@ test('six additions leave the previous 130 inputs and rollback outcomes intact o
   assert.equal(createHash('sha256').update(through4475).digest('hex'),
     'c8cd6ea77dfdc5548b45c56749bd19bd08fbfb40c3389b93e55ea72dc359c762');
   const added = ['4473', '4474', '4478', '4479', '4481', '4484'];
-  const original = approvedPlan.trimEnd().split('\n').slice(1)
+  const original = through4484.trimEnd().split('\n').slice(1)
     .map(line => line.split(',').slice(1)).filter(row => !added.includes(row[0].slice(0, 4)));
   assert.deepEqual(original, through4475.trimEnd().split('\n').slice(1).map(line => line.split(',').slice(1)));
   for (const server of ['16.0', '17.0']) {
     const prior = fixture(server, through4475);
-    const current = fixture(server, approvedPlan);
+    const current = fixture(server, through4484);
     const isNew = s => added.includes(s.file.slice(0, 4));
     assert.deepEqual(current[1].steps.filter(s => !isNew(s)), prior[1].steps);
     const latest = current[1].steps.filter(isNew);
@@ -173,9 +173,9 @@ test('the seven new migrations preserve historical inputs and reverse in depende
   const isNew = file => additions.includes(file.slice(0, 4));
   assert.equal(current.length, 143);
   assert.deepEqual(current.filter(([file]) => isNew(file)).map(([file]) => file.slice(0, 4)), additions);
-  assert.deepEqual(current.filter(([file]) => !isNew(file)), rows(approvedPlan));
+  assert.deepEqual(current.filter(([file]) => !isNew(file)), rows(through4484));
   for (const server of ['16.0', '17.0']) {
-    const prior = fixture(server, approvedPlan);
+    const prior = fixture(server, through4484);
     const run = fixture(server);
     const steps = run[1].steps;
     assert.deepEqual(steps.filter(s => !isNew(s.file)), prior[1].steps);
@@ -186,7 +186,7 @@ test('the seven new migrations preserve historical inputs and reverse in depende
       ['4483', 'column applied_operations'], ['4476', 'column formation_request_id'],
     ]);
     assert.ok(steps.findIndex(s => s.file.startsWith('4492_')) < steps.findIndex(s => s.file.startsWith('4467_')));
-    assert.throws(() => verifyQualificationPlan(...prior, approvedPlan), /Qualification plan SHA-256/);
+    assert.throws(() => verifyQualificationPlan(...prior, through4484), /Qualification plan SHA-256/);
     verifyQualificationPlan(...run);
   }
 });

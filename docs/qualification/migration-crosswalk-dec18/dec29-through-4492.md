@@ -1,6 +1,8 @@
 # Local migration qualification through 4492
 
-**Production and beta remain on hold.** The [local qualification](dec29-through-4492.csv) on December 29 covers 143 files in the order selected by the planner at `d82fc9018d`. The owner’s [December 28 decision](dec28-through-4484.csv) still covers exactly 136 files. The [new proposal](dec29-proposal-4492.csv) adds seven files and has no approval. All live counts remain unread.
+**Production and beta remain on hold.** On December 29, 2026, the owner approved the [ordered 143-file migration list](dec29-through-4492.csv) through 4492, as qualified at `35d4c0fde4`. Its SHA-256 is `06e80b26d15cf2e4e4a790a6f9f94fd61895c0c03c320b27cab2449f89a779ca`.
+
+This decision expands the [December 28 list](dec28-through-4484.csv) by 4476, 4477, 4480, 4482, 4483, 4491 and 4492 in the order selected by the planner at `d82fc9018d`. Approval covers only the exact ordered file list. The [deployment proposal](dec29-proposal-4492.csv) stays on hold. No push, deployment, live database change or beta release is authorized. All live counts remain unread.
 
 The previously approved files retain their order relative to one another, checksums, transaction shapes and rollback results. The numbers 4491 and 4492 belong to this local integration. Recheck names, order and receipts if another branch allocates either number. Preserve the original 4467 migration and receipt.
 
@@ -38,4 +40,4 @@ node --test "$x"/verify-qualification-plan.test.mjs "$x"/verify-release-plan.tes
 python3 -B docs/qualification/reliability-dec28/preflight.py
 ```
 
-The qualification check compares the files and both recorded rehearsals. The approval check rejects the 143-file run against the unchanged 136-file decision. A recorded replay checks both after saving restore evidence. This local review provides no hosted CI result, live inventory, authorization to apply SQL or release approval.
+The qualification check compares the files and both recorded rehearsals. The approval check independently verifies the December 29 digest and rejects the earlier 136-file list, a changed list or a deployment proposal. A recorded replay checks both after saving restore evidence. This local review provides no hosted CI result, live inventory, authorization to apply SQL or release approval.

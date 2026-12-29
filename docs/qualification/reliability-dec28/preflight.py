@@ -12,7 +12,9 @@ ROOT = HERE.parents[2]
 CROSS = Path("docs/qualification/migration-crosswalk-dec18")
 MIG = Path("artifacts/api-server/src/migrations")
 UNDO = Path("db/rollback")
-FORWARD_PIN = "6adf9ff97d7f20167c124ee5fd1be66ebc0fbab4dff5c5a42ee3b8c991bba555"
+DEC28_FORWARD_PIN = "6adf9ff97d7f20167c124ee5fd1be66ebc0fbab4dff5c5a42ee3b8c991bba555"
+# The owner approves an exact file list independently of future local qualifications.
+APPROVED_PIN = "06e80b26d15cf2e4e4a790a6f9f94fd61895c0c03c320b27cab2449f89a779ca"
 ROLLBACK_PIN = "3e9d57850a85348ca1761bc0bffaccf6d6537a029ee1b9d12af9fe9b4e3ee838"
 RESTORE_PIN = "c1083702a82f5e735f70c2aca01a103207b434c2b53c9dea17db440b61e7d46e"
 QUALIFICATION_PIN = "06e80b26d15cf2e4e4a790a6f9f94fd61895c0c03c320b27cab2449f89a779ca"
@@ -47,8 +49,8 @@ def inspect(root=ROOT, read=None):
     def manifest(text):
         return {f: h for h, f in (line.split("  ") for line in text.splitlines())}
 
-    # The approval is a frozen subset. Only the qualification follows the current files.
-    approved = checked(CROSS / "dec28-through-4484.csv", FORWARD_PIN, "forward plan")
+    previous = checked(CROSS / "dec28-through-4484.csv", DEC28_FORWARD_PIN, "December 28 plan")
+    approved = checked(CROSS / "dec29-through-4492.csv", APPROVED_PIN, "approved file list")
     checked(CROSS / "dec28-through-4484-rehearsal.jsonl", RESTORE_PIN, "restore results")
     historical = manifest(checked(HERE.relative_to(ROOT) / "rollback.sha256", ROLLBACK_PIN, "rollback manifest"))
     current = checked(CROSS / "dec29-through-4492.csv", QUALIFICATION_PIN, "qualification plan")
@@ -58,8 +60,11 @@ def inspect(root=ROOT, read=None):
     additions = [r["migration"][:4] for r in rows if r["migration"][:4] in ADDITIONS]
     if additions != ADDITIONS:
         raise ValueError("unexpected additions")
-    # The seven files interleave with the approved rows. Compare everything except position.
-    prior = list(csv.DictReader(io.StringIO(approved)))
+    approved_rows = list(csv.DictReader(io.StringIO(approved)))
+    if len(approved_rows) != 143 or rows != approved_rows:
+        raise ValueError("qualification differs from the approved ordered list")
+    # The seven files interleave with the December 28 rows. Compare everything except position.
+    prior = list(csv.DictReader(io.StringIO(previous)))
     retained = [r for r in rows if r["migration"][:4] not in ADDITIONS]
     if len(prior) != 136 or [dict(r, position="") for r in retained] != [dict(r, position="") for r in prior]:
         raise ValueError("approved rows changed")
@@ -79,8 +84,7 @@ def inspect(root=ROOT, read=None):
     if pair != ["4362", "4387"]:
         raise ValueError("unexpected rollback pairing")
     errors = []
-    # A new number outside the old plan also needs review, even when it
-    # doesn't conflict with a number in the approved 136.
+    # Even a new file without a number collision needs review.
     for directory, digest in INVENTORY.items():
         listing = sorted(p.name for p in (root / directory).glob("*.sql"))
         if sha256("\n".join(listing).encode()).hexdigest() != digest:
@@ -153,8 +157,8 @@ def inspect(root=ROOT, read=None):
         ):
             errors.append("restore or reapply mismatch")
     return dict(
-        approved_forward=len(prior),
-        qualification_only=additions,
+        approved_forward=len(approved_rows),
+        qualification_only=[r["migration"][:4] for r in rows if r not in approved_rows],
         forward=len(rows),
         reverse=len(reverse),
         paired=pair,

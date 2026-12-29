@@ -230,7 +230,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # The owner approved the 136-file list only. The deployment proposal remains held.
+  # The owner approved the 143-file list only. Production and beta remain held.
   plan:
     name: approved plan and proposal match the files
     runs-on: ubuntu-24.04

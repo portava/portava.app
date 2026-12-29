@@ -152,7 +152,7 @@ test('each plan is checked in a job of its own, and every other test before the 
 test('the rollback rehearsal holds the run to the local list and then to the approved plan', () => {
   const end = readFileSync(join(HERE, 'rehearse-rollback.mjs'), 'utf8').split('// Compare after writing the report')[1];
   assert.match(end, /\n {2}verifyQualificationPlan\(run, report\);\n {2}verifyReleasePlan\(run, report\);\n/);
-  assert.match(readFileSync(join(HERE, 'verify-release-plan.mjs'), 'utf8'), /export function verifyReleasePlan\(run, rollback, plan = approvedPlan\) \{\n {2}assert\.equal\(createHash\('sha256'\)\.update\(plan\)\.digest\('hex'\), approvedPin, 'Approved file list SHA-256'\);\n {2}verifyPlan\(run, rollback, plan, 136\);\n\}/);
+  assert.match(readFileSync(join(HERE, 'verify-release-plan.mjs'), 'utf8'), /export function verifyReleasePlan\(run, rollback, plan = approvedPlan\) \{\n {2}assert\.equal\(createHash\('sha256'\)\.update\(plan\)\.digest\('hex'\), approvedPin, 'Approved file list SHA-256'\);\n {2}verifyPlan\(run, rollback, plan, 143\);\n\}/);
 });
 
 // run-again-and-return.mjs rehearses these lists. A guide that changes its order has to change the rehearsal too.

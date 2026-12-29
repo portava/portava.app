@@ -4,12 +4,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { evidenceFile } from './evidence-rows.mjs';
-import { approvedPlan, qualificationPlan, reconciledPlan, recordedPlan, verifyReleasePlan } from './verify-release-plan.mjs';
+import { approvedPlan, qualificationPlan, reconciledPlan, recordedPlan, through4484, verifyReleasePlan } from './verify-release-plan.mjs';
 
 function fixture(server = '17.0', plan = approvedPlan) {
   const pending = plan.trim().split('\n').slice(1).map(line => line.split(',')[1]);
   const name = plan === recordedPlan ? 'rollback-through-4406.csv' :
-    plan === approvedPlan ? 'rollback-through-4484.csv' : 'rollback.csv';
+    plan === through4484 ? 'rollback-through-4484.csv' : 'rollback.csv';
   const path = new URL('evidence/' + evidenceFile('rollback.csv', server).replace('rollback.csv', name), import.meta.url);
   const steps = readFileSync(path, 'utf8').trimEnd().split('\n').slice(1).map(line => {
     const [, file, rollback, outcome, left, retained, drops] = line.split(',');
@@ -34,7 +34,7 @@ test('refuses a changed migration digest or transaction shape', () => {
 test('requires the complete ordered batch and the disabled trial fee rule', () => {
   const [run, report] = fixture();
   const stage = run.stages[0];
-  for (const change of [{ applied: 135 }, { pending: stage.pending.slice(1) },
+  for (const change of [{ applied: 142 }, { pending: stage.pending.slice(1) },
     { pending: stage.pending.toReversed() }, { trialFeeRule: 'on' }]) {
     assert.throws(() => verifyReleasePlan({ ...run, stages: [{ ...stage, ...change }] }, report), assert.AssertionError);
   }
@@ -70,30 +70,34 @@ test('preserves the December 21 order, historical digests and both original roll
   }
 });
 
-test('the owner decision covers the current 4395 through 4484 and leaves inventory unread', () => {
+test('the December 29 approval covers exactly the ordered 143 files through 4492 and leaves inventory unread', () => {
   assert.equal(createHash('sha256').update(approvedPlan).digest('hex'),
-    '6adf9ff97d7f20167c124ee5fd1be66ebc0fbab4dff5c5a42ee3b8c991bba555');
-  assert.notEqual(approvedPlan, qualificationPlan);
+    '06e80b26d15cf2e4e4a790a6f9f94fd61895c0c03c320b27cab2449f89a779ca');
   const rows = approvedPlan.trimEnd().split('\n').slice(1).map(line => line.split(','));
-  assert.equal(rows.length, 136);
+  assert.equal(rows.length, 143);
   assert.equal(rows[74][1], '4395_trail_payment_cancellation.sql');
   assert.equal(rows[74][2], 'dfa4f749da37ab70317ed44824b1930185dfe0280f94943422e6b17d59ee2de0');
-  assert.equal(rows.at(-1)[2], 'bf5fdcc1b2501b5355d12c8d3a88849124deb67d85451079067fd6935d7f8fd7');
   assert.equal(rows[131][2], 'ca7043f5bea74c01cdbf16bbeb5050ab95a987e78d7421668298b20adc0dd76b');
+  assert.equal(rows[140][2], 'bf5fdcc1b2501b5355d12c8d3a88849124deb67d85451079067fd6935d7f8fd7');
+  assert.equal(rows.at(-1)[1], '4492_rab_booking_change_amounts.sql');
+  assert.equal(rows.at(-1)[2], '76e548b6f8ad9caeea4ab96d951b91ddeaa275778a83455910dc1a0647e91fbb');
   assert.ok(rows.every(row => row[4] === 'not read'));
-  for (const invalid of [recordedPlan, reconciledPlan, qualificationPlan, approvedPlan.replace('not read', '0')]) {
+  for (const invalid of [recordedPlan, reconciledPlan, through4484, approvedPlan.replace('not read', '0'),
+    approvedPlan.replace('4492_rab', '4493_rab'), approvedPlan + '144,unreviewed.sql\n']) {
     assert.throws(() => verifyReleasePlan(...fixture(), invalid), /Approved file list SHA-256/);
-  }
-  for (const major of [16, 17]) {
-    assert.throws(() => verifyReleasePlan(...fixture(major + '.0', recordedPlan)), assert.AssertionError);
   }
 });
 
-test('a successful 143-file rehearsal is outside the 136-file release approval', () => {
+test('both recorded 143-file runs pass approval and earlier batches stay historical', () => {
+  assert.equal(createHash('sha256').update(through4484).digest('hex'),
+    '6adf9ff97d7f20167c124ee5fd1be66ebc0fbab4dff5c5a42ee3b8c991bba555');
+  assert.equal(through4484.trimEnd().split('\n').length - 1, 136);
   for (const server of ['16.0', '17.0']) {
     const current = fixture(server, qualificationPlan);
     assert.equal(current[0].stages[0].applied, 143);
-    assert.throws(() => verifyReleasePlan(...current), assert.AssertionError);
-    assert.throws(() => verifyReleasePlan(...current, qualificationPlan), /Approved file list SHA-256/);
+    verifyReleasePlan(...current);
+    for (const historical of [recordedPlan, through4484]) {
+      assert.throws(() => verifyReleasePlan(...fixture(server, historical)), assert.AssertionError);
+    }
   }
 });
