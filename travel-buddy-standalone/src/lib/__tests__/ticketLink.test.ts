@@ -121,7 +121,11 @@ describe('the screens use it', () => {
     assert.match(settings, /onPress=\{\(\) => \{ setPriceUrl\(''\); setPriceType\('free'\); setError\(null\); \}\}/, 'the refusal offers no way to remove the link');
     assert.match(settings, /<Text style=\{s\.linkRefusalText\}>\{error\}<\/Text>/, 'the server\'s own sentence is not what is shown');
     // …and it is not shown a second time as a general failure.
-    assert.match(composer, /\{error && !isTicketLinkRefusal\(error\) \? <Text style=\{s\.errorText\}>\{error\}<\/Text> : null\}/);
+    const endOfForm = composer.indexOf('</FormScrollView>');
+    const nav = composer.indexOf('<View style={s.nav}>', endOfForm);
+    assert.ok(endOfForm >= 0 && nav > endOfForm, 'the general alert needs a fixed area above navigation');
+    const alert = composer.slice(endOfForm, nav);
+    assert.match(alert, /\{error && !isTicketLinkRefusal\(error\) \? \(\s*<Text [^>]*accessibilityRole="alert"[^>]*style=\{s\.errorText\}>\{error\}<\/Text>\s*\) : null\}/);
   });
 
   it('the event screen opens the link only through openableTicketLink', () => {
