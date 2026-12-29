@@ -684,7 +684,7 @@ export async function buildYearbook(
       failed.add("journeys");
       return { userId, years: [], featured: null, totalJourneys: 0 } as JourneysProjection;
     }),
-    buildUnifiedStamps(sc, userId).catch(() => {
+    buildUnifiedStamps(sc, userId, { includeArtwork: false }).catch(() => {
       failed.add("stamps");
       return { stamps: [] as UnifiedStamp[], count: 0, breakdown: { v1: 0, v2: 0, deduped: 0 } };
     }),

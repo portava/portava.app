@@ -189,7 +189,7 @@ interface HalfRead {
 }
 
 /** Read v2 achievement stamps (non-revoked), with definition + composited art. */
-async function readV2(sc: any, userId: string): Promise<HalfRead> {
+async function readV2(sc: any, userId: string, includeArtwork: boolean): Promise<HalfRead> {
   try {
     const { data, error } = await sc
       .from("user_stamps")
@@ -204,7 +204,9 @@ async function readV2(sc: any, userId: string): Promise<HalfRead> {
     const view = await readStampPresenceView(sc, data as any[]); const rows = withPresencePlaces(view, data as any[], ["city", "country"]); // H4: a v2 stamp's place only with occurrence evidence
     // Resolve composited artwork for the catalog ids in one batch.
     const catalogIds = [...new Set(rows.map((r) => r.catalog_id).filter((x): x is string => typeof x === "string"))];
-    const artMap = await readArtwork(sc, catalogIds); for (const r of rows) if (!view.mayShowPlace(r) && typeof r.catalog_id === "string" && artMap.placeScoped?.has(r.catalog_id)) r.catalog_id = null; // H4: no place-scoped art for a withheld place
+    // A count or yearbook still needs the place scope for privacy and deduplication.
+    const artMap = await readArtwork(sc, catalogIds, includeArtwork);
+    for (const r of rows) if (!view.mayShowPlace(r) && typeof r.catalog_id === "string" && artMap.placeScoped?.has(r.catalog_id)) r.catalog_id = null; // H4: no place-scoped art for a withheld place
 
     return { readFailed: false, withheld: new Set(rows.filter((r) => !view.mayShowPlace(r)).map((r) => String(r.id))), stamps: rows.map((r) => ({
       source: "v2_achievement" as const,
@@ -269,7 +271,7 @@ async function readV1(sc: any, userId: string): Promise<HalfRead> {
 }
 
 /** Batch-resolve composited artwork (active version public_url) by catalog id. */
-async function readArtwork(sc: any, catalogIds: string[]): Promise<Map<string, string | null> & { placeScoped?: Set<string> }> {
+async function readArtwork(sc: any, catalogIds: string[], includeArtwork: boolean): Promise<Map<string, string | null> & { placeScoped?: Set<string> }> {
   const map: Map<string, string | null> & { placeScoped?: Set<string> } = Object.assign(new Map<string, string | null>(), { placeScoped: new Set<string>() });
   if (catalogIds.length === 0) return map;
   try {
@@ -283,12 +285,15 @@ async function readArtwork(sc: any, catalogIds: string[]): Promise<Map<string, s
       // routes/stamps.ts:911 and routes/passport.ts:1019 already carry the same
       // fix and the same warning; this was the last site still on the dead hint.
       // Guarded by stampArtworkFkHint.test.ts.
-      .select("id, city, country, stamp_artwork_versions!fk_catalog_active_version(public_url)")
+      .select(includeArtwork
+        ? "id, city, country, stamp_artwork_versions!fk_catalog_active_version(public_url)"
+        : "id, city, country")
       .in("id", catalogIds)
       .eq("status", "approved");
     if (error || !Array.isArray(data)) return map;
     for (const row of data as any[]) {
-      map.set(row.id, row.stamp_artwork_versions?.public_url ?? null); if (row.city || row.country) map.placeScoped!.add(row.id);
+      if (includeArtwork) map.set(row.id, row.stamp_artwork_versions?.public_url ?? null);
+      if (row.city || row.country) map.placeScoped!.add(row.id);
     }
   } catch {
     // ignore — art is optional
@@ -317,8 +322,10 @@ export interface UnifiedStampResult {
  * Merge v1 + v2 into one deduplicated collection. v2 (richer) wins ties.
  * Sorted newest-first by earnedAt.
  */
-export async function buildUnifiedStamps(sc: any, userId: string): Promise<UnifiedStampResult> {
-  const [v2r, v1r] = await Promise.all([readV2(sc, userId), readV1(sc, userId)]);
+export async function buildUnifiedStamps(
+  sc: any, userId: string, { includeArtwork = true }: { includeArtwork?: boolean } = {},
+): Promise<UnifiedStampResult> {
+  const [v2r, v1r] = await Promise.all([readV2(sc, userId, includeArtwork), readV1(sc, userId)]);
   const v2 = v2r.stamps;
   const v1 = v1r.stamps;
 
@@ -383,7 +390,7 @@ export function filterUnifiedStamps(stamps: UnifiedStamp[], callerCtx: CallerCon
 
 /** Convenience: just the unified count (for passport stat). */
 export async function getUnifiedStampCount(sc: any, userId: string): Promise<number> {
-  const { count } = await buildUnifiedStamps(sc, userId);
+  const { count } = await buildUnifiedStamps(sc, userId, { includeArtwork: false });
   return count;
 }
 

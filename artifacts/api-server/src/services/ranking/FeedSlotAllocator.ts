@@ -54,36 +54,35 @@ export interface AllocatedFeedItem {
   slotKind:  SlotKind;
 }
 
-/**
- * Write a single assembly-phase analytics event to rank_events.
- * Fire-and-forget — never throws or blocks the caller.
- */
-function writeSlotAnalytic(
-  db:        SupabaseClient | null,
-  eventType: string,
-  itemId:    string,
-  itemType:  string,
-  surface:   SurfaceName,
-  viewerId:  string,
-  sessionId: string | null,
-): void {
-  if (!db) return;
-  try {
-    void db
-      .from("rank_events")
-      .insert({
-        event_type:   eventType,
-        item_id:      itemId,
-        content_type: itemType,
-        surface,
-        user_id:      viewerId,
-        session_id:   sessionId ?? null,
-        served_at:    new Date().toISOString(),
-        // "analytics" keeps these rows out of impression / outcome queries
-        outcome:      "analytics",
-      })
-      .then(() => {}, () => {});
-  } catch { /* non-fatal: analytics must never affect feed latency or correctness */ }
+type SlotEvent = {
+  event_type: string;
+  item_id: string;
+  content_type: string;
+  surface: SurfaceName;
+  user_id: string;
+  session_id: string | null;
+  served_at: string;
+  outcome: "analytics";
+};
+
+// A Discovery page used to start one concurrent HTTP request for every slot.
+// Keep analytics off the response path and send bounded, sequential batches.
+async function writeSlotAnalytics(db: SupabaseClient, rows: SlotEvent[]): Promise<void> {
+  async function insert(batch: SlotEvent[]): Promise<void> {
+    try {
+      const { error } = await db.from("rank_events").insert(batch);
+      // Only a definite data/constraint rejection makes it safe to split.
+      // Do not replay an ambiguous timeout or connection loss.
+      if (error && batch.length > 1 && /^(22|23)/.test(error.code)) {
+        const mid = Math.floor(batch.length / 2);
+        await insert(batch.slice(0, mid));
+        await insert(batch.slice(mid));
+      }
+    } catch { /* Analytics are best effort. */ }
+  }
+  for (let start = 0; start < rows.length; start += 128) {
+    await insert(rows.slice(start, start + 128));
+  }
 }
 
 function classifySlot(
@@ -131,6 +130,8 @@ export function emitFeedSlotAnalytics(
   }
 
   const feed: AllocatedFeedItem[] = [];
+  const rows: SlotEvent[] = [];
+  const servedAt = new Date().toISOString();
 
   for (const output of rankedOutputs) {
     if (!output.eligibilityPassed) continue;
@@ -140,9 +141,14 @@ export function emitFeedSlotAnalytics(
     const itemType = itemTypeByItemId.get(output.itemId) ?? "unknown";
 
     feed.push({ itemId: output.itemId, itemType, slotIndex, slotKind });
-    writeSlotAnalytic(db, eventType, output.itemId, itemType, surface, viewerId, sessionId);
+    if (db) rows.push({
+      event_type: eventType, item_id: output.itemId, content_type: itemType,
+      surface, user_id: viewerId, session_id: sessionId ?? null,
+      served_at: servedAt, outcome: "analytics",
+    });
   }
 
+  if (db && rows.length) void writeSlotAnalytics(db, rows);
   return feed;
 }
 
