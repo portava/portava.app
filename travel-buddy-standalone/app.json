@@ -91,6 +91,7 @@
           "data": [
             {"scheme": "http"},
             {"scheme": "https", "host": "rumazi.com"},
+            {"path": ""},
             {"path": "/"},
             {"path": "/update-password"},
             {"pathPrefix": "/u/"},

@@ -60,7 +60,8 @@ it('routes shared links on cold and warm starts, with the original query intact'
   const data: {path?: string, pathPrefix?: string, host?: string}[] = verified[0].data;
   assert.deepEqual(data.map(d => d.host).filter(Boolean), ['rumazi.com']);
   const matches = (path: string) => data.some(d => d.path === path || (d.pathPrefix && path.startsWith(d.pathPrefix)));
-  const links = ['/', '/update-password?code=test', '/u/ana?stamp=' + ID, '/passport/ana', '/passport/event/test-token',
+  // Android distinguishes https://rumazi.com from https://rumazi.com/ before Expo Router sees the link.
+  const links = ['', '/', '/update-password?code=test', '/u/ana?stamp=' + ID, '/passport/ana', '/passport/event/test-token',
     '/invite/test-token', '/event/' + ID + '?share=hello%2Bworld%26again',
     ...['stamp','posts','trip','trips','plan','place','memory','gems','buddy','shared-moments'].map(type => '/' + type + '/' + ID)];
   for (const path of links) {
