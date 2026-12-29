@@ -351,7 +351,7 @@ client paths to `travel-buddy-standalone/` unless stated.
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
 | M2 | ONE persistent Map Shell; the surfaces are coordinated states, not nine tabs | C | `src/features/map/state/mapMachine.ts:1-40` — one pure reducer over three orthogonal axes (mode, overlay, camera); D3 at `:57-64` forbids a secondary mode being silently exited by a selection. |
-| M3 | Live Map / Map Home | C | `mapMachine.ts:105` `HOME_MODE = 'LIVE'`; screen at `app/map/index.tsx`. |
+| M3 | Live Map / Map Home | C | `travel-buddy-standalone/src/features/map/state/mapMachine.ts:119#HOME_MODE: MapMode = 'LIVE'` `HOME_MODE = 'LIVE'`; screen at `app/map/index.tsx`. |
 | M4 | Live Place | C | `src/components/map/LivePlaceSheet.tsx`; model `src/features/map/place/livePlaceModel.ts:2`. |
 | M5 | Crowd Flow | **W** | Producer (`lib/crowdFlowProducer.ts`), gateway lane and client renderer all exist. The mode gate is `src/stores/mapStore.tsx:100#CROWD_FLOW:` — `CROWD_FLOW: inputs.crowdFlowObjectCount > 0` — and the gateway serves zero objects in production. TWO independent blockers, not one: `route_flow_contribution_consent` is absent (M67) **and** `geo_zones` holds no curated rows, which the gateway refuses on separately at `routes/mapProjection.ts:899#no_zone_model`. *(Re-read 2026-09-14: the old citation, line 98, was the §11 TRIP comment two lines above the gate, and the CORRECTION HEADER's line 836 for `no_zone_model` was 62 lines short. Both repointed and anchored; verdict unchanged.)* **Turns red when:** a production `GET /api/map/projection` response over a backfilled viewport carries at least one `objects[].kind === "crowd_flow"`. That needs an ops backfill of `geo_zones` (ops, not a migration) *and* 2218 + 2224 applied (integration owner). Either one alone leaves it W. |
 | M6 | Trip Map | C | `src/features/trips/map/tripMapSources.ts`, `tripMapModel.ts`; capability hard-true at `src/stores/mapStore.tsx:96`. |
@@ -406,7 +406,7 @@ at `mapStyle.ts:64-77` documents why OpenFreeMap's own dark style was rejected
 | M30 | Pulsing outline = meaningful recent change | C | `zoneStyle.ts:66` `OUTLINE_STYLES`, `:209` `MEANINGFUL_CHANGE_TRENDS`. |
 | M31 | Dashed boundary = predicted / forecast zone | C | `zoneStyle.ts:22-25` — `resolveOutlineStyle` returns `'dashed'` for a forecast kind *on its first branch*, "asserted exhaustively". |
 | M32 | Directional arrows = aggregate crowd flow | C | `zoneStyle.ts:74` `ARROW_DIRECTIONS`; `src/components/map/CrowdFlowLine.tsx`. |
-| M33 | Standard marker = Place | C | `lib/mapObjects.ts:93` kind `place`; `src/components/map/EntityMarkers.tsx:41`. |
+| M33 | Standard marker = Place | C | `lib/mapObjects.ts:93` kind `place`; `travel-buddy-standalone/src/components/map/EntityMarkers.tsx:54#objectOf(entity)?.kind === 'place'`. |
 | M34 | Star = Compass Pick | C | `src/features/map/compass/compassMapModel.ts:379` `COMPASS_STAR_TREATMENT`, `:404` every pick carries it. |
 | M35 | Gem = Hidden Gem | C | `lib/mapObjects.ts:98` kind `hidden_gem`. |
 | M36 | Event icon = time-bound event | C | `lib/mapObjects.ts:95` kind `event`; `lib/mapProjection.ts:229` `projectEvent`. |
@@ -547,7 +547,7 @@ it can run in production: all four tables are absent** (`scripts/checkProduction
 | --- | --- | --- | --- |
 | M112 | Explicit layers plus automatic relevance; do not turn every layer on at once | C | `src/features/map/layers/layerModel.ts:5-30` — a layer is not a boolean; `LAYER_DEFAULT_STATES` at `:143` is `on / off / contextual / always_on`, and a contextual layer has **no stored value**, resolving from context each time, with an explicit user choice outranking it and surviving every context change. |
 | M113 | Live Activity | C | `layerModel.ts:69#live_activity` declares the id; `layerModel.ts:159#live_activity` defaults it `on`. *(Both repointed 2026-09-14, each 1-3 lines low.)* |
-| M114 | People | C | `layerModel.ts:67`. |
+| M114 | People | C | `travel-buddy-standalone/src/features/map/layers/layerModel.ts:164#people: 'contextual'`. |
 | M115 | Events | C | `layerModel.ts:68`; default `on`. |
 | M116 | Trip | C | `layerModel.ts:69`. |
 | M117 | Buddies | C | `layerModel.ts:70`; `lib/buddyMapRead.ts:8`. |
@@ -667,8 +667,8 @@ open**. These verdicts describe code that is correct and would run.
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
 | M179 | Suppress sensitive locations **before** data reaches the client | **W** | The gate is written and cannot fire. `lib/protectedLocations.ts:2#protectedLocations`, `:860#applyProtection` is the last step before serialization, ordered correctly at `routes/mapProjection.ts` and (after PR #393's fix) in the temporal route. But `protected_zones` is **absent from production** (`` `artifacts/api-server/src/scripts/checkProductionDrift.ts:345#protected_zones` ``, and the name is not in `baseline/20260907_production_tables.txt`), so the read errors, `routes/mapProjection.ts:238#loadProtectedZones` returns null and the route answers the refusal envelope at `:1028#protection_unreadable`. *(Re-read 2026-09-14: three of these four citations were wrong — line 849 is a field inside an interface and `applyProtection` is 11 lines below it; drift's `protected_zones` entry is at line 157, not 110; and lines 964-979 are the §19 ordering block, not the envelope, which begins 60 lines later.)* The production behaviour is *refuse everything*, not *suppress sensitive locations* — safe, and not the requirement. **Turns red when:** 2217 is applied to production, a refreshed baseline lists `protected_zones`, and a projection response over a viewport containing a curated zone carries `protection` non-null with at least one object coarsened or withheld. Note the second half: applying the table is necessary and NOT sufficient — an empty `protected_zones` makes `applyProtection([], …)` an identity pass (`routes/mapProjection.ts:199#FAIL-CLOSED`), which suppresses nothing. A curated zone set is an ops act after the migration. |
-| M180 | The protected categories (residences, medical, shelters, sensitive government, policy-defined) | C | `lib/protectedLocations.ts:81-88` `PROTECTED_CATEGORIES`; migration `2217:66-72` CHECK-constrains the same five; `:102` `policy_ref NOT NULL` so *"a protected location with no recorded policy"* is unrepresentable; `:135` `'allow'` is deliberately not storable — "a protection row that permits is a hole". |
-| M181 | Safety and access warnings take precedence over activity ranking | C | `lib/mapObjects.ts:284` `safety: 120`; `lib/protectedLocations.ts:210` `PROTECTION_EXEMPT_KINDS = ['safety_notice']` — a hazard notice is never coarsened away. |
+| M180 | The protected categories (residences, medical, shelters, sensitive government, policy-defined) | C | `lib/protectedLocations.ts:81-88` `PROTECTED_CATEGORIES`; migration `2217:66-72` CHECK-constrains the same five; `artifacts/api-server/src/migrations/2217_protected_locations.sql:102#policy_ref     text NOT NULL` so *"a protected location with no recorded policy"* is unrepresentable; `:135` `'allow'` is deliberately not storable — "a protection row that permits is a hole". |
+| M181 | Safety and access warnings take precedence over activity ranking | C | `artifacts/api-server/src/lib/mapObjects.ts:335#safety: 120` `safety: 120`; `lib/protectedLocations.ts:210` `PROTECTION_EXEMPT_KINDS = ['safety_notice']` — a hazard notice is never coarsened away. |
 | M182 | The public map never receives more location detail than the viewer is authorized to see | C | `lib/protectedLocations.ts:720#coarsenForZone`, `lib/protectedLocations.ts:798#COARSENED_PAYLOAD_KEYS`; `lib/mapObjects.ts:221-226#verified_firsthand` documents that the strip must be able to delete `sourceClass` because it *"publishes that someone was here"*. *(These three repointed 2026-09-14: line 793 was 5 lines short, and lines 376-381 sat 155 lines past the passage they quote.)* Also `lib/protectedLocations.ts:301#COARSEN_UNSAFE_KINDS` and `:325#RELATIONSHIP_GATED_KINDS` — REPOINTED 2026-09-14 by `check:citation-symbols`: the LINE NUMBERS were right and the FILE was wrong. Both constants live in `protectedLocations.ts`, but `lib/mapObjects.ts:376-381` was cited between them and the opening citation, and a bare `:301` inherits the most recently named file. Anchored so the next shift fails loudly. |
 
 ### §25 Interaction System (7)
@@ -722,7 +722,7 @@ observation is worthless in an hour, and safety information must survive"* (`:91
 | M205 | Cache event map and meeting points | C | `mapCache.ts:98,144-148` — 7 days, "venue geometry and meeting points outlive the event day, indoor signal is unreliable". |
 | M206 | Cache saved places | C | `mapCache.ts:99,152`. |
 | M207 | Cache Crew last-known state | C | `mapCache.ts:100,161` — the member survives even after their position expires. |
-| M208 | Cache recent relevant place intelligence | C | `mapCache.ts:101`. |
+| M208 | Cache recent relevant place intelligence | C | `travel-buddy-standalone/src/features/map/cache/mapCache.ts:207#place_intel: {`. |
 | M209 | Cache emergency/safety information | C | `mapCache.ts:102,111-116` — the one class allowed to outlive the rest, "still labelled stale like everything else". |
 | M210 | Clearly label stale cached intelligence with last-updated time | C | `mapCache.ts:11-26` quotes §28 and §37 together; a cached `live` object comes back **downgraded** to `recent`/`aging`/`stale` with a `staleness` descriptor so the UI can render "Last updated 14m ago". |
 
@@ -877,7 +877,7 @@ violation unrepresentable or refuses it. All nine clear that bar.
 | M286 | Not a place-rating directory | C | `lib/mapObjects.ts:363-400` — `MapObject` has **no rating axis at all**; §7's four axes are activity, trend, confidence and freshness. |
 | M287 | No screen full of unranked POI pins | C | `lib/mapProjection.ts:1224#rankObjects`; `collision.ts:634#resolveCollisions`; `lib/mapAggregation.ts:235#AGGREGATING_BANDS` — only `world` and `city` aggregate, so wide bands collapse to cells. *(`rankObjects` and `resolveCollisions` repointed 2026-09-14.)* |
 | M288 | Compass must not invent live conditions | C | `compassMapModel.ts:8,191`; `lib/mapProjection.ts:682#Never upgrades` — *"if the claims are empty the object is returned untouched"* — enforced in `lib/mapProjection.ts:703#applyLiveClaims`. *(Repointed 2026-09-14 from line 667.)* |
-| M289 | Predictions must not look like observations | C | `lib/mapObjects.ts:112` `FORECAST_KINDS` + `isForecastKind`; `timeMachine.ts:30-39` the discriminated union; `zoneStyle.ts:22-25,183` dashed **and** dimmed; `lib/mapProjectPlace.ts:203` cites §37 twice. |
+| M289 | Predictions must not look like observations | C | `artifacts/api-server/src/lib/mapObjects.ts:114#export const FORECAST_KINDS` `FORECAST_KINDS` + `isForecastKind`; `timeMachine.ts:30-39` the discriminated union; `zoneStyle.ts:22-25,183` dashed **and** dimmed; `lib/mapProjectPlace.ts:203` cites §37 twice. |
 | M290 | Paid businesses must not buy factual confidence | C | `lib/mapProjection.ts:550` `sourceCountBucket` nullable and load-bearing; `lib/mapObjects.ts:199-217` publishes the source **class** as a value so a renderer never has to regex English to learn a claim was sponsored; `routes/mapObservations.ts:70` rewards and observations do not join. |
 | M291 | Stale claims must not remain visually live | C | `lib/mapObjects.ts:124-127` `mayRenderAsLive` admits only `live`/`recent`; `:158-172` expiry beats the age bucket and a future clock earns `unknown`, not the strongest label; `mapCache.ts:11-26` downgrades cached freshness on the way out; `crowdFlowProducer.ts:513` and `mapAggregation.ts:464,1164` cite the same line. |
 
@@ -2836,7 +2836,7 @@ check loosened, one map call site reverted — each reddened the suite; all rest
 
 ### 46.3 MAP-F08 — the circle need-help button
 
-- The route: `artifacts/api-server/src/routes/circle.ts:1628#router.post("/circle/contexts/:type/:id/need-help"`.
+- The route: `artifacts/api-server/src/routes/circle.ts:1629#router.post("/circle/contexts/:type/:id/need-help"`.
   It marks the caller `needs_help`, logs a check-in and an audit event, and sends ONE push to the
   context's HOST with no location (`artifacts/api-server/src/routes/circle.ts:1691#// Alert the context host only (fire-and-forget).`).
 - **Decision: the button says what the route does, not what the catalogue's intent line says.**
@@ -3684,3 +3684,9 @@ Nothing was run on a device or in production for this review.
 - Line 3551. Dependency (1) is met in code: a server route and a section in the location settings can now grant and withdraw this consent. M67 stays W, because granting is refused until the consent flag is on and a reviewed disclosure is supplied, and no curated zones were recorded in production at the last reading.
 - Line 3590. A store has since been built: a person can mark home, work or school as a protected area, kept as a rounded position with a radius of one to five kilometres, readable only by that person and the server, and can remove it again. No ruling on the open owner questions listed above was found.
 - Line 3630. The authority for a person's protected places is now the table map_personal_protected_places, managed through the map privacy routes. The navigation contribution, Telegraph's nearby-people query and Passport's place stamps all apply it.
+
+## Source review, 29 December 2026
+
+The Buddy map read includes the end time alongside the immediate availability switch. A consumer that needs current availability must account for both. Reading that field supplies no new position or permission to display a person. See `artifacts/api-server/src/lib/buddyMapRead.ts:82#available_now_until`.
+
+Category counts can arrive separately while a search is current. The callback reports valid totals, including zero. It supplies no marker coordinates and changes no map layer or location policy. See `travel-buddy-standalone/src/services/discovery.ts:945#if (wanted()) onCount`.
