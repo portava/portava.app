@@ -24,7 +24,7 @@
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { KNOWN, worksWithout } from "../scripts/checkFlagSchemaPrerequisites.js";
+import { KNOWN, callersWorkWithout, worksWithout } from "../scripts/checkFlagSchemaPrerequisites.js";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { stripComments } from "../scripts/lib/stripComments.js";
@@ -538,8 +538,27 @@ describe("functions the server can do without", () => {
     assert.equal(worksWithout(`${call}if (error) throw error;`, "start_once()"), false);
     assert.equal(worksWithout(`${call}if (error) throw error; // "PGRST202" never comes here`, "start_once()"), false, "a comment is no other way");
     assert.equal(worksWithout(`${call}if (error?.code === "PGRST202") return null;\n${" ".repeat(2000)}${call}if (error) throw error;`, "start_once()"), false, "every call needs one");
+    assert.equal(worksWithout(`${call}if (error) throw error;\n${call}if (error?.code === "PGRST202") return startAsBefore(sc, id);`, "start_once()"), false, "and one of its own, not that of the next call");
     assert.equal(worksWithout('if (error?.code === "PGRST202") return null;', "start_once()"), false, "nobody calls it here");
     assert.equal(worksWithout('sc.from("start_once").select("PGRST202")', "start_once"), false, "a table is no function");
+  });
+  it("counts only when every file that calls it for the flag has another way, whichever is read first", () => {
+    const root = mkdtempSync(join(tmpdir(), "schema-callers-"));
+    try {
+      mkdirSync(join(root, "lib"), { recursive: true });
+      writeFileSync(join(root, "lib", "featureFlags.ts"), "export async function isFlagEnabled(sc: any, flag: string): Promise<boolean> { return Boolean(sc && flag); }");
+      const caller = (name: string, after: string) => writeFileSync(join(root, "lib", `${name}.ts`), `export async function ${name}(sc: any) { const { data, error } = await sc.rpc("start_once", {}); ${after} return data; }`);
+      const [another, none] = ['if (error?.code === "PGRST202") return sc.from("starts").insert({});', "if (error) throw error;"];
+      const proved = (names: string[]) => {
+        writeFileSync(join(root, "route.ts"), `import { isFlagEnabled } from "./lib/featureFlags.js"; ${names.map((name) => `import { ${name} } from "./lib/${name}.js";`).join(" ")}
+          export async function route(sc: any) { if (!(await isFlagEnabled(sc, "start_enabled"))) return; ${names.map((name) => `await ${name}(sc);`).join(" ")} }
+          export async function again(sc: any) { if (!(await isFlagEnabled(sc, "start_enabled"))) return; await ${names[1]}(sc); }`);
+        const [found] = evaluateFlags(scanFlagReads(root, []), loadFixtureSnapshot(), {}), ref = found!.missing.find((one) => one.key === "start_once()")!;
+        return callersWorkWithout(ref, (file) => readFileSync(join(root, file), "utf8"));
+      };
+      caller("first", another); caller("second", another); assert.equal(proved(["first", "second"]), true);
+      caller("second", none); assert.deepEqual([proved(["first", "second"]), proved(["second", "first"])], [false, false]);
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
   it("are named among the absent ones, and are no requirement", () => {
     const named = Object.entries(KNOWN).flatMap(([flag, known]) => (known.worksWithout ?? []).map((fn) => [flag, fn] as const));

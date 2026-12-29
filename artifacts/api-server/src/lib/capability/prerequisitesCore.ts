@@ -121,10 +121,12 @@ export interface SchemaRef {
   name: string;
   file: string;
   line: number;
+  /** Every file that names it. `file` is one of them: what is proved there says nothing about the others. */
+  files: string[];
 }
 
 /** An object the snapshot lacks: `table` absent, `table.column` absent, or `fn()` absent. */
-export function isAbsentInProduction(snap: ProductionSnapshot, ref: SchemaRef): boolean {
+export function isAbsentInProduction(snap: ProductionSnapshot, ref: Omit<SchemaRef, "files">): boolean {
   if (ref.kind === "function") return !snap.functions.has(ref.name);
   const cols = snap.tables.get(ref.table ?? ref.name);
   if (!cols) return true;
@@ -710,7 +712,8 @@ function retainLeastGuarded(refs: Map<string, SchemaRef>, ref: SchemaRef): void 
   const source = (previous.queryGuard && !ref.queryGuard) ||
     (!!previous.queryGuard === !!ref.queryGuard && ref.writesColumn && !previous.writesColumn)
     ? ref : previous;
-  refs.set(ref.key, previous.writesColumn || ref.writesColumn ? { ...source, writesColumn: true } : source);
+  const files = [...new Set([...previous.files, ...ref.files])];
+  refs.set(ref.key, { ...source, files, ...((previous.writesColumn || ref.writesColumn) && { writesColumn: true }) });
 }
 
 function collectRefs(nodes: ClosureNode[], children: WalkChildren = ts.forEachChild): { refs: SchemaRef[]; unresolved: number } {
@@ -720,7 +723,7 @@ function collectRefs(nodes: ClosureNode[], children: WalkChildren = ts.forEachCh
     const { sf, rel } = file;
     const add = (kind: SchemaRefKind, table: string | null, name: string, at: ts.Node, writesColumn = false) => {
       const key = kind === "function" ? `${name}()` : kind === "table" ? name : `${table}.${name}`;
-      retainLeastGuarded(refs, { kind, key, table, name, ...(writesColumn && { writesColumn }), queryGuard: queryGuard(at, file, key), file: rel, line: sf.getLineAndCharacterOfPosition(at.getStart(sf)).line + 1 });
+      retainLeastGuarded(refs, { kind, key, table, name, ...(writesColumn && { writesColumn }), queryGuard: queryGuard(at, file, key), file: rel, files: [rel], line: sf.getLineAndCharacterOfPosition(at.getStart(sf)).line + 1 });
     };
     const visit = (n: ts.Node) => {
       if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {

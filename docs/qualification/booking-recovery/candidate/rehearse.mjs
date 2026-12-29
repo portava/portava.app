@@ -25,7 +25,9 @@ assert.equal(readFileSync(new URL('manifest.csv', import.meta.url), 'utf8'), man
 const migrations = new URL('../../../../artifacts/api-server/src/migrations/', import.meta.url);
 const after = readdirSync(migrations).filter(f => /^\d{4}_.*\.sql$/.test(f) && f >= '4435').sort();
 assert.match(after[0], /^4440_/);
-assert.match(after.at(-1), /^4472_/);
+assert.match(after.at(-1), /^4501_/);
+const pinnedFiles = after.map(f => f + ',' + checksumOf(readFileSync(new URL(f, migrations), 'utf8'))).join('\n');
+assert.equal(checksumOf(pinnedFiles), 'e114a49a489aeeaea243efa1385649dd805ee47966f67bf40863f58f01a82a10', 'review the migration sequence and bytes after 4434');
 const pairs = candidate.map(c => ({ filename: c.name + '.sql', sql: c.forward }));
 const chain = [...pairs, ...after.map(filename => ({ filename, sql: readFileSync(new URL(filename, migrations), 'utf8') }))];
 const receipts = () => JSON.parse(sql("select coalesce(json_agg(l order by filename),'[]') from public.schema_migration_ledger l where filename >= '4435'"));
