@@ -197,7 +197,8 @@ describe("static guard: no route hands a place to a non-presence slug", () => {
     const presence = presenceTrueSlugs();
     const violations: string[] = [];
     let literalSites = 0;
-    for (const f of fs.readdirSync(ROUTES).filter((x) => x.endsWith(".ts"))) {
+    // The stamp of a started Safe Return is awarded by its service: the scheduler finishes what a route began.
+    for (const f of [...fs.readdirSync(ROUTES).filter((x) => x.endsWith(".ts")), "../services/safeReturn/SafeReturnStartAward.ts"]) {
       const src = fs.readFileSync(path.join(ROUTES, f), "utf8");
       for (const args of awardCalls(src)) {
         const slug = /definitionSlug\s*:\s*["']([a-z0-9_]+)["']/.exec(args)?.[1];

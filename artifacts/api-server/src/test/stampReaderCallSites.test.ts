@@ -279,6 +279,12 @@ const REGISTRY: readonly ReadSite[] = [
     verdict: "maintenance",
     why: "catalog reconcile of location-less rows; no place",
   },
+  {
+    file: "services/safeReturn/SafeReturnStartAward.ts",
+    select: /^"user_id, source_id, is_revoked"$/,
+    verdict: "no_place",
+    why: "which of the timers that started still lack their 'Safety First' stamp; shown to nobody",
+  },
   // ── services/stamps ──────────────────────────────────────────────────────
   {
     file: "services/stamps/ContentStampService.ts",
@@ -328,6 +334,7 @@ const LITERALS: Readonly<Record<string, number>> = {
   "services/passport/StampAwardEngine.ts": 15,
   "services/passport/UnifiedStampService.ts": 1,
   "services/passport/tripStampProgress.ts": 1,
+  "services/safeReturn/SafeReturnStartAward.ts": 1,
   "services/stamps/ContentStampService.ts": 1,
   "services/telegraph/shareables.ts": 1,
 };
@@ -531,6 +538,6 @@ describe("H4 (wave 5): every stamp read site is enumerated and classified", () =
   it("the verdict tally (the report's per-reader table is this registry)", () => {
     const tally: Record<string, number> = {};
     for (const s of REGISTRY) tally[s.verdict] = (tally[s.verdict] ?? 0) + (s.count ?? 1);
-    assert.deepEqual(tally, { gated: 23, writer: 7, count_only: 3, no_place: 8, admin_raw: 3, maintenance: 6 });
+    assert.deepEqual(tally, { gated: 23, writer: 7, count_only: 3, no_place: 9, admin_raw: 3, maintenance: 6 });
   });
 });
