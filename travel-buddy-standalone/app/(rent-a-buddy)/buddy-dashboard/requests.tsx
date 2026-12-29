@@ -21,7 +21,7 @@ import { color, space, radius, type as t, icon, avatar, dot } from '../../../src
 import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyBooking } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, changeNotice, findLate, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { bookingErrorCopy, changeNotice, changeRefusedCopy, findLate, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { showClock } from '../../../src/lib/meetupTime.ts'; import { typedNumber } from '../../../src/lib/typedNumber.ts';
 
 const DECLINE_REASONS = [
@@ -555,7 +555,7 @@ export default function BuddyRequests() {
       if (!res.ok) {
         if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
         if (noReply(res)) { unsure.current.set(id, { payload, at, gaveUpAt: Date.now() }); void findSuggestion(booking); return; } // the look takes a while: other requests can be answered meanwhile
-        if (res.error === 'invalid_location') { unsent.current.set(id, payload); setSuggestBooking(booking); Alert.alert('Choose a public place', 'Nothing was sent. The meeting has to be at a public place, such as a hotel lobby, a landmark or a café.'); return; } Alert.alert('Error', bookingErrorCopy(res.error, 'Could not send suggestion.'));
+        if (res.error === 'invalid_location') { unsent.current.set(id, payload); setSuggestBooking(booking); Alert.alert('Choose a public place', 'Nothing was sent. The meeting has to be at a public place, such as a hotel lobby, a landmark or a café.'); return; } Alert.alert('Error', bookingErrorCopy(res.error, changeRefusedCopy(res.error, 'Could not send suggestion.')));
         return;
       }
       unsent.current.delete(id);

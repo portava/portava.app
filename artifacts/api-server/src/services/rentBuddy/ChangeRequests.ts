@@ -18,6 +18,12 @@ export type Refusal = { status: number; body: Record<string, unknown> };
 const NOT_INSTALLED = ["PGRST202", "42883", "SCHEMA_MISSING", "SCHEMA_UNKNOWN"];
 /** PostgreSQL ended the transaction because two of them waited for each other. Nothing of it is written, and the other one goes on. */
 const ENDED = ["40P01", "40001"];
+/** The answer of `call`, which is sent again, twice at most, when the database ended it. For a call that looks at everything again. */
+export async function repeatWhenEnded<T extends { error: { code?: string } | null } = any>(call: () => PromiseLike<T>): Promise<T> {
+  let answer = await call();
+  for (let again = 0; again < 2 && ENDED.includes(answer.error?.code ?? ""); again += 1) answer = await call();
+  return answer;
+}
 /** The same after a limit on the wait or on the time: nothing is written, but the lock may still be held. */
 const WAITED_TOO_LONG = ["55P03", "57014"];
 /** What the database refuses has a code. Without one, or when its gateway lost the connection to it (PGRST001), the reply is lost and the work may be done. */
@@ -39,7 +45,8 @@ const NOT_POSSIBLE: Record<string, string> = {
 export const changeNotPossible = (outcome: string | undefined): Refusal | null =>
   outcome && NOT_POSSIBLE[outcome] ? refuse(409, "change_not_possible", `${NOT_POSSIBLE[outcome]} Suggest another change.`) : null;
 
-const unusable = (outcome = "unusable") => refuse(409, "change_request_unusable", `${NOT_POSSIBLE[outcome]} Decline it and suggest another change.`);
+/** The same for a request that is on file. */
+export const unusable = (outcome = "unusable") => refuse(409, "change_request_unusable", `${NOT_POSSIBLE[outcome]} Decline it and suggest another change.`);
 
 /** A notice about one request. Two requests of a booking are told apart, and the same answer is told once. */
 export const aboutChange = (requestId: string) => ({ sourceType: "booking_change_request", sourceId: requestId });
@@ -116,12 +123,10 @@ type Decided = { ok: true }
   | { ok: false; refusal?: Refusal; blockedDay?: string; failure?: Failure };
 
 export async function decideBookingChange(db: SupabaseClient, answer: ChangeAnswer): Promise<Decided> {
-  const decide = () => db.rpc("rab_decide_booking_change", {
+  const { data, error } = await repeatWhenEnded(() => db.rpc("rab_decide_booking_change", {
     p_actor: answer.actor, p_booking: answer.bookingId, p_request: answer.requestId, p_decision: answer.decision,
     p_note: answer.note ?? null, p_layover: answer.layover ?? null,
-  });
-  let { data, error } = await decide();
-  if (error && ENDED.includes(error.code)) ({ data, error } = await decide()); // it looks at everything again, so this is safe
+  }));
   if (replyLost(error)) return afterLostReply(db, answer, error!);
   if (error || !data?.outcome) {
     if (!error || [...NOT_INSTALLED, ...ENDED, ...WAITED_TOO_LONG].includes(error.code)) return { ok: false, refusal: tryLater("Changes to a booking cannot be answered at the moment. Please try again shortly."), ...(error ? { failure: error } : {}) };

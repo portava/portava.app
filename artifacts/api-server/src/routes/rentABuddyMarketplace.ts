@@ -107,7 +107,7 @@ import { isKillSwitchEngaged, engagedRabBookingKillSwitch } from "../lib/feature
 // rentABuddy.ts (which already gates its own 70 handlers with it). Imported
 // rather than re-implemented so this router cannot drift from the meaning of
 // `rent_buddy_enabled`. See its doc comment for why admin routes are exempt.
-import { accumulateBookingTip, getUserLimits, enforceBookingCreationGates, deriveServiceCountry, fetchAllBuddyBookingRows, fetchAllBuddyTipRows, requireRentBuddyEnabled, findBlockingAvailabilityException, sendBuddyUnavailable } from "./rentABuddy.js";
+import { accumulateBookingTip, getUserLimits, enforceBookingCreationGates, deriveServiceCountry, fetchAllBuddyBookingRows, fetchAllBuddyTipRows, requireRentBuddyEnabled, findBlockingAvailabilityException, sendBuddyUnavailable, changeMayBeMade, travelerLimitRefusal } from "./rentABuddy.js";
 import {
   calculateCompatibilityScore,
   rankBuddies,
@@ -116,7 +116,7 @@ import {
 } from "../services/rentBuddy/CompatibilityScoreService.js";
 import { NotificationPreferenceService } from "../services/notifications/NotificationPreferenceService.js";
 import { notifyWaitlistedTravelers, tellBuddyPerson } from "../services/notifications/buddyNotices.js";
-import { syncFavoritesCount } from "../services/rentBuddy/ReliabilityCounters.js";
+import { syncFavoritesCount } from "../services/rentBuddy/ReliabilityCounters.js"; import { repeatWhenEnded } from "../services/rentBuddy/ChangeRequests.js";
 import { ADDON_ALLOWED_STATUSES, UPCOMING_STATUSES } from "../lib/rentBuddyBookingStatus.js"; import { REQUEST_NOTE_WORDS } from "../lib/rentaBuddyScanner.js";
 import {
   getPricingSuggestion,
@@ -398,12 +398,12 @@ router.post("/rent-a-buddy/admin/turnover-policy", async (req, res) => {
     )
   )
     return res.status(400).json({ error: "invalid_turnover" }); if (await refusedOwnBuddy(req, res, admin.sc, admin.userId, "rent_buddy_profiles", buddyId)) return;
-  const { error } = await admin.sc.rpc("rab_set_turnover", {
+  const { error } = await repeatWhenEnded(() => admin.sc.rpc("rab_set_turnover", {
     p_buddy: buddyId,
     p_version: sourceVersion,
     p_before: beforeSeconds,
     p_after: afterSeconds,
-  });
+  }));
   if (error?.message === "inventory_revision_conflict") return res.status(409).json({ error: error.message });
   if (error) return sendError(res, "degraded_unavailable", "The turnover policy could not be saved.");
   return res.json({ sourceVersion });
@@ -1843,7 +1843,7 @@ router.post("/rent-a-buddy/packages/:packageId/book", async (req, res) => {
   // User limits
   const { data: limits } = await svc.from("rent_buddy_user_limits").select("*").eq("user_id", user.id).maybeSingle();
   const l = limits as any;
-  if (l?.rent_buddy_disabled || l?.traveler_booking_disabled) return sendError(res, 'forbidden', "Booking is currently disabled for your account.");
+  if (l?.rent_buddy_disabled || l?.traveler_booking_disabled) return sendError(res, 'forbidden', "Booking is currently disabled for your account."); const beyondLimits = travelerLimitRefusal(l, { category: p.category, durationH: Number(p.duration_h), paymentMode: "full_in_app" }); if (beyondLimits) return res.status(403).json({ error: "access_limited", message: beyondLimits }); // how it is paid is settled below
 
   // Shared booking-CREATION safety gates (audit RAB-2). Booking a package INSERTs
   // a booking, so it must clear the same launch-control (age/DOB/ID/phone), block
@@ -2031,7 +2031,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/addons", async (req, res) => {
   }
 
   const ids = z.array(z.string().uuid()).min(1).safeParse(req.body?.addonIds);
-  if (!ids.success) return sendError(res, "invalid_payload", "Select valid add-ons.");
+  if (!ids.success) return sendError(res, "invalid_payload", "Select valid add-ons."); if (!await changeMayBeMade(svc, res, user.id, bookingId, [{ field: "addons", proposed: { ids: ids.data } }])) return; // it costs more with them
 
   // Never fall back to separate writes. An acceptance or retry must see both
   // the line items and the new price, or neither.

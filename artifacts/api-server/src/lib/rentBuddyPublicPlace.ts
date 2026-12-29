@@ -35,8 +35,8 @@ export function isPrivatePlace(place: unknown): boolean {
  * Why a booking is refused for its meeting place, as a sentence, or null when it is not.
  *
  * The place has to be public for nightlife, and with every Buddy whose profile has `new_buddy_public_only`.
- * A booking that names no place is not refused here. Every path that creates a booking asks this one function:
- * enforceBookingCreationGates does, and so does the short request in rentABuddySpec.ts, which does not run that stack.
+ * A booking that names no place is not refused here. Every path that creates a booking asks this one function,
+ * because each of them runs enforceBookingCreationGates.
  */
 export function privatePlaceRefusal(
   buddyProfile: { new_buddy_public_only?: boolean | null } | null | undefined,

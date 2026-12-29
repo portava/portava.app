@@ -1,24 +1,22 @@
 import { bookingChangeRefusal } from "../lib/bookingChangeRefusal.js";
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { optionalUser, requireUser, sendError } from "../lib/http.js"; import { buddyAccountOpen, offerAudience } from "../lib/buddyOfferAudience.js";
+import { optionalUser, requireUser, sendError } from "../lib/http.js"; import { offerAudience } from "../lib/buddyOfferAudience.js";
 import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { leaveOutOwnCases, logOwnCasesNobodyReads, ownCasesOr500, refusedOwnDecision, refusedOwnRow, refusedOwnBuddy } from "../lib/adminOwnCases.js";
 import { getServiceClient } from "../lib/supabase.js"; import { SETTINGS_DATE } from "../lib/buddyAvailabilitySettings.js";
 // requireRentBuddyEnabled is the lane's ONE master-switch guard, defined in
 // rentABuddy.ts (which already gates its own 70 handlers with it). Imported
 // rather than re-implemented so this router cannot drift from the meaning of
 // `rent_buddy_enabled`. See its doc comment for why admin routes are exempt.
-import { findBlockingAvailabilityException, sendBuddyUnavailable, getUserLimits, deriveServiceCountry, resolveLaunchControlFromRows, requireRentBuddyEnabled, recordBookingEvent, NO_SHOW_REPORTABLE_STATUSES, enforceCityRestrictions, refuseKnownMinorTraveler } from "./rentABuddy.js";
+import { findBlockingAvailabilityException, sendBuddyUnavailable, getUserLimits, deriveServiceCountry, requireRentBuddyEnabled, recordBookingEvent, NO_SHOW_REPORTABLE_STATUSES, enforceBookingCreationGates, refuseKnownMinorTraveler, travelerLimitRefusal, storedHours, isLength, NO_LENGTH, scanForPolicyViolations, applyPolicySeverity } from "./rentABuddy.js"; import { notifyBookingParty } from "../lib/bookingNotify.js"; import { splitBookingPayment } from "../services/rentBuddy/PricingService.js";
 import { adjustBuddyCounter } from "../services/rentBuddy/ReliabilityCounters.js";
 import { requireBookingKyc, MARKET_DECIDED_LATER } from "../lib/rentBuddyKycGate.js";
 import { TRAINING_CHECKLIST_ITEMS } from "./rentABuddy.js";
 import { isKillSwitchEngaged, engagedRabBookingKillSwitch } from "../lib/featureFlags.js";
 import { checkRentBuddyAccess } from "./rentABuddyRollout.js";
-import { loadTravelerIdentity } from "../lib/travelerVerification.js";
-import { isPrivatePlace, privatePlaceRefusal } from "../lib/rentBuddyPublicPlace.js"; import { LONGEST_PLACE, insertWithPlace, placeIn, placeOf } from "../lib/rentBuddyMeetingPlace.js";
+import { isPrivatePlace } from "../lib/rentBuddyPublicPlace.js"; import { LONGEST_PLACE, insertWithPlace, placeIn, placeOf } from "../lib/rentBuddyMeetingPlace.js";
 import { normalizeLaunchControlKey, upsertLaunchControlRow } from "../lib/rentBuddyLaunchControls.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
-import { isBlockedBetween } from "../lib/blockGuard.js";
 import { notifyWaitlistedTravelers, tellBuddyPerson } from "../services/notifications/buddyNotices.js";
 import { affectedRows } from "../lib/affectedRows.js"; import { stopPaymentsOf } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
 
@@ -27,13 +25,6 @@ const router = Router();
 function sc(fallback?: any) {
   return getServiceClient() ?? fallback;
 }
-
-// ── Launch-control resolution (A1) ─────────────────────────────────────────────
-// The shorthand loads every launch control once and resolves precedence with the
-// SHARED resolver exported from rentABuddy.ts (resolveLaunchControlFromRows), so
-// "which control applies" can never drift from the canonical booking path. This
-// in-memory form also avoids the `.is("col", null)` builder call that several
-// route paths' fakes do not implement.
 
 // ── buddy_services ─────────────────────────────────────────────────────────────
 
@@ -396,6 +387,7 @@ router.delete("/me/buddy-availability-exceptions/:exceptionId", asyncHandler(asy
 
 // POST /api/rent-a-buddy/buddies/:buddyId/request — create a booking targeting a specific buddy
 // Also accessible at /api/buddies/:buddyId/request via app.ts URL alias
+const PUBLIC_FIRST = "First meetup must be at a public location (hotel lobby, airport, coffee shop, landmark, etc.). Private rooms and private homes are not allowed.";
 router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
@@ -425,9 +417,9 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
 
   const { buddyId } = req.params;
   const {
-    bookingDate, durationH, city, category, notes, groupSize,
+    bookingDate, startTime, durationH: askedLength, city, category, notes, groupSize,
     paymentMode = "full_in_app", meetupType, meetupLocation,
-  } = req.body ?? {};
+  } = req.body ?? {}, durationH = storedHours(askedLength);
   // NOTE: `countryCode` is intentionally NOT read from the body — the service
   // country is derived server-side from the buddy (below), so the client cannot
   // assert a false country to dodge that country's launch controls.
@@ -435,6 +427,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
   const rolloutAccess = await checkRentBuddyAccess({
     sc: serviceClient, userId: user.id,
     city, category, action: "book", groupSize,
+    paymentMode, meetupType: meetupType ?? meetupLocation?.type,
   });
   if (!rolloutAccess.allowed) {
     return res.status(rolloutAccess.httpStatus).json({ error: rolloutAccess.code, message: rolloutAccess.message });
@@ -448,33 +441,19 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
     });
   }
 
-  // ── Verified-minor refusal (IDF-25 / IDF-27) ───────────────────────────────
-  // OUTSIDE the launch-control block below, and in the same position the
-  // canonical path puts it (rentABuddy.ts, enforceBookingCreationGates: after
-  // kill switch / rollout / limits, before launch controls).
-  //
-  // THIS IS THE WHOLE FIX. Every age check this route had lived inside
-  // `if (launchCtrl) { … }`, so with `rent_buddy_launch_controls` EMPTY the
-  // route fell past the deny-by-default branch — which only fires when rows
-  // exist — straight to the insert, and seated a booking for a traveller whose
-  // government document says they are a minor. The canonical route refuses that
-  // booking with no launch control involved, and rentABuddy.ts:1735 states the
-  // invariant this was breaking: "no creation path may seat a booking that
-  // POST /rent-a-buddy/bookings would refuse."
-  //
-  // Exposure was LATENT rather than live — production holds 13 launch-control
-  // rows, so the empty-table branch is not reachable there today — and the
-  // shared helper is called rather than copied so this alias cannot drift from
-  // the canonical refusal again.
+  // A traveler whose document says they are a minor is refused before the fields of the request are checked.
   if (!await refuseKnownMinorTraveler(serviceClient, res, user.id)) return;
 
   // Required field validation
-  if (!bookingDate || !durationH || !city || !category) {
+  if (!bookingDate || !askedLength || !city || !category) {
     return res.status(400).json({
       error: "invalid_payload",
       message: "bookingDate, durationH, city, and category are required.",
     });
   }
+  if (!isLength(askedLength)) return sendError(res, "invalid_payload", NO_LENGTH);
+  const beyondLimits = travelerLimitRefusal(limits, { category, durationH, paymentMode });
+  if (beyondLimits) return res.status(403).json({ error: "access_limited", message: beyondLimits });
 
   // Self-booking prevention
   const { data: ownProfile } = await serviceClient
@@ -490,7 +469,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
   // country can be derived server-side from the buddy (never the client body).
   const { data: bp } = await serviceClient
     .from("rent_buddy_profiles")
-    .select("id, user_id, status, admin_status, verified, categories, country, new_buddy_public_only")
+    .select("*")
     .eq("id", buddyId)
     .maybeSingle();
 
@@ -507,171 +486,59 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
   const buddyUserId: string | null = (bp as any).user_id ?? null;
   if (buddyUserId && buddyUserId === auth.user.id) {
     return res.status(409).json({ error: "self_booking_not_allowed", message: "You cannot book yourself as a Buddy." });
-  } if (!await requireVerifiedBookingParties(serviceClient, res, { travelerId: auth.user.id, buddyUserId })) return; // both people: current REAL identity, adult, not restricted (foot of file)
-
-  // Block-table enforcement — traveler must not be blocked by, or have blocked, the buddy's user.
-  //
-  // FAIL-CLOSED, shape 1 (lib/exclusionSet.ts): one booking request, one pair,
-  // so an unreadable `blocks` table refuses this request only. The old pair of
-  // `.maybeSingle()` reads was fail-open twice: a resolved DB error left both
-  // `.data` null ("not blocked"), and maybeSingle additionally RAISES on >1 row,
-  // so a mutual block produced the same null. This alias must refuse exactly
-  // where the canonical POST /rent-a-buddy/bookings refuses.
-  if (buddyUserId && (await isBlockedBetween(serviceClient, auth.user.id, buddyUserId))) {
-    return res.status(403).json({ error: "blocked", message: "You cannot book this Buddy." });
   }
-  if (buddyUserId && !await buddyAccountOpen(serviceClient, res, auth.user.id, buddyUserId)) return; // banned, suspended or being deleted: the offer itself does not say so
   // Category availability check
   const buddyCategories: string[] = (bp as any).categories ?? [];
   if (buddyCategories.length > 0 && !buddyCategories.includes(category)) {
     return res.status(422).json({ error: "category_not_offered", message: `This buddy does not offer the '${category}' category.` });
   }
 
-  // ── A1: Launch-control gate (age / ID / phone / full-payment) ───────────────
-  // This shorthand alias INSERTs a booking but never enforced launch controls,
-  // so a traveler blocked on the canonical POST /rent-a-buddy/bookings by the
-  // age gate (min_age / nightlife_min_age), require_id_verification,
-  // require_phone_verification or full_payment_required could still book here.
-  // Mirror of rentABuddy.ts:1079-1116, powered by the SHARED resolver and the
-  // server-derived service country. Additive: when no launch control matches
-  // nothing changes for a compliant traveler.
   const serviceCountry = deriveServiceCountry(bp); if (!await requireBookingKyc(serviceClient, res, serviceCountry)) return; // P-1: identity coverage for the booking's service country
-  {
-    // FAIL CLOSED on an unreadable table. supabase-js RESOLVES on a DB error, so
-    // `{ data: null }` becomes `[]` below — byte-identical to "no launch control
-    // is configured anywhere". That is the permissive answer at an admin policy
-    // gate: it waives the server-derived-country requirement immediately below
-    // AND every age / ID / phone / full-payment rule an admin has set for this
-    // region. The canonical POST /rent-a-buddy/bookings refuses this booking
-    // (sendLaunchControlsUnavailable, 503 + retryable); this alias must refuse
-    // exactly where the canonical route refuses.
-    const { data: launchRows, error: launchRowsErr } = await serviceClient
-      .from("rent_buddy_launch_controls")
-      .select("*");
-    if (launchRowsErr) {
-      return res.status(503).json({
-        error: "restrictions_unavailable",
-        retryable: true,
-        message: "Booking availability for this location could not be verified right now. Please try again shortly.",
-      });
-    }
+  // Both people, blocks, launch controls, city restrictions, nightlife and the meeting place: as for POST /rent-a-buddy/bookings.
+  if (!await enforceBookingCreationGates({
+    sc: serviceClient, res, userId: user.id, buddyProfile: bp,
+    city, countryCode: serviceCountry, category, meetupLocation, meetupType, paymentMode, groupSize,
+  })) return;
 
-    // Fail closed on unresolved country — same invariant as the canonical gate
-    // (rentABuddy.ts:1098-1111). Now that the country is server-derived and
-    // reliable, refuse rather than seat a booking under unknown country policy
-    // whenever ANY launch control is configured.
-    if (!serviceCountry && (launchRows ?? []).length > 0) {
-      return res.status(400).json({
-        error: "invalid_payload",
-        message: "This buddy has no registered country, so booking policy cannot be verified for this location.",
-      });
-    }
-
-    const launchCtrl = resolveLaunchControlFromRows(launchRows ?? [], {
-      city, countryCode: serviceCountry ?? undefined, category,
-    });
-    if (launchCtrl) {
-      if (!launchCtrl.enabled) {
-        return launchCtrl.waitlistOnly
-          ? res.status(403).json({ error: "waitlist_only", message: "Rent a Buddy bookings for this location are currently waitlist-only. Join the waitlist to be notified when it opens." })
-          : res.status(403).json({ error: "location_unavailable", message: "Rent a Buddy is not yet available in this location or category." });
-      }
-      // Traveller identity comes from `profiles`, NOT rent_buddy_profiles.
-      const travIdentity = await loadTravelerIdentity(serviceClient, auth.user.id);
-      if (launchCtrl.requireIdVerification && !travIdentity.idVerified) {
-        return res.status(403).json({ error: "verification_required", message: "ID verification is required to book in this location. Please verify your ID to continue." });
-      }
-      if (launchCtrl.requirePhoneVerification && !travIdentity.phoneVerified) {
-        return res.status(403).json({ error: "verification_required", message: "Phone verification is required to book in this location. Please verify your phone number to continue." });
-      }
-      // Missing DOB is an explicit block — age cannot be verified without it.
-      //
-      // The two OTHER ways `travIdentity.age` becomes null are handled above and
-      // are checked here as well rather than left to ordering: a verified minor
-      // and an unreadable `identity_verifications` must never reach this branch,
-      // because this message says the user's date of birth is missing and in
-      // both of those cases it is on file. `refuseKnownMinorTraveler` has
-      // already returned for both; this is the belt to its braces, and it is
-      // what keeps the message honest if the two are ever reordered.
-      if (travIdentity.verificationUnreadable) {
-        return res.status(503).json({
-          error: "age_verification_unavailable",
-          message: "Your age could not be verified right now. Please try again shortly.",
-        });
-      }
-      if (travIdentity.verifiedMinor) {
-        return res.status(403).json({
-          error: "age_requirement",
-          message: "Rent a Buddy bookings are only available to users aged 18 and over.",
-        });
-      }
-      if (travIdentity.age === null) {
-        return res.status(403).json({ error: "age_verification_required", message: "Date of birth verification is required to make a booking in this location." });
-      }
-      const minAge = category === "nightlife" ? launchCtrl.nightlifeMinAge : launchCtrl.minAge;
-      if (travIdentity.age < minAge) {
-        return res.status(403).json({
-          error: "age_requirement",
-          message: category === "nightlife"
-            ? `Nightlife bookings require you to be at least ${minAge} years old.`
-            : `You must be at least ${minAge} years old to book in this location.`,
-        });
-      }
-      if (launchCtrl.fullPaymentRequired && paymentMode !== "full_in_app") {
-        return res.status(403).json({ error: "payment_mode_required", message: "Full in-app payment is required for this location." });
-      }
-
-    } else if ((launchRows ?? []).length > 0) {
-      // DENY BY DEFAULT, matching enforceBookingCreationGates. Launch controls
-      // are configured but none matches this city/country/category, which means
-      // an admin has not opened this combination. The canonical route refuses
-      // here; this alias used to seat the booking, so a region an admin had
-      // simply not listed was bookable through the shorthand and not through
-      // the main route.
+  // ── C1: per-user forced public meetup ─────────────────────────────────────
+  // rent_buddy_user_limits.public_meetup_required is written by the auto-
+  // restriction / admin-PATCH / force-public-meetup paths but no booking path
+  // read it, so a user restricted to public meetups could still book a private
+  // one here. Fail closed: a restricted user must affirmatively declare a
+  // public meetup (the public-meetup form), or the booking is refused.
+  if (limits?.public_meetup_required) {
+    const declaredType: string | null =
+      (typeof meetupType === "string" ? meetupType : null) ??
+      (meetupLocation && typeof meetupLocation === "object" ? ((meetupLocation as any).type ?? null) : null);
+    const meetupText: string | null = typeof meetupLocation === "string" ? meetupLocation : null;
+    const declaresPublicMeetup =
+      declaredType === "public" && !isPrivatePlace(meetupText);
+    if (!declaresPublicMeetup) {
       return res.status(403).json({
-        error: "location_unavailable",
-        message: "Rent a Buddy is not yet available in this location or category.",
+        error: "public_meetup_required",
+        message: "Your account requires all Rent a Buddy meetups to start at a public location. Please book using the public-meetup option.",
       });
-    }
-
-    // ── City/category restrictions (admin policy — fail CLOSED) ───────────────
-    // THE GAP. rent_buddy_city_restrictions was read by
-    // enforceBookingCreationGates and by nothing else, and this route does not
-    // run that gate stack — so `require_public_meetup`, `disable_deposit_cash`
-    // and `require_full_in_app` were enforced on POST /rent-a-buddy/bookings,
-    // on rebook, on offer-accept and on package-book, and ignored here. A
-    // traveller refused a private meetup or a cash split by the canonical route
-    // could seat exactly that booking through /api/buddies/:buddyId/request.
-    // Same helper, same refusals, same fail-closed load error.
-    if (!await enforceCityRestrictions({
-      sc: serviceClient, res, city, category, meetupLocation, meetupType, paymentMode,
-    })) return;
-
-    // ── C1: per-user forced public meetup ─────────────────────────────────────
-    // rent_buddy_user_limits.public_meetup_required is written by the auto-
-    // restriction / admin-PATCH / force-public-meetup paths but no booking path
-    // read it, so a user restricted to public meetups could still book a private
-    // one here. Fail closed: a restricted user must affirmatively declare a
-    // public meetup (the public-meetup form), or the booking is refused.
-    if (limits?.public_meetup_required) {
-      const declaredType: string | null =
-        (typeof meetupType === "string" ? meetupType : null) ??
-        (meetupLocation && typeof meetupLocation === "object" ? ((meetupLocation as any).type ?? null) : null);
-      const meetupText: string | null = typeof meetupLocation === "string" ? meetupLocation : null;
-      const declaresPublicMeetup =
-        declaredType === "public" && !isPrivatePlace(meetupText);
-      if (!declaresPublicMeetup) {
-        return res.status(403).json({
-          error: "public_meetup_required",
-          message: "Your account requires all Rent a Buddy meetups to start at a public location. Please book using the public-meetup option.",
-        });
-      }
     }
   }
-  const privatePlace = privatePlaceRefusal(bp, category, meetupLocation, meetupType); if (privatePlace) return res.status(400).json({ error: "invalid_location", message: privatePlace }); // as in enforceBookingCreationGates
+
+  // The rules of the checkout for a new Buddy that are not in the shared gates, and its look at the notes.
+  const page = bp as any;
+  if (page.new_buddy_public_only) {
+    if (isPrivatePlace(city)) return res.status(400).json({ error: "invalid_location", message: PUBLIC_FIRST });
+    if (durationH > page.new_buddy_max_hours) return res.status(400).json({ error: "duration_exceeded", message: `New Buddies can accept a maximum of ${page.new_buddy_max_hours} hours per booking.` });
+  }
+  if (notes) {
+    const matches = await scanForPolicyViolations({ sc: serviceClient, text: notes, sourceType: "booking_note", flaggedUserId: user.id });
+    await applyPolicySeverity({ sc: serviceClient, userId: user.id, matches });
+    if (matches.some((m) => m.severity === "critical" || m.severity === "high")) return res.status(400).json({ error: "policy_violation", message: "Your booking note contains content that violates Rent a Buddy policy. Please review our policy and try again." });
+  }
   // Blocked/vacation date enforcement
   const blocking = await findBlockingAvailabilityException(serviceClient, buddyId, bookingDate);
-  if (blocking) return sendBuddyUnavailable(res, blocking.exception_type); const meetingPlace = placeIn(meetupLocation); if (isPrivatePlace(meetingPlace)) return res.status(400).json({ error: "invalid_location", message: "First meetup must be at a public location (hotel lobby, airport, coffee shop, landmark, etc.). Private rooms and private homes are not allowed." }); if ((meetingPlace?.length ?? 0) > LONGEST_PLACE) return res.status(400).json({ error: "invalid_appointment", message: `The meeting place can have ${LONGEST_PLACE} characters at most.` });
+  if (blocking) return sendBuddyUnavailable(res, blocking.exception_type); const meetingPlace = placeIn(meetupLocation); if (isPrivatePlace(meetingPlace)) return res.status(400).json({ error: "invalid_location", message: PUBLIC_FIRST }); if ((meetingPlace?.length ?? 0) > LONGEST_PLACE) return res.status(400).json({ error: "invalid_appointment", message: `The meeting place can have ${LONGEST_PLACE} characters at most.` });
+
+  // The price of the checkout: the Buddy's rate for these hours, all of it in the app or all of it in cash.
+  const totalUsd = Math.round(Number(page.hourly_rate_usd ?? 0) * durationH * 100) / 100;
+  const { depositUsd, cashBalanceUsd } = splitBookingPayment(totalUsd, paymentMode === "deposit_plus_cash" ? "none" : "full");
 
   const now = new Date().toISOString();
   const { data, error } = await insertWithPlace(meetingPlace, (place) => serviceClient
@@ -680,6 +547,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
       traveler_id: auth.user.id,
       buddy_id: buddyId,
       booking_date: bookingDate,
+      start_time: startTime ?? null,
       duration_h: durationH,
       city,
       country_code: serviceCountry,
@@ -687,8 +555,10 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
       notes: notes ?? null,
       group_size: groupSize ?? 1,
       route_plan: [],
-      total_usd: 0,
-      deposit_usd: 0,
+      payment_mode: paymentMode,
+      total_usd: totalUsd,
+      deposit_usd: depositUsd,
+      cash_balance_usd: cashBalanceUsd,
       status: "pending", expires_at: new Date(Date.parse(now) + 48 * 3600 * 1000).toISOString(), // the canonical and rebook routes' 48 h answer window; without it the sweeper never expires the request
       created_at: now,
       updated_at: now,
@@ -700,9 +570,16 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
 
   // Estimated earnings-ledger row — the third of the three booking-creation
   // paths that never wrote one. See lib/rentBuddyEarningsLedger.ts.
-  if (data) await createEarningsLedgerEntry(serviceClient, data, buddyId).catch(() => {});
+  if (data) {
+    await createEarningsLedgerEntry(serviceClient, data, buddyId).catch(() => {});
+    recordBookingEvent(serviceClient, req.log, {
+      booking_id: data.id, actor_user_id: user.id, event: "request_created", from_status: null, to_status: "pending",
+      metadata: { city, category, durationH },
+    });
+    if (buddyUserId) await notifyBookingParty(serviceClient, buddyUserId, "rent_buddy.booking_requested", data.id);
+  }
 
-  return res.status(201).json({ booking: data });
+  return res.status(201).json({ booking: toPartyBookingRow(data) });
 }));
 
 // ── safety check-in ────────────────────────────────────────────────────────────
@@ -2509,12 +2386,7 @@ router.post("/rent-a-buddy/admin/payouts/:payoutId/release", asyncHandler(async 
 
 export default router;
 
-// ── Two-sided identity eligibility (appended at the foot so every cited line keeps its number) ──
-// The fifth booking-creation path calls the SAME helper the shared gate stack
-// (rentABuddy.ts enforceBookingCreationGates) calls, on the line after the
-// self-booking guard, so this alias cannot seat a booking the canonical route
-// refuses (owner 2026-10-04: no unverified bookings, no tester bypass).
-import { requireVerifiedBookingParties } from "../lib/rentBuddyIdentityEligibility.js"; import { isGroupSize, NO_PARTY_SIZE } from "../lib/buddyPackageEdit.js";
+import { isGroupSize, NO_PARTY_SIZE } from "../lib/buddyPackageEdit.js";
 
 // ── Lead ruling D-B-RESNOTE (2026-10-07), appended at the foot so every cited line above keeps its number ──
 // The moderator's `admin_notes` on a safety event never reaches a booking party.

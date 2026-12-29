@@ -293,6 +293,8 @@ const CHANGE_REFUSED_COPY: Record<string, string> = {
   request_expired: "The time to answer this booking request is over, so it can't be changed any more.",
   invalid_transition: "This booking can't be changed any more, so nothing was changed. Check the booking to see where it stands.",
   buddy_unavailable: "The Buddy doesn't take bookings on that day, so nothing was changed. Suggest another day.",
+  // The page or the account of one of the two is closed. No other day or time helps, and nobody is told which of the two it is.
+  booking_party_unavailable: "This booking can't be changed at the moment, so nothing was changed. You can still cancel it.",
   precondition_unavailable: "This isn't possible at the moment, so nothing was changed. Please try again in a few minutes.",
 };
 export const changeRefusedCopy = (code: string | null | undefined, fallback: string): string => (code && CHANGE_REFUSED_COPY[code]) || fallback;

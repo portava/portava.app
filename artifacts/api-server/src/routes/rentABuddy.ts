@@ -197,7 +197,7 @@ function recordBookingEvent(
     );
 }
 
-async function scanForPolicyViolations(opts: {
+export async function scanForPolicyViolations(opts: {
   sc: any;
   text: string;
   sourceType: string;
@@ -232,7 +232,7 @@ async function scanForPolicyViolations(opts: {
  * gating). Trust Score penalties are applied when admin CONFIRMS a flag,
  * not when the scanner runs.
  */
-async function applyPolicySeverity(opts: {
+export async function applyPolicySeverity(opts: {
   sc: any;
   userId: string;
   matches: PolicyMatch[];
@@ -1682,11 +1682,11 @@ function sendPreconditionUnavailable(res: any, message: string): void {
  * category. Sends the matching refusal and returns false when a restriction
  * blocks; returns true when nothing applies.
  *
- * Extracted from enforceBookingCreationGates so the ONE booking-creation path
- * that does not run that gate stack — rentABuddySpec's
+ * Extracted from enforceBookingCreationGates when ONE booking-creation path
+ * did not run that gate stack (it does now) — rentABuddySpec's
  * POST /rent-a-buddy/buddies/:buddyId/request, the shorthand the mobile client
- * reaches as /api/buddies/:buddyId/request — enforces the SAME restrictions
- * from the SAME code. It did not read this table at all, so
+ * reaches as /api/buddies/:buddyId/request — to have the SAME restrictions
+ * from the SAME code. That path did not read this table at all, so
  * `require_public_meetup`, `disable_deposit_cash` and `require_full_in_app`
  * were admin policy that one booking route honoured and another ignored: a
  * traveller refused a private meetup by POST /rent-a-buddy/bookings could seat
@@ -1815,7 +1815,7 @@ export async function enforceBookingCreationGates(opts: {
   meetupType?: string | null;
   applyKillSwitch?: boolean;
   applyRollout?: boolean;
-  applyLimits?: boolean; layoverContext?: LayoverBuddyBookingContext | null;
+  applyLimits?: boolean; layoverContext?: LayoverBuddyBookingContext | null; /** A layover booking that is made already gets other terms: it has its certificate from the change. */ change?: boolean;
 }): Promise<boolean> {
   const {
     sc: serviceClient, res, userId, buddyProfile,
@@ -1824,7 +1824,7 @@ export async function enforceBookingCreationGates(opts: {
     applyKillSwitch = false, applyRollout = false, applyLimits = false,
   } = opts;
 
-  if (category === 'layover' && !opts.layoverContext) { res.status(409).json({ error: 'layover_checkout_required', message: 'Choose a specialist from your active layover to check the current return deadline.' }); return false; }
+  if (category === 'layover' && !opts.layoverContext && !opts.change) { res.status(409).json({ error: 'layover_checkout_required', message: 'Choose a specialist from your active layover to check the current return deadline.' }); return false; }
   if (applyKillSwitch) {
     if (await isKillSwitchEngaged(serviceClient, 'disable_rent_buddy_booking')
         || await isKillSwitchEngaged(serviceClient, 'disable_rab_bookings')) {
@@ -2171,32 +2171,32 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
 
   const {
     buddyId, packageId, tripId, bookingDate, startTime,
-    durationH, groupSize = 1, city, meetupLocation, category, notes,
+    durationH: askedLength, groupSize = 1, city, meetupLocation, category, notes,
     paymentMode = "full_in_app",
-  } = req.body ?? {};
+  } = req.body ?? {}, durationH = storedHours(askedLength); // it is compared, priced and stored as this
   // NOTE: `countryCode` is intentionally NOT read from the request body. The
   // service country is derived server-side from the buddy being booked (below),
   // so a client cannot assert a false country to dodge that country's controls.
 
-  if (!buddyId || !bookingDate || !durationH || !city || !category) {
+  if (!buddyId || !bookingDate || !askedLength || !city || !category) {
     return res.status(400).json({ error: "invalid_payload", message: "buddyId, bookingDate, durationH, city, category are required." });
-  } if ((placeIn(meetupLocation)?.length ?? 0) > LONGEST_PLACE) return res.status(400).json({ error: "invalid_appointment", message: `The meeting place can have ${LONGEST_PLACE} characters at most.` });
+  } if (!isLength(askedLength)) return res.status(400).json({ error: "invalid_payload", message: NO_LENGTH }); if ((placeIn(meetupLocation)?.length ?? 0) > LONGEST_PLACE) return res.status(400).json({ error: "invalid_appointment", message: `The meeting place can have ${LONGEST_PLACE} characters at most.` });
 
-  if (limits?.cash_balance_disabled && paymentMode === "deposit_plus_cash") {
-    return res.status(403).json({ error: "access_limited", message: "Cash balance is unavailable. Full in-app payment is required." });
-  }
-
-  if (limits?.full_in_app_payment_required && paymentMode !== "full_in_app") {
-    return res.status(403).json({ error: "access_limited", message: "Full in-app payment is required for your account." });
-  }
-
-  if (limits?.nightlife_disabled && category === "nightlife") {
-    return res.status(403).json({ error: "access_limited", message: "Nightlife bookings are not available for your account." });
-  }
-
-  const maxDurMin = limits?.max_booking_duration_minutes;
-  if (maxDurMin && durationH * 60 > maxDurMin) {
-    return res.status(403).json({ error: "access_limited", message: `Max booking duration for your account is ${maxDurMin} minutes.` });
+  // What this account may book: its ways to pay, nightlife, and the longest
+  // booking. The same function holds for a change of a booking that is made
+  // (changeMayBeMade, at the foot of this file). It answers null, or why not
+  // in words for the owner of the account. The first limit that is passed is
+  // the one that is named.
+  const beyondLimits = travelerLimitRefusal(limits, {
+    category,
+    durationH,
+    paymentMode,
+  });
+  if (beyondLimits) {
+    return res.status(403).json({
+      error: "access_limited",
+      message: beyondLimits,
+    });
   }
 
   const { data: buddyProfile } = await serviceClient
@@ -2393,7 +2393,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
     if (typeof zone !== "string" || (fold !== undefined && fold !== 0 && fold !== 1) ||
         typeof meetupLocation !== "string" || !meetupLocation.trim() || meetupLocation.length > 400 ||
         !Number.isSafeInteger(reviewedMinor) || layoverContext || !Number.isSafeInteger(groupSize) || groupSize < 1 ||
-        !Number.isFinite(durationH) || durationH <= 0 || !Number.isInteger(durationH*10)) {
+        !Number.isFinite(askedLength) || durationH <= 0 || !Number.isInteger(askedLength*10)) {
       return res.status(400).json({ error: "invalid_appointment" });
     }
     const startsAt = exactStart;
@@ -3215,13 +3215,13 @@ router.post("/rent-a-buddy/bookings/:bookingId/appointment-actions", async (req,
   const positive = action === "accept" || action === "confirm";
   const proof = positive ? await positiveAppointmentProof(db,b,buddyId,res) : null;
   if (positive && !proof) return;
-  const { data, error } = await db.rpc("rab_quote_action", {
+  const { data, error } = await repeatWhenEnded(() => db.rpc("rab_quote_action", {
     ...command,
     p_version: proof?.version ?? null,
     p_valid_until: proof?.validUntil ?? null,
     p_provider: proof?.provider ?? null,
     p_party: proof?.party ?? null,
-  });
+  }));
   if (error) {
     if (error.code === "23P01") return res.status(409).json({ error: "schedule_conflict" });
     if (error.code === "P0001") return res.status(409).json({ error: error.message });
@@ -3522,7 +3522,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/suggest", async (req, res) => {
   if (unread && unread.code !== "22P02") return sendPreconditionUnavailable(res, "We could not read this booking. Please try again shortly."); if (!booking) return res.status(404).json({ error: "not_found" });
 
   const party = await requireBookingParty(serviceClient, booking, auth.user.id, res);
-  if (!party) return; if (isOneOf(AWAITING_BUDDY_STATUSES, (booking as any).status) && !answerWindowOpen(booking as any, Date.now())) return res.status(422).json({ error: "request_expired", message: "This booking request has expired; changes can no longer be suggested." }); // a suggestion is an answer too: same window as accept and decline (lib/rentBuddyAnswerWindow.ts)
+  if (!party) return; if (await mayNotWriteTo(serviceClient, res, booking, party)) return; if (isOneOf(AWAITING_BUDDY_STATUSES, (booking as any).status) && !answerWindowOpen(booking as any, Date.now())) return res.status(422).json({ error: "request_expired", message: "This booking request has expired; changes can no longer be suggested." }); // a suggestion is an answer too: same window as accept and decline (lib/rentBuddyAnswerWindow.ts)
 
   const suggestAllowedStatuses = ["pending", "requested", "confirmed", "scheduled"];
   if (!suggestAllowedStatuses.includes((booking as any).status)) {
@@ -3533,21 +3533,21 @@ router.post("/rent-a-buddy/bookings/:bookingId/suggest", async (req, res) => {
     });
   }
 
-  // A proposed date must not land on the buddy's blocked/vacation dates
   if (proposedDate !== undefined) {
     if (typeof proposedDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(proposedDate)) {
       return res.status(400).json({ error: "invalid_payload", message: "proposedDate must be an ISO date (YYYY-MM-DD)." });
     }
-    const blocking = await findBlockingAvailabilityException(serviceClient, (booking as any).buddy_id, proposedDate);
-    if (blocking) return sendBuddyUnavailable(res, blocking.exception_type);
   }
 
   const changes: Array<{ field: string; current: Record<string, unknown>; proposed: Record<string, unknown> }> = [];
   if (proposedDate) changes.push({ field: "date", current: { date: (booking as any).booking_date }, proposed: { date: proposedDate } });
   if (proposedTime) changes.push({ field: "start_time", current: { start_time: (booking as any).start_time }, proposed: { start_time: proposedTime } });
   if (proposedDurationH !== undefined && Number.isFinite(Number(proposedDurationH))) {
-    changes.push({ field: "duration_h", current: { duration_h: (booking as any).duration_h }, proposed: { duration_h: Number(proposedDurationH) } });
-  } const place = otherPlace(booking as any, proposedLocation); if (place && isPrivatePlace(place, (booking as any).category)) return res.status(400).json({ error: "invalid_location", message: "The meeting place must be public (hotel lobby, airport, coffee shop, landmark, etc.). Private rooms and private homes are not allowed." }); if (place && place.length > LONGEST_PLACE) return res.status(400).json({ error: "invalid_appointment", message: `The meeting place can have ${LONGEST_PLACE} characters at most.` }); /* no `current`: the place of the traveller stands on the booking alone, where an account deletion empties it */ if (place && await refusedForItsWords(serviceClient, res, bookingId, auth.user.id, place)) return; if (place) changes.push({ field: "meeting_place", current: {}, proposed: { meeting_place: place } }); if (changes.length === 0) return res.status(400).json({ error: "invalid_payload", message: "At least one proposed change is required." });
+    changes.push({ field: "duration_h", current: { duration_h: (booking as any).duration_h }, proposed: { duration_h: storedHours(proposedDurationH) } });
+  } const place = otherPlace(booking as any, proposedLocation); if (place && isPrivatePlace(place, (booking as any).category)) return res.status(400).json({ error: "invalid_location", message: "The meeting place must be public (hotel lobby, airport, coffee shop, landmark, etc.). Private rooms and private homes are not allowed." }); if (place && place.length > LONGEST_PLACE) return res.status(400).json({ error: "invalid_appointment", message: `The meeting place can have ${LONGEST_PLACE} characters at most.` }); /* no `current`: the place of the traveller stands on the booking alone, where an account deletion empties it */ if (place && await refusedForItsWords(serviceClient, res, bookingId, auth.user.id, place)) return; if (place) changes.push({ field: "meeting_place", current: {}, proposed: { meeting_place: place } }); if (changes.length === 0) return res.status(400).json({ error: "invalid_payload", message: "At least one proposed change is required." }); if (!await changeMayBeMade(serviceClient, res, auth.user.id, bookingId, changes)) return;
+  // A proposed date must not land on the buddy's blocked/vacation dates
+  const blocking = proposedDate ? await findBlockingAvailabilityException(serviceClient, (booking as any).buddy_id, proposedDate) : null;
+  if (blocking) return sendBuddyUnavailable(res, blocking.exception_type);
 
   // The write decides (RAB-05). rab_suggest_booking_changes stores every
   // changed field in ONE statement (all or none), under a lock on the booking
@@ -3927,8 +3927,8 @@ async function settleEndedSession({ serviceClient, booking, bookingId, auth }: E
 // Both the traveler and the buddy can call this to get the thread ID.
 
 // POST /api/rent-a-buddy/bookings/:bookingId/add-time
-// Traveler or buddy adds extra hours to an in-progress or confirmed booking and
-// emits a rent_buddy_extra_time system milestone on the thread.
+// Traveler or buddy adds extra hours to an in-progress or confirmed booking, where a longer
+// booking could be asked for and agreed on now (changeMayBeMade), and emits a rent_buddy_extra_time system milestone on the thread.
 router.post("/rent-a-buddy/bookings/:bookingId/add-time", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
@@ -3943,7 +3943,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/add-time", async (req, res) => {
 
   const { data: booking } = await serviceClient
     .from("rent_buddy_bookings")
-    .select("id, traveler_id, buddy_id, duration_h, status, rab_quote_version")
+    .select("id, traveler_id, buddy_id, category, duration_h, status, rab_quote_version")
     .eq("id", bookingId)
     .maybeSingle();
   if (!booking) return res.status(404).json({ error: "not_found" });
@@ -3969,9 +3969,9 @@ router.post("/rent-a-buddy/bookings/:bookingId/add-time", async (req, res) => {
 
   // The time and price of a reviewed appointment are agreed together (4202); a longer one is a new offer.
   if ((booking as any).rab_quote_version != null) return res.status(409).json({ error: "appointment_review_required" });
-
   // Added to the length that was read, or not at all: of two people adding an hour at once, neither is told of one that was lost.
-  const newDurationH = Number((booking as any).duration_h) + hours; if (seenDurationH !== undefined && Number(seenDurationH) !== Number((booking as any).duration_h)) return res.status(409).json({ error: "booking_changed", message: "The booking has another length by now. Check it and try again.", durationH: Number((booking as any).duration_h) });
+  const newDurationH = storedHours(Number((booking as any).duration_h) + hours); if (newDurationH <= Number((booking as any).duration_h)) return res.status(400).json({ error: "invalid_payload", message: "hours must be a positive number." }); if (seenDurationH !== undefined && Number(seenDurationH) !== Number((booking as any).duration_h)) return res.status(409).json({ error: "booking_changed", message: "The booking has another length by now. Check it and try again.", durationH: Number((booking as any).duration_h) });
+  const longer = { duration_h: newDurationH }; if ((booking as any).category === "layover") { const checked = await revalidateLayoverBuddyBooking(serviceClient, booking as any, { field: "duration_h", value: longer }); if (!checked.ok) return res.status(checked.status).json({ error: checked.reason }); } if (!await changeMayBeMade(serviceClient, res, auth.user.id, bookingId, [{ field: "duration_h", proposed: longer }])) return;
   const { data: added, error: addError } = await serviceClient
     .from("rent_buddy_bookings")
     .update({ duration_h: newDurationH, updated_at: new Date().toISOString() })
@@ -4299,7 +4299,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/route", async (req, res) => {
 
   const { data: bp } = await serviceClient
     .from("rent_buddy_profiles").select("id, user_id").eq("id", (booking as any).buddy_id).maybeSingle();
-  if (!bp || (bp as any).user_id !== auth.user.id) return res.status(403).json({ error: "forbidden" });
+  if (!bp || (bp as any).user_id !== auth.user.id) return res.status(403).json({ error: "forbidden" }); if (await mayNotWriteTo(serviceClient, res, booking, { buddyUserId: auth.user.id })) return;
 
   if (booking.rab_agenda_revision != null) {
     if(booking.rab_quote_version != null || !["pending","requested"].includes(booking.status))
@@ -4345,7 +4345,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/route-change", async (req, res) =
 
 
   const party = await requireBookingParty(serviceClient, booking, auth.user.id, res);
-  if (!party) return;
+  if (!party || await mayNotWriteTo(serviceClient, res, booking, party)) return; // the stops and the reason are words to the other one
 
   const versioned=booking.rab_agenda_revision != null;
   if (versioned && !z.array(agendaStop).min(1).max(24).safeParse(newStops).success)
@@ -4576,7 +4576,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/agenda", async (req, res) => {
       .maybeSingle();
     if (error) return res.status(503).json({ error: "agenda_unavailable" });
     if (!booking) return res.status(404).json({ error: "agenda_not_found" });
-    if (!(await requireBookingParty(db, booking, auth.user.id, res))) return;
+    const party = await requireBookingParty(db, booking, auth.user.id, res); if (!party || await mayNotWriteTo(db, res, booking, party)) return;
     await scanForPolicyViolations({
       sc: db,
       text: a.stops.map((s) => [s.name, s.notes].join(" ")).join(" "),
@@ -7341,7 +7341,7 @@ export interface ResolvedLaunchControl {
 /**
  * The SINGLE precedence order for "which launch control applies", most-specific
  * first. Every path that resolves a launch control — getLaunchControl() (DB) and
- * resolveLaunchControlFromRows() (in-memory, used by the /request shorthand) —
+ * resolveLaunchControlFromRows() (in-memory; no route asks it any more) —
  * builds its match order from THIS function so the two cannot drift. Mirrors the
  * `country → city → category` fallthrough the product owner specified. A control for a city without its country goes before the one of the country as well, but only closes: see onlyCloses.
  */
@@ -7373,8 +7373,8 @@ export function mapLaunchControlRow(data: any): ResolvedLaunchControl {
 }
 
 /**
- * Pure resolver over an already-loaded set of launch-control rows. Used by paths
- * that load all controls once (the /request shorthand) so the precedence + row
+ * Pure resolver over an already-loaded set of launch-control rows. The short request
+ * was its only user and runs enforceBookingCreationGates now. The precedence + row
  * mapping are IDENTICAL to the DB-backed getLaunchControl() below.
  */
 export function resolveLaunchControlFromRows(
@@ -9111,7 +9111,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/change-request", async (req, res)
   if (unread && unread.code !== "22P02") return sendPreconditionUnavailable(res, "We could not read this booking. Please try again shortly."); if (!booking) return res.status(404).json({ error: "not_found" });
 
   const party = await requireBookingParty(serviceClient, booking, auth.user.id, res);
-  if (!party) return;
+  if (!party || await mayNotWriteTo(serviceClient, res, booking, party)) return;
 
   // Same omission as the cancel guard above: "requested" was missing, so every
   // canonically-created booking 409'd here.
@@ -9124,14 +9124,12 @@ router.post("/rent-a-buddy/bookings/:bookingId/change-request", async (req, res)
     });
   }
 
-  if ((booking as any).category === 'layover') { const checked = await revalidateLayoverBuddyBooking(serviceClient, booking, { field: changeField, value: proposedValue }); if (!checked.ok) return res.status(checked.status).json({ error: checked.reason }); }
+  if (changeField === "duration_h" && typeof (proposedValue as any).duration_h === "number") (proposedValue as any).duration_h = storedHours((proposedValue as any).duration_h); if ((booking as any).category === 'layover') { const checked = await revalidateLayoverBuddyBooking(serviceClient, booking, { field: changeField, value: proposedValue }); if (!checked.ok) return res.status(checked.status).json({ error: checked.reason }); }
   if (changeField === "date") {
     const proposedDate = (proposedValue as any)?.date;
     if (typeof proposedDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(proposedDate)) {
       return res.status(400).json({ error: "invalid_payload", message: "proposedValue.date must be an ISO date (YYYY-MM-DD)." });
     }
-    const blocking = await findBlockingAvailabilityException(serviceClient, (booking as any).buddy_id, proposedDate);
-    if (blocking) return sendBuddyUnavailable(res, blocking.exception_type);
   }
 
   // The database files it (migration 4467), in one transaction under the lock
@@ -9154,9 +9152,11 @@ router.post("/rent-a-buddy/bookings/:bookingId/change-request", async (req, res)
   //   - the line of the history is written with the request. When the reply is
   //     lost, the new open request is read, and the other person is still told.
   //
-  // The checks above stay in front of it: the layover certification and the
-  // blocked dates have answers of their own.
-  //
+  // The checks here stay in front of it: the layover certification, what an
+  // administrator closed and the blocked dates have answers of their own.
+  if (!await changeMayBeMade(serviceClient, res, auth.user.id, bookingId, [{ field: changeField, proposed: proposedValue }])) return;
+  const blocking = changeField === "date" ? await findBlockingAvailabilityException(serviceClient, (booking as any).buddy_id, (proposedValue as any).date) : null;
+  if (blocking) return sendBuddyUnavailable(res, blocking.exception_type);
   // Whatever could not be read or written there has filed nothing, so the
   // answer is a 503 that may be tried again, also where the function is not
   // installed yet. There is no second way to file a request.
@@ -9252,6 +9252,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
       currentStatus: (booking as any).status,
     });
   }
+  if (decision === "accept" && (changeReq as any).status === "pending" && !await changeMayBeMade(serviceClient, res, auth.user.id, bookingId, [{ field: (changeReq as any).change_field, proposed: (changeReq as any).proposed_value }], unusable())) return;
   // Re-check blocked dates at accept time — the buddy may have blocked the
   // range after the change request was raised.
   if (accepting && (changeReq as any).change_field === "date") {
@@ -9271,8 +9272,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
   // does. Under their locks, and by its own clock after every wait, it looks again at who answers, the status, the
   // deadline, both values and the blocked dates. One answer wins, with its line of the history. Every other one is refused
   // and told why, and only the winner goes on to the notice below. When the reply is lost, the request is read to see whether this answer won.
-  const decided = await decideBookingChange(serviceClient, {
-    actor: auth.user.id, bookingId, requestId: changeRequestId, decision, note: responseNote, layover: layover?.ok ? layover.change : null,
+  const note = responseNote && await isBlockedBetween(serviceClient, auth.user.id, (changeReq as any).requested_by) ? null : responseNote; const decided = await decideBookingChange(serviceClient, { // behind a block the answer goes on and its words do not
+    actor: auth.user.id, bookingId, requestId: changeRequestId, decision, note, layover: layover?.ok ? layover.change : null,
   });
   if (!decided.ok) {
     if (decided.failure) req.log?.error({ err: decided.failure, bookingId, changeRequestId, decision }, "respond-change-request: not answered, or its reply was lost");
@@ -9315,7 +9316,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/rebook", async (req, res) => {
 
   if (!bookingDate) {
     return res.status(400).json({ error: "invalid_payload", message: "bookingDate is required to rebook." });
-  } if (groupSize != null && groupSize !== 0 && !isGroupSize(groupSize)) return sendError(res, "invalid_payload", NO_PARTY_SIZE); // a 0 is kept as it was sent
+  } if (groupSize != null && groupSize !== 0 && !isGroupSize(groupSize)) return sendError(res, "invalid_payload", NO_PARTY_SIZE); /* a 0 is kept as it was sent */ if (durationH != null && (!isNumber(durationH) || storedHours(durationH) < 0)) return sendError(res, "invalid_payload", NO_LENGTH);
   // startTime is optional — when omitted the new booking inherits the original
   // booking's start_time (see insert below). Clients may omit it to carry the
   // same time slot forward without having to re-send it.
@@ -9392,14 +9393,14 @@ router.post("/rent-a-buddy/bookings/:bookingId/rebook", async (req, res) => {
   const rebookBlocking = await findBlockingAvailabilityException(serviceClient, buddyProfileId, bookingDate);
   if (rebookBlocking) return sendBuddyUnavailable(res, rebookBlocking.exception_type);
 
-  // Compute price with current buddy rates.
+  // The limits of the account, with the length of the new booking, as for every other one. Then the price with current buddy rates.
   // Prefer explicit overrides from the request; fall back to the original's
   // values; leave null when neither the request nor the original supplies a value
   // (avoid silently substituting arbitrary defaults like 2 h / 1 person).
   const newDurationH: number | null =
-    durationH != null ? Number(durationH)
+    durationH != null ? storedHours(durationH)
     : (original as any).duration_h != null ? Number((original as any).duration_h)
-    : null;
+    : null; const beyondLimits = travelerLimitRefusal(await getUserLimits(serviceClient, auth.user.id), { category: (original as any).category, durationH: newDurationH ?? 0, paymentMode: "full_in_app" }); if (beyondLimits) return res.status(403).json({ error: "access_limited", message: beyondLimits });
   const newGroupSize: number | null =
     groupSize != null ? Number(groupSize)
     : (original as any).group_size != null ? Number((original as any).group_size)
@@ -9561,7 +9562,7 @@ export function toPartySupportReport(r: any) {
   };
 }
 import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js"; // census-trust TV-2c
-import {requireLayoverSpecialistDeclaration,prepareLayoverBuddyBooking,createLayoverBuddyBooking,revalidateLayoverBuddyBooking,certifyLayoverBuddyChange,type LayoverBuddyBookingContext} from '../services/airport/LayoverBuddyBooking.js'; import { aboutChange, changeNotPossible, changeStatusNow, decideBookingChange, noAnswer, raiseBookingChange, replyLost, suggestBookingChanges } from "../services/rentBuddy/ChangeRequests.js";
+import {requireLayoverSpecialistDeclaration,prepareLayoverBuddyBooking,createLayoverBuddyBooking,revalidateLayoverBuddyBooking,certifyLayoverBuddyChange,type LayoverBuddyBookingContext} from '../services/airport/LayoverBuddyBooking.js'; import { aboutChange, changeNotPossible, changeStatusNow, decideBookingChange, noAnswer, raiseBookingChange, repeatWhenEnded, replyLost, suggestBookingChanges, unusable } from "../services/rentBuddy/ChangeRequests.js";
 
 // ── Confidential safety reports (owner, 2026-12-18), appended at the foot so every cited line keeps its number ──
 // "Keep safety reports confidential. Only authorized administrators may see the
@@ -10645,3 +10646,92 @@ async function decideInOneStep(res: any, client: any, adminId: string, appId: st
   return true;
 }
 import { callDecision } from "../lib/decisionFunction.js"; // at the foot: every cited line above keeps its number
+
+// ── Changes of a booking that is made ────────────────────────────────────────
+
+/** Why the limits of this account do not allow such a booking, in the words for its owner, or null. */
+export function travelerLimitRefusal(limits: any, booking: { category: string; durationH: number; paymentMode: string }): string | null {
+  if (limits?.cash_balance_disabled && booking.paymentMode === "deposit_plus_cash") return "Cash balance is unavailable. Full in-app payment is required.";
+  if (limits?.full_in_app_payment_required && booking.paymentMode !== "full_in_app") return "Full in-app payment is required for your account.";
+  if (limits?.nightlife_disabled && booking.category === "nightlife") return "Nightlife bookings are not available for your account.";
+  const longest = limits?.max_booking_duration_minutes;
+  return longest && Math.round(booking.durationH * 60) > longest ? `Max booking duration for your account is ${longest} minutes.` : null;
+}
+
+/** A number, or a text that is one here too. The database also takes one like "1_0" for 10, which is no number here and passes every comparison with a limit. */
+const isNumber = (value: unknown): boolean => Number.isFinite(Number(value));
+/** A length as the database stores it, with one decimal. What is compared with a limit and priced is this. 3.05 is a little less in a computer, and 3.1 in the database. */
+export const storedHours = (hours: unknown): number => Math.round(Number((Number(hours) * 10).toPrecision(15))) / 10;
+export const isLength = (hours: unknown): boolean => isNumber(hours) && storedHours(hours) > 0;
+export const NO_LENGTH = "durationH must be a number of hours.";
+
+/** Behind a block nobody writes to the other one through a change or the plan of the day either. The answer is the one of the chat. */
+async function mayNotWriteTo(client: any, res: any, booking: any, party: { buddyUserId: string }): Promise<boolean> {
+  if (!await isBlockedBetween(client, booking.traveler_id, party.buddyUserId)) return false;
+  sendError(res, "forbidden", "You cannot message this user");
+  return true;
+}
+
+/** What the Buddy is told of a refusal: what is about the place, the service or themselves. The rest is the traveler's own affair. */
+const TOLD_TO_THE_BUDDY = new Set(["feature_disabled", "city_not_available", "waitlist_only", "not_open_for_bookings", "internal_testing", "location_unavailable", "category_not_available",
+  "group_bookings_unavailable", "nightlife_disabled", "category_not_approved", "nightlife_not_approved", "public_meetup_required", "invalid_location"]);
+
+/**
+ * Whether these new terms may be asked for, suggested or accepted, or time or an extra be added. The booking as it would be then has to pass what a booking
+ * has to pass when the two agree on one: the page of the Buddy, the limits of both accounts and enforceBookingCreationGates,
+ * with the category of its package and of a nightlife extra as well as its own. Where one of them is new, the place that the
+ * booking has must be allowed for it too; a change of the day or the length does not ask about that place again.
+ * A page that the Buddy paused does not count: that stops new bookings.
+ * A change that only makes the booking shorter or cheaper is always possible, and so are declining and cancelling, which do
+ * not ask here. Sends the refusal and answers false otherwise. For a change `buddy_unavailable` means a blocked day, and the
+ * app advises another day: a Buddy who is closed altogether has another code, and is asked for before the day.
+ * `notANumber` is the answer to a length or a price that cannot be compared with anything here.
+ */
+export async function changeMayBeMade(client: any, res: any, callerId: string, bookingId: string, changes: { field: string; proposed: any }[], notANumber = changeNotPossible("unusable")!): Promise<boolean> {
+  const unread = () => { sendPreconditionUnavailable(res, "This change could not be checked. Please try again shortly."); return false; };
+  const notNow = () => { res.status(409).json({ error: "booking_party_unavailable", message: "This booking can't be changed at the moment." }); return false; };
+  const { data: b, error } = await client.from("rent_buddy_bookings")
+    .select("traveler_id, buddy_id, city, country_code, category, package_id, payment_mode, group_size, duration_h, total_usd, notes, rab_meeting_label").eq("id", bookingId).maybeSingle();
+  if (error || !b) return unread();
+  const asked = (field: string, key = field) => changes.find((c) => c.field === field)?.proposed?.[key];
+  if (changes.some(({ field }) => (field === "duration_h" || field === "price_usd") && !isNumber(asked(field)))) { res.status(notANumber.status).json(notANumber.body); return false; }
+  const less = ({ field }: { field: string }) => (field === "duration_h" && storedHours(asked(field)) <= Number(b.duration_h)) || (field === "price_usd" && Number(asked(field)) <= Number(b.total_usd));
+  if (changes.every(less)) return true;
+
+  const { data: page, error: noPage } = await client.from("rent_buddy_profiles").select("*").eq("id", b.buddy_id).maybeSingle();
+  if (noPage) return unread();
+  const byBuddy = page?.user_id === callerId;
+  if (!isLiveOffer(page && { ...page, status: page.status === "paused" ? "active" : page.status })) {
+    if (!byBuddy) return notNow();
+    res.status(403).json({ error: "forbidden", message: "Your Buddy profile is not active." });
+    return false;
+  }
+  const limited = { status: 403, body: { error: "access_limited", message: "Rent a Buddy access is limited while your account is under review." } };
+  const own = byBuddy ? await getUserLimits(client, callerId) : null;
+  if (own?.rent_buddy_disabled || own?.buddy_disabled) { res.status(limited.status).json(limited.body); return false; }
+
+  const packageId = asked("service", "service_id") ?? b.package_id;
+  const { data: service, error: noService } = packageId ? await client.from("rent_buddy_packages").select("category").eq("id", packageId).maybeSingle() : { data: null, error: null };
+  const added = asked("addons", "ids"), { data: extras, error: noExtras } = added ? await client.from("rent_buddy_addons").select("category").in("id", added) : { data: [], error: null };
+  if ((noService && noService.code !== "22P02") || noExtras) return unread(); // what is no package at all is refused where the change is stored
+  // The Buddy writes the category of an extra in their own words, so only nightlife counts as one.
+  const nightExtra = (extras ?? []).some((e: any) => String(e.category).trim().toLowerCase() === "nightlife");
+  const meetupLocation = asked("meeting_place") ?? (asked("service", "service_id") || nightExtra ? placeOf(b) : undefined);
+
+  const limits = await getUserLimits(client, b.traveler_id), durationH = storedHours(asked("duration_h") ?? b.duration_h), paymentMode = b.payment_mode ?? "full_in_app";
+  let refused: { status: number; body: any } | null = limits?.rent_buddy_disabled || limits?.traveler_booking_disabled ? limited : null;
+  const held = { status: (status: number) => ({ json: (body: any) => { refused = { status, body }; } }) };
+  for (const category of new Set<string>([b.category, service?.category ?? b.category, ...(nightExtra ? ["nightlife"] : [])])) {
+    const beyond = refused ? null : travelerLimitRefusal(limits, { category, durationH, paymentMode });
+    if (beyond) refused = { status: 403, body: { error: "access_limited", message: beyond } };
+    if (refused || !await enforceBookingCreationGates({
+      sc: client, res: held, userId: b.traveler_id, buddyProfile: page, city: b.city, countryCode: b.country_code ?? deriveServiceCountry(page), category, meetupLocation,
+      paymentMode, groupSize: b.group_size, applyKillSwitch: true, applyRollout: true, change: b.category === "layover",
+    })) break;
+  }
+  if (!refused) return true;
+  const { status, body } = refused as { status: number; body: any };
+  if (body.error === "buddy_unavailable" || (byBuddy && status < 500 && !TOLD_TO_THE_BUDDY.has(body.error))) return notNow();
+  res.status(status).json(body);
+  return false;
+}

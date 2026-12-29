@@ -159,6 +159,10 @@ describe("what may move money beside one Buddy payment", { skip: !HAVE_DB }, () 
 
   it("G8 time is added only when the database took it: never to agreed terms, and once for each of two at the same moment", async () => {
     await pay();
+    // A longer booking has to be one that the two could make now: the city is open, and Ana is a checked adult like Maya.
+    await w.db.query("INSERT INTO public.rent_buddy_city_rollouts(city,country,status) VALUES('Lisbon','PT','public_mvp') ON CONFLICT DO NOTHING");
+    await w.db.query("UPDATE public.profiles SET verification_level='id_verified', date_of_birth='1990-01-01' WHERE id=$1", [w.id.ana]);
+    await w.db.query("INSERT INTO public.identity_verifications(user_id,provider,provider_session_id,provider_mode,status,is_over_18,document_country,verified_at) VALUES($1,'stripe','synthetic_ana','live','verified',true,'US',now())", [w.id.ana]);
     const thread = await w.one<string>("INSERT INTO public.message_threads DEFAULT VALUES RETURNING id::text");
     await w.db.query("UPDATE public.rent_buddy_bookings SET telegraph_thread_id=$2 WHERE id=$1", [maya.booking, thread]);
     const add = (who: string, by = worker) => by.call("http", who, "POST", `/rent-a-buddy/bookings/${maya.booking}/add-time`, { hours: 1 });
