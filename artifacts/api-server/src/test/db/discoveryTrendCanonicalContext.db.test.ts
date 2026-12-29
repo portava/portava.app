@@ -21,7 +21,7 @@
  *   C4  the original producer at the same instant still gives the canonical
  *       places no cell (the defect is real here) and is untouched by 3920
  *   C5  the three copies ARE the installed 3988-reviewed originals with exactly
- *       four substitutions (re-proved after 3988, whatever order replayed them)
+ *       four substitutions plus the reviewed 4496 projection on the joined chain
  *   C6  an active protected zone over a canonical place removes it from the
  *       context and its rows from the canonical windows (3988's filter, kept)
  *   C7  the flag OFF, absent or FALSE: the canonical dispatcher writes exactly what
@@ -36,7 +36,8 @@
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { installedRepoFiles } from "./replayHistory.js";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -128,6 +129,24 @@ const stored = (at: string) => rows<Record<string, any>>(
   `SELECT * FROM public.place_momentum WHERE computed_at = '${at}'::timestamptz AND place_id IN (${inList(ITEMS())}) ORDER BY place_id`);
 const defOf = (sig: string) => rows<{ d: string }>(`SELECT pg_get_functiondef('${sig}'::regprocedure) AS d`)[0]!.d;
 const md5Of = (sig: string) => scalar(`SELECT md5(pg_get_functiondef('${sig}'::regprocedure))`);
+const windowUpdate = "4496_optimize_discovery_context_and_window_joins.sql";
+const hasWindowUpdate = installedRepoFiles.includes(windowUpdate);
+const hasTickUpdate = installedRepoFiles.includes("4494_coalesce_canonical_discovery_ticks.sql");
+
+// Derive the expected window from the reviewed original, never from its installed copy.
+// The pre-4407 comparison run still expects the unoptimized definition.
+function reviewedWindow(sql: string): string {
+  if (!hasWindowUpdate) return sql;
+  const source = readFileSync(resolve(__dir, "../../migrations", windowUpdate), "utf8");
+  assert.equal(createHash("sha256").update(source).digest("hex"),
+    "07fadd98dddb163de40b6c6696193d1e98329f617796ee04891db3dae681ff9c");
+  const oldParts = source.split("$oldwin$"), newParts = source.split("$newwin$");
+  assert.equal(oldParts.length, 3);
+  assert.equal(newParts.length, 3);
+  assert.equal(sql.split(oldParts[1]!).length, 2, "4496 replaces the projection exactly once");
+  return sql.replace(oldParts[1]!, () => newParts[1]!);
+}
+
 const NEW_FNS = [
   "public.discovery_trend_place_context_canonical()", "public.discovery_trend_windows_v2_canonical(timestamptz,text)",
   "public.discovery_trend_post_groups_v2_canonical(timestamptz)", "public.rebuild_place_momentum_v2_canonical(timestamptz)",
@@ -311,7 +330,7 @@ describe("census-discovery §133 — 3920: the v2 trend producer keys the places
     assert.equal(by[item("D1")]!["cell_key"], `n:${CITY}:riverside`, "a discovery_places row still has its cell");
   });
 
-  it("C5. each copy is its installed, 3988-reviewed original with exactly four substitutions", () => {
+  it("C5. each copy matches the 3988 substitutions and only the approved 4496 window change", () => {
     const subst = (s: string) => s
       .replaceAll("public.discovery_trend_place_context()", "public.discovery_trend_place_context_canonical()")
       .replaceAll("public.discovery_trend_windows_v2(", "public.discovery_trend_windows_v2_canonical(")
@@ -325,7 +344,8 @@ describe("census-discovery §133 — 3920: the v2 trend producer keys the places
     for (const [orig, hash] of Object.entries(REVIEWED)) {
       assert.equal(scalar(`SELECT encode(sha256(convert_to(pg_get_functiondef('${orig}'::regprocedure), 'UTF8')), 'hex')`), hash, `${orig} is at 3988's reviewed definition`);
       const copy = orig.replace(/\(/, "_canonical(");
-      assert.equal(defOf(copy), subst(defOf(orig)), `${copy} drifted from ${orig}`);
+      const expected = subst(defOf(orig));
+      assert.equal(defOf(copy), copy === NEW_FNS[1] ? reviewedWindow(expected) : expected, `${copy} drifted from ${orig}`);
     }
   });
 
@@ -364,7 +384,7 @@ describe("census-discovery §133 — 3920: the v2 trend producer keys the places
     }
   });
 
-  it("C9. re-applied, 3920 is a no-op that keeps the flag's value; the rollback refuses while it is TRUE and touches only 3920", () => {
+  it("C9. 3920 repeats consistently, preserves the flag and refuses rollback while enabled", () => {
     const before = NEW_FNS.map(md5Of);
     const originals = ORIGINALS.map(md5Of);
     // 4009 deliberately replaced the first function with a governed context.
@@ -378,7 +398,17 @@ describe("census-discovery §133 — 3920: the v2 trend producer keys the places
     const hashes = repeats.filter(line => line.startsWith("FNS")).map(line => JSON.parse(line.slice(3)) as string[]);
     assert.equal(hashes.length, 2);
     assert.deepEqual(hashes[0], hashes[1], "3920 produces its own five definitions on each application");
-    assert.deepEqual(hashes[0]!.slice(1), before.slice(1), "the other four functions still match the current chain");
+    // The 4494 and 4496 rollback scripts pin both sides of these two changes.
+    const expected3920 = before.slice();
+    if (hasWindowUpdate) {
+      assert.equal(before[1], "d84439cb3c6648ce4299477b4e9a8ff6", "4496 window joins");
+      expected3920[1] = "50ca21103ef8ef69e293513b4f168cf7";
+    }
+    if (hasTickUpdate) {
+      assert.equal(before[4], "6bef40403ddd8349e07367de5f690a8a", "4494 dispatcher");
+      expected3920[4] = "5527f77698aaea2912c4c7df35967fd5";
+    }
+    assert.deepEqual(hashes[0]!.slice(1), expected3920.slice(1), "3920 restores precisely the reviewed predecessors");
     assert.ok(repeats.includes("FLAGtrue"), "ON CONFLICT DO NOTHING preserves the operator's value");
     assert.deepEqual(NEW_FNS.map(md5Of), before, "the rehearsal preserves the governed, current context");
     const rb = readFileSync(RB_3920, "utf8");
