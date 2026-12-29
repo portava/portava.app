@@ -495,31 +495,29 @@ export async function setProjectionPolicy(
   const refused = refusalFor(PROJECTION_POLICY_TABLE, availability);
   if (refused) return refused;
 
-  // Read-modify-write against the UNIQUE highlight_id, because the patch is
-  // partial and an upsert of only the named columns would null every column the
-  // caller did not send. The existing row is read first and merged here, so a
-  // save that names one field leaves the other six exactly as they were.
-  const existing = await readProjectionPolicyForOwner(sc, ownerId, highlightId);
-  if (!existing.ok) return existing;
+  // This was a read, a merge and an upsert of the whole row. Two devices that
+  // each saved one field did not both keep it: the later write put back what
+  // it had read of the other one's field, a consent that was withdrawn too.
+  //
+  // Only the named columns are written, so a save that names one field leaves
+  // the others as they are NOW, whatever another device saved in the meantime.
+  // The row does not exist before the first save: it is inserted then, and when
+  // another first save was quicker (23505 on the UNIQUE highlight_id), its row
+  // is updated like any other.
 
-  const merged: Record<string, unknown> = {
-    highlight_id: highlightId,
-    owner_id: ownerId,
-    location_precision: existing.value.locationPrecision,
-    person_visibility: existing.value.personVisibility,
-    updated_at: new Date().toISOString(),
-  };
-  for (const d of MEMORY_CONSENT_DIMENSIONS) merged[`consent_${d.toLowerCase()}`] = existing.value.consent[d];
-  Object.assign(merged, update);
+  const columns = PROJECTION_POLICY_COLUMNS.join(", ");
+  update.updated_at = new Date().toISOString();
+  const change = () => sc.from("highlight_projection_policies").update(update).eq("highlight_id", highlightId).eq("owner_id", ownerId).select(columns);
 
   try {
-    const { data, error } = await sc
-      .from("highlight_projection_policies")
-      .upsert(merged, { onConflict: "highlight_id" })
-      .select(PROJECTION_POLICY_COLUMNS.join(", "));
+    let { data, error } = await change();
+    if (!error && (data ?? []).length === 0) {
+      ({ data, error } = await sc.from("highlight_projection_policies").insert({ highlight_id: highlightId, owner_id: ownerId, ...update }).select(columns));
+      if (error?.code === "23505") ({ data, error } = await change());
+    }
     if (error) return fail("unavailable", `${PROJECTION_POLICY_TABLE} write failed: ${String(error?.message ?? error)}`);
     const written = (data ?? []) as Array<Record<string, unknown>>;
-    if (written.length === 0) return fail("write_unconfirmed", `${PROJECTION_POLICY_TABLE} upsert affected no rows`);
+    if (written.length === 0) return fail("write_unconfirmed", `${PROJECTION_POLICY_TABLE} write affected no rows`);
     return { ok: true, value: policyFromRow(highlightId, written[0]) };
   } catch (err) {
     return fail("unavailable", `${PROJECTION_POLICY_TABLE} write threw: ${String((err as any)?.message ?? err)}`);

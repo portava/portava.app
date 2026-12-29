@@ -428,10 +428,10 @@ describe("a story that was saved as a highlight", () => {
       s.state = "active";
       w.beforeWrite = (table) => { if (table === "stories") s.state = gone; };
       const late = await call("owner", "POST", `/stories/${s.id}/save-to-highlight`, {});
-      assert.deepEqual([late.body.linked, s.state, s.saved_to_highlight_id], [false, gone, null], JSON.stringify(late));
+      assert.deepEqual([late.status, s.state, s.saved_to_highlight_id], [404, gone, null], JSON.stringify(late));
       w.beforeWrite = () => {};
-      // By then the highlight is there. It shows the photo of a story its owner deleted, and not of one that was taken down.
-      assert.deepEqual([w.tables.highlights.length, await whoOpens()], [1, gone === "removed" ? ["owner"] : NOT_BLOCKED], gone);
+      // The highlight that was made meanwhile is taken back: it shows the photo to nobody else.
+      assert.deepEqual([w.tables.highlights.map((h) => Boolean(h.deleted_at)), await whoOpens()], [[true], ["owner"]], gone);
     }
   });
 

@@ -130,7 +130,7 @@ function makeClient(state: FakeState, failTables = new Set<string>()) {
   }
   return {
     from,
-    rpc: async () => ({ data: null, error: { message: "no rpc in this fake" } }),
+    rpc: async () => ({ data: null, error: { code: "PGRST202", message: "no rpc in this fake" } }),
     auth: {
       getUser: async (tok: string) => {
         const map: Record<string, string> = { "owner-tok": OWNER, "viewer-tok": VIEWER, "crew-tok": CREW };

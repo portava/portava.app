@@ -153,6 +153,7 @@ function makeClient(state: State) {
       update(p: any) { pendingUpdate = p; state.writes.push({ table, kind: "update", payload: p }); return b; },
       eq(c: string, v: any) { filters.push((r) => r[c] === v); return b; },
       in(c: string, values: string[]) { filters.push((r) => values.includes(r[c])); return b; },
+      is(c: string, v: null) { filters.push((r) => (r[c] ?? null) === v); return b; }, order() { return b; }, limit() { return b; },
       maybeSingle() { return resolve(true); },
       single() { return resolve(true); },
       then(f: any, r: any) { return resolve(false).then(f, r); },
@@ -303,6 +304,7 @@ describe("POST /stories/:id/save-to-highlight — the Highlight is never wider t
 
   it("an already-saved Story short-circuits to its existing highlight id, whatever its visibility", async () => {
     const app = await startApp({ visibility: "close_friends", saved_to_highlight_id: "hl-existing" });
+    app.state.highlights.push({ id: "hl-existing", owner_id: OWNER, deleted_at: null, expires_at: new Date(Date.now() + 3_600_000).toISOString() });
     try {
       const r = await save(app.baseUrl, "owner-tok");
       assert.equal(r.status, 200);

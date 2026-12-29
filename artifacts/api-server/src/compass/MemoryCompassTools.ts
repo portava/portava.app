@@ -738,7 +738,7 @@ async function toolMemoryGetEvidence(sc: SupabaseClient, viewerId: string, args:
       "§3.6 names a `memory_evidence` table for assertion-level provenance and confidence. No migration in this repository creates it, so no assertion in this Memory has a provenance record, a confidence score or an eligibility verdict attached to it.",
     attached_artifacts: itemsUnavailable
       ? null
-      : ((items.data as any[]) ?? []).filter((i: any) => hidden.ok && !hidden.keys.has(itemKey(memoryId, i.position))).map((i: any) => ({
+      : ((items.data as any[]) ?? []).filter((i: any) => hidden.ok && !hidden.keys.has(itemKey(i.id))).map((i: any) => ({
           artifact_id: String(i.id),
           kind: "memory_item",
           media_type: (i.media_type as string | null) ?? null,

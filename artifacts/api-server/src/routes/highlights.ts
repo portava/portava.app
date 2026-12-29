@@ -2194,9 +2194,9 @@ router.delete("/highlights/:id", async (req, res) => {
 
   const { data: existing, error: existingErr } = await client
     .from("highlights")
-    .select("id, owner_id")
+    .select("id, owner_id, deleted_at")
     .eq("id", id)
-    .is("deleted_at", null)
+    // A deleted one is read too: its owner is told that it is deleted.
     .maybeSingle();
 
   if (existingErr) {
@@ -2204,7 +2204,7 @@ router.delete("/highlights/:id", async (req, res) => {
     sendError(res, "db_error", existingErr.message);
     return;
   }
-  if (!existing) { sendError(res, "not_found", "Highlight not found"); return; }
+  if (!existing || (existing as any).deleted_at) { if ((existing as any)?.owner_id === user.id) await answerDeleted(req, res, existing as any); else sendError(res, "not_found", "Highlight not found"); return; } // the same tap again
   if ((existing as any).owner_id !== user.id) { sendError(res, "forbidden", "Only the owner can delete this highlight"); return; }
 
   // `.select("id")` is what turns this into an answer.
@@ -2226,7 +2226,7 @@ router.delete("/highlights/:id", async (req, res) => {
     .from("highlights")
     .update({ deleted_at: new Date(deletedAtMs).toISOString() })
     .eq("id", id)
-    .eq("owner_id", user.id)
+    .eq("owner_id", user.id).is("deleted_at", null)
     .select("id");
 
   if (error) {
@@ -2234,12 +2234,12 @@ router.delete("/highlights/:id", async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-  if (!deleted || (deleted as any[]).length === 0) {
+  if (!deleted || (deleted as any[]).length === 0) { const now = await deletedMeanwhile(client, id, user.id); if (now) { await answerDeleted(req, res, now); return; }
     req.log.error({ highlightId: id, ownerId: user.id }, "highlights: delete matched zero rows — highlight NOT deleted");
     sendError(res, "db_error", "The highlight could not be deleted. Please try again.", { exposeDetail: true });
     return;
   }
-  const deleteCommittedAt = Date.now();
+  const deleteCommittedAt = Date.now(); await freeItsStory(client, req.log, id, user.id);
 
   /* §21 — revocation propagation.
    *
@@ -3333,3 +3333,32 @@ import { fileModerationReport } from "./moderation.js"; import { moderationRepor
 
 import { FailedSources } from "../lib/feedReads.js";
 import { readByIds, readByPairs, readFirstByIds, type OrderBy } from "../lib/idParts.js";
+
+type Deleted = { id: string; owner_id: string; deleted_at: string };
+/** It was not deleted by this request but a moment before. */
+async function deletedMeanwhile(client: any, id: string, ownerId: string): Promise<Deleted | null> {
+  const { data } = await client.from("highlights").select("id, owner_id, deleted_at").eq("id", id).eq("owner_id", ownerId).maybeSingle();
+  return data?.deleted_at ? data : null;
+}
+
+/**
+ * Its owner deleted it before and is told so. One that was taken down is only not found: an appeal can give it back, so nobody
+ * may call it deleted. As in takenDownContent.ts, the record of a removal has the time of the deletion it made.
+ */
+async function answerDeleted(req: any, res: any, highlight: Deleted): Promise<void> {
+  const sc = getServiceClient();
+  const { data, error } = sc
+    ? await sc.from("moderation_actions").select("metadata, created_at").eq("target_user_id", highlight.owner_id).eq("action_type", "content_removed").order("created_at", { ascending: false }).limit(1000)
+    : { data: null, error: "no service client" };
+  if (error || !Array.isArray(data)) {
+    req.log.error({ err: error, highlightId: highlight.id }, "highlights: who deleted this highlight is unreadable — its owner is not told that it is deleted");
+    sendError(res, "degraded_unavailable", "The highlight could not be deleted. Please try again.");
+  } else if (data.some((a: any) => a.metadata?.target_type === "highlight" && a.metadata.target_id === highlight.id && Date.parse(a.created_at) === Date.parse(highlight.deleted_at))) sendError(res, "not_found", "Highlight not found");
+  else res.status(204).send();
+}
+
+/** The story that a deleted highlight was made of can be saved again: it leads nowhere now, and stays in the archive. */
+async function freeItsStory(client: any, log: { warn: (...a: any[]) => void }, id: string, ownerId: string): Promise<void> {
+  const { error } = await client.from("stories").update({ saved_to_highlight_id: null }).eq("owner_id", ownerId).eq("saved_to_highlight_id", id);
+  if (error) log.warn({ err: error, highlightId: id }, "highlights: the story still leads to the deleted highlight — saving it again looks past that");
+}

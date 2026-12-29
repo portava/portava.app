@@ -222,7 +222,7 @@ const DESTINATION_PLAN: Readonly<
   trip_story_derivative: {
     status: "not_implemented",
     detail:
-      "stories.saved_to_highlight_id points at this row; deleting the Highlight does not clear it. routes/stories.ts is another lane's surface",
+      "stories.saved_to_highlight_id points at this row; DELETE /highlights/:id clears it itself, and this report does not look at it",
   },
   passport_reference: {
     status: "not_applicable",
