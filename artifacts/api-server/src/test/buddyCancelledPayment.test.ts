@@ -360,9 +360,10 @@ describe("cancelling a Buddy booking", () => {
     });
   });
 
-  it("cancelling twice is refused the second time, and the booking still shows the payment", async () => {
+  it("cancelling twice is one cancellation with the same answer, and the booking still shows the payment", async () => {
     const both = await Promise.all([cancel(), cancel()]);
-    assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+    assert.deepEqual(both.map((r) => r.status), [200, 200]);
+    assert.deepEqual(both[1]!.body, both[0]!.body);
     assert.equal(await shown(), "pending");
   });
 });

@@ -4,6 +4,7 @@
  * remove the vacation.
  */
 import React from 'react';
+import { Alert } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -41,7 +42,61 @@ it('offers no form and no Save for a calendar that could not be read; read again
   expect(read).toHaveBeenCalledTimes(2);
   expect(setAvailabilitySettings).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByText('Save availability'));
-  expect(jest.mocked(setAvailabilitySettings).mock.calls).toEqual([[settings]]);
+  expect(jest.mocked(setAvailabilitySettings).mock.calls).toEqual([[{ ...settings, availableNow: undefined }]]); // "Available right now" was not changed, so it is not sent
+});
+
+/** A server that keeps the switch: `lost` stores it and loses the reply, `refused` stores nothing. */
+async function openWith(availableNow: boolean) {
+  const server = { on: availableNow, asked: [] as (boolean | undefined)[], next: 'answers' as 'answers' | 'lost' | 'refused' };
+  read.mockResolvedValue({ ok: true, data: { availability: [], settings: { ...settings, availableNow } } } as never);
+  jest.mocked(setAvailabilitySettings).mockImplementation((async (sent: { availableNow?: boolean }) => {
+    server.asked.push(sent.availableNow);
+    const now = server.next; server.next = 'answers';
+    if (now !== 'refused' && sent.availableNow !== undefined) server.on = sent.availableNow;
+    return now === 'answers' ? { ok: true, data: { ok: true } } : { ok: false, error: now === 'lost' ? 'no_answer' : 'db_error' };
+  }) as never);
+  await render(<BuddyAvailabilityScreen />);
+  const now = await screen.findByLabelText('Available Right Now');
+  return { server, save: async (on: boolean) => { await fireEvent(now, 'valueChange', on); await fireEvent.press(screen.getByText('Save availability')); } };
+}
+
+it.each([true, false])('"Available right now" is sent when it was changed, here from %s, and only then', async (availableNow) => {
+  const { server, save } = await openWith(availableNow);
+  await save(availableNow);
+  await save(!availableNow);
+  await save(!availableNow); // saved a moment ago: not sent again
+  await save(availableNow);
+  expect(server.asked).toEqual([undefined, !availableNow, undefined, availableNow]);
+  expect(server.on).toBe(availableNow);
+});
+
+it('a chosen time that ended while the page was open: the switch shows it, the person is told, and it can be turned on again', async () => {
+  const said = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const { server, save } = await openWith(true);
+  const answers = jest.mocked(setAvailabilitySettings);
+  answers.mockImplementationOnce((async (sent: { availableNow?: boolean }) => { server.asked.push(sent.availableNow); server.on = false; return { ok: true, data: { ok: true, availableNow: false } }; }) as never);
+  await save(true);
+  expect(screen.getByLabelText('Available Right Now').props.value).toBe(false);
+  expect(said.mock.calls.at(-1)!.slice(0, 2)).toEqual(['Saved', expect.stringMatching(/is over, so travelers no longer see you/)]);
+  await save(true);
+  expect(server.asked).toEqual([undefined, true]);
+  expect(server.on).toBe(true);
+  expect(said.mock.calls.at(-1)!.slice(0, 2)).toEqual(['Saved', 'Your availability has been updated.']);
+  said.mockRestore();
+});
+
+it.each([
+  ['the weekly days were not saved', 'answers', 'db_error'],
+  ['the reply was lost', 'lost', null],
+  ['it was refused', 'refused', null],
+] as const)('changed back after %s, the switch is stored as it is shown', async (_, next, days) => {
+  const { server, save } = await openWith(false);
+  if (days) jest.mocked(setDashboardAvailability).mockResolvedValueOnce({ ok: false, error: days } as never);
+  server.next = next;
+  await save(true);
+  await save(false);
+  expect(server.asked).toEqual([true, false]);
+  expect(server.on).toBe(false);
 });
 
 it.each([

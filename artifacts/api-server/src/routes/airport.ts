@@ -3651,7 +3651,7 @@ router.get("/airport/sessions/:id/buddies", async (req, res) => {
       .select(
         "id, user_id, display_name, tagline, city, country, categories, " +
         "hourly_rate_usd, average_rating, review_count, verified, " +
-        "cover_photo_url, buddy_level, available_now, bio",
+        "cover_photo_url, buddy_level, available_now, available_now_until, bio",
       )
       .eq("status", "active").eq("admin_status", "active").eq("risk_hold", false) // not one that was stopped (lib/buddyOfferAudience.ts)
       .ilike("city", `%${city}%`)
@@ -3769,7 +3769,7 @@ router.get("/airport/sessions/:id/buddies", async (req, res) => {
         verified:              Boolean(b.verified),
         coverPhotoUrl:         b.cover_photo_url ?? null,
         buddyLevel:            b.buddy_level ?? null,
-        availableNow:          Boolean(b.available_now),
+        availableNow:          isAvailableNow(b),
         availableDuringLayover: availabilityMeasured ? availableSet.has(b.id) : null,
         /**
          * TRUE when the profile positively declares a service a layover can
@@ -6178,3 +6178,4 @@ async function answerStopGone(sc: any, res: any, session: LayoverSession, stopId
   if (!((data ?? []) as Array<{ metadata?: { stopId?: unknown } | null }>).some((e) => e.metadata?.stopId === stopId)) { sendError(res, "not_found", "Stop not found"); return; }
   await respondWithStops(res, sc, session);
 }
+import { isAvailableNow } from "../lib/buddyAvailableNow.js";

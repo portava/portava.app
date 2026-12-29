@@ -341,6 +341,19 @@ describe('booking page', () => {
     expect(on('addExtraTime')).toHaveBeenCalledTimes(1);
   });
 
+  it.each([['booking page', BookingDetail], ['live session', Active]] as const)('time is added to the length on the %s, and another length is read again', async (_, Screen) => {
+    await open({ status: 'in_progress' });
+    on('addExtraTime').mockResolvedValue({ ok: false, error: 'booking_changed' });
+    await render(<Screen />);
+    await fireEvent.press(await screen.findByText(/^Add (extra )?time$/));
+    const before = on('getBooking').mock.calls.length;
+    await fireEvent.press(screen.getByText(/^Add (1|\d) ?h/));
+    await settle();
+    expect(on('addExtraTime').mock.calls[0]![2]).toEqual(expect.any(Number));
+    expect(alerts()).toEqual([expect.stringMatching(/This booking changed while you were looking at it/)]);
+    expect(on('getBooking').mock.calls.length).toBe(before + 1);
+  });
+
   async function bookAgain() {
     await open({ status: 'completed' });
     await render(<BookingDetail />);

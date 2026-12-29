@@ -79,7 +79,7 @@ export const BUDDY_PUBLIC_COLUMNS =
   "average_rating, review_count, completed_bookings, completed_count, response_time_h, " +
   "cover_photo_url, gallery_urls, vibe_tags, safety_badges, buddy_level, category_approvals, " +
   "new_buddy_public_only, new_buddy_daytime_only, new_buddy_max_hours, max_group_size, " +
-  "preferred_meetup_zones, availability_blocks, meetup_base_lat, meetup_base_lng, featured, available_now, cancel_count, no_show_count, " +
+  "preferred_meetup_zones, availability_blocks, meetup_base_lat, meetup_base_lng, featured, available_now, available_now_until, cancel_count, no_show_count, " +
   "favorites_count, created_at, updated_at, profiles!user_id(verification_level)";
 
 /**

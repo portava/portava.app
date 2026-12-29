@@ -336,7 +336,7 @@ router.get("/users/:username/passport", async (req, res) => {
       // available_now lives on rent_buddy_profiles itself (not rent_buddy_availability)
       const { data: avail } = await sc
         .from("rent_buddy_profiles")
-        .select("available_now")
+        .select("available_now, available_now_until")
         .eq("id", (bp as any).id)
         .maybeSingle();
 
@@ -348,7 +348,7 @@ router.get("/users/:username/passport", async (req, res) => {
         rating: (bp as any).average_rating != null ? Number((bp as any).average_rating) : null,
         reviewCount: (bp as any).review_count ?? 0,
         responseTime: (bp as any).response_time_h != null ? Number((bp as any).response_time_h) : null,
-        availableNow: Boolean((avail as any)?.available_now),
+        availableNow: isAvailableNow(avail as any),
         startingPrice: (bp as any).hourly_rate_usd != null ? Number((bp as any).hourly_rate_usd) : null,
       };
     }
@@ -2118,3 +2118,5 @@ function postcardMediaForViewer(media: Array<Record<string, unknown>>, postId: u
   return withheldPostIds.get(String(postId)) === "everything" ? media.map((one) => ({ ...one, stamp_overlay: null })) : media;
 }
 type PlaceWithheld = "venue" | "everything";
+
+import { isAvailableNow } from "../lib/buddyAvailableNow.js";

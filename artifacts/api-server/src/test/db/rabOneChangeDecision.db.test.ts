@@ -285,7 +285,7 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
         const r = await answer(w, id, "accept");
         assert.deepEqual([r.status, r.body], [200, { ok: true, decision: "accept", changeRequestId: id }], field);
         const is = booking(w), done = request(id);
-        assert.deepEqual(is, { ...was, [f.column]: now, updated_at: is.updated_at }, field);
+        assert.deepEqual(is, { ...was, [f.column]: now, ...(field === "price_usd" ? { deposit_usd: now, cash_balance_usd: 0 } : {}), updated_at: is.updated_at }, field); // the parts of a price are the price: here all of it is paid in the app
         assert.deepEqual([done.status, done.responded_by, done.current_value, done.responded_at <= done.expires_at], ["approved", w.buddy, { [Object.keys(f.ask(w))[0]!]: was[f.column] }, true], field);
       }
       const w = world(status), was = booking(w);
@@ -1097,6 +1097,18 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
     await installed(true);
     assert.equal((await answer(w, id, "accept")).status, 200);
     exec(BACK); assert.equal(shape(), without); exec(REPAIR);
+    // Another text under one of its names is of something later: neither the file nor its way back writes over it.
+    for (const name of ["rab_decide_booking_change", "rab_raise_booking_change", "rab_change_is_current", "rab_change_refusal"]) {
+      const rewrite = (from: string, to: string) => exec(`DO $do$ BEGIN EXECUTE replace((SELECT pg_get_functiondef(oid) FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname='${name}'), E'\\n${from}\\n', E'\\n${to}\\n'); END $do$`);
+      rewrite("BEGIN", "BEGIN -- of something later");
+      const later = shape();
+      assert.notEqual(later, after, name);
+      assert.match(psql(REPAIR).stderr, new RegExp(`${name}\\(.*is not a text this file knows`), name);
+      assert.match(psql(BACK).stderr, new RegExp(`${name}\\(.*is not the text of 4467`), name);
+      assert.equal(shape(), later, name);
+      rewrite("BEGIN -- of something later", "BEGIN");
+      assert.equal(shape(), after, name);
+    }
   });
 });
 

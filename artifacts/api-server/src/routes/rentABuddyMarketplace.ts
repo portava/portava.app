@@ -319,7 +319,7 @@ function toBuddyScoringData(row: any, trustScore: number): BuddyScoringData {
     verified: row.verified ?? false,
     featured: row.featured ?? false,
     cityAmbassador: row.city_ambassador ?? false,
-    availableNow: row.available_now ?? false,
+    availableNow: isAvailableNow(row),
     femaleOnlyService: row.female_only_service ?? false,
     publicMeetupOnly: row.public_meetup_only ?? false,
     groupApproved: row.group_approved ?? false,
@@ -906,7 +906,7 @@ router.get("/rent-a-buddy/sections", async (req, res) => {
     ambassadorRows,
     requestRows,
   ] = await Promise.all([
-    section((q) => cityFilter(q).eq("available_now", true), 10),
+    section((q) => whereAvailableNow(cityFilter(q)), 10),
     section((q) => cityFilter(q).order("completed_count", { ascending: false }), 10),
     section((q) => cityFilter(q).eq("female_only_service", true), 10),
     // nightlife_admin_approved — the column the admin approval endpoint writes
@@ -963,12 +963,12 @@ router.get("/rent-a-buddy/available-now", async (req, res) => {
 
   // BUDDY_PUBLIC_COLUMNS, not `*`: this list is served straight to a browsable
   // card, and nothing in this handler reads a non-public column.
-  let q = svc
+  let q = whereAvailableNow(svc
     .from("rent_buddy_profiles")
     .select(BUDDY_PUBLIC_COLUMNS)
     .eq("status", "active")
     .eq("admin_status", "active").eq("risk_hold", false)
-    .eq("available_now", true);
+  );
 
   // Case/whitespace-insensitive match — must agree with /rent-buddy/launch-status'
   // availableNowCount, which uses the same ilike-on-trimmed-city comparison. An
@@ -1659,6 +1659,7 @@ router.post("/rent-a-buddy/me/packages/v2", async (req, res) => {
   if (!title || !category || !priceUsd) return sendError(res, 'invalid_payload', "title, category, priceUsd required.");
   { const p = Number(priceUsd); if (!Number.isFinite(p) || p <= 0 || p > 100000) return sendError(res, 'invalid_payload', "priceUsd must be a positive number up to 100000."); }  // API-07
 
+  if (!isGroupSize(maxGroup ?? 1)) return sendError(res, 'invalid_payload', NO_GROUP_SIZE);
   const needsAdminReview = category === "nightlife" || category === "arrival" || (maxGroup ?? 1) > 4;
   const adminStatus = needsAdminReview ? "pending" : "approved";
 
@@ -1722,7 +1723,7 @@ router.patch("/rent-a-buddy/me/packages/v2/:packageId", async (req, res) => {
   if (title !== undefined) patch.title = title;
   if (description !== undefined) patch.description = description;
   if (priceUsd !== undefined) patch.price_usd = priceUsd;
-  if (maxGroup !== undefined) patch.max_group = maxGroup;
+  if (maxGroup !== undefined) { if (!isGroupSize(maxGroup)) return sendError(res, 'invalid_payload', NO_GROUP_SIZE); patch.max_group = maxGroup; }
   if (isActive !== undefined) patch.is_active = isActive;
   if (depositRequired !== undefined) patch.deposit_required = depositRequired;
   if (depositPercent !== undefined) patch.deposit_percent = depositPercent;
@@ -1731,14 +1732,14 @@ router.patch("/rent-a-buddy/me/packages/v2/:packageId", async (req, res) => {
   if (includedServices !== undefined) patch.included_services = includedServices;
   if (addonIds !== undefined) patch.addon_ids = addonIds;
 
-  const { data, error } = await svc
-    .from("rent_buddy_packages")
-    .update(patch)
-    .eq("id", packageId)
-    .select()
-    .single();
+  // An approval for a small group does not cover a large
+  // one: raised above four people the package waits for
+  // a review, as a new one does (lib/buddyPackageEdit.ts).
 
+  const { data, error } = await changePackage(patch, (more) => svc.from("rent_buddy_packages").update({ ...patch, ...more }).eq("id", packageId).eq("buddy_id", buddyProfile.id));
   if (error) return sendError(res, 'db_error', error.message);
+
+  if (!data) return sendError(res, 'not_found', "Package not found.");
   res.json({ pkg: mapPackage(data) });
 });
 
@@ -1777,8 +1778,8 @@ router.post("/rent-a-buddy/packages/:packageId/book", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
-  const svc = sc() ?? auth.client;
-
+  const svc = sc() ?? auth.client; const wanted = { traveler: user.id, packageId: req.params.packageId, day: req.body?.bookingDate ?? new Date().toISOString().slice(0, 10), sentDay: req.body?.bookingDate, groupSize: req.body?.groupSize, notes: req.body?.notes, paymentMode: req.body?.paymentMode, operationId: req.body?.operationId };
+  const asked = await packageRequestState(svc, wanted); if (asked.kind !== "new") return answerPackageRequest(res, asked); // asked for before: the same booking
   // Booking-creation gate stack — see the offer-accept handler above. This path
   // checked rent_buddy_user_limits but nothing else: no KYC, no kill switches,
   // no rollout. Wiring action "package-book" also revives the dead branch at
@@ -1804,7 +1805,7 @@ router.post("/rent-a-buddy/packages/:packageId/book", async (req, res) => {
   const { groupSize = 1, bookingDate, notes, paymentMode } = req.body ?? {};
 
   // Group size check
-  if (groupSize > (p.max_group ?? 1)) return sendError(res, 'invalid_payload', `Max group size for this package is ${p.max_group}.`);
+  if (!isGroupSize(groupSize)) return sendError(res, 'invalid_payload', NO_PARTY_SIZE); if (groupSize > (p.max_group ?? 1)) return sendError(res, 'invalid_payload', `Max group size for this package is ${p.max_group}.`);
 
   const buddy = p.buddy;
   if (!isLiveOffer(buddy)) return sendError(res, 'invalid_payload', "Buddy is not available."); // stopped for safety too, as in POST /rent-a-buddy/bookings
@@ -1881,7 +1882,7 @@ router.post("/rent-a-buddy/packages/:packageId/book", async (req, res) => {
     totalUsd: Number(p.price_usd),
   });
   const day = bookingDate ?? new Date().toISOString().slice(0, 10); if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return sendError(res, 'invalid_payload', "bookingDate must be a date (YYYY-MM-DD)."); const blocked = await findBlockingAvailabilityException(svc, buddy.id, day); if (blocked) return sendBuddyUnavailable(res, blocked.exception_type); // as in POST /rent-a-buddy/bookings
-  const expiresAt = getBookingExpiresAt(day, buddy.available_now ?? false);
+  const expiresAt = getBookingExpiresAt(day, isAvailableNow(buddy));
 
   const { data: booking, error: bkErr } = await svc
     .from("rent_buddy_bookings")
@@ -1906,16 +1907,16 @@ router.post("/rent-a-buddy/packages/:packageId/book", async (req, res) => {
       deposit_reason: depositResult.depositReason,
       is_group_booking: groupSize > 1,
       expires_at: expiresAt.toISOString(),
-      status: "pending",
+      status: "pending", ...asked.columns,
     })
     .select()
     .single();
 
-  if (bkErr) return sendError(res, 'db_error', bkErr.message);
+  if (bkErr?.code === "23505") { const now = await packageRequestState(svc, wanted); if (now.kind !== "new") return answerPackageRequest(res, now); } if (bkErr) return sendError(res, 'db_error', bkErr.message);
   await createEarningsLedgerEntry(svc, booking as any, buddy.id).catch(() => {});
   emitAnalyticsEvent(svc, "booking", { userId: user.id, buddyId: buddy.id, city: buddy.city, category: p.category, amountUsd: Number(p.price_usd) });
 
-  res.status(201).json({ booking });
+  res.status(201).json({ booking: packageBookingForTraveler(booking) });
 });
 
 // ── Add-ons ───────────────────────────────────────────────────────────────────
@@ -2077,7 +2078,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/tip", async (req, res) => {
   if (bk.traveler_id !== user.id) return sendError(res, 'forbidden', "Only the traveler can leave a tip.");
   if (bk.status !== "completed") return sendError(res, 'invalid_payload', "Tips are only allowed after a completed booking.");
 
-  const { amountUsd, note } = req.body ?? {};
+  const { amountUsd, note, operationId } = req.body ?? {}; if (operationId !== undefined && (typeof operationId !== "string" || !/^[A-Za-z0-9._:-]{8,128}$/.test(operationId))) return sendError(res, 'invalid_payload', "operationId must be 8 to 128 letters, digits, dots, colons or dashes.");
   if (!amountUsd || Number(amountUsd) <= 0) return sendError(res, 'invalid_payload', "amountUsd must be positive.");
   if (![5, 10, 20].includes(Number(amountUsd)) && Number(amountUsd) > 200) {
     return sendError(res, 'invalid_payload', "Maximum tip amount is $200.");
@@ -2104,13 +2105,13 @@ router.post("/rent-a-buddy/bookings/:bookingId/tip", async (req, res) => {
   // `buddy_user_id` is no longer passed from here: the payee is derived
   // DB-side from the booking, so a caller cannot name someone else as the
   // recipient of a tip.
-  const tip = await accumulateBookingTip(svc, bookingId, user.id, Number(amountUsd), note ?? null);
+  const tip = await accumulateBookingTip(svc, bookingId, user.id, Number(amountUsd), note ?? null, operationId);
   if (!tip) {
     logger.error({ bookingId, userId: user.id }, "tip could not be applied");
     return sendError(res, 'db_error', "The tip could not be recorded. Please try again.");
   }
 
-  emitAnalyticsEvent(svc, "tip_sent", { userId: user.id, buddyId: bk.buddy_id, city: bk.buddy?.city, category: bk.category, amountUsd: Number(amountUsd) });
+  if (tip.repeated === "other_amount") return res.status(409).json({ error: "action_key_conflict", message: "This request was already used for another tip." }); if (!tip.repeated) emitAnalyticsEvent(svc, "tip_sent", { userId: user.id, buddyId: bk.buddy_id, city: bk.buddy?.city, category: bk.category, amountUsd: Number(amountUsd) });
 
   // totalTipUsd is the RUNNING TOTAL on this booking, not the amount just
   // added — a second tip adds to the first rather than replacing it.
@@ -2646,7 +2647,7 @@ router.get("/rent-a-buddy/admin/marketplace/analytics", async (req, res) => {
     svc.from("rent_buddy_bookings").select("id, city, category, status, total_usd, deposit_usd, cash_balance_usd, payment_mode, created_at, buddy_id").gte("created_at", since).order("id"), // a fixed order: the lists below follow the rows
     svc.from("rent_buddy_marketplace_analytics_events").select("*").gte("created_at", since),
     svc.from("rent_buddy_waitlist").select("city, category, status").order("id"),
-    svc.from("rent_buddy_profiles").select("id, city, status, buddy_level, featured, city_ambassador, available_now").order("id"),
+    svc.from("rent_buddy_profiles").select("id, city, status, buddy_level, featured, city_ambassador, available_now, available_now_until").order("id"),
     svc.from("rent_buddy_fee_rules").select("*").order("id"),
   ]);
 
@@ -2708,7 +2709,7 @@ router.get("/rent-a-buddy/admin/marketplace/analytics", async (req, res) => {
     if (!supply[b.city]) supply[b.city] = { total: 0, active: 0, availableNow: 0 };
     supply[b.city].total++;
     if (b.status === "active") supply[b.city].active++;
-    if (b.available_now) supply[b.city].availableNow++;
+    if (isAvailableNow(b)) supply[b.city].availableNow++;
   }
 
   // Summed once: the booked deposit total is reported BOTH as `deposit` and as
@@ -2765,14 +2766,14 @@ router.get("/rent-a-buddy/admin/marketplace/cities", async (req, res) => {
 
   const { data } = await svc
     .from("rent_buddy_profiles")
-    .select("city, status, available_now, buddy_level")
+    .select("city, status, available_now, available_now_until, buddy_level")
     .eq("status", "active");
 
   const cityMap: Record<string, { total: number; available: number; byLevel: Record<string, number> }> = {};
   for (const b of (data ?? []) as any[]) {
     if (!cityMap[b.city]) cityMap[b.city] = { total: 0, available: 0, byLevel: {} };
     cityMap[b.city].total++;
-    if (b.available_now) cityMap[b.city].available++;
+    if (isAvailableNow(b)) cityMap[b.city].available++;
     cityMap[b.city].byLevel[b.buddy_level] = (cityMap[b.city].byLevel[b.buddy_level] ?? 0) + 1;
   }
 
@@ -3252,4 +3253,15 @@ async function answerPackageDecided(res: any, svc: any, id: string, wanted: "app
     return res.json({ ok: true });
   }
   return sendError(res, "conflict", `This package is ${data.admin_review_status === "pending" ? "waiting for a decision" : data.admin_review_status} by now, so nothing was changed. Look at it again before you decide.`);
+}
+
+import { isAvailableNow, whereAvailableNow } from "../lib/buddyAvailableNow.js"; import { changePackage, isGroupSize, NO_GROUP_SIZE, NO_PARTY_SIZE } from "../lib/buddyPackageEdit.js"; import { packageBookingForTraveler, packageRequestState, type PackageRequestState } from "../services/rentBuddy/PackageBookingRepeats.js";
+
+/** A package that was asked for before: the booking as it is now, with the answer of the first time. */
+function answerPackageRequest(res: any, state: Exclude<PackageRequestState, { kind: "new" }>) {
+  if (state.kind === "booked") return res.status(201).json({ booking: packageBookingForTraveler(state.booking) });
+  if (state.kind === "other_terms") return res.status(409).json({ error: "action_key_conflict", message: "This request was already used for another booking." });
+  if (state.kind === "invalid") return sendError(res, "invalid_payload", "operationId must be 8 to 100 letters, digits, dots, colons or dashes.");
+  logger.error({ err: state.error }, "package booking: an earlier request could not be looked up");
+  return sendError(res, "degraded_unavailable", "The booking could not be made. Please try again.");
 }

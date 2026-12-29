@@ -529,12 +529,12 @@ export async function buildBuddyLiveCandidates(
   if (cities.size === 0) return [];
   if (!(await isRentBuddyMasterEnabled(sc))) return [];
   try {
-    const { data, error } = await sc
+    const { data, error } = await whereAvailableNow(sc
       .from("rent_buddy_profiles")
       .select("id, user_id, city, categories")
       .eq("status", "active")
-      .eq("admin_status", "active")
-      .eq("available_now", true)
+      .eq("admin_status", "active"), now.getTime())
+      // while the time that the Buddy chose runs
       .in("city", [...cities.keys()])
       .limit(50);
     if (error || !Array.isArray(data)) return []; // D11: ruled — see LIVE_STRIP_EMPTINESS_RULING at the foot of this file
@@ -1120,3 +1120,5 @@ import { planScopeAdmitsCrew } from "../../domain/trips/policies/privateAnchorAc
 import { tripPlaceIdsNaming } from "../../domain/trips/services/TripPlaceCatalogIds.js";
 
 import { readByPairs } from "../../lib/idParts.js";
+
+import { whereAvailableNow } from "../../lib/buddyAvailableNow.js";

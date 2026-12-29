@@ -34,7 +34,7 @@ const NOT_POSSIBLE: Record<string, string> = {
   unusable: "What this change asks for cannot be put on the booking.",
   day_over: "That day is over.",
   service_fixed: "The service was bought with this booking and cannot be exchanged on it.",
-  service_not_offered: "This Buddy does not offer that service.",
+  service_not_offered: "This Buddy does not offer that service.", price_settled: "The price of this booking is already paid, or a payment for it was started and is still open.",
 };
 export const changeNotPossible = (outcome: string | undefined): Refusal | null =>
   outcome && NOT_POSSIBLE[outcome] ? refuse(409, "change_not_possible", `${NOT_POSSIBLE[outcome]} Suggest another change.`) : null;
@@ -145,7 +145,7 @@ export async function decideBookingChange(db: SupabaseClient, answer: ChangeAnsw
     case "layover_not_certified": return no(refuse(409, "layover_change_not_applied"));
     case "own_request": return no(refuse(403, "forbidden", "You cannot respond to your own change request."));
     case "forbidden": return no(refuse(403, "forbidden"));
-    case "unusable": case "day_over": case "service_fixed": case "service_not_offered": return no(unusable(data.outcome));
+    case "unusable": case "day_over": case "service_fixed": case "service_not_offered": case "price_settled": return no(unusable(data.outcome));
     default: return no(refuse(404, "not_found", "No pending change request found."));
   }
 }

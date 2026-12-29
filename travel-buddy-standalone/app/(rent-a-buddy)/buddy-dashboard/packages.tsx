@@ -60,14 +60,14 @@ function emptyForm(): PackageForm {
 
 function EditSheet({
   pkg,
-  approvedAs,
+  approvedAs, approvedSmall,
   busy,
   onClose,
   onSave,
 }: {
   pkg: PackageForm;
   /** The service our team approved it for, or null. */
-  approvedAs: string | null;
+  approvedAs: string | null; /** Our team approved it for four people or fewer (lib/buddyPackageEdit.ts of the server). */ approvedSmall: boolean;
   /** What is happening to the last save, or null. */
   busy: string | null;
   onClose: () => void;
@@ -116,7 +116,7 @@ function EditSheet({
           </ScrollView>
           {approvedAs && form.category !== approvedAs ? (
             <Text style={[pc.desc, { marginTop: -space.sm, marginBottom: space.lg }]}>Our team checks a changed service again. Until then travellers cannot see or book this package.</Text>
-          ) : null}
+          ) : approvedSmall && form.maxGroup > 4 ? <Text style={[pc.desc, { marginTop: -space.sm, marginBottom: space.lg }]}>Our team checks a package for more than 4 people first. Until then travellers cannot see or book it.</Text> : null}
 
           {/* Duration + Price */}
           <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.lg }}>
@@ -384,7 +384,7 @@ export default function BuddyPackages() {
       />}
 
       {editing && (
-        <EditSheet pkg={editing.form} approvedAs={editing.pkg?.adminReviewStatus === 'approved' ? editing.pkg.category : null}
+        <EditSheet pkg={editing.form} approvedAs={editing.pkg?.adminReviewStatus === 'approved' ? editing.pkg.category : null} approvedSmall={editing.pkg?.adminReviewStatus === 'approved' && editing.pkg.maxGroup <= 4}
           busy={busy} onClose={() => setEditing(null)} onSave={(form) => { void handleSave(form); }} />
       )}
     </View>

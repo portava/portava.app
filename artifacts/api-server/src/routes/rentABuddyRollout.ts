@@ -1333,12 +1333,12 @@ router.get("/rent-buddy/launch-status", asyncHandler(async (req, res) => {
   // out to the public," not "someone is online right now" — those are
   // different facts and must never be merged into a single claim in the UI.
   const trimmedCity = city.trim();
-  const { data: availableNow } = await sc
+  const { data: availableNow } = await whereAvailableNow(sc
     .from("rent_buddy_profiles")
     .select("user_id")
     .eq("status", "active")
-    .eq("admin_status", "active")
-    .eq("available_now", true)
+    .eq("admin_status", "active"))
+    // while the time that the Buddy chose runs (lib/buddyAvailableNow.ts)
     .ilike("city", trimmedCity).limit(1000); const availableNowCount = await howManyAreShown(sc, availableNow);
 
   // When the viewer's city is live but has nobody online right now, find the
@@ -1368,12 +1368,12 @@ router.get("/rent-buddy/launch-status", asyncHandler(async (req, res) => {
       if (publicCities && (publicCities as any[]).length > 0) {
         const counts = await Promise.all(
           (publicCities as any[]).map(async (row: any) => {
-            const { data } = await sc
+            const { data } = await whereAvailableNow(sc
               .from("rent_buddy_profiles")
               .select("user_id")
               .eq("status", "active")
-              .eq("admin_status", "active")
-              .eq("available_now", true)
+              .eq("admin_status", "active"))
+              // as above
               .ilike("city", row.city).limit(1000);
             return { city: row.city as string, count: await howManyAreShown(sc, data) };
           }),
@@ -1579,3 +1579,4 @@ async function checklistOf(sc: any, id: string): Promise<{ passed: boolean; stat
   const { data, error } = await sc.from("rent_buddy_launch_checklists").select("*").eq("city_rollout_id", id).maybeSingle();
   return { passed: !error && !!data && allChecklistItemsPassed(data) && data.checklist_status === "passed", status: data?.checklist_status ?? "missing", error };
 }
+import { whereAvailableNow } from "../lib/buddyAvailableNow.js";

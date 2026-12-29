@@ -774,4 +774,17 @@ describe('a package as the server reviews it', () => {
     expect(on('updatePackage')).toHaveBeenCalledWith('p1', expect.objectContaining({ category: 'nightlife' }));
     expect(screen.getByText('UNDER REVIEW')).toBeTruthy();
   });
+
+  it.each([['approved for four people', 4, 1], ['approved for a large group', 6, 0]])('more than four people, %s: a check is announced only where there is one', async (_, maxGroup, said) => {
+    on('getDashboardPackages').mockResolvedValue(ok({ packages: [{ ...kept, maxGroup, adminReviewStatus: 'approved' }] }));
+    on('updatePackage').mockResolvedValue(ok({ ok: true, ...(said ? { adminReviewStatus: 'pending' } : {}) }));
+    await render(<Packages />); await settle();
+    await press(screen.getByLabelText('Edit Night market'));
+    expect(screen.queryByText(/for more than 4 people first/)).toBeNull();
+    await press(screen.getByLabelText('One person more'));
+    expect(screen.queryAllByText(/for more than 4 people first/)).toHaveLength(said);
+    await press(screen.getByText('Save package'));
+    expect(on('updatePackage')).toHaveBeenCalledWith('p1', expect.objectContaining({ maxGroup: maxGroup + 1 }));
+    expect(screen.getByText(said ? 'UNDER REVIEW' : 'ACTIVE')).toBeTruthy();
+  });
 });

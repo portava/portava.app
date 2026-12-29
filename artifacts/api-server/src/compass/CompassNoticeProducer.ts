@@ -161,7 +161,7 @@ const FIND: Record<NoticeKind, (s: Seeker) => Promise<Found | null>> = {
     const free = new Set((await rows<{ buddy_id: string }>(s.db.from("rent_buddy_availability").select("buddy_id")
       .in("buddy_id", suited.map((b) => b.id)).eq("is_available", true).gte("date", day(0)).lt("date", day(BUDDY_DAYS)), "free days of buddies"))
       .map((r) => r.buddy_id));
-    const freeNow = (b: Record<string, any>) => b.available_now === true && Date.parse(b.available_now_until ?? "") > s.now.getTime();
+    const freeNow = (b: Record<string, any>) => isAvailableNow(b, s.now.getTime());
     const wantToBeFound = await whoAllows(s.db, suited.map((b) => b.user_id), (c) => c.buddyDiscoverable);
     const inOrder = allowed.filter((b) => (free.has(b.id) || freeNow(b)) && wantToBeFound.has(b.user_id))
       .sort((a, b) => people.indexOf(a.user_id) - people.indexOf(b.user_id));
@@ -319,3 +319,5 @@ async function rankForPerson(db: SupabaseClient, profile: CompassProfile, hour: 
   const { results } = await runPipeline(items, profile, context, db, { scoreItem: (item, who, about) => scoreItem(item, who, about, null) });
   return results.map((result) => result.item);
 }
+
+import { isAvailableNow } from "../lib/buddyAvailableNow.js";

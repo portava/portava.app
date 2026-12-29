@@ -678,10 +678,10 @@ export default function RentABuddyActive() {
       </View>}
 
       <AddTimeModal visible={addTimeVisible} other={other} onClose={() => setAddTimeVisible(false)} onAdd={h => void once(async () => {
-        const account = currentAccountKey(), res = await addExtraTime(bookingId, h); if (loginEnded(account)) return;
+        const account = currentAccountKey(), res = await addExtraTime(bookingId, h, booking ? booking.durationH + addedH : undefined); if (loginEnded(account)) return;
         if (res.ok) setAddedH(a => a + h);
         else if (noReply(res)) { setStale('checking'); Alert.alert('No reply yet', 'The time may have been added. Check this booking before you try again.'); await load(); }
-        else Alert.alert('Error', bookingErrorCopy(res.error, 'Could not add time'));
+        else { Alert.alert('Error', bookingErrorCopy(res.error, 'Could not add time')); if (res.error === 'booking_changed') await load(); }
       })} />
       <EndModal visible={endVisible} other={other} onClose={() => setEndVisible(false)} onEnd={() => { void handleEnd(); }} />
       <EmergencyPhraseModal

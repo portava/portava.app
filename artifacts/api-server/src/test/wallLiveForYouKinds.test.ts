@@ -208,7 +208,7 @@ describe("buddy producer — behind BOTH RAB flags, city-area only (spec §19)",
         const eqs: Record<string, unknown> = {};
         const b: any = {
           select: () => b, in: () => b, limit: () => b,
-          eq: (col: string, val: unknown) => { eqs[col] = val; return b; },
+          or: () => b, eq: (col: string, val: unknown) => { eqs[col] = val; return b; },
           maybeSingle: () => Promise.resolve(
             table === "feature_flags"
               ? { data: { enabled: flags[String(eqs["flag"])] === true }, error: null }

@@ -87,7 +87,7 @@ function tableClient(rowsByTable: Record<string, any[]>, flags: Record<string, b
         in: () => b,
         limit: () => b,
         order: () => b,
-        gt: () => b,
+        gt: () => b, or: () => b,
         gte: () => b,
         lte: () => b,
         eq: (col: string, val: unknown) => {

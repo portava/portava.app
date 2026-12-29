@@ -1043,7 +1043,7 @@ export async function loadContextualOpportunityCandidates(
     if (row.risk_hold === true) continue;
     if (String(row.user_id) === viewer.viewerId) continue; // never surface self
     // "I'm Around" has a horizon; an expired horizon is not live (spec §4/§19).
-    if (typeof row.available_now_until === "string" && row.available_now_until <= nowIso) continue;
+    if (!isAvailableNow(row, Date.parse(nowIso))) continue;
     // For You freeze horizon (§28), mirroring the other loaders.
     if (!withinSnapshot(row.updated_at, opts.snapshotAtIso)) continue;
 
@@ -1470,3 +1470,5 @@ async function resolvePostcardLinksToPosts(
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
 import { gemPlaceTest, postRowForViewer, withPostPlaceMark } from "../../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../../lib/postPlaceWordRead.js"; import { wallPublishedAtForViewer } from "../../lib/postLocationDisclosureLifetime.js"; import { refusedOwners, type OwnerRefusal } from "../../lib/contentOwnerAccounts.js";
+
+import { isAvailableNow } from "../../lib/buddyAvailableNow.js";

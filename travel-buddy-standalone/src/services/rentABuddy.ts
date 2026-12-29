@@ -1010,10 +1010,10 @@ export async function optInStayConnected(bookingId: string): Promise<ApiResult<{
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/stay-connected`, { method: 'POST' });
 }
 
-export async function addExtraTime(bookingId: string, hours: number): Promise<ApiResult<{ ok: boolean; newDurationH?: number }>> {
+/** `seenDurationH`: the length that is on the screen. When the booking has another one by now, nothing is added. */ export async function addExtraTime(bookingId: string, hours: number, seenDurationH?: number): Promise<ApiResult<{ ok: boolean; newDurationH?: number }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/add-time`, {
     method: 'POST',
-    body: JSON.stringify({ hours }),
+    body: JSON.stringify({ hours, seenDurationH }),
   });
 }
 
@@ -1174,7 +1174,7 @@ export interface AvailabilitySettings {
   blockedTo?: string;
 }
 
-export async function setAvailabilitySettings(settings: AvailabilitySettings): Promise<ApiResult<{ ok: boolean }>> {
+export async function setAvailabilitySettings(settings: AvailabilitySettings): Promise<ApiResult<{ ok: boolean; /** The switch as it is now, also when it was not sent. An older server does not say it. */ availableNow?: boolean }>> {
   return apiFetch('/api/rent-a-buddy/dashboard/availability/settings', {
     method: 'PATCH',
     body: JSON.stringify(settings),
@@ -1522,7 +1522,7 @@ export async function getPackage(packageId: string): Promise<ApiResult<{ pkg: Ma
 }
 
 export async function bookPackage(packageId: string, payload: {
-  groupSize?: number; bookingDate?: string; notes?: string; paymentMode?: string;
+  groupSize?: number; bookingDate?: string; notes?: string; paymentMode?: string; /** The same for every try of one booking: it is made once. */ operationId?: string;
 }): Promise<ApiResult<{ bookingId: string; booking: BuddyBooking }>> {
   return apiFetch(`/api/rent-a-buddy/packages/${packageId}/book`, { method: 'POST', body: JSON.stringify(payload) });
 }
@@ -1549,8 +1549,8 @@ export async function attachAddonsToBooking(bookingId: string, addonIds: string[
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/addons`, { method: 'POST', body: JSON.stringify({ addonIds }) });
 }
 
-export async function leaveTip(bookingId: string, amountUsd: number, note?: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/tip`, { method: 'POST', body: JSON.stringify({ amountUsd, note }) });
+/** `operationId`: the same for every try of one tip, so that it is added once. */ export async function leaveTip(bookingId: string, amountUsd: number, note?: string, operationId?: string): Promise<ApiResult<{ ok: boolean }>> {
+  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/tip`, { method: 'POST', body: JSON.stringify({ amountUsd, note, operationId }) });
 }
 
 // ── Marketplace — Saved & Waitlist ────────────────────────────────────────────

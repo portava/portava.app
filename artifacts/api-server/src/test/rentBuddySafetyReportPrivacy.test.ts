@@ -416,7 +416,8 @@ describe("a safety exit writes what an ordinary completion writes, and sends not
       const once = told().length;
 
       for (const family of FAMILIES) {
-        for (const p of ["/complete", "/safety/end-early"]) assert.equal((await post(who, family + p)).status, 409);
+        // Completing again says the same as after an ordinary completion: the session has ended.
+        for (const [p, status] of [["/complete", 200], ["/safety/end-early", 409]] as const) assert.equal((await post(who, family + p)).status, status);
       }
       await settled();
       assert.equal(told().length, once, "nothing is written twice");

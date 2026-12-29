@@ -700,12 +700,12 @@ async function readBuddyCandidate(
   if (!place?.city || !sc) return null;
   if (!(await isRentBuddyMasterEnabled(sc))) return null;
   try {
-    const { data, error } = await sc
+    const { data, error } = await whereAvailableNow(sc
       .from("rent_buddy_profiles")
       .select("id, user_id, categories")
       .eq("status", "active")
-      .eq("admin_status", "active")
-      .eq("available_now", true)
+      .eq("admin_status", "active"))
+      // while the time that the Buddy chose runs
       .eq("city", place.city)
       .limit(10 * 5); // ten are used, once those who do not want to be recommended are out
     const buddies = error || !Array.isArray(data) ? [] : (await onlySuggestable(sc, "", await keepFor(viewer.asked, data as any[], recommendedBuddy), (one) => ({ type: "buddy", personId: one.user_id }))).slice(0, 10); if (buddies.length === 0) return null;
@@ -1153,3 +1153,5 @@ function settingsOfFollowed(sc: any, followed: ReadonlySet<string>): ReturnType<
 }
 
 import { readByIds } from "../../lib/idParts.js";
+
+import { whereAvailableNow } from "../../lib/buddyAvailableNow.js";

@@ -931,12 +931,12 @@ function BookingForViewer() {
         visible={addTimeVisible}
         onClose={() => setAddTimeVisible(false)}
         onAdd={(h) => void addTimeOnce(async () => {
-          const res = await addExtraTime(id as string, h);
+          const res = await addExtraTime(id as string, h, booking.durationH);
           if (res.ok) {
             setBooking(prev => prev ? { ...prev, durationH: res.data?.newDurationH ?? prev.durationH + h } : prev);
             Alert.alert('Time added', `${h} hour${h !== 1 ? 's' : ''} added to your session.`);
           } else if (!await unanswered(res)) {
-            Alert.alert('Error', bookingErrorCopy(res.error, 'Could not add time'));
+            Alert.alert('Error', bookingErrorCopy(res.error, 'Could not add time')); if (res.error === 'booking_changed') void load();
           }
         })}
       />

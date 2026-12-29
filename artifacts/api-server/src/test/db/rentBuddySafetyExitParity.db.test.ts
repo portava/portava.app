@@ -543,13 +543,14 @@ describe("a session ended through the safety exit, and one completed normally", 
   it("pressing both buttons, from both sides, again and again, ends the session once and tells it once", async () => {
     const w = await makeWorld();
     const on = (p: string) => `/api/rent-a-buddy/bookings/${w.booking}/${p}`;
-    const press = () => Promise.all([
-      call(w.traveler, "POST", on("safety/end-early"), {}), call(w.traveler, "POST", on("complete")),
-      call(w.buddy, "POST", on("safety/end-early"), {}), call(w.buddy, "POST", on("complete")), call(w.traveler, "POST", on("safety/end-early"), {}),
-    ]);
+    const buttons = [["traveler", "safety/end-early"], ["traveler", "complete"], ["buddy", "safety/end-early"], ["buddy", "complete"], ["traveler", "safety/end-early"]] as const;
+    const press = () => Promise.all(buttons.map(async ([who, what]) => ({ who, what, status: (await call(w[who], "POST", on(what), what === "complete" ? undefined : {})).status })));
     const answers = [...await press(), ...await press()];
     await quiet();
-    assert.deepEqual(answers.map((r) => r.status).sort(), [200, ...Array(9).fill(409)]);
+    // One of them ended the session. Who ended it, and presses "Complete" as well or again, hears that it has ended, and nobody else does.
+    const heard = answers.filter((r) => r.status === 200), ended = answers.filter((r) => r.status !== 200);
+    assert.equal(new Set(heard.map((r) => r.who)).size, 1, JSON.stringify(answers));
+    assert.ok(heard.filter((r) => r.what !== "complete").length <= 1 && ended.every((r) => r.status === 409 && !(r.what === "complete" && r.who === heard[0]!.who)), JSON.stringify(answers));
     assert.equal(waiting(w).length, 1);
     assert.deepEqual([messagesIn(w), noticesOf(w.traveler), noticesOf(w.buddy)], [[], [], []]);
     await Promise.all([waited(w), waited(w)]);

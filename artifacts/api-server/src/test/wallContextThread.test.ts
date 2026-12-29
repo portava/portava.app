@@ -409,7 +409,7 @@ describe("readSocialPresenceCandidate — k-anonymity floor, public-content only
         const b: any = {
           select: () => b,
           eq: (c: string, v: any) => { eqs[c] = v; return b; },
-          in: () => b, gte: () => b, lte: () => b, gt: () => b, order: () => b, limit: () => b,
+          in: () => b, gte: () => b, lte: () => b, gt: () => b, or: () => b, order: () => b, limit: () => b,
           then: (onF: any, onR: any) =>
             Promise.resolve({
               data: [
@@ -555,7 +555,7 @@ describe("buddy context thread — requires BOTH the Wall flag and the RAB maste
       from(table: string) {
         const eqs: Record<string, unknown> = {};
         const b: any = {
-          select: () => b, in: () => b, limit: () => b, order: () => b, gt: () => b, gte: () => b, lte: () => b,
+          select: () => b, in: () => b, limit: () => b, order: () => b, gt: () => b, or: () => b, gte: () => b, lte: () => b,
           eq: (col: string, val: unknown) => { eqs[col] = val; return b; },
           maybeSingle: () => Promise.resolve(
             table === "feature_flags"

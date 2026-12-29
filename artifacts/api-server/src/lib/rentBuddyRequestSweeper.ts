@@ -567,7 +567,7 @@ async function tickOnce(): Promise<void> {
         logger.warn({ err }, "RAB late rescue awaits retry");
       }
     }
-    if(db && await isFlagEnabled(db,RAB_MASTER_FLAG)) await deliverSlotAlerts(db).catch(err=>logger.warn({err},"RAB slot alerts await retry"));
+    if(db && await isFlagEnabled(db,RAB_MASTER_FLAG)) { await deliverSlotAlerts(db).catch(err=>logger.warn({err},"RAB slot alerts await retry")); await clearEndedAvailability(db).catch(err=>logger.warn({err},"RAB ended availability awaits retry")); }
     if(db) await deliverAppointmentNotices(db).catch(err=>logger.warn({err},"RAB appointment notices await retry")); if(db) await retryTravellerRefundRequests(db).catch(err=>logger.warn({err},"RAB refund requests await retry")); if(db) await stopPaymentsOfCancelledBookings(db).catch(err=>logger.warn({err},"RAB payments of cancelled bookings await retry"));
     if(db) await repairTripProjections(db);
     _status.lastRunAt = new Date().toISOString();
@@ -719,3 +719,5 @@ export async function stopPaymentsOfCancelledBookings(
   const d = deps ?? (await import("../routes/rentABuddyPayments.js")).productionPaymentDeps(db);
   return stopCancelledPayments(d, supabaseCancelledPayments(db), (found) => handToSupport(d, supabaseRefundRequestStore(db), found));
 }
+
+import { clearEndedAvailability } from "./buddyAvailableNow.js";

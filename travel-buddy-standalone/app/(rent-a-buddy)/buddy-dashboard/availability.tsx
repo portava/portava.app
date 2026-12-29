@@ -52,7 +52,7 @@ export default function BuddyAvailabilityScreen() {
   // Saving sends eight weeks and all settings: from a schedule that was not read it would switch every day off.
   const [error, setError] = useState<string | null>(null);
   const saveLockRef = useRef(false);
-  const [availableNow, setAvailableNow] = useState(false);
+  const [availableNow, setAvailableNow] = useState(false), storedNow = useRef<boolean | null>(null); // what is stored, or null when that is not known: only a changed switch is sent, or an hour that ended meanwhile would start again without an end
   const [grid, setGrid] = useState<Record<string, Record<string, boolean>>>({});
   const [notice, setNotice] = useState('2 hours');
   const [buffer, setBuffer] = useState('30 min');
@@ -84,7 +84,7 @@ export default function BuddyAvailabilityScreen() {
       if (Object.keys(g).length > 0) setGrid(g);
       const st = res.data.settings;
       if (st) {
-        setAvailableNow(!!st.availableNow);
+        setAvailableNow(!!st.availableNow); storedNow.current = !!st.availableNow;
         if (st.minNoticeHours != null) {
           const idx = [1, 2, 4, 24].indexOf(st.minNoticeHours);
           if (idx >= 0) setNotice(NOTICE_OPTIONS[idx]);
@@ -122,6 +122,7 @@ export default function BuddyAvailabilityScreen() {
     if (saveLockRef.current) return;
     saveLockRef.current = true;
     setSaving(true);
+    const switched = availableNow === storedNow.current ? undefined : availableNow;
     try {
       const entries: Array<{ date: string; timeSlots: string[]; isAvailable: boolean }> = [];
       DAYS.forEach((day) => {
@@ -138,7 +139,7 @@ export default function BuddyAvailabilityScreen() {
       const [gridRes, settingsRes] = await Promise.all([
         rentABuddy.setDashboardAvailability(entries),
         rentABuddy.setAvailabilitySettings({
-          availableNow,
+          availableNow: switched,
           minNoticeHours: NOTICE_OPTIONS.indexOf(notice) >= 0
             ? [1, 2, 4, 24][NOTICE_OPTIONS.indexOf(notice)]
             : undefined,
@@ -151,8 +152,11 @@ export default function BuddyAvailabilityScreen() {
           blockedTo: vacEnd.trim(),
         }),
       ]);
+      if (switched !== undefined) storedNow.current = settingsRes.ok ? switched : null; // the page can stay open: without a clear reply the next save says it again
+      const nowStored = settingsRes.ok ? settingsRes.data.availableNow : undefined, ended = nowStored === false && availableNow; // the chosen time was over: the switch shows it, unless it was touched while this was being saved
+      if (nowStored !== undefined) { storedNow.current = nowStored; setAvailableNow((shown) => (shown === availableNow ? nowStored : shown)); }
       if (gridRes.ok && settingsRes.ok) {
-        Alert.alert('Saved', 'Your availability has been updated.', [
+        Alert.alert('Saved', ended ? 'Your availability has been updated. Your time as "available right now" is over, so travelers no longer see you as free now.' : 'Your availability has been updated.', [
           { text: 'OK', onPress: () => { if (router.canGoBack()) router.back(); } },
         ]);
       } else {

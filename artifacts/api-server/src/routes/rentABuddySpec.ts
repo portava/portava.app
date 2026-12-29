@@ -431,7 +431,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
   // NOTE: `countryCode` is intentionally NOT read from the body — the service
   // country is derived server-side from the buddy (below), so the client cannot
   // assert a false country to dodge that country's launch controls.
-
+  if (groupSize != null && !isGroupSize(groupSize)) return sendError(res, "invalid_payload", NO_PARTY_SIZE); // before it is compared with a limit
   const rolloutAccess = await checkRentBuddyAccess({
     sc: serviceClient, userId: user.id,
     city, category, action: "book", groupSize,
@@ -2514,7 +2514,7 @@ export default router;
 // (rentABuddy.ts enforceBookingCreationGates) calls, on the line after the
 // self-booking guard, so this alias cannot seat a booking the canonical route
 // refuses (owner 2026-10-04: no unverified bookings, no tester bypass).
-import { requireVerifiedBookingParties } from "../lib/rentBuddyIdentityEligibility.js";
+import { requireVerifiedBookingParties } from "../lib/rentBuddyIdentityEligibility.js"; import { isGroupSize, NO_PARTY_SIZE } from "../lib/buddyPackageEdit.js";
 
 // ── Lead ruling D-B-RESNOTE (2026-10-07), appended at the foot so every cited line above keeps its number ──
 // The moderator's `admin_notes` on a safety event never reaches a booking party.

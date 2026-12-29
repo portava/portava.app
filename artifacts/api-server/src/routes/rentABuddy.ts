@@ -410,10 +410,10 @@ export async function accumulateBookingTip(
   bookingId: string,
   travelerId: string,
   amountUsd: number,
-  note?: string | null,
-): Promise<{ totalTipUsd: number; atomic: boolean } | null> {
+  note?: string | null, operationId?: string, // one tip: the same again adds nothing (tipOnce, foot of file)
+): Promise<{ totalTipUsd: number; atomic: boolean; repeated?: "same" | "other_amount" } | null> {
   if (!client || !bookingId || !travelerId) return null;
-  if (!Number.isFinite(amountUsd) || amountUsd <= 0) return null;
+  if (!Number.isFinite(amountUsd) || amountUsd <= 0) return null; const once = operationId ? await tipOnce(client, bookingId, travelerId, amountUsd, note, operationId) : undefined; if (once !== undefined) return once;
 
   const rpc = await rbRpc(client, "rb_accumulate_booking_tip", {
     p_booking_id: bookingId,
@@ -1244,7 +1244,7 @@ router.get("/buddies", async (req, res) => {
     // Availability-match signal: proactively scheduled availability boosts relevance.
     // When an explicit date filter pre-selected these candidates, all share the bonus (+10).
     // When a real-time "available now" filter was requested, available_now drives the signal.
-    const availPts    = buddyIdsFilter !== null ? 10 : ((p.available_now as boolean) ? 5 : 0);
+    const availPts    = buddyIdsFilter !== null ? 10 : (isAvailableNow(p) ? 5 : 0);
     return featPts + verPts + catPts + langPts + ratingScore + newBuddy + cancelPen + noShowPen + favPts + responsePts + availPts;
   };
 
@@ -1260,7 +1260,7 @@ router.get("/buddies", async (req, res) => {
     if (maxBudgetUsd)            qb = qb.lte("hourly_rate_usd", Number(maxBudgetUsd));
     if (minRating)               qb = qb.gte("average_rating", Number(minRating));
     if (buddyLevel)              qb = qb.eq("buddy_level", buddyLevel);
-    if (available === "now")     qb = qb.eq("available_now", true);
+    if (available === "now")     qb = whereAvailableNow(qb);
     if (featured === "true")     qb = qb.eq("featured", true);
     // Use verification_status enum (migration 0109) — avoids legacy boolean divergence.
     if (verified === "true")     qb = qb.eq("verification_status", "verified");
@@ -2131,7 +2131,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
   if (await isKillSwitchEngaged(serviceClient, 'disable_rent_buddy_booking')
       || await isKillSwitchEngaged(serviceClient, 'disable_rab_bookings')) {
     return res.status(404).json({ error: 'feature_disabled', gate: await engagedRabBookingKillSwitch(serviceClient), message: 'Rent-a-Buddy bookings are temporarily disabled' });
-  }
+  } if (body.groupSize !== undefined && !isGroupSize(body.groupSize)) return sendError(res, "invalid_payload", NO_PARTY_SIZE); // before it is compared with a limit
 
   const rolloutAccess = await checkRentBuddyAccess({
     sc: serviceClient, userId: user.id,
@@ -2619,7 +2619,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/cancel", async (req, res) => {
   // the canonical route writes, so the booking the normal flow creates could not
   // be cancelled by either party until the buddy accepted it.
   const cancellableStatuses = CANCELLABLE_STATUSES;
-  if (!cancellableStatuses.includes(b.status)) {
+  if (!cancellableStatuses.includes(b.status)) { if (await doneBefore(serviceClient, bookingId, auth.user.id, isTravelerCancel ? "cancelled_by_traveler" : "cancelled_by_buddy")) return res.json(await cancelledAnswer(serviceClient, b, isTravelerCancel));
     return res.status(409).json({
       error: "invalid_transition",
       message: `Cannot cancel a booking in status '${b.status}'. Only pending or confirmed bookings can be cancelled.`,
@@ -2658,7 +2658,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/cancel", async (req, res) => {
   if (isTravelerCancel && (reviewed || req.body?.cancelTerms !== undefined)) {
     if (!reviewed) return res.status(409).json({ error: 'terms_changed' });
     const outcome = await cancelReviewedBooking(serviceClient, bookingId, auth.user.id, req.body?.cancelTerms, cancellation_reason);
-    if (outcome !== 'cancelled') {
+    if (outcome !== 'cancelled') { if (outcome === 'invalid_transition' && await doneBefore(serviceClient, bookingId, auth.user.id, cancelStatus)) return res.json(await cancelledAnswer(serviceClient, b, true));
       return res.status(outcome === 'forbidden' ? 403 : outcome === 'cancel_unconfirmed' ? 503 : 409).json({ error: outcome });
     }
   } else {
@@ -2678,7 +2678,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/cancel", async (req, res) => {
       req.log?.error?.({ err: cancelErr, bookingId }, "cancel: booking update failed");
       return res.status(500).json({ error: "update_failed", message: "The booking could not be cancelled." });
     }
-    if (affectedRows(cancelledRows) === 0) {
+    if (affectedRows(cancelledRows) === 0) { if (await doneBefore(serviceClient, bookingId, auth.user.id, cancelStatus)) return res.json(await cancelledAnswer(serviceClient, b, isTravelerCancel));
       return res.status(409).json({
         error: "invalid_transition",
         message: "The booking changed state before this cancellation was applied. Refresh and try again.",
@@ -2733,8 +2733,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/cancel", async (req, res) => {
 
   // Invalidate compass cache before response so caller sees fresh active_booking state
   await invalidateCompassCache(getServiceClient(), auth.user.id, "booking_cancel");
-  if (isTravelerCancel) await stopped; const payment = isTravelerCancel ? await cancelledBookingPayment(serviceClient, { ...b, status: cancelStatus }) : null; // read after the cancellation; only the payer hears it
-  return res.json({ ok: true, ...(payment ? { payment } : {}) });
+  if (isTravelerCancel) await stopped; // read after the cancellation; only the payer hears it
+  return res.json(await cancelledAnswer(serviceClient, b, isTravelerCancel));
 });
 
 // ── Bookings — Buddy lifecycle (accept / decline / start / complete) ───────────
@@ -3298,7 +3298,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/accept", async (req, res) => {
 
   if (!booking) return res.status(404).json({ error: "not_found" });
   if (booking.rab_quote_version != null) return res.status(409).json({ error: "quote_review_required" });
-  if (!["pending", "requested"].includes((booking as any).status)) {
+  if (!["pending", "requested"].includes((booking as any).status)) { if (await doneBefore(serviceClient, bookingId, auth.user.id, "scheduled", "accepted")) return res.json({ ok: true });
     return res.status(409).json({
       error: "invalid_transition",
       message: `Cannot accept a booking in status '${(booking as any).status}'. Only requested (or pending) bookings can be accepted.`,
@@ -3360,7 +3360,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/accept", async (req, res) => {
     return res.status(500).json({ error: "update_failed", message: "The booking could not be accepted." });
   }
   const refusedAccept = answerOwnerRefusal(decision, "accept");
-  if (refusedAccept) return res.status(refusedAccept.status).json(refusedAccept.body);
+  if (refusedAccept && (decision as any).outcome === "invalid_transition" && await doneBefore(serviceClient, bookingId, auth.user.id, "scheduled")) return res.json({ ok: true }); if (refusedAccept) return res.status(refusedAccept.status).json(refusedAccept.body);
 
   recordBookingEvent(serviceClient, req.log, {
     booking_id: bookingId, actor_user_id: auth.user.id, event: "accepted",
@@ -3450,7 +3450,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/decline", async (req, res) => {
   if (bookingError) return sendError(res, "degraded_unavailable", "Appointment terms could not be checked.");
   if (!booking) return res.status(404).json({ error: "not_found" });
   if (booking.rab_quote_version != null) return res.status(409).json({error:"appointment_action_required"});
-  if (!["pending", "requested"].includes((booking as any).status)) {
+  if (!["pending", "requested"].includes((booking as any).status)) { if (await doneBefore(serviceClient, req.params.bookingId, auth.user.id, "declined")) return res.json({ ok: true });
     return res.status(409).json({
       error: "invalid_transition",
       message: `Cannot decline a booking in status '${(booking as any).status}'. Only requested (or pending) bookings can be declined.`,
@@ -3473,7 +3473,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/decline", async (req, res) => {
     return res.status(500).json({ error: "update_failed", message: "The booking could not be declined." });
   }
   const refusedDecline = answerOwnerRefusal(decision, "decline");
-  if (refusedDecline) return res.status(refusedDecline.status).json(refusedDecline.body);
+  if (refusedDecline && (decision as any).outcome === "invalid_transition" && await doneBefore(serviceClient, req.params.bookingId, auth.user.id, "declined")) return res.json({ ok: true }); if (refusedDecline) return res.status(refusedDecline.status).json(refusedDecline.body);
 
   recordBookingEvent(serviceClient, req.log, {
     booking_id: req.params.bookingId, actor_user_id: auth.user.id, event: "declined",
@@ -3693,7 +3693,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/complete", async (req, res) => {
     (completingBP && (booking as any).buddy_id === (completingBP as any).id);
   if (!isCompletingParty) return res.status(403).json({ error: "forbidden" });
 
-  if ((booking as any).status !== "in_progress") {
+  if ((booking as any).status !== "in_progress") { if (await completedBefore(serviceClient, booking, auth.user.id)) return res.json({ ok: true, status: (booking as any).status });
     return res.status(409).json({
       error: "invalid_transition",
       message: `Cannot complete a booking in status '${(booking as any).status}'. Only in-progress bookings can be completed.`,
@@ -3746,7 +3746,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/complete", async (req, res) => {
     req.log?.error?.({ err: completeErr, bookingId }, "complete: booking update failed");
     return res.status(500).json({ error: "update_failed", message: "The booking could not be completed." });
   }
-  if (affectedRows(completedRows) === 0) {
+  if (affectedRows(completedRows) === 0) { if (await completedBefore(serviceClient, { ...(booking as any), status: finalStatus }, auth.user.id)) return res.json({ ok: true, status: finalStatus });
     return res.status(409).json({
       error: "invalid_transition",
       message: "The booking changed state before this completion was applied. Refresh and try again.",
@@ -3936,7 +3936,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/add-time", async (req, res) => {
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
   const { bookingId } = req.params;
-  const { hours } = req.body ?? {};
+  const { hours, seenDurationH } = req.body ?? {}; // seenDurationH: the length the person saw when they added to it. Sent again it is not the length any more, so the hours are added once.
   if (!hours || typeof hours !== "number" || hours <= 0) {
     return res.status(400).json({ error: "invalid_payload", message: "hours must be a positive number." });
   }
@@ -3971,13 +3971,13 @@ router.post("/rent-a-buddy/bookings/:bookingId/add-time", async (req, res) => {
   if ((booking as any).rab_quote_version != null) return res.status(409).json({ error: "appointment_review_required" });
 
   // Added to the length that was read, or not at all: of two people adding an hour at once, neither is told of one that was lost.
-  const newDurationH = Number((booking as any).duration_h) + hours;
+  const newDurationH = Number((booking as any).duration_h) + hours; if (seenDurationH !== undefined && Number(seenDurationH) !== Number((booking as any).duration_h)) return res.status(409).json({ error: "booking_changed", message: "The booking has another length by now. Check it and try again.", durationH: Number((booking as any).duration_h) });
   const { data: added, error: addError } = await serviceClient
     .from("rent_buddy_bookings")
     .update({ duration_h: newDurationH, updated_at: new Date().toISOString() })
     .eq("id", bookingId).eq("duration_h", (booking as any).duration_h).in("status", addTimeAllowedStatuses)
     .select("id");
-  if (addError) return sendError(res, "db_error", addError.message);
+  if (addError?.code === "23P01") return res.status(409).json({ error: "schedule_conflict", message: "The Buddy has another booking then, so no time was added." }); if (addError) return sendError(res, "db_error", addError.message);
   if (affectedRows(added) === 0) return res.status(409).json({ error: "booking_changed", message: "The booking changed before the time was added. Check it and try again." });
 
   await emitBookingMilestone(
@@ -4965,7 +4965,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/dispute", async (req, res) => {
   if (!party) return;
 
   // Already disputed — give a dedicated code so clients can show a targeted message.
-  if ((booking as any).status === "disputed") {
+  if ((booking as any).status === "disputed") { const opened = await disputeOpenedBy(serviceClient, bookingId, auth.user.id, reason); if (opened) return res.json({ ok: true, disputeId: opened });
     return res.status(409).json({
       error: "already_disputed",
       currentStatus: "disputed",
@@ -5052,7 +5052,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/dispute", async (req, res) => {
       req.log?.error?.({ err: disputeUpdErr, bookingId }, "dispute: booking update failed");
       return res.status(500).json({ error: "update_failed", message: "The dispute could not be opened." });
     }
-    return res.status(409).json({
+    const opened = await disputeOpenedBy(serviceClient, bookingId, auth.user.id, reason, orphanId); return opened ? res.json({ ok: true, disputeId: opened }) : res.status(409).json({
       error: "invalid_transition",
       message: "The booking changed state before this dispute was opened. Refresh and try again.",
     });
@@ -6003,7 +6003,7 @@ router.get("/rent-a-buddy/dashboard/availability", async (req, res) => {
   const unread = (error: { message: string }) => { req.log?.error({ err: error }, "dashboard availability: read failed"); return sendError(res, "db_error", error.message); }; // saving sends the whole form back, so what was not read must not look empty
   const { data: bp, error: profileError } = await serviceClient
     .from("rent_buddy_profiles")
-    .select("id, available_now, min_notice_hours, buffer_minutes, max_bookings_per_day")
+    .select("id, available_now, available_now_until, min_notice_hours, buffer_minutes, max_bookings_per_day")
     .eq("user_id", auth.user.id)
     .maybeSingle();
   if (profileError) return unread(profileError); if (!bp) return res.json({ availability: [], settings: null });
@@ -6032,7 +6032,7 @@ router.get("/rent-a-buddy/dashboard/availability", async (req, res) => {
       id: av.id, date: av.date, timeSlots: av.time_slots ?? [], isAvailable: av.is_available, notes: av.notes,
     })),
     settings: {
-      availableNow: (bp as any).available_now ?? false,
+      availableNow: isAvailableNow(bp as any),
       minNoticeHours: (bp as any).min_notice_hours ?? null,
       bufferMinutes: (bp as any).buffer_minutes ?? null,
       maxBookingsPerDay: (bp as any).max_bookings_per_day ?? null,
@@ -6066,13 +6066,13 @@ router.patch("/rent-a-buddy/dashboard/availability/settings", async (req, res) =
   if (from && to && to < from) return res.status(400).json({ error: "invalid_blocked_range", message: "blockedTo must be on or after blockedFrom." });
 
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
-  if (availableNow !== undefined) patch.available_now = !!availableNow;
+  if (availableNow !== undefined && !availableNow) { patch.available_now = false; patch.available_now_until = null; }
   if (minNoticeHours !== undefined) patch.min_notice_hours = minNoticeHours == null ? null : Number(minNoticeHours);
   if (bufferMinutes !== undefined) patch.buffer_minutes = bufferMinutes == null ? null : Number(bufferMinutes);
   if (maxBookingsPerDay !== undefined) patch.max_bookings_per_day = maxBookingsPerDay == null ? null : Number(maxBookingsPerDay);
 
-  if (Object.keys(patch).length > 1) {
-    const { error } = await serviceClient.from("rent_buddy_profiles").update(patch).eq("id", (bp as any).id);
+  if (Object.keys(patch).length > 1 || availableNow) { const write = (more: object) => serviceClient.from("rent_buddy_profiles").update({ ...patch, ...more }).eq("id", (bp as any).id);
+    const { error } = availableNow ? await switchOnAvailableNow(write) : await write({}); // on and the other settings: both or neither
     if (error) return sendError(res, "db_error", error.message);
     // Invalidate the suggested-city cache when available_now changes
     if (availableNow !== undefined) invalidateSuggestedCityCache();
@@ -6101,7 +6101,9 @@ router.patch("/rent-a-buddy/dashboard/availability/settings", async (req, res) =
     }
   }
 
-  return res.json({ ok: true });
+  // With the switch as it is now: a chosen time can end while the page is open. Saved is saved, also when it cannot be read.
+  const { data: now } = await serviceClient.from("rent_buddy_profiles").select("available_now, available_now_until").eq("id", (bp as any).id).maybeSingle();
+  return res.json({ ok: true, ...(now ? { availableNow: isAvailableNow(now) } : {}) });
 });
 
 router.post("/rent-a-buddy/dashboard/availability", async (req, res) => {
@@ -6213,7 +6215,7 @@ router.patch("/rent-a-buddy/dashboard/packages/:packageId", async (req, res) => 
   if (body.description !== undefined) patch.description = body.description;
   if (body.durationH !== undefined)   patch.duration_h  = body.durationH;
   if (body.priceUsd !== undefined)    patch.price_usd   = body.priceUsd;
-  if (body.maxGroup !== undefined)    patch.max_group   = body.maxGroup;
+  if (body.maxGroup !== undefined)    { if (!isGroupSize(body.maxGroup)) return sendError(res, "invalid_payload", NO_GROUP_SIZE); patch.max_group = body.maxGroup; }
   if (body.isActive !== undefined)    patch.is_active   = body.isActive;
   if (body.stops !== undefined)       patch.stops       = Array.isArray(body.stops) ? body.stops.filter((s: unknown) => typeof s === "string" && s).slice(0, 20) : [];
   if (body.meetupRules !== undefined) patch.meetup_rules = typeof body.meetupRules === "string" && body.meetupRules ? body.meetupRules.slice(0, 2000) : null;
@@ -6227,9 +6229,9 @@ router.patch("/rent-a-buddy/dashboard/packages/:packageId", async (req, res) => 
     }
   }
 
-  const write=await serviceClient.from("rent_buddy_packages").update(patch).eq("id", req.params.packageId).eq("buddy_id", (bp as any).id);
+  const write=await changePackage(patch, (more) => serviceClient.from("rent_buddy_packages").update({ ...patch, ...more }).eq("id", req.params.packageId).eq("buddy_id", (bp as any).id)); // more than four people: looked at again
   if(write.error)return res.status(write.error.message==="purchased_edition_immutable"?409:503).json({error:write.error.message==="purchased_edition_immutable"?"edit_in_experience_studio":"package_write_unavailable"});
-  return res.json({ ok: true, ...(patch.admin_review_status ? { adminReviewStatus: patch.admin_review_status } : {}) });
+  if (!write.data) return res.status(404).json({ error: "not_found" }); return res.json({ ok: true, ...(write.data.admin_review_status && write.data.admin_review_status !== "approved" ? { adminReviewStatus: write.data.admin_review_status } : {}) }); // what is stored, so that a repeat says it too
 });
 
 router.delete("/rent-a-buddy/dashboard/packages/:packageId", async (req, res) => {
@@ -9314,7 +9316,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/rebook", async (req, res) => {
 
   if (!bookingDate) {
     return res.status(400).json({ error: "invalid_payload", message: "bookingDate is required to rebook." });
-  }
+  } if (groupSize != null && groupSize !== 0 && !isGroupSize(groupSize)) return sendError(res, "invalid_payload", NO_PARTY_SIZE); // a 0 is kept as it was sent
   // startTime is optional — when omitted the new booking inherits the original
   // booking's start_time (see insert below). Clients may omit it to carry the
   // same time slot forward without having to re-send it.
@@ -10468,4 +10470,63 @@ async function saveSupportReport(res: any, client: any, id: string, sent: { stat
   if (gone) return sendError(res, "db_error", gone.message);
   if (!now) return res.status(404).json({ error: "not_found" });
   return saved(now) ? res.json({ ok: true }) : refuse(now);
+}
+
+// ── The same tap again ───────────────────────────────────────────────────────
+
+import { isAvailableNow, switchOnAvailableNow, whereAvailableNow } from "../lib/buddyAvailableNow.js"; import { changePackage, isGroupSize, NO_GROUP_SIZE, NO_PARTY_SIZE } from "../lib/buddyPackageEdit.js";
+
+const REPEAT_LOOKS = 10, REPEAT_PAUSE_MS = 100;
+/**
+ * Whether this person brought the booking to `status` before: the reply was lost and the app asks again, or a button was
+ * tapped twice. They get the first answer again, and nothing happens a second time. Everybody else, and everybody after a
+ * newer decision, hears where the booking stands.
+ *
+ * Only the caller could have brought it to a status that is asked for without `events`. For the others the history has to name them.
+ * It is written behind the reply of the first request, so that a tap at the same moment may have to look again.
+ */
+async function doneBefore(db: any, bookingId: string, actorId: string, status: string, ...events: string[]): Promise<boolean> {
+  for (let look = 1; look <= REPEAT_LOOKS; look += 1) {
+    const { data: now, error } = await db.from("rent_buddy_bookings").select("status, updated_at").eq("id", bookingId).maybeSingle();
+    if (error || now?.status !== status) return false;
+    if (events.length === 0) return true;
+    const { data: lines, error: unread } = await db.from("buddy_booking_events").select("id").eq("booking_id", bookingId).eq("actor_user_id", actorId).in("event", events).limit(1);
+    if (unread) return false;
+    if ((lines ?? []).length > 0) return true;
+    if (!(Date.now() - Date.parse(now.updated_at) < 5_000)) return false;
+    await new Promise((ok) => setTimeout(ok, REPEAT_PAUSE_MS));
+  }
+  return false;
+}
+
+/** A Buddy's completion waits for the traveler, and nobody else brings a booking there. `completed` can also come from a confirmation, a dispute or the end of the 24 hours. However a person ended their session, this answers the same. */
+function completedBefore(db: any, booking: any, actorId: string): Promise<boolean> {
+  if (booking.traveler_id === actorId) return booking.status === "completed" ? doneBefore(db, booking.id, actorId, "completed", "completed", "ended_early") : Promise.resolve(false);
+  return booking.status === "completed_pending_traveler_confirmation" ? doneBefore(db, booking.id, actorId, booking.status) : Promise.resolve(false);
+}
+
+/** What a cancellation answers, the first time and again. Only the payer hears of the payment. */
+async function cancelledAnswer(db: any, booking: any, byTraveler: boolean) {
+  const payment = byTraveler ? await cancelledBookingPayment(db, { ...booking, status: "cancelled_by_traveler" }) : null;
+  return { ok: true, ...(payment ? { payment } : {}) };
+}
+
+/** The open dispute that this person opened for this reason, when it is the one the booking is in. Anything else says only that there is one. */
+async function disputeOpenedBy(db: any, bookingId: string, actorId: string, reason: string, notThis?: string | null): Promise<string | null> {
+  const { data: now, error } = await db.from("rent_buddy_bookings").select("status").eq("id", bookingId).maybeSingle();
+  if (error || now?.status !== "disputed") return null;
+  const [rows, moves] = await readDisputeEvidence(db, bookingId);
+  if (rows.error || moves.error) return null;
+  const known = (rows.data ?? []).filter((d: any) => d.id !== notThis), current = partyDispute(known, moves.data ?? [], "disputed", actorId);
+  const mine = known.find((d: any) => d.id === current?.id && d.raised_by === actorId && d.reason === reason && (d.status === "open" || d.status === "reviewing"));
+  return mine?.id ?? null;
+}
+
+/** Adds a tip once for each operation (4483). Undefined where 4483 is not installed: then it is added as before. */
+async function tipOnce(client: any, bookingId: string, travelerId: string, amountUsd: number, note: string | null | undefined, operationId: string): Promise<{ totalTipUsd: number; atomic: boolean; repeated?: "same" | "other_amount" } | null | undefined> {
+  const { data, error } = await client.rpc("rb_accumulate_booking_tip_once", { p_booking_id: bookingId, p_traveler_id: travelerId, p_amount_usd: amountUsd, p_note: note ?? null, p_operation: operationId });
+  if (error) return ["PGRST202", "42883", "SCHEMA_MISSING"].includes(error.code) ? undefined : null; // no other way for the rest: it may have been added
+  const total = Number(data?.total ?? NaN);
+  if (!Number.isFinite(total)) return null;
+  return { totalTipUsd: total, atomic: true, ...(data.outcome === "already" ? { repeated: "same" as const } : data.outcome === "other_tip" ? { repeated: "other_amount" as const } : {}) };
 }
