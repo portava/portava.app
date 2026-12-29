@@ -235,7 +235,7 @@ There is one `buildTrust`; every consumer variant is projected from the one `Pas
 | Trips (`trips.ts:467`) | `trips` → `trustDomains` (`:770-773`) | **Yes** | **Yes** | **Yes** |
 | Full Passport / TrustScreen | aggregate | Yes | Yes | Yes |
 | Discovery search, Compass person card | `discovery_card` (`:607-613`) | No — label/publicLevel/confidence/strengths only | No (label is the honest "New Traveler") | Only `confidence` (P50) is wrong here, and #467 leaves it |
-| Rent-a-Buddy card | `buddy` (`:666-672`) + `computeTrustScore` (`rentABuddy.ts:1432#computeTrustScore(buddyUserId`) | No | No (`score: null`, "New Traveler") | As discovery_card |
+| Rent-a-Buddy card | `buddy` (`:666-672`) + `computeTrustScore` (`rentABuddy.ts:1415#computeTrustScore(buddyOwnerId`) | No | No (`score: null`, "New Traveler") | As discovery_card |
 | Telegraph header, Safety | `telegraph`, `safety` | **No trust field at all** | No | No |
 
 So the lead "four new endpoints ship trust through `discovery_card`" is **false on measurement**:

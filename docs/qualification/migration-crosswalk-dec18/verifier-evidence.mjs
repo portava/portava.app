@@ -129,12 +129,23 @@ export const followupControls = new Map([
   ['4483', fnGone('rb_accumulate_booking_tip_once(uuid, uuid, numeric, text, text)')],
   ['4484', fnGone('replace_stamp_showcase(uuid, uuid[], timestamp with time zone, timestamp with time zone)')],
   ['4485', fnGone('rab_decide_application(uuid, jsonb, jsonb)')],
+  ['4486', triggerGone('trip_members', 'trip_removal_like_leaving_status')],
+  ['4487', fnGone('reconcile_invite_link_slots(integer)')],
+  ['4488', fnGone('trip_place_snapshot(uuid, uuid, bigint, uuid[], uuid)')],
+  ['4490', fnGone('layover_disruption_move(uuid, uuid, uuid, jsonb, jsonb, jsonb)')],
   ['4491', fnGone('rab_check_coordinated_charge()')],
   ['4492', fnGone('rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb)')],
   ['4493', indexGone('rank_events_behavior_observations_idx')],
   ['4494', fnGone('rebuild_place_momentum_canonical(timestamp with time zone)')],
   ['4495', indexGone('rank_events_discovery_item_served_idx')],
   ['4496', fnGone('discovery_trend_windows_v2_canonical(timestamp with time zone, text)')],
+  // These two replace an existing view and defaults. Verify the exact receipts here.
+  // The target comparison checks the live definitions separately.
+  ['4497', changedReceipt('4497_exclude_graph_ranker_telemetry.sql')],
+  ['4498', changedReceipt('4498_localize_momentum_index_writes.sql')],
+  ['4499', fnGone('telegraph_keep_group_host(uuid)')],
+  ['4500', triggerGone('trip_plan_items', 'trip_plan_items_shared_source_once')],
+  ['4501', triggerGone('user_location_state', 'note_location_off')],
 ]);
 
 /** What the check missed, for the results of the controls above, by the number of the file. */
