@@ -1048,3 +1048,21 @@ describe("J: a trip at the app's own path", () => {
     }
   });
 });
+
+describe("K: an event Passport's link", () => {
+  const TOKEN = `aB3_${"x".repeat(16)}-9`;
+  it("opens the app with the token, without looking it up, and is neither indexed nor stored", async () => {
+    let lookups = 0;
+    _setTestServiceClient({ from() { lookups++; throw new Error("no lookup expected"); } } as any);
+    const { status, headers, text } = await getReq(`/passport/event/${TOKEN}`);
+    assert.equal(status, 200);
+    assert.match(text, new RegExp(`href="travelbuddy://passport/event/${TOKEN}"`));
+    assert.match(text, /noindex/);
+    assert.equal(headers["cache-control"], "private, no-store");
+    assert.equal(lookups, 0);
+  });
+  it("puts no markup from the token on the page", async () => {
+    const { text } = await getReq(`/passport/event/${encodeURIComponent('"><script>x</script>')}`);
+    assert.doesNotMatch(text, /<script>x/);
+  });
+});
