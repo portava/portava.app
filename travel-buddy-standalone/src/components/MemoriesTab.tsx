@@ -1,7 +1,7 @@
 import { usePrivateSurfaceKey } from '../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { FullscreenPhoto } from './ui/FullscreenPhoto.tsx';
-import React, { useState, useCallback } from 'react'; import { useNewMemoryVisibility } from '../hooks/useNewMemoryVisibility.ts';
+import React, { useState, useCallback, useRef } from 'react'; import { useNewMemoryVisibility } from '../hooks/useNewMemoryVisibility.ts';
 import {
   View, Text, StyleSheet, Pressable, Image, ScrollView,
   ActivityIndicator, TextInput, Alert,
@@ -581,7 +581,8 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [mediaSheetOpen, setMediaSheetOpen] = useState(false);
-
+  // One key per form, and one upload per photo: a save after a lost answer is the same save.
+  const formKey = useRef(''), uploaded = useRef<{ uri: string; url: string } | null>(null);
   function handleCreateMediaResult(asset: ImagePicker.ImagePickerAsset) {
     setUploadError('');
     const isVideo = asset.type === 'video' || (asset.mimeType ?? '').startsWith('video/');
@@ -599,7 +600,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
   }
 
   function resetForm() {
-    setTitle('');
+    formKey.current = ''; uploaded.current = null; setTitle('');
     setDescription('');
     setCity('');
     setCountry('');
@@ -622,7 +623,8 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
     let photoUrl: string | undefined;
 
     // Upload media first if one was selected
-    if (photoUri) {
+    if (photoUri && uploaded.current?.uri === photoUri) photoUrl = uploaded.current.url;
+    else if (photoUri) {
       setUploading(true);
       const up = await uploadMedia(
         { uri: photoUri, mimeType: photoMime, type: mediaType === 'video' ? 'video' : 'image', duration: videoDuration ?? undefined },
@@ -638,10 +640,10 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
         setSaving(false);
         return;
       }
-      photoUrl = up.url;
+      photoUrl = up.url; uploaded.current = { uri: photoUri, url: up.url };
     }
-
-    const res = await createPassportMemory({
+    formKey.current ||= `memory-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    const res = await createPassportMemory({ requestKey: formKey.current,
       title: title.trim(),
       description: description.trim() || undefined,
       city: city.trim() || undefined,

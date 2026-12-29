@@ -95,11 +95,12 @@ export async function createSuggestedMemory(
  */
 export async function createMemory(
   db: SupabaseClient,
-  input: CreateMemoryInput,
+  input: CreateMemoryInput, again?: { key: string; stored?: boolean }, // key: names one filled-in form; stored: it was saved before, and that memory is the answer
 ): Promise<string | null> {
+  const ownId = again ? memoryIdFor(input, again.key) : null;
   const { data, error } = await db
     .from("passport_memories")
-    .insert({
+    .insert({ ...(ownId ? { id: ownId } : {}),
       user_id: input.userId,
       status: "active",
       title: input.title,
@@ -124,6 +125,10 @@ export async function createMemory(
     .single();
 
   if (error) {
+    if (ownId && again && error.code === "23505") {
+      const { data: earlier } = await db.from("passport_memories").select("id").eq("id", ownId).eq("user_id", input.userId).maybeSingle();
+      if (earlier) { again.stored = true; return ownId; }
+    }
     logger.error({ table: "passport_memories", op: "insert", message: error.message }, "createMemory failed");
     return null;
   }
@@ -176,7 +181,7 @@ export async function acceptSuggestedMemory(
     logger.error({ table: "passport_memories", op: "update", message: error.message }, "acceptSuggestedMemory failed");
     return false;
   }
-  return Array.isArray(data) && data.length > 0;
+  return (Array.isArray(data) && data.length > 0) || await alreadyIs(db, memoryId, userId, "active");
 }
 
 /**
@@ -199,7 +204,7 @@ export async function dismissSuggestedMemory(
     logger.error({ table: "passport_memories", op: "update", message: error.message }, "dismissSuggestedMemory failed");
     return false;
   }
-  return Array.isArray(data) && data.length > 0;
+  return (Array.isArray(data) && data.length > 0) || await alreadyIs(db, memoryId, userId, "dismissed");
 }
 
 /**
@@ -310,3 +315,17 @@ export async function loadSuggestions(
   }
   return data ?? [];
 }
+
+/** The same tap again, after an answer that was lost: the memory of this person already is what the tap asks for. */
+async function alreadyIs(db: SupabaseClient, memoryId: string, userId: string, status: "active" | "dismissed"): Promise<boolean> {
+  const { data, error } = await db.from("passport_memories").select("status").eq("id", memoryId).eq("user_id", userId).maybeSingle();
+  return !error && (data as any)?.status === status;
+}
+
+/** The id of the memory that this person saves with this key and these words, so that the same request again finds it. */
+function memoryIdFor(input: CreateMemoryInput, key: string): string {
+  const { userId, title, description, country, city, neighborhood, category, visibility, photoUrl, mediaType } = input;
+  const h = createHash("sha256").update(JSON.stringify(["passport_memory", key, userId, title, description, country, city, neighborhood, category, visibility, photoUrl, mediaType].map((v) => v ?? null))).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+import { createHash } from "node:crypto";

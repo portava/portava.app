@@ -435,27 +435,24 @@ router.post("/admin/featured/approve/:postId", asyncHandler(async (req, res) => 
   const now = new Date().toISOString();
   const initialStatus = needsPermission ? "pending_permission" : "live";
 
-  // Upsert (handles new rows and re-approving previously declined/pending rows).
-  // Safe: we already returned early when the row was live, so the count below
-  // will increment at most once per (post_id, category) pair.
-  const { data: featured, error: insertErr } = await sc
-    .from("portava_featured")
-    .upsert(
-      {
-        post_id:                         postId,
-        category,
-        featured_at:                     now,
-        approved_by:                     adminUserId,
-        status:                          initialStatus,
-        creator_permission_requested_at: needsPermission ? now : null,
-        creator_permission_granted_at:   null,
-      },
-      { onConflict: "post_id,category" },
-    )
-    .select()
-    .single();
+  // Writes a new row, or changes a declined/pending one, but only while it is
+  // still the row that was read: the creator, or another administrator, may have
+  // answered since. So the count below goes up at most once per
+  // (post_id, category) pair, for the request that made the row live.
+  const approval = {
+    featured_at:                     now,
+    approved_by:                     adminUserId,
+    status:                          initialStatus,
+    creator_permission_requested_at: needsPermission ? now : null,
+    creator_permission_granted_at:   null,
+  };
+  const { data: featured, error: insertErr } = existingFeatured
+    ? await sc.from("portava_featured").update({ ...approval, updated_at: now })
+        .eq("id", (existingFeatured as any).id).eq("status", (existingFeatured as any).status).select().maybeSingle()
+    : await sc.from("portava_featured").insert({ post_id: postId, category, ...approval }).select().maybeSingle();
 
-  if (insertErr) { sendError(res, "db_error", insertErr.message); return; }
+  if (insertErr && insertErr.code !== "23505") { sendError(res, "db_error", insertErr.message); return; }
+  if (!featured) { await answerApprovedMeanwhile(res, sc, String(postId), category); return; }
 
   // Increment featured_count when transitioning to live immediately.
   // (The wasAlreadyLive guard above ensures this runs at most once per
@@ -559,6 +556,7 @@ router.post("/admin/featured/accept-permission/:postId", asyncHandler(async (req
   const { data: featured, error: updateErr } = await updateQ.select().maybeSingle();
 
   if (updateErr) { sendError(res, "db_error", updateErr.message); return; }
+  if (!featured) { const done = await answeredEntry(sc, String(postId), "live", featuredId, category); if (done) { res.json({ ok: true, featured: done }); return; } } // the same answer again
   if (!featured) { sendError(res, "not_found", "Featured record not found or not pending permission"); return; }
 
   // Increment featured_count on the author's profile
@@ -617,6 +615,7 @@ router.post("/admin/featured/decline-permission/:postId", asyncHandler(async (re
   const { data: declined, error: updateErr } = await updateQ.select().maybeSingle();
 
   if (updateErr) { sendError(res, "db_error", updateErr.message); return; }
+  if (!declined && await answeredEntry(sc, String(postId), "declined", featuredId, category)) { res.json({ ok: true }); return; } // the same answer again
   if (!declined) { sendError(res, "not_found", "Featured record not found or not pending permission"); return; }
 
   res.json({ ok: true });
@@ -688,8 +687,8 @@ router.post("/admin/featured/revoke/:postId", asyncHandler(async (req, res) => {
 // Strategy:
 //   1. Fetch the top MAX_RESEED @Portava posts ordered by like_count.
 //   2. Distribute them round-robin across the 6 standard categories.
-//   3. Upsert with status = 'live', respecting the existing (post_id, category)
-//      unique constraint — existing live rows are left unchanged.
+//   3. Insert with status = 'live', or turn the existing (post_id, category)
+//      row live — existing live rows are left unchanged and not counted again.
 //
 // Returns { seeded: number, skipped: number } so callers can tell whether the
 // table actually needed repopulation.
@@ -767,16 +766,14 @@ router.post("/admin/featured/reseed", asyncHandler(async (req, res) => {
     return;
   }
 
-  const { error: upsertErr } = await sc
-    .from("portava_featured")
-    .upsert(toUpsert, { onConflict: "post_id,category" });
-
-  if (upsertErr) { sendError(res, "db_error", upsertErr.message); return; }
+  const { changed, error: seedErr } = await makeLive(sc, toUpsert, now);
+  await adjustProfileCounter(sc, (portavaProfile as any).id, "featured_count", changed.length); // what became live, also when a later step failed
+  if (seedErr) { sendError(res, "db_error", seedErr.message); return; }
 
   res.json({
-    seeded:  toUpsert.length,
-    skipped: posts.length - toUpsert.length,
-    categories: [...new Set(toUpsert.map((r) => r.category))],
+    seeded:  changed.length,
+    skipped: posts.length - changed.length,
+    categories: [...new Set(changed.map((r) => r.category))],
     seededAt: now,
   });
 }));
@@ -802,14 +799,13 @@ router.delete("/admin/featured/:id", asyncHandler(async (req, res) => {
     return;
   }
 
-  const wasLive = (existing as any).status === "live";
-
-  const { error: deleteErr } = await sc
+  const { data: deleted, error: deleteErr } = await sc
     .from("portava_featured")
     .delete()
-    .eq("id", id);
+    .eq("id", id).select("id, status");
 
   if (deleteErr) { sendError(res, "db_error", deleteErr.message); return; }
+  const wasLive = (deleted as any[] | null)?.[0]?.status === "live"; // what this request removed, not what it had read
 
   // Decrement featured_count if the deleted record was live
   if (wasLive) {
@@ -835,4 +831,43 @@ async function answerFeaturedMeanwhile(res: any, sc: any, id: string): Promise<v
   else if (!data) sendError(res, "not_found", "Featured record not found");
   else if (data.status === "declined") res.json({ ok: true, featured: data });
   else sendError(res, "conflict", `This post is ${String(data.status).replace(/_/g, " ")} by now, so nothing was changed. Look at it again before you decide.`);
+}
+
+/** Nothing was approved by this request: it answers what somebody else has decided since it looked. */
+async function answerApprovedMeanwhile(res: any, sc: any, postId: string, category: string): Promise<void> {
+  const { data, error } = await sc.from("portava_featured").select().eq("post_id", postId).eq("category", category).maybeSingle();
+  if (error) sendError(res, "db_error", error.message);
+  else if (data?.status === "live" || data?.status === "pending_permission") {
+    res.status(200).json({ featured: data, needsPermission: data.status !== "live", status: data.status, idempotent: true });
+  } else sendError(res, "conflict", data ? "This post was declined in the meantime, so nothing was changed. Look at it again before you decide." : "This entry was removed in the meantime, so nothing was changed. Look at the post again before you decide.");
+}
+
+/**
+ * The entry of this post that already has the answer its creator gives, or null. An answer that names no entry is not taken for
+ * one about another entry: when the post also has an entry with the opposite answer, nobody knows which one is meant.
+ */
+async function answeredEntry(sc: any, postId: string, status: "live" | "declined", featuredId?: string, category?: string): Promise<any> {
+  let q = sc.from("portava_featured").select().eq("post_id", postId).in("status", ["live", "declined"]);
+  if (featuredId) q = q.eq("id", featuredId);
+  else if (category) q = q.eq("category", category);
+  const { data, error } = await q.order("updated_at", { ascending: false });
+  const entries = error || !Array.isArray(data) ? [] : (data as any[]);
+  return entries.every((entry) => entry.status === status) ? entries[0] ?? null : null;
+}
+
+/** Makes these entries live and returns the ones that were not live before. */
+async function makeLive(sc: any, entries: any[], now: string): Promise<{ changed: { category: string }[]; error: any }> {
+  const { data: added, error } = await sc.from("portava_featured").upsert(entries, { onConflict: "post_id,category", ignoreDuplicates: true }).select("post_id, category");
+  if (error) return { changed: [], error };
+  const changed: any[] = [...((added ?? []) as any[])], isNew = new Set(changed.map((r) => `${r.post_id}::${r.category}`));
+  for (const category of PORTAVA_FEATURED_CATEGORY) {
+    const rest = entries.filter((r) => r.category === category && !isNew.has(`${r.post_id}::${category}`));
+    if (rest.length === 0) continue;
+    const { post_id: _post, category: _category, ...live } = rest[0];
+    const { data: turned, error: turnErr } = await sc.from("portava_featured").update({ ...live, updated_at: now })
+      .eq("category", category).in("post_id", rest.map((r) => r.post_id)).neq("status", "live").select("post_id, category");
+    if (turnErr) return { changed, error: turnErr };
+    changed.push(...((turned ?? []) as any[]));
+  }
+  return { changed, error: null };
 }

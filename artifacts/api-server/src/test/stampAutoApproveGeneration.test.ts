@@ -98,7 +98,7 @@ function makeFakeClient(opts: { autoApproveFlag?: boolean } = {}) {
     updates.push(record);
     const result = { data: [{ id: JOB.id }], error: null };
     const b: any = {
-      eq(col: string, val: any)      { record.eqFilters.push([col, val]); return b; },
+      eq(col: string, val: any)      { record.eqFilters.push([col, val]); return b; }, neq() { return b; }, is() { return b; },
       in(col: string, vals: any[])   { record.inFilters.push([col, vals]); return b; },
       select(_c: string)             { return Promise.resolve(result); },
       then(resolve: any, reject: any) {

@@ -127,4 +127,27 @@ describe('Moment — refusals a retry cannot fix do not ask for one', () => {
     await r.findByText(/Turn on Intelligence Contributions/);
     expect(r.queryByText(/try again/i)).toBeNull();
   });
+
+  it('a second, different answer is not thanked for: the first answer stays marked and is said to stand', async () => {
+    mockParams = { claimId: 'claim-9', subjectId: 'place-1', claimType: 'crowd.level' };
+    mockConfirm.mockResolvedValueOnce({ ok: true, deduped: false })
+      .mockResolvedValueOnce({ ok: false, code: 'conflict', reason: 'other_answer_stands', stance: 'agree', error: 'You already answered this, and your first answer stands.' });
+    const r = await render(<MomentScreen />);
+    fireEvent.press(r.getByTestId('intel-confirm-agree'));
+    await r.findByText(/Recorded/);
+    fireEvent.press(r.getByTestId('intel-confirm-unsure'));
+    await r.findByText('You already answered this, and your first answer stands.');
+    expect(r.queryByText(/Recorded/)).toBeNull();
+    expect(r.getByTestId('intel-confirm-agree').props.accessibilityState.selected).toBe(true);
+    expect(r.getByTestId('intel-confirm-unsure').props.accessibilityState.selected).toBe(false);
+  });
+
+  it('an answer about a report that is over says so and asks for no retry', async () => {
+    mockParams = { claimId: 'claim-9', subjectId: 'place-1', claimType: 'crowd.level' };
+    mockConfirm.mockResolvedValue({ ok: false, code: 'conflict', reason: 'claim_over', error: 'This report is no longer current, so it takes no more answers.' });
+    const r = await render(<MomentScreen />);
+    fireEvent.press(r.getByTestId('intel-confirm-agree'));
+    await r.findByText('This report is no longer current, so it takes no more answers.');
+    expect(r.queryByText(/Recorded|try again/i)).toBeNull();
+  });
 });

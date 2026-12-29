@@ -77,6 +77,16 @@ describe('EventPassportShareCard (owner side)', () => {
     expect(screen.queryByTestId('event-passport-share-card')).toBeNull();
   });
 
+  it('keeps the card, with nothing shared, when sharing was stopped on another device meanwhile', async () => {
+    mockGetMine.mockResolvedValue({ ok: true, enabled: true, data: null });
+    mockCreate.mockResolvedValue({ ok: false, enabled: true, data: null, outage: false, stopped: true, message: 'You stopped sharing while this was being set up. Share again if you still want to.' });
+    await render(<EventPassportShareCard eventId={EVENT} />);
+    fireEvent.press(await screen.findByText('Share my Passport here'));
+    await screen.findByText(/You stopped sharing/);
+    expect(screen.getByText('Share my Passport here')).toBeTruthy();
+    expect(screen.queryByText('Stop sharing')).toBeNull();
+  });
+
   it('renders nothing before the first read answers', async () => {
     mockGetMine.mockReturnValue(new Promise(() => {})); // never settles
     await render(<EventPassportShareCard eventId={EVENT} />);

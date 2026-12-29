@@ -121,7 +121,7 @@ router.put("/stamps/showcase", asyncHandler(async (req, res) => {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload");
     return;
   }
-  const ids = parsed.data.userStampIds;
+  const ids = parsed.data.userStampIds, askedAt = new Date().toISOString(), seen = await newestSave(sc, user.id);
   if (new Set(ids).size !== ids.length) {
     sendError(res, "invalid_payload", "Duplicate stamps in showcase");
     return;
@@ -148,7 +148,10 @@ router.put("/stamps/showcase", asyncHandler(async (req, res) => {
     }
   }
 
-  // Replace the set atomically from the caller's perspective: wipe then insert.
+  // The set is replaced as a whole in one step of the database (4484).
+  const held = seen === undefined ? null : await callDecision(sc, "replace_stamp_showcase", { p_user_id: user.id, p_stamp_ids: ids, p_asked_at: askedAt, p_seen: seen });
+  if (held) { answerSaved(res, held, ids.length); return; }
+  // Without that step: wipe then insert.
   const { error: delErr } = await sc
     .from("user_stamp_showcase")
     .delete()
@@ -159,6 +162,8 @@ router.put("/stamps/showcase", asyncHandler(async (req, res) => {
     const { error: insErr } = await sc.from("user_stamp_showcase").insert(
       ids.map((userStampId, rank) => ({ user_id: user.id, user_stamp_id: userStampId, rank })),
     );
+    // The same save at the same moment was faster: what counts is what is stored.
+    if (insErr?.code === "23505") { answerSaved(res, { data: await isStored(sc, user.id, ids) ? "saved" : "changed", error: null }, ids.length); return; }
     if (insErr) { sendError(res, "db_error", insErr.message); return; }
   }
 
@@ -202,3 +207,22 @@ router.get("/users/:username/stamp-showcase", asyncHandler(async (req, res) => {
 }));
 
 export default router;
+
+/** When the showcase was saved last; null when it is empty, undefined when that cannot be read. */
+async function newestSave(sc: any, userId: string): Promise<string | null | undefined> {
+  const { data, error } = await sc.from("user_stamp_showcase").select("created_at").eq("user_id", userId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  return error ? undefined : data?.created_at ?? null;
+}
+/** Is exactly this selection stored, in this order? */
+async function isStored(sc: any, userId: string, ids: string[]): Promise<boolean> {
+  const { data } = await sc.from("user_stamp_showcase").select("user_stamp_id, rank").eq("user_id", userId).order("rank");
+  return Array.isArray(data) && data.length === ids.length && data.every((row: any, i: number) => row.user_stamp_id === ids[i]);
+}
+function answerSaved(res: any, held: { data: any; error: any }, count: number): void {
+  if (held.error) sendError(res, "db_error", held.error.message);
+  else if (held.data === "saved") res.json({ saved: true, count, max: MAX_SHOWCASE });
+  else if (held.data === "not_yours") sendError(res, "invalid_payload", "Showcase can only contain your own stamps");
+  else if (held.data === "revoked") sendError(res, "invalid_payload", "Revoked stamps cannot be showcased");
+  else sendError(res, "conflict", "Your showcase was changed on another device. Open it again to see what is there now.");
+}
+import { callDecision } from "../lib/decisionFunction.js";

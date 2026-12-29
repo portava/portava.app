@@ -266,17 +266,17 @@ describe("routes/adminFeatured.ts — no read-modify-write counters remain", () 
     );
   });
 
-  it("routes every adjustment through the one helper, at all FOUR sites", () => {
+  it("routes every adjustment through the one helper, at all FIVE sites", () => {
     // approve, accept-permission, revoke, and DELETE /:id. The fourth was not
     // named in the defect register (12 §3.3 cites :333-342, :444-449, :561-565)
-    // and carries the same defect.
+    // and carries the same defect. The fifth is reseed, which made entries live without counting them.
     const calls = [...src.matchAll(/adjustProfileCounter\(/g)].length;
     assert.equal(
-      calls, 5,
-      "expected 4 call sites plus the definition; the register names only three sites, " +
-        "but DELETE /admin/featured/:id decrements too",
+      calls, 6,
+      "expected 5 call sites plus the definition; the register names only three sites, " +
+        "but DELETE /admin/featured/:id decrements too, and reseed increments",
     );
-    assert.equal([...src.matchAll(/adjustProfileCounter\(sc,/g)].length, 4);
+    assert.equal([...src.matchAll(/adjustProfileCounter\(sc,/g)].length, 5);
   });
 });
 

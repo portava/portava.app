@@ -1217,8 +1217,8 @@ router.post(
  * POST /me/cover/upload — upload cover photo image
  * ---------------------------------------------------------------------------
  * Accepts raw binary body, Content-Type = MIME. ≤10 MB. jpeg/png/webp only.
- * Uploads to profile-media bucket at covers/{userId}/cover.{ext} (fixed path,
- * so each upload replaces the previous one). Returns { url }.
+ * Uploads to profile-media bucket at covers/{userId}/{uuid}.{ext}: the cover that
+ * the profile shows stays until the new one is saved. Returns { url }.
  * Does NOT update cover_photo_url on the profile row —
  * caller must follow up with PATCH /me/profile { coverUrl }.
  */
@@ -1268,7 +1268,7 @@ router.post(
 
     await ensureStorageBucket(sc, AVATAR_BUCKET, req);
 
-    const path = `covers/${user.id}/cover.${prepped.img.ext}`;
+    const path = `covers/${user.id}/${globalThis.crypto.randomUUID()}.${prepped.img.ext}`;
 
     const { error } = await sc.storage
       .from(AVATAR_BUCKET)
@@ -1289,7 +1289,7 @@ router.post(
  * ---------------------------------------------------------------------------
  * Called by the mobile client when the avatar upload succeeded but the
  * subsequent PATCH /me/profile call failed, leaving the new file orphaned in
- * storage.  Path must be scoped to the authenticated user's own directory.
+ * storage.  Path must be scoped to the authenticated user's own directory. A file that the profile shows is kept (409).
  * Returns 204 regardless of whether the file existed.
  */
 router.delete("/me/avatar/file", async (req, res) => {
@@ -1304,7 +1304,7 @@ router.delete("/me/avatar/file", async (req, res) => {
   if (typeof path !== "string" || !path.startsWith(`avatars/${user.id}/`) || !isExactObjectPath(AVATAR_BUCKET, path)) {
     sendError(res, "invalid_payload", "Invalid or unauthorised path");
     return;
-  }
+  } if (await keepsShownPicture(res, sc, user.id, "avatar_url", path)) return;
 
   try {
     await sc.storage.from(AVATAR_BUCKET).remove([path]);
@@ -1317,7 +1317,7 @@ router.delete("/me/avatar/file", async (req, res) => {
  * DELETE /me/cover/file — purge an orphaned cover upload
  * ---------------------------------------------------------------------------
  * Same contract as DELETE /me/avatar/file but for cover photos stored at
- * covers/{userId}/cover.{ext}.
+ * covers/{userId}/{uuid}.{ext}.
  */
 router.delete("/me/cover/file", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -1331,7 +1331,7 @@ router.delete("/me/cover/file", async (req, res) => {
   if (typeof path !== "string" || !path.startsWith(`covers/${user.id}/`) || !isExactObjectPath(AVATAR_BUCKET, path)) {
     sendError(res, "invalid_payload", "Invalid or unauthorised path");
     return;
-  }
+  } if (await keepsShownPicture(res, sc, user.id, "cover_photo_url", path)) return;
 
   try {
     await sc.storage.from(AVATAR_BUCKET).remove([path]);
@@ -1790,29 +1790,16 @@ router.patch("/me/privacy", async (req, res) => {
 
   // Keep user_privacy_settings.profile_visibility in sync
   if (parsed.data.profile_visibility !== undefined) {
-    const syncVisibility = parsed.data.profile_visibility === "followers_only"
-      ? null   // user_privacy_settings encodes "followers_only" as null (falsy private)
-      : parsed.data.profile_visibility;
-    void sc.from("user_privacy_settings")
-      .upsert({ user_id: user.id, profile_visibility: syncVisibility, updated_at: now }, { onConflict: "user_id" })
-      .then(
-        ({ error: e }: any) => {
-          if (e) req.log.warn({ err: e }, "privacy/patch: failed to sync user_privacy_settings.profile_visibility");
-        },
-        (err: unknown) => req.log.warn({ err }, "privacy/patch: user_privacy_settings sync rejected"),
-      );
-
+    // Both copies are written from the setting that is stored by now, not from this request: a newer choice may have come
+    // in between, and a late "public" must not open a profile that is private.
     // Keep profiles.is_private in sync so discovery/search exclusion is applied
-    // immediately. This one is AWAITED AND CHECKED, unlike its two siblings
+    // immediately. This one is AWAITED AND CHECKED, unlike its sibling
     // above: `profiles.is_private` is the column discovery and search actually
     // exclude on, so a user who sets their profile to private and is answered
     // 200 while this write silently fails stays fully exposed in exactly the
     // surfaces they just asked to leave. A false assurance about a privacy
     // setting is worse than an error the caller can retry.
-    const { error: isPrivateErr } = await sc
-      .from("profiles")
-      .update({ is_private: parsed.data.profile_visibility === "private", updated_at: now })
-      .eq("id", user.id);
+    const { error: isPrivateErr, visibility } = await copyProfileVisibility(sc, user.id, parsed.data.profile_visibility, now, req.log);
 
     if (isPrivateErr) {
       req.log.error(
@@ -1822,6 +1809,7 @@ router.patch("/me/privacy", async (req, res) => {
       sendError(res, "db_error", "Your visibility setting could not be applied everywhere. Please try again.");
       return;
     }
+    (data as any).profile_visibility = visibility; // what is true now
   }
 
   invalidateCompassHomeCache(user.id);
@@ -1921,3 +1909,36 @@ function settledRows(
 export default router;
 
 import { isExactObjectPath } from "../lib/mediaUrl.js"; import { ensureLocationPreferences } from '../lib/locationPreferenceWords.js';
+
+/**
+ * Writes profiles.is_private and user_privacy_settings from the stored setting, in one step of the database (4484). Without
+ * that step: write, look at the stored setting again, and repeat until it is the one that was written.
+ */
+async function copyProfileVisibility(sc: any, userId: string, chosen: string, now: string, log: any): Promise<{ error: any; visibility: string }> {
+  const held = await callDecision(sc, "copy_profile_visibility", { p_user_id: userId });
+  if (typeof held?.data === "string") return { error: null, visibility: held.data };
+  let visibility = chosen;
+  for (let round = 0; round < 5; round += 1) {
+    const { error } = await sc.from("profiles").update({ is_private: visibility === "private", updated_at: now }).eq("id", userId);
+    if (error) return { error, visibility };
+    // user_privacy_settings encodes "followers_only" as null (falsy private)
+    const { error: olderErr } = await sc.from("user_privacy_settings")
+      .upsert({ user_id: userId, profile_visibility: visibility === "followers_only" ? null : visibility, updated_at: now }, { onConflict: "user_id" });
+    if (olderErr) log.warn({ err: olderErr }, "privacy/patch: failed to sync user_privacy_settings.profile_visibility");
+    const { data: stored, error: storedErr } = await sc.from("profile_privacy_settings").select("profile_visibility").eq("user_id", userId).maybeSingle();
+    if (storedErr || typeof stored?.profile_visibility !== "string" || stored.profile_visibility === visibility) break;
+    visibility = stored.profile_visibility;
+  }
+  return { error: null, visibility };
+}
+
+/** Answers, and says true, when the file is the picture the profile shows, or when that cannot be read: it is kept then. */
+async function keepsShownPicture(res: any, sc: any, userId: string, column: "avatar_url" | "cover_photo_url", path: string): Promise<boolean> {
+  const { data, error } = await sc.from("profiles").select(column).eq("id", userId).maybeSingle();
+  if (error) { sendError(res, "db_error", error.message); return true; }
+  const shown = resolveStoragePath(data?.[column], AVATAR_BUCKET);
+  if (!("path" in shown) || shown.path !== path) return false;
+  sendError(res, "conflict", "Your profile is using this picture, so it was kept.");
+  return true;
+}
+import { callDecision } from "../lib/decisionFunction.js";

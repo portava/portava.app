@@ -199,8 +199,8 @@ function ConfirmSection({ claimId }: { claimId: string }) {
       setBusy(stance);
       const res = await confirmClaim(claimId, stance);
       setBusy(null);
-      if (res.ok) setSelected(stance);
-      else setError(intelWriteErrorCopy(res, 'record').message);
+      if (res.ok || res.stance) setSelected(res.stance ?? stance); // a first answer that stands stays marked
+      if (!res.ok) setError(intelWriteErrorCopy(res, 'record').message);
     },
     [claimId],
   );
@@ -210,7 +210,7 @@ function ConfirmSection({ claimId }: { claimId: string }) {
       <Text style={styles.sectionTitle}>Is this still true?</Text>
       <Text style={styles.sectionBody}>Your independent take helps confirm — or contest — what others reported.</Text>
       <ClaimConfirmBar onConfirm={onConfirm} busy={busy} selected={selected} />
-      {selected ? <Text style={styles.confirmedNote}>Recorded. Thanks for keeping it honest.</Text> : null}
+      {selected && !error ? <Text style={styles.confirmedNote}>Recorded. Thanks for keeping it honest.</Text> : null}
       {error ? (
         <View style={styles.errorRow}>
           <AlertCircle size={13} color={color.signal} />

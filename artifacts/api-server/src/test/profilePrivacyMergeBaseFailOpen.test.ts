@@ -180,7 +180,9 @@ describe("PATCH /me/privacy: an unread merge base is not an empty one", () => {
   });
 
   it("HEALTHY: setting profile_visibility=private applies profiles.is_private and reports success", async () => {
-    const spec: FakeClientSpec = { rows: rows([{ ...RESTRICTED_ROW, profile_visibility: "public" }]) };
+    // The route reads back what it stored, and this double records writes without applying them.
+    const stored = { ...RESTRICTED_ROW }, spec: FakeClientSpec = { rows: rows([stored]) };
+    Object.defineProperty(stored, "profile_visibility", { enumerable: true, get: () => spec.inserted?.["profile_privacy_settings"]?.at(-1)?.profile_visibility ?? "public" });
     install(spec);
 
     const res = await patchPrivacy({ profile_visibility: "private" });

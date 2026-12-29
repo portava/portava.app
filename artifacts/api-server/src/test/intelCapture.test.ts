@@ -78,7 +78,7 @@ function makeDb(flags: Record<string, boolean>, opts: { places?: string[]; conse
     }
 
     const b: any = {
-      limit() {return b;},
+      order() {return b;}, limit() {return b;},
       select() { op = op === "insert" ? "insert_select" : op === "update" ? "update_select" : "select"; return b; },
       insert(row: any) { op = "insert"; payload = row; return b; },
       update(patch: any) { op = "update"; payload = patch; return b; },
