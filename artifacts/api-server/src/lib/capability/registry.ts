@@ -66,7 +66,7 @@ export const MEDIA_CANONICAL: CapabilityDefinition = {
   requires: {
     // Static declaration. Postcard completion probes this read-only function
     // explicitly before any write; unrelated canonical writers need only columns.
-    functions: ["postcard_canonical_lifecycle_ready", "account_recovery_status"],
+    functions: ["postcard_canonical_lifecycle_ready", "account_recovery_status", "renew_postcard_upload"],
     tables: {
       media_assets: { columns: MEDIA_CANONICAL_ASSET_COLUMNS },
     },

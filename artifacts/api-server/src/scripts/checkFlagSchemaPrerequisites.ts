@@ -61,6 +61,7 @@
  *   pnpm run check:flag-schema-prerequisites -- --report # full listing, no verdict
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { stripComments } from "./lib/stripComments.js";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -241,10 +242,20 @@ const BASELINE = join(API_ROOT, "baseline", "20260819_baseline_structure.sql");
 const MIGRATION_DIRS = [join(API_ROOT, "migrations"), join(SRC, "migrations")];
 const REPORT = process.argv.includes("--report");
 
+/**
+ * Has the server another way when the database does not know this function? Only when the code right after the call looks
+ * for that answer. Such a function is no requirement: a request that names one is refused before it is sent.
+ */
+export function worksWithout(source: string, fn: string): boolean {
+  const code = stripComments(source), calls = [...code.matchAll(new RegExp(`\\brpc\\(\\s*"${fn.replace("()", "")}"`, "g"))];
+  return fn.endsWith("()") && calls.length > 0 && calls.every((call) => /"PGRST202"|\bisMissingFunction\(/.test(code.slice(call.index, call.index + 1200)));
+}
 type Known = {
   classification: "unguarded" | "guarded";
   /** Every absent, migration-declared object charged to this flag. */
   objects: string[];
+  /** Those of `objects` that the server asks for and can do without. Each is proved below: see `worksWithout`. */
+  worksWithout?: string[];
   /** Who owns the consumer that must be wired, and why it is in this state. */
   note: string;
 };
@@ -326,11 +337,13 @@ export const KNOWN: Record<string, Known> = {
   airport_mode_enabled: {
     classification: "guarded",
     objects: [
+      "layover_disruption_record()", "layover_session_start()",
       "notification_devices.layover_return_reminders_capable",
       "event_menu_kernel_add()",
       "trip_invitation_response_once()",
     ],
-    note: "Without the device capability column from 4462 the server withholds timed reminders. An unreadable capability cannot suppress the normal warning. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+    worksWithout: ["layover_disruption_record()", "layover_session_start()"],
+    note: "Without the device capability column from 4462 the server withholds timed reminders. An unreadable capability cannot suppress the normal warning. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4477 a layover is looked for before it is started, and a disruption is stored over the last one read (LayoverSessionService.ts, layoverSafeReturnDisruption.ts).",
   },
   external_places_enabled: {
     classification: "guarded",
@@ -350,19 +363,23 @@ export const KNOWN: Record<string, Known> = {
   layover_flight_connections_enabled: {
     classification: "guarded",
     objects: [
+      "layover_session_start()",
       "notification_devices.layover_return_reminders_capable",
       "event_menu_kernel_add()",
       "trip_invitation_response_once()",
     ],
-    note: "Without the device capability column from 4462 the server withholds timed reminders. An unreadable capability cannot suppress the normal warning. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+    worksWithout: ["layover_session_start()"],
+    note: "Without the device capability column from 4462 the server withholds timed reminders. An unreadable capability cannot suppress the normal warning. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4477 a layover is looked for before it is started (LayoverSessionService.ts).",
   },
   layover_plans_enabled: {
     classification: "guarded",
     objects: [
+      "layover_plan_stop_write()",
       "event_menu_kernel_add()",
       "trip_invitation_response_once()",
     ],
-    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+    worksWithout: ["layover_plan_stop_write()"],
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4477 the stops are read before one is written (routes/airport.ts).",
   },
   telegraph_history_bound_enabled: {
     classification: "guarded",
@@ -376,8 +393,9 @@ export const KNOWN: Record<string, Known> = {
   },
   telegraph_structured_schemas_enabled: {
     classification: "guarded",
-    objects: ["message_thread_members.trip_return_from_at"],
-    note: "The service checks the 4329 receipt before querying a returning member's history boundary. Failure withholds access.",
+    objects: ["telegraph_add_coordination_step()", "message_thread_members.trip_return_from_at"],
+    worksWithout: ["telegraph_add_coordination_step()"],
+    note: "The service checks the 4329 receipt before querying a returning member's history boundary. Failure withholds access. Without 4476 a step is written as any other message (threadEnvelopeWrites.ts).",
   },
   trip_flight_segments_enabled: {
     classification: "guarded",
@@ -390,6 +408,7 @@ export const KNOWN: Record<string, Known> = {
   trip_kernel_enabled: {
     classification: "guarded",
     objects: [
+      "trip_legacy_role_change()", "trip_plan_item_audience_decided()",
       "trip_apply_departure()",
       "event_menu_kernel_add()",
       "trip_invitation_response_once()",
@@ -397,9 +416,10 @@ export const KNOWN: Record<string, Known> = {
       "trip_confirm_reviewed_reservation()",
       "trip_continuity_view()",
       "trip_legacy_invitation_response()",
-      "trip_open_return_invite()", "trail_fare_pending_payers()", "discovery_menu_visits", "discovery_menu_visits.place_id", "event_menu_contexts", "event_menu_contexts.id", "event_menu_contexts.origin", "event_menu_source_terms", "event_menu_source_terms.place_id", "post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.post_id", "post_entity_mentions.start_char", "admit_group_call()", "call_participants.join_id", "call_participants.join_id_required", "end_empty_group_call()",
+      "trip_open_return_invite()", "trail_fare_pending_payers()", "discovery_menu_visits", "discovery_menu_visits.place_id", "event_menu_contexts", "event_menu_contexts.id", "event_menu_contexts.origin", "event_menu_source_terms", "event_menu_source_terms.place_id", "admit_group_call()", "call_participants.join_id", "call_participants.join_id_required", "end_empty_group_call()",
     ],
-    note: "Without 4440 the trip leave route withholds the leave action and refuses an unavailable departure. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4395 ending a trip still proceeds: only the acting person's own payment is looked up. lib/places/postPlace.ts asks the three menu tables (4260, 4265) before it deletes a post's place; an absent table holds nothing, so the answer is exact without them. An approved appeal that brings a rejected post back ends in lib/postReleaseEffects.ts, which asks for the post's place links (4375): without the table no post can have one, and the appeal is carried out (moderatorDecidesPost.db.test.ts). An event that is called off or left ends the seats in its voice room (lib/calls/eventCallDeparture.ts), which reads the seats of 4339: without them that read fails, nobody is taken out, the change of the event stands, and the sweep tries again (eventCallDeparture.test.ts). Rooms cannot be joined without 4339 either.",
+    worksWithout: ["trip_legacy_role_change()", "trip_plan_item_audience_decided()"],
+    note: "Without 4440 the trip leave route withholds the leave action and refuses an unavailable departure. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4395 ending a trip still proceeds: only the acting person's own payment is looked up. lib/places/postPlace.ts asks the three menu tables (4260, 4265) before it deletes a post's place; an absent table holds nothing, so the answer is exact without them. An approved appeal that brings a rejected post back ends in lib/postReleaseEffects.ts, which asks for the post's place links (4375): without the table no post can have one, and the appeal is carried out (moderatorDecidesPost.db.test.ts). An event that is called off or left ends the seats in its voice room (lib/calls/eventCallDeparture.ts), which reads the seats of 4339: without them that read fails, nobody is taken out, the change of the event stands, and the sweep tries again (eventCallDeparture.test.ts). Rooms cannot be joined without 4339 either. Without 4473 a role is stored by a plain update that names the row it was decided on, and without 4474 the people of a plan are written after a look at the newest request (routes/trips.ts, server/trips/planItemAudience.ts).",
   },
   ...Object.fromEntries(["intel_capture_quick_signal", "intel_claim_projection_crowd", "intel_limited_live", "intel_live_label_crowd", "live_places_enabled"].map(flag => [flag, {
     classification: "guarded" as const,
@@ -418,13 +438,14 @@ export const KNOWN: Record<string, Known> = {
   },
   telegraph_forwarding_enabled: {
     classification: "guarded",
-    objects: ["account_recovery_status()"],
-    note: "Forwarded attachment upload uses the common media upload guard and exact active-account snapshot. Missing or unreadable4040authority refuses before provider writes. This is a pending rollout dependency, not a deployed guarantee.",
+    objects: ["telegraph_forward_once()", "account_recovery_status()"],
+    worksWithout: ["telegraph_forward_once()"],
+    note: "Forwarded attachment upload uses the common media upload guard and exact active-account snapshot. Missing or unreadable4040authority refuses before provider writes. This is a pending rollout dependency, not a deployed guarantee. Without 4476 a message is forwarded as before, by telegraph_record_forward.",
   },
   media_canonical_enabled: {
     classification: "guarded",
-    objects: ["post_media.deleted_at", "postcard_canonical_lifecycle_ready()", "account_recovery_status()"],
-    note: "4038/4039 remain unapplied in the committed production snapshot. The4039source read on post_media.deleted_at fails closed before ownership or completion writes if the column is unavailable. Postcard capture completion invokes this service-only read-only lifecycle proof before canonical or Storage writes and refuses missing/false/malformed/unreadable results. The real PostgreSQL capture suite removes/disables/replaces the installed protections and proves refusal with zero effects. Other canonical writers retain their existing column guard. Remove only after verified migration application and snapshot refresh; this declaration is not rollout evidence.",
+    objects: ["renew_postcard_upload()", "post_media.deleted_at", "postcard_canonical_lifecycle_ready()", "account_recovery_status()"],
+    note: "4038/4039 remain unapplied in the committed production snapshot. The4039source read on post_media.deleted_at fails closed before ownership or completion writes if the column is unavailable. Postcard capture completion invokes this service-only read-only lifecycle proof before canonical or Storage writes and refuses missing/false/malformed/unreadable results. The real PostgreSQL capture suite removes/disables/replaces the installed protections and proves refusal with zero effects. Other canonical writers retain their existing column guard. Remove only after verified migration application and snapshot refresh; this declaration is not rollout evidence. Without renew_postcard_upload a resumable upload refuses to give out new addresses for its parts, so the sweep never removes a photo that is still on its way (PendingUploadSweep.ts).",
   },
   passport_memories_enabled: {
     classification: "guarded",
@@ -434,6 +455,7 @@ export const KNOWN: Record<string, Known> = {
   rent_buddy_enabled: {
     classification: "guarded",
     objects: [
+      "rb_accumulate_booking_tip_once()",
       "rab_approach()", "rab_assignment_unavailable()", "rab_attest_payer_reservation()", "rab_device_meetup()", "rab_elect_replacement()", "rab_late_rescues", "rab_late_rescues.arrival_by", "rab_late_rescues.offer_id", "rab_late_rescues.outcome", "rab_owner_action()", "rab_owner_reserve()", "rab_owner_review()", "rab_prestart_wait()", "rab_publish_from_source()", "rab_publish_rescue_route()", "rab_reconcile_owner_operation()", "rab_report_delay()", "rab_rescue_inbox()", "rab_shorten_rescue()", "rab_withdraw_unsubmitted()", "rab_attach_booking_addons()", "notification_dispatch_pending", "notification_dispatch_pending.claim_id", "notification_dispatch_pending.notification_id", "notification_dispatch_start()", "rab_accept_team_role()", "rab_answer_open_request()",
       "rab_appointment_notices",
       "rab_appointment_notices.id",
@@ -516,7 +538,8 @@ export const KNOWN: Record<string, Known> = {
       "rent_buddy_earnings_ledger.platform_fee_basis_points",
       "rent_buddy_offers.rab_gap_plan",
     ],
-    note: "Rescue, approach, payer reservation, coordination and source publications (4207, 4212, 4217, 4218, 4232, 4287, 4306, 4316): these routes ask the switch since they begin something new. The service client refuses each function until its own migration receipt matches, as before; a reader or an ending beside them does not ask the switch and is refused the same way. rab_starts_at and rab_zone (4202): the search for the booking of an emergency alert (lib/rentBuddySessionNow.ts) asks for them, and when they are refused it reads again without them, by the date and the start time; an alert is stored either way, and the people of its booking are read the same way (readBookingPeople in lib/rentBuddySafetyAlerts.ts). rab_meeting_label (4202): a suggestion of another meeting place. Sending one already needs the 4202 columns of the answer window and the function of 4372; the list of suggestions reads the present place apart, and without it says only the suggested one; accepting one is refused by the database and the suggestion stays open. rab_request_id: read only after the database refused a replacement with prior_payment_reconciliation_required, which only 4204 and 4392 raise; both come after the column. notification_dispatch_*: 4362 is in the tree, not in the production capture. The service client checks its migration receipt first; without it the notice that tells administrators of a Buddy safety alert is not stored, which is logged as an error and repeated while the alert is open (services/notifications/buddySafetyAlertNotifier.ts), and the alert itself and the person's request are unaffected. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. The original 3601 earnings probe still guards estimates.",
+    worksWithout: ["rb_accumulate_booking_tip_once()"],
+    note: "Rescue, approach, payer reservation, coordination and source publications (4207, 4212, 4217, 4218, 4232, 4287, 4306, 4316): these routes ask the switch since they begin something new. The service client refuses each function until its own migration receipt matches, as before; a reader or an ending beside them does not ask the switch and is refused the same way. rab_starts_at and rab_zone (4202): the search for the booking of an emergency alert (lib/rentBuddySessionNow.ts) asks for them, and when they are refused it reads again without them, by the date and the start time; an alert is stored either way, and the people of its booking are read the same way (readBookingPeople in lib/rentBuddySafetyAlerts.ts). rab_meeting_label (4202): a suggestion of another meeting place. Sending one already needs the 4202 columns of the answer window and the function of 4372; the list of suggestions reads the present place apart, and without it says only the suggested one; accepting one is refused by the database and the suggestion stays open. rab_request_id: read only after the database refused a replacement with prior_payment_reconciliation_required, which only 4204 and 4392 raise; both come after the column. notification_dispatch_*: 4362 is in the tree, not in the production capture. The service client checks its migration receipt first; without it the notice that tells administrators of a Buddy safety alert is not stored, which is logged as an error and repeated while the alert is open (services/notifications/buddySafetyAlertNotifier.ts), and the alert itself and the person's request are unaffected. November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. The original 3601 earnings probe still guards estimates. Without 4483 a tip is added as before, by the function of 2330 (tipOnce in routes/rentABuddy.ts).",
   },
   trip_operational_projections_enabled: {
     classification: "guarded",
@@ -746,7 +769,7 @@ export const KNOWN: Record<string, Known> = {
     objects: ["safe_return_start_live_share()"],
     note: "4452 adds keyed starts. Without its receipt the contacts route omits support. When the command is missing a first keyed request is refused and a recovery is unconfirmed. Neither falls back to an unkeyed start (safeReturnShareGrant.test.ts).",
   },
-  safe_return_enabled: { classification: "guarded", objects: ["safe_return_start_live_share()", "rent_buddy_bookings.rab_accepted_version", "rent_buddy_bookings.rab_quote_retired", "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_starts_at", "start_reviewed_safe_return()", "safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"], note: "Without the matching 4452 receipt the contacts route omits receipt support. If the operation is missing a keyed start cannot report success. 4202, 4361 and 4413 are in the tree, not in the production capture. The service client checks each migration receipt first: Pulse drops only the booking cards, and a reviewed Safe Return start answers unavailable, never a retry as a legacy start." }, safe_return_trusted_circle_alerts_enabled: { classification: "guarded", objects: ["safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"], note: "4413 is in the tree, not in the production capture. Without its receipt the service client refuses the pending alert reads and writes, and each refusal is logged. The first alerts of a missed check-in are still sent; only the repeat after an interrupted delivery is missing until 4413 is applied." },
+  safe_return_enabled: { classification: "guarded", objects: ["layover_safe_return_link_next()", "safe_return_start_live_share()", "rent_buddy_bookings.rab_accepted_version", "rent_buddy_bookings.rab_quote_retired", "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_starts_at", "start_reviewed_safe_return()", "safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"], worksWithout: ["layover_safe_return_link_next()"], note: "Without the matching 4452 receipt the contacts route omits receipt support. If the operation is missing a keyed start cannot report success. 4202, 4361 and 4413 are in the tree, not in the production capture. The service client checks each migration receipt first: Pulse drops only the booking cards, and a reviewed Safe Return start answers unavailable, never a retry as a legacy start. Without 4477 a layover has room for one link to a timer, and a link that was never used makes room for the next (LayoverSafeReturnService.ts)." }, safe_return_trusted_circle_alerts_enabled: { classification: "guarded", objects: ["safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"], note: "4413 is in the tree, not in the production capture. Without its receipt the service client refuses the pending alert reads and writes, and each refusal is logged. The first alerts of a missed check-in are still sent; only the repeat after an interrupted delivery is missing until 4413 is applied." },
 };
 
 // ── Declared-by-a-migration ──────────────────────────────────────────────────
@@ -878,7 +901,7 @@ function main(): void {
   const covered = (r: (typeof rows)[number]) => {
     const req = CAPABILITIES[r.f.flag]!.requires;
     const probes = new Set([...Object.keys(req.tables), ...requiredObjects(req)]);
-    return r.unapplied.every(ref => probes.has(ref.key));
+    return r.unapplied.every(ref => probes.has(ref.key) || KNOWN[r.f.flag]?.worksWithout?.includes(ref.key) && worksWithout(readFileSync(join(SRC, ref.file.replace(/^src\//, "")), "utf8"), ref.key));
   };
   const guarded = registered.filter(covered);
   const partial = registered.filter(r => !covered(r));

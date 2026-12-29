@@ -60,6 +60,7 @@ const ORDER: [number, string[], string[]][] = [
   [4406, ["4419"], ["account_booking_records_ready()"]],
   [4429, ["4434"], ["roam_end_unsubmitted(uuid,text)"]],
   [4440, ["4441"], ["queue_trip_departure_notice()"]],
+  [4469, ["4479", "4475"], ["follow_pair_not_blocked()", "insert_trip_memory_once(jsonb)"]],
   [4451, ["4452"], ["safe_return_start_live_share(uuid,uuid,uuid,integer,uuid,uuid,boolean)"]],
 ];
 
@@ -67,7 +68,10 @@ const ORDER: [number, string[], string[]][] = [
 const ONCE: [number, number][] = [[4330, 4428], [4363, 4432]];
 
 /** The files of December 28 that put functions back or drop them, and how many. 4471 names its one in a patch. */
-const CHANGED_LATER: [number, number][] = [[4467, 5], [4469, 5], [4470, 8], [4471, 1], [4472, 8]];
+const CHANGED_LATER: [number, number][] = [[4467, 5], [4469, 5], [4470, 8], [4471, 1], [4472, 8],
+  [4473, 2], [4474, 1], [4475, 1], [4476, 6], [4477, 5], [4478, 2], [4479, 3], [4480, 2], [4481, 1], [4483, 1], [4484, 6]];
+/** What has to come off before these can run: 4473 and 4474 changed the text of 4471, 4475 and 4479 count on the lock of 4469. */
+const CHANGED_ABOVE: Readonly<Record<number, readonly number[]>> = { 4469: [4479, 4475], 4471: [4474, 4473] };
 const replacedBy = (n: number) => [...new Set([...rollback(n).matchAll(/(?:DROP|CREATE OR REPLACE) FUNCTION public\.(\w+)\(/g)].map((m) => m[1]!))];
 const earlierReviews = readFileSync(new URL("../fixtures/earlierBuddyReviewDesign.sql", import.meta.url), "utf8");
 
@@ -156,8 +160,8 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
     const text = (name: string) => readFileSync(new URL(`../../../../../docs/qualification/roam/${name}.md`, import.meta.url), "utf8");
     const apply = text("apply-4428-4432"), recovery = text("coordinator-recovery");
     const list = (from: string, line: RegExp) => { const found = [...from.matchAll(line)]; assert.equal(found.length, 1, String(line)); return found[0]![1]!.match(/\d{4}/g)!.map(Number); };
-    // Everything newer is installed here, so it is the turn of 4471 alone.
-    const back = list(apply, /^(4471(?:, \d{4})+)\.$/gm).slice(1);
+    // Everything newer is installed here, so it is the turn of 4474 alone.
+    const back = list(apply, /^(4474(?:, \d{4})+)\.$/gm).slice(1);
     const table = [...recovery.matchAll(/^\| \d+ \| \[(\d{4})\]/gm)].map((m) => Number(m[1])).slice(1), older = list(recovery, /^(4332(?:, \d{4})+ and \d{4}) come after 4333, in that order\./gm);
     const runs = new Map<number, boolean>();
     await undone(async () => {
@@ -196,7 +200,7 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
       await w.root.all(`INSERT INTO public.feature_flags(flag,enabled) VALUES ('shared_moments_enabled',false)
         ON CONFLICT(flag) DO UPDATE SET enabled=false`);
       // 4333 checks its other successors first, and 4434 is on top of all of these.
-      for (const above of n === 4333 ? [4471, 4441, 4440, 4434, 4429, 4391, 4369, 4368, 4363, 4353, 4348, 4343, 4334] : n === 4440 ? [4441] : [4434]) await w.script(statements(above));
+      for (const above of n === 4333 ? [4474, 4473, 4471, 4441, 4440, 4434, 4429, 4391, 4369, 4368, 4363, 4353, 4348, 4343, 4334] : n === 4440 ? [4474, 4473, 4441] : [4434]) await w.script(statements(above));
       for (const later of [...laters].reverse()) {
         await w.root.all("SAVEPOINT s");
         await assert.rejects(w.script(statements(n)), new RegExp(`Roll back ${later} before ${n}`));
@@ -206,12 +210,15 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
       await w.script(statements(n));
     }));
 
+  // 4473 and 4474 come off first: the rollback of 4471 knows only its own text.
   // Each of 4417, 4421 and 4471 changes other passages of the kernel, and nothing asks for an order between them.
   it("4417, 4421 and 4471 come off in any order, end at one text, and leave the way back of 4440 open", async () => {
     const kernel = () => w.root.one<string>("SELECT md5(prosrc) FROM pg_proc WHERE oid='public.trip_kernel_execute(jsonb)'::regprocedure");
-    const installed = await kernel(), ends = new Set<string>();
+    const ends = new Set<string>();
     for (const order of [[4471, 4417, 4421], [4417, 4471, 4421], [4421, 4471, 4417], [4417, 4421, 4471]]) await undone(async () => {
       await w.root.all("DELETE FROM public.trip_departure_notices"); // departures of other suites
+      for (const n of [4474, 4473]) await w.script(statements(n));
+      const installed = await kernel();
       for (const n of order) await w.script(statements(n));
       ends.add(await kernel());
       await w.root.all("SAVEPOINT s");
@@ -232,6 +239,7 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
       await w.script(earlierReviews);
       await w.script(inside(migration(4472))[1]);
     }
+    for (const above of CHANGED_ABOVE[n] ?? []) await w.script(statements(above));
     const names: string[] = [];
     for (const name of n === 4471 ? ["trip_kernel_execute"] : replacedBy(n)) if (await w.root.one("SELECT count(*)::int FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname=$1", [name])) names.push(name);
     assert.equal(names.length, count, names.join(", "));
@@ -527,10 +535,10 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
   });
 });
 
-const DISPATCH = [4323, 4330, 4331, 4332, 4333, 4334, 4343, 4348, 4353, 4363, 4368, 4369, 4391, 4428, 4429, 4430, 4431, 4432, 4434, 4440, 4441, 4471];
+const DISPATCH = [4323, 4330, 4331, 4332, 4333, 4334, 4343, 4348, 4353, 4363, 4368, 4369, 4391, 4428, 4429, 4430, 4431, 4432, 4434, 4440, 4441, 4471, 4473, 4474];
 const DEADLINES = [4372, 4373, 4374, 4467];
 const FILING = [4350, 4351, 4390];
-const INVITATIONS = [4325, 4326, 4327, 4328, 4329, 4427, 4440, 4441, 4442, 4443, 4471];
+const INVITATIONS = [4325, 4326, 4327, 4328, 4329, 4427, 4440, 4441, 4442, 4443, 4471, 4473, 4474];
 const TIMERS = [4360, 4361];
 const EVENTS = [4356, 4357, 4358, 4359, 4364, 4418];
 const OPTIONS = [4319, 4335, 4340, 4342];
