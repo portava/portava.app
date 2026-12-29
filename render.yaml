@@ -57,7 +57,7 @@ services:
     buildCommand: test -s index.html && test -s styles.css && test -s main.js && test -s globe.js && test -s assets/vendor/cobe-0.6.3.mjs && test -s st-augustine/index.html && test -s tour.css && test -s castillo.jpg && test -s bridge.jpg
     staticPublishPath: .
     domains:
-      - rumazi.com
+      - comingsoon.rumazi.com
     headers:
       - path: /*
         name: Content-Security-Policy
