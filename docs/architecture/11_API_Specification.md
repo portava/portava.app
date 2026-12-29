@@ -62,10 +62,10 @@ Two warnings about that guard:
 
 ### The three legitimate exceptions
 
-1. **Raw-body webhooks** are registered on the *app*, not the router, and therefore carry the
-   `/api` prefix literally: `POST /api/calls/webhook` (`app.ts:123`) and
-   `POST /api/verification/webhook` (`app.ts:127`). Both must precede `express.json()`
-   (`app.ts:142`) because signature verification needs the unparsed body
+1. **Raw-body webhooks** register directly on the app with the literal `/api` prefix.
+   Examples include `POST /api/calls/webhook` (`artifacts/api-server/src/app.ts:135#app.post("/api/calls/webhook"`)
+   and `POST /api/verification/webhook` (`artifacts/api-server/src/app.ts:140#app.post("/api/verification/webhook"`).
+   Both precede `express.json()` (`artifacts/api-server/src/app.ts:145#app.use(express.json(`) to preserve the body for signature verification
    (`routes/verification.ts:314#export const webhookRawParser = express.raw({ type: () => true, limit: "512kb" });`,
    `routes/verification.ts:317#const rawBody = Buffer.isBuffer(req.body)`). `callsWebhook.ts` exports a handler and registers
    nothing, which is why it is not in the 140.

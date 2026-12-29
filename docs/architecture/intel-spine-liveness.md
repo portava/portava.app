@@ -142,9 +142,9 @@ trigger bodies. It also carries a caveat this document inherits verbatim:
 `src/lib/intelAttributionScheduler.ts:84`. I read all three bodies. Each builds only
 `db.from(table).select(columns).in(column, slice)` — **read-only, no write verb reachable
 through any of them**. So for the ten intel tables specifically, the dynamic-`from` blind spot
-hides no writer. Other dynamic sites exist elsewhere in the tree
-(`src/lib/rentBuddyRequestSweeper.ts:368`, `src/lib/canonicalLocations.ts:416`) and touch no
-intel table.
+hides no writer. The request sweeper limits `table` to Buddy offers or requests (`artifacts/api-server/src/lib/rentBuddyRequestSweeper.ts:497#table: "rent_buddy_offers"`, `artifacts/api-server/src/lib/rentBuddyRequestSweeper.ts:502#.from(table)`).
+The canonical location lookup uses `artifacts/api-server/src/lib/canonicalLocations.ts:323#const TABLE = "canonical_locations"`
+for `artifacts/api-server/src/lib/canonicalLocations.ts:551#db.from(TABLE).select("*").eq("normalized_name", norm)`. Neither touches an intel table.
 
 I also cross-checked every table against SQL function bodies and against the client workspace, on
 the explicit warning that a `from("table")` grep alone misses variable and RPC access. That

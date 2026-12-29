@@ -284,11 +284,11 @@ for that reason, not because the work is hard.
 
 ### `MAP_CANCELLED_TRIP_VISIBILITY` — two surfaces already disagree
 
-Measured 2026-09-08. `lib/mapProjectionTripRead.ts:195` filters trips only on
-`.not("status","is",null)`, so a CANCELLED trip is projected onto the map (scoped
-to trips the viewer is an accepted member of). `TRIP_DISCOVERY_EXCLUDED_STATUSES`
-in `domain/trips/contracts/tripDiscoveryProjection.ts:93` excludes `draft`, `cancelled` and
-`archived` from discovery.
+On 2026-09-08 the map showed cancelled trips within the viewer's accepted
+membership scope. The canonical map query still requires only a non-null status
+(`artifacts/api-server/src/lib/mapProjectionTripRead.ts:212#.not("status", "is", null)`).
+Discovery excludes `draft`, `completed`, `cancelled` and `archived`
+(`artifacts/api-server/src/domain/trips/contracts/tripDiscoveryProjection.ts:94#export const TRIP_DISCOVERY_EXCLUDED_STATUSES`).
 
 So the decision is not hypothetical and it is not "what should we do one day":
 the two surfaces take DIFFERENT answers today, from the same status column. Both

@@ -61,8 +61,8 @@ corrected, but not as part of P1.
 
 ### 1a. The six serve points of `GET /discovery` — CONFIRMED
 
-`GET /discovery` is defined at `routes/discovery.ts:869`. It has exactly **six**
-paths that return candidate places to a user:
+The `GET /discovery` handler is at `artifacts/api-server/src/routes/discovery.ts:1538#router.get("/discovery"`.
+At `93523f4fb` we found **six** paths that returned candidate places to a user.
 
 | # | Serve point | Line | What serves it | Writes `rank_events`? | Runs a ranker **in this request**? | Where the order came from |
 |---|---|---|---|---|---|---|
@@ -136,15 +136,15 @@ invisible to any database query.
 
 ### 1f. Dead code found: `scoreWithContext` is unreachable
 
-`routes/discovery.ts:1402` reads `ranked = discoveryCtx ? scoreWithContext(places,
-discoveryCtx) : places`. It sits in the `else` branch of `if (callerUserId)`
-(`:1288`). But `discoveryCtx` is assigned only at `:942`, inside `if
-(authData?.user)`, which also sets `callerUserId` at `:925`. So `discoveryCtx !==
-null` **implies** `callerUserId !== null`, and in the `else` branch `discoveryCtx`
-is always `null`.
+In the cold-fetch path, `artifacts/api-server/src/routes/discovery.ts:2266#if (callerUserId)` selects the
+signed-in branch. The other branch calls `scoreWithContext` only if `discoveryCtx` is set
+(`artifacts/api-server/src/routes/discovery.ts:2275#ranked = discoveryCtx ? scoreWithContext(places, discoveryCtx) : places`).
+The route sets the caller ID (`artifacts/api-server/src/routes/discovery.ts:1573#callerUserId = authData.user.id`)
+before it builds the context (`artifacts/api-server/src/routes/discovery.ts:1590#discoveryCtx = await buildDiscoveryContext`).
+An anonymous request therefore keeps the existing order.
 
-**`scoreWithContext` (defined at `:817`) never runs from this route.** The
-unauthenticated cold-fetch serve is completely unranked. This is not a P1
+**The anonymous branch never calls `scoreWithContext`**
+(`artifacts/api-server/src/routes/discovery.ts:1450#function scoreWithContext`). This is not a P1
 deliverable, but it means "the legacy path" has no anonymous ranking behaviour to
 preserve or compare against.
 
@@ -174,11 +174,11 @@ findings the claim does not contain.**
 
 | Property | Evidence |
 |---|---|
-| `_compassCandidateCache` | `routes/discovery.ts:154` |
-| **Per-user** key | `` `${userId}:${destination}:r${radiusKm}:s${sortBy}` `` — `:155-157` |
-| Stores **post-ranking** order | written at `:1263` from `compassRanked`, built at `:1248` from `scored` = `rankItemsForDiscovery(...)` output (`:1242`) |
-| **Features discarded** | `:1248-1258` maps each scored result back through `placeById` to the plain `DiscoveryPlace`. The score and every feature on `r` are dropped; **only the array order survives.** |
-| TTL | 10 min (`COMPASS_CANDIDATE_CACHE_TTL_MS`, `:152`) |
+| `_compassCandidateCache` | `artifacts/api-server/src/routes/discovery.ts:286#const _compassCandidateCache = new Map` |
+| **Per-user** key | Includes user, destination, radius, sort and search centre (`artifacts/api-server/src/routes/discovery.ts:299#function compassCandidateCacheKey`). |
+| Stores **post-ranking** order | `artifacts/api-server/src/routes/discovery.ts:2161#const scored = await rankItemsForDiscovery` supplies the results mapped to places at `artifacts/api-server/src/routes/discovery.ts:2184#const compassRanked: DiscoveryPlace[] = scored.map`. |
+| **Features discarded at `93523f4fb`** | The original mapping retained only order. The cache now also stores the rank version and provenance by ID alongside the ranked places (`artifacts/api-server/src/routes/discovery.ts:2200#places: compassRanked`, `artifacts/api-server/src/routes/discovery.ts:2201#rankVersion: CURRENT_RANK_VERSION`, `artifacts/api-server/src/routes/discovery.ts:2202#provenanceById: cProvenanceById`). |
+| TTL | `artifacts/api-server/src/routes/discovery.ts:273#const COMPASS_CANDIDATE_CACHE_TTL_MS = CACHE_B_TTL_MS` |
 | In-process only | no table behind it |
 
 ### 2c. Finding the claim does not contain: **the fork is not a fork — A gates B**

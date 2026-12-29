@@ -803,13 +803,14 @@ describe("Expo route groups — check:citation-targets and check:citation-symbol
   ]);
   put("travel-buddy-standalone/app/(tabs)/ai.tsx", ["useEffect(() => {", "send(prefillMessage);", "})}"]);
   put("travel-buddy-standalone/app/(auth)/sign-in.tsx", ["export const a = 1;", "export function signInNow() {}"]);
-  const run = (script: string) =>
-    spawnSync(process.execPath, [path.join(scripts, script), root], { encoding: "utf8" });
+  const run = (script: string, fixture = root) =>
+    spawnSync(process.execPath, [path.join(scripts, script), fixture], { encoding: "utf8" });
 
   it("check:citation-targets judges route-group citations and finds the one on a bracket", () => {
     const r = run("check-citation-targets.mjs");
     assert.match(r.stdout, /— 3 single-line unanchored citation\(s\) judged, 1 land on nothing/);
-    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.status, 2, "a single empty target must fail the check");
+    assert.match(r.stderr, /1 citation\(s\) land on nothing, ceiling is 0/);
   });
 
   it("check:citation-symbols judges route-group citations and finds the absent symbol", () => {
@@ -817,5 +818,24 @@ describe("Expo route groups — check:citation-targets and check:citation-symbol
     assert.match(r.stdout, /— 2 symbol-naming citation\(s\) judged, 1 name a symbol the cited file does not contain/);
     assert.equal(r.status, 1, "an absent symbol is over the ceiling of 0");
     assert.match(r.stderr, /ABSENT .*renderGhostThing/);
+  });
+
+  it("check:citation-symbols rejects one misplaced symbol even when the file contains it", (t) => {
+    const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "misplaced-symbol-"));
+    t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+    const guide = path.join(fixture, "docs/architecture/GUIDE.md");
+    const route = "travel-buddy-standalone/app/(tabs)/plans.tsx";
+    fs.mkdirSync(path.dirname(guide), { recursive: true });
+    fs.mkdirSync(path.dirname(path.join(fixture, route)), { recursive: true });
+    fs.writeFileSync(path.join(fixture, route), "// Plans tab\nexport const title = 'Plans';\n\n\nexport function showPlans() {}\n");
+    fs.writeFileSync(guide, "`" + route + ":2` `showPlans`");
+    const r = run("check-citation-symbols.mjs", fixture);
+    assert.match(r.stdout, /1 symbol-naming citation\(s\) judged, 0 name a symbol the cited file does not contain/);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /1 citation\(s\) point more than 2 line\(s\) from the symbol they name, against a ceiling of 0/);
+
+    fs.writeFileSync(guide, "`" + route + ":5` `showPlans`");
+    const fixed = run("check-citation-symbols.mjs", fixture);
+    assert.equal(fixed.status, 0, fixed.stderr);
   });
 });

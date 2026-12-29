@@ -54,7 +54,7 @@ pointing tests at production, **not a construction defect**. Confirmed
 | 2 | Stamps | **BUILT** | `PassportProjectionService.mapStamp`; client `PassportStampCollection.tsx`, `StampCard.tsx`, `StampDetailModal.tsx`. Card lacks a verified/decorative marker (§12 latent — see Findings F2). |
 | 3 | Journeys | **BUILT** | `PassportJourneyService.ts` (group year→country→city `:308`, Featured Journey `:281`, visibility `:101`, date coarsening `:195`); client `JourneysScreen.tsx`, route `app/passport/journeys.tsx`. |
 | 4 | Memories | **BUILT (owner) / PARTIAL (viewer)** | `PassportMemoryService.ts` + `MemoriesTab.tsx`. Public passport passes `memories={[]}` (`app/passport/[username].tsx:509`) — a visitor's Memories tab is empty though the projection filters memories server-side. |
-| 5 | Plans | **BUILT (owner) / PARTIAL (viewer)** | `PlansScreen.tsx` (per-plan visibility `:57`, trip overlap + Connect `:146`); projection `buildUpcomingPlans` (§16 per-plan). Public passport passes `trips={[]}` (`[username].tsx:482`). |
+| 5 | Plans | **BUILT (owner) / PARTIAL (viewer)** | Per-plan visibility (`travel-buddy-standalone/src/features/passport/PlansScreen.tsx:138#<VisibilityControl current={plan.visibility}`) and trip overlap with conditional Connect (`travel-buddy-standalone/src/features/passport/PlansScreen.tsx:287#<OverlapCard key={o.tripId}`). At certification the public Passport passed `trips={[]}`. It now passes projected upcoming plans (`travel-buddy-standalone/app/passport/[username].tsx:613#plans={projection.data?.upcomingPlans`). |
 | 6 | Availability | **BUILT** | `OpenToPlansService.ts` + `AvailabilityScreen.tsx` (§7 explicit-only `:296`, weekly grid, intents, group/travel/social). |
 | 7 | Trust & Credentials | **BUILT** | `buildTrust` + `TrustPrivacyGuard`; client `TrustScreen.tsx` (domain rows, confidence band, capability chips, no report counts). |
 | 8 | Travel Identity | **BUILT** | `PassportTravelIdentityService.ts` (Show/Hide/Not-Me); `TravelIdentityScreen.tsx`. Client persistence unwired (Findings F5). |
@@ -86,7 +86,7 @@ All file paths are under
 `artifacts/api-server/src/` (backend) or `travel-buddy-standalone/src/` (client).
 
 1. **One viewer-context projection, server-side privacy filtering (§4/§30; client never re-derives auth).**
-   - Single aggregate assembler `services/passport/PassportProjectionService.ts:941` `buildPassportProjection`; all filtering applied before return.
+- `buildPassportProjection` assembles the aggregate and applies filtering before return (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2095#export async function buildPassportProjection`).
    - Viewer context resolved from the **canonical** `resolveInteractionPermissions` engine (`:409`), not a passport-specific re-implementation.
    - Route resolves `viewerId` **server-side** from the bearer token via `getOptionalViewerId` (`routes/passport.ts:1463`, `:1480`, `:1507`), never a client-supplied identity.
    - Client renders server flags only: `usePassportPlans.ts:210` `canMakePlan: proj.actions.can_make_plan`; TrustScreen footer note `TrustScreen.tsx:456#server owns authorization`. Grep for client trust-threshold policy (`trust > N`) found **none**.
@@ -98,7 +98,7 @@ All file paths are under
    - **DEFECT FIXED (D1):** traveler-state `label` embedded the city even when the viewer lacked location context — see §5.
 
 3. **Trust domain-specific + confidence-aware; capability projection not a universal auth number; no private report counts/moderation/safety history (§9–§11).**
-   - `buildTrust` (`PassportProjectionService.ts:714`): evidence-derived `confidence` (`:671`), per-category `strengths`, numeric `score` returned **only** on `context==="self"` (`:688`).
+- `buildTrust` (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1311#async function buildTrust`) derives confidence from evidence (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1350#const confidence = passportTrustConfidence(profileRead.state, evidenceWeight)`) and includes category strengths. Only the owner branch (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1431#if (context === "self")`) requests the numeric score (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1434#score = await getDisplayTrustScore(sc, userId)`).
    - `trust/TrustPrivacyGuard.getSafeTrustSummary` returns `publicLevel` + human `strengths`/`restrictions` + `onProbation` boolean with "no detail exposed" — **no report counts, reporter ids, or raw scores**; `isEventLlmSafe` drops `reporter_id`/`reviewed_by`.
    - Owner capabilities (`buildOwnerCapabilities`) and per-viewer actions (`buildViewerActions`) are booleans; the client does not infer authorization from any score.
 

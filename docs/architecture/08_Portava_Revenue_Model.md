@@ -25,8 +25,8 @@ line named in product discussion is unbuilt.
 | # | Line | Where it would come from | Code state |
 |---|---|---|---|
 | 1 | **Marketplace commission** on Rent-a-Buddy bookings | % of a booking's `total_usd`, by buddy level | **Modelled, computed, never charged.** Fee schedule in `rent_buddy_fee_rules`; per-booking estimate written by `lib/rentBuddyEarningsLedger.ts` |
-| 2 | **Traveller-side service fee** on the same bookings | flat USD and/or % added to the traveller | **Schema + admin editor exist; structurally always 0** — see §2.4 |
-| 3 | **Tips** | traveller → buddy, post-completion | **Built** (`routes/rentABuddyMarketplace.ts:2112`), **and Portava takes none of it** — see §2.2 |
+| 2 | **Traveller-side service fee** on the same bookings | flat USD and/or % added to the traveller | **The ledger records the scheduled fee when enabled** — see §2.4 |
+| 3 | **Tips** | traveller → buddy, post-completion | **Built** (`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2062#router.post("/rent-a-buddy/bookings/:bookingId/tip"`), **and Portava takes none of it** — see §2.2 |
 | 4 | **Event ticketing** | selling admission to events with capacity | **Deliberately not built.** `priceType` is `"free" \| "external"` only (`routes/events.ts:884`), ticket links must point off-platform to an allowlisted host (`:4515`) — see §3.5 |
 | 5 | **Subscriptions / paid tiers** | recurring consumer or buddy plans | **Not built.** No plan, subscription or entitlement table; no billing processor; no paywall — see §4 |
 | 6 | **Paid placement / promoted listings** | selling rank or feed position | **Refused by design**, with the refusal enforced in code in four places — see §6 |
@@ -147,18 +147,19 @@ held a fee literal. **What this correction does NOT do:** it does not re-score �
 findings, and it does not touch `12_Claude_Code_Implementation.md`'s M1 severity or its M1/M10
 remediation step, which are that document's own to re-measure.
 
-### 2.4 The traveller-side fee is structurally zero
+### 2.4 Traveller-side fee calculation
 
-The ledger reads `traveler_service_fee_usd` (`lib/rentBuddyEarningsLedger.ts:135#travelerServiceFeeUsdFor`). Both seeds
-populate only `traveler_service_fee_pct` (`0048_rent_buddy_marketplace.sql:418`,
-`0134:1208`), leaving `traveler_service_fee_usd` at its column default of `0`
-(`0048:402`). **No code anywhere reads `traveler_service_fee_pct`** — the only non-type,
-non-test references are the admin write (`routes/rentABuddyMarketplace.ts:2631`) and the admin
-screen (`travel-buddy-standalone/app/(rent-a-buddy)/admin/fee-rules.tsx:124`).
+The September 7 review found a mismatch. Both seeds set `traveler_service_fee_pct`
+(`0048_rent_buddy_marketplace.sql:418`, `0134:1208`) and left `traveler_service_fee_usd`
+at its default of `0` (`0048:402`), while the ledger used only the flat amount.
 
-So `traveler_service_fee_amount` is 0 on every ledger row unless an admin has hand-set the USD
-column. **Revenue line 2 does not exist today**, and the 5 % in the seed is a number nothing can
-act on.
+**December 29 source review.** The admin route writes the percentage (`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:3037#traveler_service_fee_pct: upd.travelerServiceFeePct`).
+The fee schedule reads both components (`artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:361#asUsd(data.traveler_service_fee_usd)`, `artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:362#asPercent(data.traveler_service_fee_pct)`)
+and adds the percentage of the total to the flat amount (`artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:441#return roundUsd(flat + variable)`).
+The ledger calculates the scheduled fee (`artifacts/api-server/src/lib/rentBuddyEarningsLedger.ts:135#const scheduledTravelerFee = travelerServiceFeeUsdFor(total, rule)`) and records zero when the
+chargeability check fails (`artifacts/api-server/src/lib/rentBuddyEarningsLedger.ts:152#chargeable ? scheduledTravelerFee : 0`).
+That check reads `rent_buddy_enabled` (`artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:461#return await isFlagEnabled(svc, "rent_buddy_enabled")`).
+A scheduled fee alone provides no evidence that a traveller was charged.
 
 ### 2.5 The level ladder is partly unreachable
 
@@ -517,7 +518,7 @@ not the buyer's, and a data product would immediately be in tension with all of 
 |---|---|
 | **Payment collection** (`pay-deposit`, `pay-full`) | Deliberate 503 stub so no booking is falsely marked paid (`routes/rentABuddy.ts:1724-1742`). Design is `09_Payment_Architecture.md`. |
 | **Payouts / disbursement** | Admin hold/release routes exist over `rent_buddy_payouts` (`routes/rentABuddySpec.ts:2113-2183`); disbursement does not. `09`. |
-| **Traveller service fee** | Schema present, `_usd` column never seeded, `_pct` column never read (§2.4). |
+| **Traveller service fee** | The ledger uses both fee components when enabled. Collection requires separate evidence (§2.4). |
 | **A single take rate** | Three disagreeing constants (§2.3); reconciliation is a product decision, not a refactor. |
 | **Buddy level progression** | No writer for `rising`, no automatic promotion, admin route accepts a level with no fee row (§2.5). |
 | **Subscriptions / tiers / entitlements** | No table, no processor, no paywall (§4.1). An entitlement store must be designed with `09`, not bolted onto `feature_flags` (§4.4). |

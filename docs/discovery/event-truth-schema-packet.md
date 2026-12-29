@@ -102,8 +102,8 @@ its denominator.
 >
 > The paragraph below says a repeat exposure "silently fails to attach outcomes"
 > because the finder filtered on `outcome = 'impression'`. It no longer does: an
-> outcome now upgrades any row on a strictly **lower funnel rung**
-> (`routes/rankEvents.ts:111` `upgradableOutcomesFor`, applied at `:171`), so a
+> outcome now upgrades an eligible row on a **lower funnel rung** (`upgradableOutcomesFor` at `artifacts/api-server/src/routes/rankEvents.ts:204#export function upgradableOutcomesFor`,
+> applied at `artifacts/api-server/src/routes/rankEvents.ts:273#.in("outcome", upgradableOutcomesFor(outcome))`), so a
 > tap→save chain lands as `save` instead of 404ing after the tap consumed the
 > row. **The overwrite is still in place** — the tap is still destroyed by the
 > save — so this narrows the loss and does not remove it.

@@ -150,11 +150,11 @@ shape, and each one is a reason section 5 chooses double-entry instead:
    report a negative balance to every full-in-app buddy, which is a second wrong number rather than
    a repair. 11 of the 19 cases in
    `artifacts/api-server/src/test/rentBuddyCollectedMoney.test.ts:1#/**` fail against `f71cfb85f`.
-2. **It never settles.** `is_estimated: true` and `cash_balance_confirmed: false` are written at
-   creation (`lib/rentBuddyEarningsLedger.ts:98-99`) and no writer ever changes them —
-   `createEarningsLedgerEntry` is the only writer in the tree; every other reference is a SELECT
-   (`routes/rentABuddyMarketplace.ts:1878`, `:2129`, `:2288`). The `is_estimated` flag the read
-   path branches on (`routes/rentABuddyMarketplace.ts:2267`) can therefore never be false.
+2. **Estimates and credits.** New ledger rows start with `artifacts/api-server/src/lib/rentBuddyEarningsLedger.ts:252#is_estimated: true` and `artifacts/api-server/src/lib/rentBuddyEarningsLedger.ts:251#cash_balance_confirmed: false`.
+   The summary checks credited bookings (`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2381#readCreditedBookings(svc, auth.user.id)`).
+   The ledger endpoint reads the buddy’s rows (`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2617#.from("rent_buddy_earnings_ledger")`, `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2619#.eq("buddy_user_id", auth.user.id)`).
+   It matches credits by booking ID (`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2627#toLedgerEntryView(row, credited.bookings.get(String(row.booking_id)))`).
+   A credit clears the estimate flag in the response (`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2602#isEstimated: credited === null ? row.is_estimated : false`). Payout requires separate evidence.
 3. **Three call sites compute net earnings three different ways, from two different fee
    constants.** `lib/rentBuddyEarningsLedger.ts:37,67` reads `rent_buddy_fee_rules` with a default
    of **22 %**; `routes/rentABuddyMarketplace.ts:2164-2168` takes `ledger[0].platform_fee_percent`
