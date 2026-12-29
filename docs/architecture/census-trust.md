@@ -5290,7 +5290,7 @@ resolveAppeal.ts are line-neutral; new code is appended at the files' ends.
   With no recorded moderation to reverse, the restoration is deferred to a person
   (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:434#return deferRestoration(appeal, r.message);`, and since 2026-12-25 only while something withholds the event).
   The reversal is recorded as `admin_restore` with `via: "appeal"`, and it is undone if that record cannot be written.
-- A change to `cancelled` pushes "Event cancelled" to the going and maybe attendees, as the host's does, only after
+- A change to `cancelled` pushes "Event cancelled" to the going and maybe attendees and, since 2026-12-29, to people who have the event ahead of them in the plan of a trip and could open it, as the host's does, only after
   the change and both audit rows stand (`artifacts/api-server/src/lib/eventModerationClaim.ts:174#if (changes.state === "cancelled") notifyAttendeesOfModeratedCancel(sc, req, ev);`).
   Every read it makes is checked and paged. The host-cancel trust charge is not emitted, because a moderator's cancel
   is not the host's act.
@@ -5769,7 +5769,7 @@ It runs only on a pass that could reopen: going < max, state full or waitlist.
 - Flag on otherwise: `promoteNextWaitlisted`. Promoted or contended counts as reserved; an empty or stranded queue
   reopens as before; a failed read or write HOLDS the seat (`freedSeatAfterPromotion`, :7318).
 
-One offer is made at a time while an event stays full or waitlisted, so there a capacity raise of N is offered a seat at a time. (Since 2026-12-29: a full or waitlisted event whose limit is taken away opens first, and with the waitlist flag on the eligible people in its queue are then offered a place one after the other. With the flag on, and when a limit is saved and the event is open afterwards, as many places are offered as are free (`artifacts/api-server/src/routes/events.ts:8521#async function offerEachPlace(`). Such a run stops early when a read or a write fails, and after 500 steps. That no seat is offered twice, also by two passes in the same instant, is certain only where migration 3906 is installed, as the correction on the waitlist race below says. No row verdict changes.) The three
+One offer is made at a time while an event stays full or waitlisted, so there a capacity raise of N is offered a seat at a time. (Two exceptions since 2026-12-29, with the waitlist flag on: when a request to leave or to remove somebody is repeated after the place is already gone, and when two requests offer a freed place to the same person at the same moment, every place that is still free is offered, also while another offer is live.) (Since 2026-12-29: a full or waitlisted event whose limit is taken away opens first, and with the waitlist flag on the eligible people in its queue are then offered a place one after the other. With the flag on, and when a limit is saved and the event is open afterwards, as many places are offered as are free (`artifacts/api-server/src/routes/events.ts:8521#async function offerEachPlace(`). Such a run stops early when a read or a write fails, and after 500 steps. That no seat is offered twice, also by two passes in the same instant, is certain only where migration 3906 is installed, as the correction on the waitlist race below says. No row verdict changes.) The three
 leave doors still make their own offer and pass `"offered"`, so their sync never offers the same seat twice.
 
 Every seat-freeing path is now covered:
@@ -5849,7 +5849,7 @@ Tests: `artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts`, 
 - **PATCH /attendees/:userId/status `{going}`** has no capacity check and no eligibility gate. Whether a host may seat
   someone past capacity, or ahead of the queue, is owner question Q-B3-1. Today's behaviour is pinned as stated, not
   endorsed.
-- On an `open` event, an expired or refused offer no longer offers the next queued person (the catch-up runs only on
+- On an `open` event, an expired or refused offer does not itself offer the next queued person; since 2026-12-29 the hourly sweep does, for every open event that has not begun and still takes answers, while the waitlist flag is on (the catch-up runs only on
   full or waitlist).
 
 Rows: none move. Headline unchanged: 90 / 15 / 1 / 2 of 108.

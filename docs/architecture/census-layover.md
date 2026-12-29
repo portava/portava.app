@@ -12555,7 +12555,7 @@ Window edits write that same event type, so about 25 edits after a report pushed
 said "nothing reported": CONNECTION, from a page boundary. Since independent verification pass 12 (C6), it reads only
 the rows that carry a disruption, using a server-side filter (PostgREST `metadata->disruption=not.is.null`), newest
 first, in ONE read of at most 50 report rows. No number of later edits can hide a report, and there is no page boundary.
-A full page none of whose rows carries a disruption record is stated unknown, never CONNECTION (unreachable from the one
+A full page none of whose rows carries a disruption record is stated unknown, never CONNECTION (unreachable from either
 writer). The cited line 276 is byte-identical. Tests: `artifacts/api-server/src/test/layoverDisruptionLedgerPaging.test.ts`,
 8 cases, 3 red on the old code. This made L148, L149 and L231 more true; it moves no grade.
 

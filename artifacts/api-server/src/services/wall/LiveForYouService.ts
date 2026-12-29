@@ -531,7 +531,7 @@ export async function buildBuddyLiveCandidates(
   try {
     const { data, error } = await whereAvailableNow(sc
       .from("rent_buddy_profiles")
-      .select("id, user_id, city, categories")
+      .select("id, user_id, city, categories, available_now_until")
       .eq("status", "active")
       .eq("admin_status", "active"), now.getTime())
       // while the time that the Buddy chose runs
@@ -539,14 +539,14 @@ export async function buildBuddyLiveCandidates(
       .limit(50);
     if (error || !Array.isArray(data)) return []; // D11: ruled — see LIVE_STRIP_EMPTINESS_RULING at the foot of this file
     const nightlifeByCity = new Map<string, boolean>();
-    const seenCity = new Set<string>();
-    for (const row of await onlySuggestable(sc, "", await keepFor(opts.asked, data as any[], recommendedBuddy), (one) => ({ type: "buddy", personId: one.user_id }))) {
+    const seenCity = new Set<string>(), rows: any[] = await onlySuggestable(sc, "", await keepFor(opts.asked, data as any[], recommendedBuddy), (one: any) => ({ type: "buddy", personId: one.user_id })), forNightlife = (row: any): boolean => Array.isArray(row.categories) && row.categories.includes("nightlife");
+    for (const row of rows) {
       const city = row.city ? String(row.city) : "";
       if (!city || !cities.has(city)) continue;
       seenCity.add(city);
-      const cats: string[] = Array.isArray(row.categories) ? row.categories : [];
-      if (cats.includes("nightlife")) nightlifeByCity.set(city, true);
-    }
+      if (forNightlife(row)) nightlifeByCity.set(city, true);
+    } /* The last moment at which one of the Buddies that the label speaks of is still available. */
+    const lastEnd = (city: string): number => Math.max(...rows.filter((row) => String(row.city) === city && (!nightlifeByCity.get(city) || forNightlife(row))).map((row) => (row.available_now_until == null ? Infinity : Date.parse(row.available_now_until))));
     const out: LiveForYouCandidate[] = [];
     for (const city of seenCity) {
       const subject = cities.get(city)!;
@@ -560,7 +560,7 @@ export async function buildBuddyLiveCandidates(
           state: "emerging",
           confidence: 0.7,
           observedAt: now.toISOString(),
-          validUntil: new Date(now.getTime() + BUDDY_AVAILABILITY_MS).toISOString(),
+          validUntil: new Date(Math.min(now.getTime() + BUDDY_AVAILABILITY_MS, lastEnd(city))).toISOString(),
           // §108: a Buddy's own `available_now` flag is a firsthand declaration
           // about themselves — a real observation, but a single non-independent
           // party, so it can never read as corroborated.

@@ -12475,7 +12475,7 @@ injected; mutations).
   counts as a reference to it
   (`artifacts/api-server/src/domain/telegraph/policies/conversationMemoryBoundary.ts:847#export function jsxPassesData(`;
   `artifacts/api-server/src/test/telegraphConversationMemoryBoundary.test.ts:1009#a screen that loads a thread and HANDS it`).
-  Two real units cross that way and are reviewed by name with pinned arguments
+  Two real units crossed that way when this was written (the list holds ten entries as of 29 December 2026) and are reviewed by name with pinned arguments
   (`artifacts/api-server/src/domain/telegraph/policies/conversationMemoryBoundary.ts:875#export const REVIEWED_CLIENT_JSX_NON_FLOWS`):
   the thread screen's long-press sheet (one long-pressed message, on its own press — §29's explicit path) and
   the trip screen (it uses `openTripChat`'s answer for the thread id and title only, to navigate).
