@@ -78,14 +78,14 @@ interface WorldOpts {
 }
 
 interface WriteRec { table: string; kind: string; payload: any; filters: Array<[string, string, unknown]> }
-
+const STARTS_AT = new Date(Date.now() + 30 * 86_400_000).toISOString(); // the event is still a month away
 function eventRow(over: Record<string, any> = {}) {
   return {
     id: EVENT, host_id: HOST, title: "Rooftop quiz", state: "waitlist", rsvp_closed: false, visibility: "public", city: "Lisbon",
     verified_only: false, trust_score_min: null, age_min: null, age_max: null,
     capacity: 10, max_attendees: 10, going_count: 1, waitlist_enabled: true, waitlist_count: 2,
     chat_enabled: false, chat_thread_id: null,
-    starts_at: "2030-01-01T00:00:00.000Z", ends_at: null, created_at: "2026-09-01T00:00:00.000Z",
+    starts_at: STARTS_AT, ends_at: null, created_at: "2026-09-01T00:00:00.000Z",
     ...over,
   };
 }

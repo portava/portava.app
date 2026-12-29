@@ -269,7 +269,7 @@ describe("cache B — a row revoked inside the TTL is not replayed (§47)", () =
     w.tables.discovery_places!.push(communityRow("p4", { place_type: "bar", name: "The Bar" }));
     const adult = await get(TOK_A, "&ageFilter=open_to_me");
     assert.ok(adult.ids.includes("db/p4"), "precondition: an adult is served the bar");
-    w.tables.profiles!.find((r) => r.id === A)!.date_of_birth = "2012-01-01";
+    w.tables.profiles!.find((r) => r.id === A)!.date_of_birth = `${new Date().getUTCFullYear() - 14}-01-01`;
     const minor = await get(TOK_A, "&ageFilter=open_to_me");
     assert.equal(minor.path, "compass_hit", "precondition: this is the replayed page, not a re-rank");
     assert.ok(!minor.ids.includes("db/p4"), `a replayed page served an adult venue to a minor: ${JSON.stringify(minor.ids)}`);

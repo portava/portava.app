@@ -47,7 +47,8 @@ it(
     assert.equal(policy.tier, "fixture-only");
     assert.equal(policy.approval, null);
     assert.equal(policy.review.releaseOnPair, false);
-    const start = Date.parse("2041-05-01T10:00:00Z") / 1000;
+    const YEAR = new Date().getUTCFullYear() + 14, start = Date.UTC(YEAR + 1, 4, 1, 10) / 1000; // the clock that the SQL sets starts in YEAR, and the real one must not get there
+    const ahead = (date: string) => date.replace(/^\d{4}/, (year) => String(Number(year) - 2040 + YEAR)); // the policy file names 2040 for YEAR
     const facts = {
       market: "fixture-market",
       services: ["fixture-service"],
@@ -134,7 +135,7 @@ it(
     const milestones={currency:"USD",buddyId:first,serviceMinor:3700,tipMinor:225,
       milestones:[{id:"arrival",label:"Arrival briefing",amountMinor:1107},{id:"walk",label:"Guided walk",amountMinor:2593}]};
     const originalPayment=randomUUID(), replacementPayment=randomUUID();
-    const stamp='2040-08-01T10:40:00Z';
+    const stamp=`${YEAR}-08-01T10:40:00Z`;
     const originalCharge={id:originalPayment,bookingId:marketBooking,provider:'stripe',intentRef:null,recipientPartyId:provider,
       amount:{amountMinor:4225,currency:'USD'},components:{serviceMinor:3700,tipMinor:225,taxMinor:300,payerFeeMinor:0},
       platformFee:{commissionMinor:370,taxMinor:300,payerFeeMinor:0},refundAllocation:{commissionCreditMinor:260,taxCreditMinor:212}};
@@ -281,7 +282,7 @@ it(
     };
     const result = psql(`BEGIN;
     SET LOCAL TIME ZONE 'UTC';
-    DO $$ DECLARE t timestamptz:='2040-01-01 15:23:12.25Z'; b rent_buddy_bookings; BEGIN
+    DO $$ DECLARE t timestamptz:='${YEAR}-01-01 15:23:12.25Z'; b rent_buddy_bookings; BEGIN
       BEGIN
         INSERT INTO rab_rescue_policies(market,service,version,wait_seconds,effective_from,effective_to,approval_reference,policy_code)
         VALUES('Da Nang','fixture-only-walk',1,1800,t,t+interval '720 hours','fixture-only','rab-rescue-v1.0');
@@ -311,7 +312,7 @@ it(
     GRANT SELECT,INSERT,DELETE ON rescue_fixture_policy TO service_role;
     CREATE OR REPLACE FUNCTION public.rab_rescue_now() RETURNS timestamptz LANGUAGE sql VOLATILE AS
       'SELECT current_setting(''test.rab_clock'')::timestamptz';
-    SET LOCAL test.rab_clock='2040-05-01 10:00:00Z';
+    SET LOCAL test.rab_clock='${YEAR}-05-01 10:00:00Z';
     CREATE OR REPLACE FUNCTION public.rab_rescue_policy_at(p_market text,p_service text,p_at timestamptz)
       RETURNS TABLE(version bigint,wait_seconds integer,approval_reference text) LANGUAGE sql STABLE AS
       'SELECT version,wait_seconds,NULL::text FROM pg_temp.rescue_fixture_policy WHERE market=p_market AND service=p_service';
@@ -408,7 +409,7 @@ it(
         IF EXISTS(SELECT FROM rab_inventory_requests WHERE terms_digest='flex-0') THEN RAISE EXCEPTION 'partial window'; END IF;
         DECLARE older uuid:=gen_random_uuid(); v jsonb; BEGIN
           INSERT INTO rent_buddy_bookings(id,buddy_id,traveler_id,city,category,booking_date,start_time,duration_h,group_size,total_usd,
-            deposit_usd,cash_balance_usd,status) VALUES(older,'${first}','${viewer}','fixture-market','city','2043-01-01','09:00',1,1,40,0,40,'scheduled');
+            deposit_usd,cash_balance_usd,status) VALUES(older,'${first}','${viewer}','fixture-market','city','${YEAR + 3}-01-01','09:00',1,1,40,0,40,'scheduled');
           v:=public.rab_session_agenda('${provider}',older,'propose',0,0,'[{"name":"Station"}]',NULL);
           v:=public.rab_session_agenda('${viewer}',older,'approve',0,0,NULL,(v->>'changeId')::uuid);
           IF v->>'revision'<>'1' THEN RAISE EXCEPTION 'older booking did not retain approved agenda'; END IF;
@@ -501,7 +502,7 @@ it(
         OR (SELECT count(*) FROM trip_plan_items WHERE trip_id='${trip}' AND source_id='${booking}')<>1 THEN
         RAISE EXCEPTION 'replacement did not reuse plan item'; END IF;
     END $$;
-    DO $$ DECLARE t bigint:=extract(epoch FROM timestamptz '2040-05-01 10:00:00Z'); later bigint:=t+600;
+    DO $$ DECLARE t bigint:=extract(epoch FROM timestamptz '${YEAR}-05-01 10:00:00Z'); later bigint:=t+600;
       r jsonb; plan uuid; base jsonb:='{"market":"fixture-market","service":"fixture-service","required":{},"preferred":{}}';
     BEGIN
       PERFORM public.rab_ingest_inventory('${viewer}','${lateDigest}',1,1,${start},base||jsonb_build_object('start',t,'end',t+7200),
@@ -665,7 +666,7 @@ it(
       IF NOT EXISTS(SELECT FROM trip_plan_items WHERE id=plan AND starts_at=to_timestamp(later) AND ends_at=to_timestamp(later+3600))
         THEN RAISE EXCEPTION 'changed itinerary identity or duration'; END IF;
     END $$;
-    DO $$ DECLARE t bigint:=extract(epoch FROM timestamptz '2040-07-01 10:00Z');
+    DO $$ DECLARE t bigint:=extract(epoch FROM timestamptz '${YEAR}-07-01 10:00Z');
       base jsonb:='{"market":"fixture-market","service":"fixture-service","required":{},"preferred":{}}';
       v jsonb; decision jsonb; otp jsonb; saved jsonb; token text; item uuid; checks integer;
     BEGIN
@@ -919,7 +920,7 @@ it(
     DO $$ DECLARE review_id uuid; BEGIN
       BEGIN
         INSERT INTO rab_review_policies(market,service,version,approval_reference,effective_from,effective_until,release_on_pair,delay_seconds)
-        VALUES ('fixture-market','fixture-service','${policy.review.version}','fixture only','${policy.effectiveFrom}','${policy.effectiveUntil}',false,${policy.review.delaySeconds});
+        VALUES ('fixture-market','fixture-service','${policy.review.version}','fixture only','${ahead(policy.effectiveFrom)}','${ahead(policy.effectiveUntil)}',false,${policy.review.delaySeconds});
         SELECT id INTO STRICT review_id FROM rent_buddy_reviews WHERE booking_id='${handOld}';
         PERFORM rab_release_due_reviews();
         IF NOT EXISTS(SELECT FROM rent_buddy_reviews WHERE id=review_id AND blind_until=rab_served_until+interval '7 days'
@@ -942,7 +943,7 @@ it(
     DO $$ DECLARE r uuid; counterpart uuid; hold uuid; complaint uuid; BEGIN
       BEGIN
         INSERT INTO rab_review_policies(market,service,version,approval_reference,effective_from,release_on_pair,delay_seconds)
-          VALUES ('fixture-market','fixture-service','rab-review-v1.0','local exercise only','2040-01-01Z',true,604800);
+          VALUES ('fixture-market','fixture-service','rab-review-v1.0','local exercise only','${YEAR}-01-01Z',true,604800);
         SELECT id INTO STRICT r FROM rent_buddy_reviews WHERE booking_id='${handOld}';
         PERFORM rab_release_due_reviews();
         IF NOT EXISTS(SELECT FROM rent_buddy_reviews WHERE id=r AND blind_until=rab_served_until+interval '168 hours' AND NOT is_public)
@@ -996,7 +997,7 @@ it(
       EXCEPTION WHEN SQLSTATE 'ZX001' THEN NULL; END;
     END $$;
     INSERT INTO rab_review_policies(market,service,version,approval_reference,effective_from,release_on_pair)
-      VALUES('fixture-market','fixture-service','fixture-only','local synthetic policy','2040-01-01Z',true);
+      VALUES('fixture-market','fixture-service','fixture-only','local synthetic policy','${YEAR}-01-01Z',true);
     SET LOCAL ROLE service_role;
     DO $$ DECLARE r uuid; a uuid; BEGIN
       SELECT id INTO STRICT r FROM rent_buddy_reviews WHERE booking_id='${handOld}';
@@ -1019,7 +1020,7 @@ it(
         -- History, written by the database owner: the server may only plan a payout (4394).
         PERFORM set_config('role','none',true);
         INSERT INTO rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,state,
-          idempotency_key,recipient_ref,booking_payment_ids) VALUES(payout,pay.recipient_party_id,'stripe','2040-01','USD',7200,
+          idempotency_key,recipient_ref,booking_payment_ids) VALUES(payout,pay.recipient_party_id,'stripe','${YEAR}-01','USD',7200,
           'paid','fixture-prior-payout','fixture-recipient',ARRAY[pay.id]);
         PERFORM set_config('role','service_role',true);
         UPDATE rent_buddy_booking_payments SET payout_id=payout WHERE id=pay.id;
@@ -1099,7 +1100,7 @@ it(
       PERFORM rab_record_cash('${provider}','${dayThree}',tx,2,1000,'USD','to_buddy');
       IF rab_decide_segment('${other}','${dayThree}',1000,'fixture partial')->>'state'<>'reconciled' THEN RAISE EXCEPTION 'cash agreement not recognized'; END IF;
     END $$;
-    DO $$ DECLARE t bigint:=extract(epoch FROM timestamptz '2040-08-01 10:00Z'); req uuid:=gen_random_uuid();
+    DO $$ DECLARE t bigint:=extract(epoch FROM timestamptz '${YEAR}-08-01 10:00Z'); req uuid:=gen_random_uuid();
       proposal uuid:=gen_random_uuid(); sibling uuid:=gen_random_uuid(); snapshot jsonb;
       base jsonb:='{"market":"fixture-market","service":"fixture-service","required":{},"preferred":{}}';
     BEGIN
@@ -1211,7 +1212,7 @@ it(
         DECLARE prior uuid:=gen_random_uuid(); BEGIN
           PERFORM set_config('role','none',true);
           INSERT INTO rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,state,idempotency_key,recipient_ref,booking_payment_ids)
-            VALUES(prior,old_party,'stripe','2040-08','USD',3555,'paid','fixed-prior-payout','fixture',ARRAY[pay]);
+            VALUES(prior,old_party,'stripe','${YEAR}-08','USD',3555,'paid','fixed-prior-payout','fixture',ARRAY[pay]);
           PERFORM set_config('role','service_role',true);
           UPDATE rent_buddy_booking_payments SET payout_id=prior WHERE id=pay;
           IF rab_segment_statement('${marketBooking}')->>'state' IS DISTINCT FROM 'refund_due' THEN RAISE EXCEPTION 'prior payout blocked traveler refund'; END IF;
@@ -1238,7 +1239,7 @@ it(
           THEN RAISE EXCEPTION 'final receipt missing or duplicated %',report; END IF;
       END;
     END $$;
-    DO $$ DECLARE t bigint:=extract(epoch FROM timestamptz '2040-09-01 10:00Z'); rules jsonb; v jsonb; token text; d jsonb;
+    DO $$ DECLARE t bigint:=extract(epoch FROM timestamptz '${YEAR}-09-01 10:00Z'); rules jsonb; v jsonb; token text; d jsonb;
       base jsonb:='{"market":"fixture-market","service":"fixture-service","required":{},"preferred":{}}';
     BEGIN
       PERFORM set_config('test.rab_clock',to_timestamp(t-3600)::text,true);
@@ -1279,7 +1280,7 @@ it(
       ('central_payer','${viewer}','${provider}','fixture-market',ARRAY['fixture-service'],'fixture treasury only'),
       ('coordinator','${viewer}','${other}','fixture-market',ARRAY['fixture-service'],'transactional test only');
     SET LOCAL ROLE service_role;
-    DO $$ DECLARE t bigint:=extract(epoch FROM timestamptz '2040-10-01 10:00Z'); op uuid:=gen_random_uuid(); late uuid:=gen_random_uuid();
+    DO $$ DECLARE t bigint:=extract(epoch FROM timestamptz '${YEAR}-10-01 10:00Z'); op uuid:=gen_random_uuid(); late uuid:=gen_random_uuid();
       base jsonb:='{"market":"fixture-market","service":"fixture-service","required":{},"preferred":{}}';
       doc jsonb; v jsonb; replay jsonb; hold_view jsonb; material text;
     BEGIN
@@ -1403,11 +1404,11 @@ it(
       IF v->>'state'<>'confirmed' OR v->>'currentlyActive'<>'false' OR v->'receipt' IS DISTINCT FROM replay->'receipt' THEN RAISE EXCEPTION 'history or current assignment lost'; END IF;
     END $$;
     RESET ROLE;
-    INSERT INTO rab_pilot_markets VALUES('00000000-0000-4000-8000-000000000555','fixture-market','fixture-service',40.1,-73.2,10,'2040-10-01','2040-12-01','fixture only');
+    INSERT INTO rab_pilot_markets VALUES('00000000-0000-4000-8000-000000000555','fixture-market','fixture-service',40.1,-73.2,10,'${YEAR}-10-01','${YEAR}-12-01','fixture only');
     INSERT INTO rab_trial_participants(market_id,traveler,experiment,arm) VALUES('00000000-0000-4000-8000-000000000555','${viewer}','gap','invitation');
     UPDATE trips SET destination_city='fixture-market',destination_lat=40.1,destination_lng=-73.2 WHERE id='${trip}';
     SET LOCAL ROLE service_role;
-    DO $$ DECLARE t bigint:=extract(epoch FROM timestamptz '2040-11-01 10:00Z'); req uuid:=gen_random_uuid(); proposal uuid:=gen_random_uuid();
+    DO $$ DECLARE t bigint:=extract(epoch FROM timestamptz '${YEAR}-11-01 10:00Z'); req uuid:=gen_random_uuid(); proposal uuid:=gen_random_uuid();
       series uuid:=gen_random_uuid(); intro uuid:=gen_random_uuid(); edition jsonb; pkg uuid; th uuid; result jsonb; v bigint; seed_id uuid;
       base jsonb:='{"market":"fixture-market","service":"fixture-service","required":{},"preferred":{}}';
       shared jsonb:='{"city":"fixture-market","service":"fixture-service","startArea":"Station","finishArea":"Station","areaLat":40.1,"areaLng":-73.2,"zone":"UTC","party":1,"minutes":60,"budgetMinor":5000,"language":"en","goal":"walk","transport":"walk","accessibility":"step-free"}';
@@ -1485,13 +1486,13 @@ it(
       EXCEPTION WHEN SQLSTATE 'ZX001' THEN NULL; END;
       FOR i IN 1..5 LOOP
         seed_id:=(ARRAY[${demandTravelers.map(id=>`'${id}'::uuid`).join(",")}])[i];
-        INSERT INTO rent_buddy_waitlist(user_id,city,category,created_at,status) VALUES(seed_id,'fixture-market','fixture-service','2040-10-10','active');
-        IF i<5 AND EXISTS(SELECT FROM rab_unmet_demand('2040-10-01')) THEN RAISE EXCEPTION 'small cohort leaked'; END IF;
+        INSERT INTO rent_buddy_waitlist(user_id,city,category,created_at,status) VALUES(seed_id,'fixture-market','fixture-service','${YEAR}-10-10','active');
+        IF i<5 AND EXISTS(SELECT FROM rab_unmet_demand('${YEAR}-10-01')) THEN RAISE EXCEPTION 'small cohort leaked'; END IF;
       END LOOP;
-      result:=rab_private_insights('${first}','2040-10-01');
+      result:=rab_private_insights('${first}','${YEAR}-10-01');
       IF result->'unmetDemand'->0->>'travelers' IS DISTINCT FROM '5' THEN RAISE EXCEPTION 'insights missing aggregate %',result; END IF;
-      PERFORM rab_staffing_action('${provider}','fixture-market','fixture-service','2040-10-01','Recruit another guide',false);
-      PERFORM rab_staffing_action('${provider}','fixture-market','fixture-service','2040-10-01','Recruit another guide',true);
+      PERFORM rab_staffing_action('${provider}','fixture-market','fixture-service','${YEAR}-10-01','Recruit another guide',false);
+      PERFORM rab_staffing_action('${provider}','fixture-market','fixture-service','${YEAR}-10-01','Recruit another guide',true);
       IF NOT EXISTS(SELECT FROM rab_staffing_cases WHERE state='completed' AND demand_count=5) THEN RAISE EXCEPTION 'staffing case missing'; END IF;
       BEGIN
         PERFORM rab_referral_request('${viewer}','${gapBooking}','fixture-market','fixture-service','referral',true);

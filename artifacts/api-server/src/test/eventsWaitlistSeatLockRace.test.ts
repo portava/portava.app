@@ -126,14 +126,14 @@ function makeClient(db: Db, rig: Omit<Rig, "client" | "db">) {
 }
 
 interface WorldOpts { present: boolean; max?: number; state?: string; going?: string[]; queue?: Array<[string, number, string | null]> }
-const LIVE = "2099-01-01T00:00:00.000Z";
+const LIVE = "2099-01-01T00:00:00.000Z", STARTS_AT = new Date(Date.now() + 30 * 86_400_000).toISOString(); // the event is still a month away
 async function world(o: WorldOpts): Promise<Rig> {
   const db = await pglite();
   const ins = (t: string, row: Record<string, unknown>) => `INSERT INTO public.${t} (${Object.keys(row).join(", ")}) VALUES (${Object.values(row).map(lit).join(", ")});`;
   const seed: string[] = [];
   for (const [handle, id] of Object.entries(PEOPLE)) seed.push(ins("profiles", { id, handle, name: handle, expo_push_token: `ExponentPushToken[${handle}]` }));
   for (const flag of ["events_enabled", "events_waitlist_enabled", "push_notifications_enabled"]) seed.push(ins("feature_flags", { flag, enabled: true }));
-  seed.push(ins("events", { id: EV, host_id: HOST, title: "Rooftop quiz", state: o.state ?? "waitlist", visibility: "public", max_attendees: o.max ?? 2, waitlist_enabled: true, starts_at: "2030-01-01T00:00:00.000Z" }));
+  seed.push(ins("events", { id: EV, host_id: HOST, title: "Rooftop quiz", state: o.state ?? "waitlist", visibility: "public", max_attendees: o.max ?? 2, waitlist_enabled: true, starts_at: STARTS_AT }));
   for (const u of o.going ?? [A1]) seed.push(ins("event_rsvps", { event_id: EV, user_id: u, status: "going" }));
   for (const [u, p, offer] of o.queue ?? []) seed.push(ins("event_waitlist", { event_id: EV, user_id: u, position: p, offer_expires_at: offer }));
   await db.exec(seed.join("\n"));

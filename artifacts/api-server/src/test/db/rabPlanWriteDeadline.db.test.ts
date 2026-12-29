@@ -27,7 +27,7 @@ interface OfferInput { id?: string; buddy?: Buddy; expiresMs?: number; accepted?
 const traveler = randomUUID(), coordinator = randomUUID(), treasury = randomUUID();
 const people: string[] = [traveler, coordinator, treasury], buddies: Buddy[] = [];
 const market = `rabplan-${traveler.slice(0, 8)}`, service = "fixture-service";
-const FAR = Math.floor(Date.parse("2041-03-01T10:00:00Z") / 1000);
+const FAR = (Math.floor(Date.now() / 86_400_000) + 365) * 86_400 + 36_000; // 10:00 UTC, a year from today
 let admin: Client, root: Client, holder: Client, slot = 0;
 const open = new Set<Client>(); // every connection, so a failed assertion cannot leave one holding the process open
 

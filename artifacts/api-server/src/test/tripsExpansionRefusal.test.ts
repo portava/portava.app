@@ -65,7 +65,7 @@ const LIST  = "aaaaaaa5-bbbb-cccc-dddd-eeeeeeeeeee5";
 const DEST1 = "aaaaaaa6-bbbb-cccc-dddd-eeeeeeeeeee6";
 const DEST2 = "aaaaaaa7-bbbb-cccc-dddd-eeeeeeeeeee7";
 const TOKEN = "invite-token-abc";
-
+const [FIRST_DAY, LAST_DAY] = [30, 39].map((days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)); // the trip lies ahead
 type Verb = "select" | "insert" | "update" | "upsert" | "delete";
 
 /**
@@ -96,7 +96,7 @@ function buildFake(): Fake {
     ],
     trips: [{
       id: TRIP, owner_id: OWNER, title: "Lisbon", destination_city: "Lisbon",
-      destination_country: "PT", start_date: "2030-01-01", end_date: "2030-01-10",
+      destination_country: "PT", start_date: FIRST_DAY, end_date: LAST_DAY,
       status: "upcoming", visibility: "private", allow_join_requests: true,
       max_members: null, timezone: "UTC", created_at: "2026-01-01T00:00:00.000Z",
     }],

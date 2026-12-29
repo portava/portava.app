@@ -74,14 +74,14 @@ interface WorldOpts {
 }
 
 interface WriteRec { table: string; kind: string; payload: any; filters: Array<[string, string, unknown]> }
-
+const [STARTS_AT, A_MONTH_LATER] = [30, 60].map((days) => new Date(Date.now() + days * 86_400_000).toISOString()) as [string, string]; // the event is still a month away
 function eventRow(over: Record<string, any> = {}) {
   return {
     id: EVENT, host_id: HOST, title: "Rooftop quiz", state: "waitlist", rsvp_closed: false, visibility: "public", city: "Lisbon",
     verified_only: false, trust_score_min: null, age_min: null, age_max: null,
     capacity: 10, max_attendees: 10, going_count: 1, waitlist_enabled: true, waitlist_count: 2,
     chat_enabled: false, chat_thread_id: null, price_type: "free", price_url: null, ticket_url: null,
-    starts_at: "2030-01-01T00:00:00.000Z", ends_at: null, created_at: "2026-09-01T00:00:00.000Z", updated_at: "2026-09-01T00:00:00.000Z",
+    starts_at: STARTS_AT, ends_at: null, created_at: "2026-09-01T00:00:00.000Z", updated_at: "2026-09-01T00:00:00.000Z",
     ...over,
   };
 }
@@ -427,8 +427,8 @@ describe("wave 5 follow-up B2 — a freed seat goes to the queue, never to a wal
   });
 
   for (const [field, body] of [
-    ["title", { title: "Rooftop quiz night" }], ["starts_at", { startsAt: "2030-02-01T00:00:00.000Z" }], ["location_name", { locationName: "The roof" }],
-    ["visibility", { visibility: "friends_only" }], ["waitlist_enabled", { waitlistEnabled: false }], ["max_attendees", { maxAttendees: 12, startsAt: "2030-02-01T00:00:00.000Z" }],
+    ["title", { title: "Rooftop quiz night" }], ["starts_at", { startsAt: A_MONTH_LATER }], ["location_name", { locationName: "The roof" }],
+    ["visibility", { visibility: "friends_only" }], ["waitlist_enabled", { waitlistEnabled: false }], ["max_attendees", { maxAttendees: 12, startsAt: A_MONTH_LATER }],
   ] as const) it(`QC CONTROL a host who sends ${Object.keys(body).join(" and ")} makes open cards stale`, async () => {
     const w = world({ flag: "on" }), r = await req("t-host", "PATCH", `/events/${EVENT}`, body);
     assert.equal(r.status, 200, r.text);

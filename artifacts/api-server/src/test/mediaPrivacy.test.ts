@@ -1480,11 +1480,11 @@ describe("GET /api/media/feed — auth + eligibility integration", () => {
   // The age-restricted post in baseState has age_min=21, age_max=null (21+).
 
   it("age-restricted post is absent from DB candidate set when viewer is too young (SQL filter)", async () => {
-    // Set viewer DOB to make them 18 years old (below the 21+ restriction).
+    // Set viewer DOB to make them 18 or 19 years old (below the 21+ restriction).
     // The SQL filter should exclude the post before the in-memory gate runs.
     const state = baseState();
     const viewerProfile = state.profiles!.find((p: any) => p.id === VIEWER_ID);
-    if (viewerProfile) (viewerProfile as any).date_of_birth = "2007-06-15"; // ~18–19 in July 2026
+    if (viewerProfile) (viewerProfile as any).date_of_birth = `${new Date().getUTCFullYear() - 19}-06-15`;
     _setTestClient(makeClient(state) as any, true);
 
     const res = await request("GET", "/api/media/feed?mode=fullscreen", { token: TOKEN });

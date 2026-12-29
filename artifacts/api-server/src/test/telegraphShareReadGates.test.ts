@@ -528,7 +528,7 @@ describe("Telegraph share card — EVENT takes canViewEvent and checkEventEligib
     db.feature_flags = [{ flag: "events_trust_gates_enabled", enabled: true }];
     const adult = await card("EVENT", EV_ADULTS, db);
     assert.equal(adult.available, true, JSON.stringify(adult));
-    db.profiles = db.profiles!.map((p) => (p.id === ALICE ? { ...p, date_of_birth: "2014-01-01" } : p));
+    db.profiles = db.profiles!.map((p) => (p.id === ALICE ? { ...p, date_of_birth: `${new Date().getUTCFullYear() - 12}-01-01` } : p));
     const minor = await card("EVENT", EV_ADULTS, db);
     assert.equal(minor.available, false);
     assert.equal(minor.available === false && minor.reason, "unauthorized");

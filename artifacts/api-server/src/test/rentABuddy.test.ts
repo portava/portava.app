@@ -2250,9 +2250,9 @@ describe("Rent a Buddy — booking: launch control and age enforcement", () => {
   });
 
   it("booking succeeds for 18-year-old traveler when launch control allows", async () => {
-    // DOB is exactly 18 years ago today
+    // DOB is exactly 18 years ago today (on 29 February the 28th, because that year had no 29th)
     const today = new Date();
-    const dob = new Date(today.getFullYear() - 18, today.getMonth(), today.getDate())
+    const dob = new Date(today.getFullYear() - 18, today.getMonth(), Math.min(today.getDate(), new Date(today.getFullYear() - 18, today.getMonth() + 1, 0).getDate()))
       .toISOString().slice(0, 10);
     setupBookingEnforcement(
       {
@@ -5618,14 +5618,14 @@ describe("D-B-RESNOTE: the support-report response never carries admin_notes", (
     assert.deepEqual(Object.keys(v).sort(), ["booking_id", "category", "created_at", "details", "id", "reporter_id", "resolved_at", "status", "template_id", "updated_at"]);
   });
 });
-
+const APPOINTMENT_DAY = `${new Date().getUTCFullYear() + 2}-12-10`; // always ahead
 describe("ordinary checkout package terms", () => {
   const pkg = {
     id: PACKAGE_ID, buddy_id: BUDDY_PROF, category: "city", duration_h: 2,
     price_usd: 80, max_group: 4, is_active: true, admin_review_status: "approved",
   };
   const body = {
-    buddyId: BUDDY_PROF, packageId: PACKAGE_ID, bookingDate: "2030-12-10",
+    buddyId: BUDDY_PROF, packageId: PACKAGE_ID, bookingDate: APPOINTMENT_DAY,
     startTime: "13:00", durationH: 2, groupSize: 1, city: "Tokyo", category: "city",
     meetupLocation: "Central station", reviewedTotalMinor: 8000,
   };
@@ -5671,14 +5671,14 @@ describe("ordinary exact appointment checkout", () => {
     assert.deepEqual(calls.map(x=>[x.p_actor,x.p_booking,x.p_action]),[[USER_ID,id,"read"]]);
   });
   const buddyId = "00000000-0000-4000-8000-000000008152";
-  const start = Date.parse("2030-12-10T13:00:00Z") / 1000;
+  const start = Date.parse(`${APPOINTMENT_DAY}T13:00:00Z`) / 1000;
   const terms = appointmentTerms.parse({
     market: "Tokyo", service: "city", place_id: "station", start, end: start + 7200,
     party: 1, radius_m: 500, currency: "USD",
   });
   const digest = requestDigest(terms);
   const body = {
-    buddyId, bookingDate: "2030-12-10", startTime: "13:00", durationH: 2, groupSize: 1,
+    buddyId, bookingDate: APPOINTMENT_DAY, startTime: "13:00", durationH: 2, groupSize: 1,
     city: "Tokyo", category: "city", meetupLocation: "Station", placeId: "station", reviewedTotalMinor: 5000,
     appointmentProtocol: 1, timeZone: "UTC", termsDigest: digest, sourceVersion: 4, openKey: "checkout-1",
   };

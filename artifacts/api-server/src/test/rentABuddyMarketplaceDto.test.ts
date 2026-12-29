@@ -390,7 +390,7 @@ it("scopes later appointment reads to the authenticated viewer and the RAB switc
     _setTestServiceClient(null);
   }
 });
-
+const YEAR = new Date().getUTCFullYear() + 1, REPEATED_HOUR_DAY = `${YEAR}-11-0${1 + (7 - new Date(Date.UTC(YEAR, 10, 1)).getUTCDay()) % 7}`; // the first Sunday of November: the clocks of New York go back
 it("expands flexible starts across a repeated hour into exact scoped requests", async () => {
   const rows: Array<{ terms: { start: number; end: number; party: number }; digest: string }> = [];
   const client = {
@@ -407,7 +407,7 @@ it("expands flexible starts across a repeated hour into exact scoped requests", 
   _setTestServiceClient(client as unknown as SupabaseClient);
   try {
     const payload = {
-      bookingDate: "2030-11-03",
+      bookingDate: REPEATED_HOUR_DAY,
       startTime: "01:00",
       timeZone: "America/New_York",
       fold: 0,

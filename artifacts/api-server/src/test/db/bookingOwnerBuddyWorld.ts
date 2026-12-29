@@ -72,7 +72,7 @@ export async function buddyWorld(w: World) {
 
   /** `on`: somebody else's trip and its owner, and another day (the start is at 10:00 UTC). `inApp`: paid in full in the app, with the terms POST /rent-a-buddy/bookings writes. */
   async function appointment(on: { traveler?: string; trip?: string; start?: number; inApp?: boolean } = {}) {
-    const start = on.start ?? Date.parse("2041-05-01T10:00:00Z") / 1000;
+    const start = on.start ?? Date.UTC(new Date().getUTCFullYear() + 2, 4, 1, 10) / 1000;
     const traveler = on.traveler ?? await person("traveler"), coordinator = await person("coordinator"), treasury = await person("treasury");
     const providers = [await person("provider", true), await person("provider", true)];
     const buddies = [randomUUID(), randomUUID()];

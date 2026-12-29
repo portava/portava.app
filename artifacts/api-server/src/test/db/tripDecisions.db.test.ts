@@ -149,7 +149,7 @@ const KERNEL = /trip_kernel_execute/;
 
 async function idea() {
   const a = trip(2), now = Date.now(), hours = (h: number) => new Date(now + h * 3_600_000).toISOString(), p1 = randomUUID(), p2 = randomUUID();
-  exec(`INSERT INTO places(id,name,normalized_name,latitude,longitude) VALUES('${p1}','A${p1}','a${p1}',48.8566,2.3522),('${p2}','B${p2}','b${p2}',48.8606,2.3376);
+  exec(`UPDATE trips SET start_date=current_date-1,end_date=current_date+7 WHERE id='${a.t}'; INSERT INTO places(id,name,normalized_name,latitude,longitude) VALUES('${p1}','A${p1}','a${p1}',48.8566,2.3522),('${p2}','B${p2}','b${p2}',48.8606,2.3376);
     INSERT INTO trip_stages(trip_id,place_id,stage_type,timezone,starts_at,ends_at,sequence) VALUES('${a.t}','${p1}','city','Europe/Paris','${hours(-24)}','${hours(48)}',1);
     INSERT INTO trip_commitments(trip_id,type,starts_at,required_arrival_at,place_id) VALUES('${a.t}','other','${hours(-1)}','${hours(-1)}','${p1}'),('${a.t}','other','${hours(7)}','${hours(7)}','${p2}');
     INSERT INTO trip_saved_places(trip_id,user_id,place_name,place_type,lat,lng) VALUES('${a.t}','${a.m[0]}','Quiet park','park',48.86,2.36)`);
