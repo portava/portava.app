@@ -91,6 +91,14 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
 
   it("the migrated chain has no difference", () => passes(report(CHECK)));
 
+  it("recognises only the reviewed invoker path and still rejects a changed trigger", () => {
+    passes(inside("ALTER FUNCTION public.prevent_default_collection_delete() SET search_path = public, pg_temp;"));
+    const wrongPath = inside("ALTER FUNCTION public.prevent_default_collection_delete() SET search_path = pg_temp, public;");
+    assert.ok(wrongPath.stops.some(s => s.includes("public.collections") && s.includes("enforce_default_collection_no_delete")));
+    const elevated = inside("ALTER FUNCTION public.prevent_default_collection_delete() SECURITY DEFINER;");
+    assert.ok(elevated.stops.some(s => s.includes("public.collections") && s.includes("enforce_default_collection_no_delete")));
+  });
+
   it("detects a disabled friendship guard even with the 4469 receipt intact", () => {
     stops(inside("ALTER TABLE public.user_friendships DISABLE TRIGGER friend_pair_joined;"), [
       /^STOP \| trigger differs \| public\.user_friendships\.friend_pair_joined \(row 393\): expected .*, disabled$/,

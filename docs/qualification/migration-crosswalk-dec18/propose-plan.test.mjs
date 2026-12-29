@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { HEADER, proposePlan, recordedRollback, STATUS } from './propose-plan.mjs';
 import { approvedPlan, recordedPlan, verifyReleasePlan } from './verify-release-plan.mjs';
 
-const text = readFileSync(new URL('dec28-proposal-4475.csv', import.meta.url), 'utf8');
+const text = readFileSync(new URL('dec28-proposal-4484.csv', import.meta.url), 'utf8');
 const rows = text.trimEnd().split('\n').slice(1).map((l) => l.split(','));
 const files = rows.map((r) => r[2]);
 

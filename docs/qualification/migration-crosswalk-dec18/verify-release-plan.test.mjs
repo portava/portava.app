@@ -33,7 +33,7 @@ test('refuses a changed migration digest or transaction shape', () => {
 test('requires the complete ordered batch and the disabled trial fee rule', () => {
   const [run, report] = fixture();
   const stage = run.stages[0];
-  for (const change of [{ applied: 129 }, { pending: stage.pending.slice(1) },
+  for (const change of [{ applied: 135 }, { pending: stage.pending.slice(1) },
     { pending: stage.pending.toReversed() }, { trialFeeRule: 'on' }]) {
     assert.throws(() => verifyReleasePlan({ ...run, stages: [{ ...stage, ...change }] }, report), assert.AssertionError);
   }
@@ -69,13 +69,14 @@ test('preserves the December 21 order, historical digests and both original roll
   }
 });
 
-test('the owner decision covers the current 4395 and 4475 and leaves inventory unread', () => {
+test('the owner decision covers the current 4395 through 4484 and leaves inventory unread', () => {
   assert.equal(approvedPlan, qualificationPlan);
   const rows = approvedPlan.trimEnd().split('\n').slice(1).map(line => line.split(','));
-  assert.equal(rows.length, 130);
+  assert.equal(rows.length, 136);
   assert.equal(rows[74][1], '4395_trail_payment_cancellation.sql');
   assert.equal(rows[74][2], 'dfa4f749da37ab70317ed44824b1930185dfe0280f94943422e6b17d59ee2de0');
-  assert.equal(rows.at(-1)[2], 'ca7043f5bea74c01cdbf16bbeb5050ab95a987e78d7421668298b20adc0dd76b');
+  assert.equal(rows.at(-1)[2], 'bf5fdcc1b2501b5355d12c8d3a88849124deb67d85451079067fd6935d7f8fd7');
+  assert.equal(rows[131][2], 'ca7043f5bea74c01cdbf16bbeb5050ab95a987e78d7421668298b20adc0dd76b');
   assert.ok(rows.every(row => row[4] === 'not read'));
   for (const invalid of [recordedPlan, reconciledPlan, approvedPlan.replace('not read', '0')]) {
     assert.throws(() => verifyReleasePlan(...fixture(), invalid), /Approved file list SHA-256/);

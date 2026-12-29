@@ -13,23 +13,24 @@ export const recordedPlan = readFileSync(new URL('dec21-plan.csv', here), 'utf8'
 export const earlierQualification = readFileSync(new URL('dec28-qualification.csv', here), 'utf8');
 export const combinedPlan = readFileSync(new URL('dec28-combined.csv', here), 'utf8');
 export const reconciledPlan = readFileSync(new URL('dec28-reconciled.csv', here), 'utf8');
-export const qualificationPlan = readFileSync(new URL('dec28-through-4475.csv', here), 'utf8');
-const pin = 'c8cd6ea77dfdc5548b45c56749bd19bd08fbfb40c3389b93e55ea72dc359c762';
+export const through4475 = readFileSync(new URL('dec28-through-4475.csv', here), 'utf8');
+export const qualificationPlan = readFileSync(new URL('dec28-through-4484.csv', here), 'utf8');
+const pin = '6adf9ff97d7f20167c124ee5fd1be66ebc0fbab4dff5c5a42ee3b8c991bba555';
 
 // Approved for this ordered file list only, after the 16.15 and 17.11 rehearsals.
 // Keep approval pinned separately so refreshing a qualification cannot approve its successor.
-export const approvedPlan = readFileSync(new URL('dec28-through-4475.csv', here), 'utf8');
-const approvedPin = 'c8cd6ea77dfdc5548b45c56749bd19bd08fbfb40c3389b93e55ea72dc359c762';
+export const approvedPlan = readFileSync(new URL('dec28-through-4484.csv', here), 'utf8');
+const approvedPin = '6adf9ff97d7f20167c124ee5fd1be66ebc0fbab4dff5c5a42ee3b8c991bba555';
 
 export function verifyReleasePlan(run, rollback, plan = approvedPlan) {
   assert.equal(createHash('sha256').update(plan).digest('hex'), approvedPin, 'Approved file list SHA-256');
-  verifyPlan(run, rollback, plan, 130);
+  verifyPlan(run, rollback, plan, 136);
 }
 
 export function verifyQualificationPlan(run, rollback, plan = qualificationPlan) {
   assert.equal(createHash('sha256').update(plan).digest('hex'), pin, 'Qualification plan SHA-256');
   for (const line of plan.trimEnd().split('\n').slice(1)) assert.equal(line.split(',')[4], 'not read', 'No live inventory in disposable qualification');
-  verifyPlan(run, rollback, plan, 130);
+  verifyPlan(run, rollback, plan, 136);
 }
 
 function verifyPlan(run, rollback, plan, files) {

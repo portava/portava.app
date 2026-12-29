@@ -1,6 +1,6 @@
 # December 28 reliability checks
 
-The owner approved the [130-file list](../migration-crosswalk-dec18/dec28-through-4475.csv) after local rehearsals. Release remains on hold. The offline checks do not read a hosted target.
+The owner approved the [136-file list](../migration-crosswalk-dec18/dec28-through-4484.csv) after local rehearsals. Release remains on hold. The offline checks do not read a hosted target.
 
 ## Rollback 4440 after the December 28 merge
 
@@ -19,7 +19,7 @@ python3 -B "$q/test_reliability.py" -v
 node --import ./artifacts/api-server/node_modules/tsx/dist/esm/index.mjs "$q/concurrency.mjs"
 ```
 
-The preflight compares the forward plan, 130 migration hashes, 129 rollback hashes, shared numbers, order overrides, SQL file inventories and recorded PostgreSQL 16 and 17 restore results. A different file or plan requires fresh review. The 4362 reversal also covers 4387. The [latest rehearsal](../migration-crosswalk-dec18/dec28-through-4475-rehearsal.jsonl) covers the revised reversals of 4440, 4467, 4469, 4470, 4471, 4472 and the new 4475 on both versions. Each run restored the backup and reapplied all 130 files. The repeat runs included the [active and approved package check in 4467](../migration-crosswalk-dec18/dec28-reconciled.md#files-and-receipts) and its revised reversal. The following safeguards apply.
+The preflight compares the forward plan, 136 migration hashes, 135 rollback hashes, shared numbers, order overrides, SQL file inventories and recorded PostgreSQL 16 and 17 restore results. A different file or plan requires fresh review. The 4362 reversal also covers 4387. The [latest rehearsal](../migration-crosswalk-dec18/dec28-through-4484-rehearsal.jsonl) covers the revised reversals of 4440, 4467, 4469, 4470, 4471, 4472, 4473, 4474, 4475, 4478, 4479, 4481 and 4484 on both versions. Each run restored the backup and reapplied all 136 files. The repeat runs included the [active and approved package check in 4467](../migration-crosswalk-dec18/dec28-reconciled.md#files-and-receipts) and its revised reversal. The following safeguards apply.
 
 - 4440 refuses while 4471 is installed, and its header names 4471.
 - 4467, 4469, 4470 and 4472 refuse when any function they replace was changed since. 4472 also locks the review policies before it looks for one.

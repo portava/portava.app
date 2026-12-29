@@ -87,7 +87,25 @@ export const JOURNEY_PROGRAMME_TABLES = [
   "journey_shadow_ground_truth",
 ];
 
+// 4472 repairs an existing review-rating design only. Any surviving part of
+// that design keeps both claims enforceable, even if the other one vanished.
+function reviewRatingsInstalled(live: LiveSchema): boolean {
+  const table = "rent_buddy_reviews.";
+  return live.relations.has("rb_visible_review_ratings")
+    || ["anonymous_public_id", "rating_release_pending"].some(c => live.columns.has(table + c))
+    || ["rb_track_review_rating", "rb_update_public_rating", "rb_set_review_deadline"].some(t => live.triggers.has(table + t))
+    || live.policies.has(table + "rb_anonymous_review_read")
+    || ["rb_cache_visible_review_rating", "rb_mark_review_rating_deadline", "rb_review_rating_changed",
+        "rb_set_review_deadline"].some(f => live.functions.has(f));
+}
+
 export const CONDITIONAL_CLAIMS: ConditionalClaim[] = [
+  ...["view:rb_visible_review_ratings", "function:rb_cache_visible_review_rating"].map(key => ({
+    file: "4472_rab_review_one_release_rule.sql",
+    key,
+    precondition: "the earlier anonymous review and rating design is installed",
+    installedHere: reviewRatingsInstalled,
+  })),
   {
     file: "2976_journey_shadow_global_stop_delete_scope.sql",
     key: "function:global_journey_shadow_stop_v1",
@@ -149,4 +167,37 @@ export function staleEntries(
   conditional: readonly ConditionalClaim[] = CONDITIONAL_CLAIMS,
 ): ConditionalClaim[] {
   return conditional.filter((x) => !matched.has(`${x.file}|${x.key}`));
+}
+
+// A historical claim ends only after the exact successor was recorded and its
+// replacement state can be observed. Missing proof leaves the original audit in force.
+export const RETIREMENTS = [
+  { file: "4079_verified_booking_commission.sql", key: "function:record_verified_booking_commission",
+    successor: "4407_retire_trial_commission_writer.sql", check: "commission" },
+  { file: "4082_rent_buddy_payout_dispatch.sql", key: "grantfn:claim_rent_buddy_payout_dispatch.service_role",
+    successor: "4394_rab_single_payout_path.sql", check: "dispatch" },
+  { file: "4306_rab_prestart_cash_search.sql", key: "trigger:rent_buddy_bookings.rab_apply_cash_response",
+    successor: "4374_rab_outer_write_deadline.sql", check: "response" },
+] as const;
+
+export type RetirementProof = Record<(typeof RETIREMENTS)[number]["check"], boolean>;
+export const RETIREMENT_SQL = `SELECT
+  to_regprocedure('public.record_verified_booking_commission(jsonb)') IS NULL AS commission,
+  NOT has_function_privilege('service_role',
+    to_regprocedure('public.claim_rent_buddy_payout_dispatch(uuid,timestamptz)'), 'EXECUTE')
+    AND to_regclass('public.rab_payout_switch') IS NOT NULL AS dispatch,
+  EXISTS (SELECT FROM pg_trigger WHERE tgrelid=to_regclass('public.rent_buddy_bookings')
+    AND tgname='rab_use_cash_response' AND tgenabled='O' AND NOT tgisinternal
+    AND tgfoid=to_regprocedure('public.rab_apply_cash_response()'))
+    AND NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid=to_regclass('public.rent_buddy_bookings')
+      AND tgname='rab_apply_cash_response') AS response`;
+
+export function retiredClaims(verified: ReadonlySet<string>, proof: RetirementProof): Map<string, string> {
+  const ended = new Map<string, string>();
+  for (const { file, key, successor, check } of RETIREMENTS) {
+    if (!verified.has(successor)) continue;
+    if (proof[check] !== true) throw new Error(successor + " recorded but retirement not proven for " + key);
+    ended.set(file + "|" + key, successor);
+  }
+  return ended;
 }

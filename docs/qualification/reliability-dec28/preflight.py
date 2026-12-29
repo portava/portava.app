@@ -12,12 +12,12 @@ ROOT = HERE.parents[2]
 CROSS = Path("docs/qualification/migration-crosswalk-dec18")
 MIG = Path("artifacts/api-server/src/migrations")
 UNDO = Path("db/rollback")
-FORWARD_PIN = "c8cd6ea77dfdc5548b45c56749bd19bd08fbfb40c3389b93e55ea72dc359c762"
-ROLLBACK_PIN = "26b1c3eb9e1be741d350eba1a6f0fb0715027371b70d0437166bab5faefeffc5"
-RESTORE_PIN = "2bc9ce32a6de0c3e3abadf9a5818b253ceaaac736211627c9697670006be5057"
+FORWARD_PIN = "6adf9ff97d7f20167c124ee5fd1be66ebc0fbab4dff5c5a42ee3b8c991bba555"
+ROLLBACK_PIN = "3e9d57850a85348ca1761bc0bffaccf6d6537a029ee1b9d12af9fe9b4e3ee838"
+RESTORE_PIN = "c1083702a82f5e735f70c2aca01a103207b434c2b53c9dea17db440b61e7d46e"
 INVENTORY = {
-    MIG: "d17c7518ac5ed2404caa51a6d5b2b0aa330e1e152b2c68aa912287425bed7cde",
-    UNDO: "0be3faed539037fa4f584adc8e395cd795899e4485dc8ed5a3286b21d1b36fb1",
+    MIG: "8763d6bf3efbdb8563bbcec18b2cfb94caac312517ec45098fa44d7a2c05d5a6",
+    UNDO: "2bf36426933e2c7f3a32d52b5416069a0fee5ae472f88ad86c575f6b25b4724f",
 }
 
 
@@ -34,9 +34,9 @@ def inspect(root=ROOT, read=None):
         return p.read_bytes()
 
     read = read or local
-    csvdata = read(CROSS / "dec28-through-4475.csv")
+    csvdata = read(CROSS / "dec28-through-4484.csv")
     pin(csvdata, FORWARD_PIN, "forward plan")
-    raw = read(CROSS / "dec28-through-4475-rehearsal.jsonl")
+    raw = read(CROSS / "dec28-through-4484-rehearsal.jsonl")
     pin(raw, RESTORE_PIN, "restore results")
     pins = read(HERE.relative_to(ROOT) / "rollback.sha256")
     pin(pins, ROLLBACK_PIN, "rollback manifest")
@@ -44,14 +44,14 @@ def inspect(root=ROOT, read=None):
     rows = list(csv.DictReader(io.StringIO(csvdata.decode())))
     names = [row["migration"] for row in rows]
     files = [row["rollback_file"] for row in rows]
-    if len(names) != 130 or len(set(names)) != 130 or set(files) != set(reverse) or len(reverse) != 129:
+    if len(names) != 136 or len(set(names)) != 136 or set(files) != set(reverse) or len(reverse) != 135:
         raise ValueError("plan membership")
     pair = [r["migration"][:4] for r in rows if files.count(r["rollback_file"]) > 1]
     if pair != ["4362", "4387"]:
         raise ValueError("unexpected rollback pairing")
     errors = []
     # A new number outside the old plan also needs review, even when it
-    # doesn't conflict with a number in the approved 130.
+    # doesn't conflict with a number in the approved 136.
     for directory, digest in INVENTORY.items():
         listing = sorted(p.name for p in (root / directory).glob("*.sql"))
         if sha256("\n".join(listing).encode()).hexdigest() != digest:

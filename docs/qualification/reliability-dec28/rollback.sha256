@@ -122,8 +122,14 @@ ccf4bf5c9fe7e41095ccef1dcc0bd24421c6b6bd539cce679cff18c4ddf15883  2026-12-27-446
 189079a75ba296030160d54bbb3cb8ccd6b96223f5f5438e558dbc73560773af  2026-12-27-4462-layover-server-return-reminders-rollback.sql
 fd47fa4ca7c7aeecfbf531d962eef7b9f07ad4dc81dff3a71f05f2e0da797c72  2026-12-28-4467-rab-one-change-decision-rollback.sql
 e5d680641dab4bb621f1e20e1ed4bf301721f5765934055b5d949e82653f5d87  2026-12-28-4468-rab-exact-slots-only-rollback.sql
-3de65431e174890c88baf690179707ce3a8589c01077031cc9acb0a931425089  2026-12-28-4469-friend-request-decisions-rollback.sql
+ab81a22fa669961dd85f70481b933620f22d2641b9095bd6df0e9fa378fc8e62  2026-12-28-4469-friend-request-decisions-rollback.sql
 d8fcbef753b048b0fbd8f7ba81c04e2560d0a0c3011fa5b361d3e9744bae0632  2026-12-28-4470-meetup-confirm-and-invite-link-rollback.sql
 038c0b17ae17774d60c56c25382681458bedcbf4c7cb17ecf3e90e34f5ad42e2  2026-12-28-4471-trip-proposal-expiry-rollback.sql
 6aec4598c3c34844a2fc2f1278286ab6e8e4b7e9956bc460d76c56b32d45acbe  2026-12-28-4472-rab-review-one-release-rule-rollback.sql
-9e140f135e866cf344953b6c866461834f61add086ba47bbcf218e9204bb3ae9  2026-12-28-4475-memory-highlight-story-decisions-rollback.sql
+693a0141f324975d22f4bcaefa99389d4582bdd2eab44d692f3d2f634a6d81ed  2026-12-28-4473-trip-places-under-the-lock-rollback.sql
+f321bf82bea6806209ea193fe848376ce9cdec38f1d0b889c5320340c63fbf2f  2026-12-28-4474-trip-proposal-finished-plan-rollback.sql
+ca0cb39cd9884f06ec8d092160b7305364bc01ac7e0a921923d18016d5352901  2026-12-28-4475-memory-highlight-story-decisions-rollback.sql
+839f6a15c0866b7c5388cbf80125a6723764efc0b57ef876479db0da485cd02b  2026-12-28-4478-layover-crew-decisions-rollback.sql
+73659809c6c273450f00cf53c464daeaaa138b31284dc15354890fd9accc7a45  2026-12-28-4479-circle-follow-trust-decisions-rollback.sql
+47f9f815b4b5d7999e64bca11ea5125c221661cc8f8d67dd911dbcf03e40fe17  2026-12-28-4481-moments-and-photo-sources-rollback.sql
+00e6c686923f555cfa959b334eecc5cc235f4dd722599470b2b7a07356c3b607  2026-12-28-4484-newer-choice-stands-rollback.sql
