@@ -23,7 +23,7 @@ BEGIN
       ('public.telegraph_prepare_media_forward(uuid,uuid,uuid,uuid,uuid,integer,jsonb)','6291a78efbd849a0acdfc3f01b968202'),
       ('public.telegraph_finish_media_forward(uuid,text,text,text,text,text)','9dc65a10ff2ed8904b880d5abf5740ac'),
       ('public.telegraph_forward_once(uuid,uuid,uuid,text,text,text,text,text,text,text)','ae288fa20a0cedd761dcc572bdc622a4'),
-      ('public.telegraph_keep_group_host(uuid)','1a4fde66146a78c61b8035bdab444c62'),
+      ('public.telegraph_keep_group_host(uuid)','095a3e372b808e6bea158000ecfc09d7'),
       ('public.telegraph_group_host_left()','f885d68f513af21d8e6435b9e27cb994'),
       ('public.telegraph_group_hosts_erased()','2514f9feda0e4af45c7a8ec16ecceb65'),
       ('public.telegraph_form_group(uuid,uuid,text,uuid[],timestamptz,jsonb)','04457566d982d0ec2ed15cc19c1a1a2d'),

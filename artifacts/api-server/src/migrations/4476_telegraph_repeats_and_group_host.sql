@@ -16,7 +16,10 @@
 -- 3  Hosts of a group. Nobody could name a new host, so a group whose last host left had none for ever, and with "only hosts
 --    can post" nobody could write any more. When the last active host of a group leaves, is removed or their account is
 --    deleted, the member who is there longest becomes host, whoever ends the membership. A working account that is not muted
---    comes first: somebody who is muted or whose account does not work becomes host only when nobody else is left.
+--    comes first: somebody who is muted or whose account does not work becomes host only when nobody else is left. An account
+--    works when it is active and no ban or suspension is in force (user_account_states, the rule of lib/accountStateGate.ts:
+--    in force without an end, or until it). When only restricted members are left, the group still gets a host: first one
+--    whose restriction has an end, who can open the group again after it, and one who is restricted without an end last.
 --    The triggers wait for another host who leaves at the same moment, but among those who may follow, one whose row is taken is
 --    passed over: of two accounts that are erased at once each can hold the row the other one asks for, and somebody who unsends
 --    a message holds the rows of the others. Only when none of them is free there is one wait of at most half a second. When that
@@ -45,7 +48,7 @@ BEGIN
       ('public.telegraph_prepare_media_forward(uuid,uuid,uuid,uuid,uuid,integer,jsonb)',true,ARRAY['8bb810c0d1ddfd85116d7fa8afebfaf0','6291a78efbd849a0acdfc3f01b968202']),
       ('public.telegraph_finish_media_forward(uuid,text,text,text,text,text)',true,ARRAY['7fa3463c1fbdcdaaab08085fc3ced939','9dc65a10ff2ed8904b880d5abf5740ac']),
       ('public.telegraph_forward_once(uuid,uuid,uuid,text,text,text,text,text,text,text)',false,ARRAY['ae288fa20a0cedd761dcc572bdc622a4']),
-      ('public.telegraph_keep_group_host(uuid)',false,ARRAY['1a4fde66146a78c61b8035bdab444c62']),
+      ('public.telegraph_keep_group_host(uuid)',false,ARRAY['1a4fde66146a78c61b8035bdab444c62','095a3e372b808e6bea158000ecfc09d7']),
       ('public.telegraph_group_host_left()',false,ARRAY['f885d68f513af21d8e6435b9e27cb994']),
       ('public.telegraph_group_hosts_erased()',false,ARRAY['2514f9feda0e4af45c7a8ec16ecceb65']),
       ('public.telegraph_form_group(uuid,uuid,text,uuid[],timestamptz,jsonb)',false,ARRAY['04457566d982d0ec2ed15cc19c1a1a2d']),
@@ -124,11 +127,14 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('telegraph_group_host:'||p_thread_id,0));
   IF EXISTS (SELECT FROM public.message_thread_members WHERE thread_id=p_thread_id AND left_at IS NULL AND role='admin') THEN RETURN NULL; END IF;
   FOR attempt IN 1..2 LOOP
-    -- Who may follow: the members with a working account who are not muted. Only when the group has none, the next best.
+    -- Who may follow: the members with a working account who are not muted. Only when the group has none, the next best, and
+    -- of those a member whose ban or suspension has no end comes last. r.ends is the end of what is in force now.
     SELECT array_agg(q.user_id ORDER BY q.joined_at,q.user_id) INTO line FROM (
-      SELECT m.user_id,m.joined_at,rank() OVER (ORDER BY (p.account_status='active') IS TRUE DESC,s.user_id IS NULL DESC) AS kind
+      SELECT m.user_id,m.joined_at,rank() OVER (ORDER BY (p.account_status='active' AND r.ends IS NULL) IS TRUE DESC,s.user_id IS NULL DESC,(r.ends='infinity') IS TRUE) AS kind
         FROM public.message_thread_members m LEFT JOIN public.profiles p ON p.id=m.user_id
         LEFT JOIN public.telegraph_thread_member_mutes s ON s.thread_id=m.thread_id AND s.user_id=m.user_id AND (s.muted_until IS NULL OR s.muted_until>clock_timestamp())
+        CROSS JOIN LATERAL (SELECT max(coalesce(expires_at,'infinity')) AS ends FROM public.user_account_states
+          WHERE user_id=m.user_id AND state IN ('banned','suspended') AND (expires_at IS NULL OR expires_at>clock_timestamp())) r
         WHERE m.thread_id=p_thread_id AND m.left_at IS NULL) q WHERE q.kind=1;
     -- The first of them whose row is free. This transaction holds the row of the one who leaves, and whoever holds the rows of
     -- the others may be waiting for that one, so nobody is waited for while one of them is free.
@@ -261,7 +267,7 @@ BEGIN
       ('public.telegraph_prepare_media_forward(uuid,uuid,uuid,uuid,uuid,integer,jsonb)','6291a78efbd849a0acdfc3f01b968202'),
       ('public.telegraph_finish_media_forward(uuid,text,text,text,text,text)','9dc65a10ff2ed8904b880d5abf5740ac'),
       ('public.telegraph_forward_once(uuid,uuid,uuid,text,text,text,text,text,text,text)','ae288fa20a0cedd761dcc572bdc622a4'),
-      ('public.telegraph_keep_group_host(uuid)','1a4fde66146a78c61b8035bdab444c62'),
+      ('public.telegraph_keep_group_host(uuid)','095a3e372b808e6bea158000ecfc09d7'),
       ('public.telegraph_group_host_left()','f885d68f513af21d8e6435b9e27cb994'),
       ('public.telegraph_group_hosts_erased()','2514f9feda0e4af45c7a8ec16ecceb65'),
       ('public.telegraph_form_group(uuid,uuid,text,uuid[],timestamptz,jsonb)','04457566d982d0ec2ed15cc19c1a1a2d'),

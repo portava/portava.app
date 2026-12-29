@@ -560,6 +560,27 @@ function groups(withMigration: boolean) {
     is(await call(gone, "POST", `/threads/${g}/leave`, {}), 200);
     assert.deepEqual(host(g), []);
   });
+  // As the administrators' routes store it. An unban sets the end to that moment and keeps the row.
+  const restrict = (who: string, state: "suspended" | "banned", ends: string | null) =>
+    exec(`INSERT INTO user_account_states(user_id,state,expires_at) VALUES('${who}','${state}',${ends === null ? "NULL" : `now()+interval '${ends}'`})`);
+  it("a suspended or banned member does not become host while a working one is there, and one whose restriction is over does", async () => {
+    for (const [state, ends] of [["suspended", "1 day"], ["suspended", null], ["banned", null], ["banned", "1 day"]] as const) {
+      const [a, closed, b] = [person(), person(), person()], g = group(a, closed, b);
+      restrict(closed, state, ends);
+      is(await call(a, "POST", `/threads/${g}/leave`, {}), 200);
+      assert.deepEqual(host(g), [b], `${state}, ends ${ends}`);
+    }
+    const [a, back, b] = [person(), person(), person()], g = group(a, back, b);
+    restrict(back, "suspended", "-1 minute"); restrict(back, "banned", "-1 minute");
+    is(await call(a, "POST", `/threads/${g}/leave`, {}), 200);
+    assert.deepEqual(host(g), [back]);
+  });
+  it("a muted member comes before a suspended one, and of restricted members alone one whose suspension ends comes before a banned one", async () => {
+    const [a, banned, soon, muted] = [person(), person(), person(), person()], g = group(a, banned, soon, muted);
+    restrict(banned, "banned", null); restrict(soon, "suspended", "1 day"); mute(g, muted, a);
+    const leaves = (who: string) => exec(`UPDATE message_thread_members SET left_at=now() WHERE thread_id='${g}' AND user_id='${who}'`);
+    for (const [gone, next] of [[a, muted], [muted, soon], [soon, banned]] as const) { leaves(gone); assert.deepEqual(host(g), [next]); }
+  });
   it("two hosts who leave at once, and a host whose membership is erased, leave a host behind", async () => {
     const [a, b, c, d] = [person(), person(), person(), person()], g = group(a, b, c, d);
     exec(`UPDATE message_thread_members SET role='admin' WHERE thread_id='${g}' AND user_id='${b}'`);
@@ -651,6 +672,7 @@ function groups(withMigration: boolean) {
     ["a muted member", (g, a, _b, c) => mute(g, c, a)],
     ["a member whose account is deactivated", (_g, _a, _b, c) => deactivate(c)],
     ["a member whose account is deactivated, where the other one is muted,", (g, a, b, c) => { mute(g, b, a); deactivate(c); }],
+    ["a banned member", (_g, _a, _b, c) => restrict(c, "banned", null)],
   ] as Array<[string, (g: string, a: string, b: string, c: string) => void]>) {
     it(`${who} does not become host because the row of the next one is taken for a moment`, async () => {
       const [a, b, c] = [person(), person(), person()], g = group(a, c, b), reader = await pool.connect(); // c is there longer than b
