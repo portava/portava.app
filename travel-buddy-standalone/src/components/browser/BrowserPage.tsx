@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import type { WebView as NativeWebView } from 'react-native-webview';
 import type { BrowserPageHandle, BrowserPageProps } from './BrowserPage.types.ts';
 
-/** Native content renderer only. Rumazi never injects a script or exposes a message bridge. */
+/** Native content renderer only. No automatic injection or message bridge. BrowserControl reads an excerpt only on request. */
 export const BrowserPage = forwardRef<BrowserPageHandle, BrowserPageProps>(function BrowserPage(props, ref) {
   // Only resolved after supportsRumaziBrowser() approves the installed native
   // build. Importing the native module eagerly can crash older dev clients.

@@ -152,7 +152,8 @@ if (loader !== 'tsx/esm') {
 
 const result = spawnSync(
   process.execPath,
-  ['--import', loader, '--test', ...toRun],
+  // Load the CommonJS IDNA table before tsx/esm hooks JSON imports on Node 24.
+  ['--require', 'tr46', '--import', loader, '--test', ...toRun],
   { stdio: 'inherit' },
 );
 process.exit(result.status ?? 1);

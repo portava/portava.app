@@ -510,3 +510,30 @@ it('closes the browser before returning to an active minimized call', async () =
   expect(screen.queryByTestId('test-browser-page')).toBeNull();
   expect(router.back).not.toHaveBeenCalled();
 });
+
+it('preserves the same form across minimize, app navigation and restore', async () => {
+  const view = await openHost();
+  await currentPage();
+  await fireEvent.changeText(screen.getByTestId('test-website-form'), 'Window table');
+  await fireEvent.press(screen.getByTestId('browser-overflow'));
+  await fireEvent.press(screen.getByText('Minimize browser'));
+  jest.mocked(usePathname).mockReturnValue('/trips');
+  await view.rerender(surface());
+  await fireEvent.press(screen.getByLabelText('Restore browser'));
+  expect(screen.getByTestId('test-website-form').props.value).toBe('Window table');
+  expect(mockPageMounted).toHaveBeenCalledTimes(1);
+  expect(mockPageRemoved).not.toHaveBeenCalled();
+});
+
+it('offers a booking for review and never submits a trip change automatically', async () => {
+  await openHost();
+  await currentPage({ title: 'Reservation confirmed' });
+  await fireEvent.press(screen.getByText('Possible booking · Review for trip'));
+  expect(screen.getByText('Save to Trip')).toBeTruthy();
+  expect(screen.getByText('Send to Telegraph')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Translate text'));
+  expect(screen.getByLabelText('Review text').props.value).toBe('');
+  await fireEvent.press(screen.getByText('Done'));
+  expect(mockPageMounted).toHaveBeenCalledTimes(1);
+  expect(router.push).not.toHaveBeenCalled();
+});

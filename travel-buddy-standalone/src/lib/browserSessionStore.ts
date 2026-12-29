@@ -1,4 +1,4 @@
-/** One ephemeral browser, owned by the current app session. No URL history is persisted. */
+/** One ephemeral browser, owned by the current app session. Optional public-link history lives separately in browserPreferences. */
 export type BrowserSource = { title: string; subtitle?: string };
 
 export type BrowserOpenOptions = {

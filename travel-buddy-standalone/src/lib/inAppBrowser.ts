@@ -7,6 +7,8 @@ import { supportsRumaziBrowser } from './browserNativeSupport.ts';
 
 export type { BrowserOpenOptions } from './browserSessionStore.ts';
 
+import { trustedBrowserOrigin } from './browserPreferences.ts';
+
 let navigating = false;
 let systemBrowserOpening = false;
 
@@ -67,7 +69,18 @@ export async function openInAppBrowser(raw: string, options: BrowserOpenOptions 
     if (!opened) Alert.alert('Could not open link', 'Try again, or check whether an app is available to open it.');
     return opened;
   }
+  if (target.secure && !browserSessionStore.getSnapshot() && trustedBrowserOrigin(new URL(target.url).origin)) {
+    return openDeviceBrowser(target.url);
+  }
   if (!supportsRumaziBrowser()) {
+    return openDeviceBrowser(target.url);
+  }
+  return browserSessionStore.open(target.url, options);
+}
+
+export async function openDeviceBrowser(url: string) {
+    const target = classifyBrowserLink(url);
+    if (target.kind !== 'web' || browserSessionStore.isBlocked()) return false;
     // Expo Go and older installed clients retain a working system in-app
     // browser. Only a rebuilt client with the native policy gets the shell.
     if (systemBrowserOpening) return true;
@@ -83,6 +96,4 @@ export async function openInAppBrowser(raw: string, options: BrowserOpenOptions 
       Alert.alert('Could not open website', 'Please try again or update the app.');
       return false;
     } finally { systemBrowserOpening = false; }
-  }
-  return browserSessionStore.open(target.url, options);
 }

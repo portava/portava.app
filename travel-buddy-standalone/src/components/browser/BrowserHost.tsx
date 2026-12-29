@@ -13,7 +13,7 @@ import { useCallActions, useCallState } from '../../context/CallContext.tsx';
 import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import { browserSessionStore, type BrowserSession } from '../../lib/browserSessionStore.ts';
 import { browserDisplayHost, classifyBrowserLink, isBrowserDownloadUrl } from '../../lib/browserLinkPolicy.ts';
-import { navigateFromBrowser, openBrowserExternally } from '../../lib/inAppBrowser.ts';
+import { openDeviceBrowser, navigateFromBrowser, openBrowserExternally } from '../../lib/inAppBrowser.ts';
 import { withLink } from '../../lib/shareLink.ts';
 import { radius, space, typography } from '../../theme/tokens.ts';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
@@ -21,6 +21,22 @@ import { BrowserFrame } from './BrowserFrame.tsx';
 import { BrowserPage } from './BrowserPage';
 import type { BrowserNavigation, BrowserPageHandle } from './BrowserPage.types.ts';
 import { browserColor as c } from './browserTheme.ts';
+
+import { BrowserTools } from './BrowserTools.tsx';
+import { possibleBooking, recordVisit } from '../../lib/browserTools.ts';
+import { updatePreferences, useBrowserPreferences } from '../../lib/browserPreferences.ts';
+
+type Control = { setMinimized(value: boolean): Promise<boolean>; excerpt(url: string): Promise<string> };
+function nativeControl() {
+  try {
+    const expo = require('expo-modules-core') as typeof import('expo-modules-core');
+    if (expo.requireOptionalNativeModule('RumaziBrowserTools')) {
+      return expo.requireNativeViewManager<{ ref: React.RefObject<Control | null>; style: object }>('RumaziBrowserTools');
+    }
+  } catch { /* Older builds support pasted text. */ }
+  return null;
+}
+const NativeControl = nativeControl();
 
 type Failure = 'network' | 'http' | 'process' | 'insecure' | 'document';
 type Handoff = { url: string; title: string; detail: string; internalPath?: string };
@@ -30,6 +46,8 @@ export function BrowserHost() {
   const request = useSyncExternalStore(browserSessionStore.subscribe, browserSessionStore.getSnapshot, browserSessionStore.getSnapshot);
   const { userId, sessionRevision } = useSession();
   const pathname = usePathname();
+  const minimizedSession = useRef<number | null>(null);
+  useBrowserPreferences();
 
   // The scope event fires before the next account is published to React.
   useLayoutEffect(() => {
@@ -42,14 +60,19 @@ export function BrowserHost() {
   }, []);
   // A notification can navigate underneath the window overlay. Do not leave
   // its destination hidden behind an obsolete source header.
-  useLayoutEffect(() => () => { browserSessionStore.invalidate(); }, [userId, sessionRevision, pathname]);
+  useLayoutEffect(() => () => { browserSessionStore.invalidate(); }, [userId, sessionRevision]);
+  useLayoutEffect(() => () => {
+    if (browserSessionStore.getSnapshot()?.id !== minimizedSession.current) browserSessionStore.invalidate();
+  }, [pathname]);
 
   if (!request || Platform.OS === 'web') return null;
-  return <BrowserSessionView key={request.id} request={request} />;
+  return <BrowserSessionView key={request.id} request={request} ownerId={userId ?? ''} minimizedSession={minimizedSession} />;
 }
 
 /** Exported for isolated lifecycle tests; production always mounts through BrowserHost. */
-export function BrowserSessionView({ request }: { request: BrowserSession }) {
+export function BrowserSessionView({ request, ownerId = '', minimizedSession }: {
+  request: BrowserSession; ownerId?: string; minimizedSession?: React.MutableRefObject<number | null>;
+}) {
   const initial = classifyBrowserLink(request.url);
   const initialFailure: Failure | null = initial.kind !== 'web' || !initial.secure
     ? 'insecure' : isBrowserDownloadUrl(request.url) ? 'document' : null;
@@ -71,6 +94,10 @@ export function BrowserSessionView({ request }: { request: BrowserSession }) {
   const [handoff, setHandoff] = useState<Handoff | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [suspended, setSuspended] = useState(false);
+  const [minimized, setMinimized] = useState(false);
+  const [showTools, setShowTools] = useState(false);
+  const control = useRef<Control>(null);
+  const lastVisit = useRef('');
   const call = useCallState();
   const callActions = useCallActions();
 
@@ -94,6 +121,37 @@ export function BrowserSessionView({ request }: { request: BrowserSession }) {
     return () => clearTimeout(timer);
   }, [loading, sourceUrl, isCurrent]);
 
+  const minimize = async (value: boolean) => {
+    Keyboard.dismiss();
+    if (!isCurrent()) return;
+    if (Platform.OS === 'android') {
+      const ok = await control.current?.setMinimized(value).catch(() => false);
+      if (!isCurrent()) return;
+      if (!ok) { setNotice('Unable to minimize on this device.'); return; }
+    }
+    if (minimizedSession) minimizedSession.current = value ? request.id : null;
+    setMinimized(value);
+  };
+  const autofill = async () => {
+    if (!isCurrent() || loading || currentDocument.current !== navigation.url) {
+      setShowTools(false); setNotice('Wait for the page to finish loading.'); return;
+    }
+    setShowTools(false);
+    setSuspended(true);
+    try {
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      if (isCurrent() && currentDocument.current === navigation.url) await openDeviceBrowser(navigation.url);
+    } finally { if (isCurrent()) setSuspended(false); }
+  };
+  useEffect(() => {
+    if (!ownerId || loading || navigation.loading || failure || handoff || minimized || !isCurrent()
+      || navigation.url !== currentDocument.current || lastVisit.current === navigation.url) return;
+    lastVisit.current = navigation.url;
+    if (request.source.title !== 'Telegraph' && !possibleBooking(navigation.title, navigation.url)) {
+      void updatePreferences(ownerId, p => recordVisit(p, navigation.url, navigation.title)).catch(() => {});
+    }
+  }, [ownerId, loading, navigation, failure, handoff, minimized, request, isCurrent]);
+
   const external = useCallback(async (url = navigation.url) => {
     if (!isCurrent()) return;
     const opened = await openBrowserExternally(url);
@@ -115,7 +173,7 @@ export function BrowserSessionView({ request }: { request: BrowserSession }) {
   }, [isCurrent]);
 
   const allowNavigation = useCallback((raw: string, isTopFrame?: boolean) => {
-    if (!isCurrent()) return false;
+    if (!isCurrent() || minimizedSession?.current === request.id) return false;
     const target = classifyBrowserLink(raw);
     // Subframes cannot trigger OS handoffs, Rumazi navigation or browser UI.
     if (isTopFrame === false) return target.kind === 'web' && target.secure || raw === 'about:blank';
@@ -143,7 +201,7 @@ export function BrowserSessionView({ request }: { request: BrowserSession }) {
       return false;
     }
     return true;
-  }, [isCurrent, request.beforeNavigate, askToLeave]);
+  }, [isCurrent, request.beforeNavigate, askToLeave, minimizedSession, request.id]);
 
   const openWindow = useCallback((raw: string) => {
     if (!allowNavigation(raw)) return;
@@ -222,22 +280,24 @@ export function BrowserSessionView({ request }: { request: BrowserSession }) {
 
   const back = useCallback(() => {
     if (menuOpen) { setMenuOpen(false); return; }
+    if (showTools) { setShowTools(false); return; }
     if (handoff) { setHandoff(null); return; }
     if (navigation.canGoBack && web.current) { setFailure(null); web.current.goBack(); }
     else close();
-  }, [menuOpen, handoff, navigation.canGoBack, close]);
+  }, [showTools, menuOpen, handoff, navigation.canGoBack, close]);
 
+  const hidden = suspended || minimized;
   const content = (
     <View
       testID="rumazi-browser-overlay"
-      style={[s.fill, suspended && s.suspended]}
-      pointerEvents={suspended ? 'none' : 'auto'}
-      accessibilityElementsHidden={suspended}
-      importantForAccessibility={suspended ? 'no-hide-descendants' : 'auto'}
-      accessibilityViewIsModal
+      style={[s.fill, hidden && s.suspended]}
+      pointerEvents={hidden ? 'none' : 'auto'}
+      accessibilityElementsHidden={hidden}
+      importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
+      accessibilityViewIsModal={!hidden}
       onAccessibilityEscape={back}
     >
-      <StatusBar style="light" />
+      {!hidden && <StatusBar style="light" />}
       <KeyboardSafeScrollView style={s.fill}>
         <BrowserFrame
           source={request.source}
@@ -250,7 +310,9 @@ export function BrowserSessionView({ request }: { request: BrowserSession }) {
           expanded={expanded}
           onExpandedChange={setExpanded}
           menuOpen={menuOpen}
-          onMenuChange={setMenuOpen}
+          onMenuChange={value => { if (value) setShowTools(false); setMenuOpen(value); }}
+          onTools={() => setShowTools(true)}
+          onMinimize={!handoff && !failure && (Platform.OS === 'ios' || NativeControl) ? () => void minimize(true) : undefined}
           onClose={close}
           onBack={() => { setMenuOpen(false); setFailure(null); web.current?.goBack(); }}
           onForward={() => { setMenuOpen(false); setFailure(null); web.current?.goForward(); }}
@@ -266,7 +328,7 @@ export function BrowserSessionView({ request }: { request: BrowserSession }) {
         >
           <View style={s.page}>
             {initialFailure === null && (
-              <View style={s.fill} accessibilityElementsHidden={!!failure || !!handoff} importantForAccessibility={failure || handoff ? 'no-hide-descendants' : 'auto'}>
+              <View collapsable={false} style={s.fill} pointerEvents={showTools ? 'none' : 'auto'} accessibilityElementsHidden={!!failure || !!handoff || showTools} importantForAccessibility={failure || handoff || showTools ? 'no-hide-descendants' : 'auto'}>
                 <BrowserPage
                   ref={web}
                   key={pageGeneration}
@@ -279,6 +341,7 @@ export function BrowserSessionView({ request }: { request: BrowserSession }) {
                     const target = classifyBrowserLink(url);
                     if (target.kind !== 'web' || !target.secure) return;
                     currentDocument.current = target.url;
+                    setShowTools(false);
                     setFailure(null); setNotice(null); setLoading(true); setProgress(0);
                   }}
                   onLoadEnd={() => { if (isCurrent()) { setLoading(false); setProgress(1); } }}
@@ -300,6 +363,7 @@ export function BrowserSessionView({ request }: { request: BrowserSession }) {
                     if (classifyBrowserLink(url).kind === 'web') { setLoading(false); askToLeave(url, true); }
                   }}
                 />
+                {NativeControl && <NativeControl ref={control} style={s.control} />}
               </View>
             )}
             {loading && progress < 0.08 && !failure && (
@@ -330,6 +394,14 @@ export function BrowserSessionView({ request }: { request: BrowserSession }) {
                 onCancel={() => setHandoff(null)}
               />
             )}
+            {!loading && !failure && !showTools && !handoff && possibleBooking(navigation.title, navigation.url) &&
+              <Pressable accessibilityRole="button" style={s.offer} onPress={() => setShowTools(true)}>
+                <Text style={s.primaryText}>Possible booking · Review for trip</Text>
+              </Pressable>}
+            {showTools && <BrowserTools key={navigation.url} url={navigation.url} title={navigation.title}
+              ownerId={ownerId} close={() => setShowTools(false)} current={isCurrent}
+              excerpt={async () => control.current?.excerpt(navigation.url) ?? ''}
+              open={url => { setShowTools(false); openWindow(url); }} autofill={() => void autofill()} />}
           </View>
         </BrowserFrame>
       </KeyboardSafeScrollView>
@@ -338,8 +410,16 @@ export function BrowserSessionView({ request }: { request: BrowserSession }) {
 
   // No nested Modal and no delayed layer re-promotion on iOS: both can hide
   // native Share or an incoming call. All browser menus are ordinary Views.
-  if (Platform.OS === 'ios') return <FullWindowOverlay unstable_accessibilityContainerViewIsModal={!suspended}>{content}</FullWindowOverlay>;
-  return <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={back}>{content}</Modal>;
+  const chip = minimized ? <View style={s.chip}>
+    <Pressable style={s.resume} accessibilityRole="button" accessibilityLabel="Restore browser" onPress={() => void minimize(false)}>
+      <Globe color={c.accent} size={20} /><Text numberOfLines={1} style={s.chipText}>{browserDisplayHost(navigation.url)}</Text>
+    </Pressable>
+    <Pressable style={s.resume} accessibilityRole="button" accessibilityLabel="Close minimized browser" onPress={close}>
+      <Text style={s.primaryText}>Close</Text>
+    </Pressable>
+  </View> : null;
+  if (Platform.OS === 'ios') return <FullWindowOverlay unstable_accessibilityContainerViewIsModal={!hidden}>{content}{chip}</FullWindowOverlay>;
+  return <><Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={back}>{content}</Modal>{chip}</>;
 }
 
 function RecoveryCard({ title, detail, target, onRetry, onExternal, externalLabel = 'Open in browser', onCancel }: {
@@ -362,6 +442,11 @@ function RecoveryCard({ title, detail, target, onRetry, onExternal, externalLabe
 }
 
 const s = StyleSheet.create({
+  control: { position: 'absolute', height: 0, width: 0 },
+  chip: { position: 'absolute', right: 16, bottom: 100, maxWidth: '86%', zIndex: 1000, flexDirection: 'row', backgroundColor: c.chrome, borderRadius: 24, elevation: 8 },
+  resume: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, flexShrink: 1, paddingHorizontal: 14 },
+  chipText: { ...typography.button, color: c.text, flexShrink: 1 },
+  offer: { position: 'absolute', bottom: 16, alignSelf: 'center', padding: 16, backgroundColor: c.chrome, borderRadius: 24 },
   fill: { flex: 1 },
   suspended: { opacity: 0 },
   page: { flex: 1, backgroundColor: c.paper },

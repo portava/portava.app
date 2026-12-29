@@ -1,0 +1,10 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'com.rumazi.browser'
+version = '1.0.0'
+android {
+  namespace 'com.rumazi.browser'
+  defaultConfig { minSdkVersion 24 }
+}

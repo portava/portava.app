@@ -52,6 +52,9 @@ function stateLabel(item: LiveForYouItem): string {
   return item.state === 'live' ? 'Live now' : 'Emerging';
 }
 
+import { useBrowserPreferences } from '../../../lib/browserPreferences.ts';
+import { rankSponsored } from '../../../lib/browserTools.ts';
+
 export function LiveForYouStrip({
   items,
   onSeeLive,
@@ -60,7 +63,7 @@ export function LiveForYouStrip({
   onSeeLive?: () => void;
 }) {
   const actionOptions = useWallActionOptions();
-  const bounded = items.slice(0, MAX_ITEMS);
+  const bounded = rankSponsored(items.slice(0, MAX_ITEMS), useBrowserPreferences());
 
   React.useEffect(() => {
     if (bounded.length > 0) trackLiveShown(bounded.length);

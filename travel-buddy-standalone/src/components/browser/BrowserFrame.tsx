@@ -26,6 +26,8 @@ export interface BrowserFrameProps {
   onExpandedChange: (expanded: boolean) => void;
   menuOpen: boolean;
   onMenuChange: (open: boolean) => void;
+  onTools?: () => void;
+  onMinimize?: () => void;
   onClose: () => void;
   onBack: () => void;
   onForward: () => void;
@@ -63,7 +65,7 @@ export function BrowserFrame({
   source, url, title, loading, progress, canGoBack, canGoForward,
   expanded, onExpandedChange, menuOpen, onMenuChange, onClose, onBack,
   onForward, onReload, onShare, onCopy, onExternal, notice, onDismissNotice,
-  onReturnToCall, children, shareAnchorRef,
+  onReturnToCall, children, shareAnchorRef, onTools, onMinimize,
 }: BrowserFrameProps) {
   const insets = useSafeAreaInsets();
   const { width, height, fontScale } = useWindowDimensions();
@@ -311,6 +313,12 @@ export function BrowserFrame({
                     <Text style={s.addressLabel}>Website address</Text>
                     <Text testID="browser-full-url" style={s.fullUrl} selectable>{url}</Text>
                   </View>
+                  {onTools && <MenuAction label="Travel tools & privacy" onPress={() => menuAction(onTools)}>
+                    <MoreVertical size={20} color={c.accent} accessible={false} />
+                  </MenuAction>}
+                  {onMinimize && <MenuAction label="Minimize browser" onPress={() => menuAction(onMinimize)}>
+                    <Minimize2 size={20} color={c.text} accessible={false} />
+                  </MenuAction>}
                   <View style={s.historyRow}>
                     <MenuAction label="Back" onPress={() => menuAction(onBack)} disabled={!canGoBack} compact>
                       <ChevronLeft size={20} color={c.text} accessible={false} />
