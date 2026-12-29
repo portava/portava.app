@@ -76,6 +76,7 @@ import {
   type SchemaRef,
 } from "../lib/capability/prerequisitesCore.js";
 import { CAPABILITIES } from "../lib/capability/registry.js";
+import { withCatalogEvidence } from "./lib/catalogEvidence.js";
 import { PRODUCTION_SNAPSHOT_FILENAME } from "../lib/capability/snapshots/current.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -829,7 +830,10 @@ function main(): void {
     process.exitCode = 1;
     return;
   }
-  const snap = loadProductionSnapshot(SNAPSHOT);
+  const captured = loadProductionSnapshot(SNAPSHOT);
+  // These checksum-bound observations belong only to the committed capture.
+  // An explicit snapshot can describe a different database or a negative control.
+  const snap = process.env.FLAG_SCHEMA_SNAPSHOT ? captured : withCatalogEvidence(captured);
   const canon = buildCanonicalSchema(BASELINE, MIGRATION_DIRS);
   const fns = declaredFunctions();
   const declares = {
