@@ -119,7 +119,8 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
     const account = currentAccountKey();
     /** Nothing has left the phone. That is said unless the person took the share back, or is no longer the one using the phone. */
     const stoppedBeforeSending = () => {
-      if (thread && !dismissed.current && currentAccountKey() === account) showAlert('Could not send', 'Nothing was sent. Please try again.');
+      if (dismissed.current || currentAccountKey() !== account) return;
+      if (thread) showAlert('Could not send', 'Nothing was sent. Please try again.'); else showAlert('Could not open sharing', 'Please try again.');
     };
     try {
       // A previously public Memory may have been narrowed while the sheet was open.

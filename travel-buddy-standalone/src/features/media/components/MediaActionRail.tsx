@@ -120,7 +120,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
   // sheet for an object reference.
   const [panel, setPanel] = useState<RailPanel | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [shareObject, setShareObject] = useState<{ objectType: 'POST'; objectId: string } | null>(null);
+  const [shareObject, setShareObject] = useState<{ objectType: 'POST'; objectId: string } | null>(null); const [shareOpen, setShareOpen] = useState(false); // the object stays, so that the sheet can close in its own time
   const [savingToCollection, setSavingToCollection] = useState(false);
 
   // A closed rail forgets its step, so reopening starts at the action list.
@@ -262,7 +262,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
         case 'telegraph_share':
           // Share through Telegraph — Telegraph §5's own contract: a reference
           // into a thread the user picks, resolved per reader at read time.
-          setShareObject({ objectType: exec.objectType, objectId: exec.objectId });
+          setShareObject({ objectType: exec.objectType, objectId: exec.objectId }); setShareOpen(true);
           return;
 
         case 'compiled_plan': {
@@ -444,7 +444,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
       </View></KeyboardSafeScrollView>
 
       {mediaId && shareObject ? (
-        <TelegraphObjectShareSheet mediaId={mediaId} object={shareObject} onClose={() => setShareObject(null)} />
+        <TelegraphObjectShareSheet mediaId={mediaId} object={shareObject} visible={shareOpen} onClose={() => setShareOpen(false)} />
       ) : null}
       </>}
     </Modal>

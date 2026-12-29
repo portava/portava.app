@@ -7,9 +7,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import ts from 'typescript';
-import { appSources, attribute, isTag, lastName, place, readApp, tagName, type Made, type Source, type Tag } from './appTree.ts';
+import { appSources, attribute, isTag, lastName, place, readApp, standsFor, tagName, type Made, type Source, type Tag } from './appTree.ts';
 
-const PRESSED = /^(Pressable|TouchableOpacity|TouchableHighlight|TouchableWithoutFeedback|TouchableNativeFeedback|RectButton|BorderlessButton)$/;
+const PRESSED = /^(Pressable|DraftDismiss|TouchableOpacity|TouchableHighlight|TouchableWithoutFeedback|TouchableNativeFeedback|RectButton|BorderlessButton)$/;
 const NAME = /^(accessibilityLabel|aria-label|accessibilityLabelledBy|aria-labelledby|alt)$/;
 const open = (n: Tag) => (ts.isJsxElement(n) ? n.openingElement : n);
 const from = (source: Source, name: string) => source.tree.statements.find((i): i is ts.ImportDeclaration => ts.isImportDeclaration(i) && new RegExp(`\\b${name}\\b`).test(i.importClause?.getText() ?? ''))?.moduleSpecifier.getText() ?? '';
@@ -18,11 +18,9 @@ const text = (a: ts.JsxAttribute | undefined) => a?.initializer?.getText().repla
 export function namelessButtons(sources: Map<string, string>): string[] {
   const app = readApp(sources), found: string[] = [], asked = new Map<ts.Node, boolean>();
 
-  /** Whether a press on this tag is a button of its own: one of React Native, or one made of it with `createAnimatedComponent`. */
+  /** Whether a press on this tag is a button of its own: one of React Native, DraftDismiss, or one that stands for these. */
   function pressed(source: Source, n: Tag): boolean {
-    if (PRESSED.test(lastName(n))) return true;
-    const made = app.look(source, tagName(n), n);
-    return !!made && typeof made !== 'string' && ts.isCallExpression(made.node) && /createAnimatedComponent\(\s*(?:\w+\.)?(\w+)/.test(made.node.getText()) && PRESSED.test(/createAnimatedComponent\(\s*(?:\w+\.)?(\w+)/.exec(made.node.getText())![1]!);
+    return PRESSED.test(lastName(n)) || standsFor(app.look(source, tagName(n), n)).some(name => PRESSED.test(name));
   }
   const hidden = (n: Tag) => text(attribute(n, 'accessible')) === 'false' || attribute(n, 'accessibilityElementsHidden') || attribute(n, 'aria-hidden') || /^no/.test(text(attribute(n, 'importantForAccessibility')) ?? '');
   const labelled = (n: Tag) => open(n).attributes.properties.some(a => ts.isJsxAttribute(a) && NAME.test(a.name.getText()) && !/^(undefined|null|)$/.test(text(a) ?? ''));
@@ -90,6 +88,8 @@ const NAMELESS: Record<string, string> = {
   'an icon kept in a variable': 'const icon = <ArrowLeft />; return <Pressable onPress={go}>{icon}</Pressable>;',
   'an empty area': 'return <Pressable style={s.backdrop} onPress={close} />;',
   'an animated button': 'const Moving = Animated.createAnimatedComponent(Pressable); return <Moving onPress={go}><ArrowLeft /></Moving>;',
+  'a close button that asks before it drops what was typed': 'return <DraftDismiss onPress={close}><ArrowLeft /></DraftDismiss>;',
+  'a button that is one of two kinds': 'const Next = on ? DraftDismiss : Pressable; return <Next onPress={go}><ArrowLeft /></Next>;',
   'a component without a text': "return <Pressable onPress={go}><Dot /></Pressable>;",
   'an icon of a font beside its text': 'return <Pressable onPress={go}><Ionicons name="add" /><Text>Submit</Text></Pressable>;',
 };

@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import ts from 'typescript';
 import { appSources, attribute, isTag, lastName, place, readApp, tagName, upwards, type Tag } from './appTree.ts';
 
-const PRESSED = /^(ImagePressable|Pressable|TouchableOpacity|TouchableHighlight|TouchableWithoutFeedback|TouchableNativeFeedback|RectButton|BorderlessButton)$/;
+const PRESSED = /^(ImagePressable|Pressable|DraftDismiss|TouchableOpacity|TouchableHighlight|TouchableWithoutFeedback|TouchableNativeFeedback|RectButton|BorderlessButton)$/;
 const yes = (n: Tag, name: string) => { const a = attribute(n, name); return !!a && !/^\{false\}$/.test(a.initializer?.getText() ?? ''); };
 const no = (n: Tag, name: string) => !!attribute(n, name) && !yes(n, name);
 /** One element for a screen reader, with all that is in it. */

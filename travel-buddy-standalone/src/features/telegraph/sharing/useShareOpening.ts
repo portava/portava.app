@@ -20,7 +20,11 @@ export function useShareOpening(visible: boolean, item: unknown) {
   }, [opening]);
   const stillHere = () => !opening.closed && shown.current === opening && currentAccountKey() === account;
   return {
+    /** The same as long as this opening lasts. */
+    id: opening as object,
     stillHere,
+    /** Nobody closed it: what became of a share is told. A page that is built anew after an unfollow takes the sheet along, and nobody wished for that. */
+    notClosed: () => stillHere() || (!opening.closed && shown.current === null && currentAccountKey() === account),
     attempts: opening.attempts,
     /** A share of this opening is on its way; the sheet keeps its choice until the answer is in. */
     isSending: () => opening.sending !== null && !opening.closed,

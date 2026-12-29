@@ -5,6 +5,8 @@ export interface ShareAttempt {
   unconfirmed: boolean;
   /** The server said that the message is there. */
   confirmed?: boolean;
+  /** The number of a save, whose server wants one of its own form. */
+  operationId?: string;
   /** On its way; kept by a caller that has no lock of its own. */
   sending?: boolean;
 }

@@ -405,15 +405,18 @@ export function ContributePanel({
 export function TelegraphObjectShareSheet({
   mediaId,
   object,
+  visible,
   onClose,
 }: {
   mediaId: string;
   object: { objectType: 'POST'; objectId: string };
+  /** Close it with this and leave it in the page: what was pressed in it is done after it has gone down. */
+  visible: boolean;
   onClose: () => void;
 }) {
   return (
     <ShareSheet
-      visible
+      visible={visible}
       postId={mediaId}
       telegraphObject={object}
       onClose={onClose}

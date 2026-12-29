@@ -121,6 +121,7 @@ it('ignores an old permission reply after another login, even for the same perso
   await dismiss();
   expect(mockApprove).toHaveBeenCalledTimes(1);
   mockCurrent.mockReturnValue(false);
+  await act(async () => { setDiscoveryViewerFromSession(null); setDiscoveryViewerFromSession('owner'); });
   await act(async () => { finish(true); });
   expect(Share.share).not.toHaveBeenCalled();
   expect(Alert.alert).not.toHaveBeenCalled();

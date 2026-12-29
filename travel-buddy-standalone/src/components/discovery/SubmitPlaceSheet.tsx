@@ -183,7 +183,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
       animationType="slide"
       presentationStyle="pageSheet"
       onRequestClose={handleClose}
-    ><ClockRoom sheet /><DraftChoices now={[placeType, category, rating, latText, lngText]} />
+    ><ClockRoom sheet /><DraftChoices now={[placeType, category, rating, latText, lngText, composer.items.map((photo) => photo.uri)]} />
       <KeyboardSafeScrollView offset={insets.top}>
         <DraftEscapeView style={styles.container} accessibilityViewIsModal onAccessibilityEscape={handleClose}>
           {/* Header */}

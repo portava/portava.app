@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import ts from 'typescript';
-import { appSources, attribute, isTag, lastName, place, readApp, tagName, type Tag } from './appTree.ts';
+import { appSources, attribute, isTag, lastName, place, readApp, standsFor, tagName, type Tag } from './appTree.ts';
 
 /** Still to do, with the number of buttons left. The number only goes down; a file without any left goes off the list. */
 const TO_DO: Record<string, number> = {};
@@ -37,7 +37,7 @@ const NOT_DRAWN = [
   'src/components/selectors/LocationPrivacySelector.tsx',
 ];
 
-const PRESSED = /^(ImagePressable|Pressable|TouchableOpacity|TouchableHighlight|TouchableWithoutFeedback|TouchableNativeFeedback|RectButton|BorderlessButton)$/;
+const PRESSED = /^(ImagePressable|Pressable|DraftDismiss|TouchableOpacity|TouchableHighlight|TouchableWithoutFeedback|TouchableNativeFeedback|RectButton|BorderlessButton)$/;
 
 function eachTag(sources: Map<string, string>, see: (file: string, n: Tag, app: ReturnType<typeof readApp>) => boolean): string[] {
   const app = readApp(sources), found: string[] = [];
@@ -57,8 +57,7 @@ const hidden = (n: Tag) => /false/.test(attribute(n, 'accessible')?.initializer?
 export const buttonsWithoutRole = (sources: Map<string, string>) => eachTag(sources, (file, n, app) => {
   if (!attribute(n, 'onPress') || attribute(n, 'accessibilityRole') || attribute(n, 'role') || handedOn(n) || hidden(n)) return false;
   if (PRESSED.test(lastName(n))) return true;
-  const made = app.look(app.load(file), tagName(n), n);
-  return !!made && typeof made !== 'string' && ts.isCallExpression(made.node) && PRESSED.test(/createAnimatedComponent\(\s*(?:\w+\.)?(\w+)/.exec(made.node.getText())?.[1] ?? '');
+  return standsFor(app.look(app.load(file), tagName(n), n)).some(name => PRESSED.test(name));
 });
 
 /** A switch says that it is one and whether it is on, but not what it is for: the words beside it are another element. */
@@ -84,11 +83,12 @@ export function drawnFiles(sources: Map<string, string>): Set<string> {
   return seen;
 }
 
-const page = (jsx: string) => new Map([['app/page.tsx', `const Moving = Animated.createAnimatedComponent(Pressable); export default () => ${jsx};`]]);
+const page = (jsx: string) => new Map([['app/page.tsx', `const Moving = Animated.createAnimatedComponent(Pressable); const Leave = last ? DraftDismiss : Pressable; export default () => ${jsx};`]]);
 
 test('a pressable without a role is found, and one that is not for a screen reader is not', () => {
   const of = (attributes: string, tag = 'Pressable') => buttonsWithoutRole(page(`<${tag} ${attributes}><Text>Go</Text></${tag}>`)).length;
   assert.deepEqual([of('onPress={go}'), of('onPress={go} accessibilityLabel="Go"'), of('onPress={go}', 'Moving'), of('onPress={go}', 'ImagePressable')], [1, 1, 1, 1]);
+  assert.deepEqual([of('onPress={go}', 'DraftDismiss'), of('onPress={go}', 'Leave'), of('onPress={go} accessibilityRole="button"', 'DraftDismiss')], [1, 1, 0]); // a close button that asks before it drops what was typed
   assert.deepEqual([of('onPress={go} accessibilityRole="button"'), of('onPress={go} role="link"'), of('onPress={go} accessible={false}'), of('onPress={go} {...rest}'), of('onLongPress={drag}')], [0, 0, 0, 0, 0]);
 });
 

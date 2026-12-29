@@ -24,7 +24,7 @@ import {
   ActivityIndicator, Animated, AppState, Easing, Pressable,
   StyleSheet, Text, TouchableWithoutFeedback, View, useWindowDimensions,
   type GestureResponderEvent, type LayoutChangeEvent,
-} from 'react-native'; import { Modal, DraftInput, DraftDismiss, DraftEscapeView } from './ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftInput, DraftDismiss, DraftEscapeView, useDraftDismiss } from './ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Eye, Users, Bookmark, Send, ChevronLeft, ChevronRight, Pause, Play, Flag } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../theme/tokens.ts';
@@ -111,6 +111,13 @@ export function StoryViewer({ visible: wanted, feedUser: given, onClose, onStory
       impressed={impressed}
     />
   );
+}
+
+/** Hands the question of the Modal around it ("Stop writing?") to the viewer that draws that Modal. */
+function DraftQuestion({ to }: { to: React.RefObject<ReturnType<typeof useDraftDismiss> | null> }) {
+  const dismiss = useDraftDismiss();
+  useLayoutEffect(() => { to.current = dismiss; });
+  return null;
 }
 
 interface SessionProps {
@@ -328,7 +335,13 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
 
   // The viewer list and the report sheet cover the story; the stamp check only holds playback.
   const overlayOpen = viewersOpen || reportOpen;
-  const navigate = (delta: 1 | -1) => { if (!overlayOpen) step(delta, token); };
+  const askFirst = useRef<ReturnType<typeof useDraftDismiss>>(null);
+  const navigate = (delta: 1 | -1) => {
+    if (overlayOpen) return;
+    // After the last story this closes the viewer, with the replies in it. (A story that only ends waits there, see `step`.)
+    if (delta === 1 && unsent && posRef.current === liveRef.current.length - 1 && token === seqRef.current) askFirst.current?.(finish);
+    else step(delta, token);
+  };
 
   function onMediaLayout(e: LayoutChangeEvent) {
     const { x, width } = e.nativeEvent.layout;
@@ -477,6 +490,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
         onAccessibilityEscape={onRequestClose}
         onMagicTap={() => { if (!overlayOpen) hold('user', !userPaused); }}
       >
+        <DraftQuestion to={askFirst} />
         {/* Everything under the viewer list or the report sheet is hidden from assistive tech while it is open. */}
         <View
           style={s.root}

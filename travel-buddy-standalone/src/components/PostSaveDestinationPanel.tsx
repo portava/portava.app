@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx'; import { DraftDismiss, DraftInput } from './ui/Modal.tsx';
 import { PostSharePreview } from './PostReferenceCard.tsx';
-import { useSession } from '../context/SessionContext.tsx'; import { errorCopy } from '../lib/errorCopy.ts';
-import type { MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
+import { useSession } from '../context/SessionContext.tsx'; import { errorCopy } from '../lib/errorCopy.ts'; import { showAlert } from '../lib/showAlert.ts'; import { accountShareAttempts } from '../features/telegraph/sharing/shareAttempts.ts';
+import type { MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts'; import { currentAccountKey } from '../services/observedOwnerSnapshot.ts';
 import type { Memory } from '../services/memories.ts';
 import { capturePostDestinationOwner, listPostDestinationMemories, newPostDestinationOperation, savePostToDestination,
   type PostDestination, type PostDestinationResult } from '../services/postDestinations.ts';
@@ -11,14 +11,16 @@ import { color, radius, space } from '../theme/tokens.ts';
 export interface PostSaveDestinationPanelProps {
   postId: string; destination: PostDestination; active: boolean;
   showTitle?: boolean;
-  onCancel: () => void; onSaved: (result: PostDestinationResult) => void;
+  onCancel: () => void;
+  /** Also when the panel is gone by then. */
+  onSaved: (result: PostDestinationResult) => void;
 }
 
 export function PostSaveDestinationPanel({ postId, destination, active, showTitle = true, onCancel, onSaved }: PostSaveDestinationPanelProps) {
   const { userId } = useSession();
   const ownerRef = useRef<MessagingOwnerRequest | null>(null);
   const busyRef = useRef(false);
-  const operation = useRef<{ fingerprint: string; id: string } | null>(null);
+  const operation = useRef({ id: '' });
   const [memories, setMemories] = useState<Memory[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -42,14 +44,15 @@ export function PostSaveDestinationPanel({ postId, destination, active, showTitl
     setLoading(false);
   }
   useEffect(() => {
-    const owner = active ? capturePostDestinationOwner() : null;
+    const owner = active ? capturePostDestinationOwner({ loginOnly: true }) : null;
     const abort = new AbortController(); ownerRef.current = owner;
-    operation.current = null; busyRef.current = false;
+    busyRef.current = false;
     setMemories([]); setCursor(null); setSelected(null); setTitle(''); setNote(''); setError(null); setListError(null); setBusy(false);
     setPublicAudience(destination !== 'memory'); setLoading(false);
     if (active && (!owner || owner.ownerId !== userId)) setError('Sign in again to save this post.');
     else if (owner && destination === 'memory') void load(owner, null, abort.signal);
-    return () => { owner?.invalidate(); abort.abort(); if (ownerRef.current === owner) ownerRef.current = null; };
+    // The owner stays valid: the answer to a save is told also when the panel is gone.
+    return () => { abort.abort(); if (ownerRef.current === owner) ownerRef.current = null; };
   }, [active, destination, postId, userId]);
 
   async function save() {
@@ -58,13 +61,22 @@ export function PostSaveDestinationPanel({ postId, destination, active, showTitl
     if (destination === 'memory' && !selected && !title.trim()) { setError('Name your new Memory first.'); return; }
     const intent = { destination, memoryId: destination === 'memory' ? selected : null, title: selected ? null : title.trim() || null,
       note: note.trim() || null, visibility: publicAudience ? 'public' as const : destination === 'memory' ? 'only_me' as const : 'private' as const };
-    const fingerprint = JSON.stringify(intent);
-    if (operation.current?.fingerprint !== fingerprint) operation.current = { fingerprint, id: newPostDestinationOperation() };
+    // Another try of the same carries the same number, so that the server does not save twice. The tries outlive the panel: an
+    // unfollow can take it away with its page before the answer is in.
+    const tries = accountShareAttempts(currentAccountKey()), attempt = tries.of('', destination, postId, JSON.stringify(intent));
+    attempt.operationId ??= newPostDestinationOperation();
+    operation.current = { id: attempt.operationId };
     busyRef.current = true; setBusy(true); setError(null);
     const result = await savePostToDestination(postId, { ...intent, operationId: operation.current.id }, owner);
-    if (!owner.isCurrent() || ownerRef.current !== owner) return;
-    busyRef.current = false; setBusy(false);
-    if (result.ok) onSaved(result.data); else setError(errorCopy(result.message, 'This post was not saved. Please try again.', 'We could not confirm this. Check your connection and try again.'));
+    if (!owner.isCurrent()) return;
+    if (result.ok) tries.confirm(attempt); else if (result.missing) tries.end(attempt);
+    const here = ownerRef.current === owner;
+    if (here) { busyRef.current = false; setBusy(false); }
+    if (result.ok) { onSaved(result.data); return; }
+    // Another try of the same was answered meanwhile, and "Saved" was told: this one has nothing more to say.
+    if (attempt.confirmed) { if (here) onCancel(); return; }
+    const why = errorCopy(result.message, 'This post was not saved. Please try again.', 'We could not confirm this. Check your connection and try again.');
+    if (here) setError(why); else showAlert('Save not confirmed', why);
   }
   if (!active) return null;
   const memory = memories.find(m => m.id === selected);

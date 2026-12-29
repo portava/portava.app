@@ -47,7 +47,7 @@ import {
   Star,
 } from 'lucide-react-native';
 import { PortavaShareIcon } from './icons/PortavaShareIcon.tsx';
-import { closeThenNavigate } from '../lib/deferredNavigate.ts'; import { primaryIdentityText, handleUnderName } from '../lib/displayIdentity.ts';
+import { closeThenNavigate, closeThenRun } from '../lib/deferredNavigate.ts'; import { primaryIdentityText, handleUnderName } from '../lib/displayIdentity.ts';
 import { canonicalUrl, canonicalOrigin } from '../constants/canonicalUrl.ts'; import { withLink } from '../lib/shareLink.ts';
 import { color, space, radius, shadow, avatar, icon } from '../theme/tokens.ts';
 import { PortavaSheet } from './ui/PortavaSheet.tsx'; import { DraftDismiss, DraftInput } from './ui/Modal.tsx';
@@ -62,7 +62,7 @@ import { searchUsers } from '../services/follows.ts';
 import type { TravelerSearchResult } from '../services/follows.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { createInputRequestScheduler } from '../platform/input-assistance/services/inputRequestScheduler.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts'; import { captureSameLogin, currentAccountKey } from '../services/observedOwnerSnapshot.ts';
 import { tellAlreadyThere, tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { useShareOpening } from '../features/telegraph/sharing/useShareOpening.ts';
 import { chatNotOpened, hasListedChat } from '../features/telegraph/sharing/chatNotOpened.ts'; import { listedEncryption } from '../features/telegraph/sharing/listedEncryption.ts';
 import { PostSaveDestinationPanel } from './PostSaveDestinationPanel.tsx';
@@ -86,6 +86,9 @@ type Props = CommonProps & (
   | { postId: string; canonicalLink?: never }
   | { postId?: never; canonicalLink: { url: string; title: string } }
 );
+
+/** By the link of an item: when its share sheet came up last, wherever that was. What was pressed in it before ends with that. */
+const lastShown = new Map<string | null, object>();
 
 function postPermalink(postId: string): string {
   return canonicalUrl(`/posts/${postId}`);
@@ -126,7 +129,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   const item = useMemo(() => ({ postId, url: canonicalLink?.url, type: telegraphObject?.objectType, id: telegraphObject?.objectId }),
     [postId, canonicalLink?.url, telegraphObject?.objectType, telegraphObject?.objectId]);
   const context = useMemo(() => ({ active: false, item, scope: currentDiscoveryScope() }), [visible, accountEpoch, item]);
-  const opening = useShareOpening(visible, item); const currentContext = useRef(context);
+  const account = currentAccountKey(); const opening = useShareOpening(visible, item), lastOpening = useRef(opening.id); const currentContext = useRef(context);
   const scheduler = useMemo(createInputRequestScheduler, []);
   const pickerVersionRef = useRef(0);
   const pickerVersion = pickerVersionRef.current;
@@ -135,34 +138,46 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   const actionVersion = actionVersionRef.current;
   const sendingRef = useRef(false);
   const nativeSharePending = useRef<(() => void) | null>(null);
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; nativeSharePending.current = null; }; }, []);
+  // An unfollow builds the page anew and takes the sheet out while it goes down. The phone then never reports that it is gone.
+  useEffect(() => () => {
+    const pending = nativeSharePending.current;
+    nativeSharePending.current = null;
+    if (pending) closeThenRun(() => {}, pending);
+  }, []);
   const isCurrent = () => context.active && currentContext.current === context && isCurrentDiscoveryScope(context.scope);
   const isCurrentPicker = () => isCurrent() && pickerActive.current && pickerVersion === pickerVersionRef.current;
   const isCurrentAction = () => isCurrentPicker() && actionVersion === actionVersionRef.current;
 
-  const deliveryEpoch = useRef(0);
-  // Normal iOS dismissal retires the picker, but the queued system action
-  // belongs to this opening only. Reopening or changing the item retires it.
   useLayoutEffect(() => {
-    if (visible || currentContext.current.item !== item) deliveryEpoch.current++;
+    if (visible) lastShown.set(shareUrl, {});
   }, [context]);
 
   function prepareShare() {
-    const epoch = deliveryEpoch.current;
+    const shown = lastShown.get(shareUrl);
     const link = linkOnly ? canonicalMediaLink(shareUrl) : null;
     const source = linkOnly ? (link?.objectType === 'POST' ? link.objectId : null) : postId;
     const reference = telegraphObject?.objectType === 'POST' ? telegraphObject.objectId : null;
     const conflict = !!reference && source !== reference;
-    const permission = source && !conflict ? capturePostShare(source) : null;
-    const current = () => mounted.current && deliveryEpoch.current === epoch
-      && isCurrentDiscoveryScope(context.scope) && (!permission || permission.isCurrent());
+    const capture = () => (source && !conflict ? capturePostShare(source) : null);
+    let scope = context.scope, permission = capture();
+    const sameLogin = captureSameLogin();
+    /** Neither this item's sheet came up again nor another login, also when the page with the sheet was built anew meanwhile.
+     * A sheet that was given another item ends it too. */
+    const here = () => lastShown.get(shareUrl) === shown && currentContext.current.item === item && sameLogin();
+    const current = () => here() && isCurrentDiscoveryScope(scope) && (!permission || permission.isCurrent());
     const allowed = async (repost: boolean) => {
       if (!current() || conflict) return false;
       if (!source) return linkOnly;
       return !!permission && await permission.check(repost) && current();
     };
-    return {current, allowed};
+    /** For a row of the menu. An unfollow, block or mute answered meanwhile makes the answer stale: the server is asked once more. */
+    const allowedNow = async (repost: boolean) => {
+      if (await allowed(repost)) return true;
+      if (current() || !here()) return false;
+      scope = currentDiscoveryScope(); permission = capture();
+      return allowed(repost);
+    };
+    return {current, allowed, here, allowedNow};
   }
 
   function shareUnavailable() {
@@ -187,13 +202,14 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
   /** Also from a send that began before Discovery changed, as long as it is still this opening. */
   function closeOpening() {
+    const shown = opening.stillHere();
     opening.close();
     currentContext.current.active = false;
     pickerActive.current = false;
     pickerVersionRef.current++;
     resetSearch();
     setThreads([]);
-    onClose();
+    if (shown) onClose();
   }
 
   function closePicker() {
@@ -210,8 +226,11 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   useLayoutEffect(() => {
     currentContext.current = context;
     context.active = visible;
-    // Only Discovery changed while a share is on its way: the sheet waits for the answer with its choice intact.
-    if (opening.isSending()) {
+    const sameOpening = lastOpening.current === opening.id;
+    lastOpening.current = opening.id;
+    // Only Discovery changed. While a share is on its way the sheet waits for the answer with its choice intact, and the
+    // form of a save keeps its words.
+    if (opening.isSending() || (sameOpening && (mode === 'memory' || mode === 'highlight'))) {
       setUserResults([]);
       setSearchingUsers(false);
       findPeople(threadSearch); // who may be found can have changed
@@ -305,7 +324,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
   /** Search and Back are locked during a send, so while the sheet is open nothing the person did explains the stop: a mute elsewhere, or a sign-in that could not be renewed. */
   function stoppedBeforeSending() {
-    if (opening.stillHere()) showAlert('Could not send', 'Nothing was sent. Please try again.');
+    if (opening.notClosed()) showAlert('Could not send', 'Nothing was sent. Please try again.');
   }
 
   async function sendToChat(threadId: string, knownEncryption: boolean | undefined, source: ReturnType<typeof prepareShare>): Promise<SharedCardSend> {
@@ -346,7 +365,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       }
       const threadId = threadRes.data.threadId;
       const msgRes = await sendToChat(threadId, undefined, source); // the list may be from before this chat was encrypted
-      const here = opening.stillHere();
+      const here = opening.notClosed();
       if (here && msgRes.state === 'sent') {
         onShareSuccess?.('dm');
         closeOpening();
@@ -354,7 +373,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       } else if (here && msgRes.state === 'waiting') closeOpening();
       if (msgRes.state !== 'sent') tellNotSent(msgRes, threadId); else if (msgRes.earlier) tellAlreadyThere(msgRes.earlier); // also after the sheet was closed
     } catch {
-      if (opening.stillHere()) showAlert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.notClosed()) showAlert('Could not send', 'Something went wrong. Please try again.');
     } finally {
       if (endSend()) {
         sendingRef.current = false;
@@ -367,17 +386,16 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     if (!isCurrent() || !shareUrl) return;
     const source = prepareShare();
     const present = async () => {
-      if (!source.current()) return;
-      if (!await source.allowed(false)) {
-        if (source.current()) shareUnavailable();
+      if (!await source.allowedNow(false)) {
+        if (source.here()) shareUnavailable();
         return;
       }
-      if (!source.current()) return;
+      // The pages behind are not held for so long: an iPhone says nothing when an app was chosen in its sheet and left again.
       try {
         const result = await Share.share(withLink(linkOnly ? '' : 'Check out this post on Rumazi!', shareUrl));
-        if (source.current() && result.action === Share.sharedAction) onShareSuccess?.('external');
+        if (source.here() && result.action === Share.sharedAction) onShareSuccess?.('external');
       } catch {
-        if (source.current()) showAlert('Could not open sharing', 'Please try again, or use Copy Link.');
+        if (source.here()) showAlert('Could not open sharing', 'Please try again, or use Copy Link.');
       }
     };
     // UIKit cannot present a second controller while this sheet is dismissing.
@@ -397,13 +415,11 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     if (!isCurrent() || linkOnly) return;
     const source = prepareShare();
     const navigate = async () => {
-      if (!await source.allowed(true)) {
-        if (source.current()) shareUnavailable();
+      if (!await source.allowedNow(true)) {
+        if (source.here()) shareUnavailable();
         return;
       }
-      if (source.current()) {
-        router.push({ pathname: '/create', params: { sharePostId: postId } });
-      }
+      router.push({ pathname: '/create', params: { sharePostId: postId } });
     };
     if (Platform.OS === 'ios') nativeSharePending.current = navigate;
     handleClose();
@@ -414,14 +430,13 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     if (!isCurrent() || !shareUrl) return;
     const source = prepareShare();
     handleClose();
-    if (!await source.allowed(false)) {
-      if (source.current()) shareUnavailable();
+    if (!await source.allowedNow(false)) {
+      if (source.here()) shareUnavailable();
       return;
     }
-    if (!source.current()) return;
     try {
       await Clipboard.setStringAsync(shareUrl);
-      if (!source.current()) return;
+      if (!source.here()) return;
       onShareSuccess?.('copy_link');
       if (Platform.OS === 'android') {
         ToastAndroid.show('Link copied', ToastAndroid.SHORT);
@@ -429,7 +444,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
         showAlert('Copied', linkOnly ? 'Link copied to clipboard.' : 'Post link copied to clipboard.');
       }
     } catch (_) {
-      if (source.current()) showAlert('Error', 'Could not copy link. Please try again.');
+      if (source.here()) showAlert('Error', 'Could not copy link. Please try again.');
     }
   }
 
@@ -443,7 +458,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     try {
       const source = prepareShare();
       const res = await sendToChat(selectedId, listedEncryption(thread), source);
-      const here = opening.stillHere();
+      const here = opening.notClosed();
       if (here && res.state === 'sent') {
         onShareSuccess?.(targetForThread(thread.threadType));
         closeOpening();
@@ -451,7 +466,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       } else if (here && res.state === 'waiting') closeOpening();
       if (res.state !== 'sent') tellNotSent(res, selectedId); else if (res.earlier) tellAlreadyThere(res.earlier); // also after the sheet was closed
     } catch {
-      if (opening.stillHere()) showAlert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.notClosed()) showAlert('Could not send', 'Something went wrong. Please try again.');
     } finally {
       if (endSend()) {
         sendingRef.current = false;
@@ -471,29 +486,31 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       testID="share-sheet"
     >
         {(mode === 'memory' || mode === 'highlight') && !linkOnly ? <PostSaveDestinationPanel
-          key={`${context.scope.viewer}:${postId}:${mode}`}
+          key={`${account}:${postId}:${mode}`}
           postId={postId}
           destination={mode}
-          active={visible && isCurrent()}
+          active={visible && opening.stillHere()}
           onCancel={() => { if (isCurrent()) setMode('menu'); }}
           onSaved={(result) => {
-            if (!isCurrent()) return;
+            if (currentAccountKey() !== account) return;
             const destination = mode === 'memory' ? 'Memory' : 'Highlight';
-            const scope = context.scope;
+            const sameLogin = captureSameLogin();
             const confirm = () => {
-              if (!mounted.current || !isCurrentDiscoveryScope(scope)) return;
+              if (!sameLogin()) return;
               if (result.memoryId) {
                 Alert.alert('Saved', 'Added to your Memory.', [
                   { text: 'Done', style: 'cancel' },
                   { text: 'Open Memory', onPress: () => {
-                    if (mounted.current && isCurrentDiscoveryScope(scope)) router.push(`/memory/${result.memoryId}` as never);
+                    if (sameLogin()) router.push(`/memory/${result.memoryId}` as never);
                   } },
                 ]);
               } else showAlert('Saved', `Added to your ${destination}.`);
             };
-            if (Platform.OS === 'ios') nativeSharePending.current = confirm;
-            handleClose();
-            if (Platform.OS !== 'ios') confirm();
+            // Told also when the sheet was closed or taken out meanwhile.
+            const waits = Platform.OS === 'ios' && opening.stillHere();
+            if (waits) nativeSharePending.current = confirm;
+            if (opening.stillHere()) closeOpening();
+            if (!waits) confirm();
           }}
         /> : mode === 'menu' ? (
           <>

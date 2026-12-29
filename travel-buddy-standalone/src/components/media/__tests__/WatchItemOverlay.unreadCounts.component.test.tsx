@@ -17,6 +17,9 @@ import React from 'react';
 import { Share, View } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+jest.mock('../../../services/posts.ts', () => ({ // the server says that the post may be shared
+  ...jest.requireActual('../../../services/posts.ts'), capturePostShare: () => ({ check: async () => true, isCurrent: () => true }),
+}));
 // NOTE: intentional exhaustive stub — navigation is not under test.
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn() },
