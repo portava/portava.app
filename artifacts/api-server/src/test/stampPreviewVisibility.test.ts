@@ -15,6 +15,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http, { createServer } from "node:http";
 import express from "express";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { shareableShowcase } from "../services/passport/publicPrints.js";
@@ -417,8 +418,8 @@ describe("personalized stamps", () => {
     const addr = server.address() as import("net").AddressInfo;
     const url = `http://127.0.0.1:${addr.port}/stamps/${STAMP_PUBLIC}`;
     const headers = { "content-type": "application/json", authorization: "Bearer style-test" };
-    _setTestClient(client as any, true);
-    _setTestServiceClient(client as any);
+    _setTestClient(client, true);
+    _setTestServiceClient(client as unknown as SupabaseClient);
     try {
       const read = await fetch(url, { headers });
       assert.equal(read.status, 200);
@@ -442,8 +443,8 @@ describe("personalized stamps", () => {
       assert.deepEqual(state.user_stamps, baseState.user_stamps);
     } finally {
       const restored = makeClient(baseState);
-      _setTestServiceClient(restored as any);
-      _setTestClient(restored as any, true);
+      _setTestServiceClient(restored as unknown as SupabaseClient);
+      _setTestClient(restored, true);
     }
   });
 
