@@ -133,7 +133,8 @@ describe("the routes", () => {
   };
   /** The notice goes out beside the answer: wait for it. */
   const arrived = async (count: number) => { for (let i = 0; i < 100 && notices(store).length < count; i += 1) await new Promise((r) => setTimeout(r, 5)); return notices(store); };
-  const quiet = async () => { await new Promise((r) => setTimeout(r, 60)); assert.deepEqual(notices(store), []); };
+  /** Nothing new after the `had` ones. They stay where they are: what the person has heard decides what is news. */
+  const quiet = async (had = 0) => { await new Promise((r) => setTimeout(r, 60)); assert.deepEqual(notices(store).slice(had), []); };
   const refused = (res: { status: number; body: any }) => assert.deepEqual([res.status, res.body.error], [500, "db_error"]);
   const down = (table: string, op: string) => ({ [table]: { message: "down", ops: [op] } });
   before(async () => {
@@ -170,15 +171,13 @@ describe("the routes", () => {
     const [no] = await arrived(1);
     assert.deepEqual([no.user_id, no.event_type, no.action_url], [ME, "rent_buddy.application_rejected", "/(rent-a-buddy)/buddy-dashboard"]);
     assert.doesNotMatch(JSON.stringify(no), /private note/, "the note is for the administrators");
-    notices(store).length = 0;
-    assert.equal((await call("PATCH", path, { status: "rejected" }, ADMIN)).status, 200); await quiet();
+    assert.equal((await call("PATCH", path, { status: "rejected" }, ADMIN)).status, 200); await quiet(1);
 
     use(waiting()); const yes = await call("PATCH", path, { status: "approved" }, ADMIN);
     assert.equal(yes.status, 200, JSON.stringify(yes.body));
     assert.deepEqual((await arrived(2)).map((n) => [n.user_id, n.event_type]).sort(), [[ME, "rent_buddy.application_approved"], [id(2), "rent_buddy.waitlist_match"]]);
-    notices(store).length = 0; // an active Buddy whose categories are saved again
-    store._store.rent_buddy_profiles[0].status = "active";
-    assert.equal((await call("PATCH", path, { status: "approved", approvedCategories: ["city"] }, ADMIN)).status, 200); await quiet();
+    store._store.rent_buddy_profiles[0].status = "active"; // an active Buddy whose categories are saved again
+    assert.equal((await call("PATCH", path, { status: "approved", approvedCategories: ["city"] }, ADMIN)).status, 200); await quiet(2);
 
     use(waiting(down("rent_buddy_applications", "update"))); refused(await call("PATCH", path, { status: "rejected" }, ADMIN)); await quiet();
     use(waiting(down("rent_buddy_profiles", "upsert"))); refused(await call("PATCH", path, { status: "approved" }, ADMIN)); await quiet();
@@ -194,8 +193,7 @@ describe("the routes", () => {
     for (const key of Object.keys(errors)) delete errors[key];
     assert.equal((await call("PATCH", path, { status: "rejected" }, ADMIN)).status, 200);
     assert.deepEqual((await arrived(1)).map((n) => [n.user_id, n.event_type]), [[ME, "rent_buddy.application_rejected"]]);
-    notices(store).length = 0;
-    assert.equal((await call("PATCH", path, { status: "rejected" }, ADMIN)).status, 200); await quiet();
+    assert.equal((await call("PATCH", path, { status: "rejected" }, ADMIN)).status, 200); await quiet(1);
   });
 
   it("R2a: the Buddy page of a rejected applicant says so, a Buddy stays one, and applying again is under review", async () => {

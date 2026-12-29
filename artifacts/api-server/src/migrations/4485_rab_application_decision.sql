@@ -19,13 +19,16 @@
 --   admin_id    who presses
 --   status      approved, rejected or under_review
 --   notes       their words, or null
---   decide      true: the application gets this decision. false: it has it already
+--   decide      true: the application gets this decision and these words. One that it has already gets the words alone: who
+--               decided, and when, stays. false: neither
 --   page        what the page gets, or null: any of city, categories, languages, status, admin_status. Without a page one
 --               is made of it
 --   record      true: this press is a decision of its own and goes on record
 --
 -- A decision from before this file may be without a record. The first press that writes something puts it on record, in the
--- name and the words of whoever made it, before it is replaced: that is the one record such a decision gets.
+-- name and the words of whoever made it, before it is replaced: that is the one record such a decision gets. It has the time
+-- of the decision when this press opens or closes the page, and otherwise the time at which it is written: from that the
+-- server knows whether the decision may still be news to the person.
 -- A record has the id that recordDecision of the server gives it, so that a server without this function finds it as well.
 --
 -- Locks: the account of the applicant, the application, the page. The deletion of an account takes them in this order, and
@@ -63,7 +66,7 @@ BEGIN
   IF missing IS NOT NULL THEN RAISE EXCEPTION 'PRECONDITION FAILED (4485): a unique key that this function needs is missing (%)',missing; END IF;
   -- Nothing is replaced that is not the text of this file.
   SELECT string_agg(md5(prosrc),',') INTO installed FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname='rab_decide_application';
-  IF installed<>'a916ae85bad6ff069e1393cfaf1c4836' THEN
+  IF installed<>'093c96abe32428a6889570cbc2a68da0' THEN
     RAISE EXCEPTION 'PRECONDITION FAILED (4485): rab_decide_application is not a text this file knows (found %)',installed;
   END IF;
 END
@@ -122,7 +125,8 @@ BEGIN
 
   IF (p_decision->>'decide')::boolean THEN
     UPDATE public.rent_buddy_applications SET status=decision::public.rent_buddy_application_status,review_notes=p_decision->>'notes',
-      reviewed_by=(p_decision->>'admin_id')::uuid,reviewed_at=at,updated_at=at WHERE id=p_application;
+      reviewed_by=CASE WHEN app.status::text=decision THEN reviewed_by ELSE (p_decision->>'admin_id')::uuid END,
+      reviewed_at=CASE WHEN app.status::text=decision THEN reviewed_at ELSE at END,updated_at=at WHERE id=p_application;
   END IF;
 
   -- The decision that was there and has no record, and then this one. Of one without a time nobody knows who made it or when:
@@ -133,7 +137,8 @@ BEGIN
         d.admin_id,'application',p_application::text,'status_changed_to_'||d.status,d.notes,d.written
       FROM (
         SELECT app.status::text,app.reviewed_at,CASE WHEN app.reviewed_at IS NULL THEN coalesce(app.reviewed_by,(p_decision->>'admin_id')::uuid) ELSE app.reviewed_by END,
-            CASE WHEN app.reviewed_at IS NULL THEN coalesce(app.review_notes,p_decision->>'notes') ELSE app.review_notes END,now()
+            CASE WHEN app.reviewed_at IS NULL THEN coalesce(app.review_notes,p_decision->>'notes') ELSE app.review_notes END,
+            coalesce(CASE WHEN wanted ? 'status' THEN app.reviewed_at END,now())
           WHERE NOT (state->>'recorded')::boolean AND app.status<>'pending'
             AND (app.reviewed_at IS NOT NULL OR (app.status::text=decision AND NOT (p_decision->>'record')::boolean))
         UNION ALL SELECT decision,at,(p_decision->>'admin_id')::uuid,p_decision->>'notes',at WHERE (p_decision->>'record')::boolean
@@ -149,7 +154,7 @@ GRANT EXECUTE ON FUNCTION public.rab_decide_application(uuid,jsonb,jsonb) TO ser
 
 DO $post$
 BEGIN
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_decide_application(uuid,jsonb,jsonb)'::regprocedure)<>'a916ae85bad6ff069e1393cfaf1c4836' THEN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_decide_application(uuid,jsonb,jsonb)'::regprocedure)<>'093c96abe32428a6889570cbc2a68da0' THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4485): the function was not written as expected';
   END IF;
   IF EXISTS (SELECT FROM pg_proc f CROSS JOIN LATERAL aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) g

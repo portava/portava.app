@@ -17,7 +17,7 @@ import { checkRentBuddyAccess } from "./rentABuddyRollout.js";
 import { isPrivatePlace } from "../lib/rentBuddyPublicPlace.js"; import { LONGEST_PLACE, insertWithPlace, placeIn, placeOf } from "../lib/rentBuddyMeetingPlace.js";
 import { normalizeLaunchControlKey, upsertLaunchControlRow } from "../lib/rentBuddyLaunchControls.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
-import { notifyWaitlistedTravelers, tellBuddyPerson } from "../services/notifications/buddyNotices.js";
+import { decidedLongAgo, tellDecision, tellReopened } from "../services/notifications/buddyDecisionNotice.js";
 import { affectedRows } from "../lib/affectedRows.js"; import { stopPaymentsOf } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
 
 const router = Router();
@@ -1016,22 +1016,22 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/approve", asyncHandler(async (
       admin_status: "active",
       status: "active",
       training_completed: true,
-      updated_at: new Date().toISOString(),
+      updated_at: before.at,
     })
     .eq("id", buddyId).eq("status", before.status).eq("admin_status", before.admin_status).neq("risk_hold", true)
     .select().maybeSingle();
 
   if (error) return sendError(res, "db_error", error.message); if (!data) return answerBuddyMeanwhile(res, serviceClient, buddyId, ["active", "active"], "admin");
 
+  const isNew = before.status !== "active" || before.admin_status !== "active" || !await decidedLongAgo(serviceClient, (data as any).user_id, "approved"); // read before this press is on record
   await serviceClient.from("rent_buddy_admin_actions").insert({
     admin_id: auth.user.id,
     target_type: "buddy",
     target_id: buddyId,
-    action: "approved",
+    action: "approved", created_at: (data as any).updated_at, // when the page was opened: a colleague may have rejected it since
     notes: note ?? null,
-  }); const news = before.status !== "active" || before.admin_status !== "active"; // told once, not each time it is saved again
-  if (news) void tellBuddyPerson(serviceClient, (data as any).user_id, "application_approved", buddyId);
-  if (news) void notifyWaitlistedTravelers(serviceClient, data as any);
+  });
+  await tellDecision(serviceClient, (data as any).user_id, "approved", buddyId, { isNew, moved: before.status !== "active" || before.admin_status !== "active" }); // and with them the people who wait for a Buddy there
 
   return res.json({ buddy: data });
 }));
@@ -1057,23 +1057,23 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/reject", asyncHandler(async (r
   // set, so rejecting an already-active profile left status:"active" — and the
   // status-only helper requireBuddyProfile treats that as bookable, meaning a
   // rejected buddy stayed live to any surface that checks status alone.
-  const before = await buddyAsRead(res, serviceClient, buddyId); if (!before) return;
+  const before = await buddyAsRead(res, serviceClient, buddyId); if (!before) return; const repeated = before.status === "rejected" && before.admin_status === "rejected" && !before.applied; // the page keeps the time of the rejection that stands
   const { data, error } = await serviceClient.from("rent_buddy_profiles")
-    .update({ admin_status: "rejected", status: "rejected", updated_at: new Date().toISOString() })
+    .update({ admin_status: "rejected", status: "rejected", ...(repeated ? {} : { updated_at: before.at }) })
     .eq("id", buddyId).eq("status", before.status).eq("admin_status", before.admin_status)
     .select().maybeSingle();
 
   if (error) return sendError(res, "db_error", error.message);
   if (!data) return answerBuddyMeanwhile(res, serviceClient, buddyId, ["rejected", "rejected"], "admin");
 
+  const moved = before.applied || !["rejected", "suspended"].includes(before.status), isNew = moved || before.status !== "rejected" || !await decidedLongAgo(serviceClient, (data as any).user_id, "rejected"); await tellDecision(serviceClient, (data as any).user_id, "rejected", buddyId, { isNew, moved }); // before this press is on record
   await serviceClient.from("rent_buddy_admin_actions").insert({
     admin_id: auth.user.id,
     target_type: "buddy",
     target_id: buddyId,
-    action: "rejected",
+    action: "rejected", ...(repeated ? {} : { created_at: (data as any).updated_at }), // as with Approve
     notes: reason ?? null,
   });
-  if (before.status !== "rejected") void tellBuddyPerson(serviceClient, (data as any).user_id, "application_rejected", buddyId); // told once
 
   return res.json({ buddy: data });
 }));
@@ -1098,7 +1098,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/unsuspend", asyncHandler(async
 
   const before = await buddyAsRead(res, serviceClient, buddyId); if (!before) return; const hold = before.risk_hold === true, unseen = holdNotSeen(req.body?.riskHold, before); if (unseen) return res.status(409).json({ error: "invalid_state", message: unseen });
   const { data, error } = await serviceClient.from("rent_buddy_profiles")
-    .update({ admin_status: "active", status: "active", risk_hold: false, updated_at: new Date().toISOString() }) // the hold is lifted with it, for whoever has read it
+    .update({ admin_status: "active", status: "active", risk_hold: false, updated_at: before.at }) // the hold is lifted with it, for whoever has read it
     .eq("id", buddyId).eq("status", before.status).eq("admin_status", before.admin_status).neq("risk_hold", !hold)
     .select().maybeSingle();
 
@@ -1109,10 +1109,10 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/unsuspend", asyncHandler(async
     admin_id: auth.user.id,
     target_type: "buddy",
     target_id: buddyId,
-    action: "unsuspended",
+    action: "unsuspended", created_at: (data as any).updated_at, // as with Approve
     notes: hold ? [note, HOLD_LIFTED].filter(Boolean).join(" ") : note ?? null,
   });
-
+  await tellReopened(serviceClient, (data as any).user_id, buddyId);
   return res.json({ buddy: data, ...await stillClosedNote(serviceClient, (data as any).user_id) });
 }));
 
@@ -2462,12 +2462,13 @@ function toOwnBuddyProfileRow(row: any) {
  */
 const ADMIN_ONLY_SAFETY_EVENT = "venue_scam_complaint";
 
-/** The two states an administrator decides on, or null once it is answered that there is no such page. */
-async function buddyAsRead(res: any, serviceClient: any, buddyId: string): Promise<{ status: string; admin_status: string; risk_hold?: boolean } | null> {
-  const { data, error } = await serviceClient.from("rent_buddy_profiles").select("status, admin_status, risk_hold").eq("id", buddyId).maybeSingle();
-  if (error) sendError(res, "db_error", error.message);
+/** The two states an administrator decides on, the time of a decision that is made now (`at`) and whether the person applied again since the page was written (`applied`), or null once it is answered that there is no such page. */
+async function buddyAsRead(res: any, serviceClient: any, buddyId: string): Promise<{ status: string; admin_status: string; risk_hold?: boolean; at: string; applied: boolean } | null> {
+  const { data, error } = await serviceClient.from("rent_buddy_profiles").select("user_id, status, admin_status, risk_hold, updated_at").eq("id", buddyId).maybeSingle();
+  const time = data?.user_id ? await decisionTime(serviceClient, data.user_id) : { at: timeAfter(data?.updated_at), sent: null, error: null }, unread = error ?? time.error; // nobody: they deleted their account
+  if (unread) sendError(res, "db_error", unread.message);
   else if (!data) res.status(404).json({ error: "not_found" });
-  return error ? null : data;
+  return unread || !data ? null : { ...data, at: time.at, applied: Date.parse(time.sent ?? "") > Date.parse(data.updated_at) };
 }
 
 /** Nothing was written: somebody else changed the page after this request had read it. The state that was asked for is an answer, any other a refusal. */
@@ -2484,7 +2485,7 @@ async function answerBuddyMeanwhile(res: any, serviceClient: any, id: string, wa
     : "Your Buddy profile was changed meanwhile, so nothing was saved. Look at it again before you decide." });
 }
 
-import { HOLD_LIFTED, holdNotSeen, pageClosedBy, stillClosedNote } from "./rentABuddy.js"; import { invalidateGcCache, writeAuditLog } from "./rentABuddyRollout.js"; // at the foot: every cited line above keeps its number
+import { HOLD_LIFTED, decisionTime, holdNotSeen, pageClosedBy, stillClosedNote, timeAfter } from "./rentABuddy.js"; import { invalidateGcCache, writeAuditLog } from "./rentABuddyRollout.js"; // at the foot: every cited line above keeps its number
 
 /** Stops all bookings everywhere, or lifts that. The booking gate reads it before the control of any place. The row is made when it is missing. */
 async function pauseAllBookings(sc: any, adminId: string, paused: boolean): Promise<{ error: { message: string } | null }> {

@@ -42,6 +42,7 @@ function makeFakeClient() {
       update() { return b; },
       upsert(data: any) { upsertPayload = data; return b; },
       eq(col: string, val: any) { filters.push([col, val]); return b; },
+      neq() { return b; },
       ilike() { return b; },
       gte() { return b; },
       lte() { return b; },
