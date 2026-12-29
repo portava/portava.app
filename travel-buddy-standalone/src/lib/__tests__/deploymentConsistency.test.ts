@@ -233,8 +233,9 @@ it('ships both API and share links on the matching Render service, never the mar
     const beta = profile.startsWith('beta');
     const base = beta ? 'https://rumazi-staging.onrender.com' : 'https://rumazi-production-api.onrender.com';
     assert.equal(env.EXPO_PUBLIC_API_BASE_URL, base);
-    assert.equal(env.EXPO_PUBLIC_WEB_ORIGIN, base);
-    const addresses = { supabaseUrl: env.EXPO_PUBLIC_SUPABASE_URL, apiBaseUrl: base, webOrigin: base, deploymentEnv: beta ? 'beta' : 'production' };
+    const web = beta ? base : 'https://rumazi.com'; // links carry the public domain, a beta's its own server
+    assert.equal(env.EXPO_PUBLIC_WEB_ORIGIN, web);
+    const addresses = { supabaseUrl: env.EXPO_PUBLIC_SUPABASE_URL, apiBaseUrl: base, webOrigin: web, deploymentEnv: beta ? 'beta' : 'production' };
     assert.equal(problem(addresses), null);
     assert.ok(problem({...addresses, supabaseUrl: beta ? PROD_DB : BETA_DB}));
   }

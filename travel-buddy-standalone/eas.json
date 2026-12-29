@@ -22,7 +22,7 @@
         "EXPO_PUBLIC_SUPABASE_URL": "https://ajrurzioarfkagpuxfnb.supabase.co",
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_xp3JiB50mBYHn1S_XjzOAg_rIoEqZKS",
         "EXPO_PUBLIC_API_BASE_URL": "https://rumazi-production-api.onrender.com",
-        "EXPO_PUBLIC_WEB_ORIGIN": "https://rumazi-production-api.onrender.com"
+        "EXPO_PUBLIC_WEB_ORIGIN": "https://rumazi.com"
       },
       "ios": {
         "resourceClass": "m-medium"
@@ -66,7 +66,7 @@
         "EXPO_PUBLIC_SUPABASE_URL": "https://ajrurzioarfkagpuxfnb.supabase.co",
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_xp3JiB50mBYHn1S_XjzOAg_rIoEqZKS",
         "EXPO_PUBLIC_API_BASE_URL": "https://rumazi-production-api.onrender.com",
-        "EXPO_PUBLIC_WEB_ORIGIN": "https://rumazi-production-api.onrender.com"
+        "EXPO_PUBLIC_WEB_ORIGIN": "https://rumazi.com"
       },
       "ios": {
         "resourceClass": "m-medium"

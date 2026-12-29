@@ -57,7 +57,8 @@ describe('eas.json production-backed profiles', () => {
         assert.equal(p.env?.EXPO_PUBLIC_SUPABASE_URL, PUBLISHED.EXPO_PUBLIC_SUPABASE_URL);
         assert.equal(p.env?.EXPO_PUBLIC_SUPABASE_ANON_KEY, PUBLISHED.EXPO_PUBLIC_SUPABASE_ANON_KEY);
         assert.equal(p.env?.EXPO_PUBLIC_API_BASE_URL, PUBLISHED.EXPO_PUBLIC_API_BASE_URL);
-        assert.equal(p.env?.EXPO_PUBLIC_WEB_ORIGIN, new URL(PUBLISHED.EXPO_PUBLIC_API_BASE_URL).origin);
+        assert.equal(p.env?.EXPO_PUBLIC_WEB_ORIGIN, 'https://rumazi.com'); // links carry the public domain
+        assert.equal(replitValue('userenv.production', 'EXPO_PUBLIC_WEB_ORIGIN'), 'https://rumazi.com');
       });
 
       it('names production and nothing else: no beta value, no deployment label, no secret', () => {

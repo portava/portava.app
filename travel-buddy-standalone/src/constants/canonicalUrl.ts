@@ -24,10 +24,11 @@
  *   - app.json  android.intentFilters autoVerify=true for
  *               https://rumazi.com/passport and /u
  *   - app.json  expo-router plugin origin https://rumazi.com/
+ *   - eas.json  EXPO_PUBLIC_WEB_ORIGIN of the production and preview profiles
  *
- * It is only the website: it serves no share page and no API. eas.json and
- * .env.example therefore name the Render service for both, and no build falls
- * back to this address.
+ * It is not the API: eas.json and .replit name the Render service for that. The
+ * website has to pass the share pages on to it. The beta profiles share links
+ * under their own server, which alone knows what they point at.
  *
  * ## Resolution order
  *

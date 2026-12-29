@@ -159,6 +159,8 @@ QA_ACCOUNT_EMAIL = "arxaitrading@gmail.com"
 ALLOWED_ORIGINS = "https://rumazi.com,https://www.rumazi.com,https://portava.replit.app"
 # The published Expo bundle builds every /api URL from this (no fallback). The same API as eas.json's production profile; rumazi.com is the public website.
 EXPO_PUBLIC_API_BASE_URL = "https://rumazi-production-api.onrender.com"
+# The address that shared links carry, the same as in eas.json.
+EXPO_PUBLIC_WEB_ORIGIN = "https://rumazi.com"
 
 [nix]
 channel = "stable-25_05"
