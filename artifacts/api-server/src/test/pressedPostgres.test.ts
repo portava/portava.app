@@ -156,11 +156,15 @@ test("fixture reset never retries an unrelated error, failed rollback or uncerta
 });
 
 test("a historical Memory replay repins only when both kernel changes are present", () => {
-  const order = ["4036_origin.sql", "4042_conflicts.sql", "4067_participants.sql", "4096_repin.sql"];
+  const order = ["4036_origin.sql", "4042_conflicts.sql", "4067_participants.sql", "4096_repin.sql", "4475_decisions.sql"];
   assert.deepEqual([...pressedMigrationOmissions(order, [])], []);
   assert.deepEqual(pressedMigrationOmissions(order, ["4036"]).get("4096_repin.sql"), ["4042_conflicts.sql"]);
   assert.deepEqual(pressedMigrationOmissions(order, ["4067"]).get("4096_repin.sql"), ["4067_participants.sql"]);
   assert.equal(pressedMigrationOmissions(order, ["4036"]).has("4067_participants.sql"), false);
+  for (const missing of ["4036", "4042", "4067", "4096"]) {
+    assert.deepEqual(pressedMigrationOmissions(order, [missing]).get("4475_decisions.sql"), ["4096_repin.sql"]);
+  }
+  assert.deepEqual([...pressedMigrationOmissions(order, ["4475"])], [["4475_decisions.sql", []]]);
 });
 
 test('a chain without the flights leaves out the approved deletion steps that name them, and what is built on those', () => {

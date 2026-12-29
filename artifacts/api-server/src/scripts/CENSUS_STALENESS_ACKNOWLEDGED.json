@@ -6938,7 +6938,7 @@
         "artifacts/api-server/src/test/db/rabOneChangeDecision.db.test.ts": "f64cd2cb8ff8e2a21b389c3d6ab91fff31169d56",
         "artifacts/api-server/src/test/db/rabRepeatedHourSlots.db.test.ts": "29eb7cd8b81272f80ab6741f73bacaae11841eb4",
         "artifacts/api-server/src/test/db/rabReviewOneReleaseRule.db.test.ts": "eac0a2f6ddec8d0a9b35165150308bfe915a09fc",
-        "artifacts/api-server/src/test/db/pressedLayoverDb.ts": "a7f7a244d44f9ed108fe06a3f75e3dad6b2cbe2e",
+        "artifacts/api-server/src/test/db/pressedLayoverDb.ts": "3d19c80dcb666701b4b539c4847cc48d0c5e6a80",
         "travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx": "72b46da91f3042f8980bf4c0ccaa966d7df41300"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -7196,7 +7196,8 @@
       "review20261228Catalog": "b8d59447a4. The local catalog tests now reject a disabled friendship guard and both grant changes on the link counter. Every deliberate change is rolled back.",
       "review20261228LateApproval": "21e8a69479. The approval retry test moves the synthetic notice back two days before checking that the same request does not send a second notice.",
       "review20261228AfterMerge": "6dc4aa1bd2. If another request has already cancelled, completed or archived a trip, the route checks the current state before answering a matching retry. The tests exercise concurrent answers with the trip and memory kernels on and off, both layover question settings, push parity with stamps enabled, and recording visibility after joining. The fixture cleanup also accounts for attachments, stamps and the message outbox. Checkout requests appointment protocol 1 only for a timed booking outside a layover. The server requires a FITS verdict for that protocol.",
-      "review20261228MemoryTag": "Catalog tests exercise the memory approval condition and access to the trip memory writer added in 4475. Both tests make their changes inside a transaction that rolls back. The trip membership checks are unchanged."
+      "review20261228MemoryTag": "Catalog tests exercise the memory approval condition and access to the trip memory writer added in 4475. Both tests make their changes inside a transaction that rolls back. The trip membership checks are unchanged.",
+      "review20261228MemoryReplay": "Historical fixtures that omit the 4096 memory kernel also omit its dependent migration 4475. Full replays still apply both. The trip and layover test clients are unchanged."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -10353,7 +10354,7 @@
         "artifacts/api-server/src/security/authorization-contract.json": "a959b5ac6152510f044ed66a9a1f6c348a9ebd74",
         "artifacts/api-server/src/services/airport/LayoverBuddyBooking.ts": "0733b3d912b46f9b44ca0b4b0278d868e6dd25e7",
         "artifacts/api-server/src/routes/rentABuddyRollout.ts": "84b587460d5cf74f683076cf55b532a2f484694f",
-        "artifacts/api-server/src/test/db/pressedLayoverDb.ts": "a7f7a244d44f9ed108fe06a3f75e3dad6b2cbe2e"
+        "artifacts/api-server/src/test/db/pressedLayoverDb.ts": "3d19c80dcb666701b4b539c4847cc48d0c5e6a80"
       },
       "review20261217Notifications": "The notification route still records per-device iOS capabilities at registration. Removal now checks the caller, token and registration time. Legacy cleanup, paging and receipt retries do not change airport warning timing or priority.",
       "review20261217InboxPaging": "Inbox continuation only changes the user notification list. The device capability registration and the airport warning clock, priority and escalation rules are unchanged.",
@@ -10416,7 +10417,8 @@
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: notifications.ts.",
       "review20261228CombinedLocal": "a9486f8982. Buddy booking changes now recheck the booking under lock after the existing Layover certification and blocked-date checks. Eligibility to review and timing of public release remain separate from attendance. A certified change carries its earlier terms and allowed time interval into the locked decision. The city average uses released public reviews.",
       "review20261228LastChanges": "a00760bc. The Layover test harness omits the 4471 kernel patch when its flight prerequisite is absent. The release migration order and certification rules stay intact.",
-      "review20261228Reconciliation": "a82a5c120d. The Buddy changes cover report decisions, repeat requests for a tag and withdrawal. The Layover payment and certification boundaries in this route are unchanged."
+      "review20261228Reconciliation": "a82a5c120d. The Buddy changes cover report decisions, repeat requests for a tag and withdrawal. The Layover payment and certification boundaries in this route are unchanged.",
+      "review20261228MemoryReplay": "Historical fixtures that omit the 4096 memory kernel also omit its dependent migration 4475. Full replays still apply both. The trip and layover test clients are unchanged."
     }
   ],
   "retired": [
