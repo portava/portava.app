@@ -18,15 +18,15 @@ class PlanTests(unittest.TestCase):
         result = pf.inspect()
         self.assertEqual(result["errors"], [])
         self.assertEqual((result["forward"], result["reverse"]), (151, 150))
-        self.assertEqual(result["approved_forward"], 144)
-        self.assertEqual(result["qualification_only"], ["4463", "4464", "4465", "4493", "4494", "4495", "4496"])
+        self.assertEqual(result["approved_forward"], 151)
+        self.assertEqual(result["qualification_only"], [])
         self.assertEqual(result["paired"], ["4362", "4387"])
         self.assertEqual(result["refused"], ["4386", "4392", "4393", "4394"])
         self.assertEqual([v.split(".")[0] for v in result["restore_versions"]], ["16", "17"])
         self.assertTrue(result["release_hold"] and result["requires_backup"])
 
     def test_qualification_does_not_approve_an_edited_list(self):
-        name = "dec29-with-4485.csv"
+        name = "dec29-through-4496.csv"
         changed = (pf.ROOT / pf.CROSS / name).read_bytes().replace(b"4492_rab", b"4493_rab")
         self.assertNotEqual(pf.sha256(changed).hexdigest(), pf.QUALIFICATION_PIN)
 
@@ -48,7 +48,7 @@ class PlanTests(unittest.TestCase):
                 return changed if path.name == name else (pf.ROOT / path).read_bytes()
 
             digest = pf.sha256(changed).hexdigest()
-            with patch.object(pf, "APPROVED_PIN", digest):
+            with patch.object(pf, "PRIOR_144_PIN", digest):
                 with self.assertRaisesRegex(ValueError, "approved rows changed"):
                     pf.inspect(read=read)
 
@@ -59,18 +59,18 @@ class PlanTests(unittest.TestCase):
         def read(path):
             return changed if path.name == name else (pf.ROOT / path).read_bytes()
 
-        approved = (pf.ROOT / pf.CROSS / "dec29-with-4485.csv").read_bytes()
-        self.assertEqual(pf.sha256(approved).hexdigest(), pf.APPROVED_PIN)
-        with self.assertRaisesRegex(ValueError, "qualification plan differs"):
-            pf.inspect(read=read)
+        with patch.object(pf, "APPROVED_PIN", pf.sha256(changed).hexdigest()):
+            with self.assertRaisesRegex(ValueError, "qualification plan differs"):
+                pf.inspect(read=read)
 
-    def test_unapproved_changes_cannot_replace_a_prior_row(self):
+    def test_151_files_preserve_prior_rows_and_add_only_stamp_and_discovery(self):
         name = "dec29-through-4496.csv"
         original = (pf.ROOT / pf.CROSS / name).read_bytes()
         for changed in (original.replace(b"4485_rab", b"4486_rab"), original.replace(b"4494_coalesce", b"4468_coalesce")):
             def read(path):
                 return changed if path.name == name else (pf.ROOT / path).read_bytes()
-            with patch.object(pf, "QUALIFICATION_PIN", pf.sha256(changed).hexdigest()):
+            digest = pf.sha256(changed).hexdigest()
+            with patch.object(pf, "APPROVED_PIN", digest), patch.object(pf, "QUALIFICATION_PIN", digest):
                 with self.assertRaisesRegex(ValueError, "approved rows changed"):
                     pf.inspect(read=read)
 

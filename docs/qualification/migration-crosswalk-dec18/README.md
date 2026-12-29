@@ -1,6 +1,6 @@
 # Migration crosswalk: PR 827 and PR 832, December 18
 
-**Production and beta held.** The owner approved the [ordered 144-file list](dec29-with-4485.csv) after [local qualification of 4485](dec29-with-4485.md). The [151-file local qualification](dec29-through-4496.md) adds the stamp trio and four renumbered Discovery migrations. Approval remains at 144 files. See [the approval boundary](#approved-file-list-and-release-hold) and [rollback order](#what-stops-a-rollback-on-a-database-in-use).
+**Production and beta held.** The owner approved the [ordered 151-file list](dec29-through-4496.csv) after [local qualification of the stamp and Discovery migrations](dec29-through-4496.md). See [the approval boundary](#approved-file-list-and-release-hold) and [rollback order](#what-stops-a-rollback-on-a-database-in-use).
 
 Roadmap 36 and 387. This compares the 53 migrations that exist only in PR 827 (`6417cb3cc`, files 4044 to 4096) with the 189 that exist only in the release branch (`9d4f743c2`, files 4075, 4076 and 4200 to 4390). Both trees share the same 901 migrations through 4043. On December 18 the owner decided D1: PR 827's limits on four server permissions stay. `ORDER_OVERRIDES.json` therefore leaves release 4383 out, so 188 of the 189 files run.
 
@@ -67,7 +67,9 @@ Two results needed a second look, and neither came from a migration order:
 
 ### Approved file list and release hold
 
-On December 29, 2026, the owner approved the [ordered 144-file list](dec29-with-4485.csv) with SHA-256 `4279c72076706aeb29a6f0bdb3b5046a4b771b64bfa441a8ce1a223109fc3657`. The [decision and local rehearsals](dec29-with-4485.md) cover the revised Buddy decision migration at position 142. This list replaces the earlier 143-file list for the release check. The [expanded deployment proposal](dec29-proposal-with-4485.csv), production and beta remain on hold.
+On December 29, 2026, the owner approved the [ordered 151-file list](dec29-through-4496.csv) with SHA-256 `6a6ca3966ef599cffe68c7371832f623dd70b194c13fa4993593105ece0f244c`. The [decision and rehearsals](dec29-through-4496.md) cover the earlier 144 entries, stamp migrations 4463–4465 and Discovery migrations 4493–4496. The [deployment proposal](dec29-proposal-4496.csv), production and beta remain on hold.
+
+Earlier on December 29, 2026, the owner approved the [ordered 144-file list](dec29-with-4485.csv) with SHA-256 `4279c72076706aeb29a6f0bdb3b5046a4b771b64bfa441a8ce1a223109fc3657`. The [decision and local rehearsals](dec29-with-4485.md) cover the revised Buddy decision migration at position 142. This list replaced the earlier 143-file list for the release check. The [expanded deployment proposal](dec29-proposal-with-4485.csv), production and beta remain on hold.
 
 Earlier on December 29, the owner approved the [ordered 143-file list](dec29-through-4492.csv) with SHA-256 `06e80b26d15cf2e4e4a790a6f9f94fd61895c0c03c320b27cab2449f89a779ca`. That decision replaced the 136-file list for the release check. The [seven additions and recovery limits](dec29-through-4492.md) are recorded separately. The [deployment proposal](dec29-proposal-4492.csv), production and beta remain on hold.
 
@@ -662,7 +664,7 @@ It does not compare what a trigger function in turn uses, columns, constraints a
 
 ### What stops a rollback on a database in use
 
-For the [151-file candidate](dec29-through-4496.md#recovery), first reverse 4496, 4495, 4494 and 4493. Insert 4465, 4464 and 4463 after 4467 in the sequence below. Pause the affected writers and check which receipts predate the change. Each reversal checks its receipt and refuses a mismatch.
+For the [approved 151-file list](dec29-through-4496.md#recovery), first reverse 4496, 4495, 4494 and 4493. Insert 4465, 4464 and 4463 after 4467 in the sequence below. Pause the affected writers and check which receipts predate the change. Each reversal checks its receipt and refuses a mismatch.
 
 | Candidate addition | What stops reversal or survives it |
 | --- | --- |
@@ -674,7 +676,7 @@ For the [151-file candidate](dec29-through-4496.md#recovery), first reverse 4496
 | 4464 | Any style row, an outstanding 4465 receipt or a changed constraint. Restore the original style check. |
 | 4463 | Any style row, later stamp receipts or a changed save function or table. Remove the empty schema only. |
 
-**December 29 file list, release held.** The [144-file rehearsal](dec29-with-4485.md) adds 4485 and preserves the original 4467 receipt.
+**Earlier December 29 sequence.** The [144-file rehearsal](dec29-with-4485.md) adds 4485 and preserves the original 4467 receipt.
 The 4485 reversal and the seven additions in the [143-file rehearsal](dec29-through-4492.md) ran on both engines. The same four older scripts refused. Full backup recovery remains necessary.
 On the disposable combined database,
 the reverse order starts with 4492, 4491, 4485, 4484, 4483, 4482, 4481, 4480, 4479, 4478, 4477, 4476, 4475,
@@ -902,8 +904,8 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | `rollback-files.mjs` | Which rollback script belongs to a migration, the settings that say its writers are paused, and the two orders that guides write down |
 | `run-again-and-return.mjs` | On a copy of a replay: run the newest files a second time, then take them back newest first, and in each order a guide writes down, and let the planner put them back. It says what each rollback leaves behind. Not part of the workflow. Start the server with `cron.database_name=postgres`, or it cannot be copied |
 | [Proposal generator](propose-plan.mjs) | Rebuild the held [deployment proposal](dec29-proposal-with-4485.csv) from a completed rehearsal |
-| [Plan verifier](verify-release-plan.mjs) | Compare the run with the approved 144-file list and the separate qualification pin |
-| [Qualification tests](verify-qualification-plan.test.mjs) | Hold the current files and both local rehearsals to the [144-file qualification](dec29-with-4485.csv) |
+| [Plan verifier](verify-release-plan.mjs) | Compare the run with the approved 151-file list and the separate qualification pin |
+| [Qualification tests](verify-qualification-plan.test.mjs) | Hold the current files and both local rehearsals to the [151-file qualification](dec29-through-4496.csv) |
 
 ## Runs
 

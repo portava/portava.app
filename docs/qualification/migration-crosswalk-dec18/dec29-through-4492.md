@@ -40,4 +40,4 @@ node --test "$x"/verify-qualification-plan.test.mjs "$x"/verify-release-plan.tes
 python3 -B docs/qualification/reliability-dec28/preflight.py
 ```
 
-The commands above check the current [144-file approval](dec29-with-4485.md) and preserve this 143-file list and its rollback records as history. The local checks do not authorize a deployment.
+The commands above check the current [151-file approval](dec29-through-4496.md) and preserve this 143-file list and its rollback records as history. The local checks do not authorize a deployment.

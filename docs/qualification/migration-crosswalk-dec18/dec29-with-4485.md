@@ -2,7 +2,7 @@
 
 **Production and beta remain on hold.** On December 29, 2026, the owner approved the [ordered 144-file migration list](dec29-with-4485.csv) qualified at `133f80dcb6`. Its SHA-256 is `4279c72076706aeb29a6f0bdb3b5046a4b771b64bfa441a8ce1a223109fc3657`.
 
-This decision supersedes the [143-file approval](dec29-through-4492.md) for the release check. The only addition is the corrected 4485 at position 142, between 4484 and 4491. The approval covers only the exact ordered list. The [deployment proposal](dec29-proposal-with-4485.csv) remains on hold. No push, application of SQL to a target, deployment or beta release is authorized. Live counts remain unread.
+The [151-file approval](dec29-through-4496.md) supersedes this record. This decision replaced the [143-file approval](dec29-through-4492.md) for the release check. The only addition is the corrected 4485 at position 142, between 4484 and 4491. The approval covers only the exact ordered list. The [deployment proposal](dec29-proposal-with-4485.csv) remains on hold. No push, application of SQL to a target, deployment or beta release is authorized. Live counts remain unread.
 
 ## Buddy application decisions
 
@@ -31,7 +31,7 @@ The 4485 reversal requires the exact revised function body. It removes the funct
 
 Both engines applied 118 earlier release files and 53 PR 827 files in shared CI order. Each took a physical backup before applying all 144 pending migrations. Each kept the 1,072 existing receipts unchanged, added a backfill marker for the withheld 4383 and left trial commission off. The 1,217 final ledger entries include that marker. PostgreSQL 16.15 skipped baseline 2490 because MAINTAIN was unavailable. Both it and 17.11 skipped baseline 3982 because vector was unavailable.
 
-The [143 rollback scripts](dec29-rollback-with-4485.sha256) include the shared 4362 and 4387 reversal. The [16.15](evidence/rollback.csv) and [17.11](evidence/pg17/rollback.csv) records begin with 4492, 4491, 4485 and 4484. Reversing 4485 left zero changed catalog facts and removed its receipt. In each rehearsal 139 scripts ran, four older scripts refused and eight receipts remained. The prior refusals still concern 4394, 4393, 4392 and 4386. Reversing SQL alone left 1,964 differences on 16.15 and 1,962 on 17.11.
+The [143 rollback scripts](dec29-rollback-with-4485.sha256) include the shared 4362 and 4387 reversal. The [16.15](evidence/rollback-approved-144.csv) and [17.11](evidence/pg17/rollback-approved-144.csv) records begin with 4492, 4491, 4485 and 4484. Reversing 4485 left zero changed catalog facts and removed its receipt. In each rehearsal 139 scripts ran, four older scripts refused and eight receipts remained. The prior refusals still concern 4394, 4393, 4392 and 4386. Reversing SQL alone left 1,964 differences on 16.15 and 1,962 on 17.11.
 
 [Restoring the backup and reapplying](dec29-with-4485-rehearsal.jsonl) reproduced the receipts, 36 populated tables and 26,442 catalog facts. The independent read-only comparison found zero differences in 3,275 facts across 560 objects on each restored database. The [61 controls](dec29-controls-with-4485.json) included hiding the new function. Each verifier detected the missing object and returned to its earlier result after restoration. Two review items for synthetic ranking debug access and a sample naming a viewer remain.
 
@@ -45,4 +45,4 @@ node --test "$x"/verify-qualification-plan.test.mjs "$x"/verify-release-plan.tes
 python3 -B docs/qualification/reliability-dec28/preflight.py
 ```
 
-The qualification and approval checks verify the same list independently. The approval check rejects the prior list, a modified list and the deployment proposal. Hosted checks, current target inventory, a tested target backup and a separate release decision remain outstanding.
+These commands now check the [151-file approval](dec29-through-4496.md) and preserve the 144-file list as history. The approval check rejects the prior list, a modified list and the deployment proposal. Hosted checks, current target inventory, a tested target backup and a separate release decision remain outstanding.
