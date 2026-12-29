@@ -590,11 +590,16 @@ router.post("/me/requests/trip_invite/:tripId/accept", async (req, res) => {
       type: "ACCEPT_INVITE",
       payload: { invitation: review.invitation },
     });
-    if (!r.ok) { sendKernelRejection(res, r, req.log); return; } await closeOwnJoinRequest(sc, tripId, user.id);
+    if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
     if (Number.isSafeInteger(r.version) && r.version > 0) setTripVersionHeader(res, r.version);
+    // Both screens can read the pending row before either answer commits.
+    // A duplicate must not close a newer request or notify the host twice.
+    if (r.duplicate) { res.status(200).json(answer); return; }
+    await closeOwnJoinRequest(sc, tripId, user.id);
   } else {
     const result = await respondLegacyInvitation(sc, res, "accept", tripId, user.id, user.id, review);
     if (!result) return;
+    if (result.duplicate) { res.status(200).json(answer); return; }
   }
   // As acceptance from Trips does. Opening the chat repeats this, so a failure here loses nothing.
   syncTripChatMembers(tripId, sc).catch((e) => req.log.error({ err: e }, "syncTripChatMembers failed"));

@@ -1,6 +1,6 @@
 # Migration crosswalk: PR 827 and PR 832, December 18
 
-[December 28 reconciliation of 4468–4470](dec28-reconciled.md) covers the revised local batch of 129 files through 4472 and the release conditions still open. The six newest files come off first: [their order, and what stops them](#what-stops-a-rollback-on-a-database-in-use).
+**Release held.** The [approved file list](dec28-through-4484.csv) covers 136 pending migrations through 4484, including the current 4395. See [the approval boundary](#approved-file-list-and-release-hold) and [rollback order](#what-stops-a-rollback-on-a-database-in-use).
 
 Roadmap 36 and 387. This compares the 53 migrations that exist only in PR 827 (`6417cb3cc`, files 4044 to 4096) with the 189 that exist only in the release branch (`9d4f743c2`, files 4075, 4076 and 4200 to 4390). Both trees share the same 901 migrations through 4043. On December 18 the owner decided D1: PR 827's limits on four server permissions stay. `ORDER_OVERRIDES.json` therefore leaves release 4383 out, so 188 of the 189 files run.
 
@@ -8,7 +8,7 @@ Replays use disposable PostgreSQL clusters and synthetic rows, locally and in Gi
 
 ## Shared CI preflight on December 21
 
-The [ordered plan](dec21-plan.csv) matched all 83 entries in the [GitHub dry run](https://github.com/portava/portava.app/actions/runs/50879523657) at `ab3193a9d` and the disposable replay. Each SHA-256 matched the release file and the verifier on December 21. [4395 has changed since](#the-approved-plan-no-longer-fits-the-files). The last two numeric columns count catalog facts that failed to return in the rollback rehearsal, separately for PostgreSQL 16 and 17. Do not sum these overlapping counts. Run the planner again before scheduling work.
+The [ordered plan](dec21-plan.csv) matched all 83 entries in the [GitHub dry run](https://github.com/portava/portava.app/actions/runs/50879523657) at `ab3193a9d` and the disposable replay. Each SHA-256 matched the release file and the verifier on December 21. [4395 has changed since](#approved-file-list-and-release-hold). The last two numeric columns count catalog facts that failed to return in the rollback rehearsal, separately for PostgreSQL 16 and 17. Do not sum these overlapping counts. Run the planner again before scheduling work.
 
 The separate read-only check of `portava-ci` returned **STOP**. All 53 PR 827 receipts and 118 early release receipts matched. Of 84 later receipts absent, 83 files are pending and 4383 remains excluded. Twenty applicable row counts were zero. The disputed-payment evidence check lacked its prerequisite and must run again after application. The single review concerned ranking debug samples. Keep the restricted grant unchanged.
 
@@ -65,18 +65,17 @@ Two results needed a second look, and neither came from a migration order:
 
 [written-orders.csv](evidence/written-orders.csv) has every step, and a test holds it to the two lists. PostgreSQL 17 and the `shared-ci` order have not run these two orders with 4471.
 
-### The approved plan no longer fits the files
+### Approved file list and release hold
 
-The [plan of December 21](dec21-plan.csv) is unchanged and stays the only approved one. It cannot be used as it is:
+On December 28 the owner approved the **ordered file list only** after local PostgreSQL 16 and 17 rehearsals. The [list](dec28-through-4484.csv) has SHA-256 `6adf9ff97d7f20167c124ee5fd1be66ebc0fbab4dff5c5a42ee3b8c991bba555`. The [deployment proposal](dec28-proposal-4484.csv) remains held. Neither file replaces live inventory or authorizes release.
 
-1. **4395 changed after the plan was made.** The plan records the SHA-256 that starts with `9b66ba376a3b`; the file now has `dfa4f749da37`. The other 82 files are the same. Two tests in `verify-release-plan.test.mjs` fail for this reason and are meant to until the owner decides.
-2. **46 later files, 4407 to 4472, are pending as well.** The planner has no option to apply only some files, so a tree with these files applies 129 and not 83.
+The [December 21 plan](dec21-plan.csv) recorded 83 files with a previous checksum for 4395. The [December 27 proposal](dec27-plan-proposal.csv) ended at 4462. Both retain their original rollback records. The [earlier reconciliation](dec28-reconciled.md) covers 129 files through 4472. The [previous 130-file list](dec28-through-4475.csv) and its [rehearsals](dec28-through-4475-rehearsal.jsonl) remain available. The current plan inserts 4473 and 4474 before 4475 and adds 4478, 4479, 4481 and 4484. All 130 earlier inputs retain their hashes.
 
-[dec27-plan-proposal.csv](dec27-plan-proposal.csv) lists the 123 files through 4462 in the planner's order, with their checksums and the rollback results of this replay. **It is a proposal of December 27, 2026 and nobody has approved it.** Every row says so in its first column. Its `missing_claims` column says `not read`, because only a read of the live target can fill it. [propose-plan.mjs](propose-plan.mjs) writes it, and a test fails when a file changes after it was written. It ends before 4467 to 4472, so it no longer describes this tree either, and its test is red for that reason. The owner still has to decide which plan replaces the one of December 21. The release hold stays in either case.
+The [restore results](dec28-through-4484-rehearsal.jsonl) cover PostgreSQL 16.15 and 17.11. Each backup restored 36 populated tables and 1,072 receipts. Reapplying 136 files reproduced 26,387 catalog facts with zero differences. Both versions detected 53 of 53 deliberate changes. Each of the six new reversals removed its receipt with zero residual catalog changes. The independent read-only check covered 3,066 facts on 515 objects.
 
-[dec28-reconciled.csv](dec28-reconciled.csv) lists all 129 files. It is a record of rehearsals on local servers, **not a plan and not a proposal, and nobody has approved it**. `verify-qualification-plan.test.mjs` holds today's files to it in a job of its own, "local qualification record matches the files", which also checks the [pins of the rollback files](../reliability-dec28/README.md). Green there says nothing about the approved plan.
+The local replay used synthetic rows and the shared CI order. It withheld 4383 and kept trial commission off. Both engines lacked vector for 3982. PostgreSQL 16 omitted 2490 because MAINTAIN was unavailable. The fixture retained two review items for ranking debug access and a synthetic sample with a viewer. A live inventory, the payment drain, target checks, hosted CI and deployment approval remain separate requirements.
 
-**Neither plan stops the hosted replay any more.** Until December 27 the two failing plan tests ran in the first step of each replay job, so GitHub skipped the installation of PostgreSQL and every replay after them. Now they run in a job of their own, "approved plan and proposal match the files", together with the test of the proposal. That job is red today and stays red until the owner decides. The proposal is held to every file from 4407 on: a new migration, as 4467 to 4472 are, or an edit to one of the 123, makes its test fail as well, and only a new replay on both versions can renew it. All other script tests still run before the replay. The last step of each replay job also stays red. It first holds the run to the local record of 129 files and says so in its log, and then to the 83 files of December 21. It runs after everything else and stops nothing.
+The plan job checks the file list and the proposal. The qualification job independently checks the rehearsal and rollback pins. The replay compares both records after saving recovery evidence. A new qualification cannot change the approved digest.
 
 ## Result
 
@@ -461,7 +460,7 @@ The comparison above records the original differences. D1 through D3 remain in e
 * D6 keeps the single-host overlap restriction, requires a recorded view for referral credit and requires actual message activity for chat eligibility. A two-person event roster alone does not qualify.
 * D7 keeps direct client access to captions and alt text restricted. Migration 4399 is still pending on shared CI.
 
-Start with `portava-ci` only. The owner requires a verified backup before applying the [83-file batch](dec21-plan.csv). Synthetic restoration evidence does not establish recovery of that target. The hold remains until the [rollback prerequisites](#rollback) are met. Do not include new migration files in that batch. Today's tree would, because [the planner applies everything that is pending](#the-approved-plan-no-longer-fits-the-files).
+Start with `portava-ci` only. The owner requires a verified backup before applying the [83-file batch](dec21-plan.csv). Synthetic restoration evidence does not establish recovery of that target. The hold remains until the [rollback prerequisites](#rollback) are met. Do not include new migration files in that batch. Today's tree would, because [the planner applies everything that is pending](#approved-file-list-and-release-hold).
 
 ### D2 and D3, decided on December 19
 
@@ -503,7 +502,7 @@ Then [compare-command.mjs](compare-command.mjs) compared the result with the `me
 
 I ran the new rehearsal on PostgreSQL 16.15 with 17 small files that stand in for the real ones, and it passed every step. It has not been run with the full history. That comes with the final evidence.
 
-The earlier verifier stopped at 4390. The updated verifier checks the [83-file plan](dec21-plan.csv). 4395 was revised after that, so [the plan no longer fits the files](#the-approved-plan-no-longer-fits-the-files).
+The [current file list](#approved-file-list-and-release-hold) preserves the historical 83-file plan and records the later revision of 4395.
 
 Do not start `beta-db.yml` with `RESET-BETA` from a merged tree while the hold is in place. It empties beta, and the planner then refuses to fill it again.
 
@@ -653,23 +652,28 @@ It does not compare what a trigger function in turn uses, columns, constraints a
 
 ## Rollback
 
-**There is no SQL rollback for this set on a database in use.** Through 4472, 129 pending files share 128 rollback scripts. On December 28, on local PostgreSQL 16.15 and 17.11 servers, 124 ran, 4387 was paired with 4362, and the same four refused as the day before ([the record](dec28-reconciled.md)). The six newest came off without a trace. The numbers that follow are of December 27, through 4462, when 123 files shared 122 scripts. On that day, on disposable PostgreSQL 16.15 and 17.11 servers, 118 scripts ran, 4387 was paired with 4362, and four refused. From 4462 down to 4395 every script ran. 4394 refuses because the replay holds a synthetic payout that may have been sent, and 4393, 4392 and 4386 refuse because 4394 is still there. The files below them went back. Eight receipts stayed: those four, and 4336, 4338, 4339 and 4341, whose scripts only suspend a feature. 1,964 catalog facts did not return on 16 and 1,962 on 17. Most of them belong to 4399, whose script gives no client rights back. The restored backup matched in every fact, row and receipt, and the 123 files then applied to it again with the same end. On December 21, with the 83 files through 4406, 78 scripts ran, the same four refused and 46 receipts stayed ([that record](evidence/rollback-through-4406.csv)). Use a tested full restore for recovery. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file through 4472, and [rollback-through-4462.csv](evidence/rollback-through-4462.csv) that of December 27.
+**There is no SQL rollback for this set on a database in use.** Through 4484, 136 pending files share 135 rollback scripts. On December 28, on local PostgreSQL 16.15 and 17.11 servers, 131 ran, 4387 was paired with 4362, and the same four refused as the day before ([the record](dec28-through-4484-rehearsal.jsonl)). The thirteen newest removed their receipts without leaving catalog changes. The numbers that follow are of December 27, through 4462, when 123 files shared 122 scripts. On that day, on disposable PostgreSQL 16.15 and 17.11 servers, 118 scripts ran, 4387 was paired with 4362, and four refused. From 4462 down to 4395 every script ran. 4394 refuses because the replay holds a synthetic payout that may have been sent, and 4393, 4392 and 4386 refuse because 4394 is still there. The files below them went back. Eight receipts stayed: those four, and 4336, 4338, 4339 and 4341, whose scripts only suspend a feature. 1,964 catalog facts did not return on 16 and 1,962 on 17. Most of them belong to 4399, whose script gives no client rights back. The restored backup matched in every fact, row and receipt, and the 123 files then applied to it again with the same end. On December 21, with the 83 files through 4406, 78 scripts ran, the same four refused and 46 receipts stayed ([that record](evidence/rollback-through-4406.csv)). Use a tested full restore for recovery. Nothing exists for 4200 to 4317 or for PR 827's 53 files, which shared CI already has. [rollback.csv](evidence/rollback.csv) lists the result for every pending file through 4484, and [rollback-through-4462.csv](evidence/rollback-through-4462.csv) that of December 27.
 
 **Without such rows the scripts do run.** On December 27 the same `shared-ci` order ran on PostgreSQL 16.15 without the synthetic rows, so with no payout that may have been sent. There all 121 files from 4462 down to 4318 went back, newest first, 4394 and the three behind it included. The planner then applied 117 of them again. Thirteen catalog facts differed at the end: the column order of two tables, and the server's right to call eleven functions of the four suspended features. Those four keep their receipt, so the planner leaves them alone, and only their resume scripts give the right back. [The table of that run](evidence/run-again-without-rows-2026-12-27.csv) has every file, and those thirteen in its last row. This does not make the scripts a way back for a database in use. There many of them refuse long before 4394.
 
 ### What stops a rollback on a database in use
 
-**The order.** Apply in filename order, and take back newest first: 4472, 4471, 4470, 4469, 4468, 4467 and then 4462. Whoever takes back a single older file has to keep to the part of that order which the scripts enforce themselves:
+**The order.** Apply in filename order, and take back newest first, starting with 4484, 4481, 4479, 4478, 4475, 4474, 4473, 4472, 4471, 4470, 4469, 4468, 4467 and then 4462. Whoever takes back a single older file has to keep to the part of that order which the scripts enforce themselves:
 
 - 4471 before 4440, and 4441 before 4440. All three are in the way back of 4395 ([DRAIN.md](../rc-capture-withdrawal/DRAIN.md)) and in that of the [trip invitations](../trip-invitations/README.md). Take 4471 back before 4441 as well, as both guides do. The script of 4441 does not ask for it. 4417 and 4421 change other passages of the same function and may come off before or after 4471.
 - 4467 before 4372.
 
 Put the server that belongs to the older files back first where [the note on a file](../../migrations.md) says so, as for 4469: the newer one answers every friend request with an error once the function is gone. Close Rent a Buddy (`rent_buddy_enabled` off) while 4467 or 4472 is off.
 
-Besides asking for the newer files to come off first, the scripts from 4395 on refuse for the reasons below. Read from each script on December 27, and on December 28 for 4467 to 4472. For those marked * one of the reasons was also set up on a disposable copy, and the script refused with it. The others have a test in the database suites. A refusal changes nothing, but the scripts that ran before it have already taken their files off.
+Besides asking for the newer files to come off first, the scripts from 4395 on refuse for the reasons below. Read from each script on December 27, and on December 28 for 4467 through 4484. For those marked * one of the reasons was also set up on a disposable copy, and the script refused with it. The others have a test in the database suites. A refusal changes nothing, but the scripts that ran before it have already taken their files off.
 
 | Script | It refuses while | Can that be cleared? |
 | --- | --- | --- |
+| 4484 | A required function is absent or has changed | Reconcile later stamp, notification and place edits before reversal. |
+| 4481 | A function, a protected passage or a readiness check has changed | Reconcile later changes and verify photo readiness after reversal. |
+| 4479, 4478 | Missing installation or a changed function | Undo later changes first. Row decisions, including lifted restrictions, persist. |
+| 4474, 4473 | The trip kernel or guarded functions have changed | Undo 4474 before 4473, then 4471. Use the tested backup for data recovery. |
+| 4475 | the helper is missing or a later change has replaced a passage or readiness check needed by the reversal | Undo later changes first. The reversal restores the older behavior, including the stale tag approval race. |
 | 4472 | the database carries the earlier design of the Buddy reviews and a review policy is on record | **No.** With the earlier trigger back, the second review would end the blind period of the first. Repair forward. Without that design it refuses only when one of its functions was changed since |
 | 4468 | 4468 retired the earlier booking rule here, and two active bookings of one Buddy share clock times without overlapping (a repeated hour, or two time zones) | Only by waiting until one of them is over. Do not cancel or move a booking for this. Keep 4468 and repair forward |
 | 4462 * | `layover_server_return_reminders_enabled` is on | Yes, switch it off |
@@ -745,7 +749,7 @@ The only complete way back is to restore a backup. On the disposable copy of sha
    pnpm --filter @workspace/scripts run db:apply-migrations:dry-run
    ```
 
-   It needs `SUPABASE_URL`, `SUPABASE_PROJECT_TOKEN` (or `SUPABASE_ACCESS_TOKEN`), `CI_SUPABASE_PROJECT_REF` and `KNOWN_PROD_PROJECT_REF`, and refuses any project except the sanctioned CI one. It must exit 0. With the hold still in place it prints the same list, says `RELEASE HOLD` and exits 1. For the December 21 shared CI snapshot, expect exactly 83 pending files through 4406 and 4383 listed as skipped. Today's tree lists 129 through 4472, which [nobody has approved](#the-approved-plan-no-longer-fits-the-files). Stop and reconcile any change in the list or checksums before applying. The planner has no option to apply only some of them.
+   It needs `SUPABASE_URL`, `SUPABASE_PROJECT_TOKEN` (or `SUPABASE_ACCESS_TOKEN`), `CI_SUPABASE_PROJECT_REF` and `KNOWN_PROD_PROJECT_REF`, and refuses any project except the sanctioned CI one. It must exit 0. With the hold still in place it prints the same list, says `RELEASE HOLD` and exits 1. For the December 21 shared CI snapshot, expect exactly 83 pending files through 4406 and 4383 listed as skipped. Today's tree lists 129 through 4472, which [nobody has approved](#approved-file-list-and-release-hold). Stop and reconcile any change in the list or checksums before applying. The planner has no option to apply only some of them.
 
    ```bash
    pnpm --filter @workspace/scripts run db:apply-migrations
@@ -827,8 +831,8 @@ CROSSWALK_CANDIDATE=yes node docs/qualification/migration-crosswalk-dec18/compar
 A rerun on a changed set is meant to fail the first time, because the committed evidence is the record:
 
 1. Read every `::error::` line. Each is a result that is new or gone, a file nobody recorded, or work that did not run.
-2. Review both summary artifacts. If the changes are correct, use the CSV files and `verify-target.sql` from `crosswalk-summary-pg16` for the common record. Keep the PostgreSQL 17 copies of `files-release.csv`, `indirect-tables.csv` and `rollback.csv` in `evidence/pg17/`. The rehearsal step stays red until the owner settles [the plan](#the-approved-plan-no-longer-fits-the-files), because it holds the run to the 83 files of December 21 after the local record. Migration 2490 requires PostgreSQL 17. The PostgreSQL 16 baseline retains two extra relation grants on `user_stamps` before 4399, so the files affected by their removal must match each version exactly. In the 3520 failure message, compare the same role and column pairs in sorted order, preserving duplicates. Review any new verifier stops before replacing verifier output.
-3. Run the command again, because the first run tested the old verifier. Both replay jobs and the release suites on the clean order must then pass, apart from the plan check named above. The job for the plan is separate and red until the owner decides. A suite job with an entry in [known-suite-failures.csv](known-suite-failures.csv) stays red, and so does the final suite comparison. In those jobs, check that the log has no `::error::` line.
+2. Review both summary artifacts. If the changes are correct, use the CSV files and `verify-target.sql` from `crosswalk-summary-pg16` for the common record. Keep the PostgreSQL 17 copies of `files-release.csv`, `indirect-tables.csv` and `rollback.csv` in `evidence/pg17/`. The rehearsal must match both the local record and the [approved file list](#approved-file-list-and-release-hold). Each check remains independent. Migration 2490 requires PostgreSQL 17. The PostgreSQL 16 baseline retains two extra relation grants on `user_stamps` before 4399, so the files affected by their removal must match each version exactly. In the 3520 failure message, compare the same role and column pairs in sorted order, preserving duplicates. Review any new verifier stops before replacing verifier output.
+3. Run the command again, because the first run tested the old verifier. Both replay jobs and the release suites on the clean order must then pass. The separate plan check must also pass. A suite job with an entry in [known-suite-failures.csv](known-suite-failures.csv) stays red, and so does the final suite comparison. In those jobs, check that the log has no `::error::` line.
 
 The replay rejects an unknown, drifted or unproven receipt for the two input trees. The six controlled changes, the control for each file from 4407 on and the two limited roles must produce their specific stop reasons and the original verdict must return after undo. Expected findings about the mixed permissions and payout fixture remain visible.
 
@@ -863,9 +867,9 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | `rehearse-rollback.mjs`, `data-snapshot.mjs` | Run the repository's rollback files on a disposable replay, then restore a backup, compare it and apply the pending files to it again |
 | `rollback-files.mjs` | Which rollback script belongs to a migration, the settings that say its writers are paused, and the two orders that guides write down |
 | `run-again-and-return.mjs` | On a copy of a replay: run the newest files a second time, then take them back newest first, and in each order a guide writes down, and let the planner put them back. It says what each rollback leaves behind. Not part of the workflow. Start the server with `cron.database_name=postgres`, or it cannot be copied |
-| `propose-plan.mjs`, `dec27-plan-proposal.csv` | Write a plan for today's files. A proposal: `dec21-plan.csv` is the approved one |
-| `verify-release-plan.mjs`, `verify-release-plan.test.mjs` | Hold a run and today's files to the approved `dec21-plan.csv`. Red until the owner decides |
-| `verify-qualification-plan.test.mjs`, `dec28-reconciled.csv` | Hold today's files to the local record of all 129. Nobody has approved it |
+| [Proposal generator](propose-plan.mjs) | Rebuild the held [deployment proposal](dec28-proposal-4484.csv) from a completed rehearsal |
+| [Plan verifier](verify-release-plan.mjs) | Compare the run with the approved 136-file list and the separate qualification pin |
+| [Qualification tests](verify-qualification-plan.test.mjs) | Hold the current files and both local rehearsals to the [136-file list](dec28-through-4484.csv) |
 
 ## Runs
 

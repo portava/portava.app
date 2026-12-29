@@ -1,16 +1,15 @@
-// Holds today's files to dec21-plan.csv, the only plan that the owner approved. The first two tests are red while a
-// file differs from it, and stay red until the owner decides. No newer list may take its place here.
+// Use the current approved file list for both engines. The original 83 rows retain their own rollback evidence.
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { evidenceFile } from './evidence-rows.mjs';
-import { qualificationPlan, recordedPlan, verifyReleasePlan } from './verify-release-plan.mjs';
+import { approvedPlan, qualificationPlan, reconciledPlan, recordedPlan, verifyReleasePlan } from './verify-release-plan.mjs';
 
-function fixture(server = '17.0') {
-  const pending = recordedPlan.trim().split('\n').slice(1).map(line => line.split(',')[1]);
-  // The plan of December 21 is held to the rehearsal of its own day. rollback.csv now ends later.
-  const path = new URL('evidence/' + evidenceFile('rollback.csv', server).replace('rollback.csv', 'rollback-through-4406.csv'), import.meta.url);
+function fixture(server = '17.0', plan = approvedPlan) {
+  const pending = plan.trim().split('\n').slice(1).map(line => line.split(',')[1]);
+  const name = plan === recordedPlan ? 'rollback-through-4406.csv' : 'rollback.csv';
+  const path = new URL('evidence/' + evidenceFile('rollback.csv', server).replace('rollback.csv', name), import.meta.url);
   const steps = readFileSync(path, 'utf8').trimEnd().split('\n').slice(1).map(line => {
     const [, file, rollback, outcome, left, retained, drops] = line.split(',');
     return { file, rollback, outcome, left: Number(left), receiptKept: retained === 'yes', drops };
@@ -26,7 +25,7 @@ for (const major of [16, 17]) {
 }
 
 test('refuses a changed migration digest or transaction shape', () => {
-  for (const changed of [recordedPlan.replace(/,[a-f0-9]{64},/, ',bad,'), recordedPlan.replace(',unwrapped,', ',bare,')]) {
+  for (const changed of [approvedPlan.replace(/,[a-f0-9]{64},/, ',bad,'), approvedPlan.replace(',unwrapped,', ',bare,')]) {
     assert.throws(() => verifyReleasePlan(...fixture(), changed), /SHA-256|shape/);
   }
 });
@@ -34,7 +33,7 @@ test('refuses a changed migration digest or transaction shape', () => {
 test('requires the complete ordered batch and the disabled trial fee rule', () => {
   const [run, report] = fixture();
   const stage = run.stages[0];
-  for (const change of [{ applied: 82 }, { pending: stage.pending.slice(1) },
+  for (const change of [{ applied: 135 }, { pending: stage.pending.slice(1) },
     { pending: stage.pending.toReversed() }, { trialFeeRule: 'on' }]) {
     assert.throws(() => verifyReleasePlan({ ...run, stages: [{ ...stage, ...change }] }, report), assert.AssertionError);
   }
@@ -60,12 +59,29 @@ test('preserves the December 21 order, historical digests and both original roll
   assert.deepEqual(original.filter((r, i) => r[2] !== current[i][2]).map(r => r[1]),
     ['4395_trail_payment_cancellation.sql']);
   for (const major of [16, 17]) {
-    const [, report] = fixture(major + '.0');
+    const [, report] = fixture(major + '.0', recordedPlan);
     const byFile = new Map(report.steps.map(s => [s.file, s]));
     assert.equal(byFile.size, original.length);
     for (const [, file, , , , rollback, outcome, receipt, pg16, pg17, drops] of original) {
       assert.deepEqual(byFile.get(file), { file, rollback, outcome, receiptKept: receipt === 'yes',
         left: Number(major === 16 ? pg16 : pg17), drops });
     }
+  }
+});
+
+test('the owner decision covers the current 4395 through 4484 and leaves inventory unread', () => {
+  assert.equal(approvedPlan, qualificationPlan);
+  const rows = approvedPlan.trimEnd().split('\n').slice(1).map(line => line.split(','));
+  assert.equal(rows.length, 136);
+  assert.equal(rows[74][1], '4395_trail_payment_cancellation.sql');
+  assert.equal(rows[74][2], 'dfa4f749da37ab70317ed44824b1930185dfe0280f94943422e6b17d59ee2de0');
+  assert.equal(rows.at(-1)[2], 'bf5fdcc1b2501b5355d12c8d3a88849124deb67d85451079067fd6935d7f8fd7');
+  assert.equal(rows[131][2], 'ca7043f5bea74c01cdbf16bbeb5050ab95a987e78d7421668298b20adc0dd76b');
+  assert.ok(rows.every(row => row[4] === 'not read'));
+  for (const invalid of [recordedPlan, reconciledPlan, approvedPlan.replace('not read', '0')]) {
+    assert.throws(() => verifyReleasePlan(...fixture(), invalid), /Approved file list SHA-256/);
+  }
+  for (const major of [16, 17]) {
+    assert.throws(() => verifyReleasePlan(...fixture(major + '.0', recordedPlan)), assert.AssertionError);
   }
 });

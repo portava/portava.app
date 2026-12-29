@@ -13,7 +13,7 @@
 import { trySql } from './local-database.mjs';
 
 /** The last migration in the database that the committed file was made from. */
-const THROUGH = '4472';
+const THROUGH = '4484';
 
 // kind, object, roadmap rows, the last migration that changed what is compared. Kinds:
 //   function  body, arguments with names and defaults, rights, search path, owner, form and grants; another function of the same name is a fault
@@ -50,10 +50,45 @@ const SCOPE = [
   ['function', 'public.claim_invite_link_slot_for_user(uuid, uuid)', '393', '4470'],
   ['function', 'public.confirm_meetup_time(uuid, uuid, timestamp with time zone, timestamp with time zone)', '393', '4470'],
   ['index', 'public.meetup_time_options_one_confirmed', '393', '4470'],
-  ['function', 'public.trip_kernel_execute(jsonb)', '393', '4471'],
+  ['function', 'public.trip_kernel_execute(jsonb)', '393', '4474'],
   ['function', 'public.rab_set_public_rating(uuid)', '393', '4472'],
   ['function', 'public.rab_refresh_review_release(uuid)', '393', '4472'],
   ['function', 'public.rab_release_due_reviews()', '393', '4472'],
+  ['function', 'public.memory_kernel_execute(jsonb)', '393', '4475'],
+  ['function', 'public.guard_memory_tag_approval()', '393', '4475'],
+  ['function', 'public.memory_item_source_ready()', '393', '4475'],
+  ['function', 'public.postcard_canonical_lifecycle_ready()', '393', '4481'],
+  ['function', 'public.insert_trip_memory_once(jsonb)', '393', '4475'],
+  ['function', 'public.highlight_create_execute(jsonb)', '393', '4475'],
+  ['function', 'public.highlight_kernel_execute(jsonb)', '393', '4475'],
+  ['function', 'public.memory_graph_kernel_execute(jsonb)', '393', '4475'],
+  ['function', 'public.memory_import_batches_step(uuid, uuid, integer, integer)', '393', '4475'],
+  ['function', 'public.trip_legacy_role_change(uuid, uuid, uuid, text, jsonb)', '393', '4473'],
+  ['function', 'public.trip_members_place_still_open()', '393', '4473'],
+  ['trigger', 'public.trip_members.trip_members_place_guard', '393', '4473'],
+  ['function', 'public.trip_plan_item_audience_decided(uuid, uuid, uuid[], text)', '393', '4474'],
+  ['function', 'public.layover_crew_create(uuid, uuid, text, text, text, text, integer, timestamp with time zone)', '393', '4478'],
+  ['function', 'public.layover_crew_join(uuid, uuid, uuid, text)', '393', '4478'],
+  ['function', 'public.circle_meeting_point_decide(text, text, uuid, uuid, timestamp with time zone, jsonb)', '393', '4479'],
+  ['function', 'public.follow_pair_not_blocked()', '393', '4479'],
+  ['function', 'public.locate_session_alone()', '393', '4479'],
+  ['index', 'public.circle_meeting_points_one_active', '393', '4479'],
+  ['index', 'public.trust_restrictions_one_active', '393', '4479'],
+  ['trigger', 'public.locate_friends_sessions.locate_session_alone', '393', '4479'],
+  ['trigger', 'public.user_follows.user_follows_not_across_block', '393', '4479'],
+  ['function', 'public.guard_composer_media_asset_write()', '393', '4481'],
+  ['function', 'public.guard_postcard_canonical_asset()', '393', '4481'],
+  ['function', 'public.retire_withdrawn_postcard_assets()', '393', '4481'],
+  ['function', 'public.shared_moment_still_open()', '393', '4481'],
+  ['function', 'public.withdraw_postcard_media(uuid, uuid, uuid, text, timestamp with time zone, text, uuid)', '393', '4481'],
+  ['trigger', 'public.shared_moment_contributions.shared_moment_contributions_open_guard', '393', '4481'],
+  ['trigger', 'public.shared_moment_memberships.shared_moment_memberships_open_guard', '393', '4481'],
+  ['function', 'public.answer_intel_claim(uuid, uuid, text, text, timestamp with time zone)', '393', '4484'],
+  ['function', 'public.copy_profile_visibility(uuid)', '393', '4484'],
+  ['function', 'public.create_event_passport_share(uuid, uuid, text, timestamp with time zone, uuid, timestamp with time zone)', '393', '4484'],
+  ['function', 'public.replace_stamp_showcase(uuid, uuid[], timestamp with time zone, timestamp with time zone)', '393', '4484'],
+  ['function', 'public.settle_push_token(uuid, text, timestamp with time zone, boolean)', '393', '4484'],
+  ['function', 'public.stop_event_passport_share(uuid, uuid)', '393', '4484'],
   ['function', 'public.reviewed_trail_options(uuid, uuid, uuid, uuid, bigint)', '98', '4340'],
   ['function', 'public.reviewed_trail_option_bookings(uuid, uuid, uuid, uuid, bigint)', '98', '4342'],
   ['function', 'public.trail_review_binding_matches(uuid, jsonb, jsonb)', '129', '4349'],
@@ -206,7 +241,12 @@ const FACTS = String.raw`role(oid, name) AS (
   SELECT c.*, s.kind, s.key FROM scope s JOIN pg_class c ON c.oid = to_regclass(s.key) WHERE s.kind = 'relation'
 ), trig AS (
   SELECT t.tgrelid, t.tgname, format('%s with function %s, %s', pg_get_triggerdef(t.oid),
-    encode(sha256(convert_to(concat_ws('|', l.lanname, p.prosecdef, p.proconfig, pg_get_userbyid(p.proowner), p.prosrc), 'UTF8')), 'hex'),
+    encode(sha256(convert_to(concat_ws('|', l.lanname, p.prosecdef,
+      CASE WHEN NOT p.prosecdef AND p.pronamespace = 'public'::regnamespace
+        AND p.proname IN ('prevent_collection_items_truncate', 'prevent_collections_truncate',
+          'prevent_default_collection_delete', 'set_updated_at', 'sync_buddy_verification_status')
+        AND p.proconfig = ARRAY['search_path=public, pg_temp'] THEN NULL ELSE p.proconfig END,
+      pg_get_userbyid(p.proowner), p.prosrc), 'UTF8')), 'hex'),
     CASE t.tgenabled WHEN 'O' THEN 'enabled' WHEN 'D' THEN 'disabled' ELSE 'enabled as ' || t.tgenabled::text END) AS value
   FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid JOIN pg_language l ON l.oid = p.prolang WHERE NOT t.tgisinternal
 ), acl(kind, key, fact, value) AS (
@@ -345,6 +385,10 @@ process.stdout.write(`-- verify-target-catalog.sql: read-only comparison of the 
 -- It compares body digest, argument names and defaults, result, SECURITY DEFINER or INVOKER,
 -- search_path, owner and grants of each function, and owner, row security, grants, policies, rules
 -- and every trigger of each table. A trigger is compared with its state and a digest of its function.
+-- The five named invoker functions also accept the exact fixed path public, pg_temp in place
+-- of the inherited path. All other settings, bodies, owners and security modes remain checked.
+-- On vector targets, require the precise enabled 3982 trigger and function. This catalogue
+-- check is independent of the separate ledger check for 3982.
 -- The check opens a READ ONLY transaction, reads system catalogs only, creates nothing and rolls
 -- back. It prints no row contents. Any role that may use the public schema can run it.
 --
@@ -374,7 +418,12 @@ SET LOCAL statement_timeout = '60s';
 SET LOCAL lock_timeout = '2s';
 SET LOCAL search_path = pg_catalog;
 WITH ${scope}, expected(kind, key, fact, value) AS (VALUES
-${values(facts)}
+${values(facts.filter(([, key, fact]) => key !== 'public.media_assets' || fact !== 'trigger media_visual_index_source_changed'))}
+  UNION ALL SELECT 'relation', 'public.media_assets', 'trigger media_visual_index_source_changed',
+    'CREATE TRIGGER media_visual_index_source_changed AFTER UPDATE ON public.media_assets FOR EACH ROW EXECUTE FUNCTION public.media_visual_index_source_changed() with function 95e603ebc8ccd2c6621bfce2d62899857901dc33c560f95499a4246838b4b449, enabled'
+    WHERE EXISTS (SELECT FROM pg_extension WHERE extname = 'vector')
+       OR EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                  WHERE n.nspname = 'public' AND c.relname = 'media_visual_embeddings')
 ), earlier(key, left_by, sha256) AS (VALUES
 ${values(EARLIER)}
 ), retired(kind, key, rows, note) AS (VALUES

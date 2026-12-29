@@ -6778,7 +6778,7 @@ once, and the FK validates trivially.
 - Hard-deleting a post, as account erasure does, now also deletes the items made from it. A soft delete keeps them.
   Whether it should withdraw them is owner question MD385-Q1.
 - The from-post route supplies the source link to the existing command writer
-  (`artifacts/api-server/src/routes/memories.ts:3805#write: { memory_id: id`). The local recovery candidate also
+  (`artifacts/api-server/src/routes/memories.ts:3813#write: { memory_id: id`). The local recovery candidate also
   reads source links when resolving retained media bindings; the earlier route-only reference claim is obsolete.
 
 **Without it.** With the flag off, the route refuses `feature_disabled` and reads nothing. With the flag on and the
@@ -7986,3 +7986,11 @@ and 4421 change other passages of the function and may run before or after it. I
 change. Afterwards install 4417 and 4421 again before 4471.
 
 **Proofs.** The same two suites as 4470.
+
+## 4475 memory, highlight and story decisions
+
+The [approved file list](qualification/migration-crosswalk-dec18/dec28-through-4475.csv) includes this migration. The release hold remains in place. Only local disposable databases were used for this rehearsal.
+
+The memory kernel checks the current tag as it writes. Removal takes precedence over an older approval. The tag route maps that refusal to a conflict. An absent tag still follows the missing-tag response. The same migration serializes repeated memory and highlight commands, protects story links, merges repeated photos conservatively, honors blocks and refreshes the two readiness checks. It adds a service-only writer for one memory per trip and owner.
+
+The [reversal](../db/rollback/2026-12-28-4475-memory-highlight-story-decisions-rollback.sql) restores the earlier functions, including their old approval behavior. It checks each replaced passage and the readiness definitions. It cannot repair an earlier incorrect tag decision. Review any existing affected records separately.

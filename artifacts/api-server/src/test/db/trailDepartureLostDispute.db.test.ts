@@ -40,14 +40,16 @@ describe("4460: a Buddy payment lost in a bank dispute and the departure", { ski
   const closed = (state: string) => ({ accepted: fact(state), reconcile: null });
   const held = (accepted: string | null, state: string) => ({ accepted: accepted && fact(accepted), reconcile: fact(state, { reason: "outcome_changed" }) });
   /** Replaces the payment, and answers what the departure and the payer's funding then read. */
-  const paid = async (state: string, disputes: object, money: { captured?: number; refunded?: number } = {}) => {
+  const paid = async (state: string, disputes: object, money: { captured?: number; refunded?: number; tax?: number; tip?: number; fee?: number; service?: number } = {}) => {
+    const { tax = 0, tip = 0, fee = 0, service: price = 100 } = money;
+    const total = price + tax + tip + fee;
     await x.seed(`DELETE FROM public.rent_buddy_booking_payments WHERE booking_id='${p.booking}';
       INSERT INTO public.rent_buddy_booking_payments(id,booking_id,attempt_no,provider,idempotency_key,intent_ref,recipient_ref,
         recipient_party_id,charge_model,state,currency,amount_minor,service_minor,payer_fee_minor,tip_minor,tax_minor,commission_minor,
         platform_payer_fee_minor,platform_tax_minor,commission_bps,commission_rule_version,tax_provider,buyer_market,seller_market,
         amount_captured_minor,amount_refunded_minor,provider_cancel_owed,disputes)
       SELECT gen_random_uuid(),id,1,'fake','key-'||id,'pi-'||id,'acct-fixture',gen_random_uuid(),'destination','${state}',
-        'USD',reviewed_total_minor,reviewed_total_minor,0,0,0,0,0,0,0,'fixture','fixture','US','VN',${money.captured ?? 100},${money.refunded ?? 0},false,'${JSON.stringify(disputes)}'::jsonb
+        'USD',${total},${price},${fee},${tip},${tax},0,0,0,0,'fixture','fixture','US','VN',${money.captured ?? total},${money.refunded ?? 0},false,'${JSON.stringify(disputes)}'::jsonb
       FROM public.rent_buddy_bookings WHERE id='${p.booking}'`);
     const service = await w.session("service_role");
     try {
@@ -60,6 +62,10 @@ describe("4460: a Buddy payment lost in a bank dispute and the departure", { ski
 
   before(async () => {
     w = await bookingOwnerWorld("lost_dispute"); x = await pairWorld(w, await roamWorld(w));
+    // Exercise 4460 against its own predecessor even on the newer chain.
+    if (await w.root.one("SELECT position('b.service_minor::numeric+b.tax_minor' IN prosrc)>0 FROM pg_proc WHERE oid='public.trail_departure_facts(uuid,uuid,uuid,uuid)'::regprocedure")) {
+      await w.script(rollback(4491));
+    }
     await w.script(UNDO);
     p = (await x.trail()).pairs[0]!;
     await w.root.all(`INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES ($1,$2,'owner','accepted')
@@ -128,5 +134,20 @@ describe("4460: a Buddy payment lost in a bank dispute and the departure", { ski
       const facts = await w.root.rpc("trail_departure_facts", { actor: p.s.booker, target: p.s.trip, request_id: p.request, version_id: p.version });
       assert.deepEqual([facts.booked, facts.funded], [true, true]);
     });
+  });
+
+  it("4491 requires the approved service and the entire taxed capture, then rolls back to 4460", async () => {
+    const prior = await installed();
+    assert.deepEqual(await paid("succeeded", {}, { tax: 8 }), STOPS);
+    await w.script(migration(4491));
+    assert.deepEqual(await paid("succeeded", {}, { tax: 8 }), READY);
+    assert.deepEqual(await paid("reversed", { dp: closed("lost") }, { tax: 8 }), READY);
+    assert.deepEqual(await paid("succeeded", {}), READY);
+    for (const money of [{ captured: 100 }, { refunded: 1 }, { tip: 1 }, { fee: 1 }, { service: 92 }]) {
+      assert.deepEqual(await paid("succeeded", {}, { tax: 8, ...money }), STOPS);
+    }
+    await w.script(rollback(4491));
+    assert.deepEqual(await installed(), prior);
+    assert.deepEqual(await paid("succeeded", {}, { tax: 8 }), STOPS);
   });
 });

@@ -6,6 +6,19 @@ The first candidate, 4435, combines the paired job clock, coordinator approval c
 
 The second candidate, 4436, combines the six existing booking and Finance proposals under one transaction. It retains evidence of a second capture for Finance to resolve. It keeps a separate decision for an authorized price change. The earlier one-capture-per-booking prototype is incompatible with this decision.
 
+## Confirmed bookings with tax
+
+The December 29 revision of 4436 changes the guard for an agreed price revision. Its new forward
+checksum is in [manifest.csv](manifest.csv). Earlier receipts do not cover it. The new 4491 migration
+updates original-price payments and Trail departure checks. Rehearse both together on a fresh clone.
+The historical release list is unchanged.
+
+The reservation and the Trail allocation cover service. Checkout checks the total the traveller saw
+against the current server quote. Only itemized tax can increase the coordinated charge. The full
+amount must be captured and unrefunded for departure. Existing dispute rules still apply. Rolling
+back 4491 restores the earlier checks, which cannot recognize taxed payments for departure.
+Preserve and reconcile those payments before any rollback. Remove 4491 before rolling back 4460.
+
 ## Operator checks
 
 Read the stopped registration and the two native operations. A database operator can call the following function on the isolated clone with the three observed UUIDs.

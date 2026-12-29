@@ -91,6 +91,14 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
 
   it("the migrated chain has no difference", () => passes(report(CHECK)));
 
+  it("recognises only the reviewed invoker path and still rejects a changed trigger", () => {
+    passes(inside("ALTER FUNCTION public.prevent_default_collection_delete() SET search_path = public, pg_temp;"));
+    const wrongPath = inside("ALTER FUNCTION public.prevent_default_collection_delete() SET search_path = pg_temp, public;");
+    assert.ok(wrongPath.stops.some(s => s.includes("public.collections") && s.includes("enforce_default_collection_no_delete")));
+    const elevated = inside("ALTER FUNCTION public.prevent_default_collection_delete() SECURITY DEFINER;");
+    assert.ok(elevated.stops.some(s => s.includes("public.collections") && s.includes("enforce_default_collection_no_delete")));
+  });
+
   it("detects a disabled friendship guard even with the 4469 receipt intact", () => {
     stops(inside("ALTER TABLE public.user_friendships DISABLE TRIGGER friend_pair_joined;"), [
       /^STOP \| trigger differs \| public\.user_friendships\.friend_pair_joined \(row 393\): expected .*, disabled$/,
@@ -322,4 +330,24 @@ describe("the receipt check of a target, on the four functions that hand a Roam 
       for (const role of ["authenticated", "anon", "PUBLIC"]) assert.deepEqual(added(`GRANT EXECUTE ${on} TO ${role};`), line("object present, but the receipts say it should not be", role));
       assert.deepEqual(added(`REVOKE EXECUTE ${on} FROM service_role;`), line("object missing", "service_role"));
     });
+});
+
+describe("4475 memory tag decisions", { skip: !HAVE_DB && "LOCAL_DB_URL required" }, () => {
+  it("detects loss of the removal guard with the migration receipt intact", () => {
+    const run = inside(`DO $test$
+    DECLARE
+      original text := pg_get_functiondef('public.memory_kernel_execute(jsonb)'::regprocedure);
+      changed text := replace(original, 'AND (v_status = ''removed'' OR status <> ''removed'')', '');
+    BEGIN
+      IF original = changed THEN RAISE EXCEPTION '4475 approval condition missing'; END IF;
+      EXECUTE changed;
+    END $test$;`);
+    stops(run, [/^STOP \| body differs \| public\.memory_kernel_execute\(jsonb\) \(row 393\): /]);
+  });
+
+  it("keeps the 4475 trip memory writer restricted to the service", () => {
+    stops(inside("GRANT EXECUTE ON FUNCTION public.insert_trip_memory_once(jsonb) TO authenticated;"), [
+      /^STOP \| unexpected grant to authenticated \| public\.insert_trip_memory_once\(jsonb\) \(row 393\): found EXECUTE$/,
+    ]);
+  });
 });

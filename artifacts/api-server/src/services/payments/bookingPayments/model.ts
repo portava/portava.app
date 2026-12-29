@@ -58,6 +58,7 @@ export interface BookingForPayment {
   readonly status: string;
   /** rent_buddy_bookings.payment_status (rent_buddy_payment_status enum). */
   readonly paymentStatus: string;
+  readonly hasReviewedPrice?: boolean;
   readonly reviewedTipMinor?: number;
   /** Null once the traveller has deleted the account. */ readonly travelerId: string | null;
   readonly buddyProfileId: string;

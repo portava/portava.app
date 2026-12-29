@@ -111,7 +111,9 @@ describe("audit:schema — the program", () => {
         ["relkind in ('r','p','v','m')", TABLES.map((name) => ({ name, s: "public" }))],
         ["role_table_grants", grants.map(([t, p]) => ({ t, g: "service_role", p, s: "public" }))],
         ["to_regclass('public.schema_migration_ledger')", ledger ? [{ present: 1 }] : []],
-        ["select filename from public.schema_migration_ledger", (ledger ?? []).map((filename) => ({ filename }))],
+        ["select filename, checksum from public.schema_migration_ledger", (ledger ?? []).map((filename) => ({ filename, checksum: null }))],
+        // No Buddy successors are proven by this four-table fixture.
+        ["AS commission,", [{ commission: false, dispatch: false, response: false }]],
         ["has_any_column_privilege", open],
       ]),
     });

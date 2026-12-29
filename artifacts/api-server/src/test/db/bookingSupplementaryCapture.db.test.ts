@@ -468,11 +468,13 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
   const reserveFor = async (b: Buddy, state = "confirmed", onTrail = false) => {
     const op = b.booking;
     await w.db.query("BEGIN"); await w.db.query("SET LOCAL session_replication_role=replica");
+    await w.db.query("DELETE FROM public.rab_payer_reservations WHERE operation=$1", [op]);
     await w.db.query("DELETE FROM public.rab_owner_operations WHERE id=$1", [op]);
     await w.db.query(`INSERT INTO public.rab_owner_operations(id,issuer,payer,booking_id,effect,review,quote,generation,buddy,amount_minor,reservation,approval,valid_until,state)
       SELECT $1,gen_random_uuid(),traveler_id,id,'e','r',1,1,buddy_id,4000,'res','app',now()+interval '1 day',$3 FROM public.rent_buddy_bookings WHERE id=$2`, [op, b.booking, state]);
     await w.db.query(`INSERT INTO public.rab_payer_reservations(operation,booking_id,issuer,coordinator,payer,effect,review,reservation,approval,amount_minor,currency,valid_until)
-      SELECT $1,id,gen_random_uuid(),gen_random_uuid(),traveler_id,'e','r','res','app',4000,'USD',now()+interval '1 day' FROM public.rent_buddy_bookings WHERE id=$2 ON CONFLICT DO NOTHING`, [op, b.booking]);
+      SELECT id,booking_id,gen_random_uuid(),issuer,payer,effect,review,reservation,approval,amount_minor,'USD',valid_until
+      FROM public.rab_owner_operations WHERE id=$1`, [op]);
     if (onTrail) await w.db.query(`INSERT INTO public.trail_mixed_recoveries(id,trip,request,version,generation,stop,organizer,principal,rab,roam) SELECT $1,g(),g(),g(),1,g(),g(),g(),$1,g()`.replaceAll("g()", "gen_random_uuid()"), [op]);
     await w.db.query("COMMIT");
   };
@@ -486,6 +488,34 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     return change;
   };
 
+  it("a confirmed reservation covers service, with separately reviewed tax collected exactly once", async () => {
+    for (const terms of [true, false]) {
+      const b = await c.booked(worker, terms ? "taxterms" : "taxlegacy", false);
+      if (terms) await quoted(b, 0);
+      else {
+        // As in quoted(), seed an already accepted historical appointment.
+        await w.db.query("BEGIN; SET LOCAL session_replication_role=replica");
+        await w.db.query("UPDATE public.rent_buddy_bookings SET rab_quote_version=1,rab_accepted_version=1 WHERE id=$1", [b.booking]);
+        await w.db.query("COMMIT");
+      }
+      await reserveFor(b);
+      const missing = await worker.call("buddy", "checkout", [b.as]);
+      assert.equal(missing.body.error, "quote_changed");
+      for (const stale of [4000, 4399, 4401]) assert.equal((await b.checkout(worker, stale)).body.error, "quote_changed");
+      assert.equal(await w.one(`SELECT count(*)::int FROM ${PAYMENTS} WHERE booking_id=$1`, [b.booking]), 0);
+      const paid = await b.checkout(worker, 4400);
+      assert.equal(paid.httpStatus, 201, JSON.stringify(paid.body));
+      const retry = await b.checkout(other, 4400);
+      assert.equal(retry.httpStatus, 201);
+      assert.ok(paid.body.paymentId);
+      assert.equal(retry.body.paymentId, paid.body.paymentId);
+      assert.equal((await b.confirm(worker)).httpStatus, 200);
+      await w.deliver(worker);
+      assert.deepEqual(await c.taken(b), [4400]);
+      assert.equal((await b.checkout(other, 4400)).body.error, "already_paid");
+    }
+  });
+
   it("P9f a booking with a payer's reservation: after a change the agreed price is what may be charged, to that payer only", async () => {
     const b = await c.booked(worker, "p9f", false);
     assert.equal((await b.checkout(worker, 4400)).httpStatus, 201);
@@ -498,7 +528,10 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     assert.equal(await at(3000), "fresh_payer_approval_required", "not confirmed yet");
     await reserve("confirmed");
     assert.equal(await at(4000), "price_revision_superseded");
-    assert.equal(await at(3000, 300), "fresh_payer_approval_required", "more than the service, as before");
+    for (const other of [{ tip_minor: 1 }, { payer_fee_minor: 1 }, {}]) {
+      assert.equal(await stores(b, { service_minor: 3000, amount_minor: 3301, tax_minor: 300, platform_tax_minor: 0, ...other }), "fresh_payer_approval_required");
+    }
+    assert.equal((await b.checkout(worker, 3299)).body.error, "quote_changed");
     // Somebody else's reservation is not this traveller's approval.
     const payer = (sql: string) => w.db.query(`BEGIN; SET LOCAL session_replication_role=replica; UPDATE public.rab_payer_reservations r SET payer=${sql} FROM public.rent_buddy_bookings b WHERE b.id=r.booking_id AND b.id='${b.booking}'; COMMIT`);
     await payer("gen_random_uuid()");
@@ -514,7 +547,15 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
       assert.equal(await at(3000), "fresh_payer_approval_required", name);
       await back();
     }
-    assert.equal(await at(3000), "accepted");
+    const paid = await b.checkout(worker, 3300);
+    assert.equal(paid.httpStatus, 201);
+    assert.ok(paid.body.paymentId);
+    const retry = await b.checkout(other, 3300);
+    assert.equal(retry.httpStatus, 201);
+    assert.equal(retry.body.paymentId, paid.body.paymentId);
+    assert.equal((await b.confirm(worker)).httpStatus, 200);
+    await w.deliver(worker);
+    assert.deepEqual(await c.taken(b), [0, 3300], "the superseded attempt captured nothing");
     // More than the payer's reservation says: the traveller accepted it, and nobody attested it.
     const up = await c.booked(worker, "p9fu", false);
     assert.equal((await up.checkout(worker, 4400)).httpStatus, 201);

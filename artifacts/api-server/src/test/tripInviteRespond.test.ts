@@ -30,6 +30,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
+import requestsRouter from "../routes/requests.js";
 import tripsRouter from "../routes/trips.js"; import { _setTestFetch } from "../lib/push.js"; import { _resetTripPushBudget } from "../domain/trips/policies/tripPush.js";
 
 // ── ID constants (valid UUIDs) ────────────────────────────────────────────────
@@ -180,7 +181,7 @@ function makeApp(state: State) {
     req.log = { error: () => {}, info: () => {}, warn: () => {} };
     next();
   });
-  app.use("/api", tripsRouter);
+  app.use("/api", tripsRouter, requestsRouter);
   return app;
 }
 
@@ -283,20 +284,22 @@ describe("POST /api/trips/:tripId/accept-invite", () => {
 
   for (const kernel of [false, true]) {
     const door = kernel ? "trip_kernel_execute" : "trip_legacy_invitation_response";
-    it(`a duplicate acceptance leaves a later join request alone (${door})`, async () => {
-      const s: any = baseState();
-      s.feature_flags = [{ flag: "trip_kernel_enabled", enabled: kernel }];
-      s.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID, role: "invited" });
-      s.trip_join_requests = [{ id: "later", trip_id: TRIP_ID, user_id: BOB_ID, status: "pending" }];
-      s.duplicateAccept = true;
-      const { port, close } = await startServer(s);
-      try {
-        const replay = await post(port, `/api/trips/${TRIP_ID}/accept-invite`, "bob-tok");
-        assert.equal(replay.status, 200);
-        assert.deepEqual(s.accepted, [door]);
-        assert.equal(s.trip_join_requests[0].status, "pending");
-      } finally { await close(); }
-    });
+    for (const path of [`/api/trips/${TRIP_ID}/accept-invite`, `/api/me/requests/trip_invite/${TRIP_ID}/accept`]) {
+      it(`a duplicate acceptance leaves a later join request alone (${door}, ${path})`, async () => {
+        const s: any = baseState();
+        s.feature_flags = [{ flag: "trip_kernel_enabled", enabled: kernel }];
+        s.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID, role: "invited" });
+        s.trip_join_requests = [{ id: "later", trip_id: TRIP_ID, user_id: BOB_ID, status: "pending" }];
+        s.duplicateAccept = true;
+        const { port, close } = await startServer(s);
+        try {
+          const replay = await post(port, path, "bob-tok");
+          assert.equal(replay.status, 200);
+          assert.deepEqual(s.accepted, [door]);
+          assert.equal(s.trip_join_requests[0].status, "pending");
+        } finally { await close(); }
+      });
+    }
 
     it(`5c. a trip at its member limit is a clear 409, not a server error (${door}, D19-2)`, async () => {
       const s: any = baseState();

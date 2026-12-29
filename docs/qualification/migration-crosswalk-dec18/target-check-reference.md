@@ -1,4 +1,8 @@
-# What the two target checks print on a complete local database
+# Target checks through 4475
+
+The December 28 replay through 4475 matched 2,868 facts across 475 objects on PostgreSQL 16.15 and 17.11. The synthetic merged fixture returned zero stops and two reviews. The second review records one ranking debug sample that still names a viewer. Check both conditions against each target. The file list approval leaves deployment on hold.
+
+## Historical example through 4472
 
 Use this to compare a target after a rollout. It is a local result of December 28, 2026, through 4472, with synthetic data only. **No hosted database was read, and nothing here says that a target was checked.**
 

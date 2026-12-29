@@ -16,14 +16,14 @@ class PlanTests(unittest.TestCase):
     def test_baseline(self):
         result = pf.inspect()
         self.assertEqual(result["errors"], [])
-        self.assertEqual((result["forward"], result["reverse"]), (129, 128))
+        self.assertEqual((result["forward"], result["reverse"]), (136, 135))
         self.assertEqual(result["paired"], ["4362", "4387"])
         self.assertEqual(result["refused"], ["4386", "4392", "4393", "4394"])
         self.assertEqual([v.split(".")[0] for v in result["restore_versions"]], ["16", "17"])
         self.assertTrue(result["release_hold"] and result["requires_backup"])
 
     def test_changed_file(self):
-        with (pf.ROOT / pf.CROSS / "dec28-reconciled.csv").open() as f:
+        with (pf.ROOT / pf.CROSS / "dec28-through-4484.csv").open() as f:
             first = next(csv.DictReader(f))
         for path in [pf.MIG / first["migration"], pf.UNDO / first["rollback_file"]]:
             with self.subTest(path=path):
@@ -53,8 +53,8 @@ class PlanTests(unittest.TestCase):
     def test_changed_plan(self):
         for name in (
             "rollback.sha256",
-            "dec28-reconciled.csv",
-            "dec28-reconciled-rehearsal.jsonl",
+            "dec28-through-4484.csv",
+            "dec28-through-4484-rehearsal.jsonl",
             "SHARED_PREFIXES.json",
             "ORDER_OVERRIDES.json",
         ):

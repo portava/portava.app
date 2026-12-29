@@ -48,7 +48,7 @@ export const T_PAYOUTS = "rent_buddy_monthly_payouts";
 export const T_EVENTS = "payment_webhook_events";
 
 export const BOOKING_COLUMNS =
-  "id, status, payment_status, traveler_id, buddy_id, country_code, city, total_usd, rab_settlement_terms, booking_date, start_time, rab_starts_at, rab_settlement_hold, rab_handoff_started_at, completed_at, cancelled_at, dispute_window_expires_at, is_test_booking, payment_mode";
+  "id, status, payment_status, traveler_id, buddy_id, country_code, city, total_usd, reviewed_total_minor, rab_settlement_terms, booking_date, start_time, rab_starts_at, rab_settlement_hold, rab_handoff_started_at, completed_at, cancelled_at, dispute_window_expires_at, is_test_booking, payment_mode";
 export const RECIPIENT_COLUMNS =
   "party_id, provider, recipient_ref, country, settlement_currency, onboarding, charges_enabled, payouts_enabled, requirements_due, provider_updated_at";
 export const PAYMENT_COLUMNS =
@@ -428,6 +428,7 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
           buddyProfileId: String(b["buddy_id"]),
           buddyUserId: str((bp as Record<string, unknown> | null)?.["user_id"]),
           serviceCountry: typeof b["country_code"] === "string" && /^[A-Z]{2}$/.test(b["country_code"] as string) ? (b["country_code"] as string) : null,
+          hasReviewedPrice: b["reviewed_total_minor"] != null,
           reviewedTipMinor: (b["rab_settlement_terms"] as { tipMinor: number } | null)?.tipMinor,
           serviceMinor: majorDecimalToMinor(b["total_usd"]),
           currency: "USD",

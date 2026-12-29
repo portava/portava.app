@@ -70,7 +70,8 @@ import { FROZEN_LEGACY_FILES, findRogueFrozenFiles } from "./frozenLegacyFiles.j
 import { FROZEN_ROOT_FILES } from "./frozenRootFiles.js";
 import { functionClaimKey, relationClaimKey, isMissing, migrationGapAdvice, type Claim, type LiveSchema } from "./lib/schemaClaimResolution.js";
 import { sensingPostureOnDisk } from "./lib/sensingPostureOnDisk.js";
-import { partitionClaims, staleEntries } from "./lib/conditionalClaims.js"; import { CLIENT_GRANTS_CLOSED_BY_4399 } from "./lib/clientGrantsClosedBy4399.js"; import { withdrawnTableGrants } from "./lib/withdrawnTableGrants.js"; import { auditExitCode, OPEN_LIMITS_SQL, limitsVerdict, type OpenLimit } from "./lib/serverPrivilegeLimits.js";
+import { createHash } from "node:crypto";
+import { partitionClaims, staleEntries, RETIREMENT_SQL, type RetirementProof, retiredClaims } from "./lib/conditionalClaims.js"; import { CLIENT_GRANTS_CLOSED_BY_4399 } from "./lib/clientGrantsClosedBy4399.js"; import { withdrawnTableGrants } from "./lib/withdrawnTableGrants.js"; import { auditExitCode, OPEN_LIMITS_SQL, limitsVerdict, type OpenLimit } from "./lib/serverPrivilegeLimits.js";
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -1081,19 +1082,24 @@ interface ApplierSurface {
  * (lib/withdrawnTableGrants.ts), and the limits of owner decision D1 that are recorded here and do
  * not hold. Without a ledger nothing is known to have run, so every grant is still promised.
  */
-async function readChain(): Promise<{ skips: Map<string, string[]>; withdrawn: Map<string, string>; open: OpenLimit[] }> {
+async function readChain(): Promise<{ skips: Map<string, string[]>; retired: Map<string, string>; withdrawn: Map<string, string>; open: OpenLimit[] }> {
   const applier = (await import(APPLIER)) as ApplierSurface;
   const dir = MIGRATION_DIRS[0]!;
   const overrides = applier.readOrderOverrides(dir);
   const skips = new Map(overrides.flatMap((o) => (o.skip ? [[o.skip, o.superseded_by ?? []] as const] : [])));
   const ledger = await liveQuery("select 1 as present where to_regclass('public.schema_migration_ledger') is not null");
-  if (ledger.length === 0) return { skips, withdrawn: new Map(), open: [] };
-  const recorded = await liveQuery<{ filename: string }>("select filename from public.schema_migration_ledger");
+  if (ledger.length === 0) return { skips, retired: new Map(), withdrawn: new Map(), open: [] };
+  const recorded = await liveQuery<{ filename: string; checksum: string }>("select filename, checksum from public.schema_migration_ledger");
   const chain = applier.orderMigrations(applier.listMigrationFiles(dir), overrides)
     .filter((name) => !SKIP_FILES.has(name))
     .map((name) => ({ name, sql: readFileSync(join(dir, name), "utf8") }));
+  const digests = new Map(recorded.map(r => [r.filename, r.checksum]));
+  const verified = new Set(chain.filter(f => digests.get(f.name) === createHash("sha256").update(f.sql).digest("hex")).map(f => f.name));
+  const [proof] = await liveQuery<RetirementProof>(RETIREMENT_SQL);
+  if (!proof) throw new Error("Missing successor proof");
   return {
     skips,
+    retired: retiredClaims(verified, proof),
     withdrawn: withdrawnTableGrants(chain, new Set(recorded.map((r) => r.filename))),
     open: await liveQuery<OpenLimit>(OPEN_LIMITS_SQL),
   };
@@ -1192,7 +1198,11 @@ async function main(): Promise<void> {
       }
       for (const m of part.matched) conditionalMatched.add(m);
       notApplicable.push(...part.notApplicable);
-      const missing = part.missing;
+      const missing = part.missing.filter(c => {
+        const by = chain.retired.get(file + "|" + c.key);
+        if (by) takenBack.set(c.key, c.label + ": superseded by " + by);
+        return !by;
+      });
       if (missing.length > 0) {
         filesWithGaps++;
         missingCount += missing.length;

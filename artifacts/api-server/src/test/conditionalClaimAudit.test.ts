@@ -35,6 +35,8 @@ import {
   CONDITIONAL_CLAIMS,
   JOURNEY_PROGRAMME_TABLES,
   partitionClaims,
+  RETIREMENTS,
+  retiredClaims,
   staleEntries,
 } from "../scripts/lib/conditionalClaims.js";
 import type { Claim, LiveSchema } from "../scripts/lib/schemaClaimResolution.js";
@@ -219,5 +221,34 @@ describe("CONDITIONAL_CLAIMS — audit exemptions that depend on the database", 
     );
     assert.deepEqual(present.missing, []);
     assert.deepEqual(present.notApplicable, []);
+  });
+});
+
+describe("retired and conditional claims in the Buddy payment chain", () => {
+  it("requires the verified successor and a positive catalogue check for each retirement", () => {
+    const proof = { commission: true, response: true, dispatch: true };
+    assert.equal(retiredClaims(new Set(), proof).size, 0);
+    for (const { file, key, successor, check } of RETIREMENTS) {
+      const verified = new Set([successor]);
+      assert.deepEqual([...retiredClaims(verified, proof)], [[file + "|" + key, successor]]);
+      assert.throws(() => retiredClaims(verified, { ...proof, [check]: false }), /not proven/);
+    }
+  });
+  it("keeps both 4472 claims active even with a single surviving review column", () => {
+    const file = "4472_rab_review_one_release_rule.sql";
+    const live = emptyLive();
+    const claims: Claim[] = [
+      { kind: "view", key: "view:rb_visible_review_ratings", label: "rating view" },
+      { kind: "function", key: "function:rb_cache_visible_review_rating", label: "rating cache" },
+    ];
+    const audit = () => partitionClaims(file, claims, live, new Set());
+    assert.equal(audit().notApplicable.length, 2);
+    live.columns.add("rent_buddy_reviews.rating_release_pending");
+    assert.deepEqual(audit().missing, claims);
+    live.relations.add("rb_visible_review_ratings");
+    live.columns.clear();
+    assert.deepEqual(audit().missing, claims.slice(1));
+    live.functions.add("rb_cache_visible_review_rating");
+    assert.equal(audit().missing.length, 0);
   });
 });

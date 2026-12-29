@@ -9,6 +9,27 @@
 | Before 4326 | `81b4b640a4` | needs 4325 |
 | Today | this tree | needs 4325 to 4328 and their receipts |
 
+## Replay across the December 28 main revision
+
+A writer on unmodified `9cb623a50e` can consume an invitation without recording its reviewed generation.
+Its Requests handler also returns 404 before looking up a completed decline. Keep that version out of
+invitation traffic during rollout and rollback. Drain in-flight writes using the procedure below.
+A generic command receipt cannot verify which invitation a guest answered. Reconcile any outstanding
+unscoped answers before retrying. Never manufacture scope from the current membership.
+
+[The compatibility patch](9cb623a50e.patch) targets exactly `9cb623a50e2b8a7e01a7134c730f1c721cf6a599`.
+It gives that older API the reviewed invitation protocol on both screens. It requires the invitation
+functions through 4327 on the shared database. Apply it only to that older source for a separate build.
+The joined source already uses the protocol. Keep the database functions and receipts available for both.
+
+For a local check, use a disposable PostgreSQL database with the full chain, a loopback PostgREST binary
+and the test cluster ID. With `LOCAL_DB_URL`, `TRIPS_LOCAL_POSTGREST` and `PORTAVA_TEST_CLUSTER_ID`
+set, run `bash docs/qualification/trip-invitations/replay-bridge.sh` at the repository root.
+The script patches a temporary Git archive, runs the current and older APIs with each taking a turn
+as the writer, and removes the archive. The writer exits after commit and before the HTTP reply.
+Two new workers must reject a changed revision, return identical saved answers and versions on the
+correct retry, and leave the database snapshot intact. Check the actual serving builds separately.
+
 ## Stopping a server
 
 No version of the API has a handler for SIGTERM. The signal ends the process at once and drops the requests it is working

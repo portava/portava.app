@@ -4,7 +4,7 @@
 
 ## Files and receipts
 
-**One text is newer than the runs below.** After the rehearsal, 4467 got one more condition: a package that is proposed must be active and approved, as for a new booking. Its digest and that of its reversal are renewed in the [plan](dec28-reconciled.csv) and in the [rollback inventory](../reliability-dec28/rollback.sha256). The other 128 forward files and 127 reversals are the ones that ran. On PostgreSQL 16.15 the present texts then gave every number of this page again. On PostgreSQL 17 that run is still to be made.
+**Both PostgreSQL versions reproduced the restore results with the current 4467.** A proposed package must now be active and approved, as it must be for a new booking. The [qualification record](dec28-reconciled.csv) and [rollback inventory](../reliability-dec28/rollback.sha256) include this change. On PostgreSQL 16.15 and 17.11 all 129 migration receipts matched the recorded digests. The rollback checks, backup restore and reapplication reproduced the [recorded results](dec28-reconciled-rehearsal.jsonl) on both versions. The release hold remains in place.
 
 The [first reconciliation](dec28-reconciled-first.csv) and [its rehearsal](dec28-reconciled-first-rehearsal.jsonl) are historical. The plan retains the file order, shapes and reversal assignments. Exactly five forward digests changed since that record:
 

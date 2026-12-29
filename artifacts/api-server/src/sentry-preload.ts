@@ -1,4 +1,3 @@
-import { redactCrashBreadcrumb, redactCrashEvent } from "./lib/crashInputPrivacy.js";
 /**
  * Sentry pre-load bootstrap — loaded via `node --import ./dist/sentry-preload.mjs`
  * BEFORE the main application bundle.
@@ -28,8 +27,6 @@ if (dsn) {
     environment: process.env["NODE_ENV"] ?? "development",
     // Attach server-name to every event for multi-instance disambiguation.
     serverName: process.env["HOSTNAME"] ?? "api-server",
-    // Capture 100 % of traces in development; tighten in production via env var.
-    tracesSampleRate: process.env["NODE_ENV"] === "production" ? 0.1 : 1.0,
     // In an esbuild ESM bundle, OTel's shimmer cannot intercept static CJS
     // module imports (express, etc.) because the ESM module loader resolves
     // them before any user code runs — even with --import preload timing.
@@ -37,9 +34,5 @@ if (dsn) {
     // in app.ts; this flag suppresses the misleading "not instrumented" warning
     // that fires when OTel's isWrapped() check finds unshimmed CJS modules.
     disableInstrumentationWarnings: true,
-    sendDefaultPii: false,
-    beforeBreadcrumb: redactCrashBreadcrumb,
-    beforeSend: redactCrashEvent,
-    beforeSendTransaction: redactCrashEvent,
   });
 }

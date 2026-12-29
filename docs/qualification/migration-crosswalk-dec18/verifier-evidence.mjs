@@ -111,6 +111,13 @@ export const followupControls = new Map([
   ['4470', triggerGone('trip_members', 'trip_members_open_link_guard')],
   ['4471', fnGone('trip_kernel_execute(jsonb)')],
   ['4472', fnGone('rab_set_public_rating(uuid)')],
+  ['4473', triggerGone('trip_members', 'trip_members_place_guard')],
+  ['4474', fnGone('trip_plan_item_audience_decided(uuid, uuid, uuid[], text)')],
+  ['4475', fnGone('memory_kernel_execute(jsonb)')],
+  ['4478', fnGone('layover_crew_join(uuid, uuid, uuid, text)')],
+  ['4479', indexGone('trust_restrictions_one_active')],
+  ['4481', triggerGone('shared_moment_memberships', 'shared_moment_memberships_open_guard')],
+  ['4484', fnGone('replace_stamp_showcase(uuid, uuid[], timestamp with time zone, timestamp with time zone)')],
 ]);
 
 /** What the check missed, for the results of the controls above, by the number of the file. */

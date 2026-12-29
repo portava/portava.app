@@ -230,9 +230,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # The owner approved dec21-plan.csv, and dec27-plan-proposal.csv waits for a decision. When a migration
-  # changes after either was written, this job fails and stays red until the plan is settled. It is a job
-  # of its own, so a plan that still has to be decided does not keep the orders above from running.
+  # The owner approved the 136-file list only. The deployment proposal remains held.
   plan:
     name: approved plan and proposal match the files
     runs-on: ubuntu-24.04
@@ -255,9 +253,7 @@ jobs:
       - name: Check the approved plan and the unapproved proposal against today's files
         run: node --test "$CROSSWALK/verify-release-plan.test.mjs" "$CROSSWALK/propose-plan.test.mjs"
 
-  # dec28-reconciled.csv, a record of local rehearsals that nobody has approved, and the pins of the rollback
-  # files. It fails when a migration or its rollback changes after the rehearsal. Green here says nothing
-  # about the approved plan above.
+  # Verify local replay evidence and rollback pins independently of the approved file list.
   qualification:
     name: local qualification record matches the files
     runs-on: ubuntu-24.04

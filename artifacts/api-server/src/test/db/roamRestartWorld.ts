@@ -32,8 +32,9 @@ const PROCESS = fileURLToPath(new URL("./roamRestartProcess.ts", import.meta.url
 const PEOPLE = ["organizer", "guest", "friend", "host", "stranger", "coordinator", "control", "admin", "author", "buddy", "secondBuddy", "payer"] as const;
 export type Person = (typeof PEOPLE)[number];
 export type Outing = { id: string; link: string };
-/** One stop's price in minor units. The synthetic tax on it rounds to nothing, so the charge is the approved price. */
-export const PRICE = 4;
+/** The reservation covers service. The traveller sees the synthetic US tax at checkout. */
+const PRICE = 4000;
+export const CHARGE = PRICE + 400;
 const FLAGS = ["roam_activity_enabled", "roam_assisted_offers_enabled", "roam_public_live_plans_enabled", "shared_moments_enabled", "external_places_enabled", "live_places_enabled",
   "place_days_enabled", "rent_buddy_enabled", "trip_operational_projections_enabled"];
 
@@ -199,7 +200,7 @@ export async function roamRestartWorld(label: string) {
     await all("INSERT INTO public.route_stops(id,route_plan_id,title,order_index,source_type,source_id,planned_arrival_time) VALUES ($1,$2,$3,$4,'place',$5,$6)", [stops[i], plan, title, i, where, when ? at(when) : null]);
   await all("INSERT INTO public.roam_trip_coordinators(trip,principal,expires_at) VALUES ($1,$2,now()+interval '3 hours')", [trip, who.coordinator]);
   await all(`INSERT INTO public.rent_buddy_profiles(id,user_id,city,categories,hourly_rate_usd,status,admin_status,verified,verified_at,risk_hold,id_verified,policy_accepted,max_group_size,group_approved,new_buddy_max_hours)
-    SELECT u,u,$2,ARRAY['walk'],0.04,'active','active',true,now(),false,true,true,4,true,2 FROM unnest($1::uuid[]) u`, [[who.buddy, who.secondBuddy], city]);
+    SELECT u,u,$2,ARRAY['walk'],$3::numeric/100,'active','active',true,now(),false,true,true,4,true,2 FROM unnest($1::uuid[]) u`, [[who.buddy, who.secondBuddy], city, PRICE]);
   const verified = [who.organizer, who.buddy, who.secondBuddy];
   await all(`INSERT INTO public.identity_verifications(user_id,provider,provider_verification_ref,status,is_over_18,selfie_match,document_country,verified_at,expires_at,provider_mode)
     SELECT u,'synthetic-idv','idv-'||u,'verified',true,true,'US',now()-interval '1 day',now()+interval '300 days','live' FROM unnest($1::uuid[]) u`, [verified]);
@@ -324,7 +325,7 @@ export async function roamRestartWorld(label: string) {
   type Appointment = Awaited<ReturnType<typeof appointment>>;
   const pay = async (a: Appointment) => {
     const path = `/rent-a-buddy/bookings/${a.booking}/payment`, key = `pay-${a.booking}`;
-    await post("organizer", `${path}/checkout`, { expectedTotalMinor: PRICE, tipMinor: 0 }, { "Idempotency-Key": key });
+    await post("organizer", `${path}/checkout`, { expectedTotalMinor: CHARGE, tipMinor: 0 }, { "Idempotency-Key": key });
     return post("organizer", `${path}/confirm`, { paymentMethodRef: "pm_fake_visa" }, { "Idempotency-Key": `${key}-confirm` });
   };
 
