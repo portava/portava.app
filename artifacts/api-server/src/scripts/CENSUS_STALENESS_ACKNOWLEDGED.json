@@ -1258,7 +1258,8 @@
         "docs/discovery/query-paths.md": "93f673f6ba4f664bb63fe136ed5f43f64b308e0c",
         "artifacts/api-server/src/test/discoveryTrailIntegrity.test.ts": "9fb5d217b1352ec9097e1b72a4f11e6da70ca6a3",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
-        "artifacts/api-server/src/services/ranking/FeedSlotAllocator.ts": "222092932451f3e4b1d8b135366b5f3c9956f9bb"
+        "artifacts/api-server/src/services/ranking/FeedSlotAllocator.ts": "222092932451f3e4b1d8b135366b5f3c9956f9bb",
+        "artifacts/api-server/src/test/db/discoveryTrendCanonicalContext.db.test.ts": "059481e5f046bd750a21ca0911764fa2901bcb5a"
       },
       "review20261216ChatSuggestions": "Connected settings now reset at viewer changes. This changes chat preference display and confirmation only. Ranking, creator credit and catalog access are unchanged. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Events": "The API test command registers the attendance authority suite. Discovery, rank order and the quoted event read predicates are unchanged.",
@@ -1404,7 +1405,8 @@
       "reviewDec29FeedSlotAllocator": "The eight analytics columns are explicit on the rank_events insert. Feed ordering, batch limits and retry conditions are unchanged. A private-data-free warning records a rejected batch or an uncertain result. Neither warning causes a retry.",
       "reviewDec29Joined151": "The gem and itinerary annotations describe source ownership and locking. They confer no additional access.",
       "reviewDec29Indexes": "The query registry now describes the two new partial indexes. QP-35 groups eligible observations. QP-09 covers a candidate set with analytics excluded. The existing path for wider queries still applies.",
-      "reviewDec29StylesReceipt": "The drift check now uses the existing 28 December observation for the exact 4463 SQL. It verifies the receipt and each declaration. The older snapshot and the other table classifications remain unchanged."
+      "reviewDec29StylesReceipt": "The drift check now uses the existing 28 December observation for the exact 4463 SQL. It verifies the receipt and each declaration. The older snapshot and the other table classifications remain unchanged.",
+      "reviewDec29Evidence": "The canonical test compares the exact 4496 window projection, 4494 dispatcher and their predecessors. The earlier single-history control keeps the original functions."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2481,7 +2483,7 @@
         "artifacts/api-server/src/compass/CompassSenseEngine.ts": "b28ccd868bbec4117f6b529fc94c6a172e5ba23b",
         "artifacts/api-server/src/compass/CompassTools.ts": "775c0577f631214e9695290d3e8df61367040e3d",
         "artifacts/api-server/src/compass/TelegraphConversationTools.ts": "11628b7483fb51ad93e42e4879bf0c1601757d29",
-        "artifacts/api-server/src/domain/telegraph/policies/conversationMemoryBoundary.ts": "bed525062f2c826b2f9cb365f8a98e4760ba4a0f",
+        "artifacts/api-server/src/domain/telegraph/policies/conversationMemoryBoundary.ts": "5def35f01e6b798203eec07e0ef5f0d1be8a36de",
         "artifacts/api-server/src/domain/telegraph/services/telegraphObservability.ts": "62124095ed9921207a9766c991346af533296ba7",
         "artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts": "c6839d1483d80222445c14e23d3cd198ea487ae5",
         "artifacts/api-server/src/lib/accountStateGate.ts": "814ffc08225a9fbcaf8be13454ca655404d5e584",
@@ -2814,7 +2816,8 @@
       "review20261229StampDeletion": "4463 adds an optional design attached to an award. The design and reset revision are removed by the user_stamps foreign key. This registration adds no account column and changes no deletion logic for telegraph.",
       "reviewDec29SharedCatalog": "T297 still cites the four schema checks. The inverse check verifies exact replay, bootstrap and historical evidence for the named shared CI target. It issues only catalog reads and leaves the production ledger intact.",
       "reviewDec29Viewer": "The restored viewer clears the current login attempt. The added T366 pin checks both call sites, the navigation decision and the null-only write. No message payload is stored.",
-      "reviewDec29Joined151": "Event changes reach eligible planners and the trip view reports a moved start without silently changing the saved time."
+      "reviewDec29Joined151": "Event changes reach eligible planners and the trip view reports a moved start without silently changing the saved time.",
+      "reviewDec29Evidence": "The timeline context carries days and time zones for the displayed trip. It supplies no messages or conversation metadata."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -3129,7 +3132,7 @@
         "artifacts/api-server/src/routes/memories.ts": "1e25a7f22288860692e48440edb040194c08ff18",
         "artifacts/api-server/src/routes/messaging.ts": "f840e91394dcf75a9417bda316320e4960ea35cd",
         "artifacts/api-server/src/routes/trips.ts": "8fbe7b33b57b0973d8c75976dcc31855d810dc36",
-        "artifacts/api-server/src/scripts/checkFlagSchemaPrerequisites.ts": "a50afc3319d1cc2b375974e3b63cbbdc64abda4f",
+        "artifacts/api-server/src/scripts/checkFlagSchemaPrerequisites.ts": "a7ad19ce53ead1a5676db3975ceb1a2127720c62",
         "artifacts/api-server/src/server/trips/privateAnchorShares.ts": "dd3bf159f750da3d6d3edd028d491f5082d5b595",
         "artifacts/api-server/src/services/airport/LayoverOpportunityNotifier.ts": "e1eda3cd0f91dee7b508cc642dc18b3d0afcf78b",
         "artifacts/api-server/src/services/airport/LayoverPrivacyGuard.ts": "d4b7f762dc718d5ee29bf02f15b4474ca39c2a92",
@@ -3236,7 +3239,8 @@
       "review20261229SourceChanges": "Confirmation and notice recovery use existing trip and Buddy permissions. Shared trip, chat, layover and flag checks change how the server handles repeats or a missing function. They do not give a recommendation permission to execute a new action.",
       "review20261229AppLinks": "Traveler lists limit concurrent eligibility checks, preserve order and request identity only. The graph excludes slot telemetry before paging. The pipeline batches score logs per run. These changes concern list disclosure, read limits and logging, while ranking and authorization remain separate decisions.",
       "reviewDec29CompassScoringEngine": "The six score log columns are explicit on each insert. The scoring formula, request limit and no-retry policy are unchanged. A private-data-free warning records a rejected batch or an uncertain result. Neither warning causes a retry.",
-      "reviewDec29Joined151": "Event changes reach eligible planners and the trip view reports a moved start without silently changing the saved time."
+      "reviewDec29Joined151": "Event changes reach eligible planners and the trip view reports a moved start without silently changing the saved time.",
+      "reviewDec29Evidence": "The default flag check reads the dated observation for passport stamp styles. Overridden snapshots remain independent. No flag was switched."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
@@ -6528,7 +6532,7 @@
         "db/rollback/2026-12-27-4453-telegraph-card-once-in-a-plan-rollback.sql": "bef6f6c7271d2195418fb06ace623a46fc99ae45",
         "artifacts/api-server/src/test/db/telegraphCardOnce.db.test.ts": "1d28a8620fdbd99332f0d2c76b9951be591d4319",
         "artifacts/api-server/src/test/db/fixtures/rollbackOrderGuardsProposal.sql": "c4940b0a24ba2c535da452a1c9500987eb44df1e",
-        "artifacts/api-server/src/test/db/rollbackOrderGuards.db.test.ts": "180dbbd10a0d05aef8dd8b0129fd5a10346fb3ad",
+        "artifacts/api-server/src/test/db/rollbackOrderGuards.db.test.ts": "7e9c86aac76c30d13903c328e14fe7fb0f075f99",
         "artifacts/api-server/src/migrations/4432_roam_fresh_handover.sql": "0c3e0516851c6a0be7b8bbbc4d3b34c27de5f11f",
         "artifacts/api-server/src/test/db/bookingOwnerLegacyGrants.db.test.ts": "357107c9ff9f74b07da8e67ed88ede84e9621c63",
         "artifacts/api-server/src/test/db/bookingOwnerRoam.db.test.ts": "85ce3ab0f01626a7802086997f39ee29a8523f59",
@@ -7126,7 +7130,7 @@
         "artifacts/api-server/src/test/db/telegraphDecisionsMigration.db.test.ts": "8021f08903ab72585d47b34c5a8f66c02b0e3adf",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
         "travel-buddy-standalone/src/services/__tests__/trips.readFailure.component.test.ts": "20b771d2af76f6a2df3dfc5c7221f8eb89945df1",
-        "artifacts/api-server/src/server/trips/planSources.ts": "629a467e9247b3464409440917119ad48584defe",
+        "artifacts/api-server/src/server/trips/planSources.ts": "10a6e083d4460196f598b0d56463930be1f6b47e",
         "travel-buddy-standalone/src/features/trips/planning/__tests__/TripPlanSection.movedEvent.component.test.tsx": "dfbc66cfbf0c33d5b89c58d4a24b6234b1eceff1"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -7395,7 +7399,8 @@
       "reviewDec29FunctionHistory": "The Trips certification tests now change the body alone inside a rollback to check the current kernel and five payment function guards. The original privileges, call paths and migration bytes are unchanged.",
       "reviewDec29ApprovalOrder": "The later decision follows the first stored approval by one millisecond or more. The same seat, repeat, departure and second approval outcomes remain required.",
       "reviewDec29QueueOrder": "The urgency and paging test measures all 33 fixture ages from one instant. It still requires the same order and no missing alerts after a competing claim.",
-      "reviewDec29Joined151": "Buddy requests and amendments now share eligibility checks. The changes cover refusal handling and booking terms. Existing payout transitions are unchanged. Event changes reach eligible planners and the trip view reports a moved start without silently changing the saved time. planSources reads existing plan and event records and checks membership for notification recipients. The moved-event component test checks the displayed hour. Neither adds a booking write or a kernel command."
+      "reviewDec29Joined151": "Buddy requests and amendments now share eligibility checks. The changes cover refusal handling and booking terms. Existing payout transitions are unchanged. Event changes reach eligible planners and the trip view reports a moved start without silently changing the saved time. planSources reads existing plan and event records and checks membership for notification recipients. The moved-event component test checks the displayed hour. Neither adds a booking write or a kernel command.",
+      "reviewDec29Evidence": "The plan eligibility check imports two event functions by name. The rollback test requires a matching digest and refusal on a missing receipt for the seven checksum-bound reversals."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

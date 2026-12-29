@@ -17851,20 +17851,20 @@ and the rebuild scheduler calls the canonical rebuild only while the flag is TRU
 unchanged, because the per-row contribution is unchanged.
 - **Harness evidence:**
   - C1: the SQL context equals the REAL `loadTrendContext`, run over a psql adapter, key for key
-    (`artifacts/api-server/src/test/db/discoveryTrendCanonicalContext.db.test.ts:221#it("C1. context parity`).
+    (`artifacts/api-server/src/test/db/discoveryTrendCanonicalContext.db.test.ts:240#it("C1. context parity`).
   - C2: every stored canonical v2 row equals `computeTrendStates`
-    (`artifacts/api-server/src/test/db/discoveryTrendCanonicalContext.db.test.ts:248#it("C2. every stored canonical v2 row`).
+    (`artifacts/api-server/src/test/db/discoveryTrendCanonicalContext.db.test.ts:267#it("C2. every stored canonical v2 row`).
     An enduring canonical place reads `evergreen`, and a neighbourhood's shared surge is its peer baseline.
   - C3: a canonical-only cell has a Local Pulse row
-    (`artifacts/api-server/src/test/db/discoveryTrendCanonicalContext.db.test.ts:283#it("C3. Local Pulse`).
+    (`artifacts/api-server/src/test/db/discoveryTrendCanonicalContext.db.test.ts:302#it("C3. Local Pulse`).
   - C4: the original producer at the same instant still gives those places no cell, so the defect is real on the
     harness.
-  - C5: the copies equal the installed originals.
+  - C5 checks the original substitutions and the 4496 window projection on the joined chain.
   - C6: an active zone removes a canonical place and its rows.
   - C7: flag OFF or absent, the dispatcher's run equals `rebuild_place_momentum`'s.
   - C8: no client role executes any of the five functions. Each REVOKE names one function, so the static twin of 3813's
     precondition (`memoriesClientBoundary` P-2) sees the copied post-group function, which reads `memories`, revoked.
-  - C9: re-applying is a no-op, and the rollback refuses while the flag is TRUE.
+  - C9 repeats 3920 in a transaction, checks the predecessors of 4494 and 4496 and confirms that rollback refuses while the flag is TRUE.
   - K1–K5 (`src/test/discoveryTrendOps.test.ts`): the scheduler and loader, OFF/absent/unreadable/ON.
 - **Order-independence:** 3920–3923 replayed fresh in byte order (3920 before 3988) and applied on top of the full chain
   (after 3988, the `portava-ci`/production order), each twice. The five definitions' md5s are identical in both orders,
