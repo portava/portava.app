@@ -17,7 +17,7 @@ import {
   Animated,
   Share,
   Switch,
-  TextInput, Platform, type NativeScrollEvent,
+  TextInput, Platform, type NativeScrollEvent, type ViewToken,
 } from 'react-native';
 import { Modal } from '../../src/components/ui/Modal.tsx';
 import { closeThenNavigate, closeThenRun } from '../../src/lib/deferredNavigate.ts';
@@ -906,8 +906,8 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const contextId = named ? (belongsTo?.kind === threadType ? belongsTo?.id ?? undefined : undefined) : sameContext ? params.contextId : undefined;
   const title = isDirect ? (dmProfile ? primaryIdentityText(dmProfile) : undefined)
     : named && (threadType !== 'group' || telegraphHeader.response?.title) ? telegraphHeader.response?.title ?? undefined : sameContext ? params.title : undefined; // null hides a closed trip, circle or event; a group without a name hides nothing
-  const { messages, loading, error, sending, send, reload: readThread, seekMessage, fetched, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
-  const { data: langSettings } = useLanguageSettings(); const readAgain = useRef<(gone?: string, near?: string) => void>(() => {}), showSent = useRef(false), reload = useCallback(() => readAgain.current(), []); // keeps the reader's place, or shows what was just sent
+  const { messages, loading, error, sending, send, reload: readThread, seekMessage, checkOlder, fetched, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
+  const { data: langSettings } = useLanguageSettings(); const readAgain = useRef<(gone?: string) => void>(() => {}), reload = useCallback(() => readAgain.current(), []); // keeps the reader's place
   const [input, setInput] = useState('');
   const [lastSentMessage, setLastSentMessage] = useState<string | undefined>(undefined);
   const { sendFailed, setSendFailed, setLastSent, storedId } = useFailedText(messages, id);
@@ -921,8 +921,8 @@ function ThreadContent({ params, userId, sessionRevision }: {
   // §24 / census T295: the plan control, the E2EE badge/edit affordance and the member count come
   // from GET /threads/:id/capabilities (server-built), not from message_thread_members / message_threads.
   const conversationProjection = useConversationProjection(id ?? null);
-  const trips = usePortavaTripComposer(id ?? null, userId ?? null, conversationProjection, () => { void reload(); }); const tripComposer = { ...trips, sent: (done: Parameters<typeof trips.sent>[0]) => { if (done.isCurrent()) showSent.current = true; trips.sent(done); } };
-  useFocusEffect(useCallback(() => tripComposer.close, [tripComposer.close]));
+  const trips = usePortavaTripComposer(id ?? null, userId ?? null, conversationProjection, () => { void reload(); }); const tripComposer = { ...trips, sent: (done: Parameters<typeof trips.sent>[0]) => { if (done.isCurrent()) sheetSent(); trips.sent(done); } };
+  useFocusEffect(useCallback(() => tripComposer.close, [tripComposer.close])); useFocusEffect(checkOlder);
   const isAcceptedMember = offersPlanControl(conversationProjection);
   const chatEncrypted = conversationProjection.status === 'ready' ? conversationProjection.isE2ee : null; const isE2ee = showsE2eeBadge(conversationProjection); // the lock badge: only an affirmative server answer draws it (still behind E2EE_CLAIM_UI_ENABLED)
   const [isCircleMember, setIsCircleMember] = useState<boolean | null>(null);
@@ -1197,92 +1197,102 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const unavailable = () => Alert.alert('Message unavailable', 'This message is not in the loaded conversation.');
   const layeredNow = useRef(layeredIds); layeredNow.current = layeredIds; const inTheStrip = (messageId: string) => layeredNow.current.has(messageId); // drawn above the list, not in it
   const jump = useMessageJump(listRef, (messageId) => currentRows.current.findIndex(row => row._t === 'msg' &&
-    row.data.threadId === id && row.data.id === messageId && !row.data.deleted), viewport, (messageId) => { place.current = null; if (inTheStrip(messageId)) viewport.jumpToLatest(); else unavailable(); }, inTheStrip); useFocusEffect(useCallback(() => jump.stop, [jump.stop]));
-  // A saved or searched message, or a link: `target` is looked for once, in what the server lets this person read.
-  const openedResult = useRef<string | null>(null);
-  // Where the reader is to stay, or be taken back to, until the server has answered for it: read again, the conversation brings only its end.
-  // `link`: what becomes of it is told, else the way back is silent. `anew`: the list was built anew and nobody has moved it since. `at`: where the list stands as long as the reader leaves it alone.
-  const place = useRef<{ id: string; link: boolean; anew: boolean; at: Stand | null } | null>(null), stood = useRef(AT_ITS_TOP);
-  useEffect(() => () => { place.current = null; showSent.current = false; }, [id]);
+    row.data.threadId === id && row.data.id === messageId && !row.data.deleted), viewport, (messageId) => { way.current = null; if (inTheStrip(messageId)) viewport.jumpToLatest(); else unavailable(); }, inTheStrip); useFocusEffect(useCallback(() => jump.stop, [jump.stop]));
+  // The one way the screen may take the reader: to a message they opened, or back to where they were. It belongs to the screen and outlives
+  // any list. Only what the reader does on their own ends it (`goesOn`, `writes`), and at once; that the list goes to its end by itself does not.
+  // `link`: what becomes of it is told, else it is silent. `anew`: the list was built anew since.
+  const way = useRef<{ id: string; link: boolean; anew: boolean } | null>(null), stood = useRef(NOT_DRAWN); // `stood`: where the list stands as long as the reader leaves it alone
+  const drawn = useRef(false); // false from when the list goes away until the next one has been taken to the message of the way or, without a way, to its end
+  const onScreen = useRef<string[]>([]); // the messages in front of the reader, from the top; one taller than the screen counts too
+  const [watched] = useState(() => [ // a list keeps the first ones it is given; both callbacks in it stay the same ones too
+    { viewabilityConfig: SHARED_MEDIA_VIEWABILITY, onViewableItemsChanged: (info: Seen) => { sharedPlayback.onViewableItemsChanged(info); viewport.onViewableItemsChanged(info); } },
+    { viewabilityConfig: { viewAreaCoveragePercentThreshold: 30 }, onViewableItemsChanged: ({ viewableItems }: Seen) => { onScreen.current = viewableItems.flatMap(({ item }) => item._t === 'msg' ? [item.data.id as string] : []); } },
+  ]);
+  const turn = useRef(0); // goes up each time the reader chooses where to be: a message they open, or by moving the list
+  const opened = useRef<string | null>(null); // the last `target` that was made the way: each is looked for once
+  useEffect(() => () => { way.current = null; opened.current = null; turn.current++; }, [id]);
   const [looking, setLooking] = useState(false);
   const [lookAgain, setLookAgain] = useState(0);
   const linked = typeof params.messageId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(params.messageId) ? params.messageId : null;
   // Chosen in this conversation (the drawer, Ask): it counts until another link or conversation is opened.
   const [chosen, setChosen] = useState<{ messageId: string; thread: string | undefined; linked: string | null } | null>(null);
   const target = chosen && chosen.thread === id && chosen.linked === linked ? chosen.messageId : linked;
+  const goTo = (messageId: string, link: boolean) => { if (link) turn.current++; way.current = { id: messageId, link, anew: !drawn.current }; };
   /** Once the sheet it was chosen in is away: iOS drops a notice shown while one is closing. */
   const openDrawerMessage = (messageId: string) => {
     const shown = currentRows.current.some(row => row._t === 'msg' && row.data.id === messageId);
-    openedResult.current = shown ? messageId : null; place.current = shown && !fetched ? { id: messageId, link: true, anew: false, at: stood.current } : null;
+    opened.current = messageId; goTo(messageId, true);
+    if (shown && fetched) way.current = null; // there already, for good
     setChosen({ messageId, thread: id, linked });
     setLookAgain(n => n + 1); // ends a search that is still running
     if (shown) jump.open(messageId);
   };
-  // Who goes elsewhere, or writes, is not fetched back once the server answers; for what is sent another way see `readAgain`.
-  const goesOn = () => { if (!fetched) place.current = null; else if (place.current) place.current.anew = false; jump.stop(); };
-  const scrolled = (e: NativeScrollEvent) => { // a scroll bar, a key or a screen reader moves the list, and nothing but the scroll tells of it
-    const here = place.current, now = stood.current = standOf(e); if (!here?.at) return;
-    const at = jump.moving() ? now : leftAlone(here.at, now); if (at) here.at = at; else goesOn();
+  const over = () => { way.current = null; setLooking(false); jump.stop(); };
+  /** The reader moves the list, or asks for the newest message. */
+  const goesOn = () => { turn.current++; over(); viewport.release(); };
+  /** Asked for when Send is pressed. What it gives shows the end of the conversation, when called at once and again when the message is sent, however late: who has chosen another place in between stays there. */
+  const writes = () => { const pressed = turn.current; return () => { if (turn.current === pressed) { over(); viewport.jumpToLatest(); } }; };
+  const sheetSent = writes(); // for the sheets that send: while one is open nobody moves the list under it, and it calls what it was given when Send was pressed
+  /** A scroll bar, a key or a screen reader moves the list, and nothing but the scroll tells of it. `followed`: the list kept its end by itself until now. */
+  const scrolled = (e: NativeScrollEvent, followed: boolean) => {
+    const now = standOf(e), itself = jump.moving() || (followed && viewport.follows()); // to a message, or to its end
+    const at = itself ? now : followed ? null : leftAlone(stood.current, now);
+    stood.current = at ?? now;
+    if (!at) goesOn();
   };
-  readAgain.current = (gone?: string, near?: string) => { // `near`: where the reader is while no message is seen well enough to count, as in one taller than the screen
-    const was = place.current, going = jump.stop() ?? was?.id, seen = viewport.visibleMessageIds.filter(seenId => seenId !== gone);
-    const places = !showSent.current && (viewport.away || going) && (!target || openedResult.current === target) ? [going, seen[seen.length >> 1], near, rowBefore(currentRows.current, gone)] : [];
+  /** The list goes away. A way that is still open stays; else a list that keeps its end by itself goes there again, and any other is to come back to where the reader is. */
+  const keepPlace = (gone?: string) => {
+    const was = way.current, going = jump.stop() ?? was?.id, rows = onScreen.current.filter(rowId => rowId !== gone);
+    if (was && was.id !== gone) return;
+    const places = going || !viewport.follows() ? [going, rows[rows.length >> 1], rowBefore(currentRows.current, gone)] : [];
     const back = places.find(rowId => rowId && rowId !== gone);
-    place.current = back ? { id: back, link: !!was?.link && was.id === back, anew: true, at: null } : null; if (showSent.current) viewport.jumpToLatest(); void readThread();
+    way.current = null; if (back) goTo(back, false);
   };
+  readAgain.current = (gone?: string) => { keepPlace(gone); void readThread(); };
+  useEffect(() => { // no list on screen, whoever had the conversation read again, and also while another screen lies over this one
+    if (!id || !(loading || error)) return;
+    if (currentRows.current.length) keepPlace();
+    else { jump.stop(); viewport.jumpToLatest(); if (!way.current?.link) way.current = null; } // refused, or not read yet: it opens at its end, or at the link
+    drawn.current = false; stood.current = NOT_DRAWN;
+    if (way.current) way.current.anew = true;
+  }, [id, loading, error]);
   useFocusEffect(useCallback(() => {
-    if (error && !currentRows.current.length) { jump.stop(); if (place.current?.link) openedResult.current = null; place.current = null; viewport.jumpToLatest(); } /* refused, nothing is shown: let in again, it opens at its end, or looks for the link it had not found yet */ if (!id || loading || error) return; showSent.current = false;
-    if (target && openedResult.current !== target) place.current = null; // a new link goes before the way back
-    const back = place.current, there = !!back && currentRows.current.find(row => row._t === 'msg' && row.data.id === back.id);
-    if (back) back.at ??= stood.current = AT_ITS_TOP; // a list built anew stands at its top
-    if (back && !fetched) { if (back.anew && there && there._t === 'msg' && !there.data.deleted) jump.open(back.id, true); return; } // in the stored copy for now; looked for once the server has answered
+    if (target && opened.current !== target) { opened.current = target; goTo(target, true); } // a new link goes before the way back
+    else if (way.current?.link && way.current.id !== target) way.current = null; // nobody asks for it any more, as after a change of account
+    if (!id || loading || error) return;
+    const to = way.current, built = !drawn.current; drawn.current = true;
+    if (!to) { if (built) viewport.startAtTheEnd(); return; }
+    if (currentRows.current.some(row => row._t === 'msg' && row.data.id === to.id && !row.data.deleted)) {
+      if (fetched) way.current = null; // the stored copy holds it only until the server has answered, which can take away rows above it
+      if (fetched || jump.going() !== to.id) jump.open(to.id, true);
+      return;
+    }
+    if (!fetched) return; // the stored copy is only the end of the conversation: wait for the server
     const again = (title: string, text: string, stay: string, go: string) => Alert.alert(title, text, [
       { text: stay, style: 'cancel' },
       { text: go, onPress: () => {
-        if (!activeRoute.current) return;
-        openedResult.current = null;
+        if (!activeRoute.current || opened.current !== to.id) return;
+        goTo(to.id, true);
         setLookAgain(n => n + 1);
       } },
     ]);
-    const tellOfLink = (result: MessageSeek) => {
-      if (result === 'left') openedResult.current = null; // cut short, as by a refusal: not opened yet
-      else if (result === 'further') again('Not found yet', 'This message may be further back in the conversation.', 'Stop', 'Keep looking');
+    let here = true; if (to.link) setLooking(true);
+    jump.stop(); // one begun in the copy would call the message missing
+    const wanted = () => way.current === to;
+    const arrive = (result: MessageSeek) => {
+      if (!here) return; // still wanted on returning to this screen
+      const still = wanted(), left = result === 'left'; setLooking(false);
+      if (still && left && to.link) { setLookAgain(n => n + 1); return; } // what this person may read has changed: looked for in that, after a refusal once they are let in
+      if (still) { way.current = null; if (result === 'found') jump.open(to.id, true); else if (to.anew) viewport.jumpToLatest(); }
+      if (!to.link || left || result === 'found') return;
+      if (result === 'further') again('Not found yet', 'This message may be further back in the conversation.', 'Stop', 'Keep looking');
       else if (result === 'failed') again('Message not opened', 'We could not look for this message. Check your connection and try again.', 'Not now', 'Try again');
       else unavailable();
     };
-    if (back) {
-      if (!back.anew && there) { place.current = null; return; } // still in the list the reader has it in: there is nothing to go back to
-      let here = true; if (back.link) setLooking(true);
-      jump.stop(); // one begun in the copy would call the message missing
-      const arrive = (result: MessageSeek) => {
-        if (!here || place.current !== back) return; // still wanted on returning to this screen
-        setLooking(false); place.current = null; // also after 'left': given up while the reader is here, it must not pull them up later
-        if (result === 'found') jump.open(back.id, true); else if (back.anew) viewport.jumpToLatest();
-        if (back.link && result !== 'found') tellOfLink(result);
-      };
-      void seekMessage(back.id, () => here && activeRoute.current).then(arrive, () => arrive('failed'));
-      return () => { here = false; setLooking(false); };
-    }
-    if (!target || openedResult.current === target) return;
-    const shown = currentRows.current.some(row => row._t === 'msg' && row.data.id === target);
-    if (!shown && !fetched) return; // the stored copy is only the end of the conversation: wait for the server
-    let active = true;
-    const finish = (result: MessageSeek) => {
-      if (!active) return;
-      setLooking(false);
-      if (result === 'left') return;
-      openedResult.current = target; if (!fetched) place.current = { id: target, link: true, anew: false, at: stood.current };
-      if (result === 'found') jump.open(target, true);
-      else tellOfLink(result);
-    };
-    if (shown) {
-      finish('found');
-    } else {
-      setLooking(true); jump.stop();
-      void seekMessage(target, () => active && activeRoute.current).then(finish, () => finish('failed'));
-    }
-    return () => { active = false; setLooking(false); };
-  }, [target, id, loading, error, fetched, lookAgain, seekMessage, jump.open, jump.stop, viewport.jumpToLatest]));
+    // Who has gone on from a link is still told when it is not to be had; a silent way back just ends.
+    void seekMessage(to.id, () => here && activeRoute.current && (to.link || wanted()), wanted).then(arrive, () => arrive('failed'));
+    return () => { here = false; setLooking(false); };
+  }, [target, id, loading, error, fetched, lookAgain, seekMessage, jump.open, jump.stop, jump.going, viewport.jumpToLatest, viewport.startAtTheEnd]));
   const showJumpFab = viewport.away || viewport.newMessageCount > 0;
   // Telegraph §11.2 row 4: "User scrolls down → Rail collapses/sticks
   // minimally; messages get priority."
@@ -1416,11 +1426,11 @@ function ThreadContent({ params, userId, sessionRevision }: {
   // Handle delete for me from the action sheet
   const handleDeleteForMe = useCallback(async (msgId: string) => {
     const deleted = await deleteMessage(msgId); if (!deleted.ok) Alert.alert('Not deleted', errorCopy(deleted.message, 'That message could not be deleted. Everyone in this conversation can still see it.', UNCONFIRMED_CHANGE)); // a refused delete used to close the sheet in silence, as if it had worked
-    readAgain.current(deleted.ok ? msgId : undefined, msgId);
+    readAgain.current(deleted.ok ? msgId : undefined);
   }, []);
 
   async function handleSend() {
-    const text = input.trim(); if (!text && mediaPicker.media === null) return;
+    const text = input.trim(), wrote = writes(); if (!text && mediaPicker.media === null) return;
     const encrypted = chatEncrypted ?? await encryptionCheck.check(); // while it is not known, the server is asked once more
     if (encrypted === null) {
       return; // said by the check; the words stay in the field
@@ -1432,7 +1442,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
 
     // ── Media send path ───────────────────────────────────────────────────
     if (mediaPicker.media !== null && id) {
-      notifyTyping(false);
+      wrote(); notifyTyping(false);
       setSendFailed(false);
       // One chosen file is one message, however often Send is pressed: every try
       // carries the same id, and the server answers a repetition with the first
@@ -1452,7 +1462,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       reportThreadSend(id, res.ok); if (res.ok) { // §45 G320: a held New Telegraph pick, reported on its send (no-op without consent)
         if (res.removed) showAlert(res.removed.title, res.removed.message); else mediaPicker.clearMedia(); // only the file that was sent; another one stays, with its words
         if (text && !res.removed) setInput((now) => (now.trim() === text ? '' : now));
-        showSent.current = true;
+        wrote();
         reload();
       } else {
         tellNotSent(res.why, id); void reload();
@@ -1461,7 +1471,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
     }
 
     // ── Text send path ────────────────────────────────────────────────────
-    if (!text || sending) return; goesOn();
+    if (!text || sending) return; wrote();
     notifyTyping(false);
     setInput('');
     setLastSentMessage(text);
@@ -1478,7 +1488,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       setSuggestionMessageId(res.data.id);
     }
     setLastSent(res); if (!res?.ok) setSendFailed(true); reportThreadSend(id, !!res?.ok); // §45 G320: a held New Telegraph pick, reported on its send (no-op without consent)
-    listRef.current?.scrollToEnd({ animated: true });
+    wrote();
   }
 
   const handleAddToPlan = useCallback(
@@ -1829,8 +1839,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
 
       <ThreadSharePlaybackContext.Provider value={sharedPlayback.playback}>
       <FlatList
-        viewabilityConfig={SHARED_MEDIA_VIEWABILITY}
-        onViewableItemsChanged={(info) => { sharedPlayback.onViewableItemsChanged(info); viewport.onViewableItemsChanged(info); }}
+        viewabilityConfigCallbackPairs={watched}
         windowSize={9}
         initialNumToRender={18}
         maxToRenderPerBatch={12}
@@ -1847,7 +1856,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         }
         onScroll={(e) => {
           const { contentOffset } = e.nativeEvent;
-          viewport.onScroll(e); scrolled(e.nativeEvent);
+          const followed = viewport.follows(); viewport.onScroll(e); scrolled(e.nativeEvent, followed);
           setRailCollapsed(shouldCollapseOnScroll(contentOffset.y));
         }}
         scrollEventThrottle={120}
@@ -2159,28 +2168,28 @@ function ThreadContent({ params, userId, sessionRevision }: {
         threadId={id ?? ''}
         replyToId={replyingTo?.id ?? null} encrypted={chatEncrypted}
         onClose={() => setShowVoiceRecorder(false)}
-        onSent={(repliedTo) => { setReplyingTo((now) => (now?.id === repliedTo ? null : now)); showSent.current = true; void reload(); }} onUnconfirmed={() => void reload()}
+        onSent={(repliedTo) => { setReplyingTo((now) => (now?.id === repliedTo ? null : now)); sheetSent(); void reload(); }} onUnconfirmed={() => void reload()}
       />
 
-      <GifPickerSheet visible={showGifPicker&&!safetyQuiet} threadId={id??''} encrypted={chatEncrypted} onClose={()=>setShowGifPicker(false)} onSent={()=>{showSent.current=true;void reload();}} onUnconfirmed={()=>void reload()}/>
+      <GifPickerSheet visible={showGifPicker&&!safetyQuiet} threadId={id??''} encrypted={chatEncrypted} onClose={()=>setShowGifPicker(false)} onSent={()=>{sheetSent();void reload();}} onUnconfirmed={()=>void reload()}/>
 
       <TypedComposePrompt
         kind={typedCompose} initialLocation={locationDraft}
         authorId={userId ?? null}
         onCancel={() => { setTypedCompose(null); setLocationDraft(null); }}
         onSubmit={async (kind: SendableKind, payload: unknown, cancelled) => {
-          const servedByMeetAt = locationDraft !== null; // §45 G320: only the "meet at" bar pre-fills this sheet
+          const servedByMeetAt = locationDraft !== null; const wrote = writes(); // §45 G320: only the "meet at" bar pre-fills this sheet
           if (!id) return true;
           const res = await sendTypedFromChat(id, kind, payload, chatEncrypted, cancelled); const ok = res.state === 'sent'; if (servedByMeetAt) reportMeetAtSend(ok); reportThreadSend(id, ok); // §45 G320 (no-op without consent)
           // One without a confirmation may be in the chat already.
-          if (res.state === 'sent' && !res.earlier) showSent.current = true; if (res.state === 'sent' || res.state === 'unconfirmed') void reload();
+          if (res.state === 'sent' && !res.earlier) wrote(); if (res.state === 'sent' || res.state === 'unconfirmed') void reload();
           if (res.state === 'sent') { if (res.earlier) { showAlert('Already in the chat', res.earlier, [{ text: 'OK', onPress: () => tellOtherShares(res.otherShares, () => void reload(), false) }]); return false; } if (res.anyway) tellSentAnyway({ ...res, anyway: res.anyway }, kind, payload, () => void reload()); else tellOtherShares(res.otherShares, () => void reload()); return true; }
           tellNotSent(res, id);
           return res.state === 'ended'; // false: the sheet stays open and keeps the words
         }}
       />
 
-      <ThreadActionSheets threadId={id ?? ''} editing={editingMsg} onCloseEdit={() => setEditingMsg(null)} onEdited={(edited) => readAgain.current(undefined, edited)} history={historyMsg} onCloseHistory={() => setHistoryMsg(null)} askVisible={showAsk} onCloseAsk={() => setShowAsk(false)}
+      <ThreadActionSheets threadId={id ?? ''} editing={editingMsg} onCloseEdit={() => setEditingMsg(null)} onEdited={reload} history={historyMsg} onCloseHistory={() => setHistoryMsg(null)} askVisible={showAsk} onCloseAsk={() => setShowAsk(false)}
         onOpenAskHit={openDrawerMessage} /><ContentDrawerSheet
         key={showContentDrawer ? 'open' : 'closed'}
         onOpenMessage={(messageId) => closeThenRun(() => setShowContentDrawer(false), () => openDrawerMessage(messageId))}
@@ -2306,7 +2315,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
                 approximateDate: meetup.approximateDate ?? undefined,
                 timeBlock: meetup.timeBlock ?? undefined,
                 plannedByName,
-              }); if (draftMayLeavePhone(conversationProjection)) void send(card, { msgType: 'system', subtype: 'meetup' }); else void newMeetupIntoChat(id, card, meetup, { encrypted: chatEncrypted, chatOpen: () => activeRoute.current }).then(() => { showSent.current = true; reload(); });
+              }); const wrote = writes(); wrote(); if (draftMayLeavePhone(conversationProjection)) void send(card, { msgType: 'system', subtype: 'meetup' }); else void newMeetupIntoChat(id, card, meetup, { encrypted: chatEncrypted, chatOpen: () => activeRoute.current }).then(() => { wrote(); reload(); });
             }
           }}
         />
@@ -2402,7 +2411,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           threadId={id}
           onDismiss={() => setShowCompassTray(false)}
           onShareCard={async (card: CompassTelegraphCard) => {
-            setShowCompassTray(false);
+            setShowCompassTray(false); const wrote = writes();
             if (!id || !compassShareRef(card)) return;
             const payload = JSON.stringify({
               type:        'compass_card',
@@ -2414,7 +2423,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
               description: card.description,
               imageUrl:    card.imageUrl,
             });
-            const sent = await sendSharedCard(id, payload, { msgType: 'system', subtype: 'compass_card' }, { chatOpen: () => activeRoute.current, encrypted: chatEncrypted, encryptedText: () => encryptedShareText(compassShareRef(card), card.title ?? '') }); if (sent.state !== 'sent') tellNotSent(sent, id); else showSent.current = true;
+            const sent = await sendSharedCard(id, payload, { msgType: 'system', subtype: 'compass_card' }, { chatOpen: () => activeRoute.current, encrypted: chatEncrypted, encryptedText: () => encryptedShareText(compassShareRef(card), card.title ?? '') }); if (sent.state !== 'sent') tellNotSent(sent, id); else wrote();
             reload();
           }}
         />
@@ -2803,21 +2812,20 @@ function rowBefore(rows: readonly ({ _t: 'day' } | { _t: 'msg'; data: Message })
   return null;
 }
 
-/** Where a list stands: `most` is as far as it can scroll. `end`: it is at its end, and keeps it by itself. */
-type Stand = { y: number; most: number; content: number; end: boolean };
-const AT_ITS_TOP: Stand = { y: 0, most: 0, content: 0, end: false };
+type Seen = { viewableItems: ViewToken[] };
+/** Where a list stands: `most` is as far as it can scroll. */
+type Stand = { y: number; most: number; content: number };
+const NOT_DRAWN: Stand = { y: 0, most: 0, content: 0 };
 function standOf({ contentOffset: { y }, contentSize, layoutMeasurement }: NativeScrollEvent): Stand {
-  const most = contentSize.height - layoutMeasurement.height;
-  return { y, most, content: contentSize.height, end: most - y <= 40 };
+  return { y, most: contentSize.height - layoutMeasurement.height, content: contentSize.height };
 }
 /**
- * Where the list stands now, or null when the reader moved it there. A list nobody touches moves too, as when the keyboard
- * opens or a row gets higher: at its end it goes further down, to the new end; elsewhere it goes up when it can no longer
- * scroll that far, and a browser moves it by as much as the rows above it have grown. Any other scroll is the reader's.
+ * Where a list that does not keep its end stands now, or null when the reader moved it there. A list nobody touches moves
+ * too, as when the keyboard opens or a row gets higher: it goes up when it can no longer scroll that far, and a browser
+ * moves it by what the rows above it have grown, which is some or all of what the content has. Any other scroll is the reader's.
  */
 function leftAlone(from: Stand, now: Stand): Stand | null {
-  const up = Math.min(from.y, now.most) - now.y, grown = now.content - from.content;
-  if ((from.end ? up : Math.min(Math.abs(up), Math.abs(now.y - from.y - grown))) > 40) return null;
-  const resized = now.most !== from.most || grown !== 0;
-  return resized || now.end ? { ...now, end: from.end || now.end } : from; // small moves of the reader's add up
+  const stays = Math.min(from.y, now.most), grown = from.content && now.content - from.content, carried = from.y + grown;
+  if (now.y < Math.min(stays, carried) - 40 || now.y > Math.max(stays, carried) + 40) return null;
+  return now.most !== from.most || grown !== 0 ? now : from; // small moves of the reader's add up
 }

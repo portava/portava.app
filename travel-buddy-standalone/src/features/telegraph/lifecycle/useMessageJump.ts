@@ -95,5 +95,8 @@ export function useMessageJump(
   /** Whether a scroll the list reports now can be the jump's own. */
   const moving = useCallback(() => !!jump.current || Date.now() - placedAt.current < REPORT_MS, []);
 
-  return { open, stop, moving, onScrollToIndexFailed, onContentSizeChange };
+  /** The message it is still bringing into place. */
+  const going = useCallback((): string | null => jump.current?.id ?? null, []);
+
+  return { open, stop, moving, going, onScrollToIndexFailed, onContentSizeChange };
 }

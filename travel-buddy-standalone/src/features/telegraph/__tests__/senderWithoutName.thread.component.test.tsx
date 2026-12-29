@@ -39,7 +39,7 @@ jest.mock('../conversation/conversationProjection.ts', () => ({ ...jest.requireA
 jest.mock('../sharedContext/api.ts', () => ({ ...jest.requireActual('../sharedContext/api.ts'), fetchConversationHeader: jest.fn() }));
 jest.mock('../../../hooks/useMessaging', () => ({
   ...jest.requireActual('../../../hooks/useMessaging'),
-  useThreadMessages: () => ({ messages: mockMessages, send: mockSend, translationRetryState: () => undefined, sending: false, reload: mockNoop, notifyTyping: mockNoop, typingUserIds: mockTyping }),
+  useThreadMessages: () => ({ messages: mockMessages, send: mockSend, translationRetryState: () => undefined, sending: false, reload: mockNoop, checkOlder: mockNoop, notifyTyping: mockNoop, typingUserIds: mockTyping }),
   useLanguageSettings: () => ({}), useOutgoingRequestStatus: jest.fn(() => ({ pending: false })),
 }));
 

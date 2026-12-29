@@ -81,7 +81,7 @@ jest.mock('../sharedContext/api.ts', () => ({
 const mockSeek = jest.fn(async (_id: string) => 'missing');
 jest.mock('../../../hooks/useMessaging', () => ({
   ...jest.requireActual('../../../hooks/useMessaging'),
-  useThreadMessages: () => ({ fetched: true, seekMessage: mockSeek, messages: mockMessages, send: mockSend, translationRetryState: () => undefined, sending: mockSending, reload: mockReload, retrySend: mockRetrySend, notifyTyping: mockNoop, typingUserIds: [] }),
+  useThreadMessages: () => ({ fetched: true, seekMessage: mockSeek, messages: mockMessages, send: mockSend, translationRetryState: () => undefined, sending: mockSending, reload: mockReload, retrySend: mockRetrySend, checkOlder: mockNoop, notifyTyping: mockNoop, typingUserIds: [] }),
   useLanguageSettings: () => ({}),
   useOutgoingRequestStatus: jest.fn(() => ({ pending: mockPending })),
 }));
