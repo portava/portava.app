@@ -24,10 +24,10 @@
  *   - app.json  android.intentFilters autoVerify=true for
  *               https://rumazi.com/passport and /u
  *   - app.json  expo-router plugin origin https://rumazi.com/
- *   - .env.example  EXPO_PUBLIC_WEB_ORIGIN, annotated "must match app.json"
  *
- * It is not the API: eas.json and .replit name the Render service for that, and
- * eas.json's profiles share links under that service too.
+ * It is only the website: it serves no share page and no API. eas.json and
+ * .env.example therefore name the Render service for both, and no build falls
+ * back to this address.
  *
  * ## Resolution order
  *
