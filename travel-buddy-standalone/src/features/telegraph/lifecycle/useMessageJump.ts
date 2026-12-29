@@ -6,6 +6,8 @@ const RETRY_MS = 60;
 const RETRIES = 40;
 /** How long the rows around it may still take their real heights and push it away. */
 const SETTLE_MS = 1200;
+/** The list reports the last scroll of a jump a moment after it. */
+const REPORT_MS = 200;
 
 type Jump = { id: string; tries: number; failed: boolean; landedAt: number | null; timer?: ReturnType<typeof setTimeout> };
 type Viewport = { holdPosition: () => void; release: () => void };
@@ -24,6 +26,7 @@ export function useMessageJump(
   elsewhere: (id: string) => boolean = () => false, // on this screen, but not in the list
 ) {
   const jump = useRef<Jump | null>(null);
+  const placedAt = useRef(-Infinity);
   const now = useRef({ find, viewport, missing, elsewhere });
   now.current = { find, viewport, missing, elsewhere };
 
@@ -43,6 +46,7 @@ export function useMessageJump(
     if (index < 0 || !list.current) { move.failed = true; return; }
     now.current.viewport.holdPosition();
     move.failed = false;
+    placedAt.current = Date.now();
     list.current.scrollToIndex({ index, animated, viewPosition: 0.5 }); // can call onScrollToIndexFailed at once
     if (!move.failed) move.landedAt ??= Date.now();
   }, [list]);
@@ -88,5 +92,8 @@ export function useMessageJump(
     if (jump.current && (jump.current.landedAt !== null || jump.current.failed)) place(jump.current, false);
   }, [place]);
 
-  return { open, stop, onScrollToIndexFailed, onContentSizeChange };
+  /** Whether a scroll the list reports now can be the jump's own. */
+  const moving = useCallback(() => !!jump.current || Date.now() - placedAt.current < REPORT_MS, []);
+
+  return { open, stop, moving, onScrollToIndexFailed, onContentSizeChange };
 }

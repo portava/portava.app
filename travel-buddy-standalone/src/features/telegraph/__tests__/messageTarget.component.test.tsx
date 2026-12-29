@@ -127,6 +127,7 @@ class Device {
     return { at, cells, total: y };
   }
   extra: (n: number) => number = () => 0;
+  quiet = false; // a phone says nothing of a scroll to where the list stands already
   private clamp(y: number) { return Math.max(0, Math.min(y, this.content - this.height)); }
   scrollEvent(y = this.offset) {
     return { nativeEvent: { contentOffset: { x: 0, y }, contentSize: { width: 400, height: this.content }, layoutMeasurement: { width: 400, height: this.height } }, timeStamp: Date.now() };
@@ -147,8 +148,8 @@ class Device {
         }
         if (total !== this.content) { this.content = total; await act(async () => { this.list()?.props.onContentSizeChange(400, total); }); }
         if (this.asked) {
-          const y = this.clamp(this.asked.y); this.asked = null; this.offset = y;
-          await act(async () => { this.list()?.props.onScroll(this.scrollEvent()); });
+          const y = this.clamp(this.asked.y), stays = y === this.offset; this.asked = null; this.offset = y;
+          if (!stays || !this.quiet) await act(async () => { this.list()?.props.onScroll(this.scrollEvent()); });
         }
       }
       await act(async () => { await jest.advanceTimersByTimeAsync(20); });
@@ -598,6 +599,28 @@ describe('something sent while an older message is being read', () => {
     expect(alert).not.toHaveBeenCalled();
   });
 
+  it.each(Object.keys(ways))('%s, sent in the stored copy by who came by a link: it is in front of them, and the link does not take them back', async (what) => {
+    jest.mocked(fetchConversationHeader).mockResolvedValue({ ok: true, data: { threadId: 'thread', threadType: 'trip', title: 'Porto', context: { kind: 'trip', id: 't' }, availabilityEnabled: false, participants: [] } } as never);
+    jest.mocked(fetchConversationProjection).mockResolvedValue({ conversationId: 'thread', conversationType: 'trip', capabilities: { canSendMessage: true }, reasons: {}, degraded: false, conversation: { memberCount: 3, isE2ee: false, degraded: false } });
+    if (what === 'a photo') mockPhoto = { media: { uri: 'file:///p.jpg', mediaType: 'image' }, send: jest.fn(async () => ({ ok: true })) };
+    pages.mockImplementation(async () => { await new Promise((r) => setTimeout(r, 100)); return { ok: false, errorKind: 'sign_in_unchecked', message: 'x' }; });
+    const view = await open('m146', 60);
+    mockSnapshot = history.slice(-60, -10);
+    await view.rerender(<TelegraphThread />);
+    await device.run(2000);
+    expect(device.offCentre('m146')).toBeLessThan(2);
+    if (what === 'a trip') await act(async () => { mockSheets.trips.open(); });
+    slowly();
+    const reads = pages.mock.calls.length;
+    await act(async () => { await ways[what]!(); });
+    device = new Device();
+    await device.run(6000);
+    expect(screen.getByText('row 201.')).toBeTruthy();
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+    expect(pages.mock.calls.slice(reads).every(([before]) => before === undefined)).toBe(true);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
   it.each(['gif', 'voice'])('without a confirmation the reader keeps the place: %s', async (what) => {
     await open('m90');
     slowly();
@@ -721,5 +744,610 @@ describe('a scroll that is no finger drag also ends the jump', () => {
   it.each(['onWheel', 'onTouchMove'])('in the browser: %s', async (how) => {
     jest.replaceProperty(Platform, 'OS', 'web');
     await scrolled(how);
+  });
+});
+
+/** What the reader can do to go somewhere else in the list, each with the place it leads to. */
+const moves: Record<string, () => Promise<void>> = {
+  'a drag': async () => { await act(async () => { device.list()!.props.onScrollBeginDrag?.(device.scrollEvent()); }); device.asked = { y: 900 }; },
+  'a tap on the status bar': async () => { device.asked = { y: 900 }; await device.run(100); await act(async () => { device.list()!.props.onScrollToTop?.(device.scrollEvent(0)); }); device.asked = { y: 0 }; },
+  'a tap on the button to the newest message': async () => { device.asked = { y: 900 }; await device.run(100); await fireEvent.press(screen.getByTestId('chat-new-messages')); },
+  'a scroll that only the list reports, as with the scroll bar, a key or a screen reader': async () => { device.asked = { y: 900 }; },
+};
+
+describe('the reader moves in the last page while the way back is still being looked for', () => {
+  const appState = AppState.currentState;
+  beforeEach(() => { AppState.currentState = 'active'; });
+  afterEach(() => { AppState.currentState = appState; });
+
+  it.each(Object.keys(moves))('cut short after that, it leaves the reader where they went: %s', async (how) => {
+    await open('m90');
+    let revision = 'r', older = 6000;
+    pages.mockImplementation(async (before?: number) => {
+      await new Promise((r) => setTimeout(r, before === undefined ? 100 : older));
+      const now = page(before);
+      return { ...now, data: { ...now.data, historyRevision: revision } };
+    });
+    await act(async () => { mockEdited('m90'); });
+    device = new Device();
+    await device.run(1000);
+    expect(pages).toHaveBeenLastCalledWith(151); // the way back has begun
+    await moves[how]!();
+    await device.run(500);
+    const y = device.offset;
+    revision = 'r2'; older = 100;
+    await device.run(9000);
+    expect(device.offset).toBeCloseTo(y);
+    expect(alert).not.toHaveBeenCalled();
+  });
+});
+
+describe('read again while the server has not answered yet, and only the stored copy is there', () => {
+  const appState = AppState.currentState;
+  beforeEach(() => { AppState.currentState = 'active'; });
+  afterEach(() => { AppState.currentState = appState; });
+  let online = false, older = 100;
+  /** The reader is at `place` in the stored copy, and a GIF that nobody confirmed has the conversation read again, without a token. */
+  const inTheCopy = async (copy: Row[], place: string, justBefore?: () => Promise<void>, link?: string) => {
+    online = false; older = 100;
+    pages.mockImplementation(async (before?: number) => {
+      await new Promise((r) => setTimeout(r, before === undefined ? 100 : older));
+      return online ? page(before) : { ok: false, errorKind: 'sign_in_unchecked', message: 'x' };
+    });
+    const view = await open(link, 60);
+    mockSnapshot = copy;
+    await view.rerender(<TelegraphThread />);
+    await device.run(1500);
+    if (place !== link) { device.asked = { y: 0 }; await device.run(500); } // the link itself is there already: nobody scrolls
+    while (!device.rows().at.has(place) && device.offset < device.content - device.height) { device.asked = { y: device.offset + 400 }; await device.run(200); } // until it is drawn
+    const at = device.rows().at.get(place)!;
+    device.asked = { y: at.y + at.height / 2 - device.height / 2 };
+    await device.run(1000);
+    expect(device.offCentre(place)).toBeLessThan(2);
+    await justBefore?.();
+    await act(async () => { (mockSheets.gif as Said).onUnconfirmed(); });
+    device = new Device();
+    await device.run(justBefore ? 300 : 2000);
+  };
+
+  it('the reader is at the same place in the copy, and still there once the server has answered', async () => {
+    await inTheCopy(history.slice(-50), 'm164');
+    expect(device.offCentre('m164')).toBeLessThan(2);
+    online = true;
+    await device.run(6000);
+    expect(pages.mock.calls.every(([before]) => before === undefined)).toBe(true);
+    expect(device.offCentre('m164')).toBeLessThan(2);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('also when the place is no longer in the last page: it is looked for, and nobody says it is missing meanwhile', async () => {
+    await inTheCopy(history.slice(-60, -10), 'm146');
+    online = true; older = 4000;
+    await device.run(12_000);
+    expect((device.list()!.props.data as { data?: { id: string } }[]).at(-1)!.data!.id).toBe('m200'); // the server's end, no longer the copy's
+    expect(pages).toHaveBeenCalledWith(151);
+    expect(device.offCentre('m146')).toBeLessThan(2);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('also when the server answers while the list is still settling on it in the copy', async () => {
+    const reads = () => pages.mock.calls.length;
+    await inTheCopy(history.slice(-60, -10), 'm146', async () => {
+      for (let before = reads(); reads() === before;) await device.run(20); // a poll
+      let every = 0;
+      for (let before = reads(); reads() === before; every += 20) await device.run(20); // and the next
+      await device.run(every - 500);
+    });
+    online = true; older = 4000;
+    await device.run(12_000);
+    expect(device.offCentre('m146')).toBeLessThan(2);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it.each(Object.keys(moves))('who goes somewhere else in the copy is not pulled back when the server answers: %s', async (how) => {
+    await inTheCopy(history.slice(-50), 'm164');
+    await moves[how]!();
+    await device.run(500);
+    const y = device.offset;
+    online = true;
+    await device.run(6000);
+    expect(device.offset).toBeCloseTo(y);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it.each([['at the message of the link', 'm164'], ['further on', 'm170']])('opened with a link that the copy has, the reader keeps the place too: %s', async (_, place) => {
+    await inTheCopy(history.slice(-50), place, undefined, 'm164');
+    expect(device.offCentre(place)).toBeLessThan(2);
+    online = true;
+    await device.run(6000);
+    expect(device.offCentre(place)).toBeLessThan(2);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('opened with a link that is no longer in the last page: the reader is brought back to it once, and not again after that', async () => {
+    await inTheCopy(history.slice(-60, -10), 'm146', undefined, 'm146');
+    online = true;
+    await device.run(6000);
+    expect(device.offCentre('m146')).toBeLessThan(2);
+    const reads = pages.mock.calls.length;
+    device.asked = { y: device.content }; // on to the end, and read again there
+    await device.run(1000);
+    await act(async () => { (mockSheets.gif as Said).onUnconfirmed(); });
+    device = new Device();
+    await device.run(4000);
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+    expect(pages.mock.calls.slice(reads).every(([before]) => before === undefined)).toBe(true);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it.each(Object.keys(moves))('opened with a link that is no longer in the last page, who went on from it is not taken back to it: %s', async (how) => {
+    online = false; older = 100;
+    pages.mockImplementation(async (before?: number) => {
+      await new Promise((r) => setTimeout(r, 100));
+      return online ? page(before) : { ok: false, errorKind: 'sign_in_unchecked', message: 'x' };
+    });
+    const view = await open('m146', 60);
+    mockSnapshot = history.slice(-60, -10);
+    await view.rerender(<TelegraphThread />);
+    await device.run(2000);
+    expect(device.offCentre('m146')).toBeLessThan(2);
+    device.asked = null;
+    await moves[how]!();
+    await device.run(500);
+    online = true;
+    await device.run(6000);
+    expect(pages.mock.calls.every(([before]) => before === undefined)).toBe(true);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it.each([[20, false], [60, false], [100, false], [40, true]])('refused %i ms after the list is there again (the server had answered before: %s): only the refusal is said, and let in again it opens at its end', async (after, answered) => {
+    let refused = false;
+    const reads = () => pages.mock.calls.length;
+    await inTheCopy(history.slice(-50), 'm180', async () => {
+      if (answered) { online = true; await device.run(6000); }
+      for (let before = reads(); reads() === before;) await device.run(20); // a poll
+      let every = 0;
+      for (let before = reads(); reads() === before; every += 20) await device.run(20); // and the next
+      await device.run(every - after); // the read takes 100, and so does the next poll
+      refused = true;
+      const wait = () => new Promise((r) => setTimeout(r, 100));
+      pages.mockImplementationOnce(async () => { await wait(); return answered ? page() : { ok: false, errorKind: 'sign_in_unchecked', message: 'x' }; })
+        .mockImplementation(async (before?: number) => { await wait(); return refused ? { ok: false, errorKind: 'forbidden', status: 403 } : page(before); });
+    });
+    await device.run(5000);
+    expect(screen.getByText('Conversation unavailable.')).toBeTruthy();
+    expect(screen.queryByText(/^row /)).toBeNull();
+    expect(alert).not.toHaveBeenCalled();
+    refused = false;
+    device = new Device();
+    await device.run(36_000); // the slower poll
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+    expect(device.content).toBeGreaterThan(device.height);
+    expect(alert).not.toHaveBeenCalled();
+  }, 60_000);
+
+  it('nor who writes a message there: it stays in front of them', async () => {
+    jest.spyOn(messaging, 'sendMessage').mockResolvedValue({ ok: false, errorKind: 'sign_in_unchecked', message: 'x' } as never);
+    jest.mocked(fetchConversationHeader).mockResolvedValue({ ok: true, data: { threadId: 'thread', threadType: 'trip', title: 'Porto', context: { kind: 'trip', id: 't' }, availabilityEnabled: false, participants: [] } } as never);
+    jest.mocked(fetchConversationProjection).mockResolvedValue({ conversationId: 'thread', conversationType: 'trip', capabilities: { canSendMessage: true }, reasons: {}, degraded: false, conversation: { memberCount: 3, isE2ee: false, degraded: false } });
+    await inTheCopy(history.slice(-50), 'm164');
+    await fireEvent.changeText(screen.getByPlaceholderText('Write a Telegraph…'), 'On my way');
+    await fireEvent.press(screen.getByLabelText('Send message'));
+    await device.run(1000);
+    expect(screen.getByText('On my way')).toBeTruthy();
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+    online = true;
+    await device.run(6000);
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+    jest.mocked(fetchConversationProjection).mockResolvedValue(null as never);
+  });
+});
+
+it.each(['reading', 'on the way back', 'on the way back, after a drag'])('refused while further up, and let in again: the conversation opens at its end, without a notice (%s)', async (what) => {
+  const appState = AppState.currentState;
+  AppState.currentState = 'active';
+  let refused = what === 'reading';
+  await open('m90');
+  pages.mockImplementation(async (before?: number) => {
+    await new Promise((r) => setTimeout(r, before === undefined ? 100 : 2000));
+    if (before !== undefined) refused = true;
+    return refused ? { ok: false, errorKind: 'forbidden', status: 403 } : page(before);
+  });
+  if (what !== 'reading') {
+    await act(async () => { mockEdited('m90'); });
+    device = new Device();
+    await device.run(1000);
+    if (what.endsWith('drag')) await moves['a drag']!();
+  }
+  await device.run(9000);
+  expect(screen.getByText('Conversation unavailable.')).toBeTruthy();
+  expect(screen.queryByText(/^row /)).toBeNull();
+  slowly();
+  device = new Device();
+  await device.run(36_000); // the slower poll
+  expect(device.offset).toBeCloseTo(device.content - device.height);
+  expect(device.content).toBeGreaterThan(device.height);
+  expect(alert).not.toHaveBeenCalled();
+  AppState.currentState = appState;
+}, 60_000);
+
+describe('a link to a message that the stored copy has, and the last page of the server no longer', () => {
+  let older: () => Promise<unknown> = async () => page(151);
+  /** The copy is on screen for `after`, then the server answers; every older page takes `ms`. */
+  const answered = async (after: number, ms: number) => {
+    let come!: () => void;
+    pages.mockImplementation(async (before?: number) => { await new Promise((r) => setTimeout(r, before === undefined ? 100 : ms)); return before === undefined ? page() : older(); })
+      .mockImplementationOnce(() => new Promise((resolve) => { come = () => resolve(page()); }));
+    const view = await open('m146', 60);
+    mockSnapshot = history.slice(-60, -10);
+    await view.rerender(<TelegraphThread />);
+    await device.run(after);
+    expect((device.list()!.props.data as { data?: { id: string } }[]).at(-1)!.data!.id).toBe('m190'); // the copy's end
+    await act(async () => { come(); });
+  };
+  /** The same, but the server is out of reach at first, and in the copy a GIF that nobody confirmed has it read again. */
+  const readAgainInTheCopy = async (place = 'm146') => {
+    let online = false;
+    pages.mockImplementation(async (before?: number) => {
+      await new Promise((r) => setTimeout(r, 100));
+      return !online ? { ok: false, errorKind: 'sign_in_unchecked', message: 'x' } : before === undefined ? page() : older();
+    });
+    const view = await open('m146', 60);
+    mockSnapshot = history.slice(-60, -10);
+    await view.rerender(<TelegraphThread />);
+    await device.run(2000);
+    const at = device.rows().at.get(place)!;
+    if (place !== 'm146') { device.asked = { y: at.y + at.height / 2 - device.height / 2 }; await device.run(1000); }
+    expect(device.offCentre(place)).toBeLessThan(2);
+    await act(async () => { (mockSheets.gif as Said).onUnconfirmed(); });
+    device = new Device();
+    await device.run(2000);
+    online = true;
+    await act(async () => { (mockSheets.gif as Said).onUnconfirmed(); });
+    device = new Device();
+    await device.run(5000);
+  };
+  const withoutIt = async () => { const all = page(151); return { ...all, data: { ...all.data, messages: all.data.messages.filter((m) => m.id !== 'm146') } }; };
+  const titles = () => alert.mock.calls.map(([title]) => title);
+  beforeEach(() => { older = async () => page(151); });
+
+  it.each([[0, 4000], [100, 2600], [100, 4000], [1100, 4000], [2000, 4000]])('answered %i ms after the copy, the older page taking %i: nobody says it is missing while it is looked for', async (after, ms) => {
+    await answered(after, ms);
+    await device.run(ms - 500);
+    expect(screen.getByTestId('chat-looking')).toBeTruthy();
+    await device.run(4000);
+    expect(alert).not.toHaveBeenCalled();
+    expect(device.offCentre('m146')).toBeLessThan(2);
+  });
+
+  it('gone for good, that is said once', async () => {
+    older = withoutIt;
+    await answered(100, 1000);
+    await device.run(9000);
+    expect(titles()).toEqual(['Message unavailable']);
+  });
+
+  it.each([100, 2000])('answered %i ms after the copy, and read again while it is looked for: it is still the link that is opened', async (after) => {
+    await answered(after, 4000);
+    await device.run(1000);
+    await act(async () => { (mockSheets.gif as Said).onUnconfirmed(); });
+    device = new Device();
+    await device.run(9000);
+    expect(device.offCentre('m146')).toBeLessThan(2);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('who sends something while it is looked for sees that', async () => {
+    await answered(100, 4000);
+    await device.run(1000);
+    history = [...history, row(201, { senderId: 'viewer' })];
+    await act(async () => { (mockSheets.gif as Said).onSent(); });
+    device = new Device();
+    await device.run(9000);
+    expect(screen.getByText('row 201.')).toBeTruthy();
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('read again in the copy and then not to be reached: it is said, and can be tried again', async () => {
+    older = async () => ({ ok: false, errorKind: 'network' });
+    await readAgainInTheCopy();
+    expect(titles()).toEqual(['Message not opened']);
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+    older = async () => page(151);
+    await answer('Try again');
+    await device.run(3000);
+    expect(device.offCentre('m146')).toBeLessThan(2);
+    expect(alert).toHaveBeenCalledTimes(1);
+    // It was opened: a later way back to it that fails is silent, as any other.
+    older = async () => ({ ok: false, errorKind: 'network' });
+    await act(async () => { mockEdited('m146'); });
+    device = new Device();
+    await device.run(3000);
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+    expect(alert).toHaveBeenCalledTimes(1);
+  });
+
+  it('read again in the copy and gone for good: that is said once, at the end of the conversation', async () => {
+    older = withoutIt;
+    await readAgainInTheCopy();
+    expect(titles()).toEqual(['Message unavailable']);
+    expect(screen.queryByTestId('chat-looking')).toBeNull();
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+  });
+
+  it('read again in the copy and then opened: a later way back to it that fails is silent', async () => {
+    await readAgainInTheCopy();
+    expect(device.offCentre('m146')).toBeLessThan(2);
+    older = async () => ({ ok: false, errorKind: 'network' });
+    await act(async () => { mockEdited('m146'); });
+    device = new Device();
+    await device.run(3000);
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('read again in the copy after the reader went on to another place: not to be reached, that is silent', async () => {
+    older = async () => ({ ok: false, errorKind: 'network' });
+    await readAgainInTheCopy('m149');
+    expect(pages).toHaveBeenLastCalledWith(151);
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+    expect(alert).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The reader is at a message that only the stored copy has, brought there by a link or by a tap in the conversation.
+ * Until the server has answered or the reader moves, that is where they are, and nothing else takes its place.
+ */
+describe('a message shown from the stored copy is the reader\'s place until the server has answered', () => {
+  const failing = async () => ({ ok: false, errorKind: 'network' });
+  const titles = () => alert.mock.calls.map(([title]) => title);
+  const olderReads = () => pages.mock.calls.filter(([before]) => before !== undefined).length;
+  const unconfirmed = async () => { await act(async () => { (mockSheets.gif as Said).onUnconfirmed(); }); device = new Device(); };
+  const drag = async () => { await act(async () => { device.list()!.props.onScrollBeginDrag?.(device.scrollEvent()); }); device.asked = { y: 900 }; await device.run(300); };
+  type How = { link?: string; older?: (before: number) => Promise<unknown>; ms?: number };
+  let online = false;
+  /** The copy of the messages up to `end` is on screen, and the server is out of reach until `online`. */
+  const inTheCopy = async (end: number, { link, older = async (before) => page(before), ms = 100 }: How) => {
+    online = false;
+    pages.mockImplementation(async (before?: number) => {
+      await new Promise((r) => setTimeout(r, before === undefined ? 100 : ms));
+      return !online ? { ok: false, errorKind: 'sign_in_unchecked', message: 'x' } : before === undefined ? page() : older(before);
+    });
+    const view = await open(link, 60);
+    mockSnapshot = history.slice(end - 50, end);
+    await view.rerender(<TelegraphThread />);
+    await device.run(2000);
+  };
+  /** The server answers `after` the tap, by the poll the screen makes by itself. */
+  const tapped = async (from: 'drawer' | 'ask', id: string, after: number, how: How = {}, then?: () => Promise<void>) => {
+    const appState = AppState.currentState;
+    AppState.currentState = 'active';
+    try {
+      await inTheCopy(190, how);
+      const polled = async () => { let ms = 0; for (const before = pages.mock.calls.length; pages.mock.calls.length === before; ms += 20) await device.run(20); return ms; };
+      await polled();
+      const every = await polled();
+      await device.run(every - after);
+      online = true;
+      await act(async () => { mockTapped[from](id); });
+      await device.run(500); // the sheet it was tapped in goes away first
+      await then?.();
+      await device.run(after + 8000);
+    } finally { AppState.currentState = appState; }
+  };
+
+  it.each(['m143', 'm146', 'm149', 'm150', 'm157'])('read again without a scroll, and the older page is not to be reached: that is said, for %s as for any other', async (link) => {
+    history = Array.from({ length: 260 }, (_, i) => row(i + 1));
+    await inTheCopy(180, { link, older: failing });
+    expect(device.offCentre(link)).toBeLessThan(2);
+    online = true;
+    await unconfirmed();
+    await device.run(5000);
+    expect(titles()).toEqual(['Message not opened']);
+    expect(device.offset).toBeCloseTo(device.content - device.height);
+  });
+
+  it.each(['m143', 'm146', 'm149', 'm150'])('read again without a scroll, first in the copy and then from the server: it is still the link that is in the middle, %s', async (link) => {
+    await inTheCopy(190, { link });
+    await unconfirmed();
+    await device.run(2000);
+    expect(device.offCentre(link)).toBeLessThan(2);
+    online = true;
+    await unconfirmed();
+    await device.run(5000);
+    expect(pages).toHaveBeenLastCalledWith(151);
+    expect(device.offCentre(link)).toBeLessThan(2);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it.each([['ask', 600], ['drawer', 600], ['ask', 2500], ['drawer', 2500]] as const)('tapped in the conversation (%s), the server answering %i ms later without it: it is looked for, and nobody says it is missing', async (from, after) => {
+    await tapped(from, 'm146', after, { ms: 3000 });
+    expect(olderReads()).toBe(1);
+    expect(alert).not.toHaveBeenCalled();
+    expect(device.offCentre('m146')).toBeLessThan(2);
+  });
+
+  it('tapped in the conversation, and not to be reached once the server has answered: that is said once', async () => {
+    await tapped('ask', 'm146', 600, { older: failing });
+    expect(titles()).toEqual(['Message not opened']);
+  });
+
+  it('tapped in the conversation, and still in the last page of the server: nothing more is asked for, and it stays in the middle', async () => {
+    await tapped('ask', 'm164', 600);
+    expect(olderReads()).toBe(0);
+    expect(alert).not.toHaveBeenCalled();
+    expect(device.offCentre('m164')).toBeLessThan(2);
+  });
+
+  it('tapped in the conversation, and the reader goes on from it before the server answers: it is not looked for', async () => {
+    await tapped('ask', 'm146', 1000, {}, drag);
+    expect(olderReads()).toBe(0);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('tapped in the conversation, and the reader writes a message while the list is still settling there: it is not looked for, and nobody says it is missing', async () => {
+    jest.spyOn(messaging, 'sendMessage').mockResolvedValue({ ok: false, errorKind: 'sign_in_unchecked', message: 'x' } as never);
+    jest.mocked(fetchConversationHeader).mockResolvedValue({ ok: true, data: { threadId: 'thread', threadType: 'trip', title: 'Porto', context: { kind: 'trip', id: 't' }, availabilityEnabled: false, participants: [] } } as never);
+    jest.mocked(fetchConversationProjection).mockResolvedValue({ conversationId: 'thread', conversationType: 'trip', capabilities: { canSendMessage: true }, reasons: {}, degraded: false, conversation: { memberCount: 3, isE2ee: false, degraded: false } });
+    await tapped('ask', 'm146', 800, {}, async () => {
+      await fireEvent.changeText(screen.getByPlaceholderText('Write a Telegraph…'), 'On my way');
+      await fireEvent.press(screen.getByLabelText('Send message'));
+    });
+    expect(screen.getByText('On my way')).toBeTruthy();
+    expect(olderReads()).toBe(0);
+    expect(alert).not.toHaveBeenCalled();
+    expect(device.content - device.height - device.offset).toBeLessThan(40); // at the end, as the list itself counts it
+    jest.mocked(fetchConversationProjection).mockResolvedValue(null as never);
+  });
+
+  it('tapped in the conversation, but deleted in the copy already: that is said once, also when the server answers', async () => {
+    history = history.map((m) => m.id === 'm146' ? row(146, { deleted: true, body: null, displayBody: null, originalBody: null }) : m);
+    await tapped('ask', 'm146', 600);
+    expect(titles()).toEqual(['Message unavailable']);
+  });
+
+  it.each([
+    ['not to be reached', failing, 'Message not opened'],
+    ['gone', async (before: number) => { const all = page(before); return { ...all, data: { ...all.data, messages: all.data.messages.filter((m) => m.id !== 'm146') } }; }, 'Message unavailable'],
+    ['further back than is read at once', async (before: number) => { const one = page(before); return { ...one, data: { ...one.data, messages: [row(before - 1, { id: `x${before}` })] } }; }, 'Not found yet'],
+  ])('who goes elsewhere while the link is looked for stays there when it is %s', async (_, older, title) => {
+    await inTheCopy(190, { link: 'm146', older, ms: 2000 });
+    online = true;
+    await unconfirmed();
+    await device.run(1000);
+    expect(screen.getByTestId('chat-looking')).toBeTruthy();
+    await drag();
+    expect(device.offset).toBe(900);
+    await device.run(30_000);
+    expect(titles()).toEqual([title]);
+    expect(device.offset).toBe(900);
+  });
+
+  it('refused while the link is looked for, and let in again: it is looked for once more', async () => {
+    const appState = AppState.currentState;
+    AppState.currentState = 'active';
+    await inTheCopy(190, { link: 'm146', ms: 1000, older: async () => ({ ok: false, errorKind: 'forbidden', status: 403 }) });
+    online = true;
+    await device.run(20_000);
+    expect(screen.getByText('Conversation unavailable.')).toBeTruthy();
+    expect(screen.queryByText(/^row /)).toBeNull();
+    expect(alert).not.toHaveBeenCalled();
+    slowly();
+    device = new Device();
+    await device.run(36_000); // the slower poll
+    expect(device.offCentre('m146')).toBeLessThan(2);
+    expect(alert).not.toHaveBeenCalled();
+    AppState.currentState = appState;
+  }, 60_000);
+
+  it('an ordinary way back that fails after the reader went elsewhere leaves them there too', async () => {
+    await open('m90');
+    pages.mockImplementation(async (before?: number) => { await new Promise((r) => setTimeout(r, before === undefined ? 100 : 3000)); return before === undefined ? page() : failing(); });
+    await act(async () => { mockEdited('m90'); });
+    device = new Device();
+    await device.run(1000);
+    await drag();
+    await device.run(6000);
+    expect(device.offset).toBe(900);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  describe('and the list moves by itself before the server answers', () => {
+    const appState = AppState.currentState;
+    beforeEach(() => { AppState.currentState = 'active'; history = Array.from({ length: 260 }, (_, i) => row(i + 1)); }); // the last page is 211 to 260
+    afterEach(() => { AppState.currentState = appState; });
+    const lower = (by: number) => async () => { await device.resize(device.height - by); };
+    /** Each leaves the reader where they were: at the end the list keeps its end, anywhere else it keeps its place. */
+    const itself: Record<string, () => Promise<void>> = {
+      'a bar comes in above it': lower(60),
+      'the keyboard opens': lower(280),
+      'the keyboard opens and closes again': async () => { await lower(280)(); await device.run(500); await lower(-280)(); device.asked ??= { y: device.offset }; },
+      'three small bars, one after the other': async () => { for (let i = 0; i < 3; i++) { await lower(30)(); await device.run(400); } },
+      'a picture makes a row higher': async () => { device.extra = (n) => (n === 187 ? 90 : 0); },
+    };
+    const answers = async () => { online = true; await device.run(25_000); };
+    const foundAgain = (link: string) => {
+      expect(olderReads()).toBe(1);
+      expect(alert).not.toHaveBeenCalled();
+      expect(device.offCentre(link)).toBeLessThan(2);
+    };
+
+    it.each([...Object.keys(itself).map((what) => ['m188', what]), ['m189', 'the keyboard opens'], ['m189', 'a picture makes a row higher'], ['m164', 'the keyboard opens and closes again']] as [string, string][])('opened by a link to %s, and %s: the link is found', async (link, what) => {
+      await inTheCopy(190, { link });
+      await itself[what]!();
+      await device.run(1000);
+      await answers();
+      foundAgain(link);
+    });
+
+    it('a list that gets higher has less to scroll, and stands further up: the link is found', async () => {
+      device.height = 320;
+      await inTheCopy(190, { link: 'm188' });
+      const y = device.offset;
+      expect(device.content - device.height - y).toBeGreaterThan(40); // not at the end
+      await lower(-280)();
+      device.asked = { y };
+      await device.run(500);
+      expect(y - device.offset).toBeGreaterThan(40);
+      await answers();
+      foundAgain('m188');
+    });
+
+    it('the end it goes to is worked out too short at first: the link is found', async () => {
+      await inTheCopy(190, { link: 'm189' });
+      await lower(280)();
+      device.asked = { y: device.content - device.height - 100 };
+      await device.run(1000);
+      expect(device.offset).toBeCloseTo(device.content - device.height);
+      await answers();
+      foundAgain('m189');
+    });
+
+    it('in a browser, which keeps the rows in place when one above them gets higher: the link is found', async () => {
+      await inTheCopy(190, { link: 'm164' });
+      device.extra = (n) => (n === 160 ? 90 : 0);
+      device.asked = { y: device.offset + 90 };
+      await device.run(1000);
+      expect(device.offCentre('m164')).toBeLessThan(2);
+      await answers();
+      foundAgain('m164');
+    });
+
+    it.each(['the keyboard opens', 'a picture makes a row higher'])('tapped in the conversation where it was in sight already, so that nothing scrolled, and %s: the message is found', async (what) => {
+      await inTheCopy(190, {});
+      device.quiet = true;
+      expect(device.offset).toBeCloseTo(device.content - device.height);
+      await act(async () => { mockTapped.ask('m188'); });
+      await device.run(2500);
+      await itself[what]!();
+      await device.run(1000);
+      await answers();
+      foundAgain('m188');
+    });
+
+    const byList = Object.keys(moves).at(-1)!;
+    it.each([...Object.keys(moves).map((how) => ['m188', how]), ['m164', byList]] as [string, string][])('CONTROL: the reader goes on from %s after that, and is not taken back: %s', async (link, how) => {
+      await inTheCopy(190, { link });
+      await itself['the keyboard opens']!();
+      await device.run(1000);
+      await moves[how]!();
+      await device.run(1000);
+      await answers();
+      expect(olderReads()).toBe(0);
+      expect(alert).not.toHaveBeenCalled();
+    });
+
+    it('CONTROL: nor who goes to the end of the copy with the scroll bar', async () => {
+      await inTheCopy(190, { link: 'm164' });
+      await itself['the keyboard opens']!();
+      await device.run(1000);
+      device.asked = { y: device.content };
+      await device.run(1000);
+      await answers();
+      expect(olderReads()).toBe(0);
+      expect(alert).not.toHaveBeenCalled();
+    });
   });
 });
