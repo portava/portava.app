@@ -345,7 +345,10 @@ describe("the other readers of a meetup invite ask the same rule", () => {
     const r = await http(BEN, "GET", `/threads/${THREAD}/recap`);
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(r.body.recap.counts.people, 4, "the creator, the organizer, Ben and the retained member");
-    for (const [, who] of GONE) assert.equal((await http(who, "GET", `/threads/${THREAD}/recap`)).body.recap, null);
+    for (const [, who] of GONE) {
+      const denied = await http(who, "GET", "/threads/" + THREAD + "/recap");
+      assert.deepEqual([denied.status, denied.body.recap], [403, undefined]);
+    }
     use(done, { errors: { trip_members: DOWN } });
     assert.equal((await http(BEN, "GET", `/threads/${THREAD}/recap`)).status, 503);
   });
@@ -634,7 +637,13 @@ describe("being in the trip's chat does not open a meetup somebody was not invit
       for (const who of [BEN, CAM]) assert.deepEqual(await ask(who, use({ meet: soon })), { names: ["Crew dinner"], unread: false }, who);
       assert.deepEqual(await ask(BEN, uninvitedBen(soon)), { names: [], unread: false });
       assert.deepEqual(await ask(BEN, uninvitedBen({ ...soon, visibility: "trip" })), { names: ["Crew dinner"], unread: false });
-      for (const [, who] of GONE) assert.deepEqual((await ask(who, use({ meet: { ...soon, visibility: "trip" } }))).names, []);
+      for (const [, who] of GONE) {
+        const c = use({ meet: { ...soon, visibility: "trip" } });
+        if (ask === coordination) {
+          const denied = await http(who, "GET", "/threads/" + THREAD + "/coordination");
+          assert.deepEqual([denied.status, denied.body.coordination], [403, undefined]);
+        } else assert.deepEqual((await ask(who, c)).names, []);
+      }
     });
     it(`${reader}: what cannot be read is said to be unread, never that there is no plan`, async () => {
       for (const table of ["meetups", "meetup_invites"]) {

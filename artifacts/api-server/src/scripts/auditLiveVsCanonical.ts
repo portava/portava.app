@@ -65,7 +65,6 @@ import {
   computeUnexplained,
   functionIdentityKey,
   normalizePrivilege,
-  normalizeRoles,
   partitionByChainStart,
 } from "./lib/liveVsCanonicalCore.js";
 import type { LiveInventory } from "./lib/liveVsCanonicalCore.js";
@@ -140,11 +139,12 @@ async function fetchLiveInventory(): Promise<LiveInventory> {
       tablename: string;
       policyname: string;
       cmd: string;
+      permissive: string;
       roles: unknown;
       qual: string | null;
       with_check: string | null;
     }>(
-      `select schemaname, tablename, policyname, cmd, roles, qual, with_check
+      `select schemaname, tablename, policyname, cmd, permissive, roles, qual, with_check
        from pg_policies where schemaname in ('public','storage')`,
     ),
     // table grants
@@ -232,7 +232,7 @@ async function fetchLiveInventory(): Promise<LiveInventory> {
 
   const policies = new Map<
     string,
-    { using: string | null; withCheck: string | null; roles: string[]; cmd: string }
+    { using: string | null; withCheck: string | null; roles: string[]; cmd: string; mode: string }
   >();
   const policyCountByTable = new Map<string, number>();
   for (const p of pols) {
@@ -240,7 +240,8 @@ async function fetchLiveInventory(): Promise<LiveInventory> {
     policies.set(key, {
       using: p.qual,
       withCheck: p.with_check,
-      roles: normalizeRoles(toRoleArray(p.roles)),
+      roles: toRoleArray(p.roles),
+      mode: lc(p.permissive ?? ""),
       cmd: lc(p.cmd ?? ""),
     });
     if (lc(p.schemaname) === "public") {

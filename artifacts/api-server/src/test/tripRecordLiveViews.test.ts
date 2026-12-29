@@ -536,6 +536,10 @@ describe("the availability of a trip's crew", () => {
   it("is the same in the trip's chat: what we could do together, the header, and what the assistant answers", async () => {
     const together = async (viewer: Person) => {
       const r = await get(viewer, `/threads/${THREAD}/discover-together`);
+      if (viewer === "left" || (viewer !== "organizer" && w.readErrors.trip_members)) {
+        assert.deepEqual([r.status, r.body.inputs], [viewer === "left" ? 403 : 503, undefined]);
+        return { entitled: false, availableParticipantIds: [] };
+      }
       assert.equal(r.status, 200, said("discover together", r));
       return r.body.inputs.availability as { entitled: boolean; availableParticipantIds: string[] };
     };
@@ -548,6 +552,10 @@ describe("the availability of a trip's crew", () => {
 
     const windowOf = async (viewer: Person, owner: Person) => {
       const r = await get(viewer, `/threads/${THREAD}/conversation-header`);
+      if (viewer === "left" || (viewer !== "organizer" && w.readErrors.trip_members)) {
+        assert.deepEqual([r.status, r.body.participants], [viewer === "left" ? 403 : 503, undefined]);
+        return false;
+      }
       assert.equal(r.status, 200, said("the chat's header", r));
       return r.body.participants.find((p: Row) => p.userId === PEOPLE[owner]).availability.state !== null;
     };

@@ -475,12 +475,16 @@ describe("LOCATION and ANNOUNCEMENT have their own causes; ACTION and a check-in
 
 function doorSeed(over: Record<string, unknown[]> = {}): Record<string, unknown[]> {
   const m = (thread_id: string, user_id: string, extra: Row = {}) => ({ thread_id, user_id, role: "member", joined_at: "2026-01-01T00:00:00.000Z", left_at: null, last_read_at: null, muted_at: null, archived_at: null, visible_from_at: null, ...extra });
-  const th = (id: string) => ({ id, thread_type: "trip", trip_id: null, circle_owner_id: null, title: "Crew", status: "active", is_e2ee: false, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-03-11T00:00:00.000Z", last_message_at: "2026-03-11T00:00:00.000Z" });
+  const th = (id: string) => ({ id, thread_type: "trip", trip_id: id, circle_owner_id: null, title: "Crew", status: "active", is_e2ee: false, created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-03-11T00:00:00.000Z", last_message_at: "2026-03-11T00:00:00.000Z" });
   return {
     feature_flags: [], blocks: [{ blocker_id: CARL, blocked_id: ALICE }],
     profiles: [ALICE, BOB, CARL, DANA].map((id, i) => ({ id, handle: ["alice", "bob", "carl", "dana"][i], name: null, account_status: null, preferred_language: "en" })),
     user_message_settings: [], user_friendships: [], user_follows: [], circle_memberships: [], trust_profiles: [], trust_restrictions: [],
     message_requests: [], user_privacy_settings: [], profile_privacy_settings: [], reports: [], message_translations: [], telegraph_events: [],
+    trips: [THREAD, SRC_THREAD].map(id => ({ id, owner_id: ALICE })),
+    trip_members: [THREAD, SRC_THREAD].flatMap(trip_id => [BOB, CARL, DANA].map(user_id => ({
+      trip_id, user_id, role: "member", status: "accepted",
+    }))),
     message_threads: [th(THREAD), th(SRC_THREAD)],
     message_thread_members: [m(THREAD, ALICE), m(THREAD, BOB), m(THREAD, CARL), m(THREAD, DANA, { muted_at: "2026-10-01T00:00:00.000Z" }), m(SRC_THREAD, ALICE), m(SRC_THREAD, BOB)],
     messages: [{ id: "73000000-0000-4000-8000-0000000000f1", thread_id: SRC_THREAD, sender_id: BOB, body: SECRET_NOTE, msg_type: "text", subtype: null, media_url: null, deleted_at: null, created_at: "2026-10-01T10:00:00.000Z" }],

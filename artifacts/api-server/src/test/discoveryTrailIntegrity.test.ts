@@ -73,7 +73,7 @@ describe("C — 3415 and 3416 carry the TypeScript's rules", () => {
     assert.deepEqual(kinds, [...TRAIL_EDGE_TYPES, "common_content"]);
   });
 
-  it("C6. nothing but migrations and tests names trail_relations — no reader, so no ranker reads it", () => {
+  it("C6. no runtime reader of trail_relations, including the ranker", () => {
     const hits: string[] = [];
     // The first file that may name the table without reading it: the production-drift
     // ratchet, whose KNOWN_PRODUCTION_GAPS key records that production LACKS it
@@ -89,8 +89,14 @@ describe("C — 3415 and 3416 carry the TypeScript's rules", () => {
           walk(p);
         // The table or its rebuild, as a name — not a path that merely contains it
         // (3416's filename is watched by census scripts, and names nothing).
-        } else if (/\.(ts|mts|js|mjs)$/.test(name) && !NAMES_WITHOUT_READING.has(relative(SRC, p)) && /\btrail_relations\b|rebuild_trail_relations/.test(readFileSync(p, "utf8"))) {
-          hits.push(relative(SRC, p));
+        } else if (/\.(ts|mts|js|mjs)$/.test(name) && !NAMES_WITHOUT_READING.has(relative(SRC, p))) {
+          // Exclude only the exact RLS declaration. Another reference in this
+          // same file, including a new database read, must still trip C6.
+          const source = readFileSync(p, "utf8");
+          const checked = relative(SRC, p) === join("scripts", "rlsDispositions.ts")
+            ? source.replace(/^  "trail_relations": \{ class: "RLS_REQUIRED", policyCount: 4, migration: "3416_trail_relations_projection\.sql" \},$/m, "")
+            : source;
+          if (/\btrail_relations\b|rebuild_trail_relations/.test(checked)) hits.push(relative(SRC, p));
         }
       }
     };

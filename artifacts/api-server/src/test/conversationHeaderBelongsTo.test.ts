@@ -129,20 +129,24 @@ describe("who learns it", () => {
     assert.deepEqual(await belongs(CIRCLE_CHAT, ANA, (t) => { t.profiles = []; }), [null, context]);
   });
 
-  const closed: Array<[string, string, "trip" | "event", (t: Tables) => void]> = [
-    ["a trip the person was taken off, while the chat does not know it yet", TRIP_CHAT, "trip", (t) => { t.trip_members = []; }],
-    ["a trip they were only invited to", TRIP_CHAT, "trip", (t) => { t.trip_members![0].role = "invited"; }],
+  const closed: Array<[string, string, "trip" | "event", (t: Tables) => void, 403?]> = [
+    ["a trip the person was taken off, while the chat does not know it yet", TRIP_CHAT, "trip", (t) => { t.trip_members = []; }, 403],
+    ["a trip they were only invited to", TRIP_CHAT, "trip", (t) => { t.trip_members![0].role = "invited"; }, 403],
     ["a trip across a block with its organizer", TRIP_CHAT, "trip", (t) => { t.blocks = [{ blocker_id: ANA, blocked_id: BEN }]; }],
-    ["a trip that is gone", TRIP_CHAT, "trip", (t) => { t.trips = []; }],
+    ["a trip that is gone", TRIP_CHAT, "trip", (t) => { t.trips = []; }, 403],
     ["an event across a block with its host", EVENT_CHAT, "event", (t) => { t.blocks = [{ blocker_id: BEN, blocked_id: ANA }]; }],
     ["an event that was put away", EVENT_CHAT, "event", (t) => { t.events![0].state = "archived"; }],
     ["an event they are banned from", EVENT_CHAT, "event", (t) => { t.event_roles = [{ event_id: EVENT, user_id: ANA, role: "banned" }]; }],
     ["an event for a trip they are not on", EVENT_CHAT, "event", (t) => { Object.assign(t.events![0], { visibility: "trip", trip_id: TRIP }); t.trip_members = []; }],
   ];
-  for (const [what, thread, kind, change] of closed) {
+  for (const [what, thread, kind, change, refusal] of closed) {
     it(`no name and no id of ${what}`, async () => {
       const r = await ask(thread, ANA, change);
-      assert.deepEqual([r.status, r.body.title, r.body.context], [200, null, { kind, id: null }]);
+      if (refusal) {
+        assert.deepEqual([r.status, r.body.title, r.body.context], [403, undefined, undefined]);
+      } else {
+        assert.deepEqual([r.status, r.body.title, r.body.context], [200, null, { kind, id: null }]);
+      }
       for (const hidden of [...NAMES, TRIP, EVENT]) assert.ok(!JSON.stringify(r.body).includes(hidden));
     });
   }
@@ -151,9 +155,11 @@ describe("who learns it", () => {
   });
   it("what cannot be read is not named", async () => {
     const unreadable = (table: string) => ({ errors: { [table]: { message: "unreadable" } } });
-    for (const table of ["trips", "trip_members", "blocks"]) {
-      assert.deepEqual(await belongs(TRIP_CHAT, ANA, undefined, unreadable(table)), [null, { kind: "trip", id: null }], table);
+    for (const table of ["trips", "trip_members"]) {
+      const r = await ask(TRIP_CHAT, ANA, undefined, unreadable(table));
+      assert.deepEqual([r.status, r.body.error, r.body.title, r.body.context], [503, "degraded_unavailable", undefined, undefined], table);
     }
+    assert.deepEqual(await belongs(TRIP_CHAT, ANA, undefined, unreadable("blocks")), [null, { kind: "trip", id: null }]);
     for (const table of ["event_roles", "blocks"]) {
       assert.deepEqual(await belongs(EVENT_CHAT, ANA, undefined, unreadable(table)), [null, { kind: "event", id: null }], table);
     }

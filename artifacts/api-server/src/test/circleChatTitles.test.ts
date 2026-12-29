@@ -27,10 +27,12 @@ function tables(change: (t: Tables) => void = () => {}): Tables {
     ({ id, thread_type, trip_id: null, circle_owner_id, title, status: "active", is_e2ee: false, created_at: AT, updated_at: AT, last_message_at: AT });
   const seats: Array<[string, string]> = [[BENS, BEN], [CLEOS, CLEO], [DANS, DAN], [GROUP, BEN], [TRIP_CHAT, BEN]];
   const t: Tables = {
-    feature_flags: [], blocks: [], messages: [], message_translations: [], trips: [], user_privacy_settings: [],
+    feature_flags: [], blocks: [], messages: [], message_translations: [], user_privacy_settings: [],
+    trips: [{ id: chat(6), owner_id: BEN, title: "Hue in spring" }],
+    trip_members: [{ trip_id: chat(6), user_id: ANA, status: "accepted", role: "member" }],
     message_threads: [
       thread(BENS, "circle", BEN, "Benjamin's Circle"), thread(CLEOS, "circle", CLEO, "Old Cleo's Circle"), thread(DANS, "circle", DAN, "Daniel's Trusted Circle"),
-      thread(GROUP, "group", null, "Climbers"), thread(TRIP_CHAT, "trip", null, "Hue in spring"),
+      thread(GROUP, "group", null, "Climbers"), { ...thread(TRIP_CHAT, "trip", null, "Hue in spring"), trip_id: chat(6) },
     ],
     message_thread_members: seats.flatMap(([thread_id, other]) => [ANA, other].map((user_id) =>
       ({ thread_id, user_id, role: "member", joined_at: AT, left_at: null, last_read_at: null, muted_at: null, archived_at: null, visible_from_at: null }))),

@@ -3911,7 +3911,7 @@ co-host or are going to, near the post's own time — one predicate
 `artifacts/api-server/src/lib/mediaEventLinks.ts:72#export async function listLinkableEvents(` both OFFERS the action `artifacts/api-server/src/services/media/MediaActionResolver.ts:1096#id: "link_event",` and ACCEPTS the write
 `artifacts/api-server/src/routes/mediaActions.ts:565#"/media/:id/event-link",`, `artifacts/api-server/src/lib/mediaEventLinks.ts:140#.upsert({ post_id: postId, event_id: eventId }`. Dark behind `MEDIA_WORLD_SHELL_ENABLED`, like the rail
 that offers it. The ratchet entry is struck (the entry that followed it is now at
-`artifacts/api-server/src/scripts/checkWriterlessReads.ts:141#compass_user_profiles: {`). Client: `travel-buddy-standalone/src/features/media/services/mediaActions.ts:884#export async function linkMediaToEvent(`, `travel-buddy-standalone/src/features/media/components/MediaActionPanels.tsx:457#const r = await linkMediaToEvent(mediaId, eventId, { signal: request.context.signal });`. Test:
+`artifacts/api-server/src/scripts/checkWriterlessReads.ts:140#compass_user_profiles: {`). Client: `travel-buddy-standalone/src/features/media/services/mediaActions.ts:884#export async function linkMediaToEvent(`, `travel-buddy-standalone/src/features/media/components/MediaActionPanels.tsx:457#const r = await linkMediaToEvent(mediaId, eventId, { signal: request.context.signal });`. Test:
 `src/test/mediaEventLink.test.ts` (12 cases, route-level included).
 
 ### 21.2 Mutations, every one run on the final tree, and what each turned red

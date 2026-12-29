@@ -311,7 +311,8 @@ describe("Telegraph §14.1 — capabilities are derived server-side", () => {
 
     const foreign = await resolveConversationCapabilities(sc, { viewerId: ALICE, conversationId: TRIP_FOREIGN });
     assert.equal(foreign.capabilities.canCreatePlan, false);
-    assert.equal(foreign.reasons.canCreatePlan, "TELEGRAPH_AUTH_NOT_TRIP_MEMBER");
+    assert.equal(foreign.reasons.canCreatePlan, "TELEGRAPH_AUTH_NOT_MEMBER");
+    assert.ok(Object.values(foreign.capabilities).every(value => value === false));
   });
 
   it("canShareExactLocation names WHICH wall stopped it — no grant, or the precision ceiling", async () => {

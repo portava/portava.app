@@ -504,13 +504,14 @@ describe("F-07 — participant removed mid-send", () => {
 // ── F-08 trip membership revoked while the thread is open ────────────────────
 
 describe("F-08 — trip membership revoked while the thread is open", () => {
-  it("after the real sync reconciles, the open thread denies both read and send", async () => {
+  it("the open thread denies read and send even before sync reconciles", async () => {
     const store = baseStore();
     store.trip_members = store.trip_members.filter((m: any) => m.user_id !== B);
     const c = use(store);
 
     const beforeRead = await call(harness.base, "GET", `/threads/${TRIP_THREAD}/messages`, B);
-    assert.equal(beforeRead.status, 200, "the client's open thread still works until the sync lands");
+    const beforeSend = await call(harness.base, "POST", "/threads/" + TRIP_THREAD + "/messages", B, { body: "before sync" });
+    assert.deepEqual([beforeRead.status, beforeSend.status], [403, 403]);
 
     await syncTripChatMembers(c as any, TRIP);
 

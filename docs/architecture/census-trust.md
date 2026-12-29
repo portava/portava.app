@@ -4429,7 +4429,7 @@ Buddy and group-proposal clauses (§37.2, §38.1 item 5). On `9e60178be`:
 |---|---|
 | `artifacts/api-server/src/test/trustRestrictionDoors.test.ts:214#R-${t}. THE POINT: restricted from ${t}` | 189/189 |
 | `artifacts/api-server/src/test/compassRestrictionGate.test.ts:139#hosting refuses every Compass door on a GROUP trip` | 26/26 |
-| `artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts:341#1.1 the reading under confirmation` | 159/159 |
+| `artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts:347#1.1 the reading under confirmation` | 159/159 |
 | `artifacts/api-server/src/test/messaging.test.ts:561#real-restriction-message` | 26/26 |
 | `artifacts/api-server/src/test/rentBuddyIdentityEligibility.test.ts:59#traveller under a private_plan_access restriction` | 18/18 |
 | `artifacts/api-server/src/test/discoveryBoostLiftWithheld.test.ts:60#W1. THE POINT` | 19/19 |

@@ -516,8 +516,8 @@ describe("Telegraph preferences and previously issued suggestions", () => {
   it("removing the traveler from the trip withholds the earlier suggestion", async () => {
     use(store({trip_members:[], trips:[], profiles:[{...profile}]}));
     const r = await call(harness.base, "GET", SUGGESTIONS, A);
-    assert.equal(r.status,200);
-    assert.deepEqual(r.body.suggestions, []);
+    assert.equal(r.status,403);
+    assert.equal(r.body.suggestions, undefined);
   });
   for (const action of ["create-meetup","start-poll","add-to-plan"]) {
     for (const reason of ["another thread","expired","dismissed","opted out"]) {

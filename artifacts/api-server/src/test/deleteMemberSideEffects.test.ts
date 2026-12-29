@@ -37,7 +37,7 @@ const SESSION_ID = "55555555-0000-0000-0000-000000000001";
 
 // ── State shape ───────────────────────────────────────────────────────────────
 
-interface TM       { trip_id: string; user_id: string; role: string }
+interface TM       { trip_id: string; user_id: string; role: string; status?: string }
 interface TripRow  { id: string; owner_id: string; title?: string; destination_city?: string }
 interface MThread  { id: string; thread_type: string; trip_id?: string; title?: string }
 interface MTMember { thread_id: string; user_id: string; role: string; left_at: string | null }
@@ -430,7 +430,7 @@ describe("DELETE /api/trips/:tripId/members/:userId — side effects", () => {
    */
   async function told(o: { change?: (s: State) => void; atRemoval?: (s: State) => void; unread?: { table: string; from: "start" | "removal" }; token?: string; times?: number } = {}) {
     const s = baseState(), heard: string[] = [], statuses: number[] = [];
-    s.trip_members.push({ trip_id: TRIP_ID, user_id: CAROL_ID, role: "member" });
+    s.trip_members.push({ trip_id: TRIP_ID, user_id: CAROL_ID, role: "member", status: "accepted" });
     s.message_thread_members.push({ thread_id: THREAD_ID, user_id: CAROL_ID, role: "member", left_at: null });
     s.message_thread_members[0]!.role = "admin";
     o.change?.(s);
@@ -461,7 +461,7 @@ describe("DELETE /api/trips/:tripId/members/:userId — side effects", () => {
   it("9. the open phones of the removed person and of those still in the chat are told once, whoever closed the place", async () => {
     assert.deepEqual(await told(), { statuses: [200], heard: EVERYBODY }, "closed by the sync");
     assert.deepEqual(await told({ atRemoval: closed }), { statuses: [200], heard: EVERYBODY }, "closed by the database");
-    assert.deepEqual(await told({ atRemoval: closed, unread: { table: "trips", from: "removal" } }), { statuses: [200], heard: EVERYBODY }, "closed by the database, and the sync fails");
+    assert.deepEqual(await told({ atRemoval: closed, unread: { table: "trips", from: "removal" } }), { statuses: [200], heard: ["bob true"] }, "notify the removed person, but no other phone while the roster cannot be confirmed");
     assert.deepEqual(await told({ times: 2 }), { statuses: [200, 404], heard: EVERYBODY }, "a second removal");
   });
 

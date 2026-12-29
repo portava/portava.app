@@ -49,6 +49,8 @@ function chatWorld(over: Parameters<typeof world>[0] = {}) {
     return { data: null, error: { code: "PGRST202", message: "no function" } };
   }, ...over });
   w.join(BEN);
+  w.tables.trips = [{ id: PLACE, owner_id: ANA }];
+  w.tables.trip_members = [BEN, CAM, DAN].map(user_id => ({ trip_id: PLACE, user_id, status: "accepted", role: "member" }));
   w.tables.message_threads = [
     { id: CHAT, thread_type: "circle", circle_owner_id: ANA, trip_id: null, is_e2ee: false, status: "active", created_at: JOINED, updated_at: JOINED },
     { id: TRIP_CHAT, thread_type: "trip", circle_owner_id: null, trip_id: PLACE, is_e2ee: false, status: "active", created_at: JOINED, updated_at: JOINED },
@@ -336,13 +338,51 @@ describe("withoutBlockedSeats", () => {
   const reads = (w: World) => [w.counts.get("message_threads:select") ?? 0, w.counts.get("blocks:select") ?? 0];
   const seats = (w: World, at: Row, over: (q: any) => any = (q) => q): Promise<any> => withoutBlockedSeats(w.sc, at, over(w.sc.from("message_thread_members").select("*")));
 
-  it("an ordinary thread: whose it is is read once and remembered, blocks never", async () => {
+  it("a direct thread is read once and remembered, blocks never", async () => {
     const w = chatWorld();
+    w.tables.message_threads = [{ id: TRIP_CHAT, thread_type: "direct" }];
     w.tables.message_thread_members = [{ thread_id: TRIP_CHAT, user_id: BEN, left_at: null }];
     w.block(ANA, BEN);
     for (let i = 0; i < 3; i += 1) assert.equal((await seats(w, { userId: BEN })).data.length, 1);
     assert.deepEqual(reads(w), [1, 0]);
   });
+  it("an old open chat row cannot outlive a change of trip status, role or owner", async () => {
+    const w = chatWorld();
+    w.tables.message_thread_members = [{ thread_id: TRIP_CHAT, user_id: BEN, left_at: null }];
+    const count = async () => (await seats(w, { userId: BEN })).data.length;
+    const member = w.tables.trip_members![0]!;
+    for (const role of ["member", "viewer", "co_host"]) {
+      Object.assign(member, { role, status: "accepted" });
+      assert.equal(await count(), 1);
+      for (const status of ["invited", "removed", "declined", "left"]) {
+        member.status = status;
+        assert.equal(await count(), 0);
+      }
+    }
+    Object.assign(member, { role: "invited", status: "accepted" });
+    assert.equal(await count(), 0);
+    w.tables.trips![0]!.owner_id = BEN;
+    assert.equal(await count(), 1);
+    w.tables.trips![0]!.owner_id = ANA;
+    assert.equal(await count(), 0);
+    Object.assign(member, { role: "viewer", permissions: { access: "retained_record_only" } });
+    assert.equal(await count(), 0);
+    w.tables.trips![0]!.status = "completed";
+    assert.equal(await count(), 1);
+    w.tables.message_threads!.find(row => row.id === TRIP_CHAT)!.trip_id = null;
+    assert.equal(await count(), 0);
+  });
+
+  it("partial inbox cannot bring back an invited seat when a circle check fails", async () => {
+    const w = chatWorld(down);
+    w.tables.trip_members![0]!.status = "invited";
+    w.tables.message_threads!.push({ id: "safe", thread_type: "direct" });
+    w.tables.message_thread_members = [CHAT, TRIP_CHAT, "safe"].map(thread_id => ({ thread_id, user_id: BEN, left_at: null }));
+    const result = await seats(w, { userId: BEN, partly: true });
+    assert.deepEqual(result.data.map((row: Row) => row.thread_id), ["safe"]);
+    assert.deepEqual(result.leftOut.sort(), [CHAT, TRIP_CHAT].sort());
+  });
+
   it("a thread id written in capitals names the same thread", async () => {
     const w = chatWorld();
     w.block(ANA, BEN);

@@ -411,7 +411,11 @@ function threadStore(s: ThreadState): Record<string, any[]> {
   return {
     feature_flags: [{ flag: "telegraph_history_bound_enabled", enabled: s.flag }],
     profiles: [{ id: A, handle: "a", name: "A" }, { id: B, handle: "b", name: "B" }],
-    message_threads: [{ id: THREAD, thread_type: "trip", trip_id: null, circle_owner_id: null,
+    trips: [THREAD].map(id => ({ id, owner_id: A })),
+    trip_members: [THREAD].flatMap(trip_id => [B].map(user_id => ({
+      trip_id, user_id, role: "member", status: "accepted",
+    }))),
+    message_threads: [{ id: THREAD, thread_type: "trip", trip_id: THREAD, circle_owner_id: null,
       title: "T", status: "active", is_e2ee: false, created_at: "2026-01-01T00:00:00.000Z",
       updated_at: "2026-04-16T00:00:00.000Z", last_message_at: "2026-04-16T00:00:00.000Z" }],
     message_thread_members: [

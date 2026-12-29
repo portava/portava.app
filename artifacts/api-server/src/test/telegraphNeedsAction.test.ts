@@ -286,11 +286,15 @@ function makeRouteClient(state: RouteState) {
       { id: VIEWER, handle: "viewer", name: "Viewer" },
       { id: OTHER, handle: "other", name: "Other" },
     ],
+    trips: [THREAD_A, THREAD_B].map(id => ({ id, owner_id: OTHER })),
+    trip_members: [THREAD_A, THREAD_B].flatMap(trip_id => [VIEWER].map(user_id => ({
+      trip_id, user_id, role: "member", status: "accepted",
+    }))),
     message_threads: [
-      { id: THREAD_A, thread_type: "trip", trip_id: null, circle_owner_id: null, title: "A",
+      { id: THREAD_A, thread_type: "trip", trip_id: THREAD_A, circle_owner_id: null, title: "A",
         status: "active", created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-03-01T00:00:00.000Z",
         last_message_at: "2026-03-01T00:00:00.000Z" },
-      { id: THREAD_B, thread_type: "trip", trip_id: null, circle_owner_id: null, title: "B",
+      { id: THREAD_B, thread_type: "trip", trip_id: THREAD_B, circle_owner_id: null, title: "B",
         status: "active", created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-02-01T00:00:00.000Z",
         last_message_at: "2026-02-01T00:00:00.000Z" },
     ],

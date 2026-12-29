@@ -1252,7 +1252,8 @@
         "travel-buddy-standalone/src/services/discovery.ts": "ff24a58f3881c90a9eb9a08aee8017a2c27e3e1f",
         "artifacts/api-server/src/lib/inputAssistance/pasteEventLinks.ts": "9a82c91782d5db80c5e71772227e9289d5f22d86",
         "travel-buddy-standalone/app/(tabs)/__tests__/discovery.cityFallback.component.test.tsx": "dfdbf2691a5244d7a6b7c4119d28513219fe8a81",
-        "docs/discovery/query-paths.md": "6d77ba39f0e5f90dee72b3c7a96c29b029923f14"
+        "docs/discovery/query-paths.md": "6d77ba39f0e5f90dee72b3c7a96c29b029923f14",
+        "artifacts/api-server/src/test/discoveryTrailIntegrity.test.ts": "9fb5d217b1352ec9097e1b72a4f11e6da70ca6a3"
       },
       "review20261216ChatSuggestions": "Connected settings now reset at viewer changes. This changes chat preference display and confirmation only. Ranking, creator credit and catalog access are unchanged. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Events": "The API test command registers the attendance authority suite. Discovery, rank order and the quoted event read predicates are unchanged.",
@@ -1390,7 +1391,8 @@
       "review20261228Through4484": "Feed refresh, location, media and link handlers now check later decisions or cancellations. The updated citations identify the changed input and service calls. This does not measure refresh latency. Existing grades still describe the recorded census revision.",
       "review20261229IntegrationSources": "The screen test distinguishes a counted zero for Events from a pending Nightlife count. The scope change tracks that test and five other cited sources. Neither edit changes how the screen loads or displays counts.",
       "review20261229SourceChanges": "Count timing and the account checks change presentation and eligibility. The route changes protect existing trip items and return timers. They leave the search ranking contract and the distinction between measured zero and unknown intact. The Discovery decision register now cites the refund eligibility handler at its current line. Its 501 response and the recorded decision are unchanged.",
-      "review20261229SavedCountsCitation": "QP-05 now cites the osm_id filter in the saved-count lookup. Only the reference changed. The query, ranking inputs and visibility rules are unchanged."
+      "review20261229SavedCountsCitation": "QP-05 now cites the osm_id filter in the saved-count lookup. Only the reference changed. The query, ranking inputs and visibility rules are unchanged.",
+      "reviewDec29LocalAudit": "Only a metadata reference to the RLS disposition is added. The runtime reader restriction remains in place."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2370,7 +2372,7 @@
         "artifacts/api-server/src/routes/telegraphChat.ts": "59bd33d5c98f91ae45f2bbfb7757a5514570733e",
         "artifacts/api-server/src/services/telegraphChatSuggestions.ts": "aea77609d0711aef23e1ec9aa4446b8da78ba5a2",
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
-        "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "7ce9b80856124fc0577116e202d61922cc893b37",
+        "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "b2e379a62181fea16edf649ecb9b46618eabe0cd",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "86a330ee95f8d2542846d90ece66c6048571e85b",
         "docs/architecture/telegraph-phase0-inventory.md": "ccc2b7e837acc628008868ec0bac4c4912e0c7f6",
         "travel-buddy-standalone/app/messages/[id].tsx": "1d4a1eb0e37e97484153c231820f40ead44a13b5",
@@ -2452,7 +2454,7 @@
         "artifacts/api-server/src/services/telegraph/threadBelongsTo.ts": "fbe261bf12188ba2c5b0896d1d428806e8a2c01f",
         "artifacts/api-server/src/test/rentABuddySearchBlocks.test.ts": "57e4a29edb7ac5f3d0581503ada7448ed0b56afe",
         "artifacts/api-server/src/test/telegraphExpiredLocationMeasured.test.ts": "b68c621b6497b74b08969dec0ff6c065ce0f8be6",
-        "artifacts/api-server/src/test/telegraphNeedsAction.test.ts": "2365cc8d105ac0aa411ff9e52acc6b3387124721",
+        "artifacts/api-server/src/test/telegraphNeedsAction.test.ts": "c9d121946164551e5c0bb6db6b23805e504a56f4",
         "artifacts/api-server/src/test/tripChatEveryRole.test.ts": "ca354a414e911f3169ad913bef63ea97700f0699",
         "travel-buddy-standalone/src/features/telegraph/__tests__/messagingOlderServer.component.test.tsx": "3cf92a7460c58e8a247b894401117438ca35de74",
         "travel-buddy-standalone/src/features/telegraph/__tests__/senderWithoutName.thread.component.test.tsx": "9ce10d88ed68b93decd0b57e0cc63784ace5d74e",
@@ -2533,13 +2535,13 @@
         "artifacts/api-server/src/test/mapTravelers.test.ts": "85db2daaf267b0f6363fc2161f9f6edccfe9a773",
         "artifacts/api-server/src/test/rentBuddyReliabilityRoutes.test.ts": "af172e11c561102b06a537ac7b380c9ef5002ceb",
         "artifacts/api-server/src/test/silentSchemaErrorCatches.test.ts": "5d28b2604d1b42fb71a1d6fffe6309a11b3c342a",
-        "artifacts/api-server/src/test/telegraphConversationCapabilities.test.ts": "67e1efcb0260ebb361195c2538e4e9d1eb963692",
+        "artifacts/api-server/src/test/telegraphConversationCapabilities.test.ts": "08dc43a164ab58e9e9b2d23fc58d9364e50b9b49",
         "artifacts/api-server/src/test/telegraphConversationMemoryBoundary.test.ts": "c0e88bf905b05c775c71383b397d8bf4bfb5f5fc",
         "artifacts/api-server/src/test/telegraphEventAttendance.test.ts": "2c723dbe667ab5c5dac6aff5ea822fa6baac4c03",
         "artifacts/api-server/src/test/telegraphMembershipHonesty.test.ts": "b01ee90fcf8e063c8bf3bafe9825e635f787b3d7",
         "artifacts/api-server/src/test/telegraphMemory.test.ts": "da650dfeb10d90ec921fcc8aa7ec0a40da88ae08",
         "artifacts/api-server/src/test/telegraphNearbyObservationBudget.test.ts": "b0fe4be72efb2d08989e45f55b86615aeb141457",
-        "artifacts/api-server/src/test/telegraphRlsAuthorizationMatrix.test.ts": "d63b7d9463356b6c4fb8d15f68f9366cd9b90e53",
+        "artifacts/api-server/src/test/telegraphRlsAuthorizationMatrix.test.ts": "d41d5378e749c5352230f3b54833614581cfc716",
         "artifacts/api-server/src/test/telegraphShareFamilies.test.ts": "87e799c07960303a064f5e7d0d8bedaf411cc883",
         "artifacts/api-server/src/test/telegraphSharedCardTruth.test.ts": "8f62d4735d58217b7bfb0741546c98a875fda6ac",
         "artifacts/api-server/src/test/telegraphSharedContext.test.ts": "5fe278707983278b52cd524208cc20800c7daa7f",
@@ -2641,7 +2643,20 @@
         "artifacts/api-server/src/test/telegraphCoordinationLifecycle.test.ts": "38b6e3340f69e39e0b87b57022a5899dba249e01",
         "artifacts/api-server/src/test/telegraphLifecycle.test.ts": "df36596a6f64ee133cc3e77b45b5278594d7354b",
         "artifacts/api-server/src/test/telegraphReliability.test.ts": "7e3d4e90d85eed185d1032b4a87b3baa3dc71942",
-        "travel-buddy-standalone/src/features/telegraph/__tests__/SharedContextRail.component.test.tsx": "2804a9a1fdbb20d159b38bcdb066ad05a4c666ea"
+        "travel-buddy-standalone/src/features/telegraph/__tests__/SharedContextRail.component.test.tsx": "2804a9a1fdbb20d159b38bcdb066ad05a4c666ea",
+        "artifacts/api-server/src/domain/telegraph/invariants/adversarialFixtures.ts": "b9b9858218975f73cabc36674a5323ae610ba7cb",
+        "artifacts/api-server/src/domain/telegraph/invariants/rlsAuthorizationMatrix.ts": "e52351ad6f3e22ccdbdff9ec856563977e028de7",
+        "artifacts/api-server/src/scripts/TELEGRAPH_CERTIFICATION_BASELINE.json": "948ba460f8858a697f43dafb33fa7b0a5e0403d9",
+        "artifacts/api-server/src/scripts/auditLiveVsCanonical.ts": "9b2756930f9076bbe45965f74e7e119088cebc07",
+        "artifacts/api-server/src/test/telegraphAdversarialFixtures.test.ts": "c22fddf55db7632e11a35faa8569d25bef5596c8",
+        "artifacts/api-server/src/test/telegraphDiscoverTogether.test.ts": "b22cfdb477016f3f95b19983f78368a579819d1d",
+        "artifacts/api-server/src/test/telegraphFanoutBounds.test.ts": "fbda9eeab883fb95a168956f96d4f69eac6bfe41",
+        "artifacts/api-server/src/test/telegraphHistoryBound.test.ts": "44928d2b316d24ec90f1ba934c96f1e9b25388c1",
+        "artifacts/api-server/src/test/telegraphInboxFailsLoud.test.ts": "d9cdac3c35be1fe395031b1019560a0be62772b9",
+        "artifacts/api-server/src/test/telegraphPropertyInvariants.test.ts": "6ff80dfde51e265afe517cf020247ae3ca2bb7f8",
+        "artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts": "0fad999be08d936bf2875320d49a7b8b0551043a",
+        "artifacts/api-server/src/test/telegraphSafetyNotifications.test.ts": "7b93d741b18630bf09c34f2c096672ea150972ba",
+        "artifacts/api-server/src/test/telegraphUnarchive.test.ts": "c974d283899faebff391f2092f9ae09f5273706f"
       },
       "review20261217Community": "Migration 4355 increases the migration count by one and leaves all 61 messaging references and their contents unchanged.",
       "review20261216ChatSuggestions": "T101, T252, T253 and T448. The additional reader accepts a recent, visible, self-authored text ID and rejects card envelopes. Action receipts and opt-outs apply to the current owner. No change to the shared-card reader contract, translation or communication rights. The route inventory gained one ID-only POST. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -2780,7 +2795,8 @@
       "review20261228MemoryTag": "The memory tag handler returns a conflict for a late approval. Saving a message as a draft and the published-state filter are unchanged. The references follow the same code.",
       "review20261228Through4484": "Search, saved messages and drafts now follow authorized history. The coordination panel accounts for typing. Meeting point cards, cancellation and link routing do not establish delivery on another phone. Existing grades still describe the recorded census revision. The message jump hook and its test cover a target outside the current page.",
       "review20261229IntegrationSources": "The suggestion writer supplies both command identifiers when it has a key and checks the thread before inserting. T230 now cites that line. The wiring test also checks that the keyboard hides the rail, preserving the existing transition key assertion. The location test models updates and inserts with a returned row. Those two tests and the six additional paths watched by the checker do not change message delivery or device permissions.",
-      "review20261229SourceChanges": "The changed code covers repeat sends and edits, request limits, membership, carried content, coordination, attachment recovery and reader position. Replay preserves authorization and current deletion state. These paths do not establish universal offline delivery or encryption. Earlier database paths remain separate."
+      "review20261229SourceChanges": "The changed code covers repeat sends and edits, request limits, membership, carried content, coordination, attachment recovery and reader position. Replay preserves authorization and current deletion state. These paths do not establish universal offline delivery or encryption. Earlier database paths remain separate.",
+      "reviewDec29LocalAudit": "Chat access checks the current trip and accepted role before returning content. T319 and F-08 cover removal before reconciliation. The linked fixtures keep asserted access only for active members and owners. The read-only inverse audit now checks exact restrictive permissions, commands and roles for eight SQL sources."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -4385,7 +4401,8 @@
         "artifacts/api-server/src/services/hiddenGems/LocalGuideService.ts": "fb98c44ec9886971bdb915a601a6ebb32f5a32e7",
         "artifacts/api-server/src/lib/mediaProcessing.ts": "005572e63e44546d25f7df8b301353a2debdf6f1",
         "artifacts/api-server/src/routes/messageMediaTransport.ts": "5f3b7d0852d51ac3ae939d63c848d2138c8b102c",
-        "artifacts/api-server/src/test/messageMediaTransport.test.ts": "0105b11b13fd19c730629f98780f9623167eb363"
+        "artifacts/api-server/src/test/messageMediaTransport.test.ts": "0105b11b13fd19c730629f98780f9623167eb363",
+        "artifacts/api-server/src/test/mediaImageOrphanCleanup.test.ts": "cf6e3df451710662710d28da8d77d0d2c30ab4fb"
       },
       "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place.",
       "review20261113Activation": {
@@ -4595,7 +4612,8 @@
       "review20261228CombinedLocal": "a9486f8982. Media boundary tests now distinguish the two database histories. Test registration follows the same runner. A late tag approval cannot reveal a removed Memory tag. File authorization remains with the existing owners.",
       "review20261228MemoryTag": "A removed memory tag now stays removed during an overlapping approval. No change to media ownership or the from-post writer. Its citations follow the same lines.",
       "review20261228Through4484": "The photo lifecycle and access checks now take account of a later decision. Hidden gem, shared moment and stamp artwork references point to the revised handlers. The deployment and storage policy evidence is separate. Existing grades still describe the recorded census revision. The media request insertion now names its ledger payload explicitly, distinct from the opt-in record. The written values and request ID are unchanged.",
-      "review20261229SourceChanges": "A repeated upload has to find the original and an owner retry has to identify the original object. Changes to profile cleanup, request ordering, editor state and transport preserve the publication and location restrictions. The test doubles model these paths without establishing storage durability."
+      "review20261229SourceChanges": "A repeated upload has to find the original and an owner retry has to identify the original object. Changes to profile cleanup, request ordering, editor state and transport preserve the publication and location restrictions. The test doubles model these paths without establishing storage durability.",
+      "reviewDec29LocalAudit": "The cleanup test waits for a real lock deadline. It requires one failed candidate, no removal and no cancellation."
     },
     {
       "census": "census-sensing.md",
@@ -4926,7 +4944,8 @@
         "artifacts/api-server/src/routes/intel.ts": "208b030a2dd588100de6ed7d739a3466de1f786b",
         "artifacts/api-server/src/services/intel/IntelCaptureService.ts": "bde4278eacbe49fe5c0920d3bbb2f3b39de2be79",
         "artifacts/api-server/src/lib/liveReferenceMessages.ts": "2795091ffd12698d886ef78f9501cd5078a688a6",
-        "artifacts/api-server/src/routes/telegraphLiveReferences.ts": "fcf23e586505b845f255dde9dce9b14136145cb3"
+        "artifacts/api-server/src/routes/telegraphLiveReferences.ts": "fcf23e586505b845f255dde9dce9b14136145cb3",
+        "artifacts/api-server/src/test/sensingAnonStore.test.ts": "6b0a82e813024a1a84643acce21966ee754af279"
       },
       "review20261217EventOfferWithdrawal": "The Events withdrawal path requests exact counts on the two batch preference reads and suppresses push if the read is incomplete. Other callers retain their previous defaults. Quiet hours, attention rules, location reads and sensing inputs are unchanged.",
       "review20261113Activation": {
@@ -4974,7 +4993,8 @@
       "review20261228Reconciliation": "a82a5c120d. The autopilot route reconciles a proposal with stored trip commands before answering a retry. Its sensor access and consent checks are unchanged.",
       "review20261228AfterMerge": "6dc4aa1bd2. The Compass tab includes an area only for an explicit selection that still matches the active scope and sensing zone. It clears the selection on send. This supports the correction to line 5741.",
       "review20261228Through4484": "Checked capture, location and consent paths. The migration audit still uses the anonymous capability guard for 2481. No decision to enable a different identity model is implied. Existing grades still describe the recorded census revision.",
-      "review20261229SourceChanges": "Live reference recovery and presence expiry constrain what may still be shown. Availability expiry and the shared trip lookups add no sensing input or evidence for broader location sharing."
+      "review20261229SourceChanges": "Live reference recovery and presence expiry constrain what may still be shown. Availability expiry and the shared trip lookups add no sensing input or evidence for broader location sharing.",
+      "reviewDec29LocalAudit": "Only a metadata reference to the RLS disposition is added. The runtime reader restriction remains in place."
     },
     {
       "review20261218PayoutReceipts": "Two new dispute and payout suites and five existing disposable fixture files changed at 0342ca619. The tests now check disputed payment display, refusal to roll back an unbooked loss and retention of the confirmed Trail reservation after chargeback. Proposal SQL remains outside active migrations. These additions do not establish live settlement or change the Trips census grades.",
@@ -8815,7 +8835,9 @@
         "travel-buddy-standalone/app/admin/__tests__/ModerationReviewRemoval.component.test.tsx": "936e2ae8c911cae04ffae639b59bf89ee3ed550a",
         "artifacts/api-server/src/services/trust/TrustGamingDetectionService.ts": "72705349abb95c52eaa0104dc11deffa6bd93517",
         "artifacts/api-server/src/services/hiddenGems/LocalGuideService.ts": "fb98c44ec9886971bdb915a601a6ebb32f5a32e7",
-        "artifacts/api-server/src/test/eventModerationStateAuthority.test.ts": "fdbaa06ea671954b7df2f6861d51d7c52e22d5d9"
+        "artifacts/api-server/src/test/eventModerationStateAuthority.test.ts": "fdbaa06ea671954b7df2f6861d51d7c52e22d5d9",
+        "artifacts/api-server/src/test/sensingAnonStore.test.ts": "6b0a82e813024a1a84643acce21966ee754af279",
+        "artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts": "0fad999be08d936bf2875320d49a7b8b0551043a"
       },
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
       "review20261217Events": "Current manager rights now gate attendance decisions, RSVP changes and review at commit. The role-only co-host path remains supported. Failed writes grant no receipt. The no-show event name, trust weights, unscored-user fallback and trust readers remain unchanged. The waitlist tests exercise authoritative outcomes from the manager RPC.",
@@ -8912,7 +8934,8 @@
       "review20261228LateApproval": "21e8a69479. The explicit ID and empty object branches share the insert line, keeping the Trust citations stable.",
       "review20261228AfterMerge": "6dc4aa1bd2. The event triggers serialize seat admission and count outstanding offers. Migration 4470 removes the seat or queue entry and records departure in one transaction. Wall and Roam both use the shared age filter. These sources support the corrections to lines 5935, 6038 and 1994.",
       "review20261228Through4484": "The updated limits, follow and appeal paths keep later decisions in force. Reviewed the new locations of moderation, trust and appeal operations and the updated report interactions. The independent review is still pending. Existing grades still describe the recorded census revision.",
-      "review20261229SourceChanges": "The event, membership and Buddy changes enforce existing decision boundaries during races. An approval cannot by itself restore a paused profile or override a newer moderation state. Supporting display, stamp and presence changes add no grant of authority."
+      "review20261229SourceChanges": "The event, membership and Buddy changes enforce existing decision boundaries during races. An approval cannot by itself restore a paused profile or override a newer moderation state. Supporting display, stamp and presence changes add no grant of authority.",
+      "reviewDec29LocalAudit": "Only a metadata reference to the RLS disposition is added. The runtime reader restriction remains in place. Chat access checks the current trip and accepted role before returning content. T319 and F-08 cover removal before reconciliation. The linked fixtures keep asserted access only for active members and owners."
     },
     {
       "census": "census-wall.md",
@@ -12195,10 +12218,8 @@
     "artifacts/api-server/src/domain/telegraph/contracts/dispatchTable.ts": "a9882f212656646790515e76d035442f5584ef26",
     "artifacts/api-server/src/domain/telegraph/contracts/telegraphReasonCodes.ts": "43ae5b594e4d39dd0e3e271e277b2c6fa06b9eb8",
     "artifacts/api-server/src/domain/telegraph/contracts/telegraphRelationship.ts": "64da70775ceb8c310ec8f0c5c0a7d5011573f574",
-    "artifacts/api-server/src/domain/telegraph/invariants/adversarialFixtures.ts": "cca6ab82879a088f2565ff9657956938e31458fa",
     "artifacts/api-server/src/domain/telegraph/invariants/groupFormationInvariants.ts": "20debaf7b10020248fbc880d41fb93826a58198e",
     "artifacts/api-server/src/domain/telegraph/invariants/propertyInvariants.ts": "f5945a10c54a9cd257033337c324987a181add1d",
-    "artifacts/api-server/src/domain/telegraph/invariants/rlsAuthorizationMatrix.ts": "2645360dc408dc5c2c6c1f91c7c081637de2d84c",
     "artifacts/api-server/src/domain/telegraph/policies/attentionLadder.ts": "57c25d89d5f2f75f82803e68b50ad2e74d637322",
     "artifacts/api-server/src/domain/telegraph/policies/conversationCapabilityPolicy.ts": "958301f001a6ff9578d4a59038525e35329971ec",
     "artifacts/api-server/src/domain/telegraph/policies/groupControlsPolicy.ts": "56302f0af18c5fc9692c30acac8c486946dbfe02",
@@ -12877,9 +12898,7 @@
     "artifacts/api-server/src/routes/wallMoments.ts": "a41fdc9cffe523b62916fc0838ef109601fc7fe3",
     "artifacts/api-server/src/routes/wallTelemetry.ts": "169e36214b1f36aacad71f96baea8f54114fa354",
     "artifacts/api-server/src/scripts/SECURITY_DEFINER_ORACLES.json": "506a88349bf81c0a240cc75791b52befd4816c6a",
-    "artifacts/api-server/src/scripts/TELEGRAPH_CERTIFICATION_BASELINE.json": "3a051915e35b9495805fe706203ca4f5c4b1aad2",
     "artifacts/api-server/src/scripts/TELEGRAPH_OBSERVABILITY_BASELINE.json": "9fe4d184ace7925594ffb54d92d13b8cf46defd8",
-    "artifacts/api-server/src/scripts/auditLiveVsCanonical.ts": "bdadc1e0ef630f68e2842ceac580b7f080a1fba0",
     "artifacts/api-server/src/scripts/backfill-media-assets.ts": "917f3982c5252d2510071f1c35b2137884d048f8",
     "artifacts/api-server/src/scripts/buildDiscoveryLedger.ts": "e9e0637b3d0f8189160df0d10294de9deb13885c",
     "artifacts/api-server/src/scripts/certifyMigrations.ts": "59fbcfc59e06ce1991e276c0f13ad74e4b01855b",
@@ -13573,7 +13592,6 @@
     "artifacts/api-server/src/test/discoveryTraceRead.test.ts": "9da3c91ed181a54caa221631eecba2d05e9bcc0b",
     "artifacts/api-server/src/test/discoveryTrailAccess.test.ts": "6742f4bf0b804242f667ea05c9cf91664f09b88f",
     "artifacts/api-server/src/test/discoveryTrailExploration.test.ts": "26be69337f256b4439f8542f7be3da1a60a2221e",
-    "artifacts/api-server/src/test/discoveryTrailIntegrity.test.ts": "c4ff17c38713a8dd1cdd934972aca813bb147419",
     "artifacts/api-server/src/test/discoveryTrailModifier.test.ts": "5f6613b75801912404255467021a2f377e89caa0",
     "artifacts/api-server/src/test/discoveryTrailOpen.test.ts": "05d8d9d7d86034e28f72d0c0bcb36285791b69c9",
     "artifacts/api-server/src/test/discoveryTrailProductRules.test.ts": "5a7630d12b046310120564c0eb02aa26467bab83",
@@ -13788,7 +13806,6 @@
     "artifacts/api-server/src/test/mediaFindBusier.test.ts": "f8a6ce876e8d35a770a479af4925ec3881cb8c63",
     "artifacts/api-server/src/test/mediaFreshnessNeverLive.test.ts": "ad5df4cba76db8aca40b3661464e29571e32ec45",
     "artifacts/api-server/src/test/mediaGemAndPrivacyDisclosure.test.ts": "abcb6c0cdc8b30092385488e7428864bbee7af92",
-    "artifacts/api-server/src/test/mediaImageOrphanCleanup.test.ts": "0d45adebacdb33dea53345a72196200a784b6534",
     "artifacts/api-server/src/test/mediaImageVariantsBuild.test.ts": "d4352bf5721628107bb5ccb3fd3a2dff1f3436be",
     "artifacts/api-server/src/test/mediaImageVariantsEncoder.test.ts": "a6df6cc2e563b76838121d223f66e926d3448dcc",
     "artifacts/api-server/src/test/mediaImageVariantsEnqueue.test.ts": "e49bfa96bf2e207d858d780f1a6d4814359a19fd",
@@ -13938,7 +13955,6 @@
     "artifacts/api-server/src/test/searchPlatformBoundary.test.ts": "f818ab99e4afe5cc92003eace7bb66f91f2dc9f1",
     "artifacts/api-server/src/test/selectEmbedForeignKeyScan.test.ts": "45e9e9f0f508a1939e50bbc615c8078b314486f9",
     "artifacts/api-server/src/test/sensingAnonService.test.ts": "58ee7ee8b3bc759a1b4fbb5e70d3d078f903e3c8",
-    "artifacts/api-server/src/test/sensingAnonStore.test.ts": "45e1bda58f38a3ca5ca8f35a657079b8e8f65347",
     "artifacts/api-server/src/test/sensingAuthPosture.test.ts": "81136351d9f27725755865acd0183e501778ed28",
     "artifacts/api-server/src/test/sensingCensusRederivation.test.ts": "95e4f3b3bb3835e562b342c892f4885b222c2a44",
     "artifacts/api-server/src/test/sensingConsumersPresence.test.ts": "d1bd92bd2a3c1188bae336f57b34a0504db2dd40",
@@ -13964,7 +13980,6 @@
     "artifacts/api-server/src/test/tagPermissionApprovalRequired.test.ts": "55a9c78c1cfd59eff9b46cbd6539f8f4bd97af16",
     "artifacts/api-server/src/test/tagPermissionVocabulary.test.ts": "7d99387fc0bcf81f7aa7a1eb58094336725f8806",
     "artifacts/api-server/src/test/tagging.test.ts": "bce4a0a9c9b2390dd47e5974b9e73ea1c67ce821",
-    "artifacts/api-server/src/test/telegraphAdversarialFixtures.test.ts": "10732a9aacd68f4e4b6321d7535a8aa747cbc28c",
     "artifacts/api-server/src/test/telegraphAvailabilityClientDoor.test.ts": "d6710be2399f923a468954ac249c2b9d67d97b73",
     "artifacts/api-server/src/test/telegraphAvailabilitySignalContract.test.ts": "fe14a630474efe6d8e93da19fc53a0c1d06d4296",
     "artifacts/api-server/src/test/telegraphCapabilityExistenceOracle.test.ts": "eddd1029240c2bb0fd956e87ced4cde5768b9637",
@@ -13980,14 +13995,10 @@
     "artifacts/api-server/src/test/telegraphCreateCoordinationSession.test.ts": "f67bbc1929d6807f37ed5656ce466f87910bbb0f",
     "artifacts/api-server/src/test/telegraphDeliveryReceipts.test.ts": "5274f575c9efb2531df41cab3f7942a87826436c",
     "artifacts/api-server/src/test/telegraphDiagnosticsDurableAudit.test.ts": "7f9c5d2ca4806b1226f69facfe7fdef358905067",
-    "artifacts/api-server/src/test/telegraphDiscoverTogether.test.ts": "d4d355a0749a324a228a878d3d993c9d3fecdc99",
     "artifacts/api-server/src/test/telegraphDispatchTablePrototypeKeys.test.ts": "611c6b6fe312634129035c99897ae9dad4a8bfe5",
     "artifacts/api-server/src/test/telegraphEditE2eeRefusal.test.ts": "815c02003655e81a43d723e1a36c907082ff39dc",
-    "artifacts/api-server/src/test/telegraphFanoutBounds.test.ts": "e83674f256f37ceba508649ccce359d73b3b9280",
     "artifacts/api-server/src/test/telegraphForwarding.test.ts": "e0642b1268ded70e275b792100ebf7bc8bdcfadc",
     "artifacts/api-server/src/test/telegraphGroupFormation.test.ts": "43414df91d84eee935714e4f99493a14904dd809",
-    "artifacts/api-server/src/test/telegraphHistoryBound.test.ts": "0211f1f7b27301a0657a501e2c76496e93faa3a0",
-    "artifacts/api-server/src/test/telegraphInboxFailsLoud.test.ts": "4326100f64ab0d0ff3ff1cea866816cdf1773e07",
     "artifacts/api-server/src/test/telegraphInvisibleAvailabilitySiblings.test.ts": "11cadb93652111d3d95af5666e7d3f7f18adbf05",
     "artifacts/api-server/src/test/telegraphKinds.test.ts": "dd31097f3fc0f02b98fd0ac6faa37f15b76510e7",
     "artifacts/api-server/src/test/telegraphLifecycleEvents.test.ts": "df58e44feb089983bb0efcc0bc1868e1728b664a",
@@ -14012,12 +14023,9 @@
     "artifacts/api-server/src/test/telegraphPostVersionReleaseTiming.test.ts": "8e85a925ad238874c699ba8841e53b4f9af9ae90",
     "artifacts/api-server/src/test/telegraphProjectionPermissions.test.ts": "28ada207258f78d3c60e77b9241a2312cc5f95de",
     "artifacts/api-server/src/test/telegraphProjectionRegistryHonesty.test.ts": "b193f79d44f38272d23d7d3e8db4acd121bf905a",
-    "artifacts/api-server/src/test/telegraphPropertyInvariants.test.ts": "64633816f3fed452859c6eecafe9ee505ab94d02",
     "artifacts/api-server/src/test/telegraphReaderFaces.test.ts": "2cc3e2458566989a1fd2fda8c173db1749887ca4",
     "artifacts/api-server/src/test/telegraphRelationship.test.ts": "39ce1ffbcb1d263e3a65c47a07144e30ac6f4756",
-    "artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts": "95b148068fddc072dfe4ec922ae200d58e79cd9a",
     "artifacts/api-server/src/test/telegraphRosterReadEviction.test.ts": "a6e9cfdd4aafc597cc03b58e2cc841f22aed5d58",
-    "artifacts/api-server/src/test/telegraphSafetyNotifications.test.ts": "cfe6ff09aea816b26972f11ff1be792e14c44bfc",
     "artifacts/api-server/src/test/telegraphSafetyOncePerMember.test.ts": "de43043ff6b3ecd77fff583e9eff3cf7758528b8",
     "artifacts/api-server/src/test/telegraphSafetySignalRedrive.test.ts": "a8dce2d8e700d5f54d97dae98b03087afcd088ec",
     "artifacts/api-server/src/test/telegraphScreenshotInformational.test.ts": "9a212ea48caf8a278df659ac3fc28b84f8e13a93",
@@ -14029,7 +14037,6 @@
     "artifacts/api-server/src/test/telegraphStructuredSchemas.test.ts": "a24ebc20de32e93899919eaabbfc5eb2597ed597",
     "artifacts/api-server/src/test/telegraphThreadNotificationPolicy.test.ts": "06d502cca4facffaca5e16d1a6ff439b4584903e",
     "artifacts/api-server/src/test/telegraphTransportClasses.test.ts": "efb6429084380b3af18400aa7de5440058e0c2c6",
-    "artifacts/api-server/src/test/telegraphUnarchive.test.ts": "e5c8a8fb0a10e425bb3eda24fd577c1a0dd3759a",
     "artifacts/api-server/src/test/telegraphUnsendFunctionFake.test.ts": "4f70dbe9db5984bb963273bc2246f0c459933859",
     "artifacts/api-server/src/test/telegraphUnsendFunctionFake.ts": "dc12ebf2e953b65359494588a110406641b11baf",
     "artifacts/api-server/src/test/telegraphVoice.test.ts": "429f7cb5301243b09af8b05e7ddcf3826d0bd721",

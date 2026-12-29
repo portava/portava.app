@@ -124,11 +124,15 @@ function fixture(state: State) {
       { id: BOB, handle: "bob", name: "Bob" },
       { id: CAROL, handle: "carol", name: "Carol" },
     ],
+    trips: [THREAD_T, THREAD_V].map(id => ({ id, owner_id: ALICE })),
+    trip_members: [THREAD_T, THREAD_V].flatMap(trip_id => [BOB].map(user_id => ({
+      trip_id, user_id, role: "member", status: "accepted",
+    }))),
     message_threads: [
-      { id: THREAD_T, thread_type: "trip", trip_id: null, circle_owner_id: null, title: "T", status: "active",
+      { id: THREAD_T, thread_type: "trip", trip_id: THREAD_T, circle_owner_id: null, title: "T", status: "active",
         created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-03-11T00:00:00.000Z",
         last_message_at: "2026-03-11T00:00:00.000Z" },
-      { id: THREAD_V, thread_type: "trip", trip_id: null, circle_owner_id: null, title: "V", status: "active",
+      { id: THREAD_V, thread_type: "trip", trip_id: THREAD_V, circle_owner_id: null, title: "V", status: "active",
         created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-03-05T00:00:00.000Z",
         last_message_at: "2026-03-05T00:00:00.000Z" },
     ],

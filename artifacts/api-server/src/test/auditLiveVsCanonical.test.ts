@@ -1003,3 +1003,55 @@ describe("extractGrants — GRANT-shaped text that is not a statement is not a g
     assert.ok(extractGrants("DO $$ BEGIN EXECUTE 'GRANT SELECT ON public.secret TO anon'; END $$;").tableGrants.has("secret.anon"));
   });
 });
+
+describe("historical client denial loops", () => {
+  const sources = [
+    "3390_discovery_rls_explicit_policies.sql",
+    "3416_trail_relations_projection.sql",
+    "3466_layover_place_dwell.sql",
+    "3476_discovery_trend_v2_store.sql",
+    "3486_trail_moderation_audit.sql",
+    "3487_trail_member_exposures.sql",
+    "3488_trail_content_suggestions.sql",
+    "3495_place_cooccurrence_trail_projection.sql",
+  ].map(mgMig);
+  const modelFor = (canonicalSqls: string[]) => buildModel({
+    baselineSql: "", baselineTables: new Map(), canonicalSqls, ledger: [], parseMig: noParse,
+  });
+  const model = modelFor(sources);
+  const key = "public.trails.trails_deny_select_anon";
+  const exact = { cmd: "select", mode: "restrictive", roles: ["anon"], using: "false", withCheck: null };
+  it("derives the 95 denials while retaining every keep in 3390", () => {
+    assert.equal([...model.policies.values()].filter((p) => p.restriction).length, 95);
+    assert.equal(model.policies.has("public.discovery_places.discovery_places_deny_select_clients"), false);
+    assert.deepEqual(model.policies.get(key)?.roles, ["anon"]);
+    assert.deepEqual(model.policies.get("public.discovery_place_saves.discovery_place_saves_deny_insert_anon"), {
+      using: null, withCheck: "false", roles: ["anon"], restriction: { cmd: "insert", mode: "restrictive" },
+    });
+    assert.deepEqual(model.policies.get("public.trend_integrity_reviews.trend_integrity_reviews_deny_update_clients"), {
+      using: "false", withCheck: "false", roles: ["anon", "authenticated"], restriction: { cmd: "update", mode: "restrictive" },
+    });
+  });
+  it("recognizes only reviewed bytes, preserves later replacements and leaves lookalikes unexplained", () => {
+    const edits = modelFor(sources.map((sql) => sql.replaceAll("AS RESTRICTIVE", "AS PERMISSIVE")));
+    assert.equal([...edits.policies.values()].filter((p) => p.restriction).length, 0);
+    const live = makeLive({ policies: new Map([[key, exact]]) });
+    assert.ok(keysFor(run({ live, model: edits, dispositions: {} }), "UNEXPLAINED_LIVE").includes(key));
+    const newer = modelFor([...sources, "CREATE POLICY trails_deny_select_anon ON public.trails FOR SELECT TO anon USING (true);"]);
+    assert.equal(newer.policies.get(key)?.using, "true");
+    assert.equal(newer.policies.get(key)?.restriction, undefined);
+  });
+  it("fails on a changed command, mode, role, predicate or missing mode", () => {
+    const drifts = (patch: Partial<{ mode: string | undefined; cmd: string; roles: string[]; using: string | null; withCheck: string | null }>) => {
+      const policy = { ...exact, ...patch };
+      const live = makeLive({ policies: new Map([[key, policy]]) });
+      return keysFor(run({ live, model, dispositions: {} }), "POLICY_PREDICATE_DRIFT");
+    };
+    assert.deepEqual(drifts({}), []);
+    for (const patch of [
+      { mode: "permissive" }, { mode: undefined }, { cmd: "all" }, { roles: ["Anon"] },
+      { roles: ["authenticated"] }, { roles: ["anon", "authenticated"] },
+      { using: null }, { using: "true" }, { withCheck: "false" },
+    ]) assert.deepEqual(drifts(patch), [key]);
+  });
+});

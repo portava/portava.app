@@ -84,6 +84,8 @@ const T = (n: string) => `00000000-0000-4000-8000-0000000000${n}`;
 const DM_NEW = T("a1"); //     direct, A+B; B has never written — a send here INITIATES contact
 const DM_REPLY = T("a2"); //   direct, A+B; B has written
 const DM_BOOKING = T("a3"); // direct, A+B; B has never written, a booking owns the thread
+const CREW_ID = T("e1");
+const PAIR_ID = T("e2");
 const TRIP = T("a4"); //       trip, A+B+C
 const TRIP_PAIR = T("a5"); //  trip with exactly two members
 const CIRCLE = T("a6"); //     circle, A+B
@@ -129,7 +131,11 @@ function seed(over: Partial<Record<string, any[]>> = {}): Record<string, any[]> 
     user_friendships: [],
     user_follows: [],
     circle_memberships: [],
-    trip_members: [],
+    trips: [{ id: CREW_ID, owner_id: A }, { id: PAIR_ID, owner_id: A }],
+    trip_members: [
+      ...[B, C].map((user_id) => ({ trip_id: CREW_ID, user_id, role: "member", status: "accepted" })),
+      { trip_id: PAIR_ID, user_id: B, role: "member", status: "accepted" },
+    ],
     trust_profiles: [],
     trust_restrictions: [],
     // E accepted A's request: the accept route inserts only the REQUESTER's
@@ -137,7 +143,7 @@ function seed(over: Partial<Record<string, any[]>> = {}): Record<string, any[]> 
     message_requests: [{ id: "66666666-0000-4000-8000-000000000001", sender_id: A, recipient_id: E, status: "accepted", preview_text: null }],
     message_threads: [
       thread(DM_NEW, "direct"), thread(DM_REPLY, "direct"), thread(DM_BOOKING, "direct"),
-      thread(TRIP, "trip"), thread(TRIP_PAIR, "trip"), thread(CIRCLE, "circle"),
+      { ...thread(TRIP, "trip"), trip_id: CREW_ID }, { ...thread(TRIP_PAIR, "trip"), trip_id: PAIR_ID }, thread(CIRCLE, "circle"),
       thread(DM_E2EE, "direct", true), thread(DM_FOREIGN, "direct"), thread(DM_ACCEPTED, "direct"),
     ],
     message_thread_members: [
@@ -738,16 +744,25 @@ describe("5b. the projection's other restriction terms come from the same table,
   });
 
   it("5b.2a whether the trip is solo cannot be read: 'try again', never 'restricted' (D-24a)", async () => {
-    const u = await resolveConversationCapabilities(
+    const early = await resolveConversationCapabilities(
       asDb(use("hosting", trips, { errors: { trips: { message: "trips: connection reset" } } })),
+      { viewerId: A, conversationId: TRIP_SOLO_T },
+    );
+    assert.equal(early.capabilities.canCreatePlan, false);
+    assert.equal(early.reasons.canCreatePlan, "TELEGRAPH_DEGRADED_MEMBERSHIP_UNREADABLE");
+    // Let the new seat check succeed, then fail the original plan reads.
+    const u = await resolveConversationCapabilities(
+      asDb(use("hosting", trips, { errors: { trips: { message: "trips: connection reset", afterOps: 1 } } })),
       { viewerId: A, conversationId: TRIP_SOLO_T },
     );
     assert.equal(u.capabilities.canCreatePlan, false);
     assert.equal(u.reasons.canCreatePlan, "TELEGRAPH_DEGRADED_TRUST_UNREADABLE");
-    // A trip thread that names no trip is not a trip anyone can call solo either.
-    const orphan = await resolveConversationCapabilities(asDb(use("hosting", trips)), { viewerId: A, conversationId: TRIP });
+    // A thread with no trip link cannot establish membership.
+    const orphan = await resolveConversationCapabilities(asDb(use("hosting", {
+      ...trips, message_threads: [thread(TRIP, "trip")],
+    })), { viewerId: A, conversationId: TRIP });
     assert.equal(orphan.capabilities.canCreatePlan, false);
-    assert.equal(orphan.reasons.canCreatePlan, "TELEGRAPH_DEGRADED_TRUST_UNREADABLE");
+    assert.equal(orphan.reasons.canCreatePlan, "TELEGRAPH_AUTH_NOT_MEMBER");
   });
 
   it("5b.2b an unreadable restriction state refuses a group trip's plan retryably, and no conversation's plan", async () => {

@@ -7,12 +7,13 @@
  * door answers as it answers somebody who is not a member. A door without it is named in circleChatDoors.test.ts.
  *
  * Whether a thread is a circle's, and whose, never changes, so it is read once for each thread and remembered. After that
- * an ordinary thread costs nothing here, and blocks are read only for a circle's thread and never for its owner.
+ * a direct thread costs nothing here, and blocks are read only for a circle's thread and never for its owner.
  *
  * While blocks cannot be read, a door of one circle's chat refuses. A read over all chats of one person may ask for the
  * rest (`partly`): the seats in other people's circles are left out, and the answer names them. The route must pass
  * that on in its own answer, because a chat may not vanish without a word.
  */
+import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
 import { isExcluded, readBlockExclusions } from "./exclusionSet.js";
 
 type Answer = { data: unknown; error: unknown };
@@ -31,25 +32,70 @@ export function seatErrorCode(error: unknown): "degraded_unavailable" | "db_erro
 
 const IDS_PER_READ = 150;
 const REMEMBERED_THREADS = 50_000;
-/** For each database client: thread id -> the circle's owner, or null for a thread that is not a circle's. */
-const remembered = new WeakMap<object, Map<string, string | null>>();
+type Scope = { circleOwner?: string; trip?: string | null };
+type OpenSeat = { thread: string; user: string };
+const remembered = new WeakMap<object, Map<string, Scope>>();
 const same = (id: string) => id.toLowerCase(); // a thread id from a URL may be written in capitals
+const seatKey = (s: OpenSeat) => same(s.thread) + " " + s.user;
 
-/** The circle's owner for each of these threads that is a circle's. */
-async function circleOwners(sc: any, threadIds: readonly string[]): Promise<{ ok: true; ownerOf: (threadId: string) => string | null } | Unreadable> {
+/** Reuse stable circle and direct identities. Recheck trip links, owners and roster on every read. */
+async function threadScopes(sc: any, threadIds: readonly string[]): Promise<{ ok: true; byId: Map<string, Scope> } | Unreadable> {
   let known = remembered.get(sc);
   if (!known || known.size > REMEMBERED_THREADS) remembered.set(sc, known = new Map());
-  const missing = [...new Set(threadIds)].filter((id) => !known.has(same(id)));
+  const byId = new Map<string, Scope>();
+  for (const id of threadIds) {
+    const scope = known.get(same(id));
+    if (scope) byId.set(same(id), scope);
+  }
+  const missing = [...new Set(threadIds)].filter((id) => !byId.has(same(id)));
   for (let i = 0; i < missing.length; i += IDS_PER_READ) {
     const ids = missing.slice(i, i + IDS_PER_READ);
-    const threads = sc.from("message_threads").select("id, thread_type, circle_owner_id");
+    const threads = sc.from("message_threads").select("id, thread_type, circle_owner_id, trip_id");
     const { data, error } = await (ids.length === 1 ? threads.eq("id", ids[0]).maybeSingle() : threads.in("id", ids));
     if (error) return unreadable(error.message ?? "message_threads unreadable");
-    for (const row of [data].flat().filter(Boolean) as Array<{ id?: string; thread_type?: string; circle_owner_id?: string | null }>) {
-      known.set(same(row.id ?? ids[0]!), row.thread_type === "circle" ? row.circle_owner_id ?? null : null);
+    for (const row of [data].flat().filter(Boolean)) {
+      const id = same(row.id ?? ids[0]!);
+      const scope: Scope = row.thread_type === "trip" ? { trip: row.trip_id ?? null }
+        : row.thread_type === "circle" ? { circleOwner: row.circle_owner_id } : {};
+      byId.set(id, scope);
+      if (row.thread_type === "direct" || row.thread_type === "circle") known.set(id, scope);
     }
   }
-  return { ok: true, ownerOf: (threadId) => known.get(same(threadId)) ?? null };
+  return { ok: true, byId };
+}
+
+/**
+ * An old open thread row may predate the trigger that closes it on departure.
+ * Authorize the current roster as in 4443. This only removes open seats from a
+ * result. It never opens a seat, changes a join time or undoes a manual removal.
+ * Match exact trip and user pairs, batching inbox and delivery reads.
+ */
+async function checkTripSeats(sc: any, rows: (OpenSeat & { trip: string })[], denied: Set<string>): Promise<{ ok: true } | Unreadable> {
+  for (let i = 0; i < rows.length; i += IDS_PER_READ) {
+    const batch = rows.slice(i, i + IDS_PER_READ);
+    const ids = [...new Set(batch.map(s => s.trip))];
+    const trips = await sc.from("trips").select("id, owner_id, status, end_date, timezone").in("id", ids);
+    if (trips.error || !Array.isArray(trips.data)) return unreadable("trip ownership unavailable");
+    const byId = new Map<string, { owner_id: string; status: string; end_date: string | null; timezone: string | null }>();
+    for (const trip of trips.data) byId.set(trip.id, trip);
+    const guests = batch.filter(s => byId.get(s.trip)?.owner_id !== s.user);
+    if (!guests.length) continue;
+    const members = await sc.from("trip_members").select("trip_id, user_id, role, status, permissions")
+      .in("trip_id", ids).in("user_id", [...new Set(guests.map(s => s.user))]);
+    if (members.error || !Array.isArray(members.data)) return unreadable("trip membership unavailable");
+    const allowed = new Set<string>();
+    for (const m of members.data) {
+      const trip = byId.get(m.trip_id);
+      if (!trip || m.status !== "accepted") continue;
+      if (m.role === "member" || m.role === "owner" ||
+        ((m.role === "co_host" || m.role === "viewer") &&
+          (m.permissions?.access !== "retained_record_only" || tripHasEnded(trip)))) {
+        allowed.add(m.trip_id + " " + m.user_id);
+      }
+    }
+    for (const s of guests) if (!allowed.has(s.trip + " " + s.user)) denied.add(seatKey(s));
+  }
+  return { ok: true };
 }
 
 /**
@@ -86,10 +132,20 @@ export async function withoutBlockedSeats<T extends Answer>(sc: any, at: { threa
 }
 
 async function blockedSeats(sc: any, seats: ReadonlyArray<{ thread: string; user: string }>): Promise<{ ok: true; seats: Set<string> } | (Unreadable & { undecided?: Set<string> })> {
-  const circles = await circleOwners(sc, seats.map((s) => s.thread));
-  if (!circles.ok) return circles;
-  const guests = seats.flatMap((s) => { const owner = circles.ownerOf(s.thread); return owner && owner !== s.user ? [{ ...s, owner }] : []; });
+  const scopes = await threadScopes(sc, seats.map(s => s.thread));
+  if (!scopes.ok) return scopes;
   const found = new Set<string>();
+  const trips: (OpenSeat & { trip: string })[] = [];
+  const guests: (OpenSeat & { owner: string })[] = [];
+  for (const seat of seats) {
+    const scope = scopes.byId.get(same(seat.thread));
+    if (scope?.trip === null) found.add(seatKey(seat));
+    else if (scope?.trip) trips.push({ ...seat, trip: scope.trip });
+    else if (scope?.circleOwner && scope.circleOwner !== seat.user) guests.push({ ...seat, owner: scope.circleOwner });
+  }
+  const roster = await checkTripSeats(sc, trips, found);
+  // A partial result must exclude any other group not yet checked.
+  if (!roster.ok) return { ...roster, undecided: new Set([...found, ...trips.map(seatKey), ...guests.map(seatKey)]) };
   const people = [...new Set(guests.map((g) => g.user))];
   // One person in several circles, or the people of one circle: one read of the blocks for each, not one for each row.
   const [centres, centreOf, otherOf] = people.length === 1
@@ -98,8 +154,8 @@ async function blockedSeats(sc: any, seats: ReadonlyArray<{ thread: string; user
   for (const centre of centres) {
     const around = guests.filter((g) => centreOf(g) === centre);
     const blocks = await readBlockExclusions(sc, centre, { among: [...new Set(around.map(otherOf))] });
-    if (!blocks.ok) return { ...unreadable(blocks.reason), undecided: new Set(guests.map((g) => `${same(g.thread)} ${g.user}`)) };
-    for (const g of around) if (isExcluded(blocks, otherOf(g))) found.add(`${same(g.thread)} ${g.user}`);
+    if (!blocks.ok) return { ...unreadable(blocks.reason), undecided: new Set([...found, ...guests.map(seatKey)]) };
+    for (const g of around) if (isExcluded(blocks, otherOf(g))) found.add(seatKey(g));
   }
   return { ok: true, seats: found };
 }

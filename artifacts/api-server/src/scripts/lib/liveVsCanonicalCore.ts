@@ -25,6 +25,7 @@
  *    paren-syntax COLUMN grants parseMigration's grant regex cannot match.
  */
 
+import { createHash } from "node:crypto";
 import type { RlsDisposition } from "../rlsDispositions.js";
 import type {
   ExplainedEntry,
@@ -36,6 +37,73 @@ import { ledgerKeySet } from "../explainedLiveObjects.js";
 // TYPES
 // ─────────────────────────────────────────────────────────────────────────────
 
+// These eight historical migrations use format() with CASE, nested loops
+// or a temporary keep table. The literal-loop scanner cannot interpret
+// those constructs. Bind their expansion to the *complete* reviewed SQL.
+// Any edit loses the expansion. Never infer intent from a live policy name.
+const denialSources = new Set([
+  "9d8477bd6750f680a24f72dd2f8ecf9241aa0327336fdfad7b90dfb368ff7572", // 3390_discovery_rls_explicit_policies.sql
+  "c16b1636f8a8e3d6a6b8b34a6e2852212312167b69c01c8bf4fed6ce7661b31c", // 3416_trail_relations_projection.sql
+  "6b36b7723c8dcdf0729a6e1fe18609eb3fdbd5afde5d44ae86418d276d45991f", // 3466_layover_place_dwell.sql
+  "68b579b67ee99d11b1c72267831b3b6a877dbfceaf14dde685d9331179c434db", // 3476_discovery_trend_v2_store.sql
+  "87981591335f49ed4cb6e72c285bf2de98e009f4f06bcc3b450493c1a91eb8ce", // 3486_trail_moderation_audit.sql
+  "b88c2860eae99e80de01852988b485d4406eb65afa5c838c5434601191307e0e", // 3487_trail_member_exposures.sql
+  "fe1212fdb26923c026f34981fcd30f575cdbb75960c6ee8b2afc52050229bb16", // 3488_trail_content_suggestions.sql
+  "ed80b931ceb82fb04c88976a6a9178d764e9ea81309c19cc975d294171aa1265", // 3495_place_cooccurrence_trail_projection.sql
+]);
+
+interface PolicyModel {
+  using: string | null;
+  withCheck: string | null;
+  roles: string[];
+  restriction?: { cmd: string; mode: "restrictive" };
+}
+
+function reviewedDenials(source: string): Map<string, PolicyModel> {
+  const out = new Map<string, PolicyModel>();
+  if (!source.includes("_deny_%s")) return out;
+  if (!denialSources.has(createHash("sha256").update(source).digest("hex"))) return out;
+
+  // Six loops name the target in the template. 3486 loops over a literal
+  // array, while 3390 drives the loop from a local table of names and reasons.
+  const tables = new Set<string>();
+  for (const line of source.matchAll(/CREATE POLICY %I ON public\.([a-z_]+) AS RESTRICTIVE/g)) {
+    tables.add(line[1]!);
+  }
+  const targets = /FOREACH v_t IN ARRAY ARRAY\[([^\]]+)\] LOOP/.exec(source);
+  if (targets) {
+    for (const name of targets[1]!.matchAll(/'([a-z_]+)'/g)) tables.add(name[1]!);
+  }
+
+  // In 3390, _p3390_keep reserves specific existing reads and inserts.
+  // Only the remaining roles receive a restrictive false policy.
+  const kept = new Set<string>();
+  if (source.includes("INSERT INTO _p3390_keep")) {
+    const list = source.split("INSERT INTO _p3390_tables")[1]!.split("CREATE TEMP TABLE _p3390_keep")[0]!;
+    for (const row of list.matchAll(/^\s*\('([a-z_]+)',/gm)) tables.add(row[1]!);
+    const rows = source.split("INSERT INTO _p3390_keep")[1]!.split(";")[0]!;
+    for (const line of rows.matchAll(/\('([a-z_]+)',\s*'([A-Z]+)',\s*'([a-z_]+)',/g)) {
+      kept.add([line[1], line[2]!.toLowerCase(), line[3]].join("."));
+    }
+    if (tables.size !== 16 || kept.size !== 11) return out;
+  }
+  for (const table of tables) {
+    for (const cmd of ["select", "insert", "update", "delete"]) {
+      const roles = ["anon", "authenticated"].filter((role) => !kept.has([table, cmd, role].join(".")));
+      if (!roles.length) continue;
+      const suffix = roles.length === 2 ? "clients" : roles[0];
+      const name = [table, "deny", cmd, suffix].join("_");
+      out.set(["public", table, name].join("."), {
+        roles,
+        using: cmd === "insert" ? null : "false",
+        withCheck: cmd === "insert" || cmd === "update" ? "false" : null,
+        restriction: { cmd, mode: "restrictive" },
+      });
+    }
+  }
+  return out;
+}
+
 export interface LiveInventory {
   /** server_version_num — predicate normalization is claimed stable only within a PG major. */
   pgVersionNum: number;
@@ -46,7 +114,7 @@ export interface LiveInventory {
   indexes: Set<string>;
   policies: Map<
     string,
-    { using: string | null; withCheck: string | null; roles: string[]; cmd: string }
+    { using: string | null; withCheck: string | null; roles: string[]; cmd: string; mode?: string | undefined }
   >; // key 'schema.table.policy'
   enums: Set<string>;
   enumValues: Set<string>;
@@ -65,10 +133,7 @@ export interface Model {
   columns: Set<string>;
   functions: Set<string>;
   indexes: Set<string>;
-  policies: Map<
-    string,
-    { using: string | null; withCheck: string | null; roles: string[] }
-  >; // 'schema.table.policy'
+  policies: Map<string, PolicyModel>; // 'schema.table.policy'
   enums: Set<string>;
   enumValues: Set<string>;
   triggers: Set<string>;
@@ -1358,10 +1423,12 @@ export function buildModel(args: {
   // …'`) reads to the next unquoted semicolon, and in a concatenation that
   // swallowed the first expanded statements whole.
   const allSqls = [...historicalSqls, baselineSql, ...canonicalSqls]
-    .map(blankSqlComments)
-    .flatMap((sql) => {
+    .flatMap((source) => {
+      const sql = blankSqlComments(source);
       const expanded = expandForeachLiteralLoops(sql);
-      return expanded ? [sql, expanded] : [sql];
+      const entries = [{ sql, denials: reviewedDenials(source) }];
+      if (expanded) entries.push({ sql: expanded, denials: new Map() });
+      return entries;
     });
 
   const relations = new Set<string>();
@@ -1384,7 +1451,7 @@ export function buildModel(args: {
   // Everything parseMigration already covers, over baseline + canonical. VIEWS
   // are folded into relations here (parseBaselineTables only sees CREATE TABLE),
   // which is how a live VIEW like public_profile_verification stays explained.
-  for (const sql of allSqls) {
+  for (const { sql } of allSqls) {
     for (const c of parseMig(sql)) {
       const bare = c.key.slice(c.kind.length + 1);
       switch (c.kind) {
@@ -1435,15 +1502,13 @@ export function buildModel(args: {
 
   // Net-new inventories the forward parsers do not carry.
   const functions = new Set<string>();
-  const policies = new Map<
-    string,
-    { using: string | null; withCheck: string | null; roles: string[] }
-  >();
+  const policies = new Map<string, PolicyModel>();
   const columnGrants = new Map<string, Set<string>>();
   const constraints = new Set<string>();
   const extensions = new Set<string>();
 
-  for (const sql of allSqls) {
+  for (const { sql, denials } of allSqls) {
+    for (const [key, policy] of denials) policies.set(key, policy);
     for (const [name, argset] of extractFunctionSignatures(sql)) {
       for (const a of argset) functions.add(`${name}(${a})`);
     }
@@ -1625,12 +1690,22 @@ export function computeUnexplained(input: UnexplainedInput): UnexplainedResult {
     const mw = normalizePredicate(mp.withCheck);
     const lr = normalizeRoles(lp.roles).join(",");
     const mr = normalizeRoles(mp.roles).join(",");
-    if (lu !== mu || lw !== mw || lr !== mr) {
+    // For the dynamic denials compare the exact catalog values, including
+    // quoted role case, command and mode. Missing evidence must fail.
+    const expected = mp.restriction;
+    const denialMismatch = expected && (
+      lp.cmd !== expected.cmd || lp.mode !== expected.mode ||
+      lp.using !== mp.using || lp.withCheck !== mp.withCheck ||
+      JSON.stringify([...lp.roles].sort()) !== JSON.stringify([...mp.roles].sort())
+    );
+    if (denialMismatch || lu !== mu || lw !== mw || lr !== mr) {
       add(
         "POLICY_PREDICATE_DRIFT",
         "policy",
         k,
-        `using[model='${mu}' live='${lu}'] check[model='${mw}' live='${lw}'] roles[model='${mr}' live='${lr}']`,
+        `using[model='${mu}' live='${lu}'] check[model='${mw}' live='${lw}'] roles[model='${mr}' live='${lr}']` +
+          (expected ? " expected " + expected.mode + " " + expected.cmd +
+            ", found " + (lp.mode ?? "unknown") + " " + lp.cmd + " roles " + JSON.stringify(lp.roles) : ""),
       );
     }
   }

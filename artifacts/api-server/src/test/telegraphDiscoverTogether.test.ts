@@ -271,9 +271,7 @@ describe("§20 Discover Together — a set from availability, time and context",
     });
     _setTestClient(c, true);
     const r = await get(`/threads/${TRIP_THREAD}/discover-together`, ALICE);
-    assert.equal(r.status, 200);
-    assert.equal(r.body.inputs.availability.entitled, false);
-    assert.deepEqual(r.body.inputs.availability.availableParticipantIds, []);
+    assert.deepEqual([r.status, r.body.inputs], [403, undefined]);
     assert.equal(
       c._readTables.includes("quick_availability_status"),
       false,
@@ -327,16 +325,13 @@ describe("§20 Discover Together — a set from availability, time and context",
     assert.equal(r.body.incomplete, true);
   });
 
-  it("an UNREADABLE crew roster drops the availability half and keeps the rest", async () => {
+  it("an unreadable crew roster refuses the trip chat without revealing context", async () => {
     // `requireTripMember` THROWS here rather than returning false. §17.1 records
     // what happens when that throw becomes "not a member": a whole crew is
     // evicted. It becomes neither that nor a 500.
     _setTestClient(makeClient({ tripMembersError: true }), true);
     const r = await get(`/threads/${TRIP_THREAD}/discover-together`, ALICE);
-    assert.equal(r.status, 200);
-    assert.equal(r.body.inputs.availability.entitled, false);
-    assert.equal(r.body.incomplete, true);
-    assert.ok(Array.isArray(r.body.opportunities), "the context half is still an answer");
+    assert.deepEqual([r.status, r.body.inputs, r.body.opportunities], [503, undefined, undefined]);
   });
 
   it("a non-member is refused", async () => {

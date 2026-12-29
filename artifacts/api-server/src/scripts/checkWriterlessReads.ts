@@ -131,12 +131,11 @@ export const KNOWN_WRITERLESS_READS: Record<
     readers: 11,
     classification: "dead-lane",
     note:
-      "No writer in server TS, client TS or SQL, and no circle-creation UI. The product's " +
-      "actual Circle is the PAIR table circle_memberships(user_id, other_id); public.circles " +
-      "is an abandoned named-group design. Nine readers are inert; the tenth (circleOwner, routes/events.ts, 2026-12-23) refuses an event for a circle that has no row here. The eleventh (ownFolders.ts, 2026-12-24) keeps the picture such a row names when an account is deleted. And the user-visible cost " +
-      "is a dead end in event creation: the composer offers 'Circle members' visibility, " +
-      "refuses to advance without a circleId, and points at a create screen that does not " +
-      "exist. Needs a product ruling — delete the readers, or build the create path.",
+      "Named groups have no known creation path. Current Circle relationships are pairs " +
+      "in circle_memberships. The event composer already hides circle and trip audiences, " +
+      "and create.audienceOffered.component.test.tsx ensures an older draft requires a " +
+      "new choice without widening its visibility. Preserve the server ownership check " +
+      "until the remaining named-group readers have a product decision.",
   },
   compass_user_profiles: {
     readers: 1,

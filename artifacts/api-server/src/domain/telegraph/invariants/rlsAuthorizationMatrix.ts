@@ -185,18 +185,12 @@ export const TELEGRAPH_RLS_MATRIX: readonly RlsMatrixCase[] = [
     censusRow: "T319",
     requirement: "Trip member loses Trip membership → capabilities downgrade",
     expected: "DOWNGRADE_IMMEDIATELY",
-    status: "divergent",
-    enforcedBy: ["src/services/groupChatSync.ts", "src/routes/messaging.ts"],
+    status: "enforced",
+    enforcedBy: ["src/lib/circleSeat.ts", "src/services/groupChatSync.ts", "src/routes/messaging.ts"],
     note:
-      "The gate is immediate; the PROPAGATION is not. Once message_thread_members " +
-      "says left_at, every read and every send denies on the next request — there " +
-      "is no cached capability to go stale. But the fact that trip membership " +
-      "ended reaches that table only through syncTripChatMembers, invoked " +
-      "fire-and-forget from the membership routes, so between the trip write and " +
-      "the sync the removed member still reads the thread. The test drives both: " +
-      "before the sync, ALLOW (the divergence); after it, DENY. To reach " +
-      "`enforced` the trip-membership write and the thread-membership write must " +
-      "be one transaction, which is a Trips-owned change.",
+      "Migration 3763 closes the thread row in the transaction that removes the trip member. " +
+      "For legacy open rows the shared chat gate checks the current trip roster before granting " +
+      "a read or send. A roster failure is retryable. The tests require denial on both sides of sync.",
   },
   {
     id: "RLS-10",

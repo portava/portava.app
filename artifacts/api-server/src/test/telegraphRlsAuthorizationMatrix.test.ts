@@ -8,11 +8,9 @@
  * a cited artifact has been deleted, or if the set of cases that do NOT reach
  * their expectation grows.
  *
- * Two cases do not reach their expectation today and say so out loud (RLS-10 was the third):
- *   RLS-03 flag_gated — the §14.3 history bound is built and seeded OFF.
- *   RLS-09 divergent  — the gate is immediate, the propagation is not.
- *   RLS-10 ENFORCED 2026-10-17 (census-telegraph T320) — every booking-only action follows the booking.
- * Their assertions are written against TODAY'S behaviour, so closing the gap
+ * RLS-03 is flag gated. RLS-09 checks active trip membership before and
+ * after chat sync. See tripMembershipThreadAtomic.db.test.ts for the write path.
+ * The history assertions are written against TODAY'S behaviour, so closing the gap
  * turns this suite red and forces the matrix to be updated with it.
  *
  * SHOWN RED BEFORE GREEN — three deliberate, reverted mutations, each of which
@@ -136,10 +134,10 @@ function seed(o: SeedOptions = {}): Record<string, any[]> {
       msg(M_NEW, THREAD, ALICE, "2026-03-10T00:00:00.000Z"),
     ],
     message_translations: [],
-    trips: [{ id: TRIP, title: "Cebu", destination_city: "Cebu" }],
+    trips: [{ id: TRIP, owner_id: ALICE, title: "Cebu", destination_city: "Cebu" }],
     trip_members: [
       { trip_id: TRIP, user_id: ALICE, role: "owner" },
-      { trip_id: TRIP, user_id: BOB, role: "member" },
+      { trip_id: TRIP, user_id: BOB, role: "member", status: "accepted" },
     ],
   };
 }
@@ -594,20 +592,16 @@ describe("RLS-08 — authorized user reads current safe share projection → ALL
 
 // ── RLS-09 ────────────────────────────────────────────────────────────────────
 
-describe("RLS-09 — trip member loses trip membership → capabilities downgrade (divergent)", () => {
-  it("BEFORE the sync runs, the removed trip member still reads the thread — the divergence", async () => {
+describe("RLS-09 — trip member loses trip membership → capabilities downgrade immediately", () => {
+  it("BEFORE the sync runs, deny a removed member even with a stale chat row", async () => {
     const state = seed({ historyBoundFlag: false });
     // The trip write has happened; the chat sync has not.
     state.trip_members = state.trip_members.filter((m: any) => m.user_id !== BOB);
-    use(state);
-    const r = await call(harness.base, "GET", `/threads/${THREAD}/messages`, BOB);
-    assert.equal(
-      r.status,
-      200,
-      "EXPECTED BY §26: downgrade IMMEDIATELY. ACTUAL: the thread membership row " +
-        "still says active because syncTripChatMembers is invoked fire-and-forget, " +
-        "so there is a window in which a removed trip member still reads.",
-    );
+    const c = use(state);
+    const r = await call(harness.base, "GET", "/threads/" + THREAD + "/messages", BOB);
+    assert.deepEqual([r.status, r.body.error], [403, "forbidden"]);
+    assert.equal(c._observed.selects.some(s => s.table === "messages"), false);
+    assert.equal(TELEGRAPH_RLS_MATRIX.find(c => c.id === "RLS-09")?.status, "enforced");
   });
 
   it("AFTER the real sync runs, both read and send deny, with no cached capability to go stale", async () => {
