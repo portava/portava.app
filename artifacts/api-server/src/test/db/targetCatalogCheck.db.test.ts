@@ -129,6 +129,11 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
     ]);
   });
 
+  it("identifies both original pricing bodies when 4467 is present without 4492", () => stops(inside(bare(rollback(4492))), [
+    /^STOP \| body differs \| public\.rab_change_refusal\(public\.rent_buddy_bookings, text, jsonb, timestamp with time zone\) \(row 393\): it still is the body that 4467 left; expected the one of 4492$/,
+    /^STOP \| body differs \| public\.rab_decide_booking_change\(uuid, uuid, uuid, text, text, jsonb\) \(row 393\): it still is the body that 4467 left; expected the one of 4492$/,
+  ]));
+
   it("the earlier booking rule that 4468 retires, although everything that 4468 made is there", () => stops(inside(EARLIER_RULE),
     [/^STOP \| retired constraint still present \| public\.rent_buddy_bookings\.rb_accepted_slot_overlap \(row 393\): 4468 retires it$/]));
 
