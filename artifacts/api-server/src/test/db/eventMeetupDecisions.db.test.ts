@@ -32,7 +32,8 @@ import { pressedPostgresConnection, pressedPostgresServer } from "./pressedPostg
 process.env.SESSION_SECRET ??= "event-decisions-suite-secret"; // the server does not start without one
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
 const file = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-const MIGRATION = () => file("../../migrations/4480_event_and_meetup_decisions.sql");
+const MIGRATION = () => file("../../migrations/4480_event_and_meetup_decisions.sql")
+  + "\n" + file("../../migrations/4500_private_gem_plan_items.sql");
 const ROLLBACK = () => file("../../../../../db/rollback/2026-12-28-4480-event-and-meetup-decisions-rollback.sql");
 const installed = () => scalar("SELECT to_regprocedure('public.meetup_invites_open_meetup()') IS NOT NULL") === "t";
 const run = (sql: string) => { const r = psql(sql); assert.equal(r.status, 0, r.stderr); return r.stderr; };
@@ -102,12 +103,18 @@ async function refusing<T>(table: string, what: () => Promise<T>): Promise<T> {
   try { return await what(); } finally { exec(`DROP TRIGGER dec_refuse ON public.${table}; DROP FUNCTION public.dec_refuse()`); }
 }
 
-const FLAGS = ["events_enabled", "events_chat_enabled", "events_waitlist_enabled", "COMPASS_ENABLED"];
+const FLAGS = ["events_enabled", "events_chat_enabled", "events_waitlist_enabled", "COMPASS_ENABLED", "hidden_gems_enabled", "events_trust_gates_enabled"];
 async function open(copy: string, withMigration: boolean): Promise<void> {
   onServer(`DROP DATABASE IF EXISTS "${copy}" WITH (FORCE)`);
   onServer(`CREATE DATABASE "${copy}" TEMPLATE "${pressedPostgresServer(LOCAL_DB_URL).pathname.slice(1)}"`);
   useDatabase(urlOf(copy));
-  if (withMigration !== installed()) run(withMigration ? MIGRATION() : ROLLBACK());
+  if (withMigration) {
+    if (!installed()) run(MIGRATION());
+    else run(file("../../migrations/4500_private_gem_plan_items.sql"));
+  } else if (installed()) {
+    run(file("../../../../../db/rollback/2026-12-29-4500-private-gem-plan-items-rollback.sql"));
+    run(ROLLBACK());
+  }
   exec(FLAGS.map((flag) => `INSERT INTO feature_flags(flag,enabled) VALUES('${flag}',true) ON CONFLICT (flag) DO UPDATE SET enabled=true;`).join("\n"));
   pool = new pg.Pool({ connectionString: urlOf(copy), max: 8 });
   bridge = makeBridge(engine, { url: "https://event-decisions.invalid", tokens: () => signedIn });
@@ -121,7 +128,8 @@ async function open(copy: string, withMigration: boolean): Promise<void> {
   invalidateFlagsCache();
   const app = express();
   app.use(express.json(), (req, _res, next) => { (req as any).log = { info() {}, warn() {}, debug() {}, error() {} }; next(); });
-  for (const name of ["meetups", "events", "plan", "trips", "compass", "hiddenGems"]) app.use("/api", (await import(`../../routes/${name}.js`)).default);
+  for (const name of ["meetups", "events", "plan", "trips", "compass", "hiddenGems", "admin"]) app.use("/api", (await import(`../../routes/${name}.js`)).default);
+  app.use("/api", (await import("../../server/trips/readRoutes/tripProjections.js")).default);
   app.use((err: any, _req: any, res: any, _next: any) => res.status(599).json({ error: String(err?.message ?? err) }));
   server = createServer(app);
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
@@ -181,6 +189,22 @@ function trip() {
     INSERT INTO trip_members(trip_id,user_id,role,status) VALUES('${t}','${owner}','owner','accepted'),('${t}','${b}','member','accepted'),('${t}','${c}','member','accepted') ON CONFLICT DO NOTHING`);
   return { t, owner, b, c, live: (source: string) => rows<{ id: string; creator_id: string }>(`SELECT id,creator_id FROM trip_plan_items WHERE trip_id='${t}' AND source_id='${source}' AND removed_at IS NULL ORDER BY created_at`),
     share: (source: string) => exec(`UPDATE trip_plan_items SET location_is_private=false WHERE trip_id='${t}' AND source_id='${source}' AND removed_at IS NULL`) };
+}
+
+/** The third way in which an event is called off. */
+async function moderatorCancels(t: { e: string }): Promise<Answer> {
+  const moderator = person("decmoderator");
+  exec(`UPDATE profiles SET role='admin' WHERE id='${moderator}'`);
+  return call(moderator, "PATCH", `/admin/events/${t.e}/moderate`, { action: "cancel" });
+}
+
+/** The items of a plan as this person gets them: the plan and the timeline say the same about each. */
+async function inPlan(who: string, t: string): Promise<Row[]> {
+  const plan = await call(who, "GET", `/trips/${t}/plan`), line = await call(who, "GET", `/trips/${t}/timeline`);
+  assert.deepEqual([plan.status, line.status], [200, 200], `${got(plan)} ${got(line)}`);
+  const said = (items: Row[]) => items.map((i) => [i.id, i.status, i.warnings, i.startsAt]).sort();
+  assert.deepEqual(said([...line.body.days.flatMap((d: Row) => d.items), ...line.body.undated]), said(plan.body.items));
+  return plan.body.items;
 }
 
 // ── What is added to the plan of a trip ──────────────────────────────────────
@@ -262,6 +286,326 @@ function plans(withMigration: boolean) {
       assert.doesNotMatch(JSON.stringify(theirs.body), new RegExp(mine.body.planItemId), "nothing names the item of the other");
       const t2 = event(), [late, first] = await during(ADDS, () => call(a.b, "POST", `${t2.at}/add-to-trip`, { tripId: a.t }), () => call(a.c, "POST", `${t2.at}/add-to-trip`, { tripId: a.t }));
       assert.deepEqual([late.status, first.status, a.live(t2.e).length], [201, 201, 2], got(late));
+    }));
+    it(`a meetup that was cancelled is not added to the plan any more${way}`, kernel(async () => {
+      const a = trip(), made = () => { const m = randomUUID(); exec(`INSERT INTO meetups(id,creator_id,title,status,trip_id) VALUES('${m}','${a.b}','Coffee','active','${a.t}')`); return m; };
+      const add = (m: string) => call(a.b, "POST", `/meetups/${m}/add-to-trip-plan`, { tripId: a.t }), cancel = (m: string) => call(a.b, "DELETE", `/meetups/${m}`);
+      const m = made();
+      assert.equal((await cancel(m)).status, 200);
+      const refused = await add(m);
+      assert.deepEqual([refused.status, a.live(m).length], [403, 0], got(refused));
+      assert.match(refused.body.message, /cancelled/i);
+    }));
+    it(`an event that is called off shows as cancelled to whoever sees it in the plan, and is told to whoever put it there${way}`, kernel(async () => {
+      for (const door of ["cancel", "delete", "moderator"] as const) {
+        const a = trip(), t = event(), gone = person("decmember"), add = (who: string) => call(who, "POST", `${t.at}/add-to-trip`, { tripId: a.t });
+        exec(`INSERT INTO trip_members(trip_id,user_id,role,status) VALUES('${a.t}','${gone}','member','accepted')`);
+        const all = [a.owner, a.b, a.c, t.guest, gone, t.host];
+        exec(all.map((id) => `UPDATE profiles SET expo_push_token='ExponentPushToken[${id}]' WHERE id='${id}';`).join(""));
+        // With 4480 each member has an own item; without it the first private one keeps the others out, so only one is added.
+        const makers = withMigration ? [a.b, gone, a.c] : [a.b];
+        for (const who of makers) assert.equal((await add(who)).status, 201);
+        exec(`UPDATE trip_plan_items SET location_is_private=false WHERE trip_id='${a.t}' AND creator_id='${a.b}'; DELETE FROM trip_members WHERE trip_id='${a.t}' AND user_id='${gone}'`);
+        for (const who of [t.guest, a.b]) assert.equal((await t.rsvp(who, "going")).status, 200);
+        await settled();
+        pushed.length = 0;
+        const off = door === "cancel" ? await call(t.host, "POST", `${t.at}/cancel`, {}) : door === "delete" ? await call(t.host, "DELETE", t.at) : await moderatorCancels(t);
+        assert.equal(off.status, 200, got(off));
+        await settled();
+        const heard = (who: string) => pushed.filter((p) => p.includes("event_cancelled") && p.includes(who)).length;
+        assert.deepEqual([a.b, a.c, t.guest, a.owner, gone, t.host].map(heard), [1, withMigration ? 1 : 0, 1, 0, 0, 0], door);
+        for (const who of [a.b, a.c, a.owner]) {
+          const mine = makers.filter((id) => id === a.b || id === who).length;
+          assert.equal((await inPlan(who, a.t)).filter((i) => i.warnings.includes("cancelled_source")).length, mine, "a private item of another member says nothing");
+        }
+      }
+    }));
+    it(`whoever the host shut out since then does not hear of a cancellation from their plan${way}`, kernel(async () => {
+      // One trip for each person: without 4480 a private item of one member keeps the same event out of the plan of the others.
+      const planned = async (t: ReturnType<typeof event>) => {
+        const a = trip();
+        exec(`UPDATE profiles SET expo_push_token='ExponentPushToken[${a.b}]' WHERE id='${a.b}'`);
+        const added = await call(a.b, "POST", `${t.at}/add-to-trip`, { tripId: a.t });
+        assert.equal(added.status, 201, got(added));
+        return a;
+      };
+      for (const cancels of [(t: ReturnType<typeof event>) => call(t.host, "POST", `${t.at}/cancel`, {}), moderatorCancels]) {
+      const heardOf = async (t: ReturnType<typeof event>, people: string[]) => {
+        await settled();
+        pushed.length = 0;
+        assert.equal((await cancels(t)).status, 200);
+        await settled();
+        return people.map((who) => pushed.filter((p) => p.includes("event_cancelled") && p.includes(who)).length);
+      };
+      const rename = async (t: ReturnType<typeof event>, title: string, more: Row = {}) => { const r = await call(t.host, "PATCH", t.at, { title, ...more }); assert.equal(r.status, 200, got(r)); };
+
+      const open = event(), banned = await planned(open), stays = await planned(open);
+      assert.equal((await open.rsvp(banned.b, "going")).status, 200);
+      const ban = await call(open.host, "POST", `${open.at}/roles`, { userId: banned.b, role: "banned" });
+      assert.deepEqual([ban.status, open.answer(banned.b)], [200, null], got(ban));
+      await rename(open, "Dinner at Annas flat");
+      assert.deepEqual(await heardOf(open, [banned.b, stays.b]), [0, 1]);
+      assert.deepEqual((await inPlan(banned.b, banned.t)).map((i) => [i.title, i.warnings.includes("cancelled_source")]), [["Walk", true]], "their own plan still says that it is off");
+
+      const friends = event(), stranger = await planned(friends), friend = await planned(friends), answered = await planned(friends);
+      assert.equal((await friends.rsvp(answered.b, "maybe")).status, 200);
+      const [low, high] = [friends.host, friend.b].sort();
+      exec(`INSERT INTO user_friendships(user_a,user_b) VALUES('${low}','${high}')`);
+      await rename(friends, "Dinner at Annas flat", { visibility: "friends_only" });
+      assert.equal((await call(stranger.b, "GET", friends.at)).body.locked, true);
+      assert.deepEqual(await heardOf(friends, [stranger.b, friend.b, answered.b]), [0, 1, 1]);
+
+      const older = event(), young = await planned(older), old = await planned(older);
+      exec(`UPDATE profiles SET date_of_birth='1950-01-01' WHERE id='${old.b}'; UPDATE events SET age_min=60 WHERE id='${older.e}'`);
+      assert.equal((await call(young.b, "GET", older.at)).status, 404);
+      assert.deepEqual(await heardOf(older, [young.b, old.b]), [0, 1]);
+      }
+    }));
+    it(`a host who has the event in a plan of their own hears that a moderator cancelled it${way}`, kernel(async () => {
+      const a = trip(), t = event();
+      exec(`INSERT INTO trip_members(trip_id,user_id,role,status) VALUES('${a.t}','${t.host}','member','accepted'); UPDATE profiles SET expo_push_token='ExponentPushToken[${t.host}]' WHERE id='${t.host}'`);
+      assert.equal((await call(t.host, "POST", `${t.at}/add-to-trip`, { tripId: a.t })).status, 201);
+      await settled();
+      pushed.length = 0;
+      assert.equal((await moderatorCancels(t)).status, 200);
+      await settled();
+      assert.equal(pushed.filter((p) => p.includes("event_cancelled") && p.includes(t.host)).length, 1);
+    }));
+    it(`a host who cancels an event that is in a plan of their own is not told of it, and whoever else planned it is${way}`, kernel(async () => {
+      const a = trip(), own = trip(), t = event(), add = (who: string, to: string) => call(who, "POST", `${t.at}/add-to-trip`, { tripId: to });
+      exec(`INSERT INTO trip_members(trip_id,user_id,role,status) VALUES('${own.t}','${t.host}','member','accepted'); UPDATE profiles SET expo_push_token='ExponentPushToken['||id||']' WHERE id IN ('${t.host}','${a.b}')`);
+      for (const added of [await add(t.host, own.t), await add(a.b, a.t)]) assert.equal(added.status, 201, got(added));
+      await settled();
+      pushed.length = 0;
+      const off = await call(t.host, "POST", `${t.at}/cancel`, {});
+      assert.equal(off.status, 200, got(off));
+      await settled();
+      assert.deepEqual([t.host, a.b].map((who) => pushed.filter((p) => p.includes("event_cancelled") && p.includes(who)).length), [0, 1]);
+    }));
+    it(`a host who postponed the event in a plan of their own is not told its old hour as the new one${way}`, kernel(async () => {
+      const a = trip(), t = event();
+      exec(`INSERT INTO trip_members(trip_id,user_id,role,status) VALUES('${a.t}','${t.host}','member','accepted')`);
+      const added = await call(t.host, "POST", `${t.at}/add-to-trip`, { tripId: a.t });
+      assert.equal(added.status, 201, got(added));
+      const shown = async () => { const i = (await inPlan(t.host, a.t)).find((row) => row.id === added.body.planItemId)!; return [i.status, i.movedTo]; };
+      assert.deepEqual(await shown(), ["tentative", undefined]);
+      assert.equal((await call(t.host, "POST", `${t.at}/postpone`, {})).status, 200);
+      assert.equal((await call(t.host, "GET", t.at)).status, 200, "the host can still open it");
+      assert.deepEqual(await shown(), ["moved", null]);
+    }));
+    it(`the sign of a moved event stays as long as the item has an hour that the event left, whatever else changes on it${way}`, kernel(async () => {
+      const a = trip(), t = event(), added = await call(a.b, "POST", `${t.at}/add-to-trip`, { tripId: a.t }), item = added.body.planItemId as string;
+      assert.equal(added.status, 201, got(added));
+      const status = async () => (await inPlan(a.b, a.t)).find((i) => i.id === item)!.status;
+      const change = async (body: Row) => { const r = await call(a.b, "PATCH", `/trips/${a.t}/plan/items/${item}`, body); assert.equal(r.status, 200, got(r)); assert.equal(r.body.status, await status(), "the answer says what the plan says"); };
+      const reorder = async () => { const r = await call(a.owner, "POST", `/trips/${a.t}/plan/items/${item}/reorder`, { sortOrder: 7 }); assert.equal(r.status, 200, got(r)); };
+      const move = async (days: number) => { const r = await call(t.host, "PATCH", t.at, { startsAt: inDays(days), endsAt: inDays(days, 20) }); assert.equal(r.status, 200, got(r)); };
+      await change({ status: "confirmed" });
+      await reorder();
+      assert.equal(await status(), "confirmed");
+      await move(5);
+      assert.equal(await status(), "moved");
+      await reorder();
+      assert.equal(await status(), "moved", "the organizer changed the order");
+      await change({ notes: "Bring water" });
+      assert.equal(await status(), "moved", "a note was added");
+      await change({ status: "confirmed" });
+      assert.equal(await status(), "moved", "a confirmation does not make the old hour right");
+      await change({ status: "confirmed", startsAt: inDays(3), endsAt: inDays(3, 20), notes: null });
+      assert.equal(await status(), "moved", "nor when the old hour is sent with it");
+      await move(6);
+      assert.equal(await status(), "moved", "the event was moved once more");
+      assert.equal(scalar(`SELECT starts_at='${inDays(3)}' FROM trip_plan_items WHERE id='${item}'`), "t", "nobody changed the hour in the plan");
+      // The new hour ends it, and the next move brings it back. An hour of their own ends it too.
+      // (With the kernel a confirmed item that gets another hour has to be confirmed again.)
+      const take = async (days: number, from = 18, to = 20) => { await change({ startsAt: inDays(days, from), endsAt: inDays(days, to) }); await change({ status: "confirmed" }); };
+      await take(6);
+      assert.equal(await status(), "confirmed");
+      await move(7);
+      assert.equal(await status(), "moved");
+      await take(7, 9, 10);
+      assert.equal(await status(), "confirmed");
+      await move(8);
+      assert.equal(await status(), "confirmed", "the event never had that hour");
+      // Back where the plan has it: nothing is wrong with it any more.
+      await take(8);
+      await move(9);
+      assert.equal(await status(), "moved");
+      await move(8);
+      assert.equal(await status(), "confirmed");
+    }));
+    it(`whoever may open a moved event is told its hour now beside the item, and nobody else${way}`, kernel(async () => {
+      const a = trip(), t = event(), added = await call(a.b, "POST", `${t.at}/add-to-trip`, { tripId: a.t }), item = added.body.planItemId as string;
+      assert.equal(added.status, 201, got(added));
+      a.share(t.e);
+      const edit = async (body: Row) => { const r = await call(t.host, "PATCH", t.at, body); assert.equal(r.status, 200, got(r)); };
+      const hour = async (who: string) => { const i = (await inPlan(who, a.t)).find((row) => row.id === item)!; return [i.status, i.movedTo ? [i.movedTo.startsAt, i.movedTo.endsAt].map((at: string) => new Date(at).toISOString()) : null]; };
+      const change = async (body: Row) => (await call(a.b, "PATCH", `/trips/${a.t}/plan/items/${item}`, body)).body;
+      assert.deepEqual([await hour(a.b), (await inPlan(a.b, a.t)).some((i) => "movedTo" in i)], [["tentative", null], false]);
+      await edit({ startsAt: inDays(5), endsAt: inDays(5, 20) });
+      let now = [inDays(5), inDays(5, 20)];
+      assert.deepEqual([await hour(a.b), await hour(a.c)], [["moved", now], ["moved", now]]);
+      const answer = await change({ status: "confirmed" });
+      assert.deepEqual([answer.status, new Date(answer.movedTo?.startsAt).toISOString()], ["moved", inDays(5)]);
+      // Somebody takes the new hour and has not confirmed it when the event is moved again.
+      await change({ startsAt: inDays(5), endsAt: inDays(5, 20) });
+      now = [inDays(6), inDays(6, 20)];
+      await edit({ startsAt: now[0], endsAt: now[1] });
+      assert.deepEqual(await hour(a.b), ["moved", now]);
+      // The host closes the event to one of them, and then to everybody who is not a friend.
+      assert.equal((await call(t.host, "POST", `${t.at}/roles`, { userId: a.c, role: "banned" })).status, 200);
+      assert.deepEqual([await hour(a.b), await hour(a.c)], [["moved", now], ["moved", null]]);
+      await edit({ visibility: "friends_only" });
+      assert.deepEqual(await hour(a.b), ["moved", null]);
+      assert.equal((await change({ notes: "Bring water" })).movedTo, null, "said, so that the app does not ask for a confirmation");
+      await edit({ visibility: "public" });
+      // Postponed: there is no hour to tell.
+      assert.equal((await call(t.host, "POST", `${t.at}/postpone`, {})).status, 200);
+      assert.deepEqual(await hour(a.b), ["moved", null]);
+      await change({ status: "confirmed" });
+      assert.deepEqual(await hour(a.b), ["moved", null], "it does not take place at that hour, confirmed or not");
+    }));
+    it(`the new hour as the app sends it ends the sign, of an event and of one that is stored as a meetup${way}`, kernel(async () => {
+      const a = trip(), t = event(), other = event();
+      const inRome = (iso: string) => new Date(iso).toLocaleString("sv-SE", { timeZone: "Europe/Rome" }).replace(" ", "T"), hour = inRome(inDays(5));
+      const items = [(await call(a.b, "POST", `${t.at}/add-to-trip`, { tripId: a.t })).body.planItemId, (await call(a.b, "POST", `/trips/${a.t}/plan/items`, { title: "Walk", category: "activity", sourceType: "meetup", sourceId: other.e, dayDate: inRome(inDays(3)).slice(0, 10), startsAt: inRome(inDays(3)) })).body.id];
+      for (const e of [t, other]) assert.equal((await call(e.host, "PATCH", e.at, { startsAt: inDays(5), endsAt: inDays(5, 23) })).status, 200);
+      const shown = async () => { const all = await inPlan(a.b, a.t); return items.map((id) => { const i = all.find((row) => row.id === id)!; return [i.status, "movedTo" in i, i.effectiveDay]; }); };
+      assert.deepEqual((await shown()).map((i) => i.slice(0, 2)), [["moved", true], ["moved", true]]);
+      const took = await Promise.all([{ readIn: "Europe/Rome", endsAt: inDays(5, 23) }, {}].map((more, n) => call(a.b, "PATCH", `/trips/${a.t}/plan/items/${items[n]}`, { dayDate: hour.slice(0, 10), startsAt: hour, ...more })));
+      assert.deepEqual(took.map((r) => r.status), [200, 200], took.map(got).join(" "));
+      assert.deepEqual(await shown(), [["tentative", false, hour.slice(0, 10)], ["tentative", false, hour.slice(0, 10)]]);
+      assert.equal(scalar(`SELECT starts_at='${inDays(5)}' AND ends_at='${inDays(5, 23)}' FROM trip_plan_items WHERE id='${items[0]}'`), "t");
+    }));
+    it(`an item keeps the sign that its event or meetup was called off when somebody changes it${way}`, kernel(async () => {
+      const a = trip(), t = event(), m = randomUUID();
+      exec(`INSERT INTO meetups(id,creator_id,title,status,trip_id) VALUES('${m}','${a.b}','Coffee','active','${a.t}')`);
+      const items = [(await call(a.b, "POST", `${t.at}/add-to-trip`, { tripId: a.t })).body.planItemId, (await call(a.b, "POST", `/meetups/${m}/add-to-trip-plan`, { tripId: a.t })).body.id];
+      const change = async (item: string) => { const r = await call(a.b, "PATCH", `/trips/${a.t}/plan/items/${item}`, { notes: randomUUID() }); assert.equal(r.status, 200, got(r)); return r.body.warnings; };
+      for (const item of items) assert.deepEqual(await change(item), []);
+      assert.equal((await call(t.host, "POST", `${t.at}/cancel`, {})).status, 200);
+      assert.equal((await call(a.b, "DELETE", `/meetups/${m}`)).status, 200);
+      for (const item of items) assert.deepEqual(await change(item), ["cancelled_source"]);
+    }));
+    it(`an event that the app added under the name of a meetup is treated as the event it is${way}`, kernel(async () => {
+      const a = trip(), t = event();
+      exec(`UPDATE profiles SET expo_push_token='ExponentPushToken['||id||']' WHERE id IN ('${a.b}','${a.c}')`);
+      // What the brief on the trip page sends: no hour, and the id of the event.
+      const add = (who: string, source: string) => call(who, "POST", `/trips/${a.t}/plan/items`, { title: "Walk", category: "activity", sourceType: "meetup", sourceId: source });
+      const added = await add(a.b, t.e), item = added.body.id as string;
+      assert.equal(added.status, 201, got(added));
+      const shown = async (who = a.b) => { const i = (await inPlan(who, a.t)).find((row) => row.id === item)!; return [i.status, i.warnings.includes("cancelled_source")]; };
+      const change = async (body: Row) => { const r = await call(a.b, "PATCH", `/trips/${a.t}/plan/items/${item}`, body); assert.equal(r.status, 200, got(r)); };
+      const move = async (days: number) => { const r = await call(t.host, "PATCH", t.at, { startsAt: inDays(days), endsAt: inDays(days, 20) }); assert.equal(r.status, 200, got(r)); };
+      assert.deepEqual(await shown(), ["tentative", false]);
+      await move(5);
+      assert.deepEqual([await shown(), await shown(a.c)], [["moved", false], ["moved", false]]);
+      assert.equal((await call(a.owner, "POST", `/trips/${a.t}/plan/items/${item}/reorder`, { sortOrder: 7 })).status, 200);
+      assert.deepEqual(await shown(), ["moved", false]);
+      await change({ status: "confirmed" });
+      assert.deepEqual(await shown(), ["confirmed", false]);
+      await move(6);
+      assert.deepEqual(await shown(), ["moved", false]);
+      await move(5);
+      assert.deepEqual(await shown(), ["confirmed", false], "it is back at the hour it was confirmed with");
+      // An hour typed for it is on the clock of the trip. When it is the event's, the next move leaves it behind; another one is their own.
+      const inRome = (iso: string) => new Date(iso).toLocaleString("sv-SE", { timeZone: "Europe/Rome" }).replace(" ", "T");
+      await change({ status: "tentative", dayDate: inRome(inDays(5)).slice(0, 10), startsAt: `${inRome(inDays(5))}Z` });
+      assert.deepEqual(await shown(), ["tentative", false]);
+      await move(6);
+      assert.deepEqual(await shown(), ["moved", false]);
+      await change({ status: "confirmed" });
+      assert.deepEqual(await shown(), ["moved", false], "it has an hour now, and the event left it");
+      await change({ status: "tentative" });
+      await change({ startsAt: `${inRome(inDays(5, 9))}Z` });
+      assert.deepEqual(await shown(), ["tentative", false]);
+      // Of an event that was added after its last move there is nothing to say.
+      const late = event();
+      assert.equal((await call(late.host, "PATCH", late.at, { startsAt: inDays(4), endsAt: inDays(4, 20) })).status, 200);
+      const second = await add(a.b, late.e);
+      assert.equal(second.status, 201, got(second));
+      assert.equal((await inPlan(a.b, a.t)).find((i) => i.id === second.body.id)!.status, "tentative");
+      await settled();
+      pushed.length = 0;
+      assert.equal((await call(t.host, "POST", `${t.at}/cancel`, {})).status, 200);
+      await settled();
+      assert.deepEqual([a.b, a.c].map((who) => pushed.filter((p) => p.includes("event_cancelled") && p.includes(who)).length), [1, 0]);
+      assert.deepEqual([await shown(), await shown(a.owner)], [["tentative", true], ["tentative", true]]);
+    }));
+    it(`an event that was moved or postponed shows as moved until the plan has its new hour${way}`, kernel(async () => {
+      const a = trip(), t = event(), other = event(), change = (item: string, body: Row) => call(a.b, "PATCH", `/trips/${a.t}/plan/items/${item}`, body);
+      const added = await call(a.b, "POST", `${t.at}/add-to-trip`, { tripId: a.t }), item = added.body.planItemId as string;
+      assert.equal(added.status, 201, got(added));
+      const shown = async (who = a.b, id = item) => (await inPlan(who, a.t)).find((i) => i.id === id)!;
+      const before = await shown(), stored = () => scalar(`SELECT concat_ws(' ',starts_at,ends_at,status) FROM trip_plan_items WHERE id='${item}'`);
+      assert.equal(before.status, "tentative");
+      const had = stored(), move = (startsAt: string) => call(t.host, "PATCH", t.at, { startsAt, endsAt: inDays(6, 23) });
+      assert.equal((await move(inDays(5))).status, 200);
+      const moved = await shown();
+      assert.deepEqual([moved.status, moved.startsAt, stored()], ["moved", before.startsAt, had], "the hour in the plan is the person's own to change");
+      // A new title is a change of the item too, and says nothing about its hour. Neither does confirming the old one.
+      assert.equal((await change(item, { title: "Our walk" })).status, 200);
+      assert.equal((await shown()).status, "moved");
+      assert.equal((await change(item, { status: "confirmed" })).status, 200);
+      assert.equal((await shown()).status, "moved");
+      assert.equal((await change(item, { startsAt: inDays(5), endsAt: inDays(5, 20) })).status, 200);
+      assert.equal((await shown()).status, stored()!.split(" ").at(-1), "with the kernel the item itself says that its new hour is not confirmed yet");
+      assert.equal((await change(item, { status: "confirmed" })).status, 200);
+      assert.equal((await shown()).status, "confirmed");
+      // An hour that the person chose is not the event's: an edit that leaves the start alone, and one that moves it, do not call it moved.
+      const second = await call(a.b, "POST", `${other.at}/add-to-trip`, { tripId: a.t }), own = second.body.planItemId as string;
+      assert.equal((await change(own, { startsAt: inDays(3, 19), endsAt: inDays(3, 21) })).status, 200);
+      assert.equal((await call(other.host, "PATCH", other.at, { title: "Long walk" })).status, 200);
+      assert.equal((await shown(a.b, own)).status, "tentative");
+      // Postponed: it does not take place at that hour, and there is no other one yet.
+      assert.equal((await call(other.host, "POST", `${other.at}/postpone`, {})).status, 200);
+      assert.equal((await shown(a.b, own)).status, "moved");
+      // The others are told only what they may see.
+      assert.equal((await shown(a.owner, own)).status, "tentative");
+    }));
+    it(`a plan whose events cannot be read says so, and is not shown as if all of them took place${way}`, kernel(async () => {
+      const a = trip(), t = event();
+      assert.equal((await call(a.b, "POST", `${t.at}/add-to-trip`, { tripId: a.t })).status, 201);
+      for (const table of ["events", "event_activity_log"]) {
+        exec(`UPDATE events SET starts_at=starts_at+interval '1 hour' WHERE id='${t.e}'; UPDATE trip_plan_items SET updated_at=now()+interval '1 second' WHERE trip_id='${a.t}'; ALTER TABLE ${table} RENAME TO dec_away`);
+        try {
+          const plan = await call(a.b, "GET", `/trips/${a.t}/plan`), line = await call(a.b, "GET", `/trips/${a.t}/timeline`);
+          assert.deepEqual([plan.status, plan.body.items.length, plan.body.incomplete, line.status], [200, 1, true, 503], `${got(plan)} ${got(line)}`);
+        } finally { exec(`ALTER TABLE dec_away RENAME TO ${table}`); }
+      }
+      // The same when nobody can say whether an item without an hour was confirmed after the move.
+      const other = event(), added = await call(a.b, "POST", `/trips/${a.t}/plan/items`, { title: "Walk", category: "activity", sourceType: "meetup", sourceId: other.e });
+      assert.equal(added.status, 201, got(added));
+      assert.equal((await call(a.b, "PATCH", `/trips/${a.t}/plan/items/${added.body.id}`, { status: "confirmed" })).status, 200);
+      assert.equal((await call(other.host, "PATCH", other.at, { startsAt: inDays(5), endsAt: inDays(5, 20) })).status, 200);
+      for (const table of ["trip_events", "trip_activity_log"]) {
+        exec(`ALTER TABLE ${table} RENAME TO dec_away`);
+        try {
+          const plan = await call(a.b, "GET", `/trips/${a.t}/plan`), line = await call(a.b, "GET", `/trips/${a.t}/timeline`);
+          assert.deepEqual([plan.status, plan.body.incomplete, line.status], [200, true, 503], `${got(plan)} ${got(line)}`);
+        } finally { exec(`ALTER TABLE dec_away RENAME TO ${table}`); }
+      }
+    }));
+    if (withMigration) it(`a hidden gem that one member added is added by another too, and by the person who found it${way}`, kernel(async () => {
+      const a = trip(), gem = randomUUID(), other = randomUUID();
+      exec(`INSERT INTO hidden_gems(id,name,category,city,submitted_by,status,sensitivity_level) VALUES('${gem}','Quiet square','other','Rome','${a.owner}','active','public'),('${other}','Quiet yard','other','Rome','${a.owner}','active','public')`);
+      await switched("hidden_gems_enabled", true, async () => {
+        const add = (who: string, id = gem) => call(who, "POST", `/hidden-gems/${id}/plan`, { tripId: a.t });
+        const told: Answer[] = [];
+        for (const who of [a.b, a.c, a.owner]) told.push(await add(who));
+        assert.deepEqual(told.map((r) => r.status), [201, 201, 201], told.map(got).join(" "));
+        assert.deepEqual(a.live(gem).map((i) => i.creator_id), [a.b, a.c, a.owner]);
+        for (const who of [a.b, a.owner]) { const again = await add(who); assert.deepEqual([again.status, again.body.error], [409, "duplicate"], got(again)); }
+        const [late, first] = await during(ADDS, () => add(a.b, other), () => add(a.c, other));
+        assert.deepEqual([late.status, first.status, a.live(other).length], [201, 201, 2], got(late));
+        // What the whole trip sees is still added by nobody a second time.
+        const shown = randomUUID();
+        exec(`INSERT INTO hidden_gems(id,name,category,city,submitted_by,status,sensitivity_level) VALUES('${shown}','Quiet park','other','Rome','${a.owner}','active','public')`);
+        assert.equal((await add(a.b, shown)).status, 201);
+        a.share(shown);
+        const refused = await add(a.c, shown);
+        assert.deepEqual([refused.status, refused.body.error, a.live(shown).length], [409, "duplicate", 1], got(refused));
+      });
     }));
     it(`an item that the whole trip sees is added by nobody a second time, also at the same moment${way}`, kernel(async () => {
       const a = trip(), t = event(), add = (who: string) => call(who, "POST", `${t.at}/add-to-trip`, { tripId: a.t });
@@ -1054,7 +1398,7 @@ describe("4480 itself", { skip }, () => {
     if (installed()) run(ROLLBACK());
   });
   after(() => { try { onServer(`DROP DATABASE IF EXISTS "${copy}" WITH (FORCE)`); } finally { useDatabase(null); } });
-  const index = () => scalar("SELECT pg_get_indexdef('public.trip_plan_items_source_uniq'::regclass)")!;
+  const index = () => scalar("SELECT replace(pg_get_indexdef('public.trip_plan_items_source_uniq'::regclass),chr(10),' ')")!;
   const plan = (t: string, who: string, source: string, type = "event") => psql(`INSERT INTO trip_plan_items(trip_id,creator_id,title,source_type,source_id) VALUES('${t}','${who}','x','${type}','${source}')`);
 
   it("goes on twice, off, and on again, and no row that was there is changed", () => {
@@ -1081,9 +1425,11 @@ describe("4480 itself", { skip }, () => {
     assert.match(plan(a.t, a.b, source).stderr, /trip_plan_items_source_uniq/);
     a.share(source); // both makers show theirs to the trip: nothing they do later is refused for it
     assert.match(plan(a.t, a.owner, source).stderr, /trip_plan_items_source_uniq/);
-    const gem = randomUUID();
-    assert.equal(plan(a.t, a.b, gem, "hidden_gem").status, 0);
-    assert.match(plan(a.t, a.c, gem, "hidden_gem").stderr, /trip_plan_items_source_uniq/);
+    const gem = randomUUID(), other = randomUUID();
+    assert.deepEqual([plan(a.t, a.b, gem, "hidden_gem").status, plan(a.t, a.c, gem, "hidden_gem").status], [0, 0]);
+    assert.match(plan(a.t, a.b, gem, "hidden_gem").stderr, /trip_plan_items_source_uniq/);
+    assert.equal(plan(a.t, a.b, other, "opportunity").status, 0);
+    assert.match(plan(a.t, a.c, other, "opportunity").stderr, /trip_plan_items_source_uniq/);
   });
   /** `first` writes and has not committed yet, `second` waits for it, and only then `first` commits. What `second` got: an error code, or "stored". */
   async function waits(first: string, second: string): Promise<string> {
@@ -1118,5 +1464,16 @@ describe("4480 itself", { skip }, () => {
     assert.deepEqual([index(), installed(), count("trip_plan_items")], [now, false, had]);
     run(MIGRATION());
     assert.deepEqual([index(), installed()], [now, true]);
+  });
+  it("brings the index of its earlier text, which did not name the gems, up to date", () => {
+    const now = index();
+    run(MIGRATION());
+    exec(`BEGIN; DROP INDEX trip_plan_items_source_uniq; CREATE UNIQUE INDEX trip_plan_items_source_uniq ON trip_plan_items (trip_id,source_type,source_id,
+      (CASE WHEN source_type IN ('event','meetup','place') THEN creator_id ELSE '00000000-0000-0000-0000-000000000000'::uuid END)) WHERE source_id IS NOT NULL AND removed_at IS NULL AND source_type<>'hidden_gem'; COMMIT`);
+    assert.match(psql(MIGRATION()).stderr, /PRECONDITION FAILED/, "another index is not replaced");
+    exec(`BEGIN; DROP INDEX trip_plan_items_source_uniq; DELETE FROM trip_plan_items; CREATE UNIQUE INDEX trip_plan_items_source_uniq ON trip_plan_items (trip_id,source_type,source_id,
+      (CASE WHEN source_type IN ('event','meetup','place') THEN creator_id ELSE '00000000-0000-0000-0000-000000000000'::uuid END)) WHERE source_id IS NOT NULL AND removed_at IS NULL; COMMIT`);
+    run(MIGRATION());
+    assert.deepEqual([index(), index().includes("hidden_gem")], [now, true]);
   });
 });

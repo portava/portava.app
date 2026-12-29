@@ -67,11 +67,11 @@ const ORDER: [number, string[], string[]][] = [
 /** Script, and the later file whose receipt it refuses to leave behind. */
 const ONCE: [number, number][] = [[4330, 4428], [4363, 4432]];
 
-/** The files of December 28 that put functions back or drop them, and how many. 4471 names its one in a patch. */
+/** The files of December 28 and 29 that put functions back or drop them, and how many. 4471 names its one in a patch. */
 const CHANGED_LATER: [number, number][] = [[4467, 5], [4469, 5], [4470, 8], [4471, 1], [4472, 8],
-  [4473, 2], [4474, 1], [4475, 1], [4476, 6], [4477, 5], [4478, 2], [4479, 3], [4480, 2], [4481, 1], [4483, 1], [4484, 6]];
+  [4473, 2], [4474, 1], [4475, 1], [4476, 6], [4477, 5], [4478, 2], [4479, 3], [4480, 2], [4481, 1], [4483, 1], [4484, 6], [4486, 1], [4487, 1]];
 /** What has to come off before these can run. 4492 updates 4467, 4473 and 4474 update 4471, and 4475 and 4479 rely on the lock of 4469. */
-const CHANGED_ABOVE: Readonly<Record<number, readonly number[]>> = { 4467: [4492], 4469: [4479, 4475], 4471: [4474, 4473] };
+const CHANGED_ABOVE: Readonly<Record<number, readonly number[]>> = { 4476: [4499], 4467: [4492], 4469: [4479, 4475], 4471: [4474, 4473] };
 const replacedBy = (n: number) => [...new Set([...rollback(n).matchAll(/(?:DROP|CREATE OR REPLACE) FUNCTION public\.(\w+)\(/g)].map((m) => m[1]!))];
 const earlierReviews = readFileSync(new URL("../fixtures/earlierBuddyReviewDesign.sql", import.meta.url), "utf8");
 

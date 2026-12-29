@@ -985,6 +985,12 @@ const installedGuards: Record<string, {
         ["3e765bb601edde29dc44254f3d6ed996", "03499aebd912e01307d008490bc63591"],
       ] }],
   },
+  // 4499 changes only the host ranking. Require both exact sources and the new installed body.
+  "4476_telegraph_repeats_and_group_host.sql": {
+    sha256: "243e05fc81e816bec15a88b3f45d0215d8854b633122a78ac416cd7ab173b7e2", line: 256, turn: [],
+    later: [{ file: "4499_telegraph_host_eligibility.sql", sha256: "7e8d92e5ac892fbe2cd17617c6a6929d83b05f2336f9094e134365b3976d9845",
+      turn: [["1a4fde66146a78c61b8035bdab444c62", "095a3e372b808e6bea158000ecfc09d7"]] }],
+  },
   "4471_trip_proposal_expiry.sql": {
     sha256: "30e83368aa6f42efe3986a5aafb0c6e598a8abb98a1f02231a3f36602fb324c1", line: 48, turn: [],
     later: [
