@@ -11,7 +11,7 @@
  *   G2  one row per (user, item, outcome), however many raw rows: 1,500 rows
  *       collapse to one with observations = 1,500
  *   G3  the posture: anon and authenticated cannot read it; service_role can
- *   G4  3921 re-applied is a no-op (CREATE OR REPLACE to the same definition)
+ *   G4 4497 re-applied is a no-op (CREATE OR REPLACE to the same definition)
  *
  * Run: bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh
  */
@@ -48,6 +48,7 @@ describe("3921 graph_behavior_observations — the view equals its TypeScript mi
     add(uuid(3), u1, "db/p-1", "gem", "tap", "2026-09-01T23:30:00Z");        // same instant as uuid(1): the id breaks the tie
     add(uuid(4), u1, "db/p-1", "place", "save", "2026-09-05T10:00:00Z");
     add(uuid(5), u1, "db/p-1", "place", "impression", "2026-09-05T10:00:00Z");
+    add(uuid(9), u1, "db/p-1", "place", "analytics", "2026-09-05T11:00:00Z");
     add(uuid(6), u2, "db/p-1", "place", "tap", "2026-10-01T08:00:00Z");
     add(uuid(7), u2, "node/77", "place", "dismiss", "2026-10-02T23:59:59Z");
     add(uuid(8), u2, "node/77", "place", "dismiss", "2026-10-03T12:00:00Z");
@@ -87,10 +88,10 @@ describe("3921 graph_behavior_observations — the view equals its TypeScript mi
     assert.equal(scalar(`SELECT has_table_privilege('service_role', 'public.graph_behavior_observations', 'SELECT')`), "t");
   });
 
-  test("G4 3921 re-applied is a no-op", () => {
+  test("G4 4497 re-applied is a no-op", () => {
     const before = scalar(`SELECT md5(pg_get_viewdef('public.graph_behavior_observations'::regclass))`);
-    const sql = readFileSync(new URL("../../migrations/3921_graph_behavior_observations.sql", import.meta.url), "utf8");
-    const r = psql(sql);
+    const sql = readFileSync(new URL("../../migrations/4497_exclude_graph_ranker_telemetry.sql", import.meta.url), "utf8");
+    const r = psql(`BEGIN;\n${sql}\nCOMMIT;`);
     assert.equal(r.status, 0, r.stderr);
     assert.equal(scalar(`SELECT md5(pg_get_viewdef('public.graph_behavior_observations'::regclass))`), before);
   });
