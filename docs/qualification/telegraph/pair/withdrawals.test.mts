@@ -100,8 +100,21 @@ for (const scenario of ["commit", "death-after-write", "accept-wins", "decline-w
       else assert.equal(reply.status,scenario === "commit" ? 200 : 400);
       await status(other,false);
       const expected = scenario === "accept-wins" ? "accepted" : scenario === "decline-wins" ? "declined" : "cancelled";
-      assert.equal((await w.gw.rows("message_requests",{id:REQUEST}))[0]?.status, expected);
-      assert.equal((await cancel(other)).status,400);
+      const committed = await w.gw.rows("message_requests",{id:REQUEST});
+      assert.equal(committed.length,1);
+      assert.equal(committed[0]?.status, expected);
+      // A lost response can be retried on the surviving worker. Only a
+      // matching cancellation can replay successfully (see telegraphDecisions).
+      const published = notices(w).length;
+      const replay = await cancel(other);
+      if (expected === "cancelled") {
+        assert.equal(replay.status,200);
+        assert.deepEqual(replay.body,{status:"cancelled",requestId:REQUEST});
+      } else {
+        assert.equal(replay.status,400);
+      }
+      assert.deepEqual(await w.gw.rows("message_requests",{id:REQUEST}), committed);
+      assert.equal(notices(w).length,published);
       if (!audience) {
         assert.deepEqual(notices(w),[]);
         return;
