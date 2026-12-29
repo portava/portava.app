@@ -109,6 +109,8 @@ async function open(copy: string, withMigration: boolean): Promise<void> {
   useDatabase(urlOf(copy));
   if (withMigration !== installed()) run(withMigration ? MIGRATION() : ROLLBACK());
   exec(FLAGS.map((flag) => `INSERT INTO feature_flags(flag,enabled) VALUES('${flag}',true) ON CONFLICT (flag) DO UPDATE SET enabled=true;`).join("\n"));
+  // A fresh replay may lack this flag. Only the gem case switches it on in this copy.
+  exec("INSERT INTO feature_flags(flag,enabled) VALUES('hidden_gems_enabled',false) ON CONFLICT (flag) DO NOTHING");
   pool = new pg.Pool({ connectionString: urlOf(copy), max: 8 });
   bridge = makeBridge(engine, { url: "https://event-decisions.invalid", tokens: () => signedIn });
   globalThis.fetch = (() => Promise.reject(new Error("no other computer"))) as typeof fetch;
