@@ -580,7 +580,7 @@ describe("v2 migration checks on the service client", () => {
       });
       const ask = () => guarded(`${url}rpc/${name}`, { method: "POST", body: "{}" });
       const refused = await ask();
-      assert.deepEqual([refused.status, (await refused.json()).code, sent], [503, "SCHEMA_UNKNOWN", []], `${name}: ${how}`);
+      assert.deepEqual([refused.status, ((await refused.json()) as { code?: string }).code, sent], [503, "SCHEMA_UNKNOWN", []], `${name}: ${how}`);
       readable = true;
       assert.equal((await ask()).status, 200, `${name}: ${how}, and then the ledger`);
       assert.deepEqual(sent, [`/rest/v1/rpc/${name}`]);
