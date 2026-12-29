@@ -2615,11 +2615,11 @@ async function proposeOnce(sc: SupabaseClient, send: (after: string | null) => R
   let after: string | null = null, r = await send(after);
   for (let earlier = 0; r.ok && r.duplicate; earlier++) {
     const id: string = String((r.result as any)?.id ?? "");
-    const { data, error } = await sc.from("trip_proposals").select("status, expires_at").eq("id", id).maybeSingle();
+    const { data, error } = await proposalAsItStands(sc, id);
     if (error || !data || earlier === 20) return { r, standing: "unknown" };
     if (data.status === "pending" && !(data.expires_at && Date.parse(data.expires_at) <= Date.now())) break;
     r = await send((after = id));
   }
   return { r, standing: "pending" };
 }
-import { createHash } from "node:crypto";
+import { createHash } from "node:crypto"; import { proposalAsItStands } from "../server/trips/decisionReads.js";

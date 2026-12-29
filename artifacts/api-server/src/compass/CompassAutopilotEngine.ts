@@ -1154,7 +1154,7 @@ async function asProposed(sc: any, proposal: Record<string, any>, c: ItemChange,
   const carriedOut = await acceptedCommands(sc, proposal.trip_id, [`autopilot:${proposal.id}:${c.itemId}`]);
   if (carriedOut === null) return unread;
   if (carriedOut > 0) return {};
-  const { data: row, error } = await sc.from("trip_plan_items").select("id, version, status, starts_at, ends_at").eq("id", c.itemId).eq("trip_id", proposal.trip_id).is("removed_at", null).maybeSingle();
+  const { data: row, error } = await planItemAsItStands(sc, proposal.trip_id, c.itemId);
   if (error) return unread;
   if (!row) return { refusal: "item no longer exists" };
   if (OVER[row.status]) return { refusal: OVER[row.status] };
@@ -1164,4 +1164,4 @@ async function asProposed(sc: any, proposal: Record<string, any>, c: ItemChange,
     && (!("endsAt" in was) || moment(was.endsAt) === moment(row.ends_at)) && (!("dayDate" in was) || was.dayDate === live.dayDate)));
   return same ? { version: typeof row.version === "number" ? row.version : undefined } : { refusal: CHANGED_SINCE };
 }
-import { acceptedCommands } from "../domain/trips/commands/tripKernel.js";
+import { acceptedCommands } from "../domain/trips/commands/tripKernel.js"; import { planItemAsItStands } from "../server/trips/decisionReads.js";
