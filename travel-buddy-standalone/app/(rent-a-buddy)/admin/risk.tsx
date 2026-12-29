@@ -23,6 +23,7 @@ import {
   getAdminRiskReview, updateRiskStatus, updateUserVerification, type AdminRiskBuddy,
 } from '../../../src/services/rentABuddyAdmin';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { staffErrorCopy } from '../../../src/lib/errorCopy.ts';
 import { changeNotice, ENTRY_KEPT, noReply } from '../../../src/services/rentABuddyBookingErrors';
 import { RabAdminScaffold, adminListState, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
 
@@ -186,7 +187,7 @@ export default function AdminRiskReview() {
         Alert.alert(...changeNotice(r, "That didn't save", 'Please try again.', ENTRY_KEPT));
         return;
       }
-      if (r.note) Alert.alert(done, r.note); else Alert.alert(done);
+      if (r.note) Alert.alert(done, staffErrorCopy(r.note, 'The change is saved.')); else Alert.alert(done);
       await load(true);
     } finally {
       lock.current = false;

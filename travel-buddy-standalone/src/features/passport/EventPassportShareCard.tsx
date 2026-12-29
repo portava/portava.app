@@ -24,6 +24,7 @@ import React from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { QrCode as QrIcon, Clock, Ban } from 'lucide-react-native';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
+import { errorCopy } from '../../lib/errorCopy.ts';
 import { PassportQrCode } from './PassportQrCode.tsx';
 import {
   createEventPassportShare,
@@ -87,7 +88,7 @@ export function EventPassportShareCard({
       setError('Could not share right now. Try again.');
       return;
     }
-    if (!res.ok && res.stopped) { setShare(null); setError(res.message); return; }
+    if (!res.ok && res.stopped) { setShare(null); setError(errorCopy(res.message, 'Sharing was stopped meanwhile. You can share again.')); return; }
     if (!res.ok || !res.data) {
       // A refusal (not attending, event over) hides the affordance rather than
       // inviting a retry that would be refused identically.

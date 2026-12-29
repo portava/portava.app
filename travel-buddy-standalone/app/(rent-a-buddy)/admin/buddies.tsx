@@ -85,6 +85,7 @@ function FeatureDisabled() {
 }
 
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
+import { staffErrorCopy } from '../../../src/lib/errorCopy.ts';
 import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
 
 export default function AdminBuddiesScreen() {
@@ -141,7 +142,7 @@ export default function AdminBuddiesScreen() {
     setActing(true);
     const res = await buddyAction(selected.id, action, selected.riskHold);
     setActing(false);
-    if (res.ok && res.data?.message) Alert.alert('Saved', res.data.message);
+    if (res.ok && res.data?.message) Alert.alert('Saved', staffErrorCopy(res.data.message, 'The change is saved.'));
     if (!res.ok) {
       Alert.alert(...changeNotice(res, 'Error', 'Failed'));
       if (!noReply(res) && !res.conflict) return;

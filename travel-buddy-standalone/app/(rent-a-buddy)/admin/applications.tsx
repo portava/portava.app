@@ -102,6 +102,7 @@ function ApplicationRow({
 
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { changeNotice, ENTRY_KEPT, noReply } from '../../../src/services/rentABuddyBookingErrors';
+import { staffErrorCopy } from '../../../src/lib/errorCopy.ts';
 import { TravelErrorState } from '../../../src/components/primitives';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 
@@ -181,7 +182,7 @@ export default function AdminApplicationsScreen() {
       Alert.alert(...changeNotice(res, 'Error', 'Failed to update', ENTRY_KEPT));
       if (!noReply(res)) { unanswered.current.delete(actionTarget.action + actionTarget.id); if (!res.conflict) return; setSelected(null); }
       else unanswered.current.set(actionTarget.action + actionTarget.id, { notes, categories: approvedCategories });
-    } else { for (const action of ['approved', 'rejected', 'under_review']) unanswered.current.delete(action + actionTarget.id); if (res.note) Alert.alert('Saved', res.note); } // all of them write the same notes
+    } else { for (const action of ['approved', 'rejected', 'under_review']) unanswered.current.delete(action + actionTarget.id); if (res.note) Alert.alert('Saved', staffErrorCopy(res.note, 'The decision is saved.')); } // all of them write the same notes
     setActionTarget((open) => (open === actionTarget ? null : open)); // meanwhile another form may have been opened
     load(1);
   }

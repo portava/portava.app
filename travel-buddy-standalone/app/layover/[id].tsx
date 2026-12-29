@@ -1130,7 +1130,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
               <Text style={[styles.footerBtnText, { color: color.signal }]}>Directions</Text>
             </Pressable>
           ) : (
-            <Pressable accessibilityRole="button" accessibilityState={{ busy: askBusy, disabled: askBusy }} disabled={askBusy} style={[styles.footerBtn, askBusy && styles.footerBtnDim]} onPress={handleTelegraph} testID="layover-footer-ask-locals">
+            <Pressable accessibilityRole="button" accessibilityLabel="Ask locals" accessibilityState={{ busy: askBusy, disabled: askBusy }} disabled={askBusy} style={[styles.footerBtn, askBusy && styles.footerBtnDim]} onPress={handleTelegraph} testID="layover-footer-ask-locals">
               <Send size={17} color={color.ink} />
               <Text style={styles.footerBtnText}>Ask locals</Text>
             </Pressable>
