@@ -268,12 +268,10 @@ async function serveProfileSharePage(req, res, username, appName, stampId) {
 // from the web origin baked into app.json (EXPO_PUBLIC_WEB_ORIGIN). They must
 // be served from this server because it owns that origin's root.
 //
-// Both documents need identifiers that live in the EAS credential store, not
-// in the repo, so they are supplied by deployment env vars:
+// Deployment settings identify the signed apps that may handle links:
 //
-//   APPLE_APP_ID_PREFIX   Apple Developer Team ID (e.g. "A1B2C3D4E5"). Prefixed
-//                         onto the bundle identifier to form the AASA appID.
-//   ANDROID_CERT_SHA256   Upload/signing certificate SHA-256 fingerprint(s),
+//   APPLE_APP_ID_PREFIX   Prefix from the signed application-identifier.
+//   ANDROID_CERT_SHA256   Installed app signing certificate SHA-256 fingerprint(s),
 //                         colon-separated hex. Comma-separate multiple certs
 //                         (Play App Signing gives you a distinct one).
 //
@@ -294,17 +292,20 @@ function readAppJson(getter) {
 }
 
 /** Deep-link path prefixes — keep in sync with app.json android.intentFilters. */
-const APP_LINK_PATHS = ["/passport", "/passport/*", "/u", "/u/*", "/invite/*", "/stamp/*"];
+const APP_LINK_PATHS = [
+  "/", "/update-password", "/u/*", "/passport/*", "/invite/*", "/stamp/*", "/posts/*", "/trip/*", "/trips/*",
+  "/plan/*", "/event/*", "/place/*", "/memory/*", "/gems/*", "/buddy/*", "/shared-moments/*",
+];
 
 function serveAppleAppSiteAssociation(res) {
-  const teamId = (process.env.APPLE_APP_ID_PREFIX || "").trim();
+  const prefix = (process.env.APPLE_APP_ID_PREFIX || "").trim();
   const bundleId = readAppJson((e) => e.ios && e.ios.bundleIdentifier);
 
-  if (!teamId || !bundleId) {
-    res.writeHead(503, { "content-type": "application/json" });
+  if (!/^[A-Z0-9]{10}$/.test(prefix) || !bundleId) {
+    res.writeHead(503, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify({
       error: "not_configured",
-      message: "APPLE_APP_ID_PREFIX (Apple Team ID) is not set on this deployment.",
+      message: "APPLE_APP_ID_PREFIX is missing or invalid.",
     }));
     return;
   }
@@ -313,7 +314,7 @@ function serveAppleAppSiteAssociation(res) {
     applinks: {
       // `details` supersedes the legacy `apps` key, which must stay empty.
       apps: [],
-      details: [{ appID: `${teamId}.${bundleId}`, paths: APP_LINK_PATHS }],
+      details: [{ appID: `${prefix}.${bundleId}`, paths: APP_LINK_PATHS }],
     },
   };
 
@@ -330,15 +331,15 @@ function serveAppleAppSiteAssociation(res) {
 function serveAssetLinks(res) {
   const fingerprints = (process.env.ANDROID_CERT_SHA256 || "")
     .split(",")
-    .map((s) => s.trim())
+    .map((s) => s.trim().toUpperCase())
     .filter(Boolean);
   const packageName = readAppJson((e) => e.android && e.android.package);
 
-  if (fingerprints.length === 0 || !packageName) {
-    res.writeHead(503, { "content-type": "application/json" });
+  if (!packageName || !fingerprints.length || fingerprints.some((fp) => !/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(fp))) {
+    res.writeHead(503, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify({
       error: "not_configured",
-      message: "ANDROID_CERT_SHA256 (signing certificate fingerprint) is not set on this deployment.",
+      message: "ANDROID_CERT_SHA256 is missing or invalid.",
     }));
     return;
   }

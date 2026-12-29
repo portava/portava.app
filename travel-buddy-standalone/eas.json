@@ -18,6 +18,7 @@
     },
     "preview": {
       "distribution": "internal",
+      "environment": "production",
       "env": {
         "EXPO_PUBLIC_SUPABASE_URL": "https://ajrurzioarfkagpuxfnb.supabase.co",
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_xp3JiB50mBYHn1S_XjzOAg_rIoEqZKS",

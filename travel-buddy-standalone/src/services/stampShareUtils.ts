@@ -41,21 +41,17 @@ export function makeStampShareLinks(
   username?: string | null,
 ): { deepLink: string; webUrl: string } {
   const id = encodeURIComponent(stamp.id);
-  // The marketing domain does not serve the stamp landing pages.
-  const production = 'https://rumazi-production-api.onrender.com';
-  const link = (path: string) => process.env.EXPO_PUBLIC_API_BASE_URL === production
-    ? production + path : canonicalUrl(path);
 
   if (username) {
     const u = encodeURIComponent(username);
     return {
       deepLink: `travelbuddy://passport/@${u}?stamp=${id}`,
-      webUrl: link(`/u/${u}?stamp=${id}`),
+      webUrl: canonicalUrl(`/u/${u}?stamp=${id}`),
     };
   }
   return {
     deepLink: `travelbuddy://stamp/${id}`,
-    webUrl: link(`/stamp/${id}`),
+    webUrl: canonicalUrl(`/stamp/${id}`),
   };
 }
 

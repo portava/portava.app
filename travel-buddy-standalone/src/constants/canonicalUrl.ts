@@ -17,18 +17,8 @@
  *
  * ## Why rumazi.com
  *
- * It is the origin the production deployment serves (rumazi.com fronts the
- * Replit autoscale deployment; portava.replit.app was its default domain until
- * 2026-11), per this tree's own configuration:
- *
- *   - app.json  ios.associatedDomains = ["applinks:rumazi.com"]
- *   - app.json  android.intentFilters autoVerify=true for
- *               https://rumazi.com/passport and /u
- *   - app.json  expo-router plugin origin https://rumazi.com/
- *   - eas.json  EXPO_PUBLIC_WEB_ORIGIN + EXPO_PUBLIC_API_BASE_URL, preview and
- *               production profiles
- *   - .env.example  EXPO_PUBLIC_WEB_ORIGIN, annotated "must match app.json"
- *   - .replit [userenv.production]  EXPO_PUBLIC_API_BASE_URL
+ * Production app links use the verified domain on both platforms. The Render
+ * service URL is also used for API calls and previously issued share links.
  *
  * ## Resolution order
  *

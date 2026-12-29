@@ -14,9 +14,7 @@ export function makeDeepLink(username: string): string {
 }
 
 export function makeWebFallback(username: string): string {
-  const production = 'https://rumazi-production-api.onrender.com';
-  const path = '/u/' + encodeURIComponent(username);
-  return process.env.EXPO_PUBLIC_API_BASE_URL === production ? production + path : canonicalUrl(path);
+  return canonicalUrl('/u/' + encodeURIComponent(username));
 }
 
 /** Ensure the URI has exactly one file:// prefix regardless of what captureRef returns. */

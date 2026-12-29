@@ -89,26 +89,24 @@
           "action": "VIEW",
           "autoVerify": true,
           "data": [
-            {
-              "scheme": "https",
-              "host": "rumazi.com",
-              "pathPrefix": "/passport"
-            },
-            {
-              "scheme": "https",
-              "host": "rumazi.com",
-              "pathPrefix": "/u"
-            },
-            {
-              "scheme": "https",
-              "host": "rumazi.com",
-              "pathPrefix": "/invite"
-            },
-            {
-              "scheme": "https",
-              "host": "rumazi.com",
-              "pathPrefix": "/stamp"
-            }
+            {"scheme": "http"},
+            {"scheme": "https", "host": "rumazi.com"},
+            {"path": "/"},
+            {"path": "/update-password"},
+            {"pathPrefix": "/u/"},
+            {"pathPrefix": "/passport/"},
+            {"pathPrefix": "/invite/"},
+            {"pathPrefix": "/stamp/"},
+            {"pathPrefix": "/posts/"},
+            {"pathPrefix": "/trip/"},
+            {"pathPrefix": "/trips/"},
+            {"pathPrefix": "/plan/"},
+            {"pathPrefix": "/event/"},
+            {"pathPrefix": "/place/"},
+            {"pathPrefix": "/memory/"},
+            {"pathPrefix": "/gems/"},
+            {"pathPrefix": "/buddy/"},
+            {"pathPrefix": "/shared-moments/"}
           ],
           "category": [
             "BROWSABLE",

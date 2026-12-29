@@ -19,13 +19,13 @@
  * Association files
  * ─────────────────
  * Apple and Google verify deep links by fetching these two files over HTTPS
- * from the web origin baked into app.json. The identifiers live in the EAS
- * credential store, not the repo, so they come from deployment env vars:
+ * from the web origin baked into app.json. Deployment settings identify
+ * the signed apps that may handle links:
  *
- *   APPLE_APP_ID_PREFIX   Apple Developer Team ID (e.g. "A1B2C3D4E5"),
+ *   APPLE_APP_ID_PREFIX   App ID prefix from the signed application-identifier,
  *                         prefixed onto the bundle id to form the AASA appID.
- *   ANDROID_CERT_SHA256   Signing-cert SHA-256 fingerprint(s), colon-separated
- *                         hex; comma-separate multiple certs.
+ *   ANDROID_CERT_SHA256   SHA-256 of each installed APK signer, comma separated.
+ *                         Check Play App Signing separately from direct APKs.
  *
  * When a value is missing we return 503 rather than a syntactically valid
  * file with placeholder IDs: a wrong appID/fingerprint makes Apple and Google
@@ -66,7 +66,10 @@ const IOS_BUNDLE_ID = "com.passporttravelbuddy.app";
 const ANDROID_PACKAGE = "com.passporttravelbuddy.app";
 const APP_SCHEME = "travelbuddy";
 /** Deep-link path prefixes — keep in sync with app.json android.intentFilters. */
-const APP_LINK_PATHS = ["/passport", "/passport/*", "/u", "/u/*", "/invite/*", "/stamp/*"];
+const APP_LINK_PATHS = [
+  "/", "/update-password", "/u/*", "/passport/*", "/invite/*", "/stamp/*", "/posts/*", "/trip/*", "/trips/*",
+  "/plan/*", "/event/*", "/place/*", "/memory/*", "/gems/*", "/buddy/*", "/shared-moments/*",
+];
 
 /** Shared-cache lifetime for share pages (~5 min). */
 const SHARE_PAGE_CACHE = "public, max-age=300";
@@ -96,15 +99,16 @@ function requestOrigin(req: any): string {
 // ── /.well-known/apple-app-site-association ──────────────────────────────────
 
 router.get("/.well-known/apple-app-site-association", (_req, res) => {
-  const teamId = (process.env.APPLE_APP_ID_PREFIX || "").trim();
+  const prefix = (process.env.APPLE_APP_ID_PREFIX || "").trim();
 
-  if (!teamId) {
+  if (!/^[A-Z0-9]{10}$/.test(prefix)) {
     res
       .status(503)
+      .set("Cache-Control", "no-store")
       .type("application/json")
       .json({
         error: "not_configured",
-        message: "APPLE_APP_ID_PREFIX (Apple Team ID) is not set on this deployment.",
+        message: "APPLE_APP_ID_PREFIX is missing or invalid.",
       });
     return;
   }
@@ -113,7 +117,7 @@ router.get("/.well-known/apple-app-site-association", (_req, res) => {
     applinks: {
       // `details` supersedes the legacy `apps` key, which must stay empty.
       apps: [],
-      details: [{ appID: `${teamId}.${IOS_BUNDLE_ID}`, paths: APP_LINK_PATHS }],
+      details: [{ appID: `${prefix}.${IOS_BUNDLE_ID}`, paths: APP_LINK_PATHS }],
     },
   };
 
@@ -131,16 +135,17 @@ router.get("/.well-known/apple-app-site-association", (_req, res) => {
 router.get("/.well-known/assetlinks.json", (_req, res) => {
   const fingerprints = (process.env.ANDROID_CERT_SHA256 || "")
     .split(",")
-    .map((s) => s.trim())
+    .map((s) => s.trim().toUpperCase())
     .filter(Boolean);
 
-  if (fingerprints.length === 0) {
+  if (!fingerprints.length || fingerprints.some((fp) => !/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(fp))) {
     res
       .status(503)
+      .set("Cache-Control", "no-store")
       .type("application/json")
       .json({
         error: "not_configured",
-        message: "ANDROID_CERT_SHA256 (signing certificate fingerprint) is not set on this deployment.",
+        message: "ANDROID_CERT_SHA256 is missing or invalid.",
       });
     return;
   }
