@@ -1,23 +1,16 @@
-/**
- * PassportIdentityCard — Passport document header.
- * Premium cream/ivory document card with vertical spine, gold-ring avatar,
- * Trust Score, Passport brand stamp + Bio in the lower area.
- * Edge-to-edge: no outer margins, no floating-card border-radius.
- *
- * PassportStatsRow — separate stats/counter section rendered below the card.
- */
+/** Open passport, with a slim binding, tilted wordmark and paper identity page. */
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator, useWindowDimensions,
 } from 'react-native';
-import Svg, { Circle, Path, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Path, Text as SvgText } from 'react-native-svg';
 import {
   ShieldCheck, Globe, MapPin, Camera,
   UserPlus, UserCheck, MoreHorizontal,
   Briefcase, Users, Stamp, PenLine, MessageCircle, CalendarPlus,
 } from 'lucide-react-native';
 import type { OwnProfile, PublicProfile } from '../../types/models.ts';
-import { resolveAvatarUrl, fallbackInitials, truncateDisplayName } from '../../utils/identity.ts';
+import { resolveAvatarUrl, truncateDisplayName } from '../../utils/identity.ts';
 import { primaryIdentityText, secondaryIdentityText } from '../../lib/displayIdentity.ts';
 import { AvatarImage } from '../ui/DisplayMediaImage.tsx';
 import { isTravelBuddyVerified } from '../../lib/verification.ts';
@@ -29,11 +22,14 @@ import { HighlightRing } from '../HighlightRing.tsx';
 import { getPassportStats } from '../../services/passportStamps.ts';
 import type { PassportStats } from '../../services/passportStamps.ts';
 import { PP } from '../../theme/passportTokens.ts';
+import { RumaziMark } from '../ui/RumaziMark.tsx';
+import { brand } from '../../theme/brand.ts';
+import { TiltWord } from '../ui/TiltWord.tsx';
 import { AvailabilityChip } from './AvailabilityChip.tsx';
 import type { AvailabilityChipState } from '../../lib/availabilityChip.ts';
 import { TravelerStateChip } from './TravelerStateChip.tsx';
 import type { TravelerStateView } from '../../services/passportProjection.ts';
-import { avatar, maxTextScale } from '../../theme/tokens.ts';
+import { avatar, icon, maxTextScale } from '../../theme/tokens.ts';
 import { countWord } from '../../lib/countWord.ts';
 
 type AnyProfile = OwnProfile | PublicProfile;
@@ -46,12 +42,10 @@ interface Props {
   onMenuPress?: () => void; /** The menu button, so a dismissed menu can return focus to it. */ menuButtonRef?: React.Ref<View>;
   onAvatarPress?: () => void;
   /** Owner: change profile photo */
-  onChangeCover?: () => void;
-  coverUploading?: boolean;
+  onChangeAvatar?: () => void;
   hasHighlights?: boolean;
   allHighlightsViewed?: boolean;
   onHighlightRingPress?: () => void;
-  onNewHighlightPress?: () => void;
   trustScore?: number | null;
   trustLabel?: string | null;
   onTrustInfo?: () => void;
@@ -97,41 +91,19 @@ interface Props {
   onInviteTripPress?: () => void;
 }
 
-const AVATAR_SIZE  = 76;
-const GOLD         = '#B8974E';
-const INK          = '#1C1C1A';
-const MUTED        = '#8A7E6E';
-const CREAM        = '#F5F0E8';
-const GREEN_STAMP  = '#2D6A4F';
-const NAVY         = '#1C3A6E';
-
-// ─── Stat accent config ───────────────────────────────────────────────────────
+const AVATAR_SIZE = 76;
+const MUTED = brand.secondary;
 
 type StatConfig = { color: string; bg: string; Icon: React.ComponentType<any> };
+const statInk = { color: brand.ink, bg: brand.tint };
 export const STAT_CFG: Record<string, StatConfig> = {
-  Trips:     { color: '#7C3AED', bg: '#EDE9FE', Icon: Briefcase   },
-  Followers: { color: '#DB2777', bg: '#FCE7F3', Icon: Users        },
-  Following: { color: '#059669', bg: '#D1FAE5', Icon: UserPlus     },
-  Countries: { color: '#2563EB', bg: '#DBEAFE', Icon: Globe        },
-  Stamps:    { color: '#D97706', bg: '#FEF3C7', Icon: Stamp        },
+  Trips:     { ...statInk, Icon: Briefcase },
+  Followers: { ...statInk, Icon: Users },
+  Following: { ...statInk, Icon: UserPlus },
+  Countries: { ...statInk, Icon: Globe },
+  Stamps:    { ...statInk, Icon: Stamp },
 };
-const STAT_FALLBACK: StatConfig = { color: MUTED, bg: '#F3F4F6', Icon: Globe };
-
-// ─── Passport brand stamp (lower-left identity mark) ─────────────────────────
-
-function PortavaBrandStamp() {
-  return (
-    <Svg width={56} height={34} viewBox="0 0 110 72">
-      <Rect x={2} y={2} width={106} height={68} rx={6} stroke={GOLD} strokeWidth={2} strokeDasharray="3 2" fill="none" />
-      <Rect x={6} y={6} width={98} height={60} rx={4} stroke={GOLD} strokeWidth={1} fill="none" opacity={0.4} />
-      <SvgText x="55" y="19" textAnchor="middle" fill={GOLD} fontSize="6.5" fontWeight="700">RUMAZI PASSPORT</SvgText>
-      <Path d="M40 44 L50 34 L53 37 L47 43 L58 46 L55 49 L44 46 L46 52 L43 54 Z" fill={GOLD} opacity={0.65} />
-      <SvgText x="55" y="61" textAnchor="middle" fill={GOLD} fontSize="6" fontWeight="700">★  EXPLORE MORE  ★</SvgText>
-    </Svg>
-  );
-}
-
-// PassportVerifiedStamp removed — use shared VerifiedStamp component instead.
+const STAT_FALLBACK: StatConfig = { ...statInk, Icon: Globe };
 
 // ─── Trust Score bar ──────────────────────────────────────────────────────────
 
@@ -157,7 +129,7 @@ function TrustScoreBar({
   const pct = score != null ? Math.min(100, Math.max(0, score)) : 0;
   return (
     <Pressable
-      style={s.trustCard}
+      style={({ pressed }) => [s.trustCard, pressed && s.pressed]}
       onPress={onPress}
       disabled={!onPress}
       hitSlop={8}
@@ -168,7 +140,7 @@ function TrustScoreBar({
       }
     >
       <View style={s.trustCardRow}>
-        <ShieldCheck size={14} color={GREEN_STAMP} strokeWidth={2.5} />
+        <ShieldCheck size={14} color={brand.ink} strokeWidth={2.5} />
         <Text style={s.trustCardLabel}>{score != null ? 'TRUST SCORE' : 'TRUST'}</Text>
         {score != null ? (
           <>
@@ -191,23 +163,22 @@ function TrustScoreBar({
 }
 
 // ─── World Traveler achievement stamp ─────────────────────────────────────────
-// Faded rotated ink stamp, earned at 5+ countries. Watermark only —
-// pointerEvents none, never blocks the controls beneath it.
+// The earned ink stamp sits under the portrait, clear of the profile details.
 
 export const WORLD_TRAVELER_MIN_COUNTRIES = 5;
 
 function WorldTravelerStamp() {
   return (
     <View style={s.worldStamp} pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="World Traveler stamp — 5 or more countries visited">
-      <Svg width={78} height={78} viewBox="0 0 80 80">
-        <Circle cx={40} cy={40} r={37} stroke={GREEN_STAMP} strokeWidth={2.5} strokeDasharray="4 2" fill="none" />
-        <Circle cx={40} cy={40} r={29.5} stroke={GREEN_STAMP} strokeWidth={1} fill="none" opacity={0.7} />
-        <SvgText x="40" y="27" textAnchor="middle" fill={GREEN_STAMP} fontSize="8" fontWeight="800" letterSpacing="1">★ WORLD ★</SvgText>
-        <Circle cx={40} cy={39} r={8} stroke={GREEN_STAMP} strokeWidth={1.4} fill="none" />
-        <Path d="M32 39 H48" stroke={GREEN_STAMP} strokeWidth={1.1} />
-        <Path d="M40 31 C36.5 34.5 36.5 43.5 40 47 C43.5 43.5 43.5 34.5 40 31 Z" stroke={GREEN_STAMP} strokeWidth={1.1} fill="none" />
-        <SvgText x="40" y="59" textAnchor="middle" fill={GREEN_STAMP} fontSize="8" fontWeight="800" letterSpacing="1">TRAVELER</SvgText>
-        <SvgText x="40" y="68" textAnchor="middle" fill={GREEN_STAMP} fontSize="5.5" fontWeight="700" letterSpacing="0.5">5+ COUNTRIES</SvgText>
+      <Svg width={58} height={58} viewBox="0 0 80 80">
+        <Circle cx={40} cy={40} r={37} stroke={PP.seal} strokeWidth={2.5} strokeDasharray="4 2" fill="none" />
+        <Circle cx={40} cy={40} r={29.5} stroke={PP.seal} strokeWidth={1} fill="none" opacity={0.7} />
+        <SvgText x="40" y="27" textAnchor="middle" fill={PP.seal} fontSize="8" fontWeight="800" letterSpacing="1">★ WORLD ★</SvgText>
+        <Circle cx={40} cy={39} r={8} stroke={PP.seal} strokeWidth={1.4} fill="none" />
+        <Path d="M32 39 H48" stroke={PP.seal} strokeWidth={1.1} />
+        <Path d="M40 31 C36.5 34.5 36.5 43.5 40 47 C43.5 43.5 43.5 34.5 40 31 Z" stroke={PP.seal} strokeWidth={1.1} fill="none" />
+        <SvgText x="40" y="59" textAnchor="middle" fill={PP.seal} fontSize="8" fontWeight="800" letterSpacing="1">TRAVELER</SvgText>
+        <SvgText x="40" y="68" textAnchor="middle" fill={PP.seal} fontSize="5.5" fontWeight="700" letterSpacing="0.5">5+ COUNTRIES</SvgText>
       </Svg>
     </View>
   );
@@ -221,7 +192,7 @@ export function StatTicket({ n, label, onPress, iconOnly, loading }: StatItem & 
   const cfg = STAT_CFG[label] ?? STAT_FALLBACK;
   const { Icon, color, bg } = cfg;
   return (
-    <Pressable accessibilityRole={onPress ? 'button' : undefined} accessibilityLabel={loading ? label : `${n} ${countWord(n, label)}`} style={st.statTicket} onPress={onPress} disabled={!onPress} hitSlop={6}>
+    <Pressable accessibilityRole={onPress ? 'button' : undefined} accessibilityLabel={loading ? label : `${n} ${countWord(n, label)}`} style={({ pressed }) => [st.statTicket, pressed && s.pressed]} onPress={onPress} disabled={!onPress} hitSlop={6}>
       {iconOnly ? (
         <View style={[st.statIconBg, { backgroundColor: bg }]}>
           <Icon size={18} color={color} strokeWidth={1.8} />
@@ -235,7 +206,6 @@ export function StatTicket({ n, label, onPress, iconOnly, loading }: StatItem & 
       {!iconOnly ? (
         <Text style={st.statL} maxFontSizeMultiplier={maxTextScale.control}>{loading ? label : countWord(n, label)}</Text>
       ) : null}
-      <View style={[st.statUnderline, { backgroundColor: color }]} />
     </Pressable>
   );
 }
@@ -297,12 +267,14 @@ export function PassportStatsRow({ profile, isOwner, overrideStats, onStatPress,
     { n: statsFailed ? '—' : (liveStats?.countries   ?? 0),                                                          label: 'Countries', onPress: () => onStatPress?.('Countries') },
     { n: statsFailed ? '—' : (liveStats?.totalStamps ?? 0),                                                          label: 'Stamps',    onPress: () => onStatPress?.('Stamps')    },
   ];
-  const stats = overrideStats ?? ownStats; const largeText = useWindowDimensions().fontScale > 1.3;
+  const stats = overrideStats ?? ownStats;
+  const { width, fontScale } = useWindowDimensions();
+  const wrapStats = fontScale > 1.3 || width < 32 + stats.length * 56 * Math.min(fontScale, 1.3);
   const showStatsLoading = isOwner && !overrideStats && statsLoading;
 
   return (
     <View style={st.section}>
-      <View style={[st.statsRow, largeText && st.statsWrap]}>
+      <View style={[st.statsRow, wrapStats && st.statsWrap]}>
         {stats.map((item) => (
           <StatTicket key={item.label} {...item} iconOnly={iconOnly} loading={showStatsLoading} />
         ))}
@@ -315,11 +287,11 @@ export function PassportStatsRow({ profile, isOwner, overrideStats, onStatPress,
 
 export function PassportIdentityCard({
   profile, isOwner,
-  onMenuPress, menuButtonRef, onAvatarPress, onChangeCover, coverUploading,
-  hasHighlights, allHighlightsViewed, onHighlightRingPress, onNewHighlightPress,
+  onMenuPress, menuButtonRef, onAvatarPress, onChangeAvatar,
+  hasHighlights, allHighlightsViewed, onHighlightRingPress,
   trustScore, trustLabel, onTrustInfo,
   isFollowing, followLoading, onFollowPress, onMessagePress,
-  onEditBio, onEditProfile, onSavedPress, countriesVisited,
+  onEditBio, onEditProfile, countriesVisited,
   availabilityChip, onAvailabilityChipPress,
   travelerState, onTravelerStatePress, onInviteTripPress,
 }: Props) {
@@ -331,10 +303,11 @@ export function PassportIdentityCard({
   };
   // Cap at the 30-char display-name limit — legacy accounts created before
   // the limit may still have longer names stored in the DB.
-  const resolvedName  = truncateDisplayName(primaryIdentityText(identity)); const largeText = useWindowDimensions().fontScale > 1.3;
+  const resolvedName  = truncateDisplayName(primaryIdentityText(identity));
+  const { width, fontScale } = useWindowDimensions();
+  const largeText = fontScale > 1.3;
   const handleSubline = secondaryIdentityText(identity);
   const avatarUrl     = resolveAvatarUrl(profile.avatarUrl);
-  const initials      = fallbackInitials(profile);
   const isVerified    = isTravelBuddyVerified(profile);
   const isOfficial    = (profile as { isOfficial?: boolean }).isOfficial === true;
 
@@ -344,7 +317,7 @@ export function PassportIdentityCard({
   const currentCity = 'currentCity' in profile ? (profile.currentCity ?? null) : null;
   const locationLine = currentCity ?? (homeCity && homeCountry ? `${homeCity}, ${homeCountry}` : homeCity ?? homeCountry ?? null);
 
-  // Interests as pill tags
+  // The identity page shows up to three interests.
   const interests: string[] = 'interests' in profile && Array.isArray(profile.interests)
     ? (profile.interests as string[]).slice(0, 3)
     : [];
@@ -356,45 +329,33 @@ export function PassportIdentityCard({
     <View style={s.card}>
       <View style={s.cardInner}>
 
-        {/* ── Left spine ──────────────────────────────────────── */}
-        <View style={s.spine}>
-          <View style={s.spineTextWrap}>
-            <Text style={s.spineText} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.tight}>RUMAZI PASSPORT</Text>
-          </View>
-          <View style={s.spineIcon}>
-            <Svg width={14} height={14} viewBox="0 0 24 24">
-              <Path d="M21 3l-7 7M21 3H13M21 3v8M3 21l7-7M3 21h8M3 21v-8" stroke={MUTED} strokeWidth={1.5} strokeLinecap="round" fill="none" opacity={0.6} />
-            </Svg>
-          </View>
-        </View>
-
-        {/* ── Card body ───────────────────────────────────────── */}
+        <View style={s.spine} />
         <View style={s.body}>
+          <View style={s.masthead}>
+            <View style={s.wordmark}>
+              <RumaziMark size={25} />
+              <Text style={s.brandName} maxFontSizeMultiplier={maxTextScale.tight}>Rumazi</Text>
+              <TiltWord style={s.travelerLabel}>Traveler</TiltWord>
+            </View>
+            {onMenuPress ? (
+              <Pressable
+                ref={menuButtonRef}
+                style={({ pressed }) => [s.menuBtn, pressed && s.pressed]}
+                onPress={onMenuPress}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={isOwner ? 'Passport menu' : 'More options'}
+              >
+                <MoreHorizontal size={22} color={brand.ink} strokeWidth={2} />
+              </Pressable>
+            ) : null}
+          </View>
 
-          {/* ── World Traveler stamp — faded watermark, earned at 5+ countries ── */}
-          {(countriesVisited ?? 0) >= WORLD_TRAVELER_MIN_COUNTRIES ? (
-            <WorldTravelerStamp />
-          ) : null}
-
-          {/* ── ⋯ menu — top-right, always visible ── */}
-          {onMenuPress ? (
-            <Pressable
-              ref={menuButtonRef} style={s.menuBtn}
-              onPress={onMenuPress}
-              hitSlop={10} accessibilityRole="button"
-              accessibilityLabel={isOwner ? 'Passport menu' : 'More options'}
-            >
-              <MoreHorizontal size={20} color={INK} strokeWidth={2} />
-            </Pressable>
-          ) : null}
-
-          {/* Columns */}
           <View style={s.columns}>
-
-            {/* LEFT COLUMN — avatar only */}
+            {/* Portrait and earned stamp */}
             <View style={s.leftCol}>
               <View style={s.avatarOuter}>
-                <View style={s.goldRing}>
+                <View style={[s.portraitRing, hasHighlights && s.activeRing]}>
                   <HighlightRing
                     hasActive={hasHighlights ?? false}
                     allViewed={allHighlightsViewed ?? false}
@@ -412,6 +373,7 @@ export function PassportIdentityCard({
                         uri={avatarUrl}
                         user={profile}
                         size={AVATAR_SIZE}
+                        bg={brand.dark}
                         style={s.avatarImg}
                       />
                     </Pressable>
@@ -419,27 +381,22 @@ export function PassportIdentityCard({
                 </View>
 
                 {/* Camera button — owner only */}
-                {isOwner && onChangeCover ? (
-                  <Pressable accessibilityRole="button" accessibilityState={{ busy: !!coverUploading }}
+                {isOwner && onChangeAvatar ? (
+                  <Pressable accessibilityRole="button"
                     style={s.cameraBtn}
-                    onPress={onChangeCover}
+                    onPress={onChangeAvatar}
                     hitSlop={12}
                     accessibilityLabel="Change profile photo"
                   >
-                    {coverUploading ? (
-                      <ActivityIndicator size="small" color="#fff" />
-                    ) : (
-                      <Camera size={15} color="#fff" strokeWidth={2} />
-                    )}
+                    <Camera size={15} color="#fff" strokeWidth={2} />
                   </Pressable>
                 ) : null}
               </View>
+              {(countriesVisited ?? 0) >= WORLD_TRAVELER_MIN_COUNTRIES ? <WorldTravelerStamp /> : null}
             </View>
 
             {/* RIGHT COLUMN — identity info */}
             <View style={s.rightCol}>
-              <Text style={s.travelerLabel}>TRAVELER ★</Text>
-
               {/* Name row — verified stamp replaces CheckCircle2.
                   Mixed case per the approved identity design. */}
               <UserIdentityLink groupIdentityText
@@ -498,110 +455,101 @@ export function PassportIdentityCard({
                   <Text style={s.locationText} numberOfLines={1}>{locationLine}</Text>
                 </View>
               ) : null}
-
-              {/* Saved shortcut removed from the header — Saved stays
-                  reachable via the ⋯ menu (OwnerActionMenu), so no
-                  functionality is lost. */}
-
-              {/* Viewer actions (§3 "Follow, Make a Plan, Message, More"). Each
-                  pill is INDEPENDENTLY gated on its own handler, and the screen
-                  supplies a handler only when the server projection's
-                  capabilities.actions permits it (F7 / §30). A private profile's
-                  PrivateProfileWall owns the CTA, so it passes none of these. */}
-              {!isOwner && (onFollowPress !== undefined || !!onMessagePress || !!onInviteTripPress) ? (
-                <View style={s.publicActions}>
-                  {onFollowPress !== undefined ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={isFollowing ? 'Following' : 'Follow'}
-                      accessibilityState={{ busy: Boolean(followLoading) }}
-                      style={[s.followPill, isFollowing && s.followPillActive]}
-                      onPress={onFollowPress}
-                      disabled={followLoading}
-                      hitSlop={8}
-                      testID="passport-follow-pill"
-                    >
-                      {followLoading ? (
-                        <ActivityIndicator size="small" color="#fff" />
-                      ) : isFollowing ? (
-                        <>
-                          <UserCheck size={14} color="#fff" strokeWidth={2} />
-                          <Text style={s.followPillText}>Following</Text>
-                        </>
-                      ) : (
-                        <>
-                          <UserPlus size={14} color="#fff" strokeWidth={2} />
-                          <Text style={s.followPillText}>Follow</Text>
-                        </>
-                      )}
-                    </Pressable>
-                  ) : null}
-                  {onMessagePress ? (
-                    <Pressable accessibilityRole="button"
-                      style={s.messagePill}
-                      onPress={onMessagePress}
-                      hitSlop={8}
-                      accessibilityLabel="Message"
-                      testID="passport-message-pill"
-                    >
-                      <MessageCircle size={14} color={PP.ink} strokeWidth={2} />
-                      <Text style={s.messagePillText}>Message</Text>
-                    </Pressable>
-                  ) : null}
-                  {onInviteTripPress ? (
-                    <Pressable
-                      style={s.messagePill}
-                      onPress={onInviteTripPress}
-                      hitSlop={8}
-                      accessibilityRole="button"
-                      accessibilityLabel="Invite to trip"
-                      testID="passport-invite-trip-pill"
-                    >
-                      <CalendarPlus size={14} color={PP.ink} strokeWidth={2} />
-                      <Text style={s.messagePillText}>Invite to trip</Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-              ) : null}
             </View>
           </View>
 
-          {/* ── Passport stamp + Bio — lower area ──────────────── */}
-          <View style={s.bioSection}>
-            <View style={s.stampWrap}>
-              <PortavaBrandStamp />
-            </View>
-            <View style={s.bioContent}>
-              {bio ? (
-                <Text style={s.bioText} numberOfLines={3}>{bio}</Text>
-              ) : isOwner ? (
-                <Pressable accessibilityRole="button"
-                  style={s.addBioBtn}
-                  onPress={onEditBio}
-                  disabled={!onEditBio}
+          {/* Viewer actions (§3 "Follow, Make a Plan, Message, More"). Each
+              pill is INDEPENDENTLY gated on its own handler, and the screen
+              supplies a handler only when the server projection's
+              capabilities.actions permits it (F7 / §30). A private profile's
+              PrivateProfileWall owns the CTA, so it passes none of these. */}
+          {!isOwner && (onFollowPress !== undefined || !!onMessagePress || !!onInviteTripPress) ? (
+            <View style={s.publicActions}>
+              {onFollowPress !== undefined ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={isFollowing ? 'Following' : 'Follow'}
+                  accessibilityState={{ busy: Boolean(followLoading) }}
+                  style={[s.followPill, isFollowing && s.followPillActive]}
+                  onPress={onFollowPress}
+                  disabled={followLoading}
                   hitSlop={8}
-                  accessibilityLabel="Add a bio"
+                  testID="passport-follow-pill"
                 >
-                  <PenLine size={13} color={MUTED} strokeWidth={1.8} />
-                  <Text style={s.addBioText}>Add a bio</Text>
+                  {followLoading ? (
+                    <ActivityIndicator size="small" color="#fff" />
+                  ) : isFollowing ? (
+                    <>
+                      <UserCheck size={14} color="#fff" strokeWidth={2} />
+                      <Text style={s.followPillText}>Following</Text>
+                    </>
+                  ) : (
+                    <>
+                      <UserPlus size={14} color="#fff" strokeWidth={2} />
+                      <Text style={s.followPillText}>Follow</Text>
+                    </>
+                  )}
+                </Pressable>
+              ) : null}
+              {onMessagePress ? (
+                <Pressable accessibilityRole="button"
+                  style={s.messagePill}
+                  onPress={onMessagePress}
+                  hitSlop={8}
+                  accessibilityLabel="Message"
+                  testID="passport-message-pill"
+                >
+                  <MessageCircle size={14} color={PP.ink} strokeWidth={2} />
+                  <Text style={s.messagePillText}>Message</Text>
+                </Pressable>
+              ) : null}
+              {onInviteTripPress ? (
+                <Pressable
+                  style={s.messagePill}
+                  onPress={onInviteTripPress}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Invite to trip"
+                  testID="passport-invite-trip-pill"
+                >
+                  <CalendarPlus size={14} color={PP.ink} strokeWidth={2} />
+                  <Text style={s.messagePillText}>Invite to trip</Text>
                 </Pressable>
               ) : null}
             </View>
-          </View>
-
-          {/* ── Owner: primary Edit Profile action (approved design) ── */}
-          {isOwner && onEditProfile ? (
-            <Pressable
-              style={s.editProfileBtn}
-              onPress={onEditProfile}
-              accessibilityRole="button"
-              accessibilityLabel="Edit Profile"
-            >
-              <PenLine size={14} color={CREAM} strokeWidth={2} />
-              <Text style={s.editProfileText}>Edit Profile</Text>
-            </Pressable>
           ) : null}
 
+          {(bio || isOwner) ? (
+            <View style={s.bioSection}>
+              {bio ? (
+                <Text style={s.bioText} numberOfLines={3}>{bio}</Text>
+              ) : (
+                <Pressable accessibilityRole="button"
+                  style={({ pressed }) => [s.addBioBtn, pressed && s.pressed]}
+                  onPress={onEditBio}
+                  disabled={!onEditBio}
+                  accessibilityLabel="Add a bio"
+                >
+                  <PenLine size={14} color={brand.strong} strokeWidth={1.8} />
+                  <Text style={s.addBioText}>Add a bio</Text>
+                </Pressable>
+              )}
+              {isOwner && onEditProfile ? (
+                <Pressable
+                  style={({ pressed }) => [
+                    s.editProfileBtn,
+                    (largeText || (bio && width < 350)) ? s.wideEdit : null,
+                    pressed && s.pressed,
+                  ]}
+                  onPress={onEditProfile}
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit Profile"
+                >
+                  <Text style={s.editProfileText}>Edit Profile</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
         </View>
       </View>
     </View>
@@ -611,381 +559,109 @@ export function PassportIdentityCard({
 // ─── Card styles ──────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  // Edge-to-edge: no horizontal margins, no outer border-radius, no floating shadow.
   card: {
-    backgroundColor: CREAM,
-    overflow: 'hidden',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(184,151,78,0.22)',
+    marginHorizontal: 20, marginTop: 6, marginBottom: 8,
+    borderRadius: 20, backgroundColor: PP.paper,
+    shadowColor: brand.dark, shadowOpacity: 0.055,
+    shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 3,
   },
   cardInner: {
-    flexDirection: 'row',
+    flexDirection: 'row', borderRadius: 20, overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth, borderColor: PP.border,
   },
-
-  /* Spine */
-  spine: {
-    width: 28,
-    backgroundColor: '#E8E0D0',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
+  spine: { width: 5, backgroundColor: brand.orange },
+  body: { flex: 1, minWidth: 0 },
+  masthead: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    minHeight: 58, paddingLeft: 16, paddingRight: 6, paddingVertical: 6,
+    borderBottomColor: brand.line, borderBottomWidth: 1,
   },
-  spineTextWrap: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  spineText: {
-    fontSize: 8,
-    fontWeight: '700',
-    letterSpacing: 2,
-    color: MUTED,
-    textTransform: 'uppercase',
-    transform: [{ rotate: '-90deg' }],
-    width: 200,
-    textAlign: 'center',
-  },
-  spineIcon: {
-    marginBottom: 4,
-  },
-
-  /* Body */
-  body: {
-    flex: 1,
-    paddingTop: 10,
-    paddingHorizontal: 10,
-    paddingBottom: 14,
-  },
-
-  /* ⋯ menu button — absolute top-right */
-  menuBtn: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    width: avatar.s34, height: avatar.s34,
-    borderRadius: avatar.s34 / 2,
-    backgroundColor: 'rgba(255,255,255,0.72)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(28,28,26,0.1)',
-    zIndex: 2,
-  },
-
+  wordmark: { flex: 1, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 6 },
+  brandName: { color: brand.ink, fontSize: 19, fontWeight: '700', letterSpacing: -0.6 },
+  travelerLabel: { maxWidth: '100%', color: brand.strong, fontSize: 19, fontWeight: '700', letterSpacing: -0.6 },
+  menuBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  pressed: { opacity: 0.65 },
   columns: {
-    flexDirection: 'row',
-    gap: 8,
-    // Vertically center the avatar against the identity info column.
-    alignItems: 'center',
+    flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 18,
   },
-
-  /* Left column — avatar only */
-  leftCol: {
-    alignItems: 'center',
+  leftCol: { alignItems: 'center', gap: 8 },
+  avatarOuter: { alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  portraitRing: {
+    borderRadius: 999, borderWidth: 1.5, borderColor: brand.line, padding: 3,
   },
-  avatarOuter: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  goldRing: {
-    borderRadius: (AVATAR_SIZE + 12) / 2,
-    borderWidth: 2.5,
-    borderColor: GOLD,
-    padding: 2,
-  },
+  activeRing: { borderColor: 'transparent', padding: 0 },
   avatarPressable: {
-    width: AVATAR_SIZE,
-    height: AVATAR_SIZE,
-    borderRadius: AVATAR_SIZE / 2,
-    overflow: 'hidden',
-    backgroundColor: '#D8D2C8',
+    width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: AVATAR_SIZE / 2,
+    overflow: 'hidden', backgroundColor: brand.tint,
   },
-  avatarImg: {
-    width: '100%',
-    height: '100%',
-  },
-  avatarFallback: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  initials: {
-    fontSize: 24,
-    fontWeight: '500',
-    color: PP.inkMuted,
-  },
+  avatarImg: { width: '100%', height: '100%' },
   cameraBtn: {
-    position: 'absolute',
-    bottom: -2,
-    right: -2,
-    width: avatar.s28, height: avatar.s28,
-    borderRadius: avatar.s28 / 2,
-    backgroundColor: INK,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: CREAM,
+    position: 'absolute', bottom: -2, right: -2, width: avatar.s32, height: avatar.s32,
+    borderRadius: avatar.s32 / 2, backgroundColor: brand.dark,
+    alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: PP.paper,
   },
-
-  /* Right column — paddingRight clears the absolute ⋯ menu button */
-  rightCol: {
-    flex: 1,
-    gap: 4,
-    paddingTop: 2,
-    paddingRight: 44,
-  },
-  travelerLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 2,
-    color: MUTED,
-    textTransform: 'uppercase',
-  },
-  nameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    flexWrap: 'nowrap',
-  },
+  worldStamp: { opacity: 0.76, transform: [{ rotate: '-12deg' }] },
+  rightCol: { flex: 1, minWidth: 0, gap: 5 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   displayName: {
-    fontSize: 26,
-    fontWeight: '800',
-    color: INK,
-    letterSpacing: -0.5,
-    flexShrink: 1,
+    fontSize: 24, fontWeight: '700', color: PP.ink, letterSpacing: -0.75, flexShrink: 1,
   },
-  handle: {
-    fontSize: 14,
-    color: MUTED,
-    fontWeight: '400',
-    marginTop: -2,
-  },
+  handle: { fontSize: 14, color: MUTED, fontWeight: '500', marginTop: -3 },
 
-  /* Trust Score */
-  trustCard: {
-    backgroundColor: 'rgba(255,255,255,0.7)',
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderWidth: 1,
-    borderColor: 'rgba(45,106,79,0.15)',
-    gap: 4,
-  },
-  trustCardRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  trustCardLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1.5,
-    color: GREEN_STAMP,
-    flexShrink: 0,
-  },
-  trustCardScore: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: GREEN_STAMP,
-  },
-  trustCardTotal: {
-    fontSize: 11,
-    color: MUTED,
-  },
-  trustBarBg: {
-    height: 4,
-    backgroundColor: 'rgba(45,106,79,0.12)',
-    borderRadius: 2,
-  },
-  trustBarFill: {
-    height: 4,
-    backgroundColor: GREEN_STAMP,
-    borderRadius: 2,
-  },
+  trustCard: { gap: 5, paddingVertical: 5 },
+  trustCardRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
+  trustCardLabel: { fontSize: 10, fontWeight: '700', letterSpacing: 0.7, color: brand.ink },
+  trustCardScore: { fontSize: 13, fontWeight: '800', color: brand.ink },
+  trustCardTotal: { fontSize: 12, color: MUTED, flexShrink: 1 },
+  trustBarBg: { height: 3, backgroundColor: brand.line, borderRadius: 2 },
+  trustBarFill: { height: 3, backgroundColor: brand.orange, borderRadius: 2 },
+  tagsRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  tagsText: { fontSize: 13, color: MUTED, flex: 1 },
+  locationRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  locationText: { fontSize: 13, color: MUTED, flex: 1 },
 
-  /* Interests tags */
-  tagsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  tagsText: {
-    fontSize: 13,
-    color: MUTED,
-    flex: 1,
-  },
-
-  /* Location */
-  locationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  locationText: {
-    fontSize: 13,
-    color: MUTED,
-    flex: 1,
-  },
-
-  /* Public follow */
   publicActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 4,
+    flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 14, paddingBottom: 14,
   },
   followPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
-    backgroundColor: INK,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 44,
+    paddingHorizontal: 14, paddingVertical: 7, borderRadius: 24, backgroundColor: brand.dark,
   },
-  followPillActive: {
-    backgroundColor: '#0D9B6F',
-  },
+  followPillActive: { backgroundColor: brand.strong },
   messagePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: PP.ink,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 44,
+    paddingHorizontal: 14, paddingVertical: 7, borderRadius: 24, backgroundColor: PP.paper,
+    borderWidth: 1, borderColor: brand.line,
   },
-  messagePillText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: PP.ink,
-  },
-  followPillText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#fff',
-  },
+  messagePillText: { fontSize: 13, fontWeight: '600', color: PP.ink, flexShrink: 1 },
+  followPillText: { fontSize: 13, fontWeight: '600', color: PP.paper, flexShrink: 1 },
 
-  /* ── Passport stamp + Bio — lower identity area ── */
   bioSection: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(184,151,78,0.25)',
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8,
+    paddingVertical: 10, marginHorizontal: 14, borderTopWidth: 1, borderTopColor: brand.line,
   },
-  stampWrap: {
-    opacity: 0.72,
-    marginTop: 2,
-  },
-  bioContent: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  bioText: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: INK,
-    fontStyle: 'italic',
-    opacity: 0.82,
-  },
-  addBioBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  addBioText: {
-    fontSize: 13,
-    color: MUTED,
-    fontWeight: '500',
-  },
-
-  /* World Traveler faded stamp — watermark behind content */
-  worldStamp: {
-    position: 'absolute',
-    top: 40,
-    right: 12,
-    opacity: 0.3,
-    transform: [{ rotate: '-14deg' }],
-    zIndex: 0,
-  },
-
-  /* Owner: primary Edit Profile button */
+  bioText: { flexGrow: 1, flexBasis: 142, fontSize: 14, lineHeight: 20, color: PP.ink, paddingVertical: 4 },
+  addBioBtn: { flexDirection: 'row', minHeight: 44, alignItems: 'center', gap: 6 },
+  addBioText: { fontSize: 14, color: brand.strong, fontWeight: '600', flexShrink: 1 },
   editProfileBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    minHeight: 44,
-    marginTop: 12,
-    borderRadius: 10,
-    backgroundColor: INK,
+    minHeight: 44, alignItems: 'center', justifyContent: 'center',
+    paddingHorizontal: 16, marginLeft: 'auto', borderRadius: 24, backgroundColor: brand.dark,
   },
-  editProfileText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: CREAM,
-  },
+  wideEdit: { width: '100%' },
+  editProfileText: { fontSize: 14, fontWeight: '700', color: brand.paper },
 });
 
-// ─── Stats row styles (separate section below the card) ───────────────────────
-
 const st = StyleSheet.create({
-  // Stats as a separate "ticket" card per the approved design.
-  section: {
-    marginHorizontal: 12,
-    marginTop: 10,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: PP.borderLight,
-    backgroundColor: PP.paper,
-  },
+  section: { marginHorizontal: 16 },
   statsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    paddingVertical: 12,
-    paddingHorizontal: 4,
+    flexDirection: 'row', justifyContent: 'space-around', paddingVertical: 14,
   },
-  statsWrap: { flexWrap: 'wrap', gap: 12 }, // larger words need a second row
-  statTicket: {
-    alignItems: 'center',
-    gap: 2,
-    minWidth: 44,
-  },
+  statsWrap: { flexWrap: 'wrap', gap: 12 },
+  statTicket: { alignItems: 'center', justifyContent: 'center', gap: 3, minWidth: 44, minHeight: 48 },
   statIconBg: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 2,
+    width: icon.s24, height: icon.s24, borderRadius: icon.s24 / 2, alignItems: 'center', justifyContent: 'center',
   },
-  statN: {
-    fontSize: 17,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-  },
-  statSkeleton: {
-    width: 30,
-    height: 20,
-    borderRadius: 5,
-    backgroundColor: '#E7E1D8',
-  },
-  statL: {
-    fontSize: 11,
-    color: MUTED,
-    fontWeight: '500',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
-  statUnderline: {
-    height: 2,
-    width: 18,
-    borderRadius: 1,
-    marginTop: 2,
-  },
+  statN: { fontSize: 21, fontWeight: '800', letterSpacing: -0.7, fontVariant: ['tabular-nums'] },
+  statSkeleton: { width: 30, height: 20, borderRadius: 5, backgroundColor: '#E7E6DF' },
+  statL: { fontSize: 12, color: MUTED, fontWeight: '500' },
 });

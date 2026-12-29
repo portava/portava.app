@@ -17,8 +17,8 @@ import { router } from 'expo-router';
 import EventsTabScreen from './events';
 import { NotificationBell } from '../../src/components/NotificationBell';
 import {
-  Plus, Users, CalendarDays, MapPin, CalendarClock,
-  ChevronRight, Check, X, Plane, Briefcase,
+  Plus, Users, CalendarDays, MapPin,
+  ChevronRight, Check, X, Briefcase,
 } from 'lucide-react-native';
 import { LayoverModeSheet } from '../../src/components/layover/LayoverModeSheet';
 import { AppHeader } from '../../src/components/ui/AppHeader';
@@ -26,7 +26,8 @@ import { Stamp } from '../../src/components/ui';
 import { useSession } from '../../src/context/SessionContext';
 import { useMyTrips, usePendingTripInvites } from '../../src/hooks/useBackend';
 import { useUnreadCounts } from '../../src/hooks/useMessaging';
-import { color, space, radius, type as t, shadow, avatar, icon } from '../../src/theme/tokens';
+import { brand } from '../../src/theme/brand';
+import { color, space, radius, type as t, shadow, icon } from '../../src/theme/tokens';
 import { acceptTripInvite, declineTripInvite, type TripInvite } from '../../src/services/trips';
 import { addEventToTrip, getEvent } from '../../src/services/events';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
@@ -41,6 +42,7 @@ import { useBlockedIds } from '../../src/context/BlockedIdsContext';
 import { TripCard } from '../../src/components/cards/TripCard';
 import { TripCardSkeleton } from '../../src/components/loading/TripCardSkeleton';
 import { EmptyState } from '../../src/components/ui/EmptyState'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { knownIdentityText } from '../../src/lib/identityLine.ts';
+import { PlanGlyph } from '../../src/components/ui/TravelGlyphs';
 import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
 
 function MeetupsShortcut({ count }: { count: number }) {
@@ -53,9 +55,7 @@ function MeetupsShortcut({ count }: { count: number }) {
       accessibilityRole="button"
     >
       <View>
-        <View style={styles.meetupsIcon}>
-          <CalendarClock size={18} color={color.onInk} />
-        </View>
+        <PlanGlyph type="events" />
         {label ? (
           <View style={styles.meetupsBadge}>
             <Text style={styles.meetupsBadgeText}>{label}</Text>
@@ -432,18 +432,17 @@ function TripsScreen() {
             </View>
 
             {/* Trip content */}
-            <View style={{ padding: space.lg, gap: space.lg }}>
+            <View style={{ padding: 22, gap: space.lg }}>
               <MeetupsShortcut count={meetupCount} />
 
               {/* Layover Mode quick-access banner */}
-              <Pressable accessibilityRole="button" style={styles.layoverBanner} onPress={() => setLayoverOpen(true)}>
-                <View style={styles.layoverBannerIcon}>
-                  <Plane size={18} color="#1565C0" />
-                </View>
+              <Pressable accessibilityRole="button" style={styles.meetupsCard} onPress={() => setLayoverOpen(true)}>
+                <PlanGlyph type="layover" />
                 <View style={styles.layoverBannerBody}>
                   <Text style={styles.layoverBannerTitle}>Layover Mode</Text>
-                  <Text style={styles.layoverBannerSub}>Plan your time, stay safe, find things to do →</Text>
+                  <Text style={styles.layoverBannerSub}>Find things to do before your next flight.</Text>
                 </View>
+                <ChevronRight size={18} color={color.mute} />
               </Pressable>
 
               {live && <PendingInvitesSection inbox={inbox} onAccepted={reload} />}
@@ -478,11 +477,11 @@ function TripsScreen() {
               ) : (
                 <Pressable accessibilityRole="button" style={styles.signInCta} onPress={() => router.push('/(auth)/sign-in' as any)}>
                   <Text style={styles.signInCtaTitle}>Sign in to see your trips</Text>
-                  <Text style={styles.signInCtaSub}>Log or plan a trip, track destinations, and share your travel story.</Text>
+                  <ChevronRight size={18} color={brand.ink} />
                 </Pressable>
               )}
               <Pressable accessibilityRole="button" style={styles.empty} onPress={() => router.push('/trip/new')}>
-                <Plus size={20} color={color.deep} />
+                <Plus size={20} color={brand.ink} />
                 <Text style={styles.emptyText}>Start a new trip</Text>
               </Pressable>
             </View>
@@ -608,37 +607,18 @@ const styles = StyleSheet.create({
   },
   addBannerTitle: { ...t.small, fontWeight: '700', color: color.ink },
   addBannerSub: { ...t.small, color: color.mute },
-  signInCta: {
-    alignItems: 'center',
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.lg,
-    padding: space.xl,
-    gap: space.sm,
-  },
-  signInCtaTitle: { ...t.bodyStrong, color: color.ink, fontSize: 15, textAlign: 'center' },
-  signInCtaSub: { ...t.small, color: color.mute, textAlign: 'center', lineHeight: 18 },
+  signInCta: { flexDirection: 'row', gap: 10, minHeight: 56, alignItems: 'center', justifyContent: 'center' },
+  signInCtaTitle: { ...t.bodyStrong, color: color.ink, flexShrink: 1 },
   newBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: color.ink, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill },
   newBtnText: { ...t.small, fontWeight: '700', color: color.onInk },
   meetupsCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    padding: space.md,
-    ...shadow.card,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  meetupsIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: color.deep,
-    alignItems: 'center',
-    justifyContent: 'center',
+    gap: space.lg,
+    paddingTop: 4,
+    paddingBottom: 20,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: brand.line,
   },
   meetupsText: {
     flex: 1,
@@ -680,8 +660,8 @@ const styles = StyleSheet.create({
   title: { ...t.title, color: color.ink },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   meta: { ...t.small, color: color.mute },
-  empty: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, padding: space.xl, borderRadius: radius.lg, borderWidth: 1.5, borderColor: color.haze, borderStyle: 'dashed' },
-  emptyText: { ...t.body, color: color.deep, fontWeight: '600' },
+  empty: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, padding: space.lg, borderRadius: radius.pill, backgroundColor: brand.orange },
+  emptyText: { ...t.bodyStrong, color: brand.ink },
   state: { padding: space.xxl, alignItems: 'center' },
   stateText: { ...t.small, color: color.mute },
   bigEmpty: { alignItems: 'center', gap: space.sm, padding: space.xxl, backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze },
@@ -733,11 +713,9 @@ const styles = StyleSheet.create({
     backgroundColor: color.ink,
   },
   inviteBtnAcceptText: { ...t.small, color: color.onInk, fontWeight: '700' },
-  layoverBanner: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#E3F2FD', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: '#BBDEFB' },
-  layoverBannerIcon: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#BBDEFB' },
   layoverBannerBody: { flex: 1, gap: 1 },
-  layoverBannerTitle: { fontSize: 14, fontWeight: '700', color: '#0D47A1' },
-  layoverBannerSub: { fontSize: 12, fontWeight: '400', color: '#1565C0', opacity: 0.85 },
+  layoverBannerTitle: { ...t.bodyStrong, color: brand.ink },
+  layoverBannerSub: { ...t.small, color: brand.secondary },
 
   segControl: {
     flexDirection: 'row',
@@ -751,7 +729,7 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   segBtn: {
-    flex: 1,
+    flex: 1, minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 10,

@@ -176,14 +176,14 @@ it('keeps Passport follow, message and menu callbacks separate from name navigat
 });
 
 it('keeps owner camera and edit controls outside the identity link', async () => {
-  const onChangeCover = jest.fn();
+  const onChangeAvatar = jest.fn();
   const onEditProfile = jest.fn();
   const result = await render(
-    <PassportIdentityCard profile={profile} isOwner onChangeCover={onChangeCover} onEditProfile={onEditProfile} />,
+    <PassportIdentityCard profile={profile} isOwner onChangeAvatar={onChangeAvatar} onEditProfile={onEditProfile} />,
   );
   await fireEvent.press(result.getByLabelText('Change profile photo'));
   await fireEvent.press(result.getByText('Edit Profile'));
-  expect(onChangeCover).toHaveBeenCalledTimes(1);
+  expect(onChangeAvatar).toHaveBeenCalledTimes(1);
   expect(onEditProfile).toHaveBeenCalledTimes(1);
   expect(router.push).not.toHaveBeenCalled();
 });

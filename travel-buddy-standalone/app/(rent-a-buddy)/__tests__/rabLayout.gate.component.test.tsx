@@ -83,8 +83,9 @@ describe('(rent-a-buddy) layout gate', () => {
   it('unknown: an error with retry, not the off state', async () => {
     mockState = 'unknown';
     const { getByText, queryByTestId } = await render(<RentABuddyLayout />);
-    expect(getByText("Couldn't check whether Rent a Buddy is on")).toBeTruthy();
-    expect(getByText('Try again')).toBeTruthy();
+    expect(getByText("Can’t reach Rent a Buddy")).toBeTruthy();
+    await fireEvent.press(getByText('Try again'));
+    expect(mockRetry).toHaveBeenCalledTimes(1);
     expect(queryByTestId('rab-layout-gate')).toBeNull();
   });
 

@@ -28,6 +28,7 @@ import type { AnimatedStyle } from 'react-native-reanimated';
 import type { ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, X, MoreHorizontal } from 'lucide-react-native';
+import { brand } from '../../theme/brand.ts';
 import { color, space, radius, type as t, maxTextScale } from '../../theme/tokens.ts';
 
 /** Exported so overlay consumers (e.g. media mode selector) can offset content. */
@@ -76,6 +77,8 @@ export interface AppHeaderSearchProps {
 export interface AppHeaderProps {
   variant: AppHeaderVariant;
   title?: string;
+  /** Optional leading mark in the primary header. */
+  titleMark?: React.ReactNode;
   /** Secondary line shown below the title (primary and detail only). */
   subtitle?: string;
   /**
@@ -102,6 +105,7 @@ export interface AppHeaderProps {
 export function AppHeader({
   variant,
   title,
+  titleMark,
   subtitle,
   onBack,
   rightActions = [],
@@ -148,6 +152,7 @@ export function AppHeader({
   );
 
   // ── Helpers ───────────────────────────────────────────────────────────────
+  const slotStyle = variant === 'primary' ? [s.actionSlot, s.primaryAction] : s.actionSlot;
   const renderActions = (overflowIconColor: string = color.ink) => (
     <View style={s.actionsRow}>
       {rightActions.slice(0, 3).map((action, i) =>
@@ -158,17 +163,17 @@ export function AppHeader({
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={action.accessibilityLabel}
-            style={s.actionSlot}
+            style={slotStyle}
           >
             {action.icon}
           </Pressable>
         ) : (
-          <View key={i} style={s.actionSlot}>{action.icon}</View>
+          <View key={i} style={slotStyle}>{action.icon}</View>
         )
       )}
       {hasOverflow && (
         <Pressable
-          style={s.actionSlot}
+          style={slotStyle}
           onPress={() => setOverflowOpen(true)}
           hitSlop={8}
           accessibilityRole="button"
@@ -194,7 +199,8 @@ export function AppHeader({
     const primaryInner = (
       <View style={[s.primary, { paddingTop: insets.top + space.sm }]}>
         <View style={s.primaryRow}>
-          <Text style={s.primaryTitle} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.title}>{title}</Text>
+          {titleMark}
+          <Text accessibilityRole="header" style={s.primaryTitle} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.title}>{title}</Text>
           {renderActions()}
         </View>
         {subtitle ? <Text style={s.subtitle}>{subtitle}</Text> : null}
@@ -338,10 +344,9 @@ const s = StyleSheet.create({
   // ── primary ───────────────────────────────────────────────────────────────
   primary: {
     backgroundColor: color.paper,
-    paddingHorizontal: space.lg,
-    paddingBottom: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
+    paddingLeft: 22,
+    paddingRight: 12,
+    paddingBottom: space.md,
   },
   primaryRow: {
     flexDirection: 'row',
@@ -351,11 +356,11 @@ const s = StyleSheet.create({
   },
   primaryTitle: {
     flex: 1,
-    fontSize: 28,
-    lineHeight: 34,
+    fontSize: 27,
+    lineHeight: 36,
     fontWeight: '800',
-    letterSpacing: -0.6,
-    color: color.ink,
+    letterSpacing: -0.9,
+    color: brand.ink,
   },
   subtitle: {
     ...t.small,
@@ -400,7 +405,10 @@ const s = StyleSheet.create({
   actionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: 0,
+  },
+  primaryAction: {
+    width: 44, height: 44,
   },
   actionSlot: {
     width: 36,
@@ -426,7 +434,7 @@ const s = StyleSheet.create({
   searchInput: {
     flex: 1,
     height: 36,
-    borderRadius: radius.sm,
+    borderRadius: radius.lg,
     backgroundColor: color.haze,
     paddingHorizontal: space.md,
     fontSize: 15,
@@ -434,7 +442,7 @@ const s = StyleSheet.create({
     color: color.ink,
   },
   cancelBtn: { paddingVertical: space.xs },
-  cancelText: { ...t.bodyStrong, color: color.signal },
+  cancelText: { ...t.bodyStrong, color: brand.strong },
 
   // ── overlay ───────────────────────────────────────────────────────────────
   overlayOuter: {

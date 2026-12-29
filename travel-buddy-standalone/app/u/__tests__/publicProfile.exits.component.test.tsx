@@ -209,7 +209,7 @@ jest.setTimeout(20000);
 const HERE = '/u/traveler42';
 const STACKS = {
   'with history': { before: ['/wall', '/search', HERE], after: ['/wall', '/search'] },
-  'on an empty stack': { before: [HERE], after: ['/(tabs)/'] },
+  'on an empty stack': { before: [HERE], after: ['/(tabs)'] },
 };
 type Opened = keyof typeof STACKS;
 const opened = Object.keys(STACKS) as Opened[];

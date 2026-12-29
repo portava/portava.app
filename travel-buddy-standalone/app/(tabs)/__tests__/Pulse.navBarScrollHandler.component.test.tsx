@@ -1,6 +1,7 @@
 /** Navigation and inset contracts for the bounded Pulse overview. */
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { render, fireEvent } from '@testing-library/react-native';
 
 // ── Safe-area ─────────────────────────────────────────────────────────────────
 // bottom: 34 (iPhone 14 home indicator) so useBottomInset() === 96 + 34 = 130.
@@ -36,7 +37,7 @@ jest.mock('../../../src/hooks/useNavBarCollapse', () => ({
 }));
 
 // ── Location ──────────────────────────────────────────────────────────────────
-// NOTE: intentional stub — not under test here.
+const mockOpenCityPicker = jest.fn();
 jest.mock('../../../src/context/LocationContext', () => ({
   useLocationContext: () => ({
     resolvedLocation: null,
@@ -47,7 +48,7 @@ jest.mock('../../../src/context/LocationContext', () => ({
       coords: null,
     },
     showCityPicker: false,
-    openCityPicker: jest.fn(),
+    openCityPicker: mockOpenCityPicker,
     closeCityPicker: jest.fn(),
     isLoading: false,
     setSessionLocation: jest.fn(),
@@ -215,6 +216,14 @@ function flattenStyle(style: any): Record<string, any> {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('Pulse screen — nav-bar clearance architecture (standalone)', () => {
+  it('opens the destination picker and messages from the overview', async () => {
+    const view = await render(<Pulse />);
+    await fireEvent.press(view.getByLabelText('Choose a city to see local events'));
+    expect(mockOpenCityPicker).toHaveBeenCalledTimes(1);
+    await fireEvent.press(view.getByLabelText('Messages'));
+    expect(router.push).toHaveBeenCalledWith('/(tabs)/messages');
+  });
+
   it('lets the overview scroll without collapsing the navigation bar', async () => {
     const screen = await render(<Pulse />);
     expect(screen.getByTestId('pulse-overview').props.onScroll).toBeUndefined();

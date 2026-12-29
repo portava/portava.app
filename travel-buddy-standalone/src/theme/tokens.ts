@@ -56,9 +56,9 @@ export const font = {
 } as const;
 
 export const type = {
-  hero: { fontSize: 30, lineHeight: 32, fontWeight: '800', letterSpacing: -0.8 },
-  title: { fontSize: 22, lineHeight: 26, fontWeight: '800', letterSpacing: -0.5 },
-  heading: { fontSize: 18, lineHeight: 23, fontWeight: '700', letterSpacing: -0.3 },
+  hero: { fontSize: 30, lineHeight: 32, fontWeight: '800', letterSpacing: -1.1 },
+  title: { fontSize: 22, lineHeight: 26, fontWeight: '800', letterSpacing: -0.75 },
+  heading: { fontSize: 18, lineHeight: 23, fontWeight: '700', letterSpacing: -0.45 },
   body: { fontSize: 15, lineHeight: 22, fontWeight: '400' },
   bodyStrong: { fontSize: 15, lineHeight: 22, fontWeight: '600' },
   small: { fontSize: 13, lineHeight: 18, fontWeight: '400' },
@@ -68,8 +68,8 @@ export const type = {
 export const shadow = {
   card: {
     shadowColor: '#11110F',
-    shadowOpacity: 0.08,
-    shadowRadius: 16,
+    shadowOpacity: 0.055,
+    shadowRadius: 12,
     shadowOffset: { width: 0, height: 6 },
     elevation: 3,
   },
@@ -108,9 +108,9 @@ export const icon = { s14: 14, s16: 16, s18: 18, s20: 20, s22: 22, s24: 24, s26:
  * role. Use these instead of hardcoded fontSize/lineHeight/fontWeight values.
  */
 export const typography = {
-  display:      { fontSize: 30, lineHeight: 32, fontWeight: '800' as const, letterSpacing: -0.8 },
-  pageTitle:    { fontSize: 22, lineHeight: 26, fontWeight: '800' as const, letterSpacing: -0.5 },
-  sectionTitle: { fontSize: 18, lineHeight: 23, fontWeight: '700' as const, letterSpacing: -0.3 },
+  display:      { fontSize: 30, lineHeight: 32, fontWeight: '800' as const, letterSpacing: -1.1 },
+  pageTitle:    { fontSize: 22, lineHeight: 26, fontWeight: '800' as const, letterSpacing: -0.75 },
+  sectionTitle: { fontSize: 18, lineHeight: 23, fontWeight: '700' as const, letterSpacing: -0.45 },
   cardTitle:    { fontSize: 15, lineHeight: 20, fontWeight: '700' as const },
   body:         { fontSize: 15, lineHeight: 22, fontWeight: '400' as const },
   supporting:   { fontSize: 14, lineHeight: 20, fontWeight: '400' as const },

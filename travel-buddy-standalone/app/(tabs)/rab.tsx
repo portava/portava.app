@@ -5,5 +5,5 @@ import { useBottomInset } from '../../src/hooks/useBottomInset';
 
 export default function RentABuddyTab() {
   const bottomInset = useBottomInset();
-  return <RentABuddyGate><RentABuddyLanding tabBottomInset={bottomInset} /></RentABuddyGate>;
+  return <RentABuddyGate tabBottomInset={bottomInset}><RentABuddyLanding tabBottomInset={bottomInset} /></RentABuddyGate>;
 }

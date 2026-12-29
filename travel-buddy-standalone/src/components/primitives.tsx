@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronRight, SlidersHorizontal, AlertCircle, RefreshCw } from 'lucide-react-native';
+import { brand } from '../theme/brand.ts';
 import { color, space, radius, type as t, shadow, icon, layout, avatar } from '../theme/tokens.ts';
 
 /**
@@ -175,10 +176,10 @@ const shell = StyleSheet.create({
 
 const sh = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, marginTop: space.xl, marginBottom: space.md },
-  kicker: { fontFamily: 'Courier', fontSize: 11, color: color.deep, letterSpacing: 1.5, fontWeight: '700', marginBottom: 2 },
+  kicker: { fontSize: 10, color: brand.strong, letterSpacing: 1.4, fontWeight: '700', marginBottom: 2 },
   title: { ...t.title, color: color.ink, fontSize: 20 },
-  action: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  actionText: { ...t.small, color: color.signal, fontWeight: '700' },
+  action: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 2 },
+  actionText: { ...t.small, color: brand.strong, fontWeight: '700' },
 });
 
 const card = StyleSheet.create({
@@ -186,18 +187,18 @@ const card = StyleSheet.create({
 });
 
 const chip = StyleSheet.create({
-  base: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  active: { backgroundColor: color.signal, borderColor: color.signal },
+  base: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
+  active: { backgroundColor: color.ink, borderColor: color.ink },
   text: { ...t.small, fontWeight: '700', color: color.ink },
   textActive: { color: color.onInk },
 });
 
-const btnBase = { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: space.lg, paddingVertical: space.md, borderRadius: radius.md } as ViewStyle;
+const btnBase = { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: 48, borderRadius: radius.pill } as ViewStyle;
 const btn = {
   base: btnBase,
   text: { ...t.bodyStrong }, full: { width: '100%', flexShrink: 1 } as ViewStyle, // the whole width when alone, equal parts side by side; in a column `flex: 1` leaves a phone no height for the label
-  primary: { box: { backgroundColor: color.signal } as ViewStyle, text: { color: color.onInk } },
-  secondary: { box: { borderWidth: 1.5, borderColor: color.signal, backgroundColor: color.paperRaised } as ViewStyle, text: { color: color.signal } },
+  primary: { box: { backgroundColor: brand.strong } as ViewStyle, text: { color: color.onInk } },
+  secondary: { box: { borderWidth: 1.5, borderColor: brand.strong, backgroundColor: color.paperRaised } as ViewStyle, text: { color: brand.strong } },
   ghost: { box: { borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised } as ViewStyle, text: { color: color.ink } },
 };
 
@@ -213,11 +214,11 @@ const fb = StyleSheet.create({
 });
 
 const st = StyleSheet.create({
-  empty: { marginHorizontal: space.lg, padding: space.xl, borderRadius: radius.md, borderWidth: 1, borderStyle: 'dashed', borderColor: color.haze, alignItems: 'center', gap: space.sm },
-  emptyTitle: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
-  emptySub: { ...t.small, color: color.mute, textAlign: 'center' },
-  emptyBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: color.signal, borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.sm, marginTop: space.xs },
-  emptyBtnText: { ...t.small, fontWeight: '800', color: color.onInk },
+  empty: { marginHorizontal: space.lg, padding: space.xl, alignItems: 'center', gap: space.sm },
+  emptyTitle: { ...t.heading, color: color.ink, textAlign: 'center' },
+  emptySub: { ...t.body, fontSize: 15, color: color.mute, textAlign: 'center' },
+  emptyBtn: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 46, backgroundColor: color.ink, borderRadius: radius.pill, paddingHorizontal: space.xl, paddingVertical: space.sm, marginTop: space.xs },
+  emptyBtnText: { ...t.bodyStrong, color: color.onInk },
   center: { padding: space.xxl, alignItems: 'center', gap: space.md },
   loadingText: { ...t.small, color: color.mute },
 });

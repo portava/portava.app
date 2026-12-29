@@ -15,6 +15,8 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Image, ActivityIndicator, Pressable, Alert, StyleSheet } from 'react-native'; import { avatarImageUri } from '../../../src/lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
+import { useLocalSearchParams } from 'expo-router';
+import { markProfileStale } from '../../../src/hooks/usePassport';
 import { Camera, ImagePlus } from 'lucide-react-native';
 import { renderAvatarImage, renderCoverImage, MAX_ORIGINAL_BYTES, ImageStripFailedError } from '../../../src/lib/imageRender';
 import {
@@ -40,8 +42,9 @@ export default function PhotosScreen() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
-  const [avatarSheetVisible, setAvatarSheetVisible] = useState(false);
-  const [coverSheetVisible, setCoverSheetVisible] = useState(false);
+  const { pick } = useLocalSearchParams<{ pick?: string }>();
+  const [avatarSheetVisible, setAvatarSheetVisible] = useState(pick === 'avatar');
+  const [coverSheetVisible, setCoverSheetVisible] = useState(pick === 'cover');
 
   const [avatarUri, setAvatarUri] = useState<string | null>(null);
   const [coverUri, setCoverUri] = useState<string | null>(null);
@@ -200,6 +203,7 @@ export default function PhotosScreen() {
       // Reset composer state after successful save
       avatarComposer.clearAll();
       coverComposer.clearAll();
+      markProfileStale();
       savedThenBack();
     } finally {
       setPhotoPhase('idle');

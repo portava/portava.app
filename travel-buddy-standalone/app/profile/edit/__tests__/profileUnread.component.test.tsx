@@ -21,9 +21,11 @@ import TravelProfile from '../travel-profile.tsx';
 import { getMyProfile, updateMyProfile } from '../../../../src/services/profile.ts';
 import { fetchPreferences, patchPreferences } from '../../../../src/services/intelligence.ts';
 
+let mockPick: string | undefined;
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { push: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) },
+  useLocalSearchParams: () => ({ pick: mockPick }),
   useNavigation: () => ({ addListener: () => jest.fn() }),
 }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -72,6 +74,7 @@ const FAILED = 'This page could not be loaded. Nothing you saved was changed.';
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPick = undefined;
   readPrefs.mockResolvedValue({ ok: true, data: { explicit: null } });
 });
 
@@ -116,4 +119,16 @@ it('Travel Profile shows no preferences of its own making, and sends none', asyn
   await waitFor(() => expect(screen.queryByText(FAILED)).toBeNull());
   expect(screen.getAllByText(/packed/i).length).toBeGreaterThan(0);
   expect(savePrefs).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['avatar', 'Profile photo', 'Cover photo'],
+  ['cover', 'Cover photo', 'Profile photo'],
+])('opens only the %s picker when arriving from Passport', async (pick, shown, hidden) => {
+  mockPick = pick;
+  read.mockResolvedValue({ ok: true, data: PROFILE });
+  await render(<Photos />);
+  expect(await screen.findByText(shown)).toBeTruthy();
+  expect(screen.queryByText(hidden)).toBeNull();
+  expect(save).not.toHaveBeenCalled();
 });

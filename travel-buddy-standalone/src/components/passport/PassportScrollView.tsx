@@ -4,7 +4,7 @@ import { FlatList, type ScrollViewProps } from 'react-native';
 type Props = React.PropsWithChildren<Pick<ScrollViewProps,
   'style' | 'contentContainerStyle' | 'onScroll' | 'scrollEventThrottle'
   | 'showsVerticalScrollIndicator' | 'refreshControl' | 'testID'
->>;
+> & { scrollRef?: React.Ref<FlatList<{ key: string }>> }>;
 
 // The page is a single stable cell. React Native forwards the real viewport
 // and scroll offset to its nested vertical lists and remeasures them when
@@ -12,9 +12,9 @@ type Props = React.PropsWithChildren<Pick<ScrollViewProps,
 // handler independent. Only the card rows need to be recycled.
 const PAGE = [{ key: 'passport' }];
 
-export function PassportScrollView({ children, ...props }: Props) {
+export function PassportScrollView({ children, scrollRef, ...props }: Props) {
   return (
-    <FlatList keyboardShouldPersistTaps="handled"
+    <FlatList ref={scrollRef} keyboardShouldPersistTaps="handled"
       {...props}
       data={PAGE}
       renderItem={() => <>{children}</>}

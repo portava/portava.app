@@ -11,7 +11,7 @@
 
 import React from 'react';
 import { Dimensions, StyleSheet, type View } from 'react-native';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { PassportIdentityCard, PassportStatsRow } from '../PassportIdentityCard.tsx';
 
 // ── react-native-svg stub ─────────────────────────────────────────────────────
@@ -167,7 +167,7 @@ it.each([[1, 1], [2, 2], [3.1, 2]])('at text size %s the name has %s line(s), an
     const name = screen.getByText('Test User').props;
     expect(name.numberOfLines).toBe(lines);
     expect(name.maxFontSizeMultiplier).toBeLessThanOrEqual(1.8);
-  } finally { Dimensions.set({ window: usual, screen: screenSize }); }
+  } finally { await act(async () => { Dimensions.set({ window: usual, screen: screenSize }); }); }
 });
 
 it.each([[1, undefined], [3.1, 'wrap']])('at text size %s the counters stand in one row or take a second', async (fontScale, wrap) => {
@@ -178,5 +178,5 @@ it.each([[1, undefined], [3.1, 'wrap']])('at text size %s the counters stand in 
     let row: any = screen.getByText('Trips');
     while (row && StyleSheet.flatten(row.props?.style)?.flexDirection !== 'row') row = row.parent;
     expect(StyleSheet.flatten(row.props.style).flexWrap).toBe(wrap);
-  } finally { Dimensions.set({ window: usual, screen: screenSize }); }
+  } finally { await act(async () => { Dimensions.set({ window: usual, screen: screenSize }); }); }
 });

@@ -3,6 +3,7 @@ import { Alert } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope';
+import { router } from 'expo-router';
 import Events from '../events';
 
 let mockViewer = 'initial';
@@ -88,6 +89,18 @@ beforeEach(async () => {
   mockDrafts.mockResolvedValue({ ok: true, data: { drafts: [] } });
 });
 afterEach(() => jest.restoreAllMocks());
+
+it('gives signed-out travelers a direct sign-in button and keeps browse and create reachable', async () => {
+  mockViewer = '';
+  setDiscoveryViewerFromSession(null);
+  const view = await render(<Events />);
+  await fireEvent.press(await view.findByRole('button', { name: 'Sign in' }));
+  expect(router.push).toHaveBeenLastCalledWith('/(auth)/sign-in');
+  await fireEvent.press(view.getByText('Browse all events'));
+  expect(router.push).toHaveBeenLastCalledWith('/events/list');
+  await fireEvent.press(view.getByLabelText('Create event'));
+  expect(router.push).toHaveBeenLastCalledWith('/events/create');
+});
 
 it('shows what the viewer hosted or went to in its own section, and says when that could not be read', async () => {
   mockMine.mockImplementation(async (_limit, _context, past) => (past ? rows('Last week', 'Friday') : rows('Friday'))); // an older server sends both

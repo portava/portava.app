@@ -62,6 +62,7 @@ const styles = StyleSheet.create({
   title: {
     ...typography.sectionTitle,
     color: color.ink,
+    letterSpacing: -0.6,
     textAlign: 'center',
   },
   description: {
@@ -72,7 +73,9 @@ const styles = StyleSheet.create({
   },
   btn: {
     marginTop: space.sm,
-    backgroundColor: color.signal,
+    backgroundColor: color.ink,
+    minHeight: 48,
+    justifyContent: 'center',
     borderRadius: radius.pill,
     paddingHorizontal: space.xl,
     paddingVertical: space.sm + 2,

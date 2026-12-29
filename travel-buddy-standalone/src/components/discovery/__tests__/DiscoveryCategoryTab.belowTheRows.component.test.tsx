@@ -21,9 +21,10 @@ jest.mock('../../selectors/GlobalPlacePicker', () => ({ POPULAR: [], GlobalPlace
 
 const asked = getDiscoveryPlaces as jest.Mock;
 let tree: TestRenderer.ReactTestRenderer;
-const open = (destination: string) => act(async () => {
+const open = (destination: string, pick = jest.fn(), away = jest.fn()) => act(async () => {
   tree = TestRenderer.create(
     <DiscoveryCategoryTab category="places" destination={destination} onSelectPlace={jest.fn()} onAddToPlan={jest.fn()}
+      onPickDestination={pick} onAwayFromTop={away}
       listTopInset={300} bottomInset={110} mapBottomInset={154} />,
   );
 });
@@ -39,6 +40,19 @@ it('the cities to choose from stand below the rows and above the tab bar', async
   await open('');
   expect(says('Barcelona')).toBe(true);
   expect(free()).toEqual({ above: true, below: true, fills: true });
+});
+
+it('hides the floating rows on scroll, restores them at the top and picks the tapped city', async () => {
+  const pick = jest.fn();
+  const away = jest.fn();
+  await open('', pick, away);
+  const scroll = tree.root.findByType(ScrollView);
+  act(() => scroll.props.onScroll({ nativeEvent: { contentOffset: { y: 28 } } }));
+  expect(away).toHaveBeenLastCalledWith(true);
+  act(() => scroll.props.onScroll({ nativeEvent: { contentOffset: { y: 0 } } }));
+  expect(away).toHaveBeenLastCalledWith(false);
+  act(() => tree.root.findByProps({ accessibilityRole: 'button' }).props.onPress());
+  expect(pick).toHaveBeenCalledWith({ id: 'b', name: 'Barcelona' });
 });
 
 it.each([

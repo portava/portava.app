@@ -4,16 +4,20 @@ import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/
 import { currentDiscoveryScope } from '../../src/services/discoveryViewerScope.ts';
 import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 import {
-  View, Text, Pressable, ScrollView, StyleSheet, Platform, TextInput,
+  View, Text, Pressable, ScrollView, StyleSheet, Platform, TextInput, useWindowDimensions,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { brand } from '../../src/theme/brand.ts';
+import { TiltWord } from '../../src/components/ui/TiltWord.tsx';
+import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router'; import { closeThenNavigate } from '../../src/lib/deferredNavigate.ts';
 import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey'; import { useUnderShareSheet } from '../../src/hooks/useUnderShareSheet';
 import { readCompassPlace } from '../../src/services/compass';
 import {
   Compass, Sparkles, MapPin, Coffee, Moon, Activity,
-  Calendar, Waves, Navigation, Plane, Users, Hash, PlusCircle,
-  SlidersHorizontal, ChevronDown, X, Search, Trophy,
+  Calendar, Waves, Navigation, Plane, Users, Hash, Plus,
+  SlidersHorizontal, ArrowUpRight, X, Search,
 } from 'lucide-react-native';
 import { getTrendingHashtags, type TrendingHashtag } from '../../src/services/hashtag'; import { DiscoveryExploreLinks } from '../../src/features/discovery/DiscoveryExploreLinks.tsx';
 import { getFeaturedHub } from '../../src/services/featured';
@@ -31,7 +35,7 @@ import { DiscoveryIntentModeSelector, useDiscoveryIntentModeCapability } from '.
 import { DestinationBar } from '../../src/components/discovery/DestinationBar';
 import { usePlanPicker, type PlanPickerSource } from '../../src/components/PlanPickerController';
 import { listMyTrips } from '../../src/services/trips';
-import { color, space, radius, type as t, maxTextScale } from '../../src/theme/tokens';
+import { color, space, radius, type as t, maxTextScale, icon } from '../../src/theme/tokens';
 import { useSession } from '../../src/context/SessionContext';
 import { useLocationContext } from '../../src/context/LocationContext';
 import { ManualCityPicker } from '../../src/components/ManualCityPicker';
@@ -105,6 +109,8 @@ const DEST_DEBOUNCE_MS = 400;
 
 function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   const insets = useSafeAreaInsets();
+  const { width, height, fontScale } = useWindowDimensions();
+  const compact = width < 360 || fontScale > 1.15;
   const bottomInset = useLayoverAwareBottomInset();
   const [layoverEntryHeight, setLayoverEntryHeight] = useState(44);
   const { isAuthed } = useSession();
@@ -149,7 +155,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   // made it a bug report rather than a shrug.
   //
   // Empty is a supported state on both sides of this value: DestinationBar
-  // renders "Pick a destination" (DestinationBar.tsx:21) and
+  // offers the city picker and
   // DiscoveryCategoryTab renders NoDestinationView (DiscoveryCategoryTab.tsx:585).
   const [destination, setDestination] = useState(
     () => linkedCity || locationState.place.city || ''
@@ -466,12 +472,6 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
     saveSortForCategory(AsyncStorage, activeTab, f.sortBy ?? null);
   }, [activeTab]);
 
-  const handleResetFilters = useCallback(() => {
-    const defaults: DiscoveryFilters = { radiusKm: 10, openNow: false, minRating: null };
-    setActiveFilters(defaults);
-    removeDiscoveryFilters(AsyncStorage);
-  }, []);
-
   /**
    * Set to true when the user taps the Nearest chip while location is
    * unavailable. When coords subsequently arrive, the sort is applied
@@ -503,6 +503,23 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
    * render a "Locating…" pending visual while GPS is resolving.
    */
   const [nearestLocating, setNearestLocating] = useState(false);
+
+  const handleResetFilters = useCallback(() => {
+    // A location fix arriving after reset must not switch the sort back on.
+    nearestIntentPending.current = false;
+    if (nearestTimeoutRef.current) clearTimeout(nearestTimeoutRef.current);
+    if (nearestMsgTimerRef.current) clearTimeout(nearestMsgTimerRef.current);
+    setNearestLocating(false);
+    setNearestGpsMessage(null);
+    setContextMode('in_city');
+    setIntentMode(null);
+    setAgeFilter('any');
+    setCustomAgeRange({ min: null, max: null });
+    setDebouncedAgeRange({ min: null, max: null });
+    setActiveFilters({ radiusKm: 10, openNow: false, minRating: null });
+    removeDiscoveryFilters(AsyncStorage);
+    saveSortForCategory(AsyncStorage, activeTab, null);
+  }, [activeTab]);
 
   const handleNearestUnavailable = useCallback(() => {
     if (locationState.permissionStatus === 'denied') {
@@ -637,9 +654,11 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
       isFirstAgeRender.current = false;
       return;
     }
-    if (ageFilter === 'custom') {
-      setCountsLoading(true);
+    if (ageFilter !== 'custom') {
+      ageDebounceRef.current = null;
+      return;
     }
+    setCountsLoading(true);
     if (ageDebounceRef.current) clearTimeout(ageDebounceRef.current);
     ageDebounceRef.current = setTimeout(() => {
       ageDebounceRef.current = null;
@@ -822,9 +841,6 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
     setManualCity(place).catch(() => {});
   }, [setManualCity]);
 
-  // ── Map vs list mode ─────────────────────────────────────────────────────
-  const isMapMode = viewMode === 'map' || activeTab === 'for_you';
-
   // ── Filter badge count (all 7 dimensions) ─────────────────────────────────
   const totalActiveFilters = [
     contextMode !== 'in_city',
@@ -840,47 +856,59 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   return (
     <SectionErrorBoundary label="DiscoveryHub" fullScreen>
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      {/* ── Search entry bar ── */}
-      <Pressable
-        style={styles.searchEntryBar}
-        onPress={() => router.push({ pathname: '/search', params: { q: '', type: 'all' } } as any)}
-        accessible
-        accessibilityRole="search"
-        accessibilityLabel="Open search"
-      >
-        <Search size={15} color={color.mute} />
-        <Text style={styles.searchEntryText} numberOfLines={1}>
-          Search travelers, trips, events, places, or hashtags
-        </Text>
-      </Pressable>
-
-      {/* ── Header ── */}
       <View style={styles.header}>
-        <Compass size={20} color={color.signal} />
-        <Text style={styles.headerTitle} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>Discover</Text>
-        <View style={{ flex: 1 }} />
-        <DestinationBar destination={destination} onSelectPlace={handleSelectPlaceFromBar} />
+        <Text accessibilityRole="header" style={[styles.headerTitle, compact && styles.compactTitle]} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.tight}
+          adjustsFontSizeToFit minimumFontScale={0.7}>Discover</Text>
+        <DestinationBar compact={compact} destination={destination} onSelectPlace={handleSelectPlaceFromBar} />
         {isAuthed && (
           <Pressable accessibilityRole="button" accessibilityLabel="Submit a place"
             testID="submit-place-btn"
-            style={styles.sharePlaceBtn}
+            style={({ pressed }) => [styles.sharePlaceBtn, pressed && styles.pressed]}
             onPress={() => setSubmitPlaceOpen(true)}
-            hitSlop={8}
           >
-            <PlusCircle size={16} color={color.signal} />
+            <Plus size={22} color={brand.paper} />
           </Pressable>
         )}
       </View>
 
+      <View style={styles.searchEntryBar}>
+        <Pressable
+          style={({ pressed }) => [styles.searchLink, pressed && styles.pressed]}
+          onPress={() => router.push({ pathname: '/search', params: { q: '', type: 'all' } } as any)}
+          accessible
+          accessibilityRole="search"
+          accessibilityLabel="Open search"
+          accessibilityHint="Search travelers, trips, events, places, or hashtags"
+        >
+          <Search size={19} color={brand.ink} />
+          <Text style={styles.searchEntryText} numberOfLines={1}>{compact ? 'Search Rumazi' : 'Search places, trips and people'}</Text>
+        </Pressable>
+        <View style={styles.tabDivider} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Discovery filters" accessibilityState={{ expanded: filtersExpanded }} accessibilityValue={{ text: `${totalActiveFilters} active` }}
+          testID="discovery-filters-toggle"
+          style={({ pressed }) => [styles.filtersTabBtn, pressed && styles.pressed]}
+          onPress={() => setFiltersExpanded((v) => !v)}
+        >
+          {filtersExpanded
+            ? <X size={20} color={brand.ink} />
+            : <SlidersHorizontal size={19} color={hasNonDefaultFilters ? brand.strong : brand.ink} />}
+          {totalActiveFilters > 0 && (
+            <View testID="discovery-filters-badge" style={styles.filtersTabBtnBadge}>
+              <Text style={styles.filtersTabBtnBadgeText}>{totalActiveFilters}</Text>
+            </View>
+          )}
+        </Pressable>
+      </View>
+
       {/* ── Content area: map fills edge-to-edge, chrome floats on top ── */}
       {compassStatus && <View style={styles.header}>
-        <Text accessibilityLiveRegion="polite" style={styles.headerTitle}>
+        <Text accessibilityLiveRegion="polite" style={styles.placeStatus}>
           {compassStatus === 'loading' ? 'Checking place…' : 'Place unavailable'}
         </Text>
         {compassStatus === 'unavailable' && compassRequest &&
           <SmallButton label="Try again" onPress={() => setCompassRequest({ ...compassRequest })} />}
         <Pressable accessibilityRole="button" accessibilityLabel="Dismiss place" onPress={closePlace} hitSlop={{ top: 12, right: 16, bottom: 12, left: 8 }}>
-          <X size={20} color={color.ink} />
+          <X size={20} color={brand.ink} />
         </Pressable>
       </View>}
       <View style={styles.contentArea}>
@@ -946,51 +974,31 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
           onLayout={(e) => setTabRowHeight(e.nativeEvent.layout.height)}
         >
 
-          {/* Tab bar row — semi-transparent over map, solid over list */}
-          <View
-            style={[styles.tabRow, filtersExpanded ? styles.tabRowSolid : styles.tabRowSemi]}
-            pointerEvents="auto"
-          >
-            <Pressable accessibilityRole="button" accessibilityLabel="Discovery filters" accessibilityState={{ expanded: filtersExpanded }} accessibilityValue={{ text: `${totalActiveFilters} active` }}
-              testID="discovery-filters-toggle"
-              style={[styles.filtersTabBtn, hasNonDefaultFilters && styles.filtersTabBtnActive]}
-              onPress={() => setFiltersExpanded((v) => !v)}
-              hitSlop={8}
-            >
-              <SlidersHorizontal size={14} color={hasNonDefaultFilters ? '#fff' : color.mute} />
-              {totalActiveFilters > 0 && (
-                <View testID="discovery-filters-badge" style={styles.filtersTabBtnBadge}>
-                  <Text style={styles.filtersTabBtnBadgeText}>{totalActiveFilters}</Text>
-                </View>
-              )}
-            </Pressable>
-
-            {activeFilters.sortBy != null && (
-              <Pressable accessibilityRole="button" accessibilityLabel={`Remove sort: ${activeFilters.sortBy != null ? (SORT_LABELS[activeFilters.sortBy] ?? activeFilters.sortBy) : ''}`}
-                style={styles.activeSortChip}
-                onPress={() => handleFiltersChange({ ...activeFilters, sortBy: null })}
-                hitSlop={6}
-              >
-                <Text style={styles.activeSortChipText}>
-                  {activeFilters.sortBy != null ? (SORT_LABELS[activeFilters.sortBy] ?? activeFilters.sortBy) : null}
-                </Text>
-                <Text style={styles.activeSortChipX}>✕</Text>
-              </Pressable>
-            )}
-
-            <View style={styles.tabDivider} />
-
+          <View style={styles.tabRow} pointerEvents="auto">
             <ScrollView keyboardShouldPersistTaps="handled"
               horizontal
               showsHorizontalScrollIndicator={false}
               style={styles.tabBar}
               contentContainerStyle={styles.tabBarContent}
             >
+              {activeFilters.sortBy != null && (
+                <Pressable accessibilityRole="button" accessibilityLabel={`Remove sort: ${activeFilters.sortBy != null ? (SORT_LABELS[activeFilters.sortBy] ?? activeFilters.sortBy) : ''}`}
+                  style={styles.activeSortChip}
+                  onPress={() => handleFiltersChange({ ...activeFilters, sortBy: null })}
+                  hitSlop={6}
+                >
+                  <Text style={styles.activeSortChipText}>
+                    {activeFilters.sortBy != null ? (SORT_LABELS[activeFilters.sortBy] ?? activeFilters.sortBy) : null}
+                  </Text>
+                  <Text style={styles.activeSortChipX}>✕</Text>
+                </Pressable>
+              )}
+
               {TABS.map((tab) => {
                 const active = tab.key === activeTab;
                 const count = categoryCounts[tab.key];
                 const isEmpty = !countsLoading && count !== undefined && count === 0;
-                const iconColor = active ? color.signal : color.mute;
+                const iconColor = active ? brand.orange : brand.secondary;
                 const countSuffix = isEmpty ? (active || tab.key === 'for_you' ? '' : ' · 0') : !countsLoading && count !== undefined && count > 0 ? ` · ${count}` : ''; // an empty tab says so in words
                 const showSortedIndicator = active && activeFilters.sortBy != null;
                 return (
@@ -1014,6 +1022,13 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
                 );
               })}
             </ScrollView>
+            <LinearGradient
+              pointerEvents="none"
+              colors={[`${brand.paper}00`, brand.paper]}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={styles.tabEdge}
+            />
 
             {showMapToggle && (
               <View style={styles.viewToggle}>
@@ -1027,7 +1042,6 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
                   accessibilityRole="button"
                   accessibilityState={{ selected: Boolean(viewMode === 'map') }}
                   style={[styles.toggleBtn, viewMode === 'map' && styles.toggleBtnActive]} onPress={() => setViewMode('map')}>
-                  <MapPin size={11} color={viewMode === 'map' ? color.signal : color.mute} />
                   <Text style={[styles.toggleBtnText, viewMode === 'map' && styles.toggleBtnTextActive]} maxFontSizeMultiplier={maxTextScale.tight}>Map</Text>
                 </Pressable>
               </View>
@@ -1036,7 +1050,10 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
 
           {/* Expanded filter panel — always fully opaque */}
           {filtersExpanded && (
-            <View style={styles.filtersPanel} pointerEvents="auto">
+            <FormScrollView
+              automaticallyAdjustKeyboardInsets
+              style={[styles.filtersPanel, { maxHeight: Math.max(120, (height - insets.top - bottomInset) * 0.52) }]}
+            >
               {activeFilters.sortBy != null && (
                 <View style={styles.activeSortRow}>
                   <Text style={styles.activeSortLabel}>Sorted by</Text>
@@ -1048,7 +1065,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
                       onPress={() => handleFiltersChange({ ...activeFilters, sortBy: null })}
                       hitSlop={{ top: 17, right: 10, bottom: 17, left: 24 }}
                     >
-                      <X size={10} color={color.signal} />
+                      <X size={10} color={brand.strong} />
                     </Pressable>
                   </View>
                 </View>
@@ -1061,7 +1078,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
                       accessibilityRole="button"
                       accessibilityState={{ selected: Boolean(active) }}
                       key={m.key} style={[styles.modeChip, active && styles.modeChipActive]} onPress={() => setContextMode(m.key)}>
-                      <m.Icon size={12} color={active ? color.signal : color.mute} />
+                      <m.Icon size={12} color={active ? brand.strong : brand.secondary} />
                       <Text style={[styles.modeChipLabel, active && styles.modeChipLabelActive]}>{m.label}</Text>
                     </Pressable>
                   );
@@ -1070,6 +1087,10 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
 
               {/* Sensing §8 intent modes — renders nothing unless the server reports discovery_live_rank_enabled. */}
               <DiscoveryIntentModeSelector selected={intentMode} onChange={setIntentMode} />
+
+              {activeTab === 'for_you' && (
+                <Text style={styles.categoryFilterNote}>Age, distance, hours and ratings apply to category tabs.</Text>
+              )}
 
               <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.ageFilterBar} contentContainerStyle={styles.ageFilterBarContent}>
                 {([
@@ -1093,7 +1114,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
                         if (opt.key !== 'custom') { setCustomAgeRange({ min: null, max: null }); setDebouncedAgeRange({ min: null, max: null }); }
                       }}
                     >
-                      {opt.key === 'open_to_me' && <Users size={10} color={active ? color.signal : color.mute} />}
+                      {opt.key === 'open_to_me' && <Users size={10} color={active ? brand.strong : brand.secondary} />}
                       <Text style={[styles.ageChipLabel, active && styles.ageChipLabelActive]}>{opt.label}</Text>
                     </Pressable>
                   );
@@ -1103,9 +1124,9 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
               {ageFilter === 'custom' && (
                 <View style={styles.customRangeRow}>
                   <Text style={styles.customRangeLabel}>Min age</Text>
-                  <TextInput style={styles.customRangeInput} value={customAgeRange.min != null ? String(customAgeRange.min) : ''} onChangeText={(v) => setCustomAgeRange((p) => ({ ...p, min: v ? parseInt(v, 10) || null : null }))} keyboardType="number-pad" accessibilityLabel="Min age" placeholder="e.g. 18" placeholderTextColor={color.mute} maxLength={3} />
+                  <TextInput style={styles.customRangeInput} value={customAgeRange.min != null ? String(customAgeRange.min) : ''} onChangeText={(v) => setCustomAgeRange((p) => ({ ...p, min: v ? parseInt(v, 10) || null : null }))} keyboardType="number-pad" accessibilityLabel="Min age" placeholder="e.g. 18" placeholderTextColor={brand.secondary} maxLength={3} />
                   <Text style={styles.customRangeLabel}>Max age</Text>
-                  <TextInput style={styles.customRangeInput} value={customAgeRange.max != null ? String(customAgeRange.max) : ''} onChangeText={(v) => setCustomAgeRange((p) => ({ ...p, max: v ? parseInt(v, 10) || null : null }))} keyboardType="number-pad" accessibilityLabel="Max age" placeholder="e.g. 35" placeholderTextColor={color.mute} maxLength={3} />
+                  <TextInput style={styles.customRangeInput} value={customAgeRange.max != null ? String(customAgeRange.max) : ''} onChangeText={(v) => setCustomAgeRange((p) => ({ ...p, max: v ? parseInt(v, 10) || null : null }))} keyboardType="number-pad" accessibilityLabel="Max age" placeholder="e.g. 35" placeholderTextColor={brand.secondary} maxLength={3} />
                 </View>
               )}
 
@@ -1117,12 +1138,12 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
                 locationPermissionDenied={locationState.permissionStatus === 'denied'}
                 nearestLocating={nearestLocating}
               />
-              {(activeFilters.radiusKm !== 10 || activeFilters.openNow || activeFilters.minRating !== null || activeFilters.sortBy != null) && (
+              {(hasNonDefaultFilters || nearestLocating) && (
                 <Pressable accessibilityRole="button" style={styles.resetFiltersBtn} onPress={handleResetFilters}>
                   <Text style={styles.resetFiltersText}>Reset filters</Text>
                 </Pressable>
               )}
-            </View>
+            </FormScrollView>
           )}
 
           {/* GPS-timeout inline message — shown when Nearest chip times out */}
@@ -1137,23 +1158,28 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
               its controls. They stay in list view, while the filters are closed: open filters and these together left
               the list a strip of 70pt. */}
           {viewMode !== 'map' && !filtersExpanded && (<View testID="discovery-list-strips" style={stripsAway ? styles.stripsAway : null} pointerEvents={stripsAway ? 'none' : 'box-none'} accessibilityElementsHidden={stripsAway} importantForAccessibility={stripsAway ? 'no-hide-descendants' : 'auto'}>{/* once the list moves they would lie on its cards; the room above the list stays, so nothing jumps */}
-          {/* ── Featured by Portava entry point ── */}
           <Pressable
-            style={styles.featuredBanner}
+            style={({ pressed }) => [styles.featuredBanner, pressed && styles.pressed]}
             onPress={() => router.push('/featured' as any)}
             accessibilityRole="button"
             accessibilityLabel="Featured by Rumazi — see this week's top picks" accessibilityValue={spokenValue(featuredCount != null && `${featuredCount} pick${featuredCount === 1 ? '' : 's'} this week`)}
           >
             <View style={styles.featuredBannerLeft}>
-              <Trophy size={16} color="#D97706" strokeWidth={2.5} />
-              <View>
-                <Text style={styles.featuredBannerTitle}>Featured by Rumazi 🏆</Text>
+              <Text style={styles.featuredBannerTitle} maxFontSizeMultiplier={maxTextScale.tight}>Featured by Rumazi</Text>
+              <View style={styles.featuredHeading}>
                 <Text style={styles.featuredBannerSub}>
-                  {featuredCount != null ? `${featuredCount} pick${featuredCount === 1 ? '' : 's'} this week` : 'This week\'s top picks'}
+                  {featuredCount != null ? `${featuredCount} pick${featuredCount === 1 ? '' : 's'} this` : 'Top picks this'}
                 </Text>
+                <TiltWord style={styles.featuredAccent}>week.</TiltWord>
               </View>
             </View>
-            <Text style={styles.featuredBannerArrow}>›</Text>
+            <View style={styles.perforation}>
+              <View style={[styles.ticketCut, { top: -9 }]} />
+              <View style={[styles.ticketCut, { bottom: -9 }]} />
+            </View>
+            <View style={styles.featuredBannerArrow}>
+              <ArrowUpRight color={brand.ink} size={24} />
+            </View>
           </Pressable>
 
           {/* Following highlights — float below filter panel */}
@@ -1174,7 +1200,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
             <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.trendingBar} contentContainerStyle={styles.trendingBarContent} pointerEvents="auto">
               {trendingHashtags.map((ht) => (
                 <Pressable accessibilityRole="button" key={ht.id} style={styles.trendingChip} onPress={() => router.push(`/hashtag/${ht.slug}` as any)}>
-                  <Hash size={10} color={color.deep} />
+                  <Hash size={10} color={brand.strong} />
                   <Text style={styles.trendingChipText}>{ht.slug}</Text>
                   {ht.usageCount > 0 && (
                     <Text style={styles.trendingChipCount}>
@@ -1254,75 +1280,67 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: color.paper,
+    backgroundColor: brand.paper,
   },
+  pressed: { opacity: 0.8 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm + 2,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
+    justifyContent: 'space-between',
+    paddingHorizontal: 22,
+    paddingVertical: 12,
     gap: space.sm,
   },
   sharePlaceBtn: {
-    width: 32,
-    height: 32,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radius.pill,
-    backgroundColor: color.signal + '12',
-    borderWidth: 1,
-    borderColor: color.signal + '30',
-    flexShrink: 0,
+    backgroundColor: brand.dark,
   },
   headerTitle: {
-    ...t.heading,
-    color: color.ink,
-    fontSize: 20,
-    flexShrink: 0,
+    flexGrow: 1,
+    color: brand.ink,
+    fontSize: 29,
+    lineHeight: 36,
+    letterSpacing: -0.98,
+    fontWeight: '800',
   },
+  compactTitle: { fontSize: 26, lineHeight: 32, letterSpacing: -1 },
+  placeStatus: { ...t.bodyStrong, flex: 1, color: brand.ink },
   filtersTabBtn: {
-    width: 38,
-    height: 38,
+    width: 52,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: space.sm,
-    borderRadius: radius.md,
-    backgroundColor: color.haze,
-    flexShrink: 0,
-  },
-  filtersTabBtnActive: {
-    backgroundColor: color.signal,
   },
   filtersTabBtnBadge: {
     position: 'absolute',
     top: 3,
-    right: 3,
-    minWidth: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: '#fff',
+    right: 4,
+    minWidth: 16,
+    borderRadius: radius.pill,
+    backgroundColor: brand.orange,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 2,
+    paddingHorizontal: 3,
   },
   filtersTabBtnBadgeText: {
-    fontSize: 9,
-    fontWeight: '800' as const,
-    color: color.signal,
+    fontSize: 11,
+    lineHeight: 16,
+    fontWeight: '800',
+    color: brand.ink,
   },
   tabDivider: {
     width: 1,
     height: 20,
-    backgroundColor: color.haze,
-    marginHorizontal: space.xs,
-    alignSelf: 'center',
-    flexShrink: 0,
+    backgroundColor: brand.line,
   },
   filtersPanel: {
+    flexGrow: 0,
     borderBottomWidth: 1,
-    borderBottomColor: color.haze,
+    borderBottomColor: brand.line,
     backgroundColor: color.paperRaised,
   },
   contentArea: {
@@ -1339,82 +1357,61 @@ const styles = StyleSheet.create({
   tabRow: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  tabRowSemi: {
-    backgroundColor: 'rgba(255,255,255,0.90)',
+    backgroundColor: brand.paper,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(0,0,0,0.10)',
-    shadowColor: '#000',
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
-  },
-  tabRowSolid: {
-    backgroundColor: color.paper,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
+    borderBottomColor: brand.line,
   },
   tabBar: {
     flexGrow: 1,
     flexShrink: 1,
   },
+  tabEdge: { width: 22, marginLeft: -22, alignSelf: 'stretch' },
   tabBarContent: {
-    paddingHorizontal: space.md,
-    gap: space.xs,
-    paddingVertical: space.sm,
+    paddingLeft: 22,
+    paddingRight: space.xl,
+    gap: 20,
+    alignItems: 'center',
   },
   viewToggle: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
-    paddingHorizontal: space.sm,
-    paddingVertical: space.sm,
-    borderLeftWidth: 1,
-    borderLeftColor: color.haze,
+    marginHorizontal: space.sm,
+    borderRadius: radius.pill,
+    backgroundColor: brand.line,
   },
   toggleBtn: {
-    flexDirection: 'row',
+    justifyContent: 'center',
     alignItems: 'center',
-    gap: 3,
+    minWidth: 44,
+    minHeight: 44,
     paddingHorizontal: space.sm,
-    paddingVertical: 5, minHeight: 44,
     borderRadius: radius.pill,
   },
-  toggleBtnActive: {
-    backgroundColor: color.signal + '14',
-  },
+  toggleBtnActive: { backgroundColor: brand.dark },
   toggleBtnText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: color.mute,
+    fontSize: 12,
+    fontWeight: '700',
+    color: brand.ink,
   },
-  toggleBtnTextActive: {
-    color: color.signal,
-  },
+  toggleBtnTextActive: { color: brand.paper },
   tab: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: 'transparent',
+    minHeight: 54,
+    gap: 5,
+    paddingTop: 3,
+    borderBottomWidth: 3,
+    borderBottomColor: 'transparent',
   },
-  tabActive: {
-    backgroundColor: color.signal + '12',
-    borderColor: color.signal + '40',
-  },
+  tabActive: { borderBottomColor: brand.orange },
   tabLabel: {
-    ...t.stamp,
-    color: color.mute,
-    fontSize: 12,
+    ...t.small,
+    color: brand.secondary,
     fontWeight: '600',
   },
   tabLabelActive: {
-    color: color.signal,
-    fontWeight: '700',
+    color: brand.dark,
+    fontWeight: '800',
   },
   activeSortRow: {
     flexDirection: 'row',
@@ -1423,12 +1420,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: color.haze,
+    borderBottomColor: brand.line,
   },
   activeSortLabel: {
     fontSize: 11,
     fontWeight: '500' as const,
-    color: color.mute,
+    color: brand.secondary,
   },
   tabLabelColumn: {
     flexDirection: 'column',
@@ -1437,15 +1434,15 @@ const styles = StyleSheet.create({
   tabSortedLabel: {
     fontSize: 9,
     fontWeight: '600',
-    color: color.signal,
+    color: brand.strong,
     letterSpacing: 0.3,
     marginTop: -1,
   },
   modeBar: {
     flexGrow: 0,
     borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    backgroundColor: color.paper,
+    borderBottomColor: brand.line,
+    backgroundColor: brand.paper,
   },
   modeBarContent: {
     paddingHorizontal: space.md,
@@ -1461,25 +1458,31 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: 'transparent',
-    backgroundColor: color.haze,
+    backgroundColor: brand.paper,
   },
   modeChipActive: {
     backgroundColor: color.signal + '14',
-    borderColor: color.signal + '50',
+    borderColor: brand.strong + '50',
   },
   modeChipLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
-    color: color.mute,
+    color: brand.secondary,
   },
   modeChipLabelActive: {
-    color: color.signal,
+    color: brand.strong,
+  },
+  categoryFilterNote: {
+    ...t.small,
+    color: brand.secondary,
+    paddingHorizontal: space.md,
+    paddingTop: space.sm,
   },
   ageFilterBar: {
     flexGrow: 0,
     borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    backgroundColor: color.paper,
+    borderBottomColor: brand.line,
+    backgroundColor: brand.paper,
   },
   ageFilterBarContent: {
     paddingHorizontal: space.md,
@@ -1495,19 +1498,19 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: 'transparent',
-    backgroundColor: color.haze,
+    backgroundColor: brand.paper,
   },
   ageChipActive: {
     backgroundColor: color.signal + '14',
-    borderColor: color.signal + '50',
+    borderColor: brand.strong + '50',
   },
   ageChipLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600' as const,
-    color: color.mute,
+    color: brand.secondary,
   },
   ageChipLabelActive: {
-    color: color.signal,
+    color: brand.strong,
   },
   customRangeRow: {
     flexDirection: 'row',
@@ -1516,24 +1519,25 @@ const styles = StyleSheet.create({
     paddingVertical: space.xs,
     gap: space.sm,
     borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    backgroundColor: color.paper,
+    borderBottomColor: brand.line,
+    backgroundColor: brand.paper,
   },
   customRangeLabel: {
     fontSize: 12,
-    color: color.mute,
+    color: brand.secondary,
     fontWeight: '600' as const,
   },
   customRangeInput: {
     flex: 1,
+    minHeight: 44,
     borderWidth: 1,
-    borderColor: color.haze,
+    borderColor: brand.line,
     borderRadius: radius.sm,
     paddingHorizontal: space.sm,
     paddingVertical: 5,
     fontSize: 13,
-    color: color.ink,
-    backgroundColor: color.paper,
+    color: brand.ink,
+    backgroundColor: brand.paper,
     textAlign: 'center',
   },
   layoverFab: {
@@ -1542,7 +1546,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#1565C0',
+    backgroundColor: brand.dark,
     borderRadius: 24,
     paddingHorizontal: 16,
     paddingVertical: 10,
@@ -1557,37 +1561,62 @@ const styles = StyleSheet.create({
   featuredBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginHorizontal: space.lg,
-    marginVertical: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: 12,
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1,
-    borderColor: '#F59E0B',
-    borderRadius: radius.md,
+    minHeight: 104,
+    marginHorizontal: 22,
+    marginTop: 20,
+    marginBottom: 6,
+    paddingLeft: 19,
+    backgroundColor: brand.orange,
+    borderRadius: 18,
+    overflow: 'hidden',
   },
   featuredBannerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
+    flex: 1,
+    gap: 6,
+    paddingVertical: 20,
+    marginRight: 12,
   },
   featuredBannerTitle: {
-    fontSize: 13,
-    fontWeight: '700' as const,
-    color: '#92400E',
-    letterSpacing: 0.1,
+    color: brand.ink,
+    textTransform: 'uppercase',
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: '700',
+    letterSpacing: 1.4,
+  },
+  featuredHeading: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 6,
   },
   featuredBannerSub: {
-    fontSize: 11,
-    color: '#B45309',
-    marginTop: 1,
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '700',
+    letterSpacing: -0.85,
+    color: brand.ink,
+  },
+  featuredAccent: {
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '700',
+    letterSpacing: -0.85,
+    color: brand.ink,
+  },
+  perforation: {
+    alignSelf: 'stretch',
+    borderLeftWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(0,0,0,0.36)',
+  },
+  ticketCut: {
+    position: 'absolute', left: -icon.s18 / 2 - 0.5, width: icon.s18, height: icon.s18, borderRadius: icon.s18 / 2, backgroundColor: brand.paper,
   },
   featuredBannerArrow: {
-    fontSize: 20,
-    color: '#D97706',
-    fontWeight: '700' as const,
-    lineHeight: 22,
+    width: 64,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   trendingBar: {
     flexGrow: 0,
@@ -1607,18 +1636,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.sm,
     paddingVertical: 5, minHeight: 44,
     borderRadius: radius.pill,
-    backgroundColor: color.deep + '12',
+    backgroundColor: brand.strong + '12',
     borderWidth: 1,
-    borderColor: color.deep + '22',
+    borderColor: brand.strong + '22',
   },
   trendingChipText: {
     ...t.small,
-    color: color.deep,
+    color: brand.strong,
     fontWeight: '600' as const,
   },
   trendingChipCount: {
     fontSize: 10,
-    color: color.mute,
+    color: brand.secondary,
   },
   resetFiltersBtn: {
     alignSelf: 'flex-end',
@@ -1627,7 +1656,7 @@ const styles = StyleSheet.create({
   },
   resetFiltersText: {
     ...t.small,
-    color: color.mute,
+    color: brand.secondary,
     fontSize: 11,
     textDecorationLine: 'underline' as const,
   },
@@ -1637,13 +1666,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
     borderRadius: radius.sm,
-    backgroundColor: color.mute + '14',
+    backgroundColor: brand.secondary + '14',
     borderWidth: 1,
-    borderColor: color.mute + '30',
+    borderColor: brand.secondary + '30',
   },
   nearestGpsMessageText: {
     ...t.small,
-    color: color.mute,
+    color: brand.secondary,
     textAlign: 'center' as const,
   },
   activeSortChip: {
@@ -1653,39 +1682,47 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.sm,
     paddingVertical: 5, minHeight: 44,
     borderRadius: radius.pill,
-    backgroundColor: color.signal + '14',
+    backgroundColor: brand.strong + '14',
     borderWidth: 1,
-    borderColor: color.signal + '40',
+    borderColor: brand.strong + '40',
     marginLeft: space.xs,
     flexShrink: 0,
   },
   activeSortChipText: {
     fontSize: 11,
     fontWeight: '700' as const,
-    color: color.signal,
+    color: brand.strong,
   },
   activeSortChipX: {
     fontSize: 11,
     fontWeight: '700' as const,
-    color: color.signal,
+    color: brand.strong,
     opacity: 0.7,
   },
   searchEntryBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    marginVertical: space.xs,
+    marginHorizontal: 22,
+    marginTop: 6,
     backgroundColor: color.paperRaised,
+    shadowColor: '#443524', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.06, shadowRadius: 10, elevation: 2,
     borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
-    paddingVertical: 10,
+    borderColor: brand.line,
+    borderRadius: radius.pill,
+  },
+  searchLink: {
+    flex: 1,
+    minHeight: 54,
+    paddingLeft: 18,
+    paddingRight: space.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   searchEntryText: {
     ...t.body,
-    color: color.mute,
+    fontSize: 14,
+    color: brand.secondary,
     flex: 1,
   },
 });

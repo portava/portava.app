@@ -64,7 +64,7 @@ let remove: () => unknown;
 
 const STACKS = {
   'with history': { before: ['/wall', '/passport', HERE], after: ['/wall', '/passport'] },
-  'on an empty stack': { before: [HERE], after: ['/(tabs)/'] },
+  'on an empty stack': { before: [HERE], after: ['/(tabs)'] },
 };
 type Opened = keyof typeof STACKS;
 const opened = Object.keys(STACKS) as Opened[];

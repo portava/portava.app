@@ -11,7 +11,8 @@ import {
   View, Text, Pressable, StyleSheet, ScrollView,
 } from 'react-native';
 import { Plus } from 'lucide-react-native';
-import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
+import { PP } from '../../theme/passportTokens.ts';
+import { brand } from '../../theme/brand.ts';
 import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx'; import { MemoryCover } from '../ui/MemoryCover.tsx';
 
 interface Highlight {
@@ -81,9 +82,9 @@ function HighlightBubble({
 
 function AddBubble({ onPress }: { onPress?: () => void }) {
   return (
-    <Pressable accessibilityRole="button" style={b.addOuter} onPress={onPress} accessibilityLabel="Add highlight">
+    <Pressable accessibilityRole="button" style={({ pressed }) => [b.addOuter, pressed && { opacity: 0.7 }]} onPress={onPress} accessibilityLabel="Add highlight">
       <View style={b.addBubble}>
-        <Plus size={22} color={PP.inkMuted} strokeWidth={1.8} />
+        <Plus size={22} color={brand.strong} strokeWidth={1.8} />
       </View>
     </Pressable>
   );
@@ -99,7 +100,7 @@ export function PassportHighlightsStrip({
   return (
     <View style={s.section}>
       <View style={s.header}>
-        <Text style={s.sectionTitle}>TRAVEL HIGHLIGHTS</Text>
+        <Text style={s.sectionTitle} accessibilityRole="header">Travel highlights</Text>
         {hasAny ? (
           <Text style={s.count}>{highlights.length}</Text>
         ) : null}
@@ -141,7 +142,7 @@ export function PassportHighlightsStrip({
         {isOwner && !hasAny && !unreadable ? (
           <View style={s.emptyHint}>
             <Text style={s.emptyText}>
-              Share travel moments as highlights — they expire in 3–48 hours
+              Share travel moments as highlights for 3 to 48 hours.
             </Text>
           </View>
         ) : null}
@@ -161,7 +162,7 @@ const b = StyleSheet.create({
     borderRadius: OUTER / 2,
     borderWidth: RING_WIDTH,
   },
-  ringActive: { borderColor: PP.gold },
+  ringActive: { borderColor: brand.accent },
   ringViewed: { borderColor: PP.borderLight },
   bubble: {
     width: BUBBLE_SIZE, height: BUBBLE_SIZE,
@@ -179,40 +180,34 @@ const b = StyleSheet.create({
   addBubble: {
     width: BUBBLE_SIZE, height: BUBBLE_SIZE,
     borderRadius: BUBBLE_SIZE / 2,
-    borderWidth: 1.5, borderColor: PP.borderLight, borderStyle: 'dashed',
-    backgroundColor: PP.paperDeep,
+    backgroundColor: brand.tint,
     alignItems: 'center', justifyContent: 'center',
   },
 });
 
 const s = StyleSheet.create({
-  section: { paddingBottom: 4 },
+  section: { marginTop: 8, paddingBottom: 4 },
   header: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
     paddingHorizontal: 16, marginBottom: 10,
   },
-  sectionTitle: { ...PP_LABEL, fontSize: 10, letterSpacing: 2, color: PP.ink },
+  sectionTitle: { fontSize: 20, fontWeight: '700', letterSpacing: -0.7, color: brand.ink, flexShrink: 1 },
   count: {
-    backgroundColor: PP.paperDeep,
-    borderRadius: 8, paddingHorizontal: 6, paddingVertical: 2,
-    fontFamily: 'Courier', fontSize: 9, color: PP.inkMuted,
-    overflow: 'hidden',
+    fontSize: 14, fontWeight: '600', color: brand.secondary, fontVariant: ['tabular-nums'],
   },
   rail: {
     paddingLeft: 16, paddingRight: 16,
     gap: 10, alignItems: 'center',
   },
   emptyHint: {
-    width: 200,
-    alignItems: 'center', justifyContent: 'center',
-    paddingHorizontal: 8,
+    width: 202,
+    alignItems: 'flex-start', justifyContent: 'center',
   },
   emptyText: {
-    fontSize: 12, color: PP.inkMuted,
-    textAlign: 'center', lineHeight: 16,
+    fontSize: 14, color: brand.secondary, lineHeight: 20,
   },
   retryText: {
-    fontSize: 12, color: PP.ink, fontWeight: '700',
+    fontSize: 14, color: brand.strong, fontWeight: '700',
     textAlign: 'center', marginTop: 4,
   },
 });

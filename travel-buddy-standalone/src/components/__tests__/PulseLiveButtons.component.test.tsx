@@ -40,6 +40,19 @@ it('Choose City on the empty Live Pulse rail opens the city picker, not traveler
   expect(router.push).not.toHaveBeenCalled();
 });
 
+it.each([null, 'offline'])('retains plan shortcuts when there are no cards (error=%s)', async error => {
+  const pulse = { items: [], loading: false, error, sessionId: null, refresh: jest.fn(), dismiss: jest.fn(),
+    changeContext: jest.fn() } as unknown as UseLivePulseResult;
+  await render(<LivePulseRail pulse={pulse} cityPickerInHeader />);
+  expect(screen.queryByRole('button', { name: 'Choose City' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Now' })).toBeNull();
+  for (const [name, path] of [['Create Event', '/events/create'], ['New Trip', '/trip/new'], ['Find Your Circle', '/circle']]) {
+    await fireEvent.press(screen.getByRole('button', { name }));
+    expect(router.push).toHaveBeenLastCalledWith(path);
+  }
+  expect(router.push).toHaveBeenCalledTimes(3);
+});
+
 it('exposes the expanded rail, selected filter, reset and retry to screen readers', async () => {
   const pulse = { items: [{ id: 'e', item_id: 'e', item_type: 'event', status_label: 'Upcoming',
     title: 'Market', reason_labels: [], primary_action: { label: 'View', type: 'navigate_event' } }],

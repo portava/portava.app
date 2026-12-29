@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import {
-  View, Text, Pressable, StyleSheet,
+  View, Text, Pressable, StyleSheet, ScrollView,
 } from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { MapPin, Navigation, X } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
@@ -33,6 +33,7 @@ export function LocationPermissionPrompt() {
     >
       <Pressable accessible={false} style={s.overlay} onPress={dismissPermissionPrompt}>
         <Pressable accessible={false} style={s.sheet} onPress={(e) => e.stopPropagation()}>
+          <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
           {/* Close */}
           <Pressable accessibilityRole="button" accessibilityLabel="Close location options" style={s.closeBtn} onPress={dismissPermissionPrompt} hitSlop={12}>
             <X size={18} color={color.mute} />
@@ -84,6 +85,7 @@ export function LocationPermissionPrompt() {
               <Text style={s.notNowText}>Not Now</Text>
             </Pressable>
           </View>
+          </ScrollView>
         </Pressable>
       </Pressable>
     </Modal>
@@ -100,8 +102,12 @@ const s = StyleSheet.create({
   },
   sheet: {
     backgroundColor: color.paper,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    maxHeight: '92%',
+    overflow: 'hidden',
+  },
+  content: {
     padding: space.xl,
     paddingBottom: space.xl + 16,
     alignItems: 'center',
@@ -148,11 +154,11 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.sm,
-    height: 48,
-    borderRadius: radius.md,
+    minHeight: 52, paddingVertical: 12,
+    borderRadius: radius.pill,
   },
   btnPrimary: {
-    backgroundColor: color.signal,
+    backgroundColor: color.ink,
   },
   btnPrimaryText: {
     ...t.body,
@@ -172,7 +178,7 @@ const s = StyleSheet.create({
     opacity: 0.6,
   },
   notNow: {
-    alignItems: 'center',
+    alignItems: 'center', justifyContent: 'center', minHeight: 44,
     paddingVertical: space.sm,
   },
   notNowText: {

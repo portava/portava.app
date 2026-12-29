@@ -1,10 +1,16 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator, Alert, Linking, Platform } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator, Alert, Linking, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Check, ChevronDown, LocateFixed } from 'lucide-react-native';
+import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { useSession } from '../../src/context/SessionContext.tsx';
-import { Stamp, Chip } from '../../src/components/ui';
+import { TiltWord } from '../../src/components/ui/TiltWord.tsx';
+import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
+import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView.tsx';
+import { brand } from '../../src/theme/brand.ts';
 import type { Interest, TravelStyle } from '../../src/types/models';
-import { color, space, radius, type as t, dot } from '../../src/theme/tokens';
+import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { getMyProfile } from '../../src/services/profile';
 import { runOnboardingFinish } from '../../src/services/onboardingFinish';
 import { buildOnboardingPatch } from '../../src/services/profilePatchBuilder';
@@ -13,7 +19,6 @@ import { getCurrentGps, reverseGeocodeToPlace } from '../../src/services/locatio
 import { runFillHomeFromGps } from '../../src/services/fillHomeFromGps.machine';
 import { ManualCityPicker } from '../../src/components/ManualCityPicker';
 import { DatePickerField } from '../../src/components/DatePickerField';
-import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
 import { bumpSocialVersion } from '../../src/hooks/useSocialVersion'; // for "Continue anyway" path
 import { useUsernameAvailability } from '../../src/hooks/useUsernameAvailability';
 import { postAuthDestination } from '../../src/lib/postAuthRedirect.ts';
@@ -24,7 +29,14 @@ import {
 
 const INTERESTS: Interest[] = ['nightlife','beach','food','luxury','backpacking','culture','adventure','shopping','photography','business','dating','wellness','events'];
 const STYLES: TravelStyle[] = ['solo','couple','group','business'];
-const TOTAL_STEPS = 5;
+const questions = [
+  { line: 'What should', lead: 'we call', accent: 'you?', detail: 'Your name and handle go on your Passport.' },
+  { line: 'When’s your', lead: '', accent: 'birthday?', detail: 'You must be 18 or older to use Rumazi.' },
+  { line: 'Where do you', lead: 'call', accent: 'home?', detail: 'Your city helps us suggest nearby places.' },
+  { line: 'How do you', lead: '', accent: 'travel?', detail: 'Choose the style that fits you best.' },
+  { line: 'What are', lead: 'you', accent: 'into?', detail: 'Pick as many as you like.' },
+] as const;
+const TOTAL_STEPS = questions.length;
 const DISPLAY_NAME_MAX = 30;
 
 /** Returns age in full years from a YYYY-MM-DD string, or null if invalid. */
@@ -45,13 +57,15 @@ export default function Onboarding() {
     if (!loading && !userId) router.replace('/(auth)/sign-in');
   }, [loading, userId]);
   if (loading || !userId) {
-    return <View style={styles.center}><ActivityIndicator accessible accessibilityLabel="Checking sign-in" color={color.signal} /></View>;
+    return <View style={styles.center}><ActivityIndicator accessible accessibilityLabel="Checking sign-in" color={brand.strong} /></View>;
   }
   return <SignedInOnboarding key={userId} />;
 }
 
 function SignedInOnboarding() {
-  const plainInset = usePlainBottomInset();
+  const insets = useSafeAreaInsets();
+  const usernameField = useRef<TextInput>(null);
+  const [focusedField, setFocusedField] = useState<'displayName' | 'handle' | null>(null);
   const [step, setStep] = useState(0);
   const [checking, setChecking] = useState(true);
 
@@ -72,6 +86,8 @@ function SignedInOnboarding() {
   const [picked, setPicked] = useState<Interest[]>([]);
   const [saving, setSaving] = useState(false);
   const [gpsLoadingHome, setGpsLoadingHome] = useState(false);
+  const [cityLookupFailed, setCityLookupFailed] = useState(false);
+  const cityRequest = useRef(0);
   const [showHomePicker, setShowHomePicker] = useState(false);
 
   const toggle = (i: Interest) => setPicked((p) => p.includes(i) ? p.filter((x) => x !== i) : [...p, i]);
@@ -91,12 +107,26 @@ function SignedInOnboarding() {
     handle.length === 0 ||
     usernameStatus === 'invalid' || usernameStatus === 'taken' || usernameStatus === 'checking';
 
+  // A late GPS response must never change a manual selection, or a home
+  // city the traveler has already reviewed and moved past.
+  useEffect(() => () => { cityRequest.current++; }, []);
+  function stopCityLookup() {
+    cityRequest.current++;
+    setGpsLoadingHome(false);
+    setCityLookupFailed(false);
+  }
+
   const fillHomeFromGps = useCallback(async () => {
+    const request = ++cityRequest.current;
+    setCityLookupFailed(false);
+    let city = '', country = '', permissionDenied = false;
     await runFillHomeFromGps(
       {
         getCurrentGps,
         reverseGeocodeDetailed: reverseGeocodeToPlace,
         onPermissionDenied: () => {
+          if (request !== cityRequest.current) return;
+          permissionDenied = true;
           Alert.alert(
             'Location permission is off',
             'Enable it in settings or choose a city/place from search.',
@@ -107,23 +137,22 @@ function SignedInOnboarding() {
             ],
           );
         },
-        onGpsOrGeocodeFailed: () => {
-          Alert.alert(
-            'Could not detect location',
-            'GPS or reverse-geocoding failed. Choose a city manually instead.',
-            [
-              { text: 'Choose from list', onPress: () => setShowHomePicker(true) },
-              { text: 'Cancel', style: 'cancel' },
-            ],
-          );
-        },
       },
       {
-        setHomeCity,
-        setHomeCountry,
-        setGpsLoading: setGpsLoadingHome,
+        setHomeCity: value => { city = value; },
+        setHomeCountry: value => { country = value; },
+        setGpsLoading: loading => {
+          if (request === cityRequest.current) setGpsLoadingHome(loading);
+        },
       },
     );
+    if (request !== cityRequest.current || permissionDenied) return;
+    if (city) {
+      setHomeCity(city);
+      setHomeCountry(country);
+    } else {
+      setCityLookupFailed(true);
+    }
   }, []);
 
   useEffect(() => {
@@ -181,6 +210,7 @@ function SignedInOnboarding() {
   }
 
   function handleNext() {
+    if (step === 2) stopCityLookup();
     // Block advancing past the name/handle step while the username is missing,
     // too short, taken, or still being checked — matching the identity screen.
     if (step === 0 && usernameBlocking) return;
@@ -207,6 +237,7 @@ function SignedInOnboarding() {
   }
 
   function handleBack() {
+    if (step === 2) stopCityLookup();
     if (step === 2 && dobOnFile) { setStep(0); return; }
     if (step > 0) setStep((s) => s - 1);
   }
@@ -214,7 +245,7 @@ function SignedInOnboarding() {
   if (checking) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator color={color.signal} />
+        <ActivityIndicator accessible accessibilityLabel="Loading your Passport" color={brand.strong} />
       </View>
     );
   }
@@ -225,223 +256,226 @@ function SignedInOnboarding() {
     || (step === 1 && !dateOfBirth);
   const isLastStep = step === TOTAL_STEPS - 1;
 
-  return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <View style={styles.progress}>
-        {Array.from({ length: TOTAL_STEPS }).map((_, i) => (dobOnFile && i === 1 ? null : (
-          <View key={i} style={[styles.dot, i === step && styles.dotActive, i < step && styles.dotDone]} />
-        )))}
-      </View>
+  const shownSteps = dobOnFile ? TOTAL_STEPS - 1 : TOTAL_STEPS;
+  const shownStep = dobOnFile && step > 1 ? step : step + 1;
+  const question = questions[step];
 
+  return (
+    <KeyboardSafeScrollView style={styles.root}>
+      <FrontStatusBar style="dark" />
       <FormScrollView
-        contentContainerStyle={{ padding: space.lg, paddingTop: space.xl, gap: space.xl, paddingBottom: plainInset }}
-        keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+        key={step}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + space.xl }]}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {step === 0 && (
-          <View style={{ gap: space.xl }}>
-            <View>
-              <Stamp label="step 1 of 5" tone="signal" />
-              <Text style={styles.title}>What should{'\n'}we call you?</Text>
-              <Text style={styles.sub}>Your name and handle appear on your passport.</Text>
+        <View>
+          <View style={styles.progressLabel}>
+            <Text style={styles.section}>Your Passport</Text>
+            <Text style={styles.step}>Step {shownStep} of {shownSteps}</Text>
+          </View>
+          <View style={styles.progress}>
+            {Array.from({ length: shownSteps }, (_, i) => (
+              <View key={i} style={[styles.segment, i < shownStep && styles.completed]} />
+            ))}
+          </View>
+        </View>
+
+        <View>
+          <View accessible accessibilityRole="header" accessibilityLabel={[question.line, question.lead, question.accent].filter(Boolean).join(' ')}>
+            <Text style={styles.title}>{question.line}</Text>
+            <View style={styles.titleRow}>
+              {question.lead ? <Text style={styles.title}>{question.lead}</Text> : null}
+              <TiltWord style={[styles.title, styles.accent]}>{question.accent}</TiltWord>
             </View>
-            <View style={{ gap: space.md }}>
-              <View>
-                <View style={styles.labelRow}>
-                  <Text style={styles.label}>Display name *</Text>
-                  <Text style={styles.charCount}>{displayName.length}/{DISPLAY_NAME_MAX}</Text>
+          </View>
+          <Text style={styles.sub}>{question.detail}</Text>
+        </View>
+
+        {step === 0 && (
+          <View style={styles.fields}>
+            <View>
+              <View style={styles.labelRow}>
+                <Text style={styles.label}>Display name *</Text>
+                <Text style={styles.charCount}>{displayName.length}/{DISPLAY_NAME_MAX}</Text>
+              </View>
+              <TextInput
+                style={[styles.input, focusedField === 'displayName' && styles.focused]}
+                onFocus={() => setFocusedField('displayName')} onBlur={() => setFocusedField(null)}
+                value={displayName}
+                onChangeText={(text) => setDisplayName(text.slice(0, DISPLAY_NAME_MAX))}
+                placeholder="e.g. Drae Torres" accessibilityLabel="Display name"
+                placeholderTextColor={brand.secondary} selectionColor={brand.strong}
+                autoCapitalize="words"
+                autoFocus
+                maxLength={DISPLAY_NAME_MAX}
+                returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => usernameField.current?.focus()}
+                testID="display-name-input"
+              />
+            </View>
+            <View>
+              <Text style={styles.label}>Username *</Text>
+              <TextInput
+                ref={usernameField}
+                style={[styles.input, focusedField === 'handle' && styles.focused]}
+                onFocus={() => setFocusedField('handle')} onBlur={() => setFocusedField(null)}
+                value={handle}
+                onChangeText={(v) => setHandle(sanitizeUsername(v))}
+                placeholder="@yourhandle" accessibilityLabel="Username"
+                placeholderTextColor={brand.secondary} selectionColor={brand.strong}
+                autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={USERNAME_MAX_LENGTH}
+                returnKeyType="done"
+                testID="onboarding-username-input"
+              />
+              {usernameStatus === 'checking' ? (
+                <View style={styles.usernameStatusRow}>
+                  <ActivityIndicator size="small" color={brand.strong} />
+                  <Text style={styles.hint}>Checking availability…</Text>
                 </View>
-                <TextInput
-                  style={styles.input}
-                  value={displayName}
-                  onChangeText={(text) => setDisplayName(text.slice(0, DISPLAY_NAME_MAX))}
-                  placeholder="e.g. Drae Torres" accessibilityLabel="Display name"
-                  placeholderTextColor={color.mute}
-                  autoCapitalize="words"
-                  autoFocus
-                  maxLength={DISPLAY_NAME_MAX}
-                  returnKeyType="next"
-                  testID="display-name-input"
-                />
-                <Text style={styles.hint}>Maximum 30 characters.</Text>
-              </View>
-              <View>
-                <Text style={styles.label}>Username *</Text>
-                <TextInput
-                  style={styles.input}
-                  value={handle}
-                  onChangeText={(v) => setHandle(sanitizeUsername(v))}
-                  placeholder="@yourhandle" accessibilityLabel="Username"
-                  placeholderTextColor={color.mute}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  maxLength={USERNAME_MAX_LENGTH}
-                  returnKeyType="done"
-                  testID="onboarding-username-input"
-                />
-                {usernameStatus === 'checking' ? (
-                  <View style={styles.usernameStatusRow}>
-                    <ActivityIndicator size="small" color={color.signal} />
-                    <Text style={styles.hint}>Checking availability…</Text>
-                  </View>
-                ) : usernameMessage ? (
-                  <Text
-                    style={[
-                      styles.hint,
-                      usernameStatus === 'available' ? styles.hintSuccess : styles.hintError,
-                    ]}
-                  >
-                    {usernameMessage}
-                  </Text>
-                ) : usernameStatus === 'available' ? (
-                  <Text style={[styles.hint, styles.hintSuccess]}>Username available</Text>
-                ) : (
-                  <Text style={styles.hint}>Letters, numbers, . and _ only. Can be changed later.</Text>
-                )}
-                {usernameAlternatives.length > 0 ? (
-                  <View style={styles.usernameAltRow}>
-                    <Text style={styles.hint}>Try:</Text>
-                    {usernameAlternatives.map((alt) => (
-                      <Pressable
-                        key={alt}
-                        onPress={() => setHandle(sanitizeUsername(alt))}
-                        style={styles.usernameAltChip}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Use the username ${alt}`}
-                        testID={`onboarding-username-alt-${alt}`}
-                      >
-                        <Text style={styles.usernameAltChipText}>@{alt}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                ) : null}
-              </View>
+              ) : usernameMessage ? (
+                <Text
+                  style={[
+                    styles.hint,
+                    usernameStatus === 'available' ? styles.hintSuccess : styles.hintError,
+                  ]}
+                >
+                  {usernameMessage}
+                </Text>
+              ) : usernameStatus === 'available' ? (
+                <Text style={[styles.hint, styles.hintSuccess]}>Username available</Text>
+              ) : (
+                <Text style={styles.hint}>Use letters, numbers, periods or underscores. You can change this later.</Text>
+              )}
+              {usernameAlternatives.length > 0 ? (
+                <View style={styles.usernameAltRow}>
+                  <Text style={styles.hint}>Try</Text>
+                  {usernameAlternatives.map((alt) => (
+                    <Pressable
+                      key={alt}
+                      onPress={() => setHandle(sanitizeUsername(alt))}
+                      style={styles.usernameAltChip}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Use the username ${alt}`}
+                      testID={`onboarding-username-alt-${alt}`}
+                    >
+                      <Text style={styles.usernameAltChipText}>@{alt}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
             </View>
           </View>
         )}
 
         {step === 1 && (
-          <View style={{ gap: space.xl }}>
-            <View>
-              <Stamp label="step 2 of 5" tone="signal" />
-              <Text style={styles.title}>How old{'\n'}are you?</Text>
-              <Text style={styles.sub}>You must be 18 or older to use this app.</Text>
-            </View>
-            <View style={{ gap: space.md }}>
-              <View>
-                <Text style={styles.label}>Date of birth *</Text>
-                <DatePickerField
-                  value={dateOfBirth} label="Date of birth"
-                  onChange={(v) => { setDateOfBirth(v); setDobError(null); }}
-                  placeholder="Select your date of birth"
-                />
-                {dobError
-                  ? <Text style={styles.dobErrorText}>{dobError}</Text>
-                  : <Text style={styles.hint}>Your date of birth is kept private and never shown publicly.</Text>
-                }
-              </View>
-            </View>
+          <View>
+            <Text style={styles.label}>Date of birth *</Text>
+            <DatePickerField
+              value={dateOfBirth} label="Date of birth" style={styles.dateField}
+              onChange={(v) => { setDateOfBirth(v); setDobError(null); }}
+              placeholder="Select your date of birth"
+            />
+            {dobError
+              ? <Text accessibilityRole="alert" style={[styles.hint, styles.hintError]}>{dobError}</Text>
+              : <Text style={styles.hint}>Your date of birth is kept private and never shown publicly.</Text>
+            }
           </View>
         )}
 
         {step === 2 && (
-          <View style={{ gap: space.xl }}>
+          <View style={styles.fields}>
             <View>
-              <Stamp label="step 3 of 5" tone="signal" />
-              <Text style={styles.title}>Where are{'\n'}you from?</Text>
-              <Text style={styles.sub}>Helps us surface relevant places and travelers.</Text>
+              <Text style={styles.label}>Home city (optional)</Text>
+              <Pressable accessibilityRole="button" style={styles.locationDisplay}
+                onPress={() => { stopCityLookup(); setShowHomePicker(true); }}>
+                <Text style={[styles.locationText, !homeCity && styles.locationPlaceholder]}>
+                  {homeCity || 'Choose from list'}
+                </Text>
+                <ChevronDown size={18} color={brand.secondary} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Use my current location"
+                accessibilityState={{ busy: gpsLoadingHome, disabled: gpsLoadingHome }}
+                style={({ pressed }) => [styles.locationBtn, pressed && styles.pressed]}
+                onPress={fillHomeFromGps}
+                disabled={gpsLoadingHome}
+              >
+                {gpsLoadingHome
+                  ? <ActivityIndicator size="small" color={brand.strong} />
+                  : <LocateFixed size={18} color={brand.strong} />
+                }
+                <Text style={styles.locationBtnText}>Use my current location</Text>
+              </Pressable>
+              {cityLookupFailed && (
+                <Text accessibilityRole="alert" style={[styles.hint, styles.hintError]}>
+                  We couldn’t find your city. Try again or choose from the list.
+                </Text>
+              )}
+              <Text style={styles.hint}>If you use GPS, your precise location is never shown publicly.</Text>
             </View>
-            <View style={{ gap: space.md }}>
-              <View>
-                <Text style={styles.label}>Home city (optional)</Text>
-                <Pressable accessibilityRole="button"
-                  style={[styles.input, styles.locationDisplay]}
-                  onPress={() => setShowHomePicker(true)}
-                >
-                  <Text style={homeCity ? styles.locationText : styles.locationPlaceholder}>
-                    {homeCity || 'Tap to select — or use GPS below'}
-                  </Text>
-                </Pressable>
-                <View style={styles.locationActions}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Use my current location"
-                    accessibilityState={{ busy: Boolean(gpsLoadingHome) }}
-                    style={styles.locationBtn}
-                    onPress={fillHomeFromGps}
-                    disabled={gpsLoadingHome}
-                  >
-                    {gpsLoadingHome
-                      ? <ActivityIndicator size="small" color={color.signal} />
-                      : <Text style={styles.locationBtnText}>⊕ Use my current location</Text>
-                    }
-                  </Pressable>
-                  <Pressable accessibilityRole="button" style={styles.locationBtn} onPress={() => setShowHomePicker(true)}>
-                    <Text style={styles.locationBtnText}>≡ Choose from list</Text>
-                  </Pressable>
-                </View>
-                <Text style={styles.hint}>We'll use GPS to detect your location. Your precise location is never shown publicly.</Text>
-              </View>
-              <View>
-                <Text style={styles.label}>Country (optional)</Text>
-                <View style={[styles.input, styles.locationDisplay]}>
-                  <Text style={homeCountry ? styles.locationText : styles.locationPlaceholder}>
-                    {homeCountry || 'Auto-filled from city selection above'}
-                  </Text>
-                </View>
-                <Text style={styles.hint}>Set automatically when you pick a home city.</Text>
-              </View>
+            <View>
+              <Text style={styles.label}>Country (optional)</Text>
+              <Text style={[styles.locationText, !homeCountry && styles.locationPlaceholder]}>
+                {homeCountry || 'Set automatically when you pick a home city.'}
+              </Text>
             </View>
           </View>
         )}
 
         {step === 3 && (
-          <View style={{ gap: space.xl }}>
-            <View>
-              <Stamp label="step 4 of 5" tone="signal" />
-              <Text style={styles.title}>How do you{'\n'}travel?</Text>
-              <Text style={styles.sub}>We'll connect you with compatible travelers.</Text>
-            </View>
-            <View style={styles.wrap}>
-              {STYLES.map((s) => <Chip key={s} label={s} active={s === style} onPress={() => setStyle(s)} />)}
-            </View>
+          <View style={styles.choices}>
+            {STYLES.map(option => {
+              const selected = style === option;
+              return (
+                <Pressable key={option} accessibilityRole="button" accessibilityLabel={option}
+                  accessibilityState={{ selected }} onPress={() => setStyle(option)}
+                  style={({ pressed }) => [styles.choice, selected && styles.selected, pressed && styles.pressed]}>
+                  <Text style={[styles.option, selected && styles.selectedText]}>{option}</Text>
+                  {selected && <Check size={19} color={brand.accent} />}
+                </Pressable>
+              );
+            })}
           </View>
         )}
 
         {step === 4 && (
-          <View style={{ gap: space.xl }}>
-            <View>
-              <Stamp label="step 5 of 5" tone="signal" />
-              <Text style={styles.title}>What are{'\n'}you into?</Text>
-              <Text style={styles.sub}>We'll tune your feed and who you meet.</Text>
-            </View>
-            <View style={styles.wrap}>
-              {INTERESTS.map((i) => <Chip key={i} label={i} active={picked.includes(i)} onPress={() => toggle(i)} />)}
-            </View>
+          <View style={styles.wrap}>
+            {INTERESTS.map(interest => {
+              const selected = picked.includes(interest);
+              return (
+                <Pressable key={interest} accessibilityRole="button" accessibilityLabel={interest}
+                  accessibilityState={{ selected }} onPress={() => toggle(interest)}
+                  style={({ pressed }) => [styles.interest, selected && styles.selected, pressed && styles.pressed]}>
+                  <Text style={[styles.option, selected && styles.selectedText]}>{interest}</Text>
+                </Pressable>
+              );
+            })}
           </View>
         )}
       </FormScrollView>
 
-      <View style={styles.navRow}>
-        {step > 0 ? (
-          <Pressable accessibilityRole="button" style={styles.backBtn} onPress={handleBack}>
+      <View style={[styles.navRow, { paddingBottom: Math.max(insets.bottom, space.lg) }]}>
+        {step > 0 && (
+          <Pressable accessibilityRole="button" disabled={saving} accessibilityState={{ disabled: saving }}
+            style={({ pressed }) => [styles.backBtn, (pressed || saving) && styles.pressed]} onPress={handleBack}>
             <Text style={styles.backBtnText}>Back</Text>
           </Pressable>
-        ) : (
-          <View style={{ flex: 1 }} />
         )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={isLastStep ? 'Enter Rumazi' : 'Next'}
-          accessibilityState={{ busy: Boolean(saving) }}
-          style={[styles.nextBtn, nextDisabled && styles.nextBtnDisabled]}
+          accessibilityState={{ busy: saving, disabled: nextDisabled }}
+          style={({ pressed }) => [styles.nextBtn, nextDisabled && styles.nextBtnDisabled, pressed && styles.pressed]}
           onPress={handleNext}
           disabled={nextDisabled}
           testID="onboarding-next-btn"
         >
           {saving
-            ? <ActivityIndicator color={color.onInk} />
-            : <Text style={styles.nextBtnText}>{isLastStep ? 'Enter Rumazi' : 'Next →'}</Text>
+            ? <ActivityIndicator color={brand.dark} />
+            : <Text style={[styles.nextBtnText, nextDisabled && styles.disabledText]}>{isLastStep ? 'Enter Rumazi' : 'Next →'}</Text>
           }
         </Pressable>
       </View>
@@ -450,89 +484,84 @@ function SignedInOnboarding() {
         visible={showHomePicker}
         onClose={() => setShowHomePicker(false)}
         onSelect={(place) => {
-          if (place.city) setHomeCity(place.city);
-          if (place.country) setHomeCountry(place.country);
+          setHomeCity(place.city || place.name);
+          setHomeCountry(place.country ?? '');
           setShowHomePicker(false);
         }}
       />
-    </View>
+    </KeyboardSafeScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  progress: {
-    flexDirection: 'row',
-    gap: 6,
-    justifyContent: 'center',
-    paddingTop: space.xxxl,
-    paddingBottom: space.md,
-  },
-  dot: { width: dot.s6, height: dot.s6, borderRadius: dot.s6 / 2, backgroundColor: color.haze },
-  dotActive: { backgroundColor: color.signal, width: 20 },
-  dotDone: { backgroundColor: color.deep },
-  title: { ...t.hero, fontSize: 32, lineHeight: 34, color: color.ink, marginTop: space.md },
-  sub: { ...t.body, color: color.mute, marginTop: space.sm },
-  label: { ...t.small, fontWeight: '600' as const, color: color.deep, marginBottom: 6 },
+  root: { backgroundColor: brand.paper },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.paper },
+  content: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: space.xl, gap: space.xxl, paddingBottom: space.xxl },
+  progressLabel: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: space.sm },
+  step: { ...t.small, fontWeight: '600', color: brand.secondary, fontVariant: ['tabular-nums'] },
+  section: { ...t.bodyStrong, color: brand.ink, letterSpacing: -0.25 },
+  progress: { flexDirection: 'row', gap: 6, marginTop: space.md },
+  segment: { backgroundColor: brand.line, flex: 1, borderRadius: 2, height: 4 },
+  completed: { backgroundColor: brand.orange },
+  titleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 9 },
+  title: { fontWeight: '700', fontSize: 40, lineHeight: 44, color: brand.ink, letterSpacing: -1.9 },
+  accent: { color: brand.strong },
+  sub: { ...t.body, fontSize: 16, lineHeight: 23, color: brand.secondary, marginTop: 20 },
+
+  fields: { gap: 20 },
+  labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap' },
+  label: { ...t.bodyStrong, color: brand.ink, marginBottom: space.sm },
+  charCount: { ...t.small, color: brand.secondary, fontVariant: ['tabular-nums'] },
   input: {
-    borderWidth: 1.5,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    ...t.body, lineHeight: undefined, minHeight: 44,
-    color: color.ink,
-    backgroundColor: color.paperRaised,
+    color: brand.ink, backgroundColor: '#fff', fontSize: 16, minHeight: 54,
+    borderWidth: 1, borderColor: '#DAD6CF', borderRadius: 16, paddingHorizontal: 16, paddingVertical: 12,
   },
-  hint: { ...t.small, color: color.mute, marginTop: 4 },
+  focused: { borderColor: brand.strong, outlineColor: brand.strong, outlineWidth: 1 },
+  dateField: { borderRadius: 16, minHeight: 54, backgroundColor: '#fff', borderColor: '#DAD6CF' },
+  hint: { ...t.small, lineHeight: 19, color: brand.secondary, marginTop: 6 },
   hintSuccess: { color: color.success },
-  hintError: { color: color.signal },
+  hintError: { color: '#A33324' },
   usernameStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
   usernameAltRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 6 },
   usernameAltChip: {
-    borderWidth: 1, borderColor: color.faint, borderRadius: 999,
-    paddingHorizontal: 10, paddingVertical: 4,
+    borderWidth: 1, borderColor: color.faint, borderRadius: radius.pill,
+    justifyContent: 'center', minHeight: 44, paddingHorizontal: 12, paddingVertical: 6,
   },
-  usernameAltChipText: { fontSize: 13, fontWeight: '600' },
-  dobErrorText: { ...t.small, color: color.signal, marginTop: 4 },
-  labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-  charCount: { ...t.small, color: color.mute, fontWeight: '600' as const },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  usernameAltChipText: { ...t.small, color: brand.strong, fontWeight: '600' },
+
+  locationDisplay: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.md,
+    minHeight: 54, paddingHorizontal: 16, paddingVertical: 12, borderWidth: 1, borderRadius: 16, borderColor: '#DAD6CF', backgroundColor: '#fff',
+  },
+  locationText: { ...t.body, fontSize: 16, color: brand.ink, flexShrink: 1 },
+  locationPlaceholder: { color: brand.secondary },
+  locationBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, marginTop: 6, alignSelf: 'flex-start' },
+  locationBtnText: { ...t.bodyStrong, color: brand.strong, flexShrink: 1 },
+
+  choices: { gap: space.md },
+  choice: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+    paddingHorizontal: 20, paddingVertical: 15, borderRadius: 16, backgroundColor: '#fff',
+    borderWidth: 1, borderColor: '#DAD6CF',
+  },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  interest: {
+    minHeight: 46, paddingHorizontal: 16, paddingVertical: 10, justifyContent: 'center',
+    borderWidth: 1, borderColor: '#DAD6CF', borderRadius: radius.pill, backgroundColor: '#fff',
+  },
+  option: { ...t.bodyStrong, color: brand.ink, textTransform: 'capitalize', flexShrink: 1 },
+  selected: { backgroundColor: brand.dark, borderColor: brand.dark },
+  selectedText: { color: brand.paper },
+  pressed: { opacity: 0.76 },
+
   navRow: {
-    flexDirection: 'row',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingBottom: space.xl,
-    paddingTop: space.md,
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-    backgroundColor: color.paper,
+    width: '100%', maxWidth: 560, alignSelf: 'center',
+    flexDirection: 'row', gap: space.md, paddingHorizontal: space.xl, paddingTop: space.md, backgroundColor: brand.paper,
   },
-  backBtn: {
-    flex: 1,
-    paddingVertical: 14,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: color.haze,
-  },
-  backBtnText: { ...t.heading, color: color.deep },
-  locationDisplay: { justifyContent: 'center', minHeight: 44 },
-  locationText: { ...t.body, color: color.ink },
-  locationPlaceholder: { ...t.body, color: color.mute },
-  locationActions: { flexDirection: 'row', gap: space.sm, marginTop: 6 },
-  locationBtn: {
-    borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.pill,
-    paddingHorizontal: space.md, paddingVertical: 7,
-  },
-  locationBtnText: { ...t.small, color: color.deep, fontWeight: '600' },
-  nextBtn: {
-    flex: 2,
-    backgroundColor: color.signal,
-    paddingVertical: 14,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-  },
-  nextBtnDisabled: { opacity: 0.5 },
-  nextBtnText: { ...t.heading, color: color.onInk },
+  backBtn: { flex: 1, minHeight: 54, paddingVertical: 14, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: brand.line, borderRadius: radius.pill },
+  backBtnText: { ...t.bodyStrong, fontSize: 16, color: brand.ink },
+  nextBtn: { flex: 2, minHeight: 54, backgroundColor: brand.strong, paddingVertical: 14, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill },
+  nextBtnDisabled: { backgroundColor: brand.line },
+  nextBtnText: { ...t.heading, fontSize: 17, color: '#fff', textAlign: 'center' },
+  disabledText: { color: brand.secondary },
 });

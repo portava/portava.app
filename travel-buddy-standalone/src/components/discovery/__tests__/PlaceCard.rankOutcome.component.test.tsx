@@ -88,7 +88,8 @@ jest.mock('../../PlanPickerController', () => ({
 // way the real picker does AFTER the API accepted the add, so the wishlist
 // outcome path can be exercised without the picker's own UI.
 jest.mock('../TripWishlistPicker', () => ({
-  TripWishlistPicker: ({ onSaved }: { onSaved?: (trip: { id: string }) => void }) => {
+  TripWishlistPicker: ({ visible, onSaved }: { visible: boolean; onSaved?: (trip: { id: string }) => void }) => {
+    if (!visible) return null;
     const RN = require('react-native');
     return (
       <RN.Pressable testID="wishlist-stub-save" onPress={() => onSaved?.({ id: 'trip-1' })}>
@@ -253,14 +254,26 @@ describe('PlaceCard — rank outcome wiring', () => {
   });
 
   it("a trip-wishlist add reports 'save' via TripWishlistPicker.onSaved", async () => {
-    const { getByTestId } = await mountCard();
-
-    fireEvent.press(getByTestId('wishlist-stub-save'));
-
+    const { getByTestId, queryByTestId } = await mountCard();
+    expect(queryByTestId('wishlist-stub-save')).toBeNull();
+    await fireEvent.press(getByTestId(`place-card-wishlist-${PLACE.id}`));
+    await fireEvent.press(getByTestId('wishlist-stub-save'));
+    expect(queryByTestId('wishlist-stub-save')).toBeNull();
     expect(mockReportSave).toHaveBeenCalledWith(PLACE.id, PLACE.recommendationId);
   });
 
   // ── intent is not an outcome ───────────────────────────────────────────────
+
+  it('Route sends the selected place to the route builder without reporting a save', async () => {
+    const onAddToRoute = jest.fn();
+    const { getByTestId } = await mountCard({ onAddToRoute });
+    await fireEvent.press(getByTestId(`place-card-route-${PLACE.id}`));
+    expect(onAddToRoute).toHaveBeenCalledWith({
+      id: `place-${PLACE.id}`, title: PLACE.name, lat: PLACE.lat, lng: PLACE.lng,
+      sourceType: 'discovery', sourceId: PLACE.id, category: PLACE.category,
+    });
+    expect(mockReportSave).not.toHaveBeenCalled();
+  });
 
   it('Plan reports nothing — it opens a picker in the parent, the add happens later', async () => {
     const { getByText, onAddToPlan } = await mountCard();

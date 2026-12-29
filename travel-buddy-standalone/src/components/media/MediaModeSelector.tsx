@@ -122,7 +122,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     borderRadius: 999,
     overflow: 'hidden',
-    marginHorizontal: space.xl,
+    marginHorizontal: 12,
   },
   rowImmersive: {
     backgroundColor: 'rgba(0,0,0,0.66)', // census-media §31.12: the least alpha at which the inactive label clears 4.5:1 over a white frame; was 0.30
@@ -134,11 +134,12 @@ const styles = StyleSheet.create({
   },
   item: {
     // Minimum 44pt touch target (height enforced via paddingVertical).
-    paddingHorizontal: space.lg,
+    paddingHorizontal: 12,
     paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    minWidth: 72,
+    minWidth: 60,
+    flexShrink: 1,
     minHeight: 44,
   },
   itemActiveImmersive: {
@@ -153,8 +154,9 @@ const styles = StyleSheet.create({
     opacity: 0.75,
   },
   label: {
-    ...t.stamp,
-    letterSpacing: 0.3,
+    ...t.small,
+    fontWeight: '600',
+    letterSpacing: -0.15,
   },
   labelImmersive: {
     color: color.onInkMute,

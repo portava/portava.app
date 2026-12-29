@@ -20,6 +20,8 @@ import {
   Frown,
   Film,
 } from 'lucide-react-native';
+import { TiltWord } from '../ui/TiltWord.tsx';
+import { brand } from '../../theme/brand.ts';
 import { WatchPlanningChoice } from '../../features/roam/WatchPlanningChoice.tsx';
 import { useWatchFeed } from '../../hooks/useWatchFeed.ts';
 import { useMediaSave } from '../../hooks/useMediaSave.ts';
@@ -40,11 +42,13 @@ function EmptyState({
   icon,
   title,
   subtitle,
+  accent,
   action,
 }: {
   icon: React.ReactNode;
   title: string;
   subtitle?: string;
+  accent?: string;
   action?: { label: string; onPress: () => void };
 }) {
   // Larger text makes this taller than the page: it starts under the bars that float over it, and scrolls.
@@ -52,7 +56,12 @@ function EmptyState({
   return (
     <ScrollView testID="watch-feed-message" style={e.page} alwaysBounceVertical={false} contentContainerStyle={[e.container, { paddingTop: top, paddingBottom: insets.bottom + floatingTabBarMetrics(fontScale).height + 24 }]}>
       {icon}
-      <Text style={e.title}>{title}</Text>
+      {accent ? (
+        <View style={e.headline} accessible accessibilityRole="header" accessibilityLabel={title + ' ' + accent}>
+          <Text style={e.title}>{title}</Text>
+          <TiltWord style={[e.title, e.accent]}>{accent}</TiltWord>
+        </View>
+      ) : <Text style={e.title}>{title}</Text>}
       {subtitle ? <Text style={e.subtitle}>{subtitle}</Text> : null}
       {action ? (
         <Pressable accessibilityRole="button" accessibilityLabel={action.label} onPress={action.onPress} style={e.btn}>
@@ -73,19 +82,24 @@ const e = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 24,
   },
+  headline: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 7, justifyContent: 'center', paddingBottom: 4 },
+  accent: { color: brand.orange },
   title: {
     ...t.heading,
     color: color.onInk,
+    fontSize: 29, lineHeight: 35, letterSpacing: -0.95,
     textAlign: 'center',
   },
   subtitle: {
     ...t.body,
     color: color.onInkMute,
+    maxWidth: 270,
     textAlign: 'center',
   },
   btn: {
     marginTop: 8,
     paddingHorizontal: 24,
+    minHeight: 44,
     paddingVertical: 10,
     borderRadius: 20,
     borderWidth: 1.5,
@@ -294,17 +308,18 @@ function WatchFeedForViewer() {
       <View style={{ flex: 1, backgroundColor: color.ink }}>
         {toggleBar}
         <EmptyState
-          icon={<Film size={48} color={color.onInkMute} />}
+          icon={<Film size={42} color={brand.accent} strokeWidth={1.65} />}
           action={feed.continuePage ? { label: pageLabel, onPress: requestPage } : undefined}
           title={feed.continuePage ? 'No videos in this batch' :
             feed.feedType === 'following'
               ? 'No videos yet'
-              : 'Nothing here yet'
+              : 'Nothing here'
           }
+          accent={!feed.continuePage && feed.feedType !== 'following' ? 'yet.' : undefined}
           subtitle={feed.continuePage ? undefined :
             feed.feedType === 'following'
               ? 'Follow creators to see their videos here.'
-              : 'Check back soon for fresh travel content.'
+              : 'Videos from other travelers will appear here.'
           }
         />
       </View>

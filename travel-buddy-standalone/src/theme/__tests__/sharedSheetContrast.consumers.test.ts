@@ -30,6 +30,7 @@ import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { color } from '../tokens.ts';
+import { brand } from '../brand.ts';
 import { MEDIA_SHEET_PAIRS, MUTE_BEFORE, SF, SHEET_SURFACES, ALL_SHEET_SURFACES, SF_NESTED, hexA, type Kind, type Needle, type SheetPair, type SheetSurface } from './sharedSheetContrast.pairs.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -429,6 +430,50 @@ interface TokenAdopter {
   pairs: readonly AdopterPair[]; // a ConsumerPair that may stand on a trips card's own ground (AdopterPair, at the tail)
 }
 
+// Rumazi's shared contrast role draws the same pair across tab and account screens.
+function brandAdopter(): TokenAdopter {
+  const file = 'src/theme/brand.ts';
+  const pair = (on: AdopterPair['on'], fg = brand.strong as string): AdopterPair => ({
+    id: 'rumazi.strong.' + on, fg, on, kind: 'text',
+    at: [[file, 'strong: color.signalStrong,']], component: file, consumer: 'intrinsic',
+  });
+  return {
+    file, draws: /\bbrand\.strong\b/,
+    consumers: [
+      'app/(auth)/onboarding.tsx',
+      'app/(auth)/sign-in.tsx',
+      'app/(rent-a-buddy)/index.tsx',
+      'app/(tabs)/_layout.tsx',
+      'app/(tabs)/discovery.tsx',
+      'app/(tabs)/events.tsx',
+      'app/(tabs)/index.tsx',
+      'app/(tabs)/passport.tsx',
+      'src/components/LivePulseCard.tsx',
+      'src/components/LivePulseRail.tsx',
+      'src/components/discovery/DiscoveryCategoryTab.tsx',
+      'src/components/discovery/DiscoveryIntentModeSelector.tsx',
+      'src/components/discovery/ForYouTab.tsx',
+      'src/components/discovery/PlaceCard.tsx',
+      'src/components/passport/PassportHighlightsStrip.tsx',
+      'src/components/passport/PassportIdentityCard.tsx',
+      'src/components/primitives.tsx',
+      'src/components/rentBuddy/RentABuddyGate.tsx',
+      'src/components/ui/AppHeader.tsx',
+    ],
+    pairs: [pair('sheetPaper'), pair('sheetPaperRaised'), pair('sheetSignalStrong', color.onInk)],
+  };
+}
+
+test('the travel tab text and control colors meet their rendered contrast targets', () => {
+  for (const [fg, bg, minimum] of [
+    [brand.strong, brand.tint, 4.5], [brand.secondary, brand.tint, 4.5],
+    [brand.ink, brand.orange, 4.5], [brand.accent, brand.dark, 4.5],
+    [brand.orange, brand.paper, 3], [brand.orange, brand.ink, 3],
+  ] as const) {
+    assert.ok(measureRatio(fg, [bg]) >= minimum, fg + ' on ' + bg);
+  }
+});
+
 function tokenAdopters(): TokenAdopter[] {
   const tripSheet = 'src/features/telegraph/composer/PortavaTripShareSheet.tsx';
   const nearbyCard = 'src/features/trips/crew/TripNearbyCard.tsx';
@@ -446,7 +491,7 @@ function tokenAdopters(): TokenAdopter[] {
     pairs: [{ id: 'tripNearby.action', fg: color.signalStrong, on: 'sheetPaperRaised', kind: 'text',
       at: [[nearbyCard, 'action:{...t.bodyStrong,color:color.signalStrong},'], [nearbyCard, /card:\{[^}]*backgroundColor:color\.paperRaised/], [nearbyCard, '<Text style={s.action}>']],
       component: nearbyCard, consumer: 'intrinsic' }],
-  }, itineraryPasteAdopter(), crewSharesAdopter(), tripFlightsAdopter(), flightWarningAdopter(), ...tripsCardAdopters()]; // census-input-intelligence G160: TripItineraryPaste; wave-5 D: its sibling trips cards — both measured at the tail so no line above moves
+  }, brandAdopter(), itineraryPasteAdopter(), crewSharesAdopter(), tripFlightsAdopter(), flightWarningAdopter(), ...tripsCardAdopters()]; // census-input-intelligence G160: TripItineraryPaste; wave-5 D: its sibling trips cards — both measured at the tail so no line above moves
 }
 
 test('every new-token adopter outside §33 is enumerated, anchored, and clears AA on its own ground', () => {

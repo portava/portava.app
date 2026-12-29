@@ -7,6 +7,7 @@
  * category chips.
  */
 import { fromEvent, isHiddenCard, useHiddenChoices } from '../../src/services/hiddenChoices';
+import { brand } from '../../src/theme/brand';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator,
@@ -594,7 +595,7 @@ function EventsTabScreen() {
             accessibilityLabel={activeFilters > 0 ? `Filters (${activeFilters} active)` : 'Filters'}
             accessibilityRole="button"
           >
-            <Filter size={14} color={activeFilters > 0 ? color.onInk : color.mute} />
+            <Filter size={18} color={activeFilters > 0 ? color.onInk : color.mute} />
             {activeFilters > 0 && (
               <View style={styles.filterBadge}>
                 <Text style={styles.filterBadgeText}>{activeFilters}</Text>
@@ -750,13 +751,13 @@ function EventsTabScreen() {
           accessibilityLabel={`${pendingInvites.length} pending event ${pendingInvites.length === 1 ? 'invite' : 'invites'}`}
           accessibilityRole="button"
         >
-          <Bell size={15} color="#7C3AED" />
+          <Bell size={15} color={brand.strong} />
           <Text style={styles.invitesBannerText}>
             {pendingInvites.length === 1
               ? 'You have 1 pending event invite'
               : `You have ${pendingInvites.length} pending event invites`}
           </Text>
-          <ChevronRight size={14} color="#7C3AED" />
+          <ChevronRight size={14} color={brand.strong} />
         </Pressable>
       )}
 
@@ -963,7 +964,7 @@ function EventsTabScreen() {
                   {nearMeLoading ? (
                     <ActivityIndicator size="small" color={color.signal} />
                   ) : (
-                    <MapPin size={18} color={color.signal} />
+                    <MapPin size={22} color={brand.strong} />
                   )}
                   <View style={{ flex: 1 }}>
                     <Text style={styles.nearMeTitle}>
@@ -1026,7 +1027,8 @@ function EventsTabScreen() {
               <EmptyState
                 icon={CalendarX}
                 title="Sign in to see events"
-                description="Discover events from travellers around you."
+                description="Discover events from travelers around you."
+                primaryAction={{ label: 'Sign in', onPress: () => router.push('/(auth)/sign-in' as any) }}
               />
             ) : nearMeOutcome === 'no_location' ? (
               <EmptyState
@@ -1061,42 +1063,42 @@ function EventsTabScreen() {
 
 const styles = StyleSheet.create({
   container:          { flex: 1, backgroundColor: color.paper },
-  header:             { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze, backgroundColor: color.paperRaised, gap: space.md },
-  headerTitle:        { ...t.title, color: color.ink, fontWeight: '800', flex: 1 },
+  header:             { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 22, paddingVertical: space.md, backgroundColor: color.paper, gap: space.md },
+  headerTitle:        { ...t.hero, color: brand.ink, flex: 1, fontSize: 27, letterSpacing: -0.9 },
   headerActions:      { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  filterBtn:          { padding: 8, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
+  filterBtn:          { padding: 12, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
   filterBtnActive:    { backgroundColor: color.ink, borderColor: color.ink },
-  filterBadge:        { position: 'absolute', top: 2, right: 2, backgroundColor: color.signal, borderRadius: 6, minWidth: 12, height: 12, alignItems: 'center', justifyContent: 'center' },
+  filterBadge:        { position: 'absolute', top: 2, right: 2, backgroundColor: brand.strong, borderRadius: 6, minWidth: 12, height: 12, alignItems: 'center', justifyContent: 'center' },
   filterBadgeText:    { fontSize: 8, color: color.onInk, fontWeight: '700' },
-  createBtn:          { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: color.ink, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill },
+  createBtn:          { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: color.ink, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill },
   createBtnText:      { ...t.small, color: color.onInk, fontWeight: '700' },
 
   filterDrawer:       { backgroundColor: color.paperRaised, borderBottomWidth: 1, borderBottomColor: color.haze, paddingVertical: space.sm, gap: 4 },
   chipRow:            { paddingHorizontal: space.lg, gap: space.sm, alignItems: 'center' },
   chipLabel:          { ...t.small, color: color.mute, fontWeight: '600' },
-  chip:               { paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.haze },
+  chip:               { paddingHorizontal: 14, paddingVertical: 9, borderRadius: radius.pill, backgroundColor: color.paper },
   chipActive:         { backgroundColor: color.ink },
   chipText:           { ...t.small, color: color.mute, fontWeight: '600' },
   chipTextActive:     { color: color.onInk },
 
   cityRow:            { flexDirection: 'row', alignItems: 'center', marginHorizontal: space.lg, marginVertical: 4, paddingHorizontal: space.md, paddingVertical: 8, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper, gap: 8 },
   cityInput:          { flex: 1, ...t.small, lineHeight: undefined, minHeight: 18, color: color.ink, padding: 0 },
-  citySearchBtn:      { paddingHorizontal: 10, paddingVertical: 4, backgroundColor: color.signal, borderRadius: radius.pill },
+  citySearchBtn:      { paddingHorizontal: 10, paddingVertical: 4, backgroundColor: brand.strong, borderRadius: radius.pill },
   citySearchBtnText:  { ...t.stamp, color: color.onInk, fontWeight: '700' },
 
-  activeCityPill:     { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', marginHorizontal: space.lg, marginTop: 6, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: '#EEF2FF', borderRadius: radius.pill, borderWidth: 1, borderColor: '#C7D2FE' },
-  activeCityText:     { ...t.stamp, color: color.signal, fontWeight: '600' },
+  activeCityPill:     { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', marginHorizontal: space.lg, marginTop: 6, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: brand.tint, borderRadius: radius.pill, borderWidth: 1, borderColor: brand.line },
+  activeCityText:     { ...t.stamp, color: brand.strong, fontWeight: '600' },
 
   toggleRow:          { flexDirection: 'row', paddingHorizontal: space.lg, gap: space.sm, alignItems: 'center', paddingBottom: space.sm, flexWrap: 'wrap' },
   clearFilters:       { marginLeft: 'auto' as any, paddingHorizontal: 12, paddingVertical: 6 },
-  clearFiltersText:   { ...t.small, color: color.signal, fontWeight: '600' },
+  clearFiltersText:   { ...t.small, color: brand.strong, fontWeight: '600' },
 
-  invitesBanner:      { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md, backgroundColor: '#F3E8FF', borderBottomWidth: 1, borderBottomColor: '#DDD6FE' },
-  invitesBannerText:  { ...t.body, color: '#7C3AED', fontWeight: '600', flex: 1 },
+  invitesBanner:      { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md, backgroundColor: brand.tint, borderBottomWidth: 1, borderBottomColor: brand.line },
+  invitesBannerText:  { ...t.body, color: brand.strong, fontWeight: '600', flex: 1 },
 
   center:             { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xxl, gap: space.md },
   errorText:          { ...t.body, color: color.mute, textAlign: 'center' },
-  retryBtn:           { paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: color.signal, borderRadius: radius.pill },
+  retryBtn:           { paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: brand.strong, borderRadius: radius.pill },
   retryText:          { ...t.small, color: color.onInk, fontWeight: '700' },
 
   body:               { paddingBottom: 80 },
@@ -1104,9 +1106,9 @@ const styles = StyleSheet.create({
   section:            { paddingTop: space.lg },
   sectionHeader:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, marginBottom: space.sm },
   sectionTitleRow:    { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  sectionTitle:       { ...t.body, color: color.ink, fontWeight: '700' },
+  sectionTitle:       { ...t.heading, color: brand.ink, flexShrink: 1 },
   seeAll:             { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  seeAllText:         { ...t.small, color: color.signal, fontWeight: '600' },
+  seeAllText:         { ...t.small, color: brand.strong, fontWeight: '600' },
   hList:              { paddingHorizontal: space.lg, gap: space.md, paddingRight: space.lg },
   hCard:              { width: 280 },
 
@@ -1116,22 +1118,22 @@ const styles = StyleSheet.create({
   draftTitle:         { ...t.body, color: color.ink, fontWeight: '600' },
   draftMeta:          { ...t.small, color: color.mute },
 
-  nearMePrompt:       { flexDirection: 'row', alignItems: 'center', gap: space.md, marginHorizontal: space.lg, padding: space.lg, backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, ...shadow.card },
+  nearMePrompt:       { flexDirection: 'row', alignItems: 'center', gap: space.md, marginHorizontal: 22, padding: 18, backgroundColor: brand.tint, borderRadius: radius.lg },
   nearMeTitle:        { ...t.body, color: color.ink, fontWeight: '700' },
   nearMeSubtitle:     { ...t.small, color: color.mute, marginTop: 2 },
 
   emptyState:         { alignItems: 'center', paddingVertical: 80, paddingHorizontal: space.xxl, gap: space.md },
   emptyTitle:         { ...t.title, color: color.ink, fontSize: 20, fontWeight: '800' },
   emptySub:           { ...t.body, color: color.mute, textAlign: 'center', maxWidth: 280 },
-  emptyBtn:           { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: color.signal, paddingHorizontal: space.lg, paddingVertical: space.md, borderRadius: radius.pill, marginTop: space.sm, ...shadow.card },
+  emptyBtn:           { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: brand.strong, paddingHorizontal: space.lg, paddingVertical: space.md, borderRadius: radius.pill, marginTop: space.sm, ...shadow.card },
   emptyBtnText:       { ...t.body, color: color.onInk, fontWeight: '700' },
 
   browseAllBtn:       { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, marginHorizontal: space.lg, marginTop: space.lg, marginBottom: space.sm, paddingVertical: space.md, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  browseAllText:      { ...t.body, color: color.signal, fontWeight: '700' },
+  browseAllText:      { ...t.body, color: brand.strong, fontWeight: '700' },
   yourEventsNote:     { ...t.small, color: color.mute, paddingHorizontal: space.lg, paddingBottom: space.sm },
   yourEventsErrorRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm },
   yourEventsErrorText: { ...t.small, color: color.mute, flex: 1 },
-  yourEventsRetryText: { ...t.small, color: color.signal, fontWeight: '600' },
+  yourEventsRetryText: { ...t.small, color: brand.strong, fontWeight: '600' },
 });
 
 

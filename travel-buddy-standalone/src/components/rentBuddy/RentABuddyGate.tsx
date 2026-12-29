@@ -1,11 +1,12 @@
 import React from 'react';
-import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, ActivityIndicator, StyleSheet, ScrollView } from 'react-native';
 import { useSession } from '../../context/SessionContext.tsx';
 import { forgetMeetingCard } from '../../services/rabMeetingCard.ts';
 import { OfflineMeetingCard } from './OfflineMeetingCard.tsx';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRentABuddyGate } from '../../hooks/useRentABuddyFlag.ts';
+import { brand } from '../../theme/brand.ts';
 import { color, space, type as t } from '../../theme/tokens.ts';
 import { TravelErrorState } from '../primitives.tsx';
 import { RabGateRefusalState } from '../rentabuddy/RabGateRefusalState.tsx';
@@ -26,13 +27,14 @@ import { masterSwitchOffRefusal } from '../../services/rentABuddyGates.ts';
  * emergency services on both of those screens, and on the first one when it takes
  * long. The server takes that alert although the product is off.
  */
-export function RentABuddyGate({ children }: React.PropsWithChildren) {
+export function RentABuddyGate({ children, tabBottomInset }: React.PropsWithChildren<{ tabBottomInset?: number }>) {
   const { state, retry, transportFailed } = useRentABuddyGate();
   const {userId}=useSession();
   React.useEffect(()=>{if(state==='off' && userId)void forgetMeetingCard(userId).catch(()=>{});},[state,userId]);
   const loading = state === 'loading';
   const enabled = state === 'on';
   const insets = useSafeAreaInsets();
+  const clearance = { paddingTop: insets.top + space.xl, paddingBottom: tabBottomInset ?? insets.bottom + space.xl };
   const [slow, setSlow] = React.useState(false);
   React.useEffect(() => {
     if (!loading) { setSlow(false); return; }
@@ -44,31 +46,31 @@ export function RentABuddyGate({ children }: React.PropsWithChildren) {
 
   if (loading) {
     return (
-      <View style={[styles.center, { paddingTop: insets.top }]}>
+      <ScrollView style={styles.screen} contentContainerStyle={[styles.center, clearance]}>
         <ActivityIndicator color={color.signal} />
         {slow && <>{help}{back}</>}
-      </View>
+      </ScrollView>
     );
   }
 
   if (state === 'unknown') {
     return (
-      <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: color.paper }}>
+      <ScrollView style={styles.screen} contentContainerStyle={[styles.center, clearance]}>
         {transportFailed && <OfflineMeetingCard/>}
         <TravelErrorState
-          title="Couldn't check whether Rent a Buddy is on"
-          sub="The app could not read its feature flags, so it can't tell whether Rent a Buddy is switched on. This is a connection problem, not the feature being off."
+          title="Can’t reach Rent a Buddy"
+          sub="Check your connection and try again."
           onRetry={retry}
         />
         {help}
-        <View style={{ alignItems: 'center' }}>{back}</View>
-      </View>
+        {back}
+      </ScrollView>
     );
   }
 
   if (!enabled) {
     return (
-      <View style={[styles.center, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <ScrollView style={styles.screen} contentContainerStyle={[styles.center, clearance]}>
         <View style={styles.stamp}>
           <Text style={styles.stampText}>COMING SOON</Text>
         </View>
@@ -81,7 +83,7 @@ export function RentABuddyGate({ children }: React.PropsWithChildren) {
         </View>
         {help}
         {back}
-      </View>
+      </ScrollView>
     );
   }
 
@@ -89,8 +91,9 @@ export function RentABuddyGate({ children }: React.PropsWithChildren) {
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: brand.paper },
   center: {
-    flex: 1,
+    flexGrow: 1,
     backgroundColor: color.paper,
     alignItems: 'center',
     justifyContent: 'center',
@@ -98,23 +101,23 @@ const styles = StyleSheet.create({
     gap: space.lg,
   },
   stamp: {
-    backgroundColor: color.signal,
+    backgroundColor: brand.tint,
     paddingHorizontal: space.lg,
     paddingVertical: space.sm,
-    borderRadius: 6,
-    transform: [{ rotate: '-2deg' }],
+    borderRadius: 22,
+    transform: [{ rotate: '-4deg' }],
     marginBottom: space.sm,
   },
   stampText: {
     fontFamily: 'Courier',
     fontSize: 12,
     fontWeight: '700',
-    color: '#fff',
+    color: brand.strong,
     letterSpacing: 2,
   },
   title: {
     ...t.title,
-    fontSize: 28,
+    fontSize: 34, lineHeight: 40, letterSpacing: -1.4,
     color: color.ink,
     textAlign: 'center',
   },
@@ -126,7 +129,7 @@ const styles = StyleSheet.create({
   },
   back: {
     ...t.bodyStrong,
-    color: color.signal,
-    marginTop: space.md,
+    color: brand.strong,
+    paddingVertical: space.md,
   },
 });

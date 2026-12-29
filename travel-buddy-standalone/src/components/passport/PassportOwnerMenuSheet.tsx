@@ -7,12 +7,11 @@
  * Sections:
  *   Profile · Travel Identity · Content · Connections · Account
  *
- * Items with live routes navigate on press.
- * Items without live routes are rendered with muted style + "Soon" badge.
+ * Dismiss before opening another sheet or starting a new navigation.
  */
 import React, { type RefObject } from 'react';
 import {
-  View, Text, Pressable, ScrollView, StyleSheet, Alert,
+  View, Text, Pressable, ScrollView, StyleSheet, Alert, Linking,
 } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import {
   PenLine, Camera, Image, FileText, Columns, Star, Eye,
@@ -25,7 +24,10 @@ import {
 } from 'lucide-react-native';
 import { closeThenNavigate, closeThenRun } from '../../lib/deferredNavigate.ts'; import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
-import { space, radius, avatar } from '../../theme/tokens.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
+import { space, avatar } from '../../theme/tokens.ts';
+import { ACCOUNT_SUPPORT_EMAIL } from '../../lib/accountAppealContact.ts';
+import { PASSPORT_AVAILABILITY_ROUTE } from '../../features/passport/passportNav.ts';
+import type { PassportTabKey } from './passportTabs.ts';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -49,7 +51,7 @@ export interface PassportOwnerMenuSheetProps {
   /** Open the section reorder sheet */
   onArrangeSections?: () => void;
   /** Switch the passport tab (for My Posts / My Memories / My Trips) */
-  onSwitchTab?: (tab: string) => void;
+  onSwitchTab?: (tab: PassportTabKey) => void;
   /** Open the Create Hub sheet */
   onCreatePress?: () => void;
   /** Sign the user out (shows confirmation prompt first) */
@@ -63,8 +65,6 @@ type ActionItem = {
   label: string;
   Icon: React.ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
   iconColor: string;
-  /** false = coming soon / disabled */
-  live: boolean;
   action: (props: PassportOwnerMenuSheetProps) => void;
 };
 
@@ -72,6 +72,17 @@ type Section = {
   title: string;
   items: ActionItem[];
 };
+
+function showHelp() {
+  Alert.alert('Rumazi support', `For help with your account or the app, email ${ACCOUNT_SUPPORT_EMAIL}.`, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Open email', onPress: () => {
+      Linking.openURL(`mailto:${ACCOUNT_SUPPORT_EMAIL}`).catch(() => {
+        Alert.alert('Could not open email', `Write to ${ACCOUNT_SUPPORT_EMAIL} from your mail app.`);
+      });
+    } },
+  ]);
+}
 
 function close(props: PassportOwnerMenuSheetProps) {
   props.onClose();
@@ -86,7 +97,6 @@ const SECTIONS: Section[] = [
         label: 'Edit Profile',
         Icon: PenLine,
         iconColor: '#3B7DED',
-        live: true,
         action: (p) => { closeThenRun(p.onClose, p.onEditProfile); },
       },
       {
@@ -94,40 +104,42 @@ const SECTIONS: Section[] = [
         label: 'Change Profile Photo',
         Icon: Camera,
         iconColor: '#1A9CB0',
-        live: true,
-        action: (p) => { close(p); p.onChangeAvatar?.(); },
+        action: (p) => { closeThenRun(p.onClose, p.onChangeAvatar); },
       },
       {
         key: 'change-cover',
         label: 'Change Passport Cover',
         Icon: Image,
         iconColor: '#7B5CE5',
-        live: true,
-        action: (p) => { close(p); p.onChangeCover?.(); },
+        action: (p) => { closeThenRun(p.onClose, p.onChangeCover); },
       },
       {
         key: 'edit-bio',
         label: 'Edit Bio',
         Icon: FileText,
         iconColor: '#059669',
-        live: true,
-        action: (p) => { closeThenNavigate(p.onClose, '/profile/edit/about'); },
+        action: (p) => { closeThenNavigate(p.onClose, '/profile/edit/identity'); },
+      },
+      {
+        key: 'reorder-sections',
+        label: 'Arrange Passport Sections',
+        Icon: LayoutGrid,
+        iconColor: '#4F46E5',
+        action: (p) => { closeThenRun(p.onClose, p.onArrangeSections); },
       },
       {
         key: 'reorder-tabs',
         label: 'Reorder Passport Tabs',
         Icon: Columns,
         iconColor: '#4F46E5',
-        live: true,
-        action: (p) => { close(p); p.onArrangeTabs?.(); },
+        action: (p) => { closeThenRun(p.onClose, p.onArrangeTabs); },
       },
       {
         key: 'highlights',
         label: 'Manage Highlights',
         Icon: Star,
         iconColor: '#D97706',
-        live: true,
-        action: (p) => { close(p); p.onManageHighlights?.(); },
+        action: (p) => { closeThenRun(p.onClose, p.onManageHighlights); },
       },
       {
         // §21 Archive's "unless explicitly requested". Archiving retains the
@@ -138,7 +150,6 @@ const SECTIONS: Section[] = [
         label: 'Archived Highlights',
         Icon: Archive,
         iconColor: '#8A7E6E',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/highlights/archived'); },
       },
       {
@@ -146,7 +157,6 @@ const SECTIONS: Section[] = [
         label: 'Preview Public Profile',
         Icon: Eye,
         iconColor: '#27AE71',
-        live: true,
         action: (p) => { closeThenRun(p.onClose, p.onViewAsPublic); },
       },
       {
@@ -154,7 +164,6 @@ const SECTIONS: Section[] = [
         label: 'Profile Analytics',
         Icon: BarChart2,
         iconColor: '#7B5CE5',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/analytics'); },
       },
     ],
@@ -167,15 +176,13 @@ const SECTIONS: Section[] = [
         label: 'My Stamps',
         Icon: Stamp,
         iconColor: '#D97706',
-        live: true,
-        action: (p) => { close(p); p.onViewMyStamps?.(); },
+        action: (p) => { closeThenRun(p.onClose, p.onViewMyStamps); },
       },
       {
         key: 'travel-history',
         label: 'Travel History',
         Icon: MapPin,
         iconColor: '#2563EB',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/travel-history'); },
       },
       {
@@ -183,7 +190,6 @@ const SECTIONS: Section[] = [
         label: 'Home Base',
         Icon: Home,
         iconColor: '#059669',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/edit/home-base'); },
       },
       {
@@ -191,7 +197,6 @@ const SECTIONS: Section[] = [
         label: 'Languages',
         Icon: Globe,
         iconColor: '#7C3AED',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/edit/languages'); },
       },
       {
@@ -199,7 +204,6 @@ const SECTIONS: Section[] = [
         label: 'Interests',
         Icon: Heart,
         iconColor: '#DB2777',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/edit/interests'); },
       },
       {
@@ -207,15 +211,13 @@ const SECTIONS: Section[] = [
         label: 'Availability',
         Icon: Calendar,
         iconColor: '#059669',
-        live: true,
-        action: (p) => { closeThenNavigate(p.onClose, '/availability'); },
+        action: (p) => { closeThenNavigate(p.onClose, PASSPORT_AVAILABILITY_ROUTE); },
       },
       {
         key: 'verification',
         label: 'Verification',
         Icon: ShieldCheck,
         iconColor: '#2563EB',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/verification'); },
       },
       {
@@ -223,7 +225,6 @@ const SECTIONS: Section[] = [
         label: 'Trust and Safety',
         Icon: Shield,
         iconColor: '#D94040',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/edit/safety'); },
       },
     ],
@@ -236,15 +237,13 @@ const SECTIONS: Section[] = [
         label: 'Create',
         Icon: PlusCircle,
         iconColor: '#3B7DED',
-        live: true,
-        action: (p) => { close(p); p.onCreatePress?.(); },
+        action: (p) => { closeThenRun(p.onClose, p.onCreatePress); },
       },
       {
         key: 'my-posts',
         label: 'My Posts',
         Icon: LayoutGrid,
         iconColor: '#3B7DED',
-        live: true,
         action: (p) => { close(p); p.onSwitchTab?.('postcards'); },
       },
       {
@@ -252,7 +251,6 @@ const SECTIONS: Section[] = [
         label: 'My Stories',
         Icon: Film,
         iconColor: '#7B5CE5',
-        live: true,
         // /stories opens your own story (viewer, or the composer when you have none).
         action: (p) => { closeThenNavigate(p.onClose, '/stories'); },
       },
@@ -261,7 +259,6 @@ const SECTIONS: Section[] = [
         label: 'Story Archive',
         Icon: Archive,
         iconColor: '#7B5CE5',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/story-archive'); },
       },
       {
@@ -269,7 +266,6 @@ const SECTIONS: Section[] = [
         label: 'My Memories',
         Icon: BookOpen,
         iconColor: '#27AE71',
-        live: true,
         action: (p) => { close(p); p.onSwitchTab?.('memories'); },
       },
       {
@@ -277,7 +273,6 @@ const SECTIONS: Section[] = [
         label: 'My Events',
         Icon: Calendar,
         iconColor: '#D97706',
-        live: true,
         // The Events hub (drafts, invites, hosting, going). /events/list is the
         // public browse list, so "My Events" there showed other people's events.
         action: (p) => { closeThenNavigate(p.onClose, '/(tabs)/events'); },
@@ -287,7 +282,6 @@ const SECTIONS: Section[] = [
         label: 'My Trips',
         Icon: Briefcase,
         iconColor: '#7C3AED',
-        live: true,
         action: (p) => { close(p); p.onSwitchTab?.('plans'); },
       },
       {
@@ -295,7 +289,6 @@ const SECTIONS: Section[] = [
         label: 'My Saved Places',
         Icon: Bookmark,
         iconColor: '#D4A017',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/saved-places'); },
       },
     ],
@@ -308,7 +301,6 @@ const SECTIONS: Section[] = [
         label: 'Followers',
         Icon: Users,
         iconColor: '#DB2777',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/followers'); },
       },
       {
@@ -316,7 +308,6 @@ const SECTIONS: Section[] = [
         label: 'Following',
         Icon: UserPlus,
         iconColor: '#059669',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/following'); },
       },
       {
@@ -324,7 +315,6 @@ const SECTIONS: Section[] = [
         label: 'Follow Requests',
         Icon: UserCheck,
         iconColor: '#2563EB',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/follow-requests'); },
       },
       {
@@ -332,7 +322,6 @@ const SECTIONS: Section[] = [
         label: 'Blocked Accounts',
         Icon: UserX,
         iconColor: '#D94040',
-        live: true,
         // Demonstrates object-form Href: closeThenNavigate now accepts
         // { pathname, params } in addition to plain strings, so sheets
         // that need to pass route params can use the shared helper too.
@@ -343,7 +332,6 @@ const SECTIONS: Section[] = [
         label: 'Muted Accounts',
         Icon: VolumeX,
         iconColor: '#6B6862',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/muted-users'); },
       },
     ],
@@ -356,7 +344,6 @@ const SECTIONS: Section[] = [
         label: 'Settings',
         Icon: Settings,
         iconColor: '#4A4A48',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/edit'); },
       },
       {
@@ -364,7 +351,6 @@ const SECTIONS: Section[] = [
         label: 'Privacy',
         Icon: Lock,
         iconColor: '#3B7DED',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/profile/edit/privacy'); },
       },
       {
@@ -372,7 +358,6 @@ const SECTIONS: Section[] = [
         label: 'Notifications',
         Icon: Bell,
         iconColor: '#D97706',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/notifications'); },
       },
       {
@@ -380,15 +365,13 @@ const SECTIONS: Section[] = [
         label: 'Help',
         Icon: HelpCircle,
         iconColor: '#27AE71',
-        live: false,
-        action: (_p) => {},
+        action: (p) => { closeThenRun(p.onClose, showHelp); },
       },
       {
         key: 'explore-portava',
         label: 'Explore Rumazi',
         Icon: Compass,
         iconColor: '#3B7DED',
-        live: true,
         action: (p) => { closeThenNavigate(p.onClose, '/explore-portava'); },
       },
       {
@@ -396,7 +379,6 @@ const SECTIONS: Section[] = [
         label: 'Sign Out',
         Icon: LogOut,
         iconColor: '#D94040',
-        live: true,
         action: (p) => {
           Alert.alert(
             'Sign Out',
@@ -458,33 +440,20 @@ function MenuRow({
   item: ActionItem;
   onAction: () => void;
 }) {
-  const { Icon, label, iconColor, live } = item;
+  const { Icon, label, iconColor } = item;
   return (
     <Pressable
-      style={({ pressed }) => [
-        mr.row,
-        !live && mr.rowDisabled,
-        pressed && live && mr.rowPressed,
-      ]}
-      onPress={live ? onAction : undefined}
+      style={({ pressed }) => [mr.row, pressed && mr.rowPressed]}
+      onPress={onAction}
       testID={`owner-menu-${item.key}`}
       accessibilityRole="button"
-      accessibilityLabel={label} accessibilityValue={spokenValue(!live && 'Soon')}
-      accessibilityState={{ disabled: !live }}
+      accessibilityLabel={label}
     >
-      <View style={[mr.iconWrap, { opacity: live ? 1 : 0.35 }]}>
+      <View style={mr.iconWrap}>
         <Icon size={20} color={iconColor} strokeWidth={1.8} />
       </View>
-      <Text style={[mr.label, !live && mr.labelMuted]}>
-        {label}
-      </Text>
-      {!live ? (
-        <View style={mr.soonBadge}>
-          <Text style={mr.soonText}>Soon</Text>
-        </View>
-      ) : (
-        <ChevronRight size={16} color={PP.inkMuted} strokeWidth={1.5} />
-      )}
+      <Text style={mr.label}>{label}</Text>
+      <ChevronRight size={16} color={PP.inkMuted} strokeWidth={1.5} />
     </Pressable>
   );
 }
@@ -496,9 +465,6 @@ const mr = StyleSheet.create({
     gap: space.md,
     paddingHorizontal: space.lg,
     paddingVertical: 13,
-  },
-  rowDisabled: {
-    opacity: 0.5,
   },
   rowPressed: {
     backgroundColor: PP.inkFaint,
@@ -517,22 +483,6 @@ const mr = StyleSheet.create({
     fontWeight: '500',
     color: PP.ink,
     lineHeight: 20,
-  },
-  labelMuted: {
-    color: PP.inkMuted,
-  },
-  soonBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    backgroundColor: PP.paperShadow,
-    borderRadius: radius.pill,
-  },
-  soonText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: PP.inkMuted,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
   },
 });
 

@@ -18,7 +18,8 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { router } from 'expo-router';
-import { ChevronDown, ChevronUp, RefreshCw } from 'lucide-react-native';
+import { brand } from '../theme/brand.ts';
+import { ChevronDown, ChevronUp, RefreshCw, CalendarPlus, Luggage, Users, MapPin, ArrowUpRight, Activity } from 'lucide-react-native';
 import { color, space, type as t } from '../theme/tokens.ts';
 import { EventMenuFlatList } from '../features/eventMenu/EventMenuScrollView.tsx';
 import { VisibleRecommendation } from './discovery/VisibleRecommendation.tsx';
@@ -33,29 +34,28 @@ export { buildSummaryText } from './LivePulseRail.machine.ts';
 
 // ── Empty state actions ────────────────────────────────────────────────────────
 
-function EmptyState() {
+function PlanActions({ unavailable = false, cityPickerInHeader }: { unavailable?: boolean; cityPickerInHeader?: boolean }) {
   // "Choose City" opens the city picker (mounted by the Pulse tab), not
   // traveler search: /discover is a people search with no city in it.
   const { openCityPicker } = useLocationContext();
+  const actions = [
+    { label: 'Create Event', icon: CalendarPlus, onPress: () => router.push('/events/create' as any) },
+    { label: 'New Trip', icon: Luggage, onPress: () => router.push('/trip/new' as any) },
+    { label: 'Find Your Circle', icon: Users, onPress: () => router.push('/circle' as any) },
+    ...(cityPickerInHeader ? [] : [{ label: 'Choose City', icon: MapPin, onPress: openCityPicker }]),
+  ];
   return (
     <View style={styles.emptyState}>
-      <Text style={styles.emptyTitle}>No live plans right now</Text>
-      <Text style={styles.emptySub}>Create an event, start a trip, or explore what's near you.</Text>
-      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.emptyActions}>
-        {/* Routes match actual Expo Router file structure */}
-        <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={() => router.push('/events/create' as any)}>
-          <Text style={styles.emptyBtnText}>Create Event</Text>
-        </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={() => router.push('/trip/new' as any)}>
-          <Text style={styles.emptyBtnText}>New Trip</Text>
-        </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={() => router.push('/circle' as any)}>
-          <Text style={styles.emptyBtnText}>Find Your Circle</Text>
-        </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={openCityPicker}>
-          <Text style={styles.emptyBtnText}>Choose City</Text>
-        </TouchableOpacity>
-      </ScrollView>
+      {!unavailable && <Text style={styles.emptySub}>No live plans yet. Start one of your own.</Text>}
+      <View style={styles.emptyActions}>
+        {actions.map(({label, icon: Icon, onPress}, index) => (
+          <TouchableOpacity key={label} accessibilityRole="button" style={[styles.emptyBtn, index > 0 && styles.divider]} onPress={onPress}>
+            <Icon size={22} color={brand.ink} strokeWidth={1.8} />
+            <Text style={styles.emptyBtnText}>{label}</Text>
+            <ArrowUpRight size={19} color={brand.secondary} strokeWidth={1.7} />
+          </TouchableOpacity>
+        ))}
+      </View>
     </View>
   );
 }
@@ -76,9 +76,10 @@ function SkeletonCard() {
 
 interface LivePulseRailProps {
   pulse: UseLivePulseResult;
+  cityPickerInHeader?: boolean;
 }
 
-export function LivePulseRail({ pulse }: LivePulseRailProps) {
+export function LivePulseRail({ pulse, cityPickerInHeader }: LivePulseRailProps) {
   const [expanded, setExpanded] = useState(true);
   const [activeFilter, setActiveFilter] = useState<RailFilter>('All');
 
@@ -96,24 +97,15 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
 
   const summaryText = useMemo(() => buildSummaryText(items), [items]);
 
-  if (!loading && !error && items.length === 0) {
-    return (
-      <View style={styles.container}>
-        <Pressable style={styles.headerRow} accessibilityRole="button" accessibilityLabel="Live Pulse" accessibilityState={{ expanded }} onPress={() => setExpanded((e) => !e)}>
-          <Text style={styles.headerTitle}>Live Pulse</Text>
-          {expanded ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
-        </Pressable>
-        {expanded && <EmptyState />}
-      </View>
-    );
-  }
-
   return (
     <View style={styles.container}>
       {/* Collapsible header */}
       <Pressable style={styles.headerRow} accessibilityRole="button" accessibilityLabel="Live Pulse" accessibilityState={{ expanded }} accessibilityValue={spokenValue(!expanded && items.length > 0 && summaryText)} onPress={() => setExpanded((e) => !e)}>
         <View style={styles.headerLeft}>
-          <Text style={styles.headerTitle}>Live Pulse</Text>
+          <View style={styles.sectionHeading}>
+            <Text style={styles.headerTitle}>Live Pulse</Text>
+            <Activity size={22} color={brand.orange} strokeWidth={2.3} />
+          </View>
           {!expanded && items.length > 0 && (
             <Text style={styles.summaryText}>{summaryText}</Text>
           )}
@@ -123,8 +115,7 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
 
       {expanded && (
         <>
-          {/* Filter chips */}
-          <ScrollView keyboardShouldPersistTaps="handled"
+          {!!items.length && !error && <ScrollView keyboardShouldPersistTaps="handled"
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.filterRow}
@@ -142,7 +133,7 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
                 </Text>
               </Pressable>
             ))}
-          </ScrollView>
+          </ScrollView>}
 
           {/* Content */}
           {loading ? (
@@ -150,17 +141,22 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
               {[0, 1, 2].map((i) => <SkeletonCard key={i} />)}
             </ScrollView>
           ) : error ? (
-            <View style={styles.errorState}>
-              <Text style={styles.errorText}>Couldn't load live plans.</Text>
-              <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={refresh}>
-                <RefreshCw size={14} color={color.signal} />
-                <Text style={styles.retryText}>Retry</Text>
-              </Pressable>
-            </View>
+            <>
+              <View style={styles.errorState}>
+                <Text style={styles.errorText}>Couldn't load live plans.</Text>
+                <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={refresh}>
+                  <RefreshCw size={14} color={color.signal} />
+                  <Text style={styles.retryText}>Retry</Text>
+                </Pressable>
+              </View>
+              <PlanActions unavailable cityPickerInHeader={cityPickerInHeader} />
+            </>
+          ) : !items.length ? (
+            <PlanActions cityPickerInHeader={cityPickerInHeader} />
           ) : filteredItems.length === 0 ? (
             <View style={styles.filterEmpty}>
               <Text style={styles.filterEmptyText}>Nothing matches this filter.</Text>
-              <Pressable accessibilityRole="button" onPress={() => setActiveFilter('All')}>
+              <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={() => setActiveFilter('All')}>
                 <Text style={styles.filterEmptyClear}>Show all</Text>
               </Pressable>
             </View>
@@ -193,23 +189,25 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
 
 const styles = StyleSheet.create({
   container: {
-    marginTop: space.lg,
+    borderTopWidth: 1, borderTopColor: brand.line, paddingTop: 15,
     marginBottom: space.sm,
-    gap: space.sm,
+    gap: space.xs,
   },
   headerRow: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
+    paddingHorizontal: 22,
   },
+  sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   headerLeft: {
     flex: 1,
     gap: 2,
   },
   headerTitle: {
     ...t.title,
-    fontSize: 20,
+    fontSize: 25, letterSpacing: -1, lineHeight: 30,
     color: color.ink,
   },
   summaryText: {
@@ -218,33 +216,31 @@ const styles = StyleSheet.create({
     color: color.mute,
   },
   filterRow: {
-    gap: space.sm,
-    paddingHorizontal: space.lg,
+    gap: 21,
+    paddingHorizontal: 22,
     paddingVertical: 2,
   },
   chip: {
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.md,
-    paddingVertical: 5,
-    backgroundColor: color.paper,
+    borderBottomWidth: 3,
+    borderBottomColor: 'transparent',
+    minHeight: 44,
+    justifyContent: 'center',
   },
   chipActive: {
-    backgroundColor: color.signal,
-    borderColor: color.signal,
+    borderBottomColor: brand.orange,
   },
   chipText: {
     ...t.small,
-    fontSize: 12,
-    color: color.deep,
-    fontWeight: '600',
+    color: brand.secondary,
+    fontSize: 14,
+    fontWeight: '500',
   },
   chipTextActive: {
-    color: '#fff',
+    color: brand.ink,
+    fontWeight: '700',
   },
   cardRow: {
-    paddingHorizontal: space.lg,
+    paddingHorizontal: 22,
     paddingVertical: space.xs,
   },
   skeletonRow: {
@@ -252,8 +248,8 @@ const styles = StyleSheet.create({
     gap: space.md,
   },
   skeletonCard: {
-    width: 200,
-    height: 130,
+    width: 286,
+    height: 158,
     backgroundColor: color.paperRaised,
     borderRadius: 14,
     borderWidth: 1,
@@ -267,49 +263,14 @@ const styles = StyleSheet.create({
     backgroundColor: color.haze,
     borderRadius: 6,
   },
-  emptyState: {
-    marginHorizontal: space.lg,
-    padding: space.lg,
-    backgroundColor: color.paperRaised,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: color.haze,
-    gap: space.sm,
-  },
-  emptyTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-  },
-  emptySub: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 12,
-  },
-  emptyActions: {
-    gap: space.sm,
-    paddingTop: space.xs,
-  },
-  emptyBtn: {
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: 8,
-    paddingHorizontal: space.md,
-    paddingVertical: 7,
-    backgroundColor: color.paper,
-  },
-  emptyBtnText: {
-    ...t.small,
-    fontSize: 12,
-    fontWeight: '600',
-    color: color.deep,
-  },
+  emptyState: { marginHorizontal: 22, gap: 10 },
+  emptySub: { ...t.body, fontSize: 15, color: brand.secondary },
+  emptyActions: { paddingTop: 4 },
+  emptyBtn: { minHeight: 59, flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: space.md },
+  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: brand.line },
+  emptyBtnText: { ...t.bodyStrong, color: brand.ink, letterSpacing: -0.28, flex: 1 },
   errorState: {
-    marginHorizontal: space.lg,
-    padding: space.lg,
-    backgroundColor: '#FFF5F5',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#FFCDD2',
+    marginHorizontal: 22,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -317,10 +278,11 @@ const styles = StyleSheet.create({
   },
   errorText: {
     ...t.small,
-    color: '#C62828',
+    color: brand.secondary,
     flex: 1,
   },
   retryBtn: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -329,7 +291,7 @@ const styles = StyleSheet.create({
     ...t.small,
     fontSize: 13,
     fontWeight: '700',
-    color: color.signal,
+    color: brand.strong,
   },
   filterEmpty: {
     marginHorizontal: space.lg,
@@ -343,7 +305,7 @@ const styles = StyleSheet.create({
   },
   filterEmptyClear: {
     ...t.small,
-    color: color.signal,
+    color: brand.strong,
     fontWeight: '700',
   },
 });

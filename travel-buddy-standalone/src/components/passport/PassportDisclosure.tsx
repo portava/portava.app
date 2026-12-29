@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
-import { PP } from '../../theme/passportTokens.ts';
+import { brand } from '../../theme/brand.ts';
 
 /** Secondary profile content stays reachable without mounting every panel at
  * page entry. The entire heading is a labelled, keyboard-accessible control. */
@@ -25,7 +25,7 @@ export function PassportDisclosure({ title, summary, children, testID }: {
           <Text style={styles.title}>{title}</Text>
           {summary ? <Text style={styles.summary}>{summary}</Text> : null}
         </View>
-        <Chevron size={18} color={PP.inkMuted} />
+        <Chevron size={18} color={brand.secondary} />
       </Pressable>
       {expanded ? <View testID={`${testID}-content`}>{children}</View> : null}
     </View>
@@ -33,10 +33,10 @@ export function PassportDisclosure({ title, summary, children, testID }: {
 }
 
 const styles = StyleSheet.create({
-  section: { marginHorizontal: 16, marginTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: PP.borderLight },
+  section: { marginHorizontal: 16, borderTopWidth: 1, borderTopColor: brand.line },
   heading: { minHeight: 60, paddingVertical: 14, flexDirection: 'row', alignItems: 'center', gap: 16 },
   labels: { flex: 1, gap: 3 },
-  title: { color: PP.ink, fontSize: 15, fontWeight: '600' },
-  summary: { color: PP.inkMuted, fontSize: 12, lineHeight: 17 },
+  title: { color: brand.ink, fontSize: 16, fontWeight: '700', letterSpacing: -0.35 },
+  summary: { color: brand.secondary, fontSize: 13, lineHeight: 18 },
   pressed: { opacity: 0.65 },
 });

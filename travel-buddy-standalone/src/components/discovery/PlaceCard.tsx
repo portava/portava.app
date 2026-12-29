@@ -18,6 +18,7 @@ import { getSavedListIds } from '../../services/discoveryBookmarks.ts'; import {
 import { usePlanPicker } from '../PlanPickerController.tsx';
 import { useRankOutcome, type RankSurface } from '../../hooks/useRankOutcome.ts';
 import type { RouteStopDraft } from '../RouteBuilderSheet.tsx';
+import { brand } from '../../theme/brand.ts';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../theme/tokens.ts';
 import { TripWishlistPicker } from './TripWishlistPicker.tsx';
 import { DisplayMediaImage, MediaFallback } from '../ui/DisplayMediaImage.tsx';
@@ -76,7 +77,6 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
   // The header spans the card, so it never needs more pixels than the window
   // is wide. Without a width, a private header is signed as its full original.
   const headerPixelWidth = PixelRatio.getPixelSizeForLayoutSize(useWindowDimensions().width);
-  const accent = categoryColor(place.category);
 
   // Outcome reporting for the ranking loop (impression → tap → save). Ids only;
   // the server matches the most recent impression for (user, item, surface).
@@ -234,6 +234,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
 
   const openPlace = () => { reportTap(place.id, place.recommendationId); onPress(); };
   const fallbackDesc = getPlaceCategoryFallback(place.category, place.type);
+  const headerHeight = resolved?.url ? HEADER_HEIGHT : 96;
 
   const placeImage = usePlaceImage({
     url: resolved?.url ?? null,
@@ -248,21 +249,21 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
   return (
     <View style={styles.card}>
       {/* Header image — category fallback when no real image available */}
-      <View style={styles.imageHeader} testID={`place-card-image-${place.id}`}>
+      <View style={[styles.imageHeader, { height: headerHeight }]} testID={`place-card-image-${place.id}`}>
         <DisplayMediaImage
           uri={resolved?.url ?? null}
           width={0}
-          height={HEADER_HEIGHT}
+          height={headerHeight}
           thumbnailWidth={headerPixelWidth}
-          style={styles.headerImage}
+          style={[styles.headerImage, { height: headerHeight }]}
           resizeMode="cover"
           alt={placeImage.accessibilityLabel ?? place.name}
           fallback={
             <MediaFallback
-              icon={<Text style={styles.fallbackEmoji}>{fallbackDesc.emoji}</Text>}
+              icon={false}
               label={fallbackDesc.label}
-              bg={fallbackDesc.color + '33'}
-              style={StyleSheet.absoluteFill}
+              bg={brand.paper}
+              style={[StyleSheet.absoluteFill, styles.categoryFallback]}
             />
           }
           testID={`place-card-img-${place.id}`}
@@ -329,11 +330,8 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
         </Text>
       )}
 
-      {/* Content row: accent strip + body */}
+      {/* Place details */}
       <View style={styles.contentRow}>
-        {/* Left accent strip */}
-        <View style={[styles.strip, { backgroundColor: accent }]} />
-
         <View style={styles.body}>
           <Pressable
             style={({ pressed }) => [{ gap: space.xs }, pressed && { opacity: layout.pressedOpacity }]}
@@ -345,22 +343,22 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
             {/* Top row: name + chevron */}
             <View style={styles.titleRow}>
               <Text style={styles.name} numberOfLines={1}>{place.name}</Text>
-              <ChevronRight size={16} color={color.mute} />
+              <ChevronRight size={16} color={brand.secondary} />
             </View>
 
             {/* Type + distance + hours */}
             <View style={styles.metaRow}>
               {/* Specific place type (e.g. "café", not just "food") */}
               {(place.type || place.category) && (
-                <View style={[styles.typePill, { backgroundColor: accent + '22' }]}>
-                  <Text style={[styles.typeText, { color: accent }]} numberOfLines={1}>
+                <View style={styles.typePill}>
+                  <Text style={styles.typeText} numberOfLines={1}>
                     {capitalize(place.type ?? place.category)}
                   </Text>
                 </View>
               )}
               {place.distanceKm != null && showDistance && (
                 <View style={styles.distBadge}>
-                  <MapPin size={10} color="#0891B2" />
+                  <MapPin size={10} color={brand.ink} />
                   <Text style={styles.distBadgeText}>
                     {place.distanceKm < 1
                       ? `${Math.round(place.distanceKm * 1000)} m`
@@ -376,7 +374,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
             {/* Neighborhood + address line */}
             {(place.neighborhood || place.address) && (
               <View style={styles.addressRow}>
-                <MapPin size={10} color={color.mute} />
+                <MapPin size={10} color={brand.secondary} />
                 <Text style={styles.addressText} numberOfLines={1}>
                   {[place.neighborhood, place.address].filter(Boolean).join(' · ')}
                 </Text>
@@ -423,18 +421,18 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                 )}
                 {place.worthItCount != null && place.worthItCount > 0 && (
                   <View style={styles.voteBadge}>
-                    <ThumbsUp size={10} color={color.signal} />
+                    <ThumbsUp size={10} color={brand.ink} />
                     <Text style={styles.voteText}>{place.worthItCount} worth it</Text>
                   </View>
                 )}
               </View>
             )}
 
-            {saveError && <Text accessibilityRole="alert" style={styles.actionText}>Bookmark update could not be confirmed. Tap to try again.</Text>}{listed?.waiting && <Text style={[styles.actionText, { color: color.mute }]}>Waiting to sync</Text>}
+            {saveError && <Text accessibilityRole="alert" style={styles.actionText}>Bookmark update could not be confirmed. Tap to try again.</Text>}{listed?.waiting && <Text style={[styles.actionText, { color: brand.secondary }]}>Waiting to sync</Text>}
             {/* Saved-to-trips badge */}
             {savedCount > 0 && (
               <View style={styles.savedBadge}>
-                <ListPlus size={11} color={color.deep} />
+                <ListPlus size={11} color={brand.ink} />
                 <Text style={styles.savedBadgeText}>
                   {savedCount === 1 ? 'Saved to 1 trip' : `Saved to ${savedCount} trips`}
                 </Text>
@@ -464,10 +462,10 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               testID={`place-card-plan-${place.id}`}
             >
               {alreadyAdded
-                ? <Check size={14} color={color.deep} />
-                : <Plus size={14} color={color.signal} />
+                ? <Check size={14} color={brand.ink} />
+                : <Plus size={14} color={brand.orange} />
               }
-              <Text style={[styles.actionText, { color: alreadyAdded ? color.deep : color.signal }]}>
+              <Text style={[styles.actionText, { color: alreadyAdded ? brand.strong : brand.dark }]}>
                 {alreadyAdded ? 'Added ✓' : 'Plan'}
               </Text>
             </Pressable>
@@ -488,8 +486,8 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                 accessibilityRole="button"
                 testID={`place-card-route-${place.id}`}
               >
-                <Route size={14} color={color.deep} />
-                <Text style={[styles.actionText, { color: color.deep }]}>Route</Text>
+                <Route size={14} color={brand.ink} />
+                <Text style={styles.actionText}>Route</Text>
               </Pressable>
             )}
 
@@ -501,8 +499,8 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                 accessibilityRole="button"
                 testID={`place-card-directions-${place.id}`}
               >
-                <Navigation size={14} color={color.deep} />
-                <Text style={[styles.actionText, { color: color.deep }]}>Directions</Text>
+                <Navigation size={14} color={brand.ink} />
+                <Text style={styles.actionText}>Directions</Text>
               </Pressable>
             )}
 
@@ -523,7 +521,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               accessibilityState={{ selected: saved, busy: savePending }}
               testID={`place-card-save-${place.id}`}
             >
-              <Bookmark size={14} color={saved ? color.signal : color.mute} fill={saved ? color.signal : 'none'} />
+              <Bookmark size={14} color={saved ? brand.strong : brand.secondary} fill={saved ? brand.strong : 'none'} />
             </Pressable>}
 
             {/* It writes to a trip, whose list takes places only. */}
@@ -535,7 +533,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               accessibilityLabel={`Add ${place.name} to a trip wishlist`}
               testID={`place-card-wishlist-${place.id}`}
             >
-              <ListPlus size={14} color={color.deep} />
+              <ListPlus size={14} color={brand.ink} />
             </Pressable>}
 
             {/*
@@ -575,9 +573,9 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                 accessibilityState={{ disabled: dismissing, busy: dismissing }}
                 testID={`place-card-dismiss-${place.id}`}
               >
-                <ThumbsDown size={14} color={dismissFailed ? color.signal : color.mute} />
+                <ThumbsDown size={14} color={dismissFailed ? color.signal : brand.secondary} />
               </Pressable>
-            ) : null}{hideable ? <HideCardMenu card={hideable} label={`Hide or mute from ${place.name}`} style={styles.hideMenu} face={styles.wishlistBtn} tint={color.deep} /> : null}
+            ) : null}{hideable ? <HideCardMenu card={hideable} label={`Hide or mute from ${place.name}`} style={styles.hideMenu} face={styles.wishlistBtn} tint={brand.strong} /> : null}
             </View>
           </View>
           {dismissFailed ? (
@@ -644,26 +642,23 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: 'column',
     backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: color.haze,
+    borderColor: brand.line,
     marginHorizontal: space.lg,
-    marginBottom: space.md,
+    marginBottom: space.lg,
     overflow: 'hidden',
-    ...shadow.card,
   },
 
   // ── Image header ─────────────────────────────────────────────────────────────
   imageHeader: {
     width: '100%',
-    height: HEADER_HEIGHT,
     overflow: 'hidden',
-    backgroundColor: color.haze,
+    backgroundColor: brand.paper,
     position: 'relative',
   },
   headerImage: {
-    width: '100%' as any,
-    height: HEADER_HEIGHT,
+    width: '100%',
   },
   stampOverlay: {
     position: 'absolute',
@@ -676,11 +671,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...shadow.card,
   },
-  fallbackEmoji: {
-    fontSize: 36,
-    lineHeight: 44,
-    textAlign: 'center',
-  },
+  categoryFallback: { paddingTop: space.lg },
   liveOverlay: {
     position: 'absolute',
     top: 8,
@@ -711,7 +702,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: 'rgba(17,17,15,0.84)',
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: radius.pill,
@@ -719,7 +710,7 @@ const styles = StyleSheet.create({
   ratingBesideStamp: { top: 13, right: 8 + avatar.s30 + space.sm }, // the stamp button lay on it
   ratingOverlayStar: {
     fontSize: 10,
-    color: '#F59E0B',
+    color: brand.accent,
     lineHeight: 13,
   },
   ratingOverlayValue: {
@@ -728,13 +719,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
-  // ── Content row (strip + body) ────────────────────────────────────────────────
+  // ── Content row ────────────────────────────────────────────────
   contentRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
-  },
-  strip: {
-    width: 4,
   },
   body: {
     flex: 1,
@@ -748,10 +736,10 @@ const styles = StyleSheet.create({
     gap: space.xs,
   },
   name: {
-    ...t.bodyStrong,
-    color: color.ink,
+    ...t.heading,
+    color: brand.ink,
+    letterSpacing: -0.45,
     flex: 1,
-    fontSize: 14,
   },
   metaRow: {
     flexDirection: 'row',
@@ -760,34 +748,37 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   typePill: {
+    backgroundColor: brand.tint,
+    maxWidth: '100%',
     paddingHorizontal: space.sm,
     paddingVertical: 2,
     borderRadius: radius.pill,
   },
   typeText: {
-    ...t.stamp,
-    fontSize: 10,
+    ...t.small,
+    color: brand.strong,
+    fontWeight: '600',
+    fontSize: 12,
     textTransform: 'capitalize',
   },
   distBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: '#0891B215',
-    paddingHorizontal: space.sm,
     paddingVertical: 2,
     borderRadius: radius.pill,
   },
   distBadgeText: {
-    ...t.stamp,
-    color: '#0891B2',
-    fontSize: 10,
+    ...t.small,
+    color: brand.secondary,
+    fontSize: 12,
     fontWeight: '600',
   },
   hours: {
-    ...t.stamp,
-    color: color.mute,
-    fontSize: 10,
+    ...t.small,
+    color: brand.secondary,
+    maxWidth: '100%',
+    fontSize: 12,
   },
   addressRow: {
     flexDirection: 'row',
@@ -796,15 +787,14 @@ const styles = StyleSheet.create({
   },
   addressText: {
     ...t.small,
-    color: color.mute,
-    fontSize: 11,
+    color: brand.secondary,
+    fontSize: 12,
     flex: 1,
   },
   desc: {
     ...t.small,
-    color: color.mute,
-    fontSize: 12,
-    lineHeight: 17,
+    color: brand.secondary,
+    lineHeight: 19,
   },
   tagRow: {
     flexDirection: 'row',
@@ -813,23 +803,27 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   tag: {
-    backgroundColor: color.haze,
+    backgroundColor: brand.paper,
+    maxWidth: '100%',
     borderRadius: radius.pill,
     paddingHorizontal: space.sm,
     paddingVertical: 2,
   },
   tagText: {
     ...t.stamp,
-    color: color.mute,
+    color: brand.secondary,
     fontSize: 10,
     textTransform: 'capitalize',
   },
   dismissFailedText: {
     ...t.small,
-    color: color.signal,
+    color: '#A23429',
     marginTop: space.xs,
   },
   actionRow: {
+    borderTopColor: brand.line,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: space.sm,
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
@@ -845,13 +839,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: ACTION_GAP,
     paddingVertical: 4,
     borderRadius: radius.sm,
-    backgroundColor: color.haze,
+    backgroundColor: brand.paper,
   },
   actionBtnAdded: {
     opacity: 0.65,
   },
   actionText: {
     ...t.stamp,
+    color: brand.ink,
     fontSize: 11,
     fontWeight: '600',
   },
@@ -859,29 +854,29 @@ const styles = StyleSheet.create({
   saveBtn: {
     width: avatar.s28, height: avatar.s28,
     borderRadius: avatar.s28 / 2,
-    backgroundColor: color.haze,
+    backgroundColor: brand.paper,
     alignItems: 'center',
     justifyContent: 'center',
   },
   saveBtnActive: {
-    backgroundColor: color.signal + '18',
+    backgroundColor: brand.tint,
   },
   wishlistBtn: {
     width: avatar.s28, height: avatar.s28,
     borderRadius: avatar.s28 / 2,
-    backgroundColor: color.deep + '14',
+    backgroundColor: brand.paper,
     alignItems: 'center',
     justifyContent: 'center',
   },
   attribution: {
     ...t.stamp,
-    color: color.mute,
+    color: brand.secondary,
     fontSize: 9,
     marginTop: 2,
   },
   fsqCredit: {
     ...t.stamp,
-    color: color.mute,
+    color: brand.secondary,
     fontSize: 9,
     textAlign: 'right',
     paddingHorizontal: space.sm,
@@ -901,16 +896,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: radius.pill,
-    backgroundColor: color.signal + '14',
+    backgroundColor: brand.tint,
   },
   voteStar: {
     fontSize: 10,
-    color: color.signal,
+    color: brand.strong,
     lineHeight: 12,
   },
   voteText: {
     ...t.stamp,
-    color: color.signal,
+    color: brand.strong,
     fontSize: 10,
     fontWeight: '600',
   },
@@ -922,11 +917,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.sm,
     paddingVertical: 3,
     borderRadius: radius.pill,
-    backgroundColor: color.deep + '12',
+    backgroundColor: brand.strong + '12',
   },
   savedBadgeText: {
     ...t.stamp,
-    color: color.deep,
+    color: brand.strong,
     fontSize: 10,
     fontWeight: '600',
   },

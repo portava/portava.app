@@ -14,7 +14,8 @@ import { color, space, radius, type as t, shadow, layout, avatar } from '../../s
 import {
   TravelSectionHeader, HorizontalScrollStrip,
 } from '../../src/components/primitives';
-import { Stamp } from '../../src/components/ui';
+import { TiltWord } from '../../src/components/ui/TiltWord';
+import { brand } from '../../src/theme/brand';
 import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard'; import { MenuFocusScope } from '../../src/components/interaction/MenuFocusScope'; import { isTemporaryFailure } from '../../src/lib/refreshFailure';
 import { searchBuddies, getLaunchStatus, getAvailableNow, type BuddyProfile, type LaunchStatusResponse } from '../../src/services/rentABuddy';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -146,11 +147,11 @@ function CityAvailabilityBanner({
     : isWaitlist ? '#F59E0B'
     : '#999999';
 
-  const textColor = hasNoBuddiesRightNow ? '#D97706'
-    : isLive   ? '#059669'
+  const textColor = hasNoBuddiesRightNow ? '#85460A'
+    : isLive   ? '#096044'
     : isBeta   ? '#BE185D'
     : isPaused ? '#DC2626'
-    : isWaitlist ? '#D97706'
+    : isWaitlist ? '#85460A'
     : '#6B7280';
 
   return (
@@ -197,6 +198,8 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
   const [topBuddies, setTopBuddies] = useState<BuddyProfile[]>([]);
   const [loadingTop, setLoadingTop] = useState(false);
   const [topUnread, setTopUnread] = useState(false);
+  const [availableError, setAvailableError] = useState(false);
+  const [checkAgain, setCheckAgain] = useState(0);
   const [availableNow, setAvailableNow] = useState<BuddyProfile[]>([]);
   const [availableNowCity, setAvailableNowCity] = useState<string | null>(null);
 
@@ -212,10 +215,15 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
   const [suggestedCityBuddies, setSuggestedCityBuddies] = useState<BuddyProfile[]>([]);
   const [suggestedCity, setSuggestedCity] = useState<string | null>(null);
 
+  // Ignore a late response for the previous destination, even after a
+  // second search has been started from a retry button.
+  const topRequest = useRef(0);
   const loadTopBuddies = useCallback(async (searchCity: string) => {
     if (!searchCity.trim()) return;
+    const request = ++topRequest.current;
     setLoadingTop(true);
     const res = await searchBuddies({ city: searchCity, perPage: 4 });
+    if (request !== topRequest.current) return;
     setLoadingTop(false);
     setTopUnread(isTemporaryFailure(res)); // unread is not "none in this city"
     if (res.ok) setTopBuddies(res.data.buddies);
@@ -224,26 +232,26 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
 
   // Available-now buddies for the typed city.
   useEffect(() => {
-    if (city.trim().length < 2) {
-      setAvailableNow([]);
-      setAvailableNowCity(null);
-      return;
-    }
+    setAvailableNow([]);
+    setAvailableNowCity(null);
+    setAvailableError(false);
+    if (!city.trim()) return;
     let cancelled = false;
     getAvailableNow(city).then(res => {
       if (cancelled) return;
       if (res.ok) {
         setAvailableNow(res.data.buddies.slice(0, 6));
         setAvailableNowCity(city);
-      }
-    }).catch(() => {});
+      } else setAvailableError(true);
+    }).catch(() => { if (!cancelled) setAvailableError(true); });
     return () => { cancelled = true; };
-  }, [city]);
+  }, [city, checkAgain]);
 
   // Launch-status (debounced) — drives both the city banner and suggestedCity.
   useEffect(() => {
+    setLaunchInfo(null);
+    setLaunchInfoLoading(false);
     if (city.trim().length <= 2) {
-      setLaunchInfo(null);
       setSuggestedCity(null);
       setSuggestedCityBuddies([]);
       return;
@@ -283,12 +291,22 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
 
   useEffect(() => {
     if (city.trim().length > 2) {
+      setTopBuddies([]);
+      setLoadingTop(true);
       const timer = setTimeout(() => loadTopBuddies(city), 600);
-      return () => clearTimeout(timer);
+      return () => { clearTimeout(timer); topRequest.current += 1; };
     } else {
       setTopBuddies([]);
     }
   }, [city, loadTopBuddies]);
+
+  const placeParams = {
+    ...(city ? { city } : {}),
+    ...(cityCoords ? { lat: String(cityCoords.lat), lng: String(cityCoords.lng) } : {}),
+  };
+  const showResults = () => router.push({
+    pathname: '/(rent-a-buddy)/search' as any, params: { ...placeParams, mode: 'results' },
+  });
 
   // Blocking a Buddy replaces their profile with this screen as its sheet closes. iOS moves
   // the cursor to a new screen itself; Android leaves it on an unnamed view.
@@ -313,27 +331,22 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
     >
       {/* Back nav */}
       <View style={[styles.backRow, { paddingTop: insets.top + 8 }]}>
-        {tabBottomInset === undefined && <Pressable ref={back} accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.canGoBack() ? router.back() : router.push('/(tabs)/' as any)} hitSlop={8} style={{ padding: 4 }}>
+        {tabBottomInset === undefined && <Pressable ref={back} accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.canGoBack() ? router.back() : router.push('/(tabs)/' as any)} hitSlop={8} style={{ padding: 11 }}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>}
       </View>
 
       {/* Hero */}
       <View style={styles.hero}>
-        <View style={styles.stampRow}>
-          <Stamp label="Rent a Buddy" tone="signal" rotate={-1} />
-        </View>
         <OfflineMeetingCard/>
-        <Text style={styles.heroTitle}>Connect with a{'\n'}trusted local Buddy</Text>
-        <Text style={styles.heroSub}>
-          Verified locals who help you navigate, explore, and experience your destination — safely.
-        </Text>
-
-        <Pressable accessibilityRole="button" style={{paddingVertical:space.sm}} onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=gaps' as any)}><Text>A Buddy for free time on a trip</Text></Pressable>
-        <Pressable accessibilityRole="button" style={{paddingVertical:space.sm}} onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=introductions' as any)}><Text>Review next-city introductions</Text></Pressable>
+        <View accessible accessibilityRole="header" accessibilityLabel="Rent a Buddy" style={styles.headline}>
+          <Text style={styles.heroTitle}>Rent a</Text>
+          <TiltWord style={[styles.heroTitle, styles.accent]}>Buddy</TiltWord>
+        </View>
+        <Text style={styles.heroSub}>Find a local for arrival help, a city walk, or your first night out.</Text>
         <View style={styles.searchBox}>
-          <Search size={16} color={color.mute} />
-          <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
+          <Pressable accessibilityRole="button" style={styles.destination} onPress={() => setCityPickerOpen(true)}>
+            <Search size={19} color={brand.ink} />
             <Text
               style={[styles.searchInput, !city && { color: color.mute }]}
               numberOfLines={1}
@@ -344,13 +357,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
           {city.trim().length > 0 && (
             <Pressable accessibilityRole="button"
               style={styles.searchBtn}
-              onPress={() => router.push({
-                pathname: '/(rent-a-buddy)/search' as any,
-                params: {
-                  city,
-                  ...(cityCoords ? { lat: String(cityCoords.lat), lng: String(cityCoords.lng) } : {}),
-                },
-              })}
+              onPress={showResults}
             >
               <Text style={styles.searchBtnText}>Go</Text>
             </Pressable>
@@ -363,6 +370,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
         visible={cityPickerOpen}
         onClose={() => setCityPickerOpen(false)}
         onSelect={(place: Place) => {
+          setCityPickerOpen(false);
           setCity(place.city ?? place.name);
           setCityCoords(place.lat != null && place.lng != null ? { lat: place.lat, lng: place.lng } : null);
         }}
@@ -381,46 +389,16 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
       />
 
       {/* Available Now */}
-      <TravelSectionHeader
-        kicker="LIVE NOW"
-        title="Available Now"
-        onAction={() => router.push('/(rent-a-buddy)/search' as any)}
-      />
-      {availableNow.length > 0 ? (
-        // Local city has buddies online — show them directly.
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.md }}
-        >
-          <MenuFocusScope order={availableNow.map(b => b.id)} fallback={savedRow}>{availableNow.map(b => (
-            <BuddyCard
-              key={b.id}
-              width={140}
-              buddy={b}
-              compact
-              availableNow
-              onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: b.id } })}
-            />
-          ))}</MenuFocusScope>
-        </ScrollView>
-      ) : suggestedCityBuddies.length > 0 && suggestedCity ? (
-        // Viewer's city is live but empty — show real buddies from the nearest
-        // live city that has availability, with an honest label so we never
-        // imply they are local to the viewer's city.
-        <View>
-          <View style={styles.suggestedCityLabel}>
-            <MapPin size={13} color={color.mute} />
-            <Text style={styles.suggestedCityLabelText}>
-              {`No Buddies in ${city} right now — available in ${suggestedCity}`}
-            </Text>
-          </View>
+      {city !== '' && <>
+        <TravelSectionHeader title="Available Now" onAction={showResults} />
+        {availableNow.length > 0 ? (
+          // Local city has buddies online — show them directly.
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.md }}
           >
-            <MenuFocusScope order={suggestedCityBuddies.map(b => b.id)} fallback={savedRow}>{suggestedCityBuddies.map(b => (
+            <MenuFocusScope order={availableNow.map(b => b.id)} fallback={savedRow}>{availableNow.map(b => (
               <BuddyCard
                 key={b.id}
                 width={140}
@@ -431,41 +409,82 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
               />
             ))}</MenuFocusScope>
           </ScrollView>
-          <Pressable accessibilityRole="button"
-            style={{ paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: space.sm }}
-            onPress={() => router.push({ pathname: '/(rent-a-buddy)/search' as any, params: { city: suggestedCity } })}
-          >
-            <Text style={styles.suggestedCityLink}>{`See all Buddies in ${suggestedCity} →`}</Text>
-          </Pressable>
-        </View>
-      ) : (
-        // No local buddies and no suggested city — plain empty state.
-        <View style={{ paddingHorizontal: space.lg, paddingVertical: space.sm }}>
-          <Text style={{ color: color.mute, fontSize: 14, lineHeight: 20 }}>
-            {availableNowCity
-              ? `No Buddies available right now in ${availableNowCity} — check back soon.`
-              : 'Enter a city above to see who\'s available right now.'}
-          </Text>
-        </View>
-      )}
+        ) : suggestedCityBuddies.length > 0 && suggestedCity ? (
+          // Viewer's city is live but empty — show real buddies from the nearest
+          // live city that has availability, with an honest label so we never
+          // imply they are local to the viewer's city.
+          <View>
+            <View style={styles.suggestedCityLabel}>
+              <MapPin size={13} color={color.mute} />
+              <Text style={styles.suggestedCityLabelText}>
+                {`No Buddies in ${city} right now — available in ${suggestedCity}`}
+              </Text>
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.md }}
+            >
+              <MenuFocusScope order={suggestedCityBuddies.map(b => b.id)} fallback={savedRow}>{suggestedCityBuddies.map(b => (
+                <BuddyCard
+                  key={b.id}
+                  width={140}
+                  buddy={b}
+                  compact
+                  availableNow
+                  onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: b.id } })}
+                />
+              ))}</MenuFocusScope>
+            </ScrollView>
+            <Pressable accessibilityRole="button"
+              style={{ paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: space.sm }}
+              onPress={() => router.push({ pathname: '/(rent-a-buddy)/search' as any, params: { city: suggestedCity, mode: 'results' } })}
+            >
+              <Text style={styles.suggestedCityLink}>{`See all Buddies in ${suggestedCity} →`}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={{ paddingHorizontal: 22, paddingVertical: space.sm }}>
+            {availableError ? (
+              <Pressable accessibilityRole="button" style={styles.retry} onPress={() => setCheckAgain(value => value + 1)}>
+                <Text style={styles.noCityLink}>Can’t check availability. Try again</Text>
+              </Pressable>
+            ) : (
+              <Text style={styles.noCityText}>
+                {availableNowCity ? `No Buddies available right now in ${availableNowCity} — check back soon.` : 'Checking availability…'}
+              </Text>
+            )}
+          </View>
+        )}
+      </>}
 
       {/* Match Me CTA */}
       <View style={styles.matchCard}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.matchTitle}>Not sure where to start?</Text>
-          <Text style={styles.matchSub}>Answer 5 quick questions and we'll match you with the right Buddy.</Text>
+        <View style={{ flexGrow: 1, flexBasis: 150 }}>
+          <Text style={styles.matchTitle}>Find your match</Text>
+          <Text style={styles.matchSub}>Five questions to find a local who fits your plans.</Text>
         </View>
         <Pressable accessibilityRole="button"
           style={styles.matchBtn}
-          onPress={() => router.push({ pathname: '/(rent-a-buddy)/search' as any, params: { mode: 'quiz' } })}
+          onPress={() => router.push({ pathname: '/(rent-a-buddy)/search' as any, params: { ...placeParams, mode: 'quiz' } })}
         >
-          <Users size={14} color={color.onInk} />
+          <Users size={16} color={brand.ink} />
           <Text style={styles.matchBtnText}>Match Me</Text>
         </Pressable>
       </View>
 
+      <Pressable accessibilityRole="button" style={styles.savedRow} onPress={() => router.push('/(rent-a-buddy)/marketplace-tools?mode=gaps' as any)}>
+        <Plane size={20} color={brand.ink} />
+        <Text style={styles.savedRowText}>Find a Buddy between plans</Text>
+        <ChevronRight size={16} color={color.mute} />
+      </Pressable>
+      <Pressable accessibilityRole="button" style={styles.savedRow} onPress={() => router.push('/(rent-a-buddy)/marketplace-tools?mode=introductions' as any)}>
+        <Users size={20} color={brand.ink} />
+        <Text style={styles.savedRowText}>Introductions in your next city</Text>
+        <ChevronRight size={16} color={color.mute} />
+      </Pressable>
       <Pressable accessibilityRole="button" style={styles.savedRow} onPress={() => router.push('/(rent-a-buddy)/my-bookings' as any)}>
-        <Calendar size={16} color={color.signal} />
+        <Calendar size={20} color={brand.ink} />
         <Text style={styles.savedRowText}>My bookings</Text>
         <ChevronRight size={16} color={color.mute} />
       </Pressable>
@@ -476,7 +495,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
         style={styles.savedRow}
         onPress={() => router.push('/(rent-a-buddy)/saved' as any)}
       >
-        <Star size={16} color={color.signal} />
+        <Star size={20} color={brand.ink} />
         <Text style={styles.savedRowText}>Saved Buddies</Text>
         <ChevronRight size={16} color={color.mute} />
       </Pressable>
@@ -487,7 +506,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
           <TravelSectionHeader
             kicker="TOP RATED"
             title={`Top Buddies in ${city}`}
-            onAction={() => router.push({ pathname: '/(rent-a-buddy)/search' as any, params: { city } })}
+            onAction={showResults}
           />
           <View style={{ paddingHorizontal: space.lg }}>
             {loadingTop ? (
@@ -518,7 +537,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
       )}
 
       {/* Category Grid */}
-      <TravelSectionHeader kicker="BROWSE BY TYPE" title="What kind of Buddy do you need?" />
+      <View style={{ paddingHorizontal: 6 }}><TravelSectionHeader title="Browse by interest" /></View>
       <View style={styles.categoryGrid}>
         {CATEGORIES.map(cat => {
           const Icon = cat.icon;
@@ -526,10 +545,10 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
             <Pressable accessibilityRole="button"
               key={cat.key}
               style={({ pressed }) => [styles.catCell, pressed && { opacity: layout.pressedOpacity }]}
-              onPress={() => router.push({ pathname: '/(rent-a-buddy)/search' as any, params: { category: cat.key, city } })}
+              onPress={() => router.push({ pathname: '/(rent-a-buddy)/search' as any, params: { ...placeParams, category: cat.key } })}
             >
               <View style={styles.catIcon}>
-                <Icon size={20} color={color.deep} />
+                <Icon size={20} color={brand.strong} />
               </View>
               <Text style={styles.catLabel}>{cat.label}</Text>
               <Text style={styles.catDesc}>{cat.desc}</Text>
@@ -576,7 +595,8 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.paper },
   backRow: { paddingHorizontal: space.lg, paddingBottom: space.sm },
-  hero: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.lg },
+  hero: { paddingHorizontal: 22, paddingTop: space.sm, paddingBottom: space.sm },
+  retry: { minHeight: 44, justifyContent: 'center' },
   disclaimer: {
     marginHorizontal: space.lg, marginTop: space.xl,
     backgroundColor: '#F7F7F7', borderRadius: radius.md,
@@ -586,62 +606,59 @@ const styles = StyleSheet.create({
   disclaimerRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginBottom: space.sm },
   disclaimerTitle: { ...t.small, fontWeight: '700', color: color.ink, letterSpacing: 0.2 },
   disclaimerText: { ...t.small, color: color.mute, lineHeight: 18 },
-  stampRow: { marginBottom: space.md },
-  heroTitle: { ...t.hero, color: color.ink, marginBottom: space.sm },
-  heroSub: { ...t.body, color: color.mute, marginBottom: space.lg, lineHeight: 22 },
+  headline: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.sm, paddingBottom: space.md },
+  heroTitle: { ...t.hero, fontSize: 40, lineHeight: 48, fontWeight: '700', letterSpacing: -1.5, color: brand.ink },
+  accent: { color: brand.orange },
+  heroSub: { ...t.body, color: brand.secondary, marginBottom: space.lg },
   searchBox: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1.5, borderColor: color.haze,
-    paddingHorizontal: space.md, ...shadow.card,
-    height: 48,
+    flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: 4,
+    backgroundColor: color.paperRaised, borderRadius: 32, borderWidth: 1, borderColor: brand.line, minHeight: 60,
+    shadowColor: '#443524', shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.08, shadowRadius: 12, elevation: 3,
   },
-  searchInput: { ...t.body, color: color.ink, flex: 1, marginLeft: space.sm },
+  destination: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.md },
+  searchInput: { ...t.body, color: brand.ink, flex: 1 },
   searchBtn: {
-    backgroundColor: color.signal, borderRadius: radius.sm,
-    paddingHorizontal: space.md, paddingVertical: space.xs,
+    backgroundColor: brand.dark, borderRadius: 24, marginRight: -12, minHeight: 44, justifyContent: 'center',
+    paddingHorizontal: space.lg, paddingVertical: space.sm,
   },
-  searchBtnText: { ...t.small, fontWeight: '800', color: color.onInk },
+  searchBtnText: { ...t.bodyStrong, color: brand.paper },
   matchCard: {
-    marginHorizontal: space.lg, marginTop: space.lg,
-    backgroundColor: color.ink, borderRadius: radius.lg,
-    padding: space.xl, flexDirection: 'row', alignItems: 'center', gap: space.lg,
-    ...shadow.float,
+    marginHorizontal: 22, marginVertical: 20,
+    backgroundColor: brand.tint, borderRadius: 22, padding: 18,
+    flexDirection: 'row', alignItems: 'center', gap: space.lg, flexWrap: 'wrap',
   },
-  matchTitle: { ...t.bodyStrong, color: color.onInk, marginBottom: 4 },
-  matchSub: { ...t.small, color: color.onInkMute, lineHeight: 18 },
+  matchTitle: { ...t.heading, color: brand.ink, marginBottom: 6 },
+  matchSub: { ...t.small, color: brand.secondary, lineHeight: 18 },
   matchBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: color.signal, borderRadius: radius.md,
+    backgroundColor: brand.orange, borderRadius: 24, minHeight: 44,
     paddingHorizontal: space.lg, paddingVertical: space.md,
   },
-  matchBtnText: { ...t.bodyStrong, color: color.onInk },
+  matchBtnText: { ...t.bodyStrong, color: brand.ink },
   savedRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    marginHorizontal: space.lg, marginTop: space.md,
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze,
-    paddingHorizontal: space.lg, paddingVertical: space.md, ...shadow.card,
+    flexDirection: 'row', alignItems: 'center', gap: space.md,
+    marginHorizontal: 22, borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: brand.line, paddingVertical: space.lg,
   },
   savedRowText: { ...t.bodyStrong, color: color.ink, flex: 1 },
   noCity: { padding: space.lg, alignItems: 'center', gap: space.sm },
   noCityText: { ...t.body, color: color.mute, textAlign: 'center' },
-  noCityLink: { ...t.bodyStrong, color: color.signal },
+  noCityLink: { ...t.bodyStrong, color: brand.strong },
   suggestedCityLabel: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.lg, paddingBottom: space.xs },
   suggestedCityLabelText: { ...t.small, color: color.mute, flex: 1, lineHeight: 18 },
-  suggestedCityLink: { ...t.small, fontWeight: '700', color: color.signal },
+  suggestedCityLink: { ...t.small, fontWeight: '700', color: brand.strong },
   categoryGrid: {
     flexDirection: 'row', flexWrap: 'wrap',
-    paddingHorizontal: space.lg, gap: space.md, marginTop: space.sm,
+    paddingHorizontal: 22, gap: space.md, marginTop: space.sm,
   },
   catCell: {
-    width: '47%', backgroundColor: color.paperRaised,
+    flexGrow: 1, flexBasis: '45%', backgroundColor: color.paperRaised,
     borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
-    padding: space.lg, gap: space.xs, ...shadow.card,
+    padding: space.lg, gap: space.xs,
   },
   catIcon: {
     width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2,
-    backgroundColor: '#EAF2F5', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: brand.tint, alignItems: 'center', justifyContent: 'center',
     marginBottom: space.xs,
   },
   catLabel: { ...t.bodyStrong, color: color.ink },
@@ -649,13 +666,13 @@ const styles = StyleSheet.create({
   becomeCTA: {
     flexDirection: 'row', alignItems: 'center', gap: space.md,
     backgroundColor: color.paperRaised, borderRadius: radius.lg,
-    borderWidth: 1.5, borderColor: color.signal,
+    borderWidth: 1, borderColor: brand.line,
     padding: space.lg, ...shadow.card,
   },
   becomeTitle: { ...t.bodyStrong, color: color.ink },
   becomeSub: { ...t.small, color: color.mute, marginTop: 2, lineHeight: 16 },
   becomeBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  becomeBtnText: { ...t.bodyStrong, color: color.signal },
+  becomeBtnText: { ...t.bodyStrong, color: brand.strong },
 });
 
 const acc = StyleSheet.create({

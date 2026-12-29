@@ -11,11 +11,12 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  ActivityIndicator, Alert,
+  ActivityIndicator, Alert, useWindowDimensions,
 } from 'react-native';
 import { notDone } from '../lib/notDone.ts';
 import { router } from 'expo-router';
 import { Users, X } from 'lucide-react-native';
+import { brand } from '../theme/brand.ts';
 import { color, space, type as t } from '../theme/tokens.ts';
 import {
   isLivePulseDismissible,
@@ -77,14 +78,14 @@ const BUDDY_REQUESTS = '/(rent-a-buddy)/buddy-dashboard/requests';
 // ── Status badge colours ───────────────────────────────────────────────────────
 
 const BADGE_STYLES: Record<string, { bg: string; text: string }> = {
-  'Starting Soon': { bg: '#FFF3E0', text: '#E65100' },
+  'Starting Soon': { bg: brand.tint, text: brand.strong },
   'Ongoing':       { bg: '#E8F5E9', text: '#2E7D32' },
   'Ends Soon':     { bg: '#FCE4EC', text: '#AD1457' },
-  'Tonight':       { bg: '#EDE7F6', text: '#4527A0' },
-  'Tomorrow':      { bg: '#E3F2FD', text: '#1565C0' },
+  'Tonight':       { bg: brand.tint, text: brand.strong },
+  'Tomorrow':      { bg: '#F4F3F1', text: brand.secondary },
   'Upcoming':      { bg: '#F3F4F6', text: '#374151' },
   'Action Needed': { bg: '#FFEBEE', text: '#B71C1C' },
-  'My Plan':       { bg: '#F3F4F6', text: '#6B7280' },
+  'My Plan':       { bg: '#F3F4F6', text: brand.secondary },
 };
 
 const TYPE_LABELS: Record<string, string> = {
@@ -249,6 +250,7 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
   const batchKey = JSON.stringify([item.id, item.item_id, sessionId, item.recommendationId]);
   const gemSaved = item.user_relationship === 'saved' || savedGem === batchKey;
 
+  const { width } = useWindowDimensions();
   const badge = BADGE_STYLES[item.status_label] ?? BADGE_STYLES['My Plan'];
   const typeLabel = TYPE_LABELS[item.item_type] ?? item.item_type;
   const dismissible = isLivePulseDismissible(item);
@@ -378,7 +380,7 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
   const onSecondary = () => { void runAction(item.secondary_action, false); };
 
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, { width: Math.min(width - 58, 300) }]}>
       {/* Let the complete card respond to touch without grouping its buttons
           into one screen-reader target. The named primary control is below. */}
       <TouchableOpacity style={StyleSheet.absoluteFill} accessible={false}
@@ -465,20 +467,16 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
 
 const styles = StyleSheet.create({
   card: {
-    width: 200,
-    backgroundColor: color.paper,
-    borderRadius: 14,
+    flexGrow: 1,
+    backgroundColor: color.paperRaised,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: color.haze,
-    padding: space.md,
+    padding: 18,
     gap: space.xs,
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
+
   },
-  summary: { gap: space.xs },
+  summary: { gap: 6, flex: 1 },
   besideDismiss: { right: 32 }, dismissBtn: {
     position: 'absolute',
     top: space.sm,
@@ -487,13 +485,14 @@ const styles = StyleSheet.create({
     padding: 2,
   },
   headerRow: {
+    paddingRight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.xs,
     flexWrap: 'wrap',
   },
   typeLabel: {
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: '700',
     color: color.mute,
     letterSpacing: 1.2,
@@ -504,19 +503,18 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   badgeText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '700',
   },
   title: {
-    ...t.bodyStrong,
-    fontSize: 14,
-    color: color.ink,
-    lineHeight: 19,
-    marginTop: 2,
+    ...t.heading,
+    fontSize: 20, letterSpacing: -0.55, lineHeight: 25,
+    color: brand.ink,
+    marginTop: space.xs,
   },
   subtitle: {
     ...t.small,
-    fontSize: 12,
+    fontSize: 14,
     color: color.mute,
   },
   peopleRow: {
@@ -537,38 +535,38 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   reasonChip: {
-    backgroundColor: color.paperRaised,
+    backgroundColor: brand.tint,
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 2,
   },
   reasonText: {
-    fontSize: 10,
-    color: color.deep,
+    fontSize: 12,
+    color: brand.strong,
     fontWeight: '500',
   },
   actionsRow: {
     flexDirection: 'row', flexWrap: 'wrap',
-    gap: space.xs,
-    marginTop: space.sm,
+    gap: space.sm,
+    marginTop: space.md,
   },
   primaryBtn: {
     flexGrow: 1, flexShrink: 1, flexBasis: 'auto', minHeight: 44, paddingHorizontal: 8,
-    backgroundColor: color.signal,
-    borderRadius: 8,
+    backgroundColor: brand.dark,
+    borderRadius: 22,
     justifyContent: 'center',
     alignItems: 'center',
   },
   primaryBtnText: {
     ...t.small,
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '700',
     color: '#fff',
   },
   secondaryBtn: {
     flexGrow: 1, flexShrink: 1, flexBasis: 'auto', minHeight: 44, paddingHorizontal: 8,
     backgroundColor: color.paperRaised,
-    borderRadius: 8,
+    borderRadius: 22,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
@@ -576,7 +574,7 @@ const styles = StyleSheet.create({
   },
   secondaryBtnText: {
     ...t.small,
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '600',
     color: color.ink,
   },

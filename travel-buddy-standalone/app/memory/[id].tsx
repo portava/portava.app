@@ -589,7 +589,7 @@ import { RememberTogetherPanel } from '../../src/features/memories/RememberToget
 /** A Memory opened from a shared link is the only screen in the stack. */
 function returnFromMemory() {
   if (router.canGoBack()) router.back();
-  else router.replace('/(tabs)/');
+  else router.replace('/(tabs)');
 }
 
 function GoBackLink() {

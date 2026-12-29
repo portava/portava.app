@@ -1,6 +1,6 @@
 import { EventMenuScrollView } from '../../src/features/eventMenu/EventMenuScrollView.tsx';
 import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, Pressable, StyleSheet, RefreshControl } from 'react-native';
+import { View, Text, ScrollView, Pressable, StyleSheet, RefreshControl, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 import { AppHeader } from '../../src/components/ui/AppHeader';
@@ -11,12 +11,16 @@ import { useCityPulse } from '../../src/hooks/useCityPulse'; import { useUnderSh
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
 import { getLaunchStatus, type BuddyCategory } from '../../src/services/rentABuddy';
 import { fetchPreferences } from '../../src/services/intelligence';
+import { DestinationGlobe, PlanGlyph } from '../../src/components/ui/TravelGlyphs';
+import { RumaziMark } from '../../src/components/ui/RumaziMark';
+import { TiltWord } from '../../src/components/ui/TiltWord';
+import { brand } from '../../src/theme/brand';
 import { color, space, type as t, avatar } from '../../src/theme/tokens';
 import { useLocationContext } from '../../src/context/LocationContext';
 import { ManualCityPicker } from '../../src/components/ManualCityPicker';
 import { LayoverModeSheet } from '../../src/components/layover/LayoverModeSheet';
 import { ActiveLayoverPill } from '../../src/components/layover/ActiveLayoverPill';
-import { Plane, Users, MapPin, MessageCircle, CalendarDays } from 'lucide-react-native';
+import { Users, MapPin, MessageCircle, ArrowUpRight } from 'lucide-react-native';
 import { LivePulseRail } from '../../src/components/LivePulseRail';
 import { useLivePulse } from '../../src/hooks/useLivePulse';
 import { useLayoverAwareBottomInset } from '../../src/hooks/useBottomInset';
@@ -37,6 +41,9 @@ const buddyCategories = [
 ] as const satisfies ReadonlyArray<readonly [string, BuddyCategory]>;
 
 function Pulse() {
+  const { width, fontScale } = useWindowDimensions();
+  const displaySize = Math.min(58, Math.round(width * 0.132));
+  const display = { fontSize: displaySize, lineHeight: Math.ceil(displaySize * 1.06), letterSpacing: -0.039 * displaySize };
   const [layoverSheetOpen, setLayoverSheetOpen] = useState(false);
   const [interests, setInterests] = useState<string[]>([]);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -107,7 +114,7 @@ function Pulse() {
   }, [epoch, hasContent, markFirstContent]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
+    <View style={{ flex: 1, backgroundColor: brand.paper }}>
       <EventMenuScrollView automaticallyAdjustKeyboardInsets
         testID="pulse-overview"
         contentContainerStyle={{ paddingBottom: bottomInset }}
@@ -116,37 +123,65 @@ function Pulse() {
             setRefreshKey(value => value + 1);
             refreshCity();
             livePulse.refresh();
-          }} tintColor={color.signal} />
+          }} tintColor={brand.strong} />
         }
       >
         <AppHeader
           variant="primary"
-          title="Pulse"
+          title="Rumazi"
+          titleMark={<RumaziMark size={33} />}
           rightActions={[
-            { icon: <NotificationBell />, accessibilityLabel: 'Notifications' },
-            { icon: <MessageCircle size={22} color={color.ink} />, onPress: () => router.push('/(tabs)/messages' as any), accessibilityLabel: 'Messages' },
+            { icon: <NotificationBell style={{ padding: 11 }} />, accessibilityLabel: 'Notifications' },
+            { icon: <MessageCircle size={23} strokeWidth={1.9} color={color.ink} />, onPress: () => router.push('/(tabs)/messages' as any), accessibilityLabel: 'Messages' },
           ]}
         />
-        {activeCity && (
-          <Pressable style={styles.cityCta} accessibilityRole="button" accessibilityLabel="Change city" accessibilityValue={spokenValue(activeCity)} onPress={openCityPicker}>
-            <MapPin size={16} color={color.signal} />
-            <Text style={styles.cityCtaText}>{activeCity}</Text>
-          </Pressable>
-        )}
-        <View style={styles.planLinks}>
-          <Pressable style={styles.planLink} accessibilityRole="button" onPress={() => router.push('/(tabs)/trips')}>
-            <Plane size={18} color={color.ink} />
-            <Text style={styles.planLinkText}>Trips and plans</Text>
-          </Pressable>
-          <Pressable style={styles.planLink} accessibilityRole="button" onPress={() => router.push('/(tabs)/events')}>
-            <CalendarDays size={18} color={color.ink} />
-            <Text style={styles.planLinkText}>Events</Text>
+        <View style={styles.intro}>
+          <View style={styles.headline} accessible accessibilityRole="header"
+            accessibilityLabel={activeCity ? 'What’s on today?' : 'Where to next?'}>
+            <View style={styles.titleGroup}>
+              <Text style={[styles.display, display]}>{activeCity ? 'What’s on' : 'Where to'}</Text>
+              <TiltWord style={[styles.display, display, styles.accent]}>{activeCity ? 'today?' : 'next?'}</TiltWord>
+            </View>
+            {fontScale <= 1.05 && (
+              <View pointerEvents="none" style={styles.globe}>
+                <DestinationGlobe size={Math.min(145, Math.round(width * (activeCity ? 0.30 : 0.34)))} />
+              </View>
+            )}
+          </View>
+          <Pressable
+            style={({ pressed }) => [styles.city, pressed && styles.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel={activeCity ? 'Change city' : 'Choose a city to see local events'}
+            accessibilityValue={spokenValue(activeCity)}
+            onPress={openCityPicker}
+          >
+            <MapPin size={22} color={brand.ink} strokeWidth={1.9} />
+            <Text style={styles.cityText}>{activeCity || 'Choose a city'}</Text>
+            <View style={styles.go}><ArrowUpRight size={21} color={brand.ink} /></View>
           </Pressable>
         </View>
-        {activeCity && <View style={{ marginHorizontal: space.lg }}><EventSession scope={{surface:"pulse",city:activeCity}} onPublished={refreshCity}/></View>}
-        <LivePulseRail pulse={livePulse} />
+        <View style={styles.planLinks}>
+          <Pressable style={({pressed}) => [styles.planLink, pressed && styles.pressed]} accessibilityRole="button" onPress={() => router.push('/(tabs)/trips')}>
+            <PlanGlyph type="trips" />
+            <Text style={styles.planLinkText}>Trips and plans</Text>
+          </Pressable>
+          <Pressable style={({pressed}) => [styles.planLink, pressed && styles.pressed]} accessibilityRole="button" onPress={() => router.push('/(tabs)/events')}>
+            <PlanGlyph type="events" />
+            <Text style={styles.planLinkText}>Events</Text>
+          </Pressable>
+          <Pressable style={({pressed}) => [styles.planLink, pressed && styles.pressed]} accessibilityRole="button" onPress={() => setLayoverSheetOpen(true)}>
+            <PlanGlyph type="layover" />
+            <Text style={styles.planLinkText}>Layover Mode</Text>
+          </Pressable>
+        </View>
+        <LivePulseRail pulse={livePulse} cityPickerInHeader />
 
-        {activeCity ? (
+        {activeCity && (
+          <View style={styles.preferences}>
+            <EventSession scope={{surface:"pulse",city:activeCity}} onPublished={refreshCity}/>
+          </View>
+        )}
+        {activeCity && (
           cityError ? (
             <Pressable style={styles.empty} accessibilityRole="button" onPress={refreshCity}>
               <Text style={styles.emptyTitle}>City events unavailable · Retry</Text>
@@ -187,25 +222,8 @@ function Pulse() {
               <FlexibleStrip events={buckets.flexible ?? []} sessionId={cityPulseSessionId} />
             </>
           )
-        ) : (
-          <Pressable accessibilityRole="button" style={styles.cityCta} onPress={openCityPicker}>
-            <MapPin size={16} color={color.signal} />
-            <Text style={styles.cityCtaText}>Choose a city to see local events</Text>
-          </Pressable>
         )}
 
-        {/* Layover Mode entry point */}
-        <Pressable accessibilityRole="button" style={styles.layoverBanner} onPress={() => setLayoverSheetOpen(true)}>
-          <View style={styles.layoverBannerIcon}>
-            <Plane size={18} color="#1565C0" />
-          </View>
-          <View style={styles.layoverBannerBody}>
-            <Text style={styles.layoverBannerTitle}>Layover Mode</Text>
-            <Text style={styles.layoverBannerSubText}>Plan your time, stay safe, find things to do →</Text>
-          </View>
-        </Pressable>
-
-        {/* Available Buddies in [City] — city-level buddy module shown below Layover banner */}
         {rentBuddyEnabled && activeCity && (
           <View style={styles.buddyModule}>
             {/* Module header */}
@@ -246,7 +264,7 @@ function Pulse() {
               style={styles.buddyBrowseBtn}
               onPress={() => router.push(buddySearch as any)}
             >
-              <Users size={16} color="#E53935" />
+              <Users size={16} color={brand.paper} />
               <Text style={styles.buddyBrowseBtnText}>Browse local buddies in {activeCity}</Text>
             </Pressable>
           </View>
@@ -268,9 +286,25 @@ function Pulse() {
 }
 
 const styles = StyleSheet.create({
-  planLinks: { flexDirection: 'row', flexWrap: 'wrap' },
-  planLink: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.sm, alignSelf: 'flex-start', paddingHorizontal: space.lg, paddingVertical: space.md },
-  planLinkText: { ...t.bodyStrong, color: color.ink },
+  intro: { paddingHorizontal: 22, paddingTop: 12, gap: 22 },
+  headline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  titleGroup: { flex: 1, alignItems: 'flex-start', paddingBottom: 10 },
+  display: { color: brand.ink, fontWeight: '700' },
+  accent: { color: brand.orange, marginTop: -3 },
+  globe: { marginRight: -4, marginLeft: -10 },
+  city: {
+    minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 12,
+    borderRadius: 32, paddingLeft: 19, paddingRight: 10, paddingVertical: 9,
+    backgroundColor: '#FFFFFF', borderColor: brand.line, borderWidth: 1,
+    shadowColor: '#443524', shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.08, shadowRadius: 12, elevation: 3,
+  },
+  go: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.orange },
+  cityText: { fontSize: 17, fontWeight: '600', letterSpacing: -0.4, color: brand.ink, flex: 1 },
+  pressed: { opacity: 0.64, transform: [{ scale: 0.98 }] },
+  planLinks: { flexDirection: 'row', marginHorizontal: 14, paddingTop: 26, paddingBottom: 24 },
+  planLink: { flex: 1, minWidth: 0, alignItems: 'center', gap: 9 },
+  planLinkText: { ...t.small, fontWeight: '600', letterSpacing: -0.25, color: brand.ink, textAlign: 'center' },
+  preferences: { marginHorizontal: 22, marginTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderColor: brand.line },
   fitsHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, marginTop: space.lg, marginBottom: space.md, flexWrap: 'wrap' },
   sectionTitle: { ...t.title, color: color.ink, fontSize: 20 },
   insideBadge: { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: 999, paddingHorizontal: space.sm, paddingVertical: 3 },
@@ -278,38 +312,17 @@ const styles = StyleSheet.create({
   fitsStrip: { gap: space.md, paddingHorizontal: space.lg, paddingBottom: space.sm },
   empty: { marginHorizontal: space.lg, padding: space.lg, borderRadius: 14, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
   emptyTitle: { ...t.bodyStrong, color: color.ink },
-  emptySub: { ...t.small, color: color.mute, marginTop: 4 },
-  layoverBanner: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: space.lg, marginTop: space.lg, marginBottom: space.sm, backgroundColor: '#E3F2FD', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: '#BBDEFB' },
-  layoverBannerIcon: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#BBDEFB' },
-  layoverBannerBody: { flex: 1, gap: 1 },
-  layoverBannerTitle: { fontSize: 14, fontWeight: '700', color: '#0D47A1' },
-  layoverBannerSubText: { fontSize: 12, fontWeight: '400', color: '#1565C0', opacity: 0.85 },
-  /* Available Buddies in [City] module */
-  buddyModule: { marginHorizontal: space.lg, marginTop: space.lg, backgroundColor: '#FFF5F5', borderRadius: 14, borderWidth: 1, borderColor: '#E5393530', padding: space.md, gap: space.sm },
-  buddyModuleHead: { flexDirection: 'row', alignItems: 'flex-start' },
-  buddyModuleTitle: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
-  buddyModuleCount: { ...t.small, color: color.mute, fontSize: 11, marginTop: 1 },
-  buddyModuleViewAll: { ...t.small, color: '#E53935', fontWeight: '700', fontSize: 12 },
+  emptySub: { ...t.small, color: color.mute, margin: space.lg },
+  buddyModule: { marginHorizontal: space.lg, paddingVertical: space.xl, gap: space.md, borderTopColor: brand.line, borderTopWidth: 1, marginTop: space.lg },
+  buddyModuleHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  buddyModuleTitle: { ...t.heading, color: brand.ink },
+  buddyModuleCount: { ...t.small, color: brand.secondary, marginTop: space.xs },
+  buddyModuleViewAll: { ...t.small, color: brand.strong, fontWeight: '700', paddingVertical: 13 },
   buddyCategoryRow: { gap: space.sm },
-  buddyCategoryChip: { borderWidth: 1.5, borderColor: '#E53935', borderRadius: 999, paddingHorizontal: space.md, paddingVertical: 5, backgroundColor: '#fff' },
-  buddyCategoryText: { ...t.small, fontWeight: '700', color: '#E53935', fontSize: 11 },
-  buddyBrowseBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#E53935', borderRadius: 10, paddingVertical: 12 },
-  buddyBrowseBtnText: { ...t.small, fontWeight: '700', color: '#E53935', fontSize: 13 },
-  cityCta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    marginTop: space.lg,
-    marginBottom: space.sm,
-    backgroundColor: color.signal + '10',
-    borderWidth: 1,
-    borderColor: color.signal + '40',
-    borderRadius: 12,
-    paddingHorizontal: space.md,
-    paddingVertical: 14,
-  },
-  cityCtaText: { flex: 1, ...t.small, fontWeight: '600', color: color.signal, fontSize: 13, lineHeight: 18 },
+  buddyCategoryChip: { borderWidth: 1, borderColor: brand.line, borderRadius: 22, paddingHorizontal: space.md, minHeight: 44, justifyContent: 'center', backgroundColor: color.paperRaised },
+  buddyCategoryText: { ...t.small, fontWeight: '600', color: brand.ink },
+  buddyBrowseBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: brand.dark, borderRadius: 24, padding: 14 },
+  buddyBrowseBtnText: { ...t.bodyStrong, color: brand.paper, flexShrink: 1 },
 });
 
 

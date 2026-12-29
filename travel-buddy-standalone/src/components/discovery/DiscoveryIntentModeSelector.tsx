@@ -33,6 +33,7 @@ import {
   DISCOVERY_LIVE_RANK_FLAG,
   type DiscoveryIntentMode,
 } from '../../services/discovery.ts';
+import { brand } from '../../theme/brand.ts';
 import { color, radius, space } from '../../theme/tokens.ts';
 
 /** True only when the server reports that it ranks on the intent mode. */
@@ -86,8 +87,8 @@ const styles = StyleSheet.create({
   bar: {
     flexGrow: 0,
     borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    backgroundColor: color.paper,
+    borderBottomColor: brand.line,
+    backgroundColor: brand.paper,
   },
   barContent: {
     paddingHorizontal: space.md,
@@ -102,18 +103,18 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: 'transparent',
-    backgroundColor: color.haze,
+    backgroundColor: brand.paper,
   },
   chipActive: {
     backgroundColor: color.signal + '14',
-    borderColor: color.signal + '50',
+    borderColor: brand.strong + '50',
   },
   chipLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
-    color: color.mute,
+    color: brand.secondary,
   },
   chipLabelActive: {
-    color: color.signal,
+    color: brand.strong,
   },
 });

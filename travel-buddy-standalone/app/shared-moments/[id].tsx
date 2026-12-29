@@ -166,7 +166,7 @@ function ReportMoment({ onPress }: { onPress: () => void }) {
 /** A Moment opened from a shared link is the only screen in the stack. */
 function returnFromMoment() {
   if (router.canGoBack()) router.back();
-  else router.replace('/(tabs)/');
+  else router.replace('/(tabs)');
 }
 
 /**

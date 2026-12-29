@@ -270,7 +270,7 @@ describe('DiscoveryHub — Featured by Rumazi banner', () => {
 
     // Banner is visible for unauthenticated users.
     expect(view.getByLabelText(BANNER_A11Y_LABEL)).toBeTruthy();
-    expect(view.getByText('Featured by Rumazi 🏆')).toBeTruthy();
+    expect(view.getByText('Featured by Rumazi')).toBeTruthy();
 
     // Pressing the banner routes to /featured.
     // Access router.push via require so we get the live jest.fn() reference
@@ -292,6 +292,6 @@ describe('DiscoveryHub — Featured by Rumazi banner', () => {
 
     // Banner must be present regardless of auth state — it is not gated.
     expect(view.getByLabelText(BANNER_A11Y_LABEL)).toBeTruthy();
-    expect(view.getByText('Featured by Rumazi 🏆')).toBeTruthy();
+    expect(view.getByText('Featured by Rumazi')).toBeTruthy();
   });
 });

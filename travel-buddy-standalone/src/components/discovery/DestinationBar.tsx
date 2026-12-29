@@ -1,27 +1,30 @@
 import React, { useState } from 'react';
 import { Text, Pressable, StyleSheet } from 'react-native';
 import { MapPin, ChevronDown } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow, maxTextScale } from '../../theme/tokens.ts';
+import { space, radius, type as t, maxTextScale } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { GEO_FIELD_IDS } from '../../platform/input-assistance/geographic/geoFields.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
 
 interface DestinationBarProps {
+  compact?: boolean;
   destination: string | null;
   onSelectPlace: (place: Place) => void;
 }
 
-export function DestinationBar({ destination, onSelectPlace }: DestinationBarProps) {
+export function DestinationBar({ compact, destination, onSelectPlace }: DestinationBarProps) {
   const [pickerVisible, setPickerVisible] = useState(false);
 
   return (
     <>
-      <Pressable accessibilityRole="button" style={styles.bar} onPress={() => setPickerVisible(true)}>
-        <MapPin size={14} color={color.signal} />
+      <Pressable accessibilityRole="button" accessibilityLabel={destination ? `Change destination, ${destination}` : 'Pick a destination'}
+        style={({ pressed }) => [styles.bar, pressed && styles.pressed]} onPress={() => setPickerVisible(true)}>
+        <MapPin size={17} color={brand.orange} />
         <Text style={styles.dest} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>
-          {destination || 'Pick a destination'}
+          {destination || (compact ? 'City' : 'Choose city')}
         </Text>
-        <ChevronDown size={14} color={color.mute} />
+        <ChevronDown size={14} color={brand.ink} />
       </Pressable>
 
       {/* §14/§35 (G85) — THIS IS THE CITY PICKER. It is titled "Search
@@ -62,19 +65,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.xs,
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs + 2,
-    backgroundColor: color.haze,
+    paddingHorizontal: 2,
+    minHeight: 44,
+    paddingVertical: space.xs,
     borderRadius: radius.pill,
     flexShrink: 1,
-    maxWidth: 200,
+    maxWidth: '52%',
   },
+  pressed: { opacity: 0.75 },
   dest: {
     ...t.small,
-    color: color.ink,
-    fontWeight: '600',
-    fontSize: 13,
-    flex: 1,
+    color: brand.ink,
+    fontSize: 14, fontWeight: '600',
+    flexShrink: 1,
   },
 });
 

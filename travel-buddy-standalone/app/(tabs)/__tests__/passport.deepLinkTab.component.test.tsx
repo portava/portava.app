@@ -10,7 +10,8 @@
  */
 
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { PassportStampsFullView } from '../../../src/components/passport/PassportStampsFullView.tsx';
 import PassportScreen from '../../../app/(tabs)/passport.tsx';
 import { makePassportMock, MINIMAL_OWN_PROFILE } from '../../../src/components/__tests__/testUtils.ts';
@@ -153,4 +154,34 @@ it('shared stamp page closes the collection on a viewer change and keeps the new
   (usePassport as jest.Mock).mockReturnValue(makePassportMock({ profile: { ...MINIMAL_OWN_PROFILE, id: mockPassportViewer } }));
   await screen.rerender(<PassportScreen />);
   expect(screen.queryByRole('button', { name: 'Close stamps' })).toBeNull();
+});
+
+it('opens the correct profile editor from each owner shortcut', async () => {
+  (usePassport as jest.Mock).mockReturnValue(
+    makePassportMock({ profile: { ...MINIMAL_OWN_PROFILE, bio: null } }),
+  );
+  await render(<PassportScreen />);
+  for (const [label, route] of [
+    ['Change profile photo', '/profile/edit/photos?pick=avatar'],
+    ['Profile photo', '/profile/edit/photos'],
+    ['Add a bio', '/profile/edit/identity'],
+    ['Edit Profile', '/profile/edit'],
+  ]) {
+    await fireEvent.press(screen.getByLabelText(label));
+    expect(router.push).toHaveBeenLastCalledWith(route);
+  }
+  await fireEvent.press(screen.getByLabelText('Passport menu'));
+  await fireEvent.press(screen.getByTestId('owner-menu-change-cover'));
+  await waitFor(() => expect(router.push).toHaveBeenLastCalledWith('/profile/edit/photos?pick=cover'));
+});
+
+it('reveals My Posts from the menu even if the tab section is hidden', async () => {
+  const profile = { ...MINIMAL_OWN_PROFILE, passportHiddenSections: ['tabs'] };
+  (usePassport as jest.Mock).mockReturnValue(makePassportMock({ profile }));
+  await render(<PassportScreen />);
+  expect(screen.queryByText('STUB_POSTCARDS_TAB')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Passport menu'));
+  await fireEvent.press(screen.getByTestId('owner-menu-my-posts'));
+  expect(screen.getByText('STUB_POSTCARDS_TAB')).toBeTruthy();
+  expect(profile.passportHiddenSections).toEqual(['tabs']);
 });

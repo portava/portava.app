@@ -1,15 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, Platform, useColorScheme, useWindowDimensions } from 'react-native';
+import { View, Text, Pressable, StyleSheet, Platform, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedStyle, interpolate, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { BlurView } from 'expo-blur';
 import { Tabs, router, useNavigation, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Activity, Compass, Plus, Plane, Film, Users } from 'lucide-react-native';
+import { Activity, Compass, Plus, Film, Users, CircleUserRound } from 'lucide-react-native';
+import { brand } from '../../src/theme/brand';
+import { RumaziMark } from '../../src/components/ui/RumaziMark';
 import { Avatar } from '../../src/components/ui/Avatar';
 import type { OwnProfile } from '../../src/types/models';
 import { NotificationBell } from '../../src/components/NotificationBell';
-import { avatar, color, space, type as t, shadow } from '../../src/theme/tokens';
+import { avatar, color, space, type as t } from '../../src/theme/tokens';
 import { useIsDesktop } from '../../src/hooks/useBreakpoint';
 import { useUnreadCounts } from '../../src/hooks/useMessaging';
 import { useGeofenceMonitor } from '../../src/hooks/useGeofenceMonitor'; import { useSenseAutoCheck, senseLocationKey } from '../../src/features/live/useSenseAutoCheck';
@@ -29,7 +31,7 @@ const NAV_ITEMS = [
   { href: '/(tabs)/', label: 'Pulse', icon: Activity, match: ['/(tabs)/', '/(tabs)/trips', '/(tabs)/events'] },
   { href: '/(tabs)/discovery', label: 'Discovery', icon: Compass, match: ['/(tabs)/discovery'] },
   { href: '/(tabs)/media', label: 'Roam', icon: Film, match: ['/(tabs)/media'] },
-  { href: '/(tabs)/rab', label: 'RAB', icon: Users, match: ['/(tabs)/rab'] },
+  { href: '/(tabs)/rab', label: 'Buddies', icon: Users, match: ['/(tabs)/rab'] },
   { href: '/(tabs)/passport', label: 'Passport', icon: null, match: ['/(tabs)/passport'] },
 ] as const;
 
@@ -37,7 +39,10 @@ const tabPaths = new Set(NAV_ITEMS.flatMap(item => item.match.map(normalizeTabPa
 
 type MenuProfile = Pick<OwnProfile, 'id' | 'displayName' | 'username' | 'avatarUrl'>;
 
-function PassportMenuAvatar({ profile, selected }: { profile?: MenuProfile | null; selected: boolean }) {
+function PassportMenuAvatar({ profile, selected, tint }: { profile?: MenuProfile | null; selected: boolean; tint?: string }) {
+  if (!profile?.displayName && !profile?.username && !profile?.avatarUrl) {
+    return <View testID="passport-menu-avatar"><CircleUserRound size={24} strokeWidth={1.8} color={tint ?? brand.secondary} /></View>;
+  }
   return <Avatar key={`${profile?.id ?? 'signed-out'}:${profile?.avatarUrl ?? 'initials'}`}
     uri={profile?.avatarUrl} name={profile && primaryIdentityText(profile)}
     size={avatar.s28} selected={selected} accessibilityLabel="Your profile photo" testID="passport-menu-avatar" />;
@@ -60,7 +65,7 @@ function DesktopSidebar({
   return (
     <View style={[ds.sidebar, { paddingTop: insets.top + space.xl, paddingBottom: insets.bottom + space.lg }]}>
       <View style={ds.brand}>
-        <View style={ds.brandIcon}><Plane size={18} color={color.onInk} /></View>
+        <RumaziMark size={34} />
         <Text style={ds.brandName}>Rumazi</Text>
       </View>
 
@@ -76,7 +81,7 @@ function DesktopSidebar({
               accessibilityLabel={label}
               accessibilityState={{ selected: active }}
             >
-              {Icon ? <Icon size={20} color={active ? color.signal : color.mute} /> : <PassportMenuAvatar profile={profile} selected={active} />}
+              {Icon ? <Icon size={20} color={active ? brand.strong : brand.secondary} /> : <PassportMenuAvatar profile={profile} selected={active} tint={active ? brand.strong : brand.secondary} />}
               <Text style={[ds.navLabel, active && ds.navLabelActive]}>{label}</Text>
             </Pressable>
           );
@@ -112,19 +117,15 @@ interface FloatBarProps {
 export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifications, profile }: FloatBarProps) {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  const isDark = isTabPathActive(pathname, ['/(tabs)/media']);
   const { width, fontScale } = useWindowDimensions();
   const metrics = floatingTabBarMetrics(fontScale);
   const compactLabels = width < 360;
 
-  const pillBg      = isDark ? '#1a1a1a' : '#ffffff';
-  const pillBorder  = isDark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.08)';
-  const blurTint    = (isDark ? 'systemChromeMaterialDark' : 'systemChromeMaterial') as
-    'systemChromeMaterialDark' | 'systemChromeMaterial';
-  const iconActive  = isDark ? color.onInk               : color.ink;
-  const iconMuted   = isDark ? color.onInkMute            : color.mute;
-  const activeHighlight = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.07)';
+  const pillBg = isDark ? brand.ink : '#FFFFFF';
+  const pillBorder = isDark ? '#343431' : brand.line;
+  const iconActive = isDark ? brand.accent : brand.strong;
+  const iconMuted = isDark ? '#C6C6C4' : brand.secondary;
 
   // Shared values for pill background/border so Reanimated always applies them
   // through its own style pipeline.  Passing colors in a plain inline-style
@@ -147,8 +148,7 @@ export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifi
     const progress = navBarProgress.value;
     return {
       height:          interpolate(progress, [0, 1], [metrics.height, 48]),
-      borderRadius:    interpolate(progress, [0, 1], [36, 22]),
-      paddingVertical: interpolate(progress, [0, 1], [6, 2]),
+      paddingVertical: interpolate(progress, [0, 1], [5, 1]),
       backgroundColor: pillBgSV.value,
       borderColor:     pillBorderSV.value,
     };
@@ -179,7 +179,7 @@ export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifi
   // Item inner padding compresses vertically so icon + (collapsed) label fit
   // the 40 px pill: 3 + 20 + 3 + 0 + 3 = 29 px < 36 px inner space.
   const animatedItemInnerStyle = useAnimatedStyle(() => {
-    const paddingVertical = interpolate(navBarProgress.value, [0, 1], [7, 3]);
+    const paddingVertical = interpolate(navBarProgress.value, [0, 1], [4, 2]);
     return { paddingVertical };
   });
 
@@ -197,7 +197,7 @@ export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifi
   }: {
     href: string;
     label: string;
-    icon: React.ComponentType<{ size: number; color: string }> | null;
+    icon: React.ComponentType<{ size: number; color: string; strokeWidth: number }> | null;
     match: readonly string[];
     badge?: number;
   }) {
@@ -211,10 +211,10 @@ export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifi
         accessibilityLabel={label} accessibilityValue={spokenValue((badge ?? 0) > 0 && `${badge} new`)}
         accessibilityState={{ selected: active }}
       >
-        <Animated.View style={[fb.itemInner, compactLabels && { paddingHorizontal: 0 }, active && { backgroundColor: activeHighlight }, animatedItemInnerStyle]}>
+        <Animated.View style={[fb.itemInner, compactLabels && { paddingHorizontal: 0 }, animatedItemInnerStyle]}>
           <Animated.View style={animatedIconStyle}>
             <View>
-              {Icon ? <Icon size={20} color={active ? iconActive : iconMuted} /> : <PassportMenuAvatar profile={profile} selected={active} />}
+              {Icon ? <Icon size={24} strokeWidth={active ? 2.35 : 1.8} color={active ? (isDark ? brand.accent : brand.orange) : iconMuted} /> : <PassportMenuAvatar profile={profile} selected={active} tint={active ? iconActive : iconMuted} />}
               {(badge ?? 0) > 0 && (
                 <View style={fb.dot}>
                   <Text style={fb.dotText}>{(badge ?? 0) > 9 ? '9+' : String(badge)}</Text>
@@ -234,15 +234,15 @@ export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifi
 
   return (
     <View
-      style={[fb.wrapper, { bottom: insets.bottom + 12 }, width < 360 && { left: 8, right: 8 }]}
+      style={[fb.wrapper, { paddingBottom: insets.bottom, backgroundColor: pillBg }]}
       pointerEvents="box-none"
     >
       <Animated.View testID="floating-tab-pill" style={[fb.pill, animatedPillStyle]}>
         {/* Glass blur layer — iOS: real blur; Android: rgba only */}
         {Platform.OS === 'ios' && (
           <BlurView
-            tint={blurTint}
-            intensity={70}
+            tint={isDark ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'}
+            intensity={36}
             style={StyleSheet.absoluteFillObject}
           />
         )}
@@ -495,25 +495,18 @@ export default function TabLayout() {
 const fb = StyleSheet.create({
   wrapper: {
     position: 'absolute',
-    left: 16,
-    right: 16,
+    bottom: 0,
+    left: 0,
+    right: 0,
     zIndex: 100,
-    borderRadius: 36,
-    shadowColor: '#000',
-    shadowOpacity: 0.14,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
   },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#ffffff', // solid fallback; overridden by animatedPillStyle
-    borderRadius: 36,
-    paddingHorizontal: 6,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.08)', // solid fallback; overridden by animatedPillStyle
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 4,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: brand.line,
     overflow: 'hidden',
   },
   item: {
@@ -525,15 +518,12 @@ const fb = StyleSheet.create({
   },
   itemInner: {
     alignItems: 'center',
-    gap: 3,
+    gap: 5,
     paddingHorizontal: 2,
     paddingVertical: 7,
     borderRadius: 24,
     minWidth: 0,
     width: '100%',
-  },
-  itemInnerActive: {
-    backgroundColor: 'rgba(0,0,0,0.07)',
   },
   labelClip: {
     // Carries the scaled line height → 0 + opacity; clips the static Text
@@ -544,11 +534,11 @@ const fb = StyleSheet.create({
     minWidth: 0,
   },
   label: {
-    fontSize: 10,
+    fontSize: 11,
     lineHeight: 13, // matches labelClip's full animated height
     fontWeight: '600',
-    color: color.mute,
-    letterSpacing: 0.1,
+    color: brand.paper,
+    letterSpacing: -0.1,
     width: '100%',
     textAlign: 'center',
   },
@@ -563,7 +553,7 @@ const fb = StyleSheet.create({
     minWidth: 14,
     height: 14,
     borderRadius: 7,
-    backgroundColor: color.signal,
+    backgroundColor: brand.strong,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 3,
@@ -583,7 +573,7 @@ const fb = StyleSheet.create({
 const SIDEBAR_WIDTH = 220;
 
 const ds = StyleSheet.create({
-  desktopShell: { flex: 1, flexDirection: 'row', backgroundColor: color.paper },
+  desktopShell: { flex: 1, flexDirection: 'row', justifyContent: 'center', backgroundColor: brand.paper },
   desktopContent: { flex: 1, maxWidth: 720 },
   sidebar: {
     width: SIDEBAR_WIDTH,
@@ -594,18 +584,13 @@ const ds = StyleSheet.create({
     gap: space.xl,
   },
   brand: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  brandIcon: {
-    width: 32, height: 32, borderRadius: 10,
-    backgroundColor: color.signal,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  brandName: { ...t.bodyStrong, color: color.ink, fontWeight: '800' },
+  brandName: { ...t.title, color: brand.ink, letterSpacing: -1 },
   navLinks: { gap: space.xs },
   navItem: {
     flexDirection: 'row', alignItems: 'center', gap: space.md,
     paddingVertical: space.md, paddingHorizontal: space.md, borderRadius: 10,
   },
-  navItemActive: { backgroundColor: color.paper },
+  navItemActive: { backgroundColor: brand.tint },
   navLabel: { ...t.body, color: color.mute, fontWeight: '500', flex: 1 },
   navLabelActive: { color: color.ink, fontWeight: '700' },
   notifBtn: {
@@ -614,7 +599,7 @@ const ds = StyleSheet.create({
   },
   composeBtn: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    backgroundColor: color.signal, borderRadius: 10,
+    backgroundColor: brand.dark, borderRadius: 28,
     paddingVertical: space.md, paddingHorizontal: space.lg,
     justifyContent: 'center',
   },

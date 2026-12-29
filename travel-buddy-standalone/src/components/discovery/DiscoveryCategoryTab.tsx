@@ -4,7 +4,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, Pressable, ScrollView, StyleSheet, RefreshControl, Switch, Animated,
 } from 'react-native';
-import { Search } from 'lucide-react-native';
+import { DestinationTime } from './DestinationTime.tsx';
+import { ArrowUpRight } from 'lucide-react-native';
+import { useAwayFromTop } from '../../hooks/useAwayFromTop.ts';
+import { brand } from '../../theme/brand.ts';
 import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import type { DiscoveryCategory, DiscoveryContextMode, DiscoveryFilters, DiscoveryPlace } from '../../services/discovery.ts';
 import { getDiscoveryPlaces, getCachedDiscoveryPlaces } from '../../services/discovery.ts'; import { listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { liveClaimsUnchecked, LIVE_UNCHECKED_NOTICE } from './liveUnchecked.ts';  // census-discovery §91 (A07)
@@ -131,8 +134,8 @@ export function FilterStrip({
             accessibilityLabel="Open now (estimated)"
             value={filters.openNow}
             onValueChange={(v) => onChange({ ...filters, openNow: v })}
-            trackColor={{ false: color.haze, true: color.signal + '60' }}
-            thumbColor={filters.openNow ? color.signal : color.faint}
+            trackColor={{ false: brand.line, true: brand.strong + '60' }}
+            thumbColor={filters.openNow ? brand.strong : color.faint}
             style={{ transform: [{ scaleX: 0.8 }, { scaleY: 0.8 }] }}
           />
           <Text style={fs.toggleLabel}>Open now (est.)</Text>
@@ -218,10 +221,11 @@ const fs = StyleSheet.create({
     paddingVertical: space.sm,
     gap: space.sm,
     borderBottomWidth: 1,
-    borderBottomColor: color.haze,
+    borderBottomColor: brand.line,
   },
   row: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: space.sm,
   },
   row2: {
@@ -238,7 +242,7 @@ const fs = StyleSheet.create({
   },
   toggleLabel: {
     ...t.stamp,
-    color: color.mute,
+    color: brand.secondary,
     fontSize: 11,
   },
   ratingRow: {
@@ -250,7 +254,7 @@ const fs = StyleSheet.create({
   },
   ratingLabel: {
     ...t.stamp,
-    color: color.mute,
+    color: brand.secondary,
     fontSize: 10,
   },
   chip: {
@@ -260,43 +264,42 @@ const fs = StyleSheet.create({
     paddingVertical: space.xs + 1, minHeight: 44, justifyContent: 'center',
     borderRadius: radius.pill,
     borderWidth: 1,
-    borderColor: color.haze,
+    borderColor: brand.line,
     backgroundColor: color.paperRaised,
   },
   chipActive: {
-    borderColor: color.signal,
-    backgroundColor: color.signal + '12',
+    borderColor: brand.strong,
+    backgroundColor: brand.tint,
   },
   chipText: {
-    ...t.stamp,
-    color: color.mute,
-    fontSize: 11,
+    ...t.small,
+    color: brand.secondary,
+    fontSize: 12,
   },
   chipTextActive: {
-    color: color.signal,
+    color: brand.strong,
     fontWeight: '700',
   },
   chipPending: {
-    borderColor: color.signal + '60',
-    backgroundColor: color.signal + '0D',
+    borderColor: brand.strong + '60',
+    backgroundColor: brand.strong + '0D',
   },
   chipTextPending: {
-    color: color.signal,
-    opacity: 0.75,
+    color: brand.strong,
   },
   chipLocked: {
     borderColor: color.faint,
   },
   chipTextLocked: {
-    color: color.mute,
+    color: brand.secondary,
   },
   chipLockIcon: {
     fontSize: 9,
-    color: color.mute,
+    color: brand.secondary,
   },
   locationDeniedHint: {
     ...t.stamp,
-    color: color.mute,
+    color: brand.secondary,
     fontSize: 11,
     lineHeight: 15,
     paddingTop: 2,
@@ -314,37 +317,60 @@ const fs = StyleSheet.create({
  * What stands in for the list stands where the list would: below the rows that float above it, above the tab bar. Without
  * that the "Featured" card and "Trails" lay on the cities to choose from. With little room left it scrolls.
  */
-function InPlaceOfList({ top, bottom, testID, children }: { top: number; bottom: number; testID?: string; children: React.ReactNode }) {
+interface ListRoom {
+  top: number;
+  bottom: number;
+  onAwayFromTop?: (away: boolean) => void;
+}
+
+function InPlaceOfList({ top, bottom, testID, children, onAwayFromTop }: ListRoom & { testID?: string; children: React.ReactNode }) {
+  const scroll = useAwayFromTop(onAwayFromTop);
   return (
-    <ScrollView testID={testID} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+    <ScrollView {...scroll} testID={testID} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
       contentContainerStyle={[styles.center, { paddingTop: top + space.lg, paddingBottom: bottom + space.lg }]}>
       {children}
     </ScrollView>
   );
 }
 
-interface NoDestinationProps {
-  top: number;
-  bottom: number;
+interface NoDestinationProps extends ListRoom {
   onPickPlace: (place: Place) => void;
   userLat?: number;
   userLng?: number;
 }
 
-export function NoDestinationView({ top, bottom, onPickPlace, userLat, userLng }: NoDestinationProps) {
+export function NoDestinationView({ top, bottom, onAwayFromTop, onPickPlace, userLat, userLng }: NoDestinationProps) {
   // Real activity ranking ("Popular on Portava"), proximity-biased when the
   // user's coords are known; falls back to the seed list offline.
   const { places } = usePopularCities({ lat: userLat, lng: userLng, limit: 10 });
-  const chips = places.length > 0 ? places : POPULAR.slice(0, 10);
+  const cities = places.length > 0 ? places : POPULAR.slice(0, 10);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    // One tick per minute for the entire list, in sync with the device clock.
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const time = Date.now();
+      setNow(time);
+      timer = setTimeout(tick, 60_000 - (time % 60_000));
+    };
+    tick();
+    return () => clearTimeout(timer);
+  }, []);
   return (
-    <InPlaceOfList top={top} bottom={bottom} testID="discovery-no-destination">
-      <Search size={32} color={color.mute} />
-      <Text style={nd.title}>Pick a destination</Text>
-      <Text style={nd.sub}>Tap the city bar above, or choose a popular one:</Text>
-      <View style={nd.chips}>
-        {chips.map((place) => (
-          <Pressable key={place.id} accessibilityRole="button" style={nd.chip} onPress={() => onPickPlace(place)}>
-            <Text style={nd.chipText}>{place.name}</Text>
+    <InPlaceOfList top={top} bottom={bottom} onAwayFromTop={onAwayFromTop} testID="discovery-no-destination">
+      <View style={nd.cities}>
+        <Text accessibilityRole="header" style={nd.title}>Pick a destination</Text>
+        {cities.map((place) => (
+          <Pressable key={place.id} accessibilityRole="button" style={({ pressed }) => [nd.city, pressed && nd.pressed]}
+            onPress={() => onPickPlace(place)}>
+            <View style={nd.label}>
+              <Text style={nd.cityName}>{place.name}</Text>
+              {place.country && place.country !== place.name && (
+                <Text style={nd.country}>{place.country}</Text>
+              )}
+            </View>
+            <DestinationTime timezone={place.timezone} now={now} />
+            <ArrowUpRight size={19} color={brand.ink} strokeWidth={1.7} />
           </Pressable>
         ))}
       </View>
@@ -353,18 +379,21 @@ export function NoDestinationView({ top, bottom, onPickPlace, userLat, userLng }
 }
 
 const nd = StyleSheet.create({
-  title: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
-  sub: { ...t.small, color: color.mute, textAlign: 'center', lineHeight: 19 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, justifyContent: 'center' },
-  chip: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm, minHeight: 44, justifyContent: 'center',
-    borderRadius: radius.pill,
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
+  cities: { alignSelf: 'stretch', paddingHorizontal: 6, paddingTop: 5 },
+  title: { ...t.title, fontSize: 24, lineHeight: 30, color: brand.ink, letterSpacing: -0.8, marginBottom: 12 },
+  city: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    minHeight: 70,
+    paddingVertical: space.md,
+    borderBottomColor: brand.line,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  chipText: { ...t.small, color: color.ink, fontWeight: '600' },
+  pressed: { opacity: 0.6 },
+  label: { flex: 1, gap: 2 },
+  cityName: { ...t.bodyStrong, fontSize: 17, letterSpacing: -0.28, color: brand.ink, flexShrink: 1 },
+  country: { ...t.small, color: brand.secondary, flexShrink: 1 },
 });
 
 // Sensible default when the `filters` prop is omitted — unfiltered state,
@@ -699,7 +728,7 @@ export function DiscoveryCategoryTab({
     load(page + 1, filters, false);
   };
 
-  const place = { top: listTopInset, bottom: mapBottomInset ?? bottomInset ?? 0 };
+  const place = { top: listTopInset, bottom: mapBottomInset ?? bottomInset ?? 0, onAwayFromTop };
   if (!destination) {
     return (
       <NoDestinationView {...place} onPickPlace={(place) => onPickDestination?.(place)} />
@@ -775,7 +804,7 @@ export function DiscoveryCategoryTab({
             <RefreshControl
               refreshing={refreshing}
               onRefresh={handleRefresh}
-              tintColor={color.signal}
+              tintColor={brand.strong}
             />
           }
           // While page ≥ 2 is refused, scrolling does not re-ask: during an outage that
@@ -806,16 +835,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.md,
-    paddingHorizontal: space.xxl,
+    paddingHorizontal: space.lg,
   },
   emptyTitle: {
     ...t.bodyStrong,
-    color: color.ink,
+    color: brand.ink,
     textAlign: 'center',
   },
   emptyDesc: {
     ...t.small,
-    color: color.mute,
+    color: brand.secondary,
     textAlign: 'center',
     lineHeight: 19,
   },
@@ -823,7 +852,7 @@ const styles = StyleSheet.create({
     marginTop: space.sm,
     paddingHorizontal: space.xl,
     paddingVertical: space.md,
-    backgroundColor: color.signal,
+    backgroundColor: brand.strong,
     borderRadius: radius.md,
   },
   retryText: {
@@ -836,7 +865,7 @@ const styles = StyleSheet.create({
   },
   endText: {
     ...t.stamp,
-    color: color.mute,
+    color: brand.secondary,
     fontSize: 11,
     textAlign: 'center',
     marginVertical: space.xl,
@@ -856,7 +885,7 @@ const nudge = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 10,
-    backgroundColor: color.signal,
+    backgroundColor: brand.strong,
     paddingVertical: space.xs + 2,
     paddingHorizontal: space.md,
     alignItems: 'center',

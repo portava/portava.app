@@ -13,7 +13,7 @@
  */
 
 import React from 'react';
-import { render, act } from '@testing-library/react-native';
+import { render, act, fireEvent } from '@testing-library/react-native';
 
 // ── expo-router ───────────────────────────────────────────────────────────────
 // NOTE: intentional stub — expo-router is mocked so we can assert on router.push.
@@ -107,6 +107,54 @@ beforeEach(() => {
   routerPush.mockClear();
   delete capturedOnBook['avail-1'];
   delete capturedOnBook['top-1'];
+});
+
+it('carries the selected city and coordinates into search results and matching', async () => {
+  const view = await render(<RentABuddyLanding />);
+  for (const [label, mode] of [['Go', 'results'], ['Match Me', 'quiz']]) {
+    await fireEvent.press(view.getByRole('button', { name: label }));
+    expect(routerPush).toHaveBeenLastCalledWith({
+      pathname: '/(rent-a-buddy)/search', params: { city: 'Lisbon', lat: '38.7', lng: '-9.1', mode },
+    });
+  }
+});
+
+it('retries the current city after an availability failure', async () => {
+  const { getAvailableNow } = jest.requireMock('../../../src/services/rentABuddy');
+  getAvailableNow.mockResolvedValueOnce({ ok: false });
+  const view = await render(<RentABuddyLanding />);
+  await fireEvent.press(await view.findByText('Can’t check availability. Try again'));
+  expect(getAvailableNow).toHaveBeenLastCalledWith('Lisbon');
+  expect(capturedOnBook['avail-1']).toBeDefined();
+  expect(view.queryByText('Can’t check availability. Try again')).toBeNull();
+});
+
+it('keeps the selected location on every service shortcut', async () => {
+  const view = await render(<RentABuddyLanding />);
+  for (const [label, category] of [
+    ['City Explorer', 'city'], ['Nightlife Guide', 'nightlife'], ['Language Bridge', 'language'],
+    ['Shopping Helper', 'shopping'], ['Airport Arrival', 'arrival'], ['Content Creator', 'content'],
+    ['Group Adventures', 'adventure'], ['Custom Request', 'other'],
+  ]) {
+    await fireEvent.press(view.getByText(label));
+    expect(routerPush).toHaveBeenLastCalledWith({
+      pathname: '/(rent-a-buddy)/search', params: { city: 'Lisbon', lat: '38.7', lng: '-9.1', category },
+    });
+  }
+});
+
+it('opens the matching trip tool, bookings and saved list from the tab', async () => {
+  const view = await render(<RentABuddyLanding tabBottomInset={96} />);
+  expect(view.queryByLabelText('Back')).toBeNull();
+  for (const [name, suffix] of [
+    ['Find a Buddy between plans', 'marketplace-tools?mode=gaps'],
+    ['Introductions in your next city', 'marketplace-tools?mode=introductions'],
+    ['My bookings', 'my-bookings'],
+    ['Saved Buddies', 'saved'],
+  ]) {
+    await fireEvent.press(view.getByRole('button', { name }));
+    expect(routerPush).toHaveBeenLastCalledWith('/(rent-a-buddy)/' + suffix);
+  }
 });
 
 describe('index.tsx — Available Now strip', () => {

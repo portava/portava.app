@@ -25,6 +25,7 @@ import PlaceCard from './PlaceCard.tsx'; import { NoDestinationView } from './Di
 import { PlaceDetailSheet } from './PlaceDetailSheet.tsx';
 import type { RankSurface } from '../../hooks/useRankOutcome.ts';
 import { DiscoveryMapView } from './DiscoveryMapView';
+import { brand } from '../../theme/brand.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useSession } from '../../context/SessionContext.tsx';
 import { useCommunityDiscovery, withdrawCommunityCards } from '../../hooks/useCommunityDiscovery.ts'; import { CardsInViewContext, useCardsInView } from '../../hooks/useCardRecheck.ts'; import { isWithdrawn, useGivenPlaceRecheck } from '../../hooks/useGivenPlaceRecheck.ts'; import { useUnderShareSheet } from '../../hooks/useUnderShareSheet.ts'; import { useReadOnReturn } from '../../hooks/useRefreshOnReturn.ts';
@@ -326,7 +327,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     onRefresh?.();
   };
 
-  if (!destination) return <NoDestinationView top={listTopInset ?? 0} bottom={mapBottomInset ?? bottomInset ?? 0} onPickPlace={(place) => onPickDestination?.(place)} userLat={userLat ?? undefined} userLng={userLng ?? undefined} />;
+  if (!destination) return <NoDestinationView onAwayFromTop={onAwayFromTop} top={listTopInset ?? 0} bottom={mapBottomInset ?? bottomInset ?? 0} onPickPlace={(place) => onPickDestination?.(place)} userLat={userLat ?? undefined} userLng={userLng ?? undefined} />;
 
   if (viewMode === 'map') {
     return (
@@ -379,12 +380,11 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.list, listTopInset ? { paddingTop: listTopInset + space.md } : null]}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={color.signal} />
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={brand.strong} />
         }
       >
         {/* Source label */}
         <View style={styles.sourceRow}>
-          <Sparkles size={13} color={color.signal} />
           <Text ref={sourceLabel} testID="for-you-source" style={styles.sourceLabel}>
             {source === 'compass'
               ? 'Compass picks · personalised for you'
@@ -420,7 +420,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
               {/* Reason banner — Compass items only */}
               {item.kind === 'compass' ? (
                 <View style={styles.reasonBanner}>
-                  <Info size={11} color={color.signal} />
+                  <Info size={11} color={brand.strong} />
                   <Text style={styles.reasonText} numberOfLines={2}>
                     {item.item.explanationKey
                       ? 'Recommended based on your preferences'
@@ -468,7 +468,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                   style={styles.shareBtn}
                   onPress={() => { if (canAct()) setShareItem(item); }}
                 >
-                  <TelegraphSendIcon size={12} color={color.mute} />
+                  <TelegraphSendIcon size={12} color={brand.secondary} />
                   <Text style={styles.shareLabel}>Send to Telegraph</Text>
                 </Pressable>}
                 {item.kind !== 'compass' && isAuthed && (
@@ -486,9 +486,9 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           );
         })}</MenuFocusScope>
 
-        {source === 'none' && osmPartial && (<View style={styles.empty} testID="for-you-partial-empty"><Sparkles size={28} color={color.mute} /><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text></View>)}{source === 'none' && !osmPartial && (
+        {source === 'none' && osmPartial && (<View style={styles.empty} testID="for-you-partial-empty"><Sparkles size={28} color={brand.secondary} /><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text></View>)}{source === 'none' && !osmPartial && (
           <View style={styles.empty}>
-            <Sparkles size={28} color={color.mute} />
+            <Sparkles size={28} color={brand.secondary} />
             <Text style={styles.emptyTitle}>{placesError ? "Recommendations aren't loading right now" : 'No recommendations yet'}</Text>
             <Text style={styles.emptyDesc}>
               {placesError ? `Couldn't load recommendations for ${destination}. Pull to refresh.`
@@ -505,7 +505,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
             "error", no blame, and a concrete next step. */}
         {source === 'refused' && (
           <View style={styles.empty} testID="for-you-refused">
-            <Sparkles size={28} color={color.mute} />
+            <Sparkles size={28} color={brand.secondary} />
             <Text style={styles.emptyTitle}>Places aren't loading right now</Text>
             <Text style={styles.emptyDesc}>
               {`We couldn't load places for ${destination} just now — this is on our side, not yours. Pull to refresh.`}
@@ -550,7 +550,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         {community.refused && (
           <View style={styles.communitySection}>
             <View style={styles.empty} testID="for-you-community-refused">
-              <Sparkles size={28} color={color.mute} />
+              <Sparkles size={28} color={brand.secondary} />
               <Text style={styles.emptyTitle}>Traveler places aren't loading right now</Text>
               <Text style={styles.emptyDesc}>
                 {`We couldn't load traveler places for ${destination} just now — this is on our side, not yours. Pull to refresh.`}
@@ -616,13 +616,13 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
               Compass Picks will reload for this city. Your profile city stays the same.
             </Text>
             <View style={styles.citySwitcherInputRow}>
-              <Navigation size={14} color={color.mute} />
+              <Navigation size={14} color={brand.secondary} />
               <TextInput
                 style={styles.citySwitcherInput}
                 value={citySwitcherInput}
                 onChangeText={setCitySwitcherInput}
                 placeholder="Enter a city name…" accessibilityLabel="City"
-                placeholderTextColor={color.mute}
+                placeholderTextColor={brand.secondary}
                 autoFocus
                 autoCapitalize="words"
                 autoCorrect={false}
@@ -631,7 +631,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
               />
               {citySwitcherInput.length > 0 && (
                 <Pressable accessibilityRole="button" accessibilityLabel="Clear city search" onPress={() => setCitySwitcherInput('')} hitSlop={{ top: 15, right: 22, bottom: 15, left: 8 }}>
-                  <X size={14} color={color.mute} />
+                  <X size={14} color={brand.secondary} />
                 </Pressable>
               )}
             </View>
@@ -690,11 +690,12 @@ const styles = StyleSheet.create({
     paddingBottom: space.md,
   },
   sourceLabel: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 11,
+    ...t.heading,
+    fontSize: 20,
+    lineHeight: 25,
+    letterSpacing: -0.65,
+    color: brand.ink,
     flex: 1,
-    lineHeight: 16,
   },
   reasonBanner: {
     flexDirection: 'row',
@@ -702,20 +703,19 @@ const styles = StyleSheet.create({
     gap: space.xs,
     marginHorizontal: space.lg,
     marginBottom: -space.xs,
-    backgroundColor: color.signal + '10',
+    backgroundColor: brand.strong + '10',
     borderTopLeftRadius: radius.md,
     borderTopRightRadius: radius.md,
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
     borderWidth: 1,
     borderBottomWidth: 0,
-    borderColor: color.signal + '30',
+    borderColor: brand.strong + '30',
   },
   reasonText: {
     ...t.small,
-    color: color.signal,
-    fontStyle: 'italic',
-    fontSize: 11,
+    color: brand.strong,
+    fontSize: 12,
     flex: 1,
     lineHeight: 15,
   },
@@ -736,12 +736,12 @@ const styles = StyleSheet.create({
   },
   shareLabel: {
     ...t.small,
-    color: color.mute,
+    color: brand.secondary,
     fontSize: 11,
   },
   showMoreHighlight: {
     borderWidth: 1,
-    borderColor: color.signal + '30',
+    borderColor: brand.strong + '30',
     borderRadius: radius.md,
     marginHorizontal: space.lg,
     overflow: 'hidden',
@@ -753,11 +753,11 @@ const styles = StyleSheet.create({
     paddingVertical: space.sm,
     paddingHorizontal: space.md,
     borderRadius: radius.sm,
-    backgroundColor: color.haze,
+    backgroundColor: brand.tint,
   },
   noticeText: {
     ...t.small,
-    color: color.mute,
+    color: brand.secondary,
   },
   empty: {
     alignItems: 'center',
@@ -765,8 +765,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.xxl,
     paddingTop: space.xxl,
   },
-  emptyTitle: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
-  emptyDesc: { ...t.small, color: color.mute, textAlign: 'center', lineHeight: 19 },
+  emptyTitle: { ...t.bodyStrong, color: brand.ink, textAlign: 'center' },
+  emptyDesc: { ...t.small, color: brand.secondary, textAlign: 'center', lineHeight: 19 },
   // ── City switcher modal ──────────────────────────────────────────────────
   citySwitcherBackdrop: {
     flex: 1,
@@ -785,18 +785,18 @@ const styles = StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: color.haze,
+    backgroundColor: brand.tint,
     alignSelf: 'center',
     marginTop: space.md,
   },
   citySwitcherTitle: {
     ...t.bodyStrong,
-    color: color.ink,
+    color: brand.ink,
     fontSize: 16,
   },
   citySwitcherSub: {
     ...t.small,
-    color: color.mute,
+    color: brand.secondary,
     lineHeight: 18,
   },
   citySwitcherInputRow: {
@@ -813,11 +813,11 @@ const styles = StyleSheet.create({
   citySwitcherInput: {
     flex: 1,
     ...t.body, lineHeight: undefined, minHeight: 22,
-    color: color.ink,
+    color: brand.ink,
     padding: 0,
   },
   citySwitcherConfirm: {
-    backgroundColor: color.signal,
+    backgroundColor: brand.strong,
     borderRadius: radius.md,
     paddingVertical: 14,
     alignItems: 'center',

@@ -5,10 +5,11 @@
  * Layover Mode is a third one in the list: floating, its button lay over the cards.
  */
 import React from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { ScrollView, Text, Pressable, StyleSheet } from 'react-native';
 import { Plane, Route as RouteIcon, TrendingUp } from 'lucide-react-native';
 
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { space, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
 
 export function exploreHref(screen: 'trails' | 'trending', city: string | null | undefined): string {
@@ -23,32 +24,31 @@ export function DiscoveryExploreLinks({ city, onNavigate, onLayover }: { city: s
   const { isEnabled } = useFeatureFlags();
   const trendingOn = isEnabled('discovery_trending_api_enabled') && isEnabled('discovery_trend_lists_enabled');
   return (
-    <View style={s.row} pointerEvents="auto" testID="discovery-explore-links">
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+      style={s.links} contentContainerStyle={s.row} pointerEvents="auto" testID="discovery-explore-links">
       <Pressable style={s.chip} onPress={() => onNavigate(exploreHref('trails', city))} accessibilityRole="link" accessibilityLabel="Browse Trails" testID="discovery-link-trails">
-        <RouteIcon size={12} color={color.deep} />
+        <RouteIcon size={18} color={brand.ink} />
         <Text style={s.text}>Trails</Text>
       </Pressable>
       {trendingOn ? (
         <Pressable style={s.chip} onPress={() => onNavigate(exploreHref('trending', city))} accessibilityRole="link" accessibilityLabel="See what is trending" testID="discovery-link-trending">
-          <TrendingUp size={12} color={color.deep} />
+          <TrendingUp size={18} color={brand.ink} />
           <Text style={s.text}>Trending</Text>
         </Pressable>
       ) : null}
       {onLayover ? (
         <Pressable style={s.chip} onPress={onLayover} accessibilityRole="button" testID="discovery-link-layover">
-          <Plane size={12} color={color.deep} />
+          <Plane size={18} color={brand.ink} />
           <Text style={s.text}>Layover Mode</Text>
         </Pressable>
       ) : null}
-    </View>
+    </ScrollView>
   );
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.xs },
-  chip: {
-    flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.md, paddingVertical: space.xs,
-    borderRadius: radius.pill, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, minHeight: 44,
-  },
-  text: { ...t.small, fontWeight: '600', color: color.deep },
+  links: { flexGrow: 0, borderBottomColor: brand.line, borderBottomWidth: StyleSheet.hairlineWidth },
+  row: { flexGrow: 1, gap: space.xl, paddingHorizontal: 22, paddingVertical: space.xs },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
+  text: { ...t.small, fontWeight: '600', color: brand.ink },
 });

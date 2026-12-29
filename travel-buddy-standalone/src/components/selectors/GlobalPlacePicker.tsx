@@ -804,6 +804,10 @@ export function GlobalPlacePicker({
               // Place row
               const { place, icon } = item;
               const resolving = resolvingId === place.id;
+              // Avoid repeating the city on two lines. Keep the full address
+              // on the accessibility value and on every place selection.
+              const subtitle = !showSearch && place.type === 'city' && place.displayName.startsWith(place.name + ', ')
+                ? place.displayName.slice(place.name.length + 2) : place.displayName;
               return (
                 <Pressable style={s.row} accessibilityRole="button" accessibilityLabel={place.name} accessibilityValue={spokenValue(place.displayName !== place.name && place.displayName)} accessibilityState={{ busy: resolving, disabled: resolvingId != null }} onPress={() => select(place)} disabled={resolvingId != null}>
                   <View style={icon === 'near' ? [s.iconCircle, { backgroundColor: `${color.signal}15` }] : s.iconCircle}>
@@ -813,8 +817,8 @@ export function GlobalPlacePicker({
                   </View>
                   <View style={s.rowText}>
                     <Text style={s.rowName} numberOfLines={1}>{place.name}</Text>
-                    {place.displayName !== place.name && (
-                      <Text style={s.rowSub} numberOfLines={1}>{place.displayName}</Text>
+                    {!!subtitle && subtitle !== place.name && (
+                      <Text style={s.rowSub} numberOfLines={1}>{subtitle}</Text>
                     )}
                   </View>
                   {resolving && <ActivityIndicator size="small" color={color.signal} />}
@@ -858,8 +862,8 @@ const s = StyleSheet.create({
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(17,17,15,0.45)' },
   sheet: {
     backgroundColor: color.paper,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
     // DEFINITE height, not maxHeight.
     //
     // `list` below is flex:1, and a flex child of a parent whose height comes
@@ -876,13 +880,13 @@ const s = StyleSheet.create({
     paddingHorizontal: space.xl, paddingTop: space.lg, paddingBottom: space.md,
   },
   title: { ...t.heading, color: color.ink, flex: 1 },
-  closeBtn: { padding: 4 },
+  closeBtn: { padding: 13, marginRight: -9 },
   searchRow: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
     marginHorizontal: space.xl, marginBottom: space.sm,
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
+    backgroundColor: color.paperRaised, borderRadius: radius.pill,
     borderWidth: 1, borderColor: color.haze,
-    paddingHorizontal: space.md, height: 44,
+    paddingHorizontal: space.lg, minHeight: 54,
   },
   input: { flex: 1, ...t.body, lineHeight: undefined, minHeight: 22, color: color.ink },
   gpsMsg: { ...t.small, color: color.mute, paddingHorizontal: space.xl, paddingBottom: space.sm },
@@ -930,7 +934,7 @@ const s = StyleSheet.create({
   errorTitle: { ...t.body, color: color.ink, fontWeight: '600' },
   retryBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: space.md, paddingVertical: 6,
+    paddingHorizontal: space.md, paddingVertical: 6, minHeight: 44,
     borderRadius: radius.pill, borderWidth: 1, borderColor: color.signal,
   },
   retryText: { ...t.small, color: color.signalStrong, fontWeight: '700' },
