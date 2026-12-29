@@ -78,8 +78,18 @@ export function withPersonalTeam(config: ExpoConfig): ExpoConfig {
 export default ({ config }: ConfigContext): ExpoConfig => {
   const iosKey = process.env.GOOGLE_MAPS_IOS_API_KEY?.trim();
   const androidKey = process.env.GOOGLE_MAPS_ANDROID_API_KEY?.trim();
-  const resolved: ExpoConfig = { ...config, name: config.name ?? 'Rumazi', slug: config.slug ?? 'travel-buddy',
-    ios: { ...config.ios, config: { ...config.ios?.config, ...(iosKey ? { googleMapsApiKey: iosKey } : {}) } },
+  const name = config.name ?? 'Rumazi';
+  const resolved: ExpoConfig = {
+    ...config,
+    name,
+    slug: config.slug ?? 'travel-buddy',
+    ios: {
+      ...config.ios,
+      // Safari names the installed app when it asks to open a custom URL.
+      // A reused Xcode target can still have the old product name.
+      infoPlist: { ...config.ios?.infoPlist, CFBundleDisplayName: name, CFBundleName: name },
+      config: { ...config.ios?.config, ...(iosKey ? { googleMapsApiKey: iosKey } : {}) },
+    },
     android: { ...config.android, config: { ...config.android?.config, ...(androidKey ? { googleMaps: { apiKey: androidKey } } : {}) } },
     extra: { ...config.extra, layoverGoogleMap: { ios: !!iosKey, android: !!androidKey } },
   };
