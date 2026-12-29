@@ -209,6 +209,8 @@ BEGIN
  IF NOT FOUND THEN RETURN NULL; END IF;
  IF op.state<>'confirmed' OR NOT EXISTS (SELECT FROM public.rab_payer_reservations r JOIN public.rent_buddy_bookings b ON b.id=p_booking AND b.traveler_id=r.payer
    WHERE r.operation=op.id AND r.booking_id=b.id AND r.payer=op.payer AND r.amount_minor=op.amount_minor
+     AND op.buddy=b.buddy_id AND (b.rab_quote_version IS NULL OR op.quote=b.rab_quote_version)
+     AND r.approval=op.approval AND r.reservation=op.reservation AND r.valid_until=op.valid_until
      AND r.currency=p_currency AND r.amount_minor>=p_price) THEN RETURN 'fresh_payer_approval_required'; END IF;
  IF p_price<>op.amount_minor AND EXISTS (SELECT FROM public.trail_mixed_recoveries t WHERE t.rab=op.id) THEN RETURN 'trail_booking_price_changed'; END IF;
  RETURN NULL;
@@ -616,7 +618,9 @@ BEGIN
  IF b.rab_quote_version IS NOT NULL AND
    (b.status NOT IN ('scheduled','confirmed','in_progress','completed_pending_traveler_confirmation','completed')
     OR NEW.currency<>'USD' OR b.rab_accepted_version IS DISTINCT FROM b.rab_quote_version
-    OR CASE WHEN b.rab_settlement_terms IS NULL THEN NEW.amount_minor-NEW.tip_minor<>price
+    OR CASE WHEN b.rab_settlement_terms IS NULL AND NOT EXISTS (
+          SELECT FROM public.rab_owner_operations WHERE booking_id=b.id AND state='confirmed')
+       THEN NEW.amount_minor-NEW.tip_minor<>price
        ELSE NEW.payer_fee_minor<>0 OR NEW.amount_minor<>NEW.service_minor+NEW.tip_minor+NEW.tax_minor END)
  THEN RAISE EXCEPTION 'appointment_payment_review_required'; END IF;
  -- As rab_check_designated_payment (4317).
@@ -626,10 +630,11 @@ BEGIN
    WHERE a.booking_id=b.id AND a.settlement_terms=b.rab_settlement_terms AND NEW.currency=a.currency
    AND NEW.tip_minor=(a.settlement_terms->>'tipMinor')::bigint)
  THEN RAISE EXCEPTION 'fresh_payer_approval_required'; END IF;
- -- As rab_check_coordinated_charge (4232).
+ -- As rab_check_coordinated_charge (4491), using the agreed revision within the reservation.
  why:=public.rab_reserved_price_refusal(b.id,price,NEW.currency);
  IF why IS NOT NULL THEN RAISE EXCEPTION '%',why; END IF;
- IF (b.status NOT IN ('scheduled','confirmed') OR NEW.amount_minor<>NEW.service_minor)
+ IF (b.status NOT IN ('scheduled','confirmed') OR NEW.tip_minor<>0 OR NEW.payer_fee_minor<>0
+     OR NEW.tax_minor<0 OR NEW.amount_minor<>NEW.service_minor::numeric+NEW.tax_minor)
    AND EXISTS (SELECT FROM public.rab_owner_operations WHERE booking_id=b.id AND state IN ('held','executing','confirmed'))
  THEN RAISE EXCEPTION 'fresh_payer_approval_required'; END IF;
  RETURN NEW;

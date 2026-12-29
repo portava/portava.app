@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
 import { HAVE_DB } from "./localDb.ts";
-import { PRICE, roamRestartWorld, type Outing, type RestartWorld } from "./roamRestartWorld.ts";
+import { CHARGE, roamRestartWorld, type Outing, type RestartWorld } from "./roamRestartWorld.ts";
 
 type Json = Record<string, any>;
 type Pair = Awaited<ReturnType<RestartWorld["register"]>>;
@@ -170,7 +170,7 @@ describe("Roam and Buddy: one replacement across restarts of the API, PostgREST 
       await r.round();
       const settled = await day.snapshot("settled", "last");
       assert.equal(await day.bookingPayment(last), "captured");
-      assert.deepEqual([settled.charges, settled.refunds, settled.returned, settled.replacement], [2, 1, PRICE, admitted.replacement]);
+      assert.deepEqual([settled.charges, settled.refunds, settled.returned, settled.replacement], [2, 1, CHARGE, admitted.replacement]);
       await day.draftIsRetired();
 
       await day.processorAgrees();
@@ -194,7 +194,7 @@ describe("Roam and Buddy: one replacement across restarts of the API, PostgREST 
       // A Buddy's cancellation is refunded without a request. The Buddy asking as well is told so, and moves nothing.
       for (let n = 0; (await day.refunds()).length === 0; n++) { assert.ok(n < 600, "the release was never refunded"); await new Promise((done) => setTimeout(done, 50)); }
       const refunded = await day.refunds(), asked = await day.refund("buddy", "provider_cancelled");
-      assert.deepEqual([refunded.length, refunded[0]!.minor, asked.status], [1, PRICE, 409], JSON.stringify(asked.data));
+      assert.deepEqual([refunded.length, refunded[0]!.minor, asked.status], [1, CHARGE, 409], JSON.stringify(asked.data));
       const sent = await r.deliver({}, true);
       assert.ok(sent.length > 0, "the refund message was sent and did not arrive");
       await day.snapshot("Buddy released", "first");
@@ -226,9 +226,9 @@ describe("Roam and Buddy: one replacement across restarts of the API, PostgREST 
       [last.appointment.booking, r.who.organizer, r.trip, r.request, day.version.id])) as Json[];
       const lost = r.loseReply("confirmPaymentIntent");
       await assert.rejects(r.pay(last.appointment), TypeError);
-      assert.deepEqual(await lost(), { api: (await r.processes()).api, status: "ok", state: "succeeded", captured: PRICE });
+      assert.deepEqual(await lost(), { api: (await r.processes()).api, status: "ok", state: "succeeded", captured: CHARGE });
       const open = await money();
-      assert.deepEqual(open.map(({ booking: _, ...p }) => p), [{ state: "awaiting_payment", amount: PRICE, currency: "USD", captured: 0, refunded: 0, funded: false }]);
+      assert.deepEqual(open.map(({ booking: _, ...p }) => p), [{ state: "awaiting_payment", amount: CHARGE, currency: "USD", captured: 0, refunded: 0, funded: false }]);
       assert.notEqual(open[0]!.booking, "captured");
 
       const { cut } = await day.restart();
@@ -238,10 +238,10 @@ describe("Roam and Buddy: one replacement across restarts of the API, PostgREST 
       assert.deepEqual(events.map((e) => e.providerEventType), ["payment_intent.created", "payment_intent.succeeded"]);
       assert.deepEqual(await r.deliver({ order: [1, 1, 0] }), [
         { id: events[1]!.providerEventId, status: 200, outcome: "applied" }, { id: events[1]!.providerEventId, status: 200, outcome: "duplicate" }, { id: events[0]!.providerEventId, status: 200, outcome: "stale" }]);
-      assert.deepEqual((await money()).map((p) => [p.state, p.captured, p.refunded, p.booking]), [["succeeded", PRICE, 0, "captured"]]);
+      assert.deepEqual((await money()).map((p) => [p.state, p.captured, p.refunded, p.booking]), [["succeeded", CHARGE, 0, "captured"]]);
       await r.round();
       const settled = await day.snapshot("settled", "last");
-      assert.deepEqual([settled.charges, settled.refunds, settled.returned, settled.replacement], [2, 1, PRICE, admitted.replacement]);
+      assert.deepEqual([settled.charges, settled.refunds, settled.returned, settled.replacement], [2, 1, CHARGE, admitted.replacement]);
 
       await day.processorAgrees();
       // After the restart nobody asked for the money again: the processor's own three messages settled it.

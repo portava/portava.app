@@ -194,7 +194,7 @@ export function quoteBody(q: BookingQuote) {
 }
 
 export interface StartCheckoutRequest extends QuoteRequest {
-  /** The total the traveller was shown. When given, a different total refuses rather than charging it. */
+  /** The total shown to the traveller. Required for a revised price, settlement terms or tax on a reviewed price. */
   readonly expectedTotalMinor?: number;
 }
 
@@ -228,8 +228,11 @@ async function openCheckout(deps: PaymentSliceDeps, req: StartCheckoutRequest): 
 
   const quote = await buildQuote(deps, booking, recipient, req.tipMinor);
   if (!isQuote(quote)) return quote;
-  // After a price change the total has to be named: a page from before it must not be charged the new one unseen.
-  if ((loaded.priceChanged || booking.reviewedTipMinor !== undefined || req.expectedTotalMinor !== undefined) && req.expectedTotalMinor !== quote.amount.amountMinor) {
+  // A coordinated reservation covers service only. Require the traveller to
+  // acknowledge the current total before creating or resuming a taxed intent.
+  const needsReview = loaded.priceChanged || booking.reviewedTipMinor !== undefined ||
+    (booking.hasReviewedPrice && quote.components.taxMinor > 0);
+  if ((needsReview || req.expectedTotalMinor !== undefined) && req.expectedTotalMinor !== quote.amount.amountMinor) {
     return refusal(422, "quote_changed", "The price changed since it was shown. Please review the new total. No charge was made.", { quote: quoteBody(quote) });
   }
 

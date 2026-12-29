@@ -62,6 +62,8 @@ describe("every column the store names exists", () => {
   it("rent_buddy_bookings / rent_buddy_profiles columns exist in the baseline (country_code via 2212)", () => {
     const booking = columnsOf(baseline, "rent_buddy_bookings");
     if (/ADD COLUMN IF NOT EXISTS country_code/.test(m2212)) booking.add("country_code");
+    const terms = readFileSync(join(here, "../migrations/4200_rab_booking_terms_and_occupancy.sql"), "utf8");
+    if (/ALTER TABLE public\.rent_buddy_bookings ADD COLUMN reviewed_total_minor bigint/.test(terms)) booking.add("reviewed_total_minor");
     const m4025 = readFileSync(join(here, "../migrations/4202_rab_quote_consent.sql"), "utf8");
     if (/ADD COLUMN rab_starts_at timestamptz/.test(m4025)) booking.add("rab_starts_at");
     const m4032 = readFileSync(join(here, "../migrations/4209_rab_service_plans.sql"), "utf8");
