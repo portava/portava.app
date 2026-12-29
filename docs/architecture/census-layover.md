@@ -10445,7 +10445,7 @@ ledger that filters by the columns each read names
 ### §69.3 Recorded limits (they do not block L99 under its wording; they are stated, not moved)
 
 - **Two edits of the traveller reach step 8 and its notice (corrected 2026-12-28):** the PATCH window edit, and linking a layover to its flights when that moves its times (`artifacts/api-server/src/routes/layoverJourney.ts:171#return { replan: await replanAfterSessionEdit(`). A reported disruption still does not: `POST /airport/sessions/:id/disruption` moves the departure
-  (`artifacts/api-server/src/routes/airport.ts:1567#const edited = await updateSessionTimes(sc, session, user.id, {`) with
+  (`artifacts/api-server/src/routes/airport.ts:1567#?? await updateSessionTimes(sc, session, user.id, {`) with
   no replan and no step 8. A disruption the traveller reports can change the required action with no warning and no
   ledger row.
 - **External events do not notify.** `layover_event_ingest_enabled` (2981) is seeded FALSE and is absent from the
@@ -12560,7 +12560,7 @@ Window edits write that same event type, so about 25 edits after a report pushed
 said "nothing reported": CONNECTION, from a page boundary. Since independent verification pass 12 (C6), it reads only
 the rows that carry a disruption, using a server-side filter (PostgREST `metadata->disruption=not.is.null`), newest
 first, in ONE read of at most 50 report rows. No number of later edits can hide a report, and there is no page boundary.
-A full page none of whose rows carries a disruption record is stated unknown, never CONNECTION (unreachable from the one
+A full page none of whose rows carries a disruption record is stated unknown, never CONNECTION (unreachable from either
 writer). The cited line 276 is byte-identical. Tests: `artifacts/api-server/src/test/layoverDisruptionLedgerPaging.test.ts`,
 8 cases, 3 red on the old code. This made L148, L149 and L231 more true; it moves no grade.
 
