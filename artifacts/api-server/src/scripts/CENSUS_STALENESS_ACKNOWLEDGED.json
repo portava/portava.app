@@ -7131,7 +7131,8 @@
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
         "travel-buddy-standalone/src/services/__tests__/trips.readFailure.component.test.ts": "20b771d2af76f6a2df3dfc5c7221f8eb89945df1",
         "artifacts/api-server/src/server/trips/planSources.ts": "10a6e083d4460196f598b0d56463930be1f6b47e",
-        "travel-buddy-standalone/src/features/trips/planning/__tests__/TripPlanSection.movedEvent.component.test.tsx": "dfbc66cfbf0c33d5b89c58d4a24b6234b1eceff1"
+        "travel-buddy-standalone/src/features/trips/planning/__tests__/TripPlanSection.movedEvent.component.test.tsx": "dfbc66cfbf0c33d5b89c58d4a24b6234b1eceff1",
+        "artifacts/api-server/src/test/db/discoveryTrendCanonicalContext.db.test.ts": "059481e5f046bd750a21ca0911764fa2901bcb5a"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
@@ -7400,7 +7401,8 @@
       "reviewDec29ApprovalOrder": "The later decision follows the first stored approval by one millisecond or more. The same seat, repeat, departure and second approval outcomes remain required.",
       "reviewDec29QueueOrder": "The urgency and paging test measures all 33 fixture ages from one instant. It still requires the same order and no missing alerts after a competing claim.",
       "reviewDec29Joined151": "Buddy requests and amendments now share eligibility checks. The changes cover refusal handling and booking terms. Existing payout transitions are unchanged. Event changes reach eligible planners and the trip view reports a moved start without silently changing the saved time. planSources reads existing plan and event records and checks membership for notification recipients. The moved-event component test checks the displayed hour. Neither adds a booking write or a kernel command.",
-      "reviewDec29Evidence": "The plan eligibility check imports two event functions by name. The rollback test requires a matching digest and refusal on a missing receipt for the seven checksum-bound reversals."
+      "reviewDec29Evidence": "The plan eligibility check imports two event functions by name. The rollback test requires a matching digest and refusal on a missing receipt for the seven checksum-bound reversals.",
+      "reviewDec29Integration": "The canonical Discovery test covers the two reviewed changes to the window calculation and dispatcher. It does not modify trip membership or location access."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
