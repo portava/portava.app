@@ -9353,7 +9353,7 @@ added here writes a table directly.
   review screen across every owned trip
   (`travel-buddy-standalone/app/trip/join-requests.tsx:21#export default function TripJoinRequestsScreen`,
   registered in PORTAVA_ROUTES). Both use
-  `travel-buddy-standalone/src/features/trips/joinRequests/JoinRequestsList.tsx:40#export function JoinRequestsList`.
+  `travel-buddy-standalone/src/features/trips/joinRequests/JoinRequestsList.tsx:41#export function JoinRequestsList`.
   An approval that got no answer is retried with the same key
   (`travel-buddy-standalone/src/features/trips/joinRequests/tripJoinRequests.ts:52#export function approveJoinRequest`).
   The requester withdraws a pending request from the private-trip card
@@ -9425,7 +9425,7 @@ its foot.
   No save is lost.
 - **WP10-D2 — one idempotency key per user intent.** Ballots, approvals and
   lifecycle actions each mint a key per tap or confirmation and reuse it only to
-  retry that intent (`travel-buddy-standalone/src/features/trips/shared/tripApi.ts:75#export async function sendTripWrite`).
+  retry that intent (`travel-buddy-standalone/src/features/trips/shared/tripApi.ts:77#export async function sendTripWrite`).
 - **WP10-D3 — the requester's request id.** It is recovered from the
   join-request route's own idempotent answer while the request is pending
   (`artifacts/api-server/src/routes/trips-expansion.ts:3670#status: "already_requested", requestId`).
