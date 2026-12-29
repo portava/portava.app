@@ -100,7 +100,21 @@ it('serves accepted succession, private copies and dated exports over the instal
     const reviewed={version:0,type:'activity',title:'Reviewed import',startsAt:'2031-02-14T16:00:00Z',endsAt:'2031-02-14T17:00:00Z'};
     const sync=async()=>fetch('http://127.0.0.1:'+appPort+'/api/trips/'+trip+'/reservations/'+booking+'/confirm',{
       method:'POST',headers:{authorization:'Bearer '+owner,'content-type':'application/json'},body:JSON.stringify({addToPlan:true,reviewed})});
-    const done=await sync();assert.equal(done.status,200,await done.text());assert.equal((await sync()).status,409);
+    const done=await sync(); assert.equal(done.status,200);
+    const confirmedReview=z.object({reservation:z.object({id:z.string(),version:z.number()}),planItem:z.object({id:z.string()})});
+    const initialReview=confirmedReview.parse(await done.json());
+    const reservationState=()=>scalar(`SELECT json_build_array(r.version,t.version,p.id,p.updated_at,
+      (SELECT count(*) FROM trip_plan_items WHERE trip_id=t.id AND source_id=r.id::text))::text
+      FROM trip_reservations r JOIN trips t ON t.id=r.trip_id JOIN trip_plan_items p ON p.id='${linked}' WHERE r.id='${booking}'`);
+    const unchanged=reservationState(); assert.ok(unchanged);
+    const repeated=await sync(); assert.equal(repeated.status,200);
+    const replay=confirmedReview.parse(await repeated.json());
+    assert.equal(replay.reservation.id,booking);
+    assert.equal(replay.planItem.id,linked);
+    assert.equal(replay.reservation.version,initialReview.reservation.version);
+    reviewed.title='Different review';
+    assert.equal((await sync()).status,409);
+    assert.equal(reservationState(),unchanged);
     assert.equal(scalar(`SELECT count(*) FROM trip_plan_items WHERE id='${linked}' AND starts_at='${reviewed.startsAt}' AND ends_at='${reviewed.endsAt}' AND notes='Personal note' AND title='Private title'`),'1');
     const dest=randomUUID();assert.ok(kernel(command({actor_user_id:owner,trip_id:dest,type:'CREATE_TRIP',payload:{title:'Other itinerary',destination_city:'Lisbon'}})).ok);
     async function linkCall(actor:string,target:string,path:string,body?:object){
@@ -131,9 +145,13 @@ it('serves accepted succession, private copies and dated exports over the instal
       assert.equal(res.status,expected,JSON.stringify({path,reply}));
       return {reply,version:res.headers.get('x-trip-version')};
     };
-    // Wait for process termination before starting the next attempt.
-    async function isolated<T>(drop:boolean,run:(port:number)=>Promise<T>):Promise<T>{
-      const child=fork(new URL('./tripInvitationApiProcess.ts',import.meta.url),[],{
+    // The optional peer is a local source archive with the same loopback
+    // harness. Normal CI exercises two processes built from this checkout.
+    const localWorker=new URL('./tripInvitationApiProcess.ts',import.meta.url);
+    const peerWorker=process.env['TRIP_INVITATION_PEER_WORKER'] || localWorker;
+    const writer=process.env['TRIP_INVITATION_PEER_WRITES']==='1' ? peerWorker : localWorker;
+    async function isolated<T>(worker:string|URL,drop:boolean,run:(port:number)=>Promise<T>):Promise<T>{
+      const child=fork(worker,[],{
         execArgv:['--import','tsx/esm'],env:{PATH:process.env.PATH,NODE_ENV:'test',
           EVENT_MENU_RANKING_MODE:'shadow',SUPABASE_URL:'http://127.0.0.1:9',SUPABASE_SERVICE_ROLE_KEY:'dummy',
           TRIP_INVITATION_LOCAL_ORIGIN:origin},
@@ -145,6 +163,7 @@ it('serves accepted succession, private copies and dated exports over the instal
         child.send({origin,service,actor:outsider,drop});
         const [address]=await Promise.race([ready,exit.then(()=>{throw new Error('Invitation API exited before listening');})]);
         const {port}=z.object({port:z.number().int().positive()}).parse(address);
+        t.diagnostic(`Invitation ${drop ? 'writer' : 'retry'} pid=${child.pid} port=${port} ${worker===localWorker ? 'current' : 'peer'}`);
         return await run(port);
       } finally {
         if(!drop && child.exitCode===null) child.kill();
@@ -153,10 +172,26 @@ it('serves accepted succession, private copies and dated exports over the instal
         assert.deepEqual([code,signal],drop?[86,null]:[null,'SIGTERM']);
       }
     }
-    const lost=async(path:string,key:string,review:string)=>isolated(true,async port=>{
+    const lost=async(path:string,key:string,review:string)=>isolated(writer,true,async port=>{
       await assert.rejects(retry(outsider,path,{},key,200,review,port),/fetch failed|socket|terminated/);
     });
-    const restarted=(path:string,key:string,review:string)=>isolated(false,port=>retry(outsider,path,{},key,200,review,port));
+    // The original process has exited. Wait for both listeners, then retry
+    // on the other screen with exactly the same key and reviewed revision.
+    const restarted=(path:string,key:string,review:string)=>isolated(localWorker,false,left=>
+      isolated(peerWorker,false,async right=>{
+        assert.notEqual(left,right);
+        const before=snapshot();
+        const stale=(review[0]==='0'?'1':'0')+review.slice(1);
+        await Promise.all([left,right].map(port=>retry(outsider,path,{},key,409,stale,port)));
+        assert.equal(snapshot(),before);
+        const [first,second]=await Promise.all([
+          retry(outsider,path,{},key,200,review,left),
+          retry(outsider,path,{},key,200,review,right),
+        ]);
+        assert.deepEqual(second,first);
+        assert.equal(snapshot(),before);
+        return first;
+      }));
     const snapshot=()=>scalar(`SELECT json_build_array(version,
       (SELECT count(*) FROM public.trip_events WHERE trip_id='${trip}'),
       (SELECT count(*) FROM public.trip_command_receipts WHERE trip_id='${trip}'),
