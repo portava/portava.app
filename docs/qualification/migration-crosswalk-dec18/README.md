@@ -658,7 +658,23 @@ It does not compare what a trigger function in turn uses, columns, constraints a
 
 ### What stops a rollback on a database in use
 
-**The order.** Apply in filename order, and take back newest first, starting with 4484, 4481, 4479, 4478, 4475, 4474, 4473, 4472, 4471, 4470, 4469, 4468, 4467 and then 4462. Whoever takes back a single older file has to keep to the part of that order which the scripts enforce themselves:
+**Local integration only, December 29.** The combined worktree preserves the original 4467 receipt.
+Its additional files are outside the held December 28 proposal. On the disposable combined database,
+the reverse order starts with 4492, 4491, 4484, 4483, 4482, 4481, 4480, 4479, 4478, 4477, 4476, 4475,
+4474, 4473, 4472, 4471, 4470, 4469, 4468, 4467 and then 4462. Back out 4492 before 4467.
+The following checks apply in addition to those in the older list.
+
+| File | What stops reversal or survives it |
+| --- | --- |
+| 4492 | Unknown or mixed booking change functions, settings or grants. Accepted prices and payment records stay in place. |
+| 4491 | Unexpected charge or departure guards. The previous guards can refuse tax on confirmed bookings. |
+| 4483 | A missing or changed tip function. Reversing the function leaves past tips in place. |
+| 4482 | Missing city restriction constraint. Deleted duplicates stay deleted. |
+| 4480 | Missing or changed meetup or event functions. |
+| 4477 | Missing or changed layover functions, or multiple Safe Return timers for one layover. |
+| 4476 | Missing or changed Telegraph functions, or an edit that cannot be reversed exactly once. |
+
+**Order for the December 28 list only.** Apply in filename order, and take back newest first, starting with 4484, 4481, 4479, 4478, 4475, 4474, 4473, 4472, 4471, 4470, 4469, 4468, 4467 and then 4462. Whoever takes back a single older file has to keep to the part of that order which the scripts enforce themselves:
 
 - 4471 before 4440, and 4441 before 4440. All three are in the way back of 4395 ([DRAIN.md](../rc-capture-withdrawal/DRAIN.md)) and in that of the [trip invitations](../trip-invitations/README.md). Take 4471 back before 4441 as well, as both guides do. The script of 4441 does not ask for it. 4417 and 4421 change other passages of the same function and may come off before or after 4471.
 - 4467 before 4372.

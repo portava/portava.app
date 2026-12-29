@@ -7816,7 +7816,7 @@ migrated, on one with the earlier design before the file, where each fault has t
 
 ## Pending: 4467 one answer to a change of a Buddy booking (December 28)
 
-`4467_rab_one_change_decision.sql` is applied nowhere. The server read a pending change request, changed the booking and then
+Keep the recorded `4467_rab_one_change_decision.sql` unchanged. The local pricing update follows in 4492. The server read a pending change request, changed the booking and then
 wrote the answer. Two answers at once were both taken, a failure in between left new terms with an open request, and a
 request past its deadline could still be accepted and stood in the way of a new one. **Needs** 3894, 4222 and 4372.
 
@@ -7839,11 +7839,11 @@ the other person once if the change is there.
 
 **Rows.** Open requests past their deadline become `expired`. Of several open ones for one field the newest stays open.
 
-**Order.** Apply the file, then release the server: without the file the new server answers 503 to a raised or answered
-change. An older server beside the file works and still has the faults, and writes the line of a suggestion a second time, so
+**Order.** The combined server checks both the 4467 and 4492 receipts before raising or answering a change.
+A missing or mismatched receipt returns 503. An older server beside the file works and still has the faults, and writes the line of a suggestion a second time, so
 keep Rent a Buddy closed until no older server runs any more.
 
-**Guard.** It refuses a function that is not the text it was written for. It can run again.
+**Guard.** Never replay 4467 over 4492. Undo 4492 first.
 
 **Rollback.** `db/rollback/2026-12-28-4467-rab-one-change-decision-rollback.sql`. Close Rent a Buddy first
 (`rent_buddy_enabled` off): the new server then refuses to raise or answer a change, and an older one has the faults again.
@@ -7994,3 +7994,17 @@ The [approved file list](qualification/migration-crosswalk-dec18/dec28-through-4
 The memory kernel checks the current tag as it writes. Removal takes precedence over an older approval. The tag route maps that refusal to a conflict. An absent tag still follows the missing-tag response. The same migration serializes repeated memory and highlight commands, protects story links, merges repeated photos conservatively, honors blocks and refreshes the two readiness checks. It adds a service-only writer for one memory per trip and owner.
 
 The [reversal](../db/rollback/2026-12-28-4475-memory-highlight-story-decisions-rollback.sql) restores the earlier functions, including their old approval behavior. It checks each replaced passage and the readiness definitions. It cannot repair an earlier incorrect tag decision. Review any existing affected records separately.
+
+## Local integration of 4491 and 4492 (December 29)
+
+Both numbers are provisional. The December 28 release list is unchanged. Production and beta remain on hold.
+
+- `4491_rab_confirmed_tax.sql` allows a confirmed booking to be paid after the reservation window.
+  The service amount must match the approved price. The payment and refund totals include tax.
+  The separate 4436 proposal has its own matching charge guard and stays outside this migration sequence.
+  `db/rollback/2026-12-29-4491-rab-confirmed-tax-rollback.sql` restores the earlier payment and departure guards.
+- `4492_rab_booking_change_amounts.sql` follows 3931 and the recorded 4467. A newly accepted price updates
+  the amount due in the app or in cash. A price already paid or being paid stays fixed. The migration leaves
+  prior bookings and open requests alone. Reapplying the same definitions is safe. A partial update stops.
+  Close price changes before using `db/rollback/2026-12-29-4492-rab-booking-change-amounts-rollback.sql`.
+  It restores both original functions, retains 4467's receipt and leaves accepted changes in place.

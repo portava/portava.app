@@ -161,7 +161,7 @@ describe("v2 migration checks on the service client", () => {
   // The server never calls rab_set_public_rating, so no request asks for the receipt of 4472. The list of what the switch needs is where it is named.
   it("names the answer and the review release among what Rent a Buddy needs", () => {
     const { providedBy, requires } = capabilityFor("rent_buddy_enabled")!;
-    for (const file of ["4467_rab_one_change_decision.sql", "4472_rab_review_one_release_rule.sql"]) assert.ok(providedBy.includes(file), file);
+    for (const file of ["4467_rab_one_change_decision.sql", "4472_rab_review_one_release_rule.sql", "4492_rab_booking_change_amounts.sql"]) assert.ok(providedBy.includes(file), file);
     assert.ok(requires.functions?.includes("rab_set_public_rating"));
   });
   // A file that looks for PGRST202 has another way without the function. It never gets there when its request is stopped here, unless it knows that answer too.
@@ -227,6 +227,7 @@ describe("v2 migration checks on the service client", () => {
     ['4467', ['rpc/rab_decide_booking_change','rpc/rab_raise_booking_change']],
     ['4469', ['rpc/friend_request_decide']],
     ['4472', ['rpc/rab_set_public_rating']],
+    ['4492', ['rpc/rab_decide_booking_change','rpc/rab_raise_booking_change']],
     ['4461', ['rpc/assign_event_menu_community','event_menu_community_assignments?select=command_id']],
     ['4413', ['safe_return_pending_alerts?select=session_id,missed_at,audience,attempt','safe_return_pending_alerts?session_id=eq.x']],
     ['4364', ['rpc/event_claim_offer_withdrawal_pushes']],

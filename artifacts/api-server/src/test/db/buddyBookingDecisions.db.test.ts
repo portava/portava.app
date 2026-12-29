@@ -1,7 +1,7 @@
 /**
  * Rent a Buddy, bookings and packages: the same tap again is one action with one answer, and what is said about a
  * booking, a package or a Buddy who is free now stays true. Over HTTP through the real routes and PostgreSQL, on a copy of
- * the database this suite is given, with 4467 and 4483 of this checkout.
+ * the database this suite is given, with 4467, 4483 and 4492 of this checkout.
  *
  * `during` lets a second request finish at the moment the first one is about to send the named statement, after everything
  * it has read. Nothing waits for a clock. Real: routes, supabase-js, triggers, functions. PostgREST is postgrestSqlBridge.
@@ -31,6 +31,7 @@ const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
 const file = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const TIP_ONCE = file("../../migrations/4483_rab_tip_once.sql");
 const TIP_BACK = file("../../../../../db/rollback/2026-12-28-4483-rab-tip-once-rollback.sql");
+const PRICING = file("../../migrations/4492_rab_booking_change_amounts.sql");
 const ONE_ANSWER = file("../../migrations/4467_rab_one_change_decision.sql");
 const run = (sql: string) => { const r = psql(sql); assert.equal(r.status, 0, r.stderr); };
 
@@ -718,7 +719,8 @@ describe("Rent a Buddy: bookings and packages keep to one decision", { skip }, (
     onServer(`DROP DATABASE IF EXISTS "${COPY}" WITH (FORCE)`);
     onServer(`CREATE DATABASE "${COPY}" TEMPLATE "${pressedPostgresServer(LOCAL_DB_URL).pathname.slice(1)}"`);
     useDatabase(urlOf(COPY));
-    run(ONE_ANSWER);
+    if (scalar("SELECT to_regprocedure('public.rab_decide_booking_change(uuid,uuid,uuid,text,text,jsonb)') IS NULL") === "t") run(ONE_ANSWER);
+    run(PRICING);
     run(TIP_ONCE);
     const flags: Record<string, boolean> = { rent_buddy_enabled: true, RENT_BUDDY_PACKAGES_ENABLED: true, RENT_BUDDY_ADMIN_ONLY_MODE: false, RENT_BUDDY_MVP_MODE: false,
       rent_buddy_exact_appointments_required: false, disable_rent_buddy_booking: false, disable_rab_bookings: false };

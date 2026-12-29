@@ -7,7 +7,6 @@
 --   2  A failure between the two writes left new terms on the booking and the request still open.
 --   3  expires_at was never read. A request from days ago was listed as pending, could be accepted and blocked a new one.
 --   4  Two requests raised at once were both filed, because nothing but a read before the insert forbade it.
---   5  A new price changed the total alone. What was due in cash or in the app stayed at the old price.
 --
 -- rab_decide_booking_change   the only writer of an answer. It locks the Buddy's profile, the booking and the request, in
 --   this order, which is the one of rab_answer_open_request (4372). Then it looks at the clock and checks who answers, that
@@ -28,7 +27,6 @@
 --   the one of the locked booking. The one that the API read could be old, and such a suggestion could never be accepted.
 -- rab_change_refusal          what all three ask about the new value: a day that is over everywhere, 24:00 and a package that
 --   this Buddy does not offer now (the rule of a new booking) are no terms, and a package that was bought with the booking (4222) is not exchanged.
---   A price that is paid, or is being paid, is not changed either.
 -- rab_change_is_current       whether the booking still has the value that a request recorded.
 -- Each of the three writes its line of the history itself. A reply that is lost takes none with it, and the API reads
 -- afterwards what was filed.
@@ -42,7 +40,7 @@
 -- A database may also carry an earlier function for approving a change, rb_approve_booking_change. Nothing here calls it, it
 -- shares no name with these and it is left as it is.
 --
--- Rows: open requests past their deadline become `expired`. Of several open ones for one field the newest stays open. Bookings are not touched: one whose price was changed before this file keeps the amounts of point 5.
+-- Rows: open requests past their deadline become `expired`. Of several open ones for one field the newest stays open.
 -- Safe to run again. Rollback: db/rollback/2026-12-28-4467-rab-one-change-decision-rollback.sql.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -57,20 +55,14 @@ BEGIN
   IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.rent_buddy_bookings'::regclass AND attname='rab_experience_receipt' AND NOT attisdropped) THEN
     RAISE EXCEPTION 'PRECONDITION FAILED (4467): install 4222 first';
   END IF;
-  IF to_regclass('public.rent_buddy_booking_payments') IS NULL THEN RAISE EXCEPTION 'PRECONDITION FAILED (4467): install 3931 first'; END IF;
-  -- Nothing is replaced or built on that is not the text this file was written for. Its own four functions may be missing, be
-  -- there from an earlier run, or be the two texts of this file before point 5.
+  -- Nothing is replaced or built on that is not the text this file was written for.
   FOR known IN SELECT * FROM (VALUES
       ('public.rab_suggest_booking_changes(uuid,uuid,uuid,uuid,integer,jsonb,text)',ARRAY['5f6ca324ca8688737e509c1c5f0571b0','02d5db4803d51bf2e4117eb044cd18bc']),
       ('public.layover_buddy_accept_change(uuid,uuid,uuid,text,timestamptz,timestamptz,jsonb)',ARRAY['ae60d035a9ca7b97878d8d76d12e4297']),
       ('public.rab_answer_window_closes_at(timestamptz,timestamptz,date)',ARRAY['9a109ea7b21d0c36f61df5121b550c45']),
-      ('public.rab_answer_window_open(timestamptz,timestamptz)',ARRAY['cd3488b9940c5e815603fe4518cf2acf']),
-      ('public.rab_decide_booking_change(uuid,uuid,uuid,text,text,jsonb)',ARRAY[NULL,'fa061dafd6b8f5b93b35970bfa2e093b','42ae21a21e1271e84024e26d80fe18cf']),
-      ('public.rab_raise_booking_change(uuid,uuid,text,jsonb,text)',ARRAY[NULL,'ea106807f35c4c2d6a287ad69e350bbd']),
-      ('public.rab_change_is_current(public.rent_buddy_bookings,text,jsonb)',ARRAY[NULL,'944f9899f38e6075c39b7f951cc1776e']),
-      ('public.rab_change_refusal(public.rent_buddy_bookings,text,jsonb,timestamptz)',ARRAY[NULL,'3e765bb601edde29dc44254f3d6ed996','03499aebd912e01307d008490bc63591'])) v(name,texts) LOOP
+      ('public.rab_answer_window_open(timestamptz,timestamptz)',ARRAY['cd3488b9940c5e815603fe4518cf2acf'])) v(name,texts) LOOP
     SELECT md5(prosrc) INTO installed FROM pg_proc WHERE oid=to_regprocedure(known.name);
-    IF array_position(known.texts,installed) IS NULL THEN
+    IF installed IS NULL OR installed<>ALL(known.texts) THEN
       RAISE EXCEPTION 'PRECONDITION FAILED (4467): % is not a text this file knows (found %)',known.name,coalesce(installed,'none');
     END IF;
   END LOOP;
@@ -118,10 +110,6 @@ BEGIN
       IF package IS NOT NULL AND NOT EXISTS (SELECT FROM public.rent_buddy_packages WHERE id = package AND buddy_id = b.buddy_id AND is_active AND admin_review_status = 'approved') THEN RETURN 'service_not_offered'; END IF;
       usable := package IS NOT NULL;
     WHEN 'price_usd' THEN
-      -- A price that is paid stays, and so does one that is being paid: cash that one of the two confirmed, or a payment that is not given up (4412).
-      IF b.cash_balance_confirmed_by_buddy OR b.cash_balance_confirmed_by_traveler OR b.payment_status::text IN ('authorized','captured','partial','refunded')
-         OR EXISTS (SELECT FROM public.rent_buddy_booking_payments p WHERE p.booking_id = b.id AND (p.amount_captured_minor > 0 OR p.provider_cancel_owed
-           OR p.state NOT IN ('canceled','failed') OR (p.intent_ref IS NOT NULL AND p.state <> 'canceled' AND p.intent_state IS DISTINCT FROM 'canceled'))) THEN RETURN 'price_settled'; END IF;
       usable := round((p_proposed->>'price_usd')::numeric, 2) >= 0 AND round((p_proposed->>'price_usd')::numeric, 2) < 100000000;
     WHEN 'meeting_place' THEN
       usable := jsonb_typeof(p_proposed->'meeting_place') = 'string' AND btrim(regexp_replace(p_proposed->>'meeting_place', '\s+', ' ', 'g')) <> '';
@@ -233,10 +221,7 @@ BEGIN
     ELSIF new_start IS NOT NULL THEN UPDATE public.rent_buddy_bookings SET start_time = new_start, updated_at = at_write WHERE id = b.id;
     ELSIF new_hours IS NOT NULL THEN UPDATE public.rent_buddy_bookings SET duration_h = new_hours, updated_at = at_write WHERE id = b.id;
     ELSIF new_package IS NOT NULL THEN UPDATE public.rent_buddy_bookings SET package_id = new_package, updated_at = at_write WHERE id = b.id;
-    -- The whole price is due in one place, as splitBookingPayment (PricingService.ts) has it for a new booking.
-    ELSIF new_price IS NOT NULL THEN UPDATE public.rent_buddy_bookings SET total_usd = new_price, updated_at = at_write,
-        deposit_usd = CASE WHEN b.payment_mode::text = 'full_in_app' THEN new_price ELSE 0 END,
-        cash_balance_usd = CASE WHEN b.payment_mode::text = 'full_in_app' THEN 0 ELSE new_price END WHERE id = b.id;
+    ELSIF new_price IS NOT NULL THEN UPDATE public.rent_buddy_bookings SET total_usd = new_price, updated_at = at_write WHERE id = b.id;
     -- Where lib/rentBuddyMeetingPlace.ts placeChange writes it: a layover booking has it in the first line of its notes.
     ELSIF b.category = 'layover' AND starts_with(b.notes, 'Public meeting place: ') THEN
       UPDATE public.rent_buddy_bookings SET updated_at = at_write, notes = 'Public meeting place: ' || new_place || E'\n' ||
@@ -442,10 +427,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS buddy_booking_change_requests_one_open
 DO $post$
 BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_suggest_booking_changes(uuid,uuid,uuid,uuid,integer,jsonb,text)'::regprocedure)<>'02d5db4803d51bf2e4117eb044cd18bc'
-     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_decide_booking_change(uuid,uuid,uuid,text,text,jsonb)'::regprocedure)<>'42ae21a21e1271e84024e26d80fe18cf'
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_decide_booking_change(uuid,uuid,uuid,text,text,jsonb)'::regprocedure)<>'fa061dafd6b8f5b93b35970bfa2e093b'
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_raise_booking_change(uuid,uuid,text,jsonb,text)'::regprocedure)<>'ea106807f35c4c2d6a287ad69e350bbd'
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_change_is_current(public.rent_buddy_bookings,text,jsonb)'::regprocedure)<>'944f9899f38e6075c39b7f951cc1776e'
-     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_change_refusal(public.rent_buddy_bookings,text,jsonb,timestamptz)'::regprocedure)<>'03499aebd912e01307d008490bc63591' THEN
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.rab_change_refusal(public.rent_buddy_bookings,text,jsonb,timestamptz)'::regprocedure)<>'3e765bb601edde29dc44254f3d6ed996' THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4467): a function was not written as expected';
   END IF;
   IF EXISTS (SELECT FROM pg_proc f CROSS JOIN LATERAL aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) g

@@ -5,8 +5,7 @@
 -- answer a change (503). An older API works again with the faults that 4467 describes: two answers at once are both taken,
 -- and a request past its deadline can be accepted. Close Rent a Buddy for that time (rent_buddy_enabled off).
 --
--- It refuses when one of the five functions is no longer a text of 4467: a later migration changed it, undo that one first.
--- Two of them have a second text, from before a new price also set what is due in cash and in the app.
+-- It refuses when one of the five functions is no longer the text of 4467: a later migration changed it, undo that one first.
 --
 -- Not undone: answers that were given, and requests that 4467 closed. Afterwards 4467 can be applied again.
 BEGIN;
@@ -18,13 +17,13 @@ BEGIN
     RAISE EXCEPTION '4467 is not installed';
   END IF;
   FOR known IN SELECT * FROM (VALUES
-      ('public.rab_decide_booking_change(uuid,uuid,uuid,text,text,jsonb)',ARRAY['fa061dafd6b8f5b93b35970bfa2e093b','42ae21a21e1271e84024e26d80fe18cf']),
-      ('public.rab_raise_booking_change(uuid,uuid,text,jsonb,text)',ARRAY['ea106807f35c4c2d6a287ad69e350bbd']),
-      ('public.rab_change_is_current(public.rent_buddy_bookings,text,jsonb)',ARRAY['944f9899f38e6075c39b7f951cc1776e']),
-      ('public.rab_change_refusal(public.rent_buddy_bookings,text,jsonb,timestamptz)',ARRAY['3e765bb601edde29dc44254f3d6ed996','03499aebd912e01307d008490bc63591']),
-      ('public.rab_suggest_booking_changes(uuid,uuid,uuid,uuid,integer,jsonb,text)',ARRAY['02d5db4803d51bf2e4117eb044cd18bc'])) v(name,texts) LOOP
+      ('public.rab_decide_booking_change(uuid,uuid,uuid,text,text,jsonb)','fa061dafd6b8f5b93b35970bfa2e093b'),
+      ('public.rab_raise_booking_change(uuid,uuid,text,jsonb,text)','ea106807f35c4c2d6a287ad69e350bbd'),
+      ('public.rab_change_is_current(public.rent_buddy_bookings,text,jsonb)','944f9899f38e6075c39b7f951cc1776e'),
+      ('public.rab_change_refusal(public.rent_buddy_bookings,text,jsonb,timestamptz)','3e765bb601edde29dc44254f3d6ed996'),
+      ('public.rab_suggest_booking_changes(uuid,uuid,uuid,uuid,integer,jsonb,text)','02d5db4803d51bf2e4117eb044cd18bc')) v(name,body) LOOP
     SELECT md5(prosrc) INTO installed FROM pg_proc WHERE oid=to_regprocedure(known.name);
-    IF installed IS NULL OR installed<>ALL(known.texts) THEN
+    IF installed IS DISTINCT FROM known.body THEN
       RAISE EXCEPTION '% is not the text of 4467 (found %): undo what changed it later first',known.name,coalesce(installed,'none');
     END IF;
   END LOOP;

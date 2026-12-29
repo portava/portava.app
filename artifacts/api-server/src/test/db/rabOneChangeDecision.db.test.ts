@@ -1,8 +1,8 @@
 /**
- * A change request of a Buddy booking gets one answer, and the booking changes with it or not at all (migration 4467):
+ * A change request of a Buddy booking gets one answer, and the booking changes with it or not at all (migrations 4467 and 4492):
  * through the real routes, supabase-js, PostgREST and PostgreSQL, on a copy of the database this suite is given.
  *
- * The copy starts without 4467, where the server has to refuse. Then the file is applied and everything else runs.
+ * The copy starts without 4467, where the server has to refuse. Apply the recorded file and its pricing update in order.
  *
  * Two answers overlap in one of two ways. `inTurn` lets each request read the open change before the first one goes on:
  * that is how both of them used to win. `session` holds a lock, so answers wait inside the database. The exact deadline is
@@ -28,6 +28,8 @@ import { gatewayClient, localGateway, type Gateway } from "./roamLocalGateway.js
 type PressedDb = Parameters<typeof startPressedLayoverApp>[0];
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
 const file = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const PRICING = file("../../migrations/4492_rab_booking_change_amounts.sql");
+const PRICING_BACK = file("../../../../../db/rollback/2026-12-29-4492-rab-booking-change-amounts-rollback.sql");
 const REPAIR = file("../../migrations/4467_rab_one_change_decision.sql");
 const BACK = file("../../../../../db/rollback/2026-12-28-4467-rab-one-change-decision-rollback.sql");
 
@@ -192,7 +194,10 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
   before(async () => {
     onServer(`DROP DATABASE IF EXISTS "${COPY}" WITH (FORCE)`);
     onServer(`CREATE DATABASE "${COPY}" TEMPLATE "${pressedPostgresServer(LOCAL_DB_URL).pathname.slice(1)}"`);
-    if (scalar("SELECT to_regprocedure('public.rab_decide_booking_change(uuid,uuid,uuid,text,text,jsonb)') IS NOT NULL") === "t") exec(BACK);
+    if (scalar("SELECT to_regprocedure('public.rab_decide_booking_change(uuid,uuid,uuid,text,text,jsonb)') IS NOT NULL") === "t") {
+      exec(PRICING_BACK);
+      exec(BACK);
+    }
     // The guarded writer of notices asks for the receipts of its migrations.
     for (const [name, sum] of migrationContracts.filter(([n]) => /^43(62|87)_/.test(n))) {
       exec(`INSERT INTO schema_migration_ledger(filename,checksum,applied_by) VALUES('${name}','${sum}','manual') ON CONFLICT DO NOTHING`);
@@ -268,6 +273,12 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
     exec(REPAIR);
     assert.deepEqual(ids.map((id) => request(id).status), ["expired", "expired", "pending", "pending"]);
     exec(REPAIR);
+    assert.deepEqual(ids.map((id) => request(id).status), ["expired", "expired", "pending", "pending"]);
+    const guardsPrice = () => scalar("SELECT strpos(prosrc,'price_settled') > 0 FROM pg_proc WHERE oid='public.rab_change_refusal'::regproc");
+    assert.equal(guardsPrice(), "f");
+    exec(PRICING);
+    exec(PRICING);
+    assert.equal(guardsPrice(), "t");
     assert.deepEqual(ids.map((id) => request(id).status), ["expired", "expired", "pending", "pending"]);
     assert.equal(earlier(), was, "an earlier function for approving a change is left as it is");
     assert.match(psql(`INSERT INTO buddy_booking_change_requests(booking_id,change_field) VALUES('${w.id}','start_time')`).stderr, /buddy_booking_change_requests_one_open/);
@@ -1086,6 +1097,21 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
     const shape = () => scalar(`SELECT md5(string_agg(x,E'\\n' ORDER BY x)) FROM (SELECT pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'') FROM pg_proc p WHERE pronamespace='public'::regnamespace AND prokind='f' AND proname LIKE 'rab_%'
       UNION ALL SELECT indexdef FROM pg_indexes WHERE tablename='buddy_booking_change_requests') s(x)`);
     const w = world(), id = await asked(w), after = shape();
+    const refusal = () => rows<Row>("SELECT pg_get_functiondef('public.rab_change_refusal'::regproc) AS body")[0]!.body as string;
+    const revised = refusal();
+    assert.match(psql(BACK).stderr, /is not the text of 4467/);
+    exec(PRICING_BACK);
+    const original = shape();
+    assert.notEqual(original, after);
+    const prior = refusal();
+    exec(revised);
+    const mixed = shape();
+    for (const sql of [PRICING, PRICING_BACK]) {
+      assert.match(psql(sql).stderr, /mixed pricing definitions/);
+      assert.equal(shape(), mixed);
+    }
+    exec(prior);
+    assert.equal(shape(), original);
     exec(BACK);
     const without = shape();
     assert.notEqual(without, after);
@@ -1093,18 +1119,23 @@ describe("a change to a Buddy booking has one answer (4467)", { skip }, () => {
     assert.deepEqual([...said(await answer(w, id, "accept")), booking(w).start_time, request(id).status], [503, "precondition_unavailable", "10:00:00", "pending"]);
     assert.match(psql(BACK).stderr, /4467 is not installed/);
     exec(REPAIR);
+    assert.equal(shape(), original);
+    exec(PRICING);
     assert.equal(shape(), after);
     await installed(true);
     assert.equal((await answer(w, id, "accept")).status, 200);
-    exec(BACK); assert.equal(shape(), without); exec(REPAIR);
+    exec(PRICING_BACK); exec(BACK);
+    assert.equal(shape(), without);
+    exec(REPAIR); exec(PRICING);
+    assert.equal(shape(), after);
     // Another text under one of its names is of something later: neither the file nor its way back writes over it.
     for (const name of ["rab_decide_booking_change", "rab_raise_booking_change", "rab_change_is_current", "rab_change_refusal"]) {
       const rewrite = (from: string, to: string) => exec(`DO $do$ BEGIN EXECUTE replace((SELECT pg_get_functiondef(oid) FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname='${name}'), E'\\n${from}\\n', E'\\n${to}\\n'); END $do$`);
       rewrite("BEGIN", "BEGIN -- of something later");
       const later = shape();
       assert.notEqual(later, after, name);
-      assert.match(psql(REPAIR).stderr, new RegExp(`${name}\\(.*is not a text this file knows`), name);
-      assert.match(psql(BACK).stderr, new RegExp(`${name}\\(.*is not the text of 4467`), name);
+      assert.match(psql(PRICING).stderr, new RegExp(`${name}\\(.*is not a text this file knows`), name);
+      assert.match(psql(PRICING_BACK).stderr, new RegExp(`${name}\\(.*is not the text of 4492`), name);
       assert.equal(shape(), later, name);
       rewrite("BEGIN -- of something later", "BEGIN");
       assert.equal(shape(), after, name);
