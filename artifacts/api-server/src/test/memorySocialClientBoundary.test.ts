@@ -45,6 +45,7 @@
  *      node --import tsx/esm --test src/test/memorySocialClientBoundary.test.ts
  */
 import { describe, it } from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -548,7 +549,14 @@ describe("the premise: no client path reads or writes the four tables as a clien
     let defined = false;
     for (const file of [{ name: "(baseline)", sql: BASELINE }, ...files]) {
       for (const statement of topLevelStatements(file.sql)) {
-        const text = blankSqlComments(statement).trim();
+        // 4500 compares pg_get_triggerdef with quoted definitions. Only mask these
+        // comparison strings in the exact reviewed source. Its actual DROP and
+        // CREATE still update bindings. Edits and dynamic SQL still fail closed.
+        let text = blankSqlComments(statement).trim();
+        if (file.name === "4500_private_gem_plan_items.sql" && /^do\s+\$(?:guard|post)\$/i.test(text)
+          && createHash("sha256").update(file.sql).digest("hex") === "9487ee688f378b1d7a294f72b447518f30dca8ebfcccde4409c1b25c92cb39fd") {
+          text = text.replace(/\$(old|new|desired)\$CREATE TRIGGER trip_plan_items_shared_source_once [^$]*?\$\1\$/g, "''");
+        }
         const declared = definition.exec(text);
         if (declared && qualified(declared[1]!) === qualified(functionName)) defined = true;
         const removed = drop.exec(text);
@@ -616,6 +624,10 @@ describe("the premise: no client path reads or writes the four tables as a clien
     assert.equal(invokerTriggerIsServerOnly(chain([], [{
       name: "9999_dynamic_reattach.sql", sql: "DO $$ BEGIN EXECUTE 'CREATE TRIGGER restored AFTER INSERT ON public.highlights FOR EACH ROW EXECUTE FUNCTION public.' || 'post_reference_' || 'destination_guard()'; END $$;",
     }]), name), false, "a dynamic attachment cannot escape the closed-table proof");
+    const edited = chain().map(file => file.name !== "4500_private_gem_plan_items.sql" ? file : {
+      ...file, sql: file.sql.replace("END $guard$;", "EXECUTE 'CREATE TRIGGER unsafe AFTER INSERT ON public.highlights FOR EACH ROW EXECUTE FUNCTION public.post_reference_destination_guard()'; END $guard$;"),
+    });
+    assert.equal(invokerTriggerIsServerOnly(edited, name), false, "a changed comparison block cannot hide a new attachment");
     const attach = "CREATE TRIGGER restored AFTER INSERT ON public.highlights FOR EACH ROW EXECUTE FUNCTION public.post_reference_destination_guard();";
     assert.equal(invokerTriggerIsServerOnly(chain([], [{
       name: "9999_rename_then_drop.sql", sql: `${attach} ALTER TRIGGER restored ON public.highlights RENAME TO kept; DROP TRIGGER IF EXISTS restored ON public.highlights;`,

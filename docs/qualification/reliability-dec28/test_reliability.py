@@ -74,6 +74,20 @@ class PlanTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "approved rows changed"):
                     pf.inspect(read=read)
 
+    def test_separate_local_candidate(self):
+        result = pf.inspect()
+        self.assertEqual(result["local_candidate"], 160)
+        self.assertEqual(len(result["unapproved_files"]), 9)
+        with (pf.ROOT / pf.CROSS / "dec29-local-4501.csv").open() as f:
+            rows = [r for r in csv.DictReader(f) if r["migration"] in result["unapproved_files"]]
+        self.assertEqual(len(rows), 9)
+        for r in rows:
+            for target in (pf.MIG / r["migration"], pf.UNDO / r["rollback_file"]):
+                def read(path):
+                    return (pf.ROOT / path).read_bytes() + (b"-- changed" if path == target else b"")
+                with self.subTest(path=target):
+                    self.assertEqual(len(pf.inspect(read=read)["errors"]), 1)
+
     def test_changed_file(self):
         with (pf.ROOT / pf.CROSS / "dec29-through-4496.csv").open() as f:
             rows = list(csv.DictReader(f))

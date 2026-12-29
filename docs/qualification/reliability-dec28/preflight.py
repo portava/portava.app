@@ -29,8 +29,8 @@ QUALIFIED_RESTORE_PIN = "63850519ec3d27e7cbda5f23e39e3a8ef8f36075a0f6ff476cbf1ae
 STAMPS_AND_DISCOVERY = ["4463", "4464", "4465", "4493", "4494", "4495", "4496"]
 ADDITIONS = ["4476", "4477", "4480", "4482", "4483", "4491", "4492"]
 INVENTORY = {
-    MIG: "8933df5c5267b18c70d35a49b76c201690d7655bb78bdffd872a236132f50d93",
-    UNDO: "32bf17043035b14f7390d778dd18340a75eaf1b50223d66bfaabc6b3c3ecb2fc",
+    MIG: "063e5a3558141fe84f057074a6c85119345073042c856464024fe6aaeba12e50",
+    UNDO: "0cb4b274610c22da7e1236b827f8d3830df909700ecd5b451aeee31b37f4fe7f",
 }
 
 
@@ -108,6 +108,35 @@ def inspect(root=ROOT, read=None):
     if pair != ["4362", "4387"]:
         raise ValueError("unexpected rollback pairing")
     errors = []
+    # This is review evidence only. The deployment list and approved digests stay independent.
+    proposed = checked(CROSS / "dec29-local-4501.csv", "4734ba059a3999302042abaa3fc3d1db4cc5e30ebea7b4409ac3dffc9f8d6034", "local candidate")
+    proposals = list(csv.DictReader(io.StringIO(proposed)))
+    rollback = manifest(checked(CROSS / "dec29-rollback-4501.sha256", "b9658e7f548aec47b568291daa0e45c0f3559b940e8d1a10514e884b4e1ef363", "local rollback manifest"))
+    controls = json.loads(checked(CROSS / "dec29-controls-4501.json", "c886079fce9009f609e5ed8dc0124350d95bad2e2e812bb1c313556ca30ee02e", "local controls"))
+    if ([r["migration"] for r in proposals if r["migration"] in names] != names
+            or len(proposals) != 160 or len(rollback) != 159
+            or set(rollback) != {r["rollback_file"] for r in proposals}
+            or any(rollback[k] != h for k, h in reverse.items())):
+        raise ValueError("unexpected candidate or rollback change")
+    additional = [r for r in proposals if r["migration"] not in names]
+    if [r["migration"][:4] for r in additional] != ["4486", "4487", "4488", "4490", "4497", "4498", "4499", "4500", "4501"]:
+        raise ValueError("unexpected local additions")
+    if [entry["pg"].split(".")[0] for entry in controls] != ["16", "17"]:
+        raise ValueError("missing candidate restore version")
+    for item in controls:
+        restored = item["restore"]
+        reapplied = restored["reapply"]
+        if (restored["facts"] or restored["tables"] or not restored["receiptsSame"]
+                or reapplied["applied"] != 160 or reapplied["stoppedAt"] or reapplied["tables"]
+                or reapplied["facts"] or not reapplied["receiptsSame"] or item["problems"]):
+            raise ValueError("candidate restore evidence")
+    for candidate in additional:
+        for path, digest in ((MIG / candidate["migration"], candidate["sha256"]),
+                             (UNDO / candidate["rollback_file"], rollback[candidate["rollback_file"]])):
+            try:
+                pin(read(path), digest, str(path))
+            except (FileNotFoundError, ValueError) as exc:
+                errors.append(str(exc))
     # Even a new file without a number collision needs review.
     for directory, digest in INVENTORY.items():
         listing = sorted(p.name for p in (root / directory).glob("*.sql"))
@@ -182,6 +211,8 @@ def inspect(root=ROOT, read=None):
             errors.append("restore or reapply mismatch")
     return dict(
         approved_forward=len(approved_rows),
+        local_candidate=len(proposals),
+        unapproved_files=[r["migration"] for r in additional],
         qualification_only=qualification_only,
         forward=len(rows),
         reverse=len(reverse),

@@ -26,3 +26,11 @@ The project reference in [the nonproduction guard](../../../.github/scripts/asse
 * Compare managed definitions with an independent empty Supabase project using the checker's platform query. Auth, storage, realtime, extensions and vault matched across both. Storage already had 74 components in the source model. The cron tables and their indexes were traced to pg_cron, and the schema_migrations table and its indexes to Supabase's migration system. Inspect changes in the provider schema before replacing either digest. The names digest uses the JSON serialization of the ordered key array.
 * For history, inspect versions `20260907024317`, `20260916193206` and `20260916193211` against the actual highlights and publication objects. Verify the routine access checks, body provenance and the documented [original CI differences](audit-live-unexplained-implementation.md). For 3982 compare the text between the function body delimiters to pg_proc.prosrc and inspect the complete signature, return type, privileges and configuration. Do not generate expected canonical values from the project under test.
 * Run `src/test/auditLiveVsCanonical.test.ts` and the guarded live check. Review the independent migration receipt inventory separately. This reference carries neither permission to apply a plan nor evidence of production state.
+
+## Local replay with the nine additional files
+
+The approved 151 and the hosted receipts above are unchanged. The additional inputs in the [local proposal](../../../docs/qualification/migration-crosswalk-dec18/dec29-proposal-4501.csv) remain held.
+The candidate fingerprint covers the baseline and all 1,233 SQL sources. Its PostgreSQL 17 shared-history replay installed 118, 53 and 160 files in order.
+The full catalog digest was `ee2386f51fe291f89d6bd352970267b40cf445d9f9236c249ba36408c1a0e0f1`. A second export with the search path set to public and extensions produced `9de71f0e60a336c42dd060e08c6a01e33fe77a4f772fdade69d381d0849577ef`.
+The 94 pinned definition hashes and all 91 policies matched, including predicate text and role sets. Both snapshots used the identical catalog state. The prior reference is available on the approved branch.
+These local checks confer no permission to install the additional files on a hosted target.

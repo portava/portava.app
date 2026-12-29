@@ -25,6 +25,13 @@ const pin = '6a6ca3966ef599cffe68c7371832f623dd70b194c13fa4993593105ece0f244c';
 export const approvedPlan = readFileSync(new URL('dec29-through-4496.csv', here), 'utf8');
 const approvedPin = '6a6ca3966ef599cffe68c7371832f623dd70b194c13fa4993593105ece0f244c';
 
+// The local 160-file replay is separate from file-list approval. Passing this check grants no target access.
+export const localCandidate = readFileSync(new URL('dec29-local-4501.csv', here), 'utf8');
+export function verifyLocalCandidate(run, rollback, plan = localCandidate) {
+  assert.equal(createHash('sha256').update(plan).digest('hex'), '4734ba059a3999302042abaa3fc3d1db4cc5e30ebea7b4409ac3dffc9f8d6034', 'Local candidate SHA-256');
+  verifyPlan(run, rollback, plan, 160);
+}
+
 export function verifyReleasePlan(run, rollback, plan = approvedPlan) {
   assert.equal(createHash('sha256').update(plan).digest('hex'), approvedPin, 'Approved file list SHA-256');
   verifyPlan(run, rollback, plan, 151);
