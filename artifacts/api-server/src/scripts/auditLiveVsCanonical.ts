@@ -67,6 +67,7 @@ import {
   normalizePrivilege,
   partitionByChainStart,
 } from "./lib/liveVsCanonicalCore.js";
+import { usesCiProof, checkCiEvidence, readCiSnapshot, sourceFingerprint } from "./lib/ciCatalogProof.js";
 import type { LiveInventory } from "./lib/liveVsCanonicalCore.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -424,23 +425,43 @@ async function main(): Promise<void> {
   );
   const read = (f: string) => readFileSync(join(canonicalDir, f), "utf8");
 
+  const sources = new Map([...historical, ...canonical].map(name => [name, read(name)] as const));
+  let evidence: ReturnType<typeof checkCiEvidence> | undefined;
+  if (usesCiProof(projectRef)) {
+    let snapshot;
+    try {
+      snapshot = await readCiSnapshot(liveQuery);
+    } catch (error) {
+      console.error("Cannot fetch shared CI evidence", (error as Error).message);
+      process.exit(2);
+    }
+    try {
+      evidence = checkCiEvidence(projectRef, sourceFingerprint(baselineSql, sources), live, snapshot);
+    } catch (error) {
+      console.error((error as Error).message);
+      process.exit(1);
+    }
+  }
+  const ledger = evidence ? evidence.ledger(EXPLAINED_LIVE_OBJECTS) : EXPLAINED_LIVE_OBJECTS;
   const model = buildModel({
     baselineSql,
     baselineTables,
-    historicalSqls: historical.map(read),
-    canonicalSqls: canonical.map(read),
-    ledger: EXPLAINED_LIVE_OBJECTS,
+    historicalSqls: historical.map(name => sources.get(name)!),
+    canonicalSqls: canonical.map(name => sources.get(name)!),
+    ledger,
     parseMig: parseMigration,
   });
-  const ledgerShapeProblems = validateLedgerShape(EXPLAINED_LIVE_OBJECTS);
+  const dispositions = { ...auditedRlsDispositions() };
+  evidence?.extend(model, dispositions);
+  const ledgerShapeProblems = validateLedgerShape(ledger);
   const ci = readCiSurface();
 
   const result = computeUnexplained({
     model,
     live,
-    ledger: EXPLAINED_LIVE_OBJECTS,
+    ledger,
     ledgerShapeProblems,
-    dispositions: auditedRlsDispositions(),
+    dispositions,
     ci,
   });
 

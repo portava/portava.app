@@ -1,0 +1,999 @@
+{
+  "sources": "a8d9876e61663b9898b19ff4de1f0033a87189f879ff4bd804b2fec1757703c3",
+  "platform": {
+    "auth": {
+      "digest": "ec71d4269fe3204aef219b056f285bea9e793e8adf5cc1c91903d2fb95fefc21",
+      "names": "096fbaf119ffd704cbedbeee791729a53d7e9d803527443c104e7e347f76998e"
+    },
+    "cron": {
+      "digest": "d231c087d552a6e410958a460102b08fc8c6e40f5ff982ce96ba8cf46e846cb8",
+      "names": "7d1efcb8a29223c75e7827d6614c3ab5241b64e8df45dd76b32da2c0214ccbbe"
+    },
+    "extensions": {
+      "digest": "20dec40acebd777a62c57e64d00c8f3eb4abc10b1cc30a82553145517064de0c",
+      "names": "8141f4793f85e04f8bfde942a757ea8e70427f9d58125f3d65cbecb5c2e1aa0e"
+    },
+    "realtime": {
+      "digest": "03b3507b0861b8c65888a6d485bca372f416f0f4cbcf2a07dfd355718c5b43b5",
+      "names": "72ff2d4338f11241085dee85f788318010ff0102ab4b13c105a83f5ff32cec11"
+    },
+    "storage": {
+      "digest": "f3b92c206ba873b50b44d8e76f3362e0f2f94278c6f24b4b1016e78ad5a3925f",
+      "names": "83389229eacd798edb92af1610229753dc301842cc91324744edcd20d7d5a80c"
+    },
+    "supabase_migrations": {
+      "digest": "30c4d7d0894a186359fa707e4f8700b5958b3486f0d40a016f3b23d47fb0fd2d",
+      "names": "80d252cc5479d6e88d958f18272ec91e5424d57eec06f9f65f7b24b1a1d8cf0f"
+    },
+    "vault": {
+      "digest": "3f85cc1ff0756a41a96ae9df2b1dddec8bd0e5545d1dc5f0ad5ddf11cee311ed",
+      "names": "343deccbdf2d12377657ced216d4f475a1c6715bc910a4de50d0631bcc93147d"
+    }
+  },
+  "migrations": {
+    "20260907024317": "2f6577cc7a1f13cee39835a56a650a1750353004a4283c86fcf967934fa24848",
+    "20260916193206": "457f5d646f9896953f5c27f62bcf960cbf48b11ab0367cb67073150b5bc1c9b7",
+    "20260916193211": "52284e21dd075007948ee9d3518155b2bb41dc40a24608b3e989366a4e49b437"
+  },
+  "legacy": {
+    "column:public.sensing_anon_projection.cohort_key": "1d90617393a8cd684c9352db0ac7aa1d48d1276cb2f92891a7638b3beb992a0a",
+    "column:public.sensing_anon_projection.published_at": "8df55b0c724baff8c251d9756f42c1619bf05e8364bd458414e4e004825b73c7",
+    "column:public.sensing_anon_projection.vibe_state": "f073d9ed8105f869a6b24d534a6df11254ba24eaac6d7861c72dbd47d69e6dbe",
+    "column:public.sensing_anon_publications.cohort_key": "1d90617393a8cd684c9352db0ac7aa1d48d1276cb2f92891a7638b3beb992a0a",
+    "column:public.sensing_anon_publications.distinct_groups": "44b7f983af0282902a14ac559571b100c5108dcaa18676b0ae6a3dfe4c303c51",
+    "column:public.sensing_anon_publications.published_at": "8df55b0c724baff8c251d9756f42c1619bf05e8364bd458414e4e004825b73c7",
+    "column:public.sensing_anon_publications.sample_count": "44b7f983af0282902a14ac559571b100c5108dcaa18676b0ae6a3dfe4c303c51",
+    "column:public.sensing_anon_publications.signal_bucket": "60108525816a023bbf146ec4d8ba0a2b7e04cae1670ed51cdb62430e3135f54d",
+    "constraint:public.highlights.highlights_expiry_is_permanent_or_dated": "6b6dc77ff832ae09a61a450ac03bd4777bbdb58e3aefb4f880c15e5a8913ce40",
+    "constraint:public.sensing_anon_projection.sensing_anon_projection_pkey": "442bc4c0f1fee03fe113dfafd5ec2d002007077c4e75e963345a4dc1b7af8c48",
+    "constraint:public.sensing_anon_publications.sensing_anon_publications_distinct_groups_check": "c3582094e65c92e1d95fc72785b6bc4dc7d355ef8e17c1890e740ccff8ed3ab5",
+    "constraint:public.sensing_anon_publications.sensing_anon_publications_pkey": "442bc4c0f1fee03fe113dfafd5ec2d002007077c4e75e963345a4dc1b7af8c48",
+    "constraint:public.sensing_anon_publications.sensing_anon_publications_sample_count_check": "7dc4c0cc1fa5dac83067352a826f99578cab3e69101d090cdbb4bc9ad1b4010e",
+    "constraint:public.sensing_anon_publications.sensing_anon_publications_signal_bucket_check": "f4fc15846d56d5a7cf07768218221c1a31ee429d632e6ec159a962bc84c2ca4d",
+    "function:public.purge_sensing_expired(p_now timestamp with time zone)": "87a7cce3f684cd021d55168ba7e977637e730fa571700e68616b86b95fe03310",
+    "function:public.sensing_publication_cas(p_cohort_key text, p_sample_count integer, p_independent_group_count integer, p_signal_bucket smallint, p_published_at timestamp with time zone)": "759947c691b090571903ce990692848d444322da6e3ee354ad6c2c141dcd9781",
+    "index:public.highlights_owner_archive_idx": "8f07114cff921eaa6c9a239059d08c4b4f01e088caca45a9546fd21140f1ac59",
+    "index:public.sensing_anon_projection_pkey": "0dc8924891460f115afd969ae12ea472be569cba776ea4d3f77c330616e9be08",
+    "index:public.sensing_anon_publications_pkey": "fafb19caef779bded7da8537fbfc32c045a1fcf281e8b37fab2c946e3e2362ef",
+    "relation:public.sensing_anon_projection": "da2ad4d17c03fbcf8e5b89e8e238ec407f82079bbb518b690d13f1e4693aeda6",
+    "relation:public.sensing_anon_publications": "da2ad4d17c03fbcf8e5b89e8e238ec407f82079bbb518b690d13f1e4693aeda6"
+  },
+  "vector": {
+    "function:public.media_visual_index_commit(p_asset_id uuid, p_source_version integer, p_bucket text, p_path text, p_model_id text, p_embedding vector, p_content_sha256 text, p_expires_at timestamp with time zone, p_consent_revision uuid, p_job_id uuid, p_lease_token uuid, p_revision_key text)": "142ce2a972c57c5c8acf285db232e1ac0d89a2af002cca99b46999542df55d3f",
+    "function:public.media_visual_index_match(p_model_id text, p_embedding vector, p_limit integer)": "74ec1bddcd6622bfd8315bd6bf7558bab012dfae2acbc3bfdeaf84dc3b266ab1"
+  },
+  "replay": {
+    "constraint:public.airport_time_band_calibrations.airport_time_band_calibratio_observation_distinct_observe_check": "c845e2da1b8c7fa53158637a4c686f1e701d8f8fc4847870e09f9581d313c943",
+    "column:authz.current_verified_booking_referrals.booking_id": "6212bd5233e3a3a45dd52b643a9a98e8939b8e296f4aa0e7a2f20cdbf41cc8aa",
+    "column:authz.current_verified_booking_referrals.host_attribution_id": "6212bd5233e3a3a45dd52b643a9a98e8939b8e296f4aa0e7a2f20cdbf41cc8aa",
+    "column:authz.current_verified_booking_referrals.host_id": "6212bd5233e3a3a45dd52b643a9a98e8939b8e296f4aa0e7a2f20cdbf41cc8aa",
+    "column:authz.current_verified_booking_referrals.recommendation_id": "039de98b0f88a6b06fd2161e71487db5008f532028cab208bc84eb1c9297b926",
+    "column:authz.current_verified_booking_referrals.referral_recipient_id": "6212bd5233e3a3a45dd52b643a9a98e8939b8e296f4aa0e7a2f20cdbf41cc8aa",
+    "column:authz.current_verified_booking_referrals.tapped_at": "33fb29a4380dd392de7f65f416b25f0ecb704d792ee6078a967ef13073f0d196",
+    "column:authz.current_verified_booking_referrals.trail_id": "6212bd5233e3a3a45dd52b643a9a98e8939b8e296f4aa0e7a2f20cdbf41cc8aa",
+    "column:authz.current_verified_booking_referrals.verified_at": "33fb29a4380dd392de7f65f416b25f0ecb704d792ee6078a967ef13073f0d196",
+    "index:authz.tour_revision_use_totals_pkey": "d78317aeb04e6f924df50fa57d6c39cb10051b4cb0e41a06b2915123a7962eed",
+    "function:public.claim_account_permanent_deletion(p_actor uuid, p_user uuid, p_generation uuid, p_token uuid, p_reason text, p_protocol integer)": "e96946749e5b730753d08ef137cbd8db27d00eddf8619085851ec522497797bd",
+    "constraint:public.creator_pilot_invitations.creator_pilot_invitations_check": "743c1ac8df1684b3676bab1199391ec752b9b4eb52e4c4a2e0638e75d81b7174",
+    "constraint:public.creator_pilot_reviews.creator_pilot_reviews_check": "1274d80e6a12901fad4fd48c6b1baf8e81bf8f0fd28f77527f9508198a4270b5",
+    "constraint:public.discovery_booking_referral_approvals.discovery_booking_referral_approvals_check": "3a1af44b026360b70942da307abf8dc24cab6e5ecb019c566bc3c268cc580ec7",
+    "constraint:public.discovery_daily_trend_counts.discovery_daily_trend_counts_check": "deb823714e8fd3f88f23edddaa5ae61fc9955ed7fb6dede6691d813417af19df",
+    "constraint:public.event_menu_contexts.event_menu_contexts_check2": "db3c315312a57822a2e6dc4b0d086a81ae7f9522985299baebba03a274e6fbdb",
+    "constraint:public.event_menu_history_grants.event_menu_history_grants_check": "9e48a620e205e02767daf9f04d4741ac3cbc9e10fdab833990dff0441d835e42",
+    "constraint:public.event_menu_legacy_responses.event_menu_legacy_responses_check": "0b43a398e645d6ee060691663ea2618ed4943bc30aabd1a4a76f578422121898",
+    "constraint:public.event_menu_route_terms.event_menu_route_terms_check1": "588b6ea26d0d8a7a510cc2228690843222cfe686dcbf110c93373205f67334df",
+    "constraint:public.event_menu_source_terms.event_menu_source_terms_check": "95f1cf69f10afed3902c38261c91b4449c03030061e8d8e500d21894e8fdd124",
+    "constraint:public.event_menu_source_terms.event_menu_source_terms_check1": "2984d1dcc1e841bf0c4ba4e8b1d21ef1fd3cf22c714dfec5285aff5d4ac957ac",
+    "constraint:public.event_trips_group_reviews.event_trips_group_reviews_check": "16c6596135c73ff4fd4a5f43d0ad6a51b1cef9e4a9a2a626c7b728a3dacfc0ea",
+    "index:intelligence_monitor.snapshots_pkey": "e9a829b54431a8d182c640ef9b583ef22617fa61c6de834fdb96f57479579d2d",
+    "function:public.issue_event_trips_proposals_4089(v uuid, d uuid, b uuid, proposals jsonb, versions jsonb)": "3c980f42859e4142c85dcf2162f82bd728879e0c6a98c85855c19c03ec2fc898",
+    "constraint:public.layover_objective_facts.layover_objective_facts_check": "5942cc66c985d87126cabd2441a1ab2c21d157bf1fd0163dc59c2ccec4db4e78",
+    "constraint:public.layover_recommendation_supersessions.layover_recommendation_super_superseding_snapshot_version_check": "f17a419bd031a5db0158ae48181ade7591691be9d7c1453b93db42f078759434",
+    "constraint:public.media_caption_asr_config.media_caption_asr_config_allowed_languages_check": "62b72c5510bfab538cfd989b27bbc892fcdc27b45ab41254135c6fc158bdb540",
+    "constraint:public.media_caption_translation_consents.media_caption_translation_consents_check": "5a64dfd801b976f00775ad3937fcb9509585cede97d8e79498b181cf4097f009",
+    "constraint:public.media_derivative_jobs.media_derivative_jobs_asset_id_source_version_kind_model_ve_key": "b101de2e3b64c2ff2e52fa0257fb2ed538ce948cb06e7fe01d24e62066fc8a7c",
+    "index:public.media_derivative_jobs_asset_id_source_version_kind_model_ve_key": "2ceb4e3698a697feeea5b561c255532c94624bf4d1d215fd872dee9969c1f1f2",
+    "constraint:public.media_dubbing_artifacts.media_dubbing_artifacts_check1": "131ba162d9288698b66bffb6595a10f3ab61a99253a7020de125664ec00c1a01",
+    "index:public.media_image_understanding_con_asset_id_source_version_post__key": "afba7202fe88bafd47f683e0b1d04afcae6f81aebe99b8926bcf65bfc3567cf7",
+    "constraint:public.media_image_understanding_consents.media_image_understanding_con_asset_id_source_version_post__key": "273fdfdbd3a0033e52cdcc76dc510f8b41aafc9b94f284562895cfe4fa57f695",
+    "constraint:public.memory_import_batches.memory_import_batches_check": "4bd2a7506eb0b88f87238d58d72810069b7bed14baa25729229f95b49ea8e32a",
+    "constraint:public.memory_snapshots.memory_snapshots_owner_id_memory_id_source_token_schema_ver_key": "73c412de10cd8202855925eba6a156458d5a55afb0b6fe5f7588df6489ba9aa3",
+    "index:public.memory_snapshots_owner_id_memory_id_source_token_schema_ver_key": "b91c6d22214a6ae3a46cac4c26be556809aa292e577a2d9c301cebdd93334b7e",
+    "constraint:public.message_thread_members.message_thread_members_check": "5a3034b4ec3d3db75455a17f400eaa28a0d00940f9ec3160672f629a975549f5",
+    "constraint:public.message_thread_members.message_thread_members_check1": "530661bf5eeb0632e1cf190d0f113cffca7f70ad39a5ac1deacb18338782f05b",
+    "index:public.profiles_discovery_fold_handle_trgm": "bbf0aed4f4023a8d1c88aab08a24cccc6b96aa12b923041d4dcb8ebfe7a208ab",
+    "index:public.profiles_discovery_fold_name_trgm": "ee640fa98e85731b359d4492409aae6ff8fa6ceb7df8cd2ef0d7f6cb5b965b8d",
+    "index:public.profiles_discovery_fold_username_trgm": "55ac915ebe4792e64bd2bcac087e63792c9847cc9f7c4a4030778ed39b49807d",
+    "function:public.purge_discovery_requests_by_creation_time(p_batch_size integer)": "eec914d4f6ce8d2a3ac1953927a3f95e9abf000fc1128b7f02d7d92ad4a9492d",
+    "index:public.rab_active_booking_no_overlap": "28d2e7fe6927f0266685ded2cc56318bbc856e1186b55cfc397925f19f325e21",
+    "constraint:public.rab_appointment_notices.rab_appointment_notices_offer_id_quote_version_generation_a_key": "d4788d10a0e6175430287e369d40c21699635b894253d74cf870923617b571eb",
+    "index:public.rab_appointment_notices_offer_id_quote_version_generation_a_key": "b443795d3d653eda06594f098f6f4e5e030c292d21fcf961ed449429c9d760d4",
+    "function:public.rab_base_market_offer_terms(p_actor uuid, p_offer uuid)": "c225a53aa9089b66c266704d7b5b12fe48daf0d4f6b1e91d29a461b9bc42148e",
+    "function:public.rab_base_payment_case_evidence(p_booking uuid)": "b46f98656b8bcc9601221a206dc7666be81935a30c1e3c7c5cfd7c9bd3ea35b9",
+    "index:public.rab_exact_booking_no_overlap": "ddaaa3bf632a06801aa34ec666fe836d1536a5fad9a2eb1697d9197c665baead",
+    "constraint:public.rab_inventory_batches.rab_inventory_batches_check": "98e8890a1acfee20d0af6e83cfb61cefc046d1cb871c993f9dd184c9ea9bdf6a",
+    "function:public.rab_inventory_signal_current(r rab_rescue_responses, viewer uuid, stamp timestamp with time zone)": "47b4467cc34ff6c41ca9279079beae4fc9148b3657706e997221f11c7835b495",
+    "index:public.rab_local_booking_no_overlap": "9e8bc3e8a7bedee6dbf41a895866dec4495ed81b79453874c9f488e62b32bb22",
+    "index:public.rab_mixed_booking_no_overlap": "424ec4160c2997efeeb49e1ded228d6cf9f1b2910aaa8f5795ccb84e0070c693",
+    "function:public.rab_party_segment_balances(p_booking uuid)": "f779cf41412a095879cc2158d9f384d8a9febb37ddbd5a3469a44077ea259cad",
+    "constraint:public.rab_payer_reservations.rab_payer_reservations_check": "151a2cc2663fce22633874f37aa8ccd31baca6d2e93c85a95b9093a4cb883054",
+    "function:public.rab_payment_case_with_responsibility(p_booking uuid)": "d41084ae6257a466311a7bc4e0c7e8b7ee8198e9993b5902da8637e9fce0a017",
+    "constraint:public.rab_pilot_markets.rab_pilot_markets_check": "ee29a6aa6750e406b1f8ef234616bb17360ba7ca550b26d0ffb2f31712d56e26",
+    "constraint:public.rab_provider_evidence.rab_provider_evidence_check": "98e8890a1acfee20d0af6e83cfb61cefc046d1cb871c993f9dd184c9ea9bdf6a",
+    "function:public.rab_record_payer_attestation(p_actor uuid, p_booking uuid, p_operation uuid, p_coordinator uuid, p_payer uuid, p_effect text, p_review text, p_reservation text, p_approval text, p_amount bigint, p_currency text, p_until timestamp with time zone)": "4356c9a260a97ceb38583d79b63bdb28fb895e78608b47b16e9225c07c861b7d",
+    "function:public.rab_report_legacy_delay(p_actor uuid, p_offer uuid, p_generation integer, p_revision integer, p_eta timestamp with time zone)": "b2f814e97cd56e61a9e9a4838f5f661a351e1676b172c577697464a809674294",
+    "constraint:public.rab_rescue_policies.rab_rescue_policies_check": "3a620d87a04cb9921dbdae41bfd0c7d2443be53dab558a3d595fcba931f0062a",
+    "constraint:public.rab_rescue_policies.rab_rescue_policies_market_service_tstzrange_excl": "700760887c3a18c60dd04ba088423932e1b993f49a4a0db148837491fa8eb1f3",
+    "index:public.rab_rescue_policies_market_service_tstzrange_excl": "33322a7fd9935ef0fb48e0c6b086249df9b6fb8b684b6e292e6e641d84ff087e",
+    "function:public.rab_rescue_view_before_pilot(p_actor uuid, p_offer uuid)": "6a901659eeb6a4d6e4bb00be0ad301f75e06a00aef7d015f0362cc2ab53fee86",
+    "constraint:public.rab_review_policies.rab_review_policies_market_service_tstzrange_excl": "963acfbfa7e869189bf47a0e3d7d36298843df969bad6eebe9eb9d7f6037801e",
+    "index:public.rab_review_policies_market_service_tstzrange_excl": "f0810ea5356b20a4ca9b330e394837d85b5f9b1b60bb8768f3170612dae4447f",
+    "function:public.rab_scoped_late_rescue_view(p_actor uuid, p_offer uuid)": "6e929795f0360d26d1d7dad65b35eddf42a0e6ce26fafe2d5629fae7619b3fbe",
+    "function:public.rab_segment_allocation_legacy(p_booking uuid)": "c350b50b5e0bed987cbb3fd56df12635bb666ff97f1dfb652a892212e3731ea3",
+    "constraint:public.rab_segment_decisions.rab_segment_decisions_reference_check": "a408a819f521b95d8968f20479e4b562597539aadf0cef8dd60f5da1f3bed9d7",
+    "function:public.rab_segment_statement_legacy(p_booking uuid)": "f2bdb11348300312b2f3851f402ffb2b8df2c093c41e3c39dca1fde12ccb8de0",
+    "constraint:public.rab_served_segments.rab_served_segments_check": "d8487487ef8ecdb48faf99b2cc2fa86bee2085412ff0bd445e890847ce68b8cc",
+    "function:public.rab_store_rescue_signals(p_actor uuid, p_offer uuid, p_revision integer, options jsonb)": "881c08bf3b4ca5f4a49984956787c7a613849a7e4701e7ad8e8aac4cee838072",
+    "function:public.read_discovery_menu_catalog(p_viewer uuid, p_device uuid, p_surface text, p_trip uuid, p_city text, p_now bigint, p_channel_limit integer, p_pool_limit integer)": "df34295b2e9e853162ae2532fc182cf8fb524dc145064d34e178afbf60d0bed7",
+    "function:public.read_event_menu_owner_4085(p_viewer uuid, p_device uuid, p_surface text, p_trip uuid, p_city text, p_events uuid[], p_versions jsonb, p_now bigint)": "21131493c16ae2ca3c8f07c04759f47df3245448de0c9adc6c5d9d8f6cad1f68",
+    "function:public.read_event_trips_proposal_4089(v uuid, d uuid, b uuid, i uuid, at_s bigint)": "40deb094a37a2e5199637875910ff87cf6160ea6ce3cb76b908c0973d78a2f4a",
+    "trigger:public.rent_buddy_bookings.rab_use_cash_response": "b13c8b746bd72624e51fb306059b737905c439a9a8aa114ffb6909c72f86c1a9",
+    "constraint:public.rent_buddy_commission_proofs.rent_buddy_commission_proofs_check1": "c6ccb534ae1d89f1194531723c5eb7d94caccbd87a1501bb2b73bea455742d99",
+    "constraint:public.roam_activity_deliveries.roam_activity_deliveries_recipient_outing_topic_source_kind_key": "f407a075cdac0564312d6c3f08cd58bcfc2f42f09dd54350bebf01708d78e32d",
+    "index:public.roam_activity_deliveries_recipient_outing_topic_source_kind_key": "90bc36d1f053d06c6a050b8fa03de78bdf58c2d91370920012af8e496880642d",
+    "constraint:public.roam_reviewed_cards.roam_reviewed_cards_check": "cace1cadc7b8b2fc7cbb4b485e7cf96dcc66533ae426a92e7b39808aac070757",
+    "constraint:public.roam_trip_links.roam_trip_links_check": "28f9d88461092557e3fa082a7c0ef025c58860923626f17323261c14b89d24ae",
+    "constraint:public.roam_trip_links.roam_trip_links_check1": "b886f87abc5c12cb6a7eb8b832be74e4e7d951d5256cb87b92859b85b93c25bb",
+    "index:telegraph_crypto_private.key_package_publications_pkey": "e64078790ba77f28e8fc319bae4735dce285f1fcfb8d1e592b7ab28ea8ac424e",
+    "function:public.trail_fare_instruction_unfenced(actor uuid, target uuid, request_id uuid, op text, p jsonb)": "e3ed5367e72c8b75966c62c6035ad50213d5a0f1ef352fcca7fad87e31afc147",
+    "constraint:public.trail_itinerary_layouts.trail_itinerary_layouts_places_check": "bffff19ecf208677a7373018f504acb5dbbff472df09a4851c8837a10a343d79",
+    "constraint:public.trail_party_funding.trail_party_funding_check": "319a3e4332e507d6612c6d9c2cba6a912ed0b7b039df71fff5d03284b18d2fde",
+    "function:public.trail_person_calendar_base(r trail_itinerary_requests, actor uuid, f jsonb)": "cd3b10c4e1f71b0a36774e7c12aa23d883f25b154c9d4038fa3179b782a72790",
+    "function:public.trail_review_detail_base(actor uuid, device uuid, target uuid, request_id uuid)": "a83ed2f571ba4b105a06c12d4de6373e04d2ebf495171057c9c3e7766d206d3b",
+    "function:public.trail_route_binding_material(target uuid, ctx uuid, plan_id uuid, layout_id uuid, crew uuid[], payers uuid[], t bigint, stop_attendees jsonb, leg_passengers jsonb)": "635b84bf8b3f63611511b353df23b6ed7d79c9b152a51b45bbb760bf636d1e58",
+    "function:public.trip_group_calendar_before_links(target uuid, person uuid, lo bigint, hi bigint, excluded uuid[])": "efaa54841ce17db4a45610fec45cc67cff67bccdfff8336dcdf8b6d297ae15e2",
+    "function:public.trip_group_event_members_ok(target uuid, event_key uuid, party uuid[])": "b4ce118a3976f4e3a79d49d16c9148b3b859369b539a2a8e17e8c3da1e656317",
+    "function:public.trip_group_plan_calendar_entries(target uuid, person uuid, lo bigint, hi bigint, excluded uuid[])": "7b2412b3cb52841b7695e3252d4ace16282036d0136becc878887581d8bbb61f",
+    "function:public.trip_group_review_action_4090(actor uuid, target uuid, device uuid, request_key uuid, operation text, p jsonb)": "12c8c772e20459b001934f0340e5ca8ce9a8a0e25a4feb0c7d66a898ee454713",
+    "function:public.trip_proposal_crew_tally(p_proposal_id uuid)": "237ecad45368ea782317e93c597dd33f0b7dc7e8760fddda451b4ebeea53c2ce",
+    "function:public.trip_reusable_places_and_events(actor uuid, target uuid, selected uuid[], after_id uuid)": "71647662c6a8e2cfbbf2b3acaa443f788528da3d76b79cef85f101a6ca6959f0"
+  },
+  "policies": {
+    "public.call_participants.call_participants_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "((user_id = auth.uid()) OR authz.viewer_in_call(call_id))",
+      "withCheck": null
+    },
+    "public.circles.circles_client_scope": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": "(( SELECT authz.caller_in_good_standing() AS caller_in_good_standing) AND ((owner_id = auth.uid()) OR (authz.caller_in_circle_of(owner_id) AND (NOT viewer_is_blocked(owner_id)))))",
+      "withCheck": null
+    },
+    "public.content_trails.content_trails_review_visible": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "public"
+      ],
+      "using": "authz.trail_review_visible(trail_id)",
+      "withCheck": null
+    },
+    "public.conversation_action_refs.conversation_action_refs_member_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM message_thread_members mm\n  WHERE ((mm.thread_id = conversation_action_refs.conversation_id) AND (mm.user_id = auth.uid()) AND (mm.left_at IS NULL))))",
+      "withCheck": null
+    },
+    "public.delayed_post_location_events.service role manages delayed post events": {
+      "cmd": "all",
+      "mode": "permissive",
+      "roles": [
+        "service_role"
+      ],
+      "using": "true",
+      "withCheck": "true"
+    },
+    "public.discovery_places.discovery_places_canonical_moderation": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "public"
+      ],
+      "using": "((submitted_by = ( SELECT auth.uid() AS uid)) OR discovery_place_is_visible(id, canonical_location_id, osm_id))",
+      "withCheck": null
+    },
+    "public.feature_flags.ranking_debug_control_private": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": "(flag <> 'ranking_debug_incident_capture_enabled'::text)",
+      "withCheck": null
+    },
+    "public.hidden_gem_contributions.hgc_obs_own_insert": {
+      "cmd": "insert",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": null,
+      "withCheck": "((auth.uid() IS NOT NULL) AND (user_id = auth.uid()))"
+    },
+    "public.highlight_sources.highlight_sources_delete_owner": {
+      "cmd": "delete",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM highlights h\n  WHERE ((h.id = highlight_sources.highlight_id) AND (h.owner_id = auth.uid()))))",
+      "withCheck": null
+    },
+    "public.highlight_sources.highlight_sources_insert_owner": {
+      "cmd": "insert",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": null,
+      "withCheck": "(EXISTS ( SELECT 1\n   FROM highlights h\n  WHERE ((h.id = highlight_sources.highlight_id) AND (h.owner_id = auth.uid()))))"
+    },
+    "public.highlight_sources.highlight_sources_select_owner": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM highlights h\n  WHERE ((h.id = highlight_sources.highlight_id) AND (h.owner_id = auth.uid()))))",
+      "withCheck": null
+    },
+    "public.highlights.highlights_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "((deleted_at IS NULL) AND ((owner_id = auth.uid()) OR (((expires_at IS NULL) OR (expires_at > now())) AND (NOT viewer_is_blocked(owner_id)) AND ((visibility = ANY (ARRAY['public'::text, 'travelers_nearby'::text])) OR ((visibility = 'circle_only'::text) AND (authz.in_accepted_circle(auth.uid(), owner_id) OR (EXISTS ( SELECT 1\n   FROM user_friendships\n  WHERE (((user_friendships.user_a = auth.uid()) AND (user_friendships.user_b = highlights.owner_id)) OR ((user_friendships.user_b = auth.uid()) AND (user_friendships.user_a = highlights.owner_id)))))))))))",
+      "withCheck": null
+    },
+    "public.highlights.highlights_select_active": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "((deleted_at IS NULL) AND ((owner_id = auth.uid()) OR (((expires_at IS NULL) OR (expires_at > now())) AND (NOT authz.is_blocked(auth.uid(), owner_id)) AND ((visibility = ANY (ARRAY['public'::text, 'travelers_nearby'::text])) OR ((visibility = 'circle_only'::text) AND (EXISTS ( SELECT 1\n   FROM circle_memberships cm\n  WHERE ((cm.user_id = highlights.owner_id) AND (cm.other_id = auth.uid()))))) OR ((visibility = 'trip_only'::text) AND authz.shares_accepted_trip(owner_id))))))",
+      "withCheck": null
+    },
+    "public.layover_recommendations.layover_recs_owner": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "(session_id IN ( SELECT layover_sessions.id\n   FROM layover_sessions\n  WHERE (layover_sessions.user_id = auth.uid())))",
+      "withCheck": null
+    },
+    "public.map_personal_protected_places.protected_places_owner_read": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "(owner_user_id = ( SELECT auth.uid() AS uid))",
+      "withCheck": null
+    },
+    "public.media_asset_lifecycle_events.media_asset_lifecycle_events_owner_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM media_assets a\n  WHERE ((a.id = media_asset_lifecycle_events.media_asset_id) AND (a.owner_user_id = auth.uid()))))",
+      "withCheck": null
+    },
+    "public.media_processing_attempts.media_processing_attempts_owner_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM media_assets a\n  WHERE ((a.id = media_processing_attempts.media_asset_id) AND (a.owner_user_id = auth.uid()))))",
+      "withCheck": null
+    },
+    "public.meetup_invites.mi_own": {
+      "cmd": "all",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "(auth.uid() = user_id)",
+      "withCheck": "((auth.uid() = user_id) AND authz.is_meetup_invitee(meetup_id))"
+    },
+    "public.meetup_invites.mi_trip_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM meetups m\n  WHERE ((m.id = meetup_invites.meetup_id) AND (m.visibility = 'trip'::text) AND authz.is_trip_crew(m.trip_id))))",
+      "withCheck": null
+    },
+    "public.meetup_time_options.mto_trip_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM meetups m\n  WHERE ((m.id = meetup_time_options.meetup_id) AND (m.visibility = 'trip'::text) AND authz.is_trip_crew(m.trip_id))))",
+      "withCheck": null
+    },
+    "public.meetup_time_votes.mtv_own": {
+      "cmd": "all",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "(auth.uid() = user_id)",
+      "withCheck": "((auth.uid() = user_id) AND (EXISTS ( SELECT 1\n   FROM meetup_time_options mto\n  WHERE (mto.id = meetup_time_votes.option_id))))"
+    },
+    "public.meetups.meetups_trip_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "((visibility = 'trip'::text) AND (trip_id IS NOT NULL) AND authz.is_trip_crew(trip_id))",
+      "withCheck": null
+    },
+    "public.memory_domain_events.memory_domain_events_highlight_owner_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM highlights h\n  WHERE ((h.id = memory_domain_events.highlight_id) AND (h.owner_id = auth.uid()))))",
+      "withCheck": null
+    },
+    "public.memory_domain_events.memory_domain_events_owner_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM memories m\n  WHERE ((m.id = memory_domain_events.memory_id) AND (m.owner_id = auth.uid()))))",
+      "withCheck": null
+    },
+    "public.memory_items.memory_items_public_read": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "((visibility IS NULL) AND (EXISTS ( SELECT 1\n   FROM memories m\n  WHERE ((m.id = memory_items.memory_id) AND (m.state = 'published'::text) AND (m.visibility = 'public'::text)))))",
+      "withCheck": null
+    },
+    "public.memory_relations.memory_relation_tag_visibility": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "\nCASE\n    WHEN ((source_mode = 'LEGACY_IMPORTED'::text) AND (source_type = 'MEMORY'::text) AND (target_type = 'PERSON'::text)) THEN authz.memory_owner_can_read_tag_relation(id)\n    ELSE true\nEND",
+      "withCheck": null
+    },
+    "public.memory_snapshots.memory_snapshots_owner_read": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "(owner_id = ( SELECT auth.uid() AS uid))",
+      "withCheck": null
+    },
+    "public.message_attachments.message_attachments_member_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM (messages m\n     JOIN message_thread_members mm ON ((mm.thread_id = m.thread_id)))\n  WHERE ((m.id = message_attachments.message_id) AND (mm.user_id = auth.uid()) AND (mm.left_at IS NULL))))",
+      "withCheck": null
+    },
+    "public.message_edits.message_edits_member_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM (messages m\n     JOIN message_thread_members mm ON ((mm.thread_id = m.thread_id)))\n  WHERE ((m.id = message_edits.message_id) AND (mm.user_id = auth.uid()) AND (mm.left_at IS NULL))))",
+      "withCheck": null
+    },
+    "public.message_reactions.message_reactions_member_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM (messages m\n     JOIN message_thread_members mm ON ((mm.thread_id = m.thread_id)))\n  WHERE ((m.id = message_reactions.message_id) AND (mm.user_id = auth.uid()) AND (mm.left_at IS NULL))))",
+      "withCheck": null
+    },
+    "public.message_thread_members.mtm_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "((auth.uid() = user_id) OR authz.is_active_thread_member(thread_id))",
+      "withCheck": null
+    },
+    "public.messages.messages_hide_blocked_sender": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "public"
+      ],
+      "using": "((auth.uid() IS NOT NULL) AND (NOT authz.is_blocked(auth.uid(), sender_id)))",
+      "withCheck": null
+    },
+    "public.messages.messages_live_reference_service_read": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "public"
+      ],
+      "using": "(subtype IS DISTINCT FROM 'live_reference'::text)",
+      "withCheck": null
+    },
+    "public.messages.trip_chat_return_history": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "((sender_id = auth.uid()) OR authz.trip_chat_return_visible(thread_id, created_at))",
+      "withCheck": null
+    },
+    "public.notifications.notification_tag_display": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": "((event_type <> ALL (ARRAY['trip.memory_tagged'::text, 'pulse.user_tagged'::text, 'telegraph.mention'::text])) OR (dismissed_at IS NULL))",
+      "withCheck": null
+    },
+    "public.plan_checkins.plan_checkins_trip_member_read": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "((user_id = auth.uid()) OR authz.is_trip_crew(authz.geofence_trip_id(plan_geofence_id)))",
+      "withCheck": null
+    },
+    "public.plan_checkins.trip_members_view_checkins": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "((user_id = auth.uid()) OR authz.is_trip_crew(trip_id) OR authz.is_trip_crew(authz.geofence_trip_id(plan_geofence_id)))",
+      "withCheck": null
+    },
+    "public.plan_geofences.plan_geofences_delete_owner": {
+      "cmd": "delete",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM trips\n  WHERE ((trips.id = plan_geofences.trip_id) AND (trips.owner_id = auth.uid()))))",
+      "withCheck": null
+    },
+    "public.post_media.post_media_public_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "((user_id = auth.uid()) OR ((processing_status = 'ready'::text) AND (moderation_status <> ALL (ARRAY['rejected'::text, 'flagged'::text])) AND (NOT authz.is_blocked(auth.uid(), user_id)) AND (EXISTS ( SELECT 1\n   FROM posts p\n  WHERE ((p.id = post_media.post_id) AND (p.status = 'active'::post_status) AND ((p.visibility = 'public'::post_visibility) OR ((p.visibility = 'trip_only'::post_visibility) AND (p.trip_id IS NOT NULL) AND authz.is_trip_crew(p.trip_id))))))))",
+      "withCheck": null
+    },
+    "public.post_media.post_media_select_post_readable_or_owner": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": "((deleted_at IS NULL) AND ((( SELECT auth.uid() AS uid) = user_id) OR (EXISTS ( SELECT 1\n   FROM posts p\n  WHERE (p.id = post_media.post_id)))))",
+      "withCheck": null
+    },
+    "public.posts.posts_select_policy": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "((status = 'active'::post_status) AND ((visibility = 'public'::post_visibility) OR (author_id = auth.uid()) OR ((visibility = 'followers_only'::post_visibility) AND (EXISTS ( SELECT 1\n   FROM user_follows uf\n  WHERE ((uf.follower_id = auth.uid()) AND (uf.following_id = posts.author_id))))) OR ((visibility = 'trip_only'::post_visibility) AND (trip_id IS NOT NULL) AND authz.is_trip_crew(trip_id))))",
+      "withCheck": null
+    },
+    "public.posts.posts_select_released_or_author": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": "((author_id = ( SELECT auth.uid() AS uid)) OR (post_status IS NULL) OR (post_status = 'published'::delayed_post_status))",
+      "withCheck": null
+    },
+    "public.profiles.profiles_client_scope": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": "(id = auth.uid())",
+      "withCheck": null
+    },
+    "public.profiles.profiles_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "(id = auth.uid())",
+      "withCheck": null
+    },
+    "public.quick_availability_status.qas_trip_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "((expires_at > now()) AND authz.shares_accepted_trip(user_id))",
+      "withCheck": null
+    },
+    "public.rent_buddy_fee_rules.rent_buddy_fee_rules_client_scope": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": "( SELECT authz.caller_is_admin() AS caller_is_admin)",
+      "withCheck": null
+    },
+    "public.rent_buddy_packages.rent_buddy_packages_client_scope": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": "( SELECT authz.caller_is_admin() AS caller_is_admin)",
+      "withCheck": null
+    },
+    "public.rent_buddy_reviews.rb_review_own": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "((auth.uid() = reviewer_id) OR (is_public AND (blind_until <= now()) AND (moderation_status = ANY (ARRAY['approved'::text, 'auto_approved'::text]))))",
+      "withCheck": null
+    },
+    "public.route_legs.route_legs_member_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM route_plans rp\n  WHERE ((rp.id = route_legs.route_plan_id) AND (rp.trip_id IS NOT NULL) AND authz.is_trip_crew(rp.trip_id) AND authz.route_leg_endpoints_visible(route_legs.from_stop_id, route_legs.to_stop_id, rp.trip_id))))",
+      "withCheck": null
+    },
+    "public.route_plan_members.rpm_insert_own": {
+      "cmd": "insert",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": null,
+      "withCheck": "((user_id = auth.uid()) AND ((EXISTS ( SELECT 1\n   FROM route_plans rp\n  WHERE ((rp.id = route_plan_members.route_plan_id) AND (rp.trip_id IS NOT NULL) AND authz.is_trip_crew(rp.trip_id)))) OR (EXISTS ( SELECT 1\n   FROM route_plans rp\n  WHERE ((rp.id = route_plan_members.route_plan_id) AND (rp.owner_user_id = auth.uid()) AND (rp.trip_id IS NULL))))))"
+    },
+    "public.route_plan_members.rpm_select_trip": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM route_plans rp\n  WHERE ((rp.id = route_plan_members.route_plan_id) AND (rp.trip_id IS NOT NULL) AND authz.is_trip_crew(rp.trip_id))))",
+      "withCheck": null
+    },
+    "public.route_plans.route_plans_member_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "((trip_id IS NOT NULL) AND authz.is_trip_crew(trip_id))",
+      "withCheck": null
+    },
+    "public.route_stops.route_stops_member_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM route_plans rp\n  WHERE ((rp.id = route_stops.route_plan_id) AND (rp.trip_id IS NOT NULL) AND authz.is_trip_crew(rp.trip_id) AND ((route_stops.source_type <> 'plan_item'::stop_source_type) OR authz.plan_item_stop_visible(route_stops.source_id, rp.trip_id)))))",
+      "withCheck": null
+    },
+    "public.tags.tags_respect_nobody": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "((tagged_user_id = ( SELECT auth.uid() AS uid)) OR ((suppressed IS FALSE) AND (EXISTS ( SELECT 1\n   FROM profiles p\n  WHERE ((p.id = tags.tagged_user_id) AND (p.tag_permission <> 'nobody'::tag_permission_level))))))",
+      "withCheck": null
+    },
+    "public.trail_edges.trail_edges_review_visible": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "public"
+      ],
+      "using": "(authz.trail_review_visible(from_trail_id) AND authz.trail_review_visible(to_trail_id))",
+      "withCheck": null
+    },
+    "public.trails.trails_public_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "(lifecycle_status <> 'archived'::text)",
+      "withCheck": null
+    },
+    "public.trails.trails_review_visible": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "public"
+      ],
+      "using": "((review_state = 'approved'::text) OR ((auth.uid() IS NOT NULL) AND (created_by = auth.uid())))",
+      "withCheck": null
+    },
+    "public.trip_availability.ta_own": {
+      "cmd": "all",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "((auth.uid() = user_id) AND authz.is_trip_crew(trip_id))",
+      "withCheck": "((auth.uid() = user_id) AND authz.is_trip_crew(trip_id))"
+    },
+    "public.trip_availability.ta_trip_members_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "(authz.is_trip_crew(trip_id) AND authz.is_accepted_trip_member(trip_id, user_id))",
+      "withCheck": null
+    },
+    "public.trip_checklist_items.trip_checklist_items_delete": {
+      "cmd": "delete",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "(authz.accepted_trip_role(trip_id) = ANY (ARRAY['owner'::member_role, 'co_host'::member_role, 'member'::member_role]))",
+      "withCheck": null
+    },
+    "public.trip_checklist_items.trip_checklist_items_update": {
+      "cmd": "update",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "(authz.accepted_trip_role(trip_id) = ANY (ARRAY['owner'::member_role, 'co_host'::member_role, 'member'::member_role]))",
+      "withCheck": "(authz.accepted_trip_role(trip_id) = ANY (ARRAY['owner'::member_role, 'co_host'::member_role, 'member'::member_role]))"
+    },
+    "public.trip_checklists.trip_checklists_insert": {
+      "cmd": "insert",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": null,
+      "withCheck": "((created_by = auth.uid()) AND authz.is_trip_crew(trip_id))"
+    },
+    "public.trip_crew_location_sessions.crew_sessions_recipients_read": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "((status = 'active'::text) AND (expires_at > now()) AND (auth.uid() = ANY (allowed_member_ids)) AND authz.is_trip_crew(trip_id))",
+      "withCheck": null
+    },
+    "public.trip_documents.trip_documents_insert": {
+      "cmd": "insert",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": null,
+      "withCheck": "((creator_id = auth.uid()) AND authz.is_trip_crew(trip_id))"
+    },
+    "public.trip_goals.trip_goals_select_scoped": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "(authz.is_trip_crew(trip_id) AND ((scope = 'shared'::text) OR (owner_user_id = auth.uid())))",
+      "withCheck": null
+    },
+    "public.trip_join_requests.trip_join_requests_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "((user_id = auth.uid()) OR (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = trip_join_requests.trip_id) AND (t.owner_id = auth.uid())))) OR (authz.accepted_trip_role(trip_id) = 'co_host'::member_role))",
+      "withCheck": null
+    },
+    "public.trip_meeting_checkpoint_participants.trip_meeting_checkpoint_participants_crew_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM trip_meeting_checkpoints c\n  WHERE ((c.id = trip_meeting_checkpoint_participants.checkpoint_id) AND authz.is_trip_crew(c.trip_id))))",
+      "withCheck": null
+    },
+    "public.trip_members.trip_keep_inactive_memberships": {
+      "cmd": "delete",
+      "mode": "restrictive",
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": "(status = 'accepted'::text)",
+      "withCheck": null
+    },
+    "public.trip_members.trip_members_client_scope": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": "(( SELECT authz.caller_in_good_standing() AS caller_in_good_standing) AND (user_id = auth.uid()))",
+      "withCheck": null
+    },
+    "public.trip_members.trip_members_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "((user_id = auth.uid()) OR can_see_trip(trip_id))",
+      "withCheck": null
+    },
+    "public.trip_notes.trip_notes_insert": {
+      "cmd": "insert",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": null,
+      "withCheck": "((author_id = auth.uid()) AND authz.is_trip_crew(trip_id))"
+    },
+    "public.trip_plan_items.plan_items_insert": {
+      "cmd": "insert",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": null,
+      "withCheck": "((creator_id = auth.uid()) AND authz.is_trip_crew(trip_id))"
+    },
+    "public.trip_plan_items.plan_items_privacy_scope_select": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "public"
+      ],
+      "using": "((privacy_scope = ANY (ARRAY['crew'::text, 'trip'::text, 'friends_nearby'::text, 'public'::text])) OR (creator_id = auth.uid()) OR ((privacy_scope = 'selected_participants'::text) AND authz.plan_item_audience_admits(id, trip_id)))",
+      "withCheck": null
+    },
+    "public.trip_plan_items.plan_items_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "((removed_at IS NULL) AND authz.is_trip_crew(trip_id) AND ((location_is_private IS NOT TRUE) OR (creator_id = auth.uid()) OR authz.private_anchor_granted(id, creator_id, trip_id)))",
+      "withCheck": null
+    },
+    "public.trip_plan_items.plan_items_update": {
+      "cmd": "update",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "(authz.is_trip_crew(trip_id) AND ((creator_id = auth.uid()) OR (authz.accepted_trip_role(trip_id) = 'owner'::member_role)))",
+      "withCheck": null
+    },
+    "public.trip_plan_participants.trip_plan_participants_crew_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM trip_plan_items i\n  WHERE ((i.id = trip_plan_participants.plan_id) AND authz.is_trip_crew(i.trip_id))))",
+      "withCheck": null
+    },
+    "public.trip_proposal_votes.trip_proposal_votes_crew_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM trip_proposals p\n  WHERE ((p.id = trip_proposal_votes.proposal_id) AND authz.is_trip_crew(p.trip_id))))",
+      "withCheck": null
+    },
+    "public.trip_reminders.trip_reminders_insert": {
+      "cmd": "insert",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": null,
+      "withCheck": "((user_id = auth.uid()) AND authz.is_trip_crew(trip_id))"
+    },
+    "public.trip_saved_places.trip_saved_places_insert": {
+      "cmd": "insert",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": null,
+      "withCheck": "((user_id = auth.uid()) AND authz.is_trip_crew(trip_id))"
+    },
+    "public.trip_subgroup_members.trip_subgroup_members_crew_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "(EXISTS ( SELECT 1\n   FROM trip_subgroups g\n  WHERE ((g.id = trip_subgroup_members.subgroup_id) AND authz.is_trip_crew(g.trip_id))))",
+      "withCheck": null
+    },
+    "public.trips.trips_client_scope": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": "(( SELECT authz.caller_in_good_standing() AS caller_in_good_standing) AND (NOT viewer_is_blocked(owner_id)) AND ((owner_id = auth.uid()) OR authz.is_trip_crew(id)))",
+      "withCheck": null
+    },
+    "public.user_availability.ua_trip_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "authz.shares_accepted_trip(user_id)",
+      "withCheck": null
+    },
+    "public.user_follows.user_follows_client_scope": {
+      "cmd": "select",
+      "mode": "restrictive",
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": "(( SELECT authz.caller_in_good_standing() AS caller_in_good_standing) AND (follower_id = auth.uid()) AND (NOT viewer_is_blocked(following_id)))",
+      "withCheck": null
+    },
+    "public.user_locations.loc_select": {
+      "cmd": "select",
+      "mode": "permissive",
+      "roles": [
+        "public"
+      ],
+      "using": "authz.can_see_location(auth.uid(), user_id)",
+      "withCheck": null
+    },
+    "storage.objects.client_files_good_standing_delete": {
+      "cmd": "delete",
+      "mode": "restrictive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "( SELECT authz.caller_in_good_standing() AS caller_in_good_standing)",
+      "withCheck": null
+    },
+    "storage.objects.client_files_good_standing_insert": {
+      "cmd": "insert",
+      "mode": "restrictive",
+      "roles": [
+        "authenticated"
+      ],
+      "using": null,
+      "withCheck": "( SELECT authz.caller_in_good_standing() AS caller_in_good_standing)"
+    },
+    "storage.objects.media_retention_namespace": {
+      "cmd": "all",
+      "mode": "restrictive",
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": "(split_part(name, '/'::text, 1) <> ALL (ARRAY['_retained'::text, '_recovered'::text, 'manual-captions'::text]))",
+      "withCheck": "(split_part(name, '/'::text, 1) <> ALL (ARRAY['_retained'::text, '_recovered'::text, 'manual-captions'::text]))"
+    },
+    "storage.objects.recording_original_delete": {
+      "cmd": "delete",
+      "mode": "restrictive",
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": "(NOT ((bucket_id = 'post-media'::text) AND (split_part(name, '/'::text, 2) = 'capture-stamps'::text)))",
+      "withCheck": null
+    },
+    "storage.objects.recording_original_insert": {
+      "cmd": "insert",
+      "mode": "restrictive",
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": null,
+      "withCheck": "(NOT ((bucket_id = 'post-media'::text) AND (split_part(name, '/'::text, 2) = 'capture-stamps'::text)))"
+    },
+    "storage.objects.recording_original_update": {
+      "cmd": "update",
+      "mode": "restrictive",
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": "(NOT ((bucket_id = 'post-media'::text) AND (split_part(name, '/'::text, 2) = 'capture-stamps'::text)))",
+      "withCheck": "(NOT ((bucket_id = 'post-media'::text) AND (split_part(name, '/'::text, 2) = 'capture-stamps'::text)))"
+    },
+    "storage.objects.rent_buddy_landmark_photos_private": {
+      "cmd": "all",
+      "mode": "restrictive",
+      "roles": [
+        "anon",
+        "authenticated"
+      ],
+      "using": "(bucket_id <> 'rent-buddy-landmarks'::text)",
+      "withCheck": "(bucket_id <> 'rent-buddy-landmarks'::text)"
+    }
+  }
+}
