@@ -236,6 +236,7 @@ describe('open → select reason → close → re-open: no stale state survives'
       await fireEvent.press(getByTestId('report-post-close'));
 
       // Re-open
+      await rerender(<ReportPostSheet postId="post-abc" visible={false} onClose={onClose} />);
       await rerender(
         <ReportPostSheet postId="post-abc" visible={true} onClose={onClose} />,
       );

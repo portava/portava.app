@@ -205,7 +205,10 @@ describe('a plan refresh while editing', () => {
     await act(async () => { finish(versioned); });
     expect(await screen.findByDisplayValue('Museum at noon')).toBeTruthy();
     expect(screen.getByDisplayValue('Meet outside')).toBeTruthy();
+    const asked = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     await fireEvent.press(screen.getByLabelText('Cancel item editing'));
+    await act(async () => { asked.mock.calls.at(-1)![2]!.find((b) => b.text === 'Stop')!.onPress!(); });
+    asked.mockRestore();
     expect(buffer.current).toBeNull();
   });
 

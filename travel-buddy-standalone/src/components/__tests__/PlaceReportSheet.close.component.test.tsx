@@ -8,6 +8,7 @@
  * Dismissal never submits. Both outcomes retain a closing screen.
  */
 import React from 'react';
+import { Alert } from 'react-native';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
 import { PlaceReportSheet } from '../PlaceReportSheet.tsx';
@@ -58,6 +59,11 @@ async function open() {
   return { ...spies, view };
 }
 
+/** Something was typed: the sheet asks first, and goes only with "Stop". */
+async function stopWriting(onClose: jest.Mock) {
+  expect(onClose).not.toHaveBeenCalled();
+  await act(async () => { jest.mocked(Alert.alert).mock.calls.at(-1)![2]!.find((b) => b.text === 'Stop')!.onPress!(); });
+}
 const close = () => screen.getByRole('button', { name: 'Close report' });
 
 async function toDetails() {
@@ -67,7 +73,8 @@ async function toDetails() {
   await fireEvent.changeText(screen.getByPlaceholderText('Describe the issue…'), 'synthetic place details');
 }
 
-beforeEach(() => { jest.clearAllMocks(); });
+beforeEach(() => { jest.clearAllMocks(); jest.spyOn(Alert, 'alert').mockImplementation(() => {}); });
+afterEach(() => { jest.mocked(Alert.alert).mockRestore(); });
 
 describe('PlaceReportSheet — close from each step', () => {
   it('closes from the category step without reporting', async () => {
@@ -84,6 +91,7 @@ describe('PlaceReportSheet — close from each step', () => {
     await toDetails();
     expectSeparateAction(close());
     await fireEvent.press(close());
+    await stopWriting(spies.onClose);
     expect(spies.onClose).toHaveBeenCalledTimes(1);
     expect(mockSubmit).not.toHaveBeenCalled();
     expect(spies.onReported).not.toHaveBeenCalled();
@@ -97,6 +105,7 @@ describe('PlaceReportSheet — close from each step', () => {
     const spies = await open();
     await toDetails();
     await fireEvent(modalHost(), 'requestClose');
+    await stopWriting(spies.onClose);
     expect(spies.onClose).toHaveBeenCalledTimes(1);
     expect(mockSubmit).not.toHaveBeenCalled();
     expect(spies.onReported).not.toHaveBeenCalled();

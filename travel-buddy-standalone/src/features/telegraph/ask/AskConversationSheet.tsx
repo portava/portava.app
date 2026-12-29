@@ -19,7 +19,7 @@
  *   - the request failed: the reason and Try again.
  */
 import React, { useState } from 'react';
-import { Pressable, Text, TextInput, View, ActivityIndicator, ScrollView } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
+import { Pressable, Text, TextInput, View, ActivityIndicator, ScrollView } from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../components/ui/Modal.tsx';
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
 import { askConversation, type TelegraphSearchError } from '../services/telegraphSearch.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts';
 import type { SearchHit } from '../types/index.ts';
@@ -88,12 +88,12 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
 
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeScrollView>
-      <Pressable accessible={false} style={sheet.overlay} onPress={onClose} />
+      <DraftDismiss accessible={false} style={sheet.overlay} onPress={onClose} />
       <View style={sheet.sheet} testID="telegraph-ask-sheet">
         <View style={sheet.handle} />
         <Text style={sheet.title}>Ask this conversation</Text>
         <Text style={sheet.sub}>Answers come only from messages you can see here.</Text>
-        <TextInput
+        <DraftInput
           value={question}
           onChangeText={setQuestion}
           onSubmitEditing={() => { void ask(); }}
@@ -155,9 +155,9 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
           </ScrollView>
         ) : null}
 
-        <Pressable style={sheet.secondaryBtn} onPress={onClose} accessibilityRole="button">
+        <DraftDismiss style={sheet.secondaryBtn} onPress={onClose} accessibilityRole="button">
           <Text style={sheet.secondaryLabel}>Close</Text>
-        </Pressable>
+        </DraftDismiss>
       </View>
     </KeyboardSafeScrollView></Modal>
   );

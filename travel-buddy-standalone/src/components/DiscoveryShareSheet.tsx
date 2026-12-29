@@ -17,7 +17,7 @@ import {
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
-import { Modal } from './ui/Modal.tsx';
+import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx';
 import { showAlert } from '../lib/showAlert.ts';
 import { Avatar } from './ui/Avatar.tsx';
 import {
@@ -351,7 +351,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-      <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={handleClose} />
+      <DraftDismiss accessible={false} style={StyleSheet.absoluteFill} onPress={handleClose} />
       <View style={s.sheet}>
         <View style={s.handle} />
 
@@ -363,9 +363,9 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
             </View>
             <Text style={s.title}>Share to Telegraph</Text>
           </View>
-          <Pressable onPress={handleClose} hitSlop={13} accessibilityRole="button" accessibilityLabel="Close share sheet">
+          <DraftDismiss onPress={handleClose} hitSlop={13} accessibilityRole="button" accessibilityLabel="Close share sheet">
             <X size={18} color={color.mute} />
-          </Pressable>
+          </DraftDismiss>
         </View>
 
         {/* Item preview */}
@@ -383,7 +383,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         )}
 
         {/* Caption */}
-        <TextInput
+        <DraftInput
           style={s.captionInput}
           placeholder="Add a note (optional)…" accessibilityLabel="Note (optional)"
           placeholderTextColor={color.mute}
@@ -419,7 +419,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
 
         {/* New Telegraph option — shown when not actively searching */}
         {!isSearchActive && (
-          <Pressable accessibilityRole="button"
+          <DraftDismiss accessibilityRole="button"
             style={s.newThreadRow}
             onPress={() => {
               // BUG CC/CD fix: defer navigation until after the sheet close animation.
@@ -433,7 +433,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
               <Text style={s.newThreadLabel}>New Telegraph</Text>
               <Text style={s.newThreadSub}>Start a new conversation</Text>
             </View>
-          </Pressable>
+          </DraftDismiss>
         )}
 
         {missing && !loadingThreads && <ChatsNotLoaded text={missing === 'all' && !threads.length ? 'Your chats could not be loaded.' : undefined} onRetry={() => { setLoadingThreads(true); void loadThreads(); }} />}

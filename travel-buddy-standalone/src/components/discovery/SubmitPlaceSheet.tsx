@@ -10,9 +10,9 @@
  */
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
-  View, Text, Pressable, TextInput, ScrollView, StyleSheet,
+  View, Text, Pressable, ScrollView, StyleSheet,
   ActivityIndicator,
-} from 'react-native'; import { Modal } from '../ui/Modal.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput, DraftEscapeView } from '../ui/Modal.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, MapPin, Star, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
@@ -178,23 +178,23 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
   };
 
   return (
-    <Modal
+    <Modal dirty={submitting ? false : undefined}
       visible={visible}
       animationType="slide"
       presentationStyle="pageSheet"
       onRequestClose={handleClose}
-    ><ClockRoom sheet />
+    ><ClockRoom sheet /><DraftChoices now={[placeType, category, rating, latText, lngText]} />
       <KeyboardSafeScrollView offset={insets.top}>
-        <View style={styles.container} accessibilityViewIsModal onAccessibilityEscape={handleClose}>
+        <DraftEscapeView style={styles.container} accessibilityViewIsModal onAccessibilityEscape={handleClose}>
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.headerLeft}>
               <MapPin size={18} color={color.signal} />
               <Text style={styles.title}>Share a Place</Text>
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close place submission" onPress={handleClose} style={styles.closeBtn} hitSlop={12}>
+            <DraftDismiss accessibilityRole="button" accessibilityLabel="Close place submission" onPress={handleClose} style={styles.closeBtn} hitSlop={12}>
               <X size={20} color={color.mute} />
-            </Pressable>
+            </DraftDismiss>
           </View>
 
           <Text style={styles.cityLabel}>
@@ -239,7 +239,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
 
               {/* Name */}
               <Text style={styles.label}>Name <Text style={styles.required}>*</Text></Text>
-              <TextInput
+              <DraftInput
                 style={styles.input}
                 value={name}
                 onChangeText={setName}
@@ -277,7 +277,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
 
               {/* Neighborhood */}
               <Text style={styles.label}>Neighborhood</Text>
-              <TextInput
+              <DraftInput
                 style={styles.input}
                 value={neighborhood}
                 onChangeText={setNeighborhood}
@@ -288,7 +288,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
 
               {/* Blurb */}
               <Text style={styles.label}>Description</Text>
-              <TextInput
+              <DraftInput
                 style={[styles.input, styles.multiline]}
                 value={blurb}
                 onChangeText={setBlurb}
@@ -301,7 +301,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
 
               {/* Note (personal tip) */}
               <Text style={styles.label}>Personal tip</Text>
-              <TextInput
+              <DraftInput
                 style={[styles.input, styles.multiline]}
                 value={note}
                 onChangeText={setNote}
@@ -314,7 +314,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
 
               {/* Tag */}
               <Text style={styles.label}>Tag</Text>
-              <TextInput
+              <DraftInput
                 style={styles.input}
                 value={tag}
                 onChangeText={setTag}
@@ -420,7 +420,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
               <View style={{ height: space.xxxl }} />
             </FormScrollView>
           )}
-        </View>
+        </DraftEscapeView>
       </KeyboardSafeScrollView>
     </Modal>
   );

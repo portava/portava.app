@@ -7,8 +7,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, Pressable, Switch,
-  TextInput, StyleSheet, ActivityIndicator, Alert,
-} from 'react-native'; import { Modal } from '../ui/Modal.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+  StyleSheet, ActivityIndicator, Alert,
+} from 'react-native'; import { Modal, DraftChoices, DraftInput, DraftDismiss } from '../ui/Modal.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { X, Shield, ChevronDown, ChevronUp, Info } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
@@ -343,6 +343,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
 
   return (
     <Modal visible={modalVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => { if (!saving) onClose(); }}><ClockRoom sheet />
+      {pendingTimer ? null : <DraftChoices now={[timerMinutes, escalationLevel, [...selectedContacts], liveShareEnabled, notifyHostEnabled, notifyTripCrewEnabled]} saved={[30, 0, [], false, false, false]} />}
       <KeyboardSafeScrollView offset={insets.top} style={styles.root}>
         {/* Header */}
         <View style={styles.header}>
@@ -350,9 +351,9 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
             <Shield size={20} color={color.deep} />
             <Text style={styles.title}>Safe Return</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close Safe Return setup" disabled={saving} onPress={onClose} hitSlop={12}>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close Safe Return setup" disabled={saving} onPress={onClose} hitSlop={12}>
             <X size={22} color={color.mute} />
-          </Pressable>
+          </DraftDismiss>
         </View>
 
         <FormScrollView
@@ -548,7 +549,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
 
           {/* Emergency note */}
           <Text style={styles.sectionLabel}>Emergency note (optional)</Text>
-          <TextInput
+          <DraftInput
             accessibilityLabel="Emergency note" editable={!saving}
             style={styles.noteInput}
             value={emergencyNote}

@@ -5,7 +5,7 @@
  * Visual language: document-styled cards with monospace stamp accents.
  * Passport numbers are NEVER stored — prominently noted on the add/edit form.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -16,7 +16,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Modal } from '../../../src/components/ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
+import { Modal, DraftDismiss } from '../../../src/components/ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { notDone } from '../../../src/lib/notDone';
 import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { useFocusEffect } from 'expo-router';
@@ -189,9 +189,9 @@ function CountrySelectorModal({ visible, onSelect, onClose }: CountrySelectorPro
         {/* Header */}
         <View style={cs.header}>
           <Text style={cs.title}>Select Country</Text>
-          <Pressable accessibilityRole="button" style={cs.closeBtn} onPress={onClose} hitSlop={10} accessibilityLabel="Close">
+          <DraftDismiss accessibilityRole="button" style={cs.closeBtn} onPress={onClose} hitSlop={10} accessibilityLabel="Close">
             <X size={20} color={PP.ink} />
-          </Pressable>
+          </DraftDismiss>
         </View>
 
         {/* Search */}
@@ -277,7 +277,7 @@ interface PassportFormProps {
 function PassportFormModal({ visible, initial, editingId, onSave, onClose }: PassportFormProps) {
   const insets = useSafeAreaInsets(); const [form, setForm] = useState<FormState>(initial);
   const [showCountrySelector, setShowCountrySelector] = useState(false);
-  const [saveState, setSaveState] = useState<SaveState>('idle');
+  const [saveState, setSaveState] = useState<SaveState>('idle'); const opening = useRef(0);
 
   // Sync when the modal re-opens with new initial values
   useEffect(() => {
@@ -285,6 +285,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
       setForm(initial);
       setSaveState('idle');
     }
+    return () => { opening.current += 1; };
   }, [visible, initial]);
 
   const isAdd = editingId === null;
@@ -296,20 +297,21 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
       Alert.alert('Select a country', 'Please choose the issuing country for this passport.');
       return;
     }
-    setSaveState('saving');
+    setSaveState('saving'); const mine = opening.current; // a form opened after this one is not closed by it
     try {
       await onSave(form, editingId);
+      if (mine !== opening.current) return;
       setSaveState('saved');
-      setTimeout(onClose, 800);
+      setTimeout(() => { if (mine === opening.current) onClose(); }, 800);
     } catch {
-      setSaveState('error');
+      if (mine === opening.current) setSaveState('error');
     }
   };
 
   return (
     <>
       <Modal
-        visible={visible}
+        visible={visible} keepsText={saveState === 'saved'}
         animationType="slide"
         presentationStyle="pageSheet"
         onRequestClose={onClose}
@@ -318,9 +320,9 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
           {/* Header */}
           <View style={fm.header}>
             <Text style={fm.title}>{isAdd ? 'Add Passport' : 'Edit Passport'}</Text>
-            <Pressable accessibilityRole="button" style={fm.closeBtn} onPress={onClose} hitSlop={10} accessibilityLabel="Close">
+            <DraftDismiss accessibilityRole="button" style={fm.closeBtn} onPress={onClose} hitSlop={10} accessibilityLabel="Close">
               <X size={20} color={PP.ink} />
-            </Pressable>
+            </DraftDismiss>
           </View>
 
           <FormScrollView sheetTop={insets.top} contentContainerStyle={fm.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>

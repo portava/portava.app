@@ -7,9 +7,9 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, FlatList, Pressable, TextInput,
+  View, Text, FlatList, Pressable,
   StyleSheet, ActivityIndicator, Alert, RefreshControl, ScrollView,
-} from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftChoices, DraftInput, DraftDismiss } from '../../../src/components/ui/Modal.tsx';
 import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { ArrowLeft, Check, X, Clock, Eye } from 'lucide-react-native';
@@ -204,7 +204,7 @@ export default function AdminApplicationsScreen() {
 
   // Over an open application the form lies inside its sheet: an iPhone does not bring up a second sheet beside an open one.
   const decisionForm = actionTarget ? (
-    <Modal visible transparent animationType="fade" onRequestClose={() => setActionTarget(null)}><KeyboardSafeScrollView>
+    <Modal visible dirty={saving ? false : undefined} transparent animationType="fade" onRequestClose={() => setActionTarget(null)}><DraftChoices now={approvedCategories} /><KeyboardSafeScrollView>
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>
@@ -231,7 +231,7 @@ export default function AdminApplicationsScreen() {
             </>
           )}
 
-          <TextInput
+          <DraftInput
             style={modal.input}
             placeholder="Review notes (optional)" accessibilityLabel="Review notes (optional)"
             placeholderTextColor={color.mute}
@@ -241,9 +241,9 @@ export default function AdminApplicationsScreen() {
             numberOfLines={3}
           />
           <View style={modal.actions}>
-            <Pressable accessibilityRole="button" style={[modal.btn, modal.cancel]} onPress={() => setActionTarget(null)}>
+            <DraftDismiss accessibilityRole="button" style={[modal.btn, modal.cancel]} onPress={() => setActionTarget(null)}>
               <Text style={modal.cancelText}>Cancel</Text>
-            </Pressable>
+            </DraftDismiss>
             <Pressable accessibilityRole="button" accessibilityLabel="Confirm" accessibilityState={{ busy: saving }} style={[modal.btn, modal.confirm]} onPress={confirmAction} disabled={saving}>
               {saving ? <ActivityIndicator color={color.onInk} size="small" /> : <Text style={modal.confirmText}>Confirm</Text>}
             </Pressable>

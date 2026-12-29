@@ -11,7 +11,7 @@ import React, { useState, useCallback } from 'react';
 import {
   View, Text, ScrollView, Pressable, TextInput,
   StyleSheet, ActivityIndicator, AccessibilityInfo, Platform,
-} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { ClockRoom } from './ui/ClockRoom.tsx';
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from './ui/Modal.tsx'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { X, Route, Trash2, MapPin, ChevronRight, Plus } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, icon } from '../theme/tokens.ts';
@@ -268,16 +268,16 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
 
   return (
     <>
-      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
+      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet /><DraftChoices now={[order.map((s) => s.id), routeStyle, startPin, endPin]} />
         <KeyboardSafeScrollView offset={insets.top} style={styles.root}>
           <View style={styles.header}>
             <View style={styles.headerLeft}>
               <Route size={20} color={color.deep} />
               <Text style={styles.headerTitle}>Build Route</Text>
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close route builder" onPress={onClose} hitSlop={12}>
+            <DraftDismiss accessibilityRole="button" accessibilityLabel="Close route builder" onPress={onClose} hitSlop={12}>
               <X size={22} color={color.mute} />
-            </Pressable>
+            </DraftDismiss>
           </View>
           <View accessibilityLiveRegion={Platform.OS === 'web' ? 'polite' : 'none'}>
             {withdrawn > 0 && <Text style={styles.withdrawnNotice}>{withdrawnNotice(withdrawn)}</Text>}
@@ -285,7 +285,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
 
           <ScrollView style={styles.body} contentContainerStyle={{ paddingBottom: 48 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             <Text style={styles.sectionLabel}>Route name (optional)</Text>
-            <TextInput
+            <DraftInput
               style={styles.nameInput}
               value={title}
               onChangeText={setTitle}
