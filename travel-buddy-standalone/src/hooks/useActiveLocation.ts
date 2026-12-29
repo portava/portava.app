@@ -31,7 +31,7 @@ import {
   type CoordsPrecision,
 } from './activeLocation.state';
 import { _loadHomeFromProfile } from './activeLocation.homeProfile.ts'; import { answerPermissionWith, notePositionHeld } from './positionHeld.ts'; import { telegraphRealtime } from '../services/telegraphRealtimeService.ts';
-import { decisionsOf, holdsCity, inTurn, keepUnsent, nothingUnsent, readUnsent, settleUnsent, stillKept, stillUnsent, unsentBody, unsentCity, without, withUnsent, type ServerReading, type UnsentLocation } from './activeLocation.unsent.ts';
+import { decisionsOf, holdsCity, inTurn, keepUnsent, nothingUnsent, readUnsent, sendPosition, settleUnsent, stillKept, stillUnsent, switchedOffAgo, unsentBody, unsentCity, without, withUnsent, type ServerReading, type UnsentLocation } from './activeLocation.unsent.ts';
 // ── Types ────────────────────────────────────────────────────────────────────
 
 export type PermissionStatus = 'unknown' | 'prompt' | 'granted' | 'denied' | 'unavailable';
@@ -493,7 +493,11 @@ async function saveInTurn(read: LocationRead, next: (now: UnsentLocation) => { b
   const { account } = read;
   if (account) await inTurn(account, async () => {
     const save = next(await readUnsent(account));
-    if (save && await saveLocationToApi(save.body, read)) await settleUnsent(account, save.heard, save.body);
+    if (!save) return;
+    const { coords } = save.body as { coords?: object | null }; // null: a withdrawal, none: only a city
+    const heard = coords ? await sendPosition(account, () => saveLocationToApi(save.body, read))
+      : await saveLocationToApi(coords === null ? { ...save.body, ...switchedOffAgo(account) } : save.body, read);
+    if (heard) await settleUnsent(account, save.heard, save.body);
   });
 }
 

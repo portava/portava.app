@@ -48,8 +48,14 @@ const base = process.env.EXPO_PUBLIC_API_BASE_URL;
 let offline = false;
 let serverDate: string | undefined;
 let connection: ((status: RealtimeStatus) => void) | undefined;
+/** The clock that only goes forward. Between two tests so much passes that no request of the one can still count in the next. */
+const steady = performance.now.bind(performance);
+let passed = 0;
+performance.now = () => steady() + passed;
+afterAll(() => { performance.now = steady; });
 
 beforeEach(async () => {
+  passed += 3_600_000;
   await AsyncStorage.clear();
   await forgetUnsentCity('first'); // also what the app remembers of the test before
   offline = false;
@@ -537,7 +543,7 @@ describe('what the server did not hear', () => {
     offline = false;
     stored = { coords: fix, manualCity: 'Lima', manualSelectedAt: ago(-1), lastKnownAt: ago(10), updatedAt: ago(-1) };
     await connected();
-    await waitFor(() => expect(writes).toEqual([{ coords: null, permissionStatus: 'denied' }]));
+    await waitFor(() => expect(writes).toEqual([{ coords: null, permissionStatus: 'denied', switchedOffAgoMs: expect.any(Number) }]));
   });
 
   it('forgets a kept city once the phone was located, also when that could not be saved', async () => {
@@ -846,6 +852,89 @@ describe('what the server did not hear', () => {
     });
   });
 
+  describe('tells how long ago the permission went, so that a position asked for since then counts', () => {
+    const pause = () => act(async () => { await new Promise(done => { setTimeout(done, 20); }); });
+    const deny = async () => { perm.mockResolvedValue('denied'); await goAway(); await comeBack(); await pause(); };
+    const goneFor = (at = 0) => (writes[at] as { switchedOffAgoMs?: number }).switchedOffAgoMs;
+
+    it('when the withdrawal was kept and the permission is back', async () => {
+      const hook = await withdrawOffline();
+      passed += 40_000;
+      perm.mockResolvedValue('granted');
+      offline = false;
+      await connected();
+      await act(async () => { await hook.result.current.requestLocation(); });
+      expect(writes).toEqual([
+        expect.objectContaining({ coords: null, permissionStatus: 'granted' }), expect.objectContaining({ source: 'gps_fresh' })]);
+      expect(goneFor()).toBeGreaterThanOrEqual(40_000);
+      expect(goneFor()).toBeLessThan(60_000);
+      expect((writes[1].coords as { askedAgoMs: number }).askedAgoMs).toBeLessThan(20_000);
+    });
+
+    it('when the withdrawal waited for a save before it', async () => {
+      const hook = await mount();
+      const sending = holdFirst('POST');
+      let choice!: Promise<void>;
+      await act(async () => { choice = hook.result.current.setManualCity(porto); });
+      await sending.held();
+      await act(async () => { void hook.result.current.refreshLocation(); perm.mockResolvedValue('denied'); });
+      await pause();
+      passed += 8_000;
+      await sending.release();
+      await act(async () => { await choice; });
+      await waitFor(() => expect(writes).toHaveLength(2));
+      expect(writes[1]).toMatchObject({ coords: null, permissionStatus: 'denied' });
+      expect(goneFor(1)).toBeGreaterThanOrEqual(8_000);
+    });
+
+    it('but not from before the answer to a position that was on its way then', async () => {
+      const hook = await mount();
+      const sending = holdFirst('POST');
+      let located!: Promise<void>;
+      await act(async () => { located = hook.result.current.requestLocation(); });
+      await sending.held();
+      await deny();
+      passed += 8_000; // it can have reached the server only now
+      await sending.release();
+      await act(async () => { await located; });
+      await waitFor(() => expect(writes).toHaveLength(2));
+      expect(writes[1]).toEqual(withdrawn);
+      expect(goneFor(1)).toBeLessThan(8_000);
+    });
+
+    it('nor while a position from before it that got no answer can still arrive', async () => {
+      const hook = await mount();
+      offline = true;
+      await act(async () => { await hook.result.current.requestLocation(); });
+      await deny();
+      passed += 60_000;
+      const answer = jest.mocked(fetch).getMockImplementation()!;
+      jest.mocked(fetch).mockImplementation(async (url, options) => {
+        const said = await answer(url, options);
+        return options?.method === 'POST' ? { ok: false, status: 503, json: async () => ({}) } as Response : said;
+      });
+      offline = false;
+      await connected();
+      await waitFor(() => expect(writes).toEqual([withdrawn]));
+      expect(writes[0]).not.toHaveProperty('switchedOffAgoMs');
+      await pause();
+      passed += 90_000;
+      await connected();
+      await waitFor(() => expect(writes).toHaveLength(2));
+      expect(goneFor(1)).toBeGreaterThanOrEqual(30_000);
+      expect(goneFor(1)).toBeLessThan(60_000);
+    });
+
+    it('whatever the clock of the phone is set to meanwhile', async () => {
+      await withdrawOffline();
+      const ahead = Date.now() + 86_400_000;
+      offline = false;
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(ahead);
+      try { await connected(); await waitFor(() => expect(writes).toEqual([withdrawn])); } finally { clock.mockRestore(); }
+      expect(goneFor()).toBeLessThan(60_000);
+    });
+  });
+
   it.each(['another screen', 'a later start'])('withdraws a position with a time ahead of the clock that this phone saved: %s', async who => {
     const first = await mount();
     const measured = Date.now() + 120_000;
@@ -920,7 +1009,7 @@ describe('what the server did not hear', () => {
     offline = false;
     stored = { source: 'none', coords: null, manualCity: null, manualSelectedAt: ago(60), lastKnownAt: ago(10), updatedAt: ago(-5) };
     await connected();
-    await waitFor(() => expect(writes).toEqual([{ source: 'none', coords: null, permissionStatus: 'denied' }]));
+    await waitFor(() => expect(writes).toEqual([{ source: 'none', coords: null, permissionStatus: 'denied', switchedOffAgoMs: expect.any(Number) }]));
     expect(await kept()).toBe('');
   });
 
