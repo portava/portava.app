@@ -3221,7 +3221,7 @@
         "artifacts/api-server/src/test/compassDecisionActions.test.ts": "c9969c47c1faba9601c1e0b786dce618729cc3bd",
         "artifacts/api-server/src/test/compassPlatformChain.test.ts": "227366146720e05cea0f7e89bbbe92aa1a918727",
         "artifacts/api-server/src/compass/CompassLiveConstraints.ts": "abe86cf84321da26edd11c0bb816d040a264ba4c",
-        "artifacts/api-server/src/test/compass-ask.test.ts": "338d814de256ec3f0d7f2abc960871cbcba1d631",
+        "artifacts/api-server/src/test/compass-ask.test.ts": "55e538cfdd138445de7f0e75ad93c738ae4a94d6",
         "artifacts/api-server/src/test/compassTripProjectionReads.test.ts": "61bff2a0764594e5a9c1470dc4a965025069f039"
       },
       "review20261216ChatSuggestions": "CTG-06 keeps the same conversation permission owner. Encrypted and unknown threads are withheld before context or intent is used. No Compass tool, consent rule or ranking mode changed. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -3307,7 +3307,8 @@
       "reviewDec30LiveClaimRead": "Five Compass components read live claims directly. A page carrying a live read time requires a fresh release check before reuse. Uncertain release history prevents reuse. CX-09 and CX-13 stand.",
       "reviewDec30JoinedSources": "Feed, page, pipeline and session changes concern freshness or logging. The traveller checks retain identity-only results and mutual sharing remains required. The decision and platform tests cover actions and gates. The tool implementation stays open for CR-05.",
       "reviewDec30AdditionalSources": "CX-09 also depends on the constraint stage. It clears the remembered releases before building a stored page or notice. The existing gates still decide whether the stage may use live claims.",
-      "reviewDec30CompassTrips": "CR-05 and CPV2-10. The trip title, decision place name and action text are wrapped for the model. The route removes the markers from the visible action label. Tests exercise the normal and fallback trip titles, decision output and visible label. The same traveller and access checks apply."
+      "reviewDec30CompassTrips": "CR-05 and CPV2-10. The trip title, decision place name and action text are wrapped for the model. The route removes the markers from the visible action label. Tests exercise the normal and fallback trip titles, decision output and visible label. The same traveller and access checks apply.",
+      "reviewDec30CompassLabels": "CR-05 and CPV2-10. The Compass request test compares every returned label with the expected one-item list. It catches retained text markers, missing actions and extra actions. Route behavior and grades are unchanged."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
@@ -9985,7 +9986,7 @@
         "artifacts/api-server/src/lib/postReleaseEffects.ts": "25e2e740fc68fb3115c2d685e3b9481c14315814",
         "artifacts/api-server/src/services/safeReturn/SafeReturnStartAward.ts": "64a68460be73d985005f0a1d0ea65b28429b146d",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
-        "artifacts/api-server/src/test/compass-ask.test.ts": "338d814de256ec3f0d7f2abc960871cbcba1d631"
+        "artifacts/api-server/src/test/compass-ask.test.ts": "55e538cfdd138445de7f0e75ad93c738ae4a94d6"
       },
       "review20261217StartReceipt": "Only the reviewed timer start changed. Safe Return stamp and memory behavior are unchanged.",
       "review20261113Activation": {
@@ -10120,7 +10121,8 @@
       "reviewDec29Local160": "The share gate test ages Alice relative to its test clock. This does not change which media or routes a share can read.",
       "reviewDec29AdditionalInputs": "The memory action fixture moves the trip to a future year. The guard test masks only quoted comparison strings in the exact reviewed 4500 source and rejects changes to the block.",
       "reviewDec30JoinedSources": "Refreshing releases for Ask and stored tool results leaves the Memory fallback, access rules and audience unchanged. Compass separately tracks the handling of user text.",
-      "reviewDec30CompassTrips": "The trip and decision tools mark member text before the model sees it. The action parser and its test remove those marks for display. Memory fallback eligibility, the fact sources and the audience are unchanged."
+      "reviewDec30CompassTrips": "The trip and decision tools mark member text before the model sees it. The action parser and its test remove those marks for display. Memory fallback eligibility, the fact sources and the audience are unchanged.",
+      "reviewDec30CompassLabels": "The Compass request test now checks the complete visible label list. This adds no Memory data to the fixture and leaves Memory eligibility, audience and fallback rules unchanged."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",
