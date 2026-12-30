@@ -1,5 +1,30 @@
 # Evidence provenance
 
+## Local replay of December 30, through 4492
+
+All eight orders ran on new local servers, PostgreSQL 16.15 and 17.11, with the migrations of commit `8ab2d7050b` and PR 827 at `6417cb3cc`. The comparison files in this folder come from this replay. Those that differ on 17 are in `pg17/`. No hosted run has confirmed them yet, and `shared-ci` is only the name of an order here. The sections below keep the numbers of their own dates, and the CSV files that they describe are in the history of this repository.
+
+| Order | Receipts | Final checks, failed / checked | Last apply, failed / checked |
+| --- | --- | --- | --- |
+| `release` | 1,103 | 1 / 910 | 0 / 41 |
+| `pr827` | 954 | 3 / 841 | 0 / 3 |
+| `pr827-first` | 1,220 | 1 / 1,003 | 0 / 131 |
+| `shared-ci` | 1,220 | 1 / 1,003 | 0 / 131 |
+| `release-first` | 1,220 | 5 / 1,003 | 0 / 90 |
+| `merged` | 1,220 | 1 / 1,003 | 0 / 130 |
+| `shared-ci-4383`, the control | 1,220 | 3 / 1,003 | 0 / 131 |
+
+The final checks are those of both histories together, on 16. PostgreSQL 17 checks one more, that of 2490, and fails the same ones. The eighth order, `planner-command`, ran the planner's own command and ended like `merged`.
+
+- **The failures are the known ones.** 3675 meets a synthetic row on every order. On `release-first` 4047 runs after 4399 and opens two media descriptions again. The control with 4383 breaks two retention checks. `pr827` alone misses files of release.
+- **[overlaps.csv](overlaps.csv) grew from 2,261 to 3,013 rows.** 756 rows are new, for 189 objects on each of the four mixed orders, and the four orders agree on every one. Four of them take the place of an earlier row, that of `trip_kernel_execute`, which 4473 and 4474 also change. 4475 and 4481 change functions that files of PR 827 had set: `memory_kernel_execute`, `guard_memory_tag_approval`, `memory_item_source_ready` and `postcard_canonical_lifecycle_ready`. Some of the new rows belong to 4467 to 4472, because the earlier file was made with older texts of these.
+- **[verifier.csv](verifier.csv) has a control for each of the 64 files from 4407 on,** and the check noticed each one. The other changed lines carry the new range in their text or count more checks.
+- **[final-checks.csv](final-checks.csv)** changed only in the five lines that count the last apply.
+- **[rollback.csv](rollback.csv)** has one row for each of the 147 pending files. The first 129 have the results of December 28. That record is [rollback-through-4472.csv](rollback-through-4472.csv).
+- **Every other comparison file came out as it was.**
+- **[run-again.csv](run-again.csv)** now comes from the `merged` order through 4492. It was the same on both versions, apart from the one number of 4399 that the record of December 27 names as well: 676 table rights stay closed on 16 and 674 on 17. The rows that it had before have not changed. Of the 24 new files only 4471 refuses a second run by hand, because 4473 and 4474 have changed its function since.
+- **[written-orders.csv](written-orders.csv)** came out as recorded on December 29, on both versions.
+
 ## Local comparison on December 28 through 4472
 
 The [combined plan](../dec28-combined.md) adds six migrations. The two clean histories have the same inputs as the comparison at `414209b085`. The five mixed histories were replayed locally on PostgreSQL 17.11. The shared order also ran on PostgreSQL 16.15. A local order named `shared-ci` describes the sequence of files and supplies no hosted CI result.
@@ -16,7 +41,7 @@ The existing 3675 check still finds an extra synthetic memory edge. In release-f
 
 [Overlaps](overlaps.csv) grew from 2,085 to 2,261. All 176 additions come from 4467–4472, with one existing trip function also updated in each of four orders. [Verifier results](verifier.csv) include all 46 follow-up controls. Both PostgreSQL versions passed all 99 last-batch checks after backup restoration and reapplication. Run the verifier against the intended deployment database before drawing conclusions about that database.
 
-[written-orders.csv](written-orders.csv) was recorded again on December 29 with 4474, 4473 and 4471 in both orders, on the `merged` order through 4485 and PostgreSQL 16.15 only. Updates after 4485 were not in that run. The record of December 27, from `shared-ci` and `pr827-first` on 16 and 17 and without 4471, is in the history of this repository. `run-again.csv` still ends at 4462.
+`written-orders.csv` was recorded again on December 29 with 4474, 4473 and 4471 in both orders, on the `merged` order through 4485 and PostgreSQL 16.15 only. Updates after 4485 were not in that run. The record of December 27, from `shared-ci` and `pr827-first` on 16 and 17 and without 4471, is in the history of this repository. `run-again.csv` ended at 4462 then.
 
 ## December 21 combined replay through 4406
 
@@ -37,7 +62,7 @@ One expected result in `verifier.csv` deliberately tightens the hosted result. T
 
 ### Local replay of December 27, through 4462
 
-The CSV files in this folder now come from the eight orders on local PostgreSQL 16.15, and those in `pg17/` from PostgreSQL 17.11, at release `eb05f581e` and PR 827 `6417cb3cc`. The comparison on 17 found no other difference. No hosted run has confirmed them yet. The sections below keep the numbers of their own dates, and the CSV files they describe are in the history of this repository.
+The CSV files in this folder came at that time from the eight orders on local PostgreSQL 16.15, and those in `pg17/` from PostgreSQL 17.11, at release `eb05f581e` and PR 827 `6417cb3cc`. The comparison on 17 found no other difference. No hosted run has confirmed them yet. The sections below keep the numbers of their own dates, and the CSV files they describe are in the history of this repository.
 
 | Order | Receipts | Final checks, failed / checked | Last apply, failed / checked |
 | --- | --- | --- | --- |
@@ -52,8 +77,8 @@ The CSV files in this folder now come from the eight orders on local PostgreSQL 
 - The one failure on every order is 3675, which meets a synthetic row. `release-first` fails four more, because 4047 runs after 4399 there and opens two media description columns again. `pr827` alone fails two of release's assertions about files that it does not have.
 - `overlaps.csv` grew from 81 to 2,085 rows. `release` ends at 4406, so every object of 4407 and later counts as "changed only in the hybrid". For the new rows all four mixed orders agree.
 - `files-release.csv` changed only in the row of 4395, which was revised on purpose after December 21.
-- `rollback.csv` has one row for each of the 123 pending files. The record of December 21 is [rollback-through-4406.csv](rollback-through-4406.csv), and the plan of that day is still tested against it.
-- [run-again.csv](run-again.csv) comes from [run-again-and-return.mjs](../run-again-and-return.mjs). It is the same for `shared-ci` and `pr827-first` on both versions, apart from one number in the row of 4399: 676 table rights stay closed on 16, as recorded, and 674 on 17. The last three columns name what a rollback leaves in place: what its file had added, what its file had changed or removed, and what the script itself did beyond that. Nine scripts leave something. A list of more than 100 facts is given as counts.
+- `rollback.csv` had one row for each of the 123 pending files. The record of December 21 is [rollback-through-4406.csv](rollback-through-4406.csv), and the plan of that day is still tested against it.
+- [run-again.csv](run-again.csv) came from [run-again-and-return.mjs](../run-again-and-return.mjs). It was the same for `shared-ci` and `pr827-first` on both versions, apart from one number in the row of 4399: 676 table rights stay closed on 16, as recorded, and 674 on 17. The last three columns name what a rollback leaves in place: what its file had added, what its file had changed or removed, and what the script itself did beyond that. Nine scripts leave something. A list of more than 100 facts is given as counts.
 - `written-orders.csv` came from the same runs and was the same in all four. It had every step of the two orders that guides write down.
 - [run-again-without-rows-2026-12-27.csv](run-again-without-rows-2026-12-27.csv) is the same script with `--from 4318`, on `shared-ci` without the synthetic rows, on PostgreSQL 16.15. All 121 files went back, 4387 together with 4362. The last row holds what differed after the planner had put 117 files back.
 
@@ -70,6 +95,7 @@ The local replay of December 18 follows [decision D1](#decision-d1-through-4390)
 | `control-4383.csv` | The only facts that running 4383 may change. The control order `shared-ci-4383` has to show exactly these | Both versions, locally, before D1. It was called `proposal-g.csv` then |
 | `service-boundary.csv`, `service-dependants.csv` | What the server role can and cannot do on every order, and the code that uses the limited tables (decision D1) | PostgreSQL 17.11 only so far |
 | `final-checks-before-successors.csv` | The final checks before release's planner knew PR 827's files. Kept for comparison. Nothing reads it | PostgreSQL 17.11 only |
+| `rollback-through-4472.csv`, also in `pg17/` | The rehearsal of December 28 with the 129 files through 4472. The test of the local record reads it | PostgreSQL 16.15 and 17.11 locally |
 | `rollback-through-4462.csv`, also in `pg17/` | The rehearsal of December 27 and 28 with the 123 files through 4462. The test of the proposal of December 27 reads it | PostgreSQL 16.15 and 17.11 locally |
 | `rollback-through-4406.csv`, also in `pg17/` | The rehearsal of December 21. The test of the December 21 plan reads it | GitHub Actions on 16 and 17 |
 | `rollback-through-4384.csv` | An older rehearsal, kept for comparison. Nothing reads it | PostgreSQL 16.15 locally |

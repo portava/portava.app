@@ -218,7 +218,8 @@ const SCOPE = [
 
 // Constraints that a migration takes away where a database has them. No committed file ever makes one, so a replay
 // cannot show that it is gone, and this list has to be written by hand. (A retired trigger needs no line: every trigger
-// of a table in the scope is compared.)
+// of a table in the scope is compared.) The key rent_buddy_city_restrictions_city_category_key, which 4482 replaces, is
+// not one of these: the baseline makes it, and verify-target.sql stops when it is there after 4482.
 const RETIRED = [
   ['constraint', 'public.rent_buddy_bookings.rb_accepted_slot_overlap', '393', '4468'],
 ];
@@ -432,7 +433,8 @@ process.stdout.write(`-- verify-target-catalog.sql: read-only comparison of the 
 --   rows, feature flags and receipts; verify-target.sql reads receipts and flags
 --   the PostgreSQL 17 privilege MAINTAIN, which PostgreSQL 16 does not have
 -- PostgreSQL keeps the brackets of a trigger's condition as it first read them. In a database that was
--- restored from a dump, rab_package_retires_offers therefore differs, by brackets only.
+-- restored from a dump, rab_package_retires_offers and telegraph_conversation_snapshot_on_update
+-- therefore differ, by brackets only.
 -- An object whose name a function puts together while it runs cannot be found, and would be missing.
 --
 -- Output: one STOP line per difference, then one RESULT line. psql exits 0 for OK, and 3 for STOP

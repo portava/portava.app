@@ -12,12 +12,12 @@ ROOT = HERE.parents[2]
 CROSS = Path("docs/qualification/migration-crosswalk-dec18")
 MIG = Path("artifacts/api-server/src/migrations")
 UNDO = Path("db/rollback")
-FORWARD_PIN = "1309019268921ca907a99987d322b2f462bab2e8062fd4400d32196d9c5ff18f"
-ROLLBACK_PIN = "40352f92b04a6b3fd2c498e36be0cdfc51943bb2e55949501a3998fd0d9b858f"
-RESTORE_PIN = "824641306f1d6dc7cddf115620966b811fc6a81e9240ba433d299039ff14d52c"
+FORWARD_PIN = "e1e5e81ee102ceaf4ee2111c09fe8142376054144ca3a106119ad533c45d6a92"
+ROLLBACK_PIN = "ca1d58984a82331f441805466205caf52a02e3e6823d9536e683435a03430a97"
+RESTORE_PIN = "f0f6b34c13b1694d46d1dba76b0320fecc9f8a6e12e8915e8a06844df899639f"
 INVENTORY = {
-    MIG: "a082338d8f88ebb2e4fa050ce3bd1572b78d4c68290cfb465c2fbd9887cef9cf",
-    UNDO: "46748624349289523d6c3b93ec0ee4a39f198bb2c3be42fafd0905f557422a93",
+    MIG: "e629ba6f8d590ad11eecc00860f3b42e1148bc686041490dd31ccdb6c2e6474f",
+    UNDO: "4672d8bc30c36f520a19788d6c34460065896b76d72e085ecbbecbb8fe3a1f36",
 }
 
 
@@ -44,14 +44,14 @@ def inspect(root=ROOT, read=None):
     rows = list(csv.DictReader(io.StringIO(csvdata.decode())))
     names = [row["migration"] for row in rows]
     files = [row["rollback_file"] for row in rows]
-    if len(names) != 129 or len(set(names)) != 129 or set(files) != set(reverse) or len(reverse) != 128:
+    if len(names) != 147 or len(set(names)) != 147 or set(files) != set(reverse) or len(reverse) != 146:
         raise ValueError("plan membership")
     pair = [r["migration"][:4] for r in rows if files.count(r["rollback_file"]) > 1]
     if pair != ["4362", "4387"]:
         raise ValueError("unexpected rollback pairing")
     errors = []
     # A new number outside the old plan also needs review, even when it
-    # doesn't conflict with a number in the approved 129.
+    # doesn't conflict with a number in the 147 of the record.
     for directory, digest in INVENTORY.items():
         listing = sorted(p.name for p in (root / directory).glob("*.sql"))
         if sha256("\n".join(listing).encode()).hexdigest() != digest:

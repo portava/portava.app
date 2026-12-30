@@ -80,6 +80,8 @@ for (const f of joint) for (const { kind, key, op } of f.changes) {
 const objects = [...lastFile].map(([k, file]) => [file, ...k.split('\t'), factHash(k)]);
 // What a file takes away where a database has it. No committed file makes these, so no replay can show them, and the
 // list is written by hand. Once the file is recorded, the object has to be gone.
+// rent_buddy_city_restrictions_city_category_key, which 4482 replaces, needs no line: the baseline makes it, so the replay
+// sees it go and it stands with the objects above already.
 const RETIRED = [
   ['4468', 'constraint', 'public.rent_buddy_bookings.rb_accepted_slot_overlap'],
   ['4472', 'trigger', 'public.rent_buddy_reviews.rb_set_review_deadline'],

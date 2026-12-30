@@ -1,11 +1,11 @@
 # What the two target checks print on a complete local database
 
-Use this to compare a target after a rollout. It is a local result of December 28, 2026, through 4472, with synthetic data only. **No hosted database was read, and nothing here says that a target was checked.**
+Use this to compare a target after a rollout. It is a local result of December 30, 2026, through 4492, with synthetic data only. **No hosted database was read, and nothing here says that a target was checked.**
 
 | Check | Result on the local replay |
 | --- | --- |
 | [verify-target.sql](verify-target.sql) | `RESULT \| REVIEW \| 0 stop, 1 review` |
-| [verify-target-catalog.sql](verify-target-catalog.sql) | `RESULT \| OK \| 0 differences; 2120 facts of 361 objects compared; portava_local, PostgreSQL 16.15 (Homebrew), as postgres` |
+| [verify-target-catalog.sql](verify-target-catalog.sql) | `RESULT \| OK \| 0 differences; 3336 facts of 575 objects compared; portava_local, PostgreSQL 16.15 (Homebrew), as postgres` |
 | [discovery-community-catalog.sql](../discovery-community-catalog.sql) | [its whole output](../discovery-community-catalog.local-4462.txt) |
 
 The one `REVIEW` is expected on a complete target. 4054 takes the access to `ranking_debug_samples` away, and [decision D1](README.md#decision-d1-the-four-server-permissions) leaves 4383 out.
@@ -13,28 +13,28 @@ The one `REVIEW` is expected on a complete target. 4054 takes the access to `ran
 ## How the database was made
 
 1. `artifacts/api-server/scripts/local-db/up.sh` with `LOCAL_DB_TO=4044` built the baseline and the shared history on a new PostgreSQL 16.15 cluster with pg_cron.
-2. `replay.mjs merged` applied the 53 files of PR 827 at `6417cb3cc` and the 247 release files through 4472 with the planner's own functions, in filename order, and recorded each one in the ledger. `CROSSWALK_FIXTURE=off`, so there were no synthetic payouts. 4383 was left out, as D1 says. The migrations are those of commit `84bc42edd4`.
+2. `replay.mjs merged` applied the 53 files of PR 827 at `6417cb3cc` and the 265 release files through 4492 with the planner's own functions, in filename order, and recorded each one in the ledger. `CROSSWALK_FIXTURE=off`, so there were no synthetic payouts. 4383 was left out, as D1 says. The migrations are those of commit `8ab2d7050b`.
 3. The first two checks then ran with `psql -X -v ON_ERROR_STOP=1 -f <file>`.
 
-The line of `verify-target-catalog.sql` comes from a second database, which `up.sh` alone built through 4472. The replay gave the same result, and so did a copy of the schema that `pg_dump` made and `psql` restored, apart from the brackets of `rab_package_retires_offers` that the head of the check names. The Discovery catalog of that second database is still the stored output of December 27, apart from the line with the time.
+The line of `verify-target-catalog.sql` comes from a second database, which `up.sh` alone built through 4492. The replay gave the same result, and so did a copy of the schema that `pg_dump` made and `psql` restored, apart from the brackets of the two triggers that the head of the check names: `rab_package_retires_offers` and `telegraph_conversation_snapshot_on_update`. The Discovery catalog of that second database is still the stored output of December 27, apart from the line with the time.
 
-The [joined qualification](dec28-reconciled.md) reproduced the catalog result on PostgreSQL 17.11 as well, after a backup was restored and the files were applied again. For the present 4467 the list was made again on 16.15, and one digest changed. 4383, which the replay leaves out, changed none of the 347 objects that an earlier list had. A target that still has a viewer of 4365 gets a second review for that row.
+PostgreSQL 17.11 gave the same check, byte for byte, from a database of its own. After the [rehearsal](dec28-reconciled.md) had restored the backup and applied the 147 files again, both versions still had no difference. 4383, which the replay leaves out, changed none of the 347 objects that an earlier list had. A target that still has a viewer of 4365 gets a second review for that row.
 
-`verify-target.sql` is what `make-verifier.mjs` prints from this replay and from the `release`, `shared-ci` and `pr827` orders of December 28 before 4467, of which it reads only the stages that end at 4406 or earlier. The next crosswalk run in CI makes the file again from its own replays and stops if a value differs. `targetCatalogCheck.db.test.ts` shows that a changed body, a changed grant and a rule that should be gone are reported.
+`verify-target.sql` is what `make-verifier.mjs` prints from the eight orders of December 30, on both versions. The next crosswalk run in CI makes the file again from its own replays and stops if a value differs. `targetCatalogCheck.db.test.ts` shows that a changed body, a changed grant and a rule that should be gone are reported.
 
-**A database that only `up.sh` built stops in `verify-target.sql`**, with `RESULT | STOP | 418 stop, 0 review`. `up.sh` applies the files without recording them, so that check finds 301 pending files and every object that they made. That is not a fault of the migrations. The same happens on a target where somebody ran files by hand and did not record them.
+**A database that only `up.sh` built stops in `verify-target.sql`**, with `RESULT | STOP | 488 stop, 0 review`. `up.sh` applies the files without recording them, so that check finds 319 pending files and every object that they made. That is not a fault of the migrations. The same happens on a target where somebody ran files by hand and did not record them.
 
 ## The whole output of verify-target.sql
 
 ```text
 INFO | target | crosswalk, PostgreSQL 16.15 (Homebrew), as postgres
 OK | transaction is read only | on
-OK | ledger is fully visible to this role | 1202 receipts
+OK | ledger is fully visible to this role | 1220 receipts
 OK | feature flags are fully visible to this role | 283 flags
-INFO | receipts: release 4407-4472 | 46 of 46 proven, 0 pending, applied 2026-12-28 21:01:00.442213+00 to 2026-12-28 21:01:14.31587+00
-INFO | receipts: release 4075, 4076, 4318-4406 | 83 of 83 proven, 0 pending, 1 left out, applied 2026-12-28 20:59:53.292478+00 to 2026-12-28 21:00:59.900658+00
-INFO | receipts: PR 827 | 53 of 53 proven, 0 pending, applied 2026-12-28 20:59:43.995479+00 to 2026-12-28 21:00:01.978102+00
-INFO | receipts: release 4200-4317 | 118 of 118 proven, 0 pending, applied 2026-12-28 21:00:03.340812+00 to 2026-12-28 21:00:36.513579+00
+INFO | receipts: release 4407-4492 | 64 of 64 proven, 0 pending, applied 2026-12-30 11:55:06.160093+00 to 2026-12-30 11:55:42.147521+00
+INFO | receipts: release 4075, 4076, 4318-4406 | 83 of 83 proven, 0 pending, 1 left out, applied 2026-12-30 11:53:18.472547+00 to 2026-12-30 11:55:05.359011+00
+INFO | receipts: PR 827 | 53 of 53 proven, 0 pending, applied 2026-12-30 11:53:02.96633+00 to 2026-12-30 11:53:32.968572+00
+INFO | receipts: release 4200-4317 | 118 of 118 proven, 0 pending, applied 2026-12-30 11:53:35.345513+00 to 2026-12-30 11:54:24.438498+00
 INFO | history | both complete
 OK | service_role SELECT on public.discovery_admin_audit_events | not granted; 4053 is proven, 4383 is left out
 REVIEW | service_role SELECT on public.ranking_debug_samples | not granted; 4054 is proven, 4383 is left out

@@ -122,9 +122,27 @@ position,migration,sha256,shape,missing_claims,rollback_file,replay_rollback_res
 121,4460_trail_departure_after_lost_dispute.sql,785e8f7d9dca4402731df42e4a9469369ae12ac24866085f39441428d6e37985,unwrapped,not read,2026-12-27-4460-trail-departure-after-lost-dispute-rollback.sql,ran,no,0,0,
 122,4461_event_community_assignment.sql,a6f60cbf1ff1d11d3ec059e68cbd90027a70aa45712fd0367b5c46cdb21eb414,unwrapped,not read,2026-12-27-4461-event-community-assignment-rollback.sql,ran,no,0,0,table public.event_menu_community_assignments
 123,4462_layover_server_return_reminders.sql,812c4e4547061ba1eac43f3979d55cf2910177e040eed1e411166b8acfc0d15c,unwrapped,not read,2026-12-27-4462-layover-server-return-reminders-rollback.sql,ran,no,0,0,column layover_return_reminders_capable
-124,4467_rab_one_change_decision.sql,d0488b9d6c4a7c1756c6b2f33d468db603e78d1341e4a2966e367b8b75028d1f,unwrapped,not read,2026-12-28-4467-rab-one-change-decision-rollback.sql,ran,no,0,0,
+124,4467_rab_one_change_decision.sql,459069c5629f13b52101c6b0dc1741a7a66e406de361033eba4ab8c50153a0cd,unwrapped,not read,2026-12-28-4467-rab-one-change-decision-rollback.sql,ran,no,0,0,
 125,4468_rab_exact_slots_only.sql,83f5305089a6b5538d07dd522d6f30607cbfe077355998ce5bc79a776fae86dd,unwrapped,not read,2026-12-28-4468-rab-exact-slots-only-rollback.sql,ran,no,0,0,
 126,4469_friend_request_decisions.sql,a1a9c24c849fb3c273bc97b11715f6cc601605f4b4e8897444fb3110f90e1a16,unwrapped,not read,2026-12-28-4469-friend-request-decisions-rollback.sql,ran,no,0,0,
 127,4470_meetup_confirm_and_invite_link.sql,b721f8902ad6b2f10a984b8f0cf9c57b8bfc30565d2f0ffe419bbca66b539b33,unwrapped,not read,2026-12-28-4470-meetup-confirm-and-invite-link-rollback.sql,ran,no,0,0,
-128,4471_trip_proposal_expiry.sql,30e83368aa6f42efe3986a5aafb0c6e598a8abb98a1f02231a3f36602fb324c1,unwrapped,not read,2026-12-28-4471-trip-proposal-expiry-rollback.sql,ran,no,0,0,
+128,4471_trip_proposal_expiry.sql,bf2549357787ff12bab8ea44e07d0fad26ff8cd21ef1b97e98b416140ab0e95a,unwrapped,not read,2026-12-28-4471-trip-proposal-expiry-rollback.sql,ran,no,0,0,
 129,4472_rab_review_one_release_rule.sql,757034cff36f203f6cdb8e207063644bb043de72622784314744c0467d945ca2,unwrapped,not read,2026-12-28-4472-rab-review-one-release-rule-rollback.sql,ran,no,0,0,
+130,4473_trip_places_under_the_lock.sql,81af728c505e88c6cc970fccf4ea582b80dcbaa4d22e8b59b462d1f9dd16695f,unwrapped,not read,2026-12-28-4473-trip-places-under-the-lock-rollback.sql,ran,no,0,0,
+131,4474_trip_proposal_finished_plan.sql,09770d9dd590d0f249f06a47267def49ca6f6ca7422b4b964296bbff7de723b8,unwrapped,not read,2026-12-28-4474-trip-proposal-finished-plan-rollback.sql,ran,no,0,0,
+132,4475_memory_highlight_story_decisions.sql,ca7043f5bea74c01cdbf16bbeb5050ab95a987e78d7421668298b20adc0dd76b,unwrapped,not read,2026-12-28-4475-memory-highlight-story-decisions-rollback.sql,ran,no,0,0,
+133,4476_telegraph_repeats_and_group_host.sql,90c9afcc84b952c96b2887eb11836d443f88941a892091a2166a5e3c0979aa3c,unwrapped,not read,2026-12-28-4476-telegraph-repeats-and-group-host-rollback.sql,ran,no,0,0,column formation_request_id
+134,4477_layover_decisions.sql,31c51494eb48fbaa4e43ca78c5dcca53382f077ef42c890fb8e7a9ebdd99bfc1,unwrapped,not read,2026-12-28-4477-layover-decisions-rollback.sql,ran,no,0,0,
+135,4478_layover_crew_decisions.sql,59d7b119ec911b4399ab7c282c3d2b4d9d2c023c696a5b0f3e111dcdcb29c562,unwrapped,not read,2026-12-28-4478-layover-crew-decisions-rollback.sql,ran,no,0,0,
+136,4479_circle_follow_trust_decisions.sql,837d1c3df014d894c396420251da673d2b8604d728fea2d3590d08b20596c9a5,unwrapped,not read,2026-12-28-4479-circle-follow-trust-decisions-rollback.sql,ran,no,0,0,
+137,4480_event_and_meetup_decisions.sql,b5e73059f70b3ab0a830013877dfc002e971797b8d52dc4c8e39afe250da469b,unwrapped,not read,2026-12-28-4480-event-and-meetup-decisions-rollback.sql,ran,no,0,0,
+138,4481_moments_and_photo_sources.sql,599991a29fd03e0486e3e743ac88c53403a563095e2e9bc269c91b112f839b81,unwrapped,not read,2026-12-28-4481-moments-and-photo-sources-rollback.sql,ran,no,0,0,
+139,4482_city_restriction_identity.sql,cea739ebb26dbe58d48e18891891a7488ecfbe6f95830001bf89402dbfca6595,unwrapped,not read,2026-12-28-4482-city-restriction-identity-rollback.sql,ran,no,0,0,
+140,4483_rab_tip_once.sql,3f508b309fb9b06ec9fb540a3d2a952b98318ec18a0cabc98683d23700f69aec,unwrapped,not read,2026-12-28-4483-rab-tip-once-rollback.sql,ran,no,0,0,column applied_operations
+141,4484_newer_choice_stands.sql,bf5fdcc1b2501b5355d12c8d3a88849124deb67d85451079067fd6935d7f8fd7,unwrapped,not read,2026-12-28-4484-newer-choice-stands-rollback.sql,ran,no,0,0,
+142,4485_rab_application_decision.sql,27abd5c24aef814c2eec5842313940e397e43c7d8e5c8d44baaf9529dc2afdcf,unwrapped,not read,2026-12-29-4485-rab-application-decision-rollback.sql,ran,no,0,0,
+143,4486_trip_removal_like_leaving.sql,0a045b0339a6c1696210b7e705096f28b9cc1794f59104e585dce240c6a4279b,unwrapped,not read,2026-12-29-4486-trip-removal-like-leaving-rollback.sql,ran,no,0,0,
+144,4487_invite_places_freed.sql,d020cdc1f2321f5882c9b8ecde2edb2a20b5498572bb75597ac758dc605fa442,unwrapped,not read,2026-12-29-4487-invite-places-freed-rollback.sql,ran,no,0,0,
+145,4488_trip_copy_each_place_once.sql,cbc7a8b7c50f69ab5adcca9d6f4efaac5667ed636788ce86c9c4a344a5b3ab88,unwrapped,not read,2026-12-29-4488-trip-copy-each-place-once-rollback.sql,ran,no,0,0,
+146,4490_layover_departure_with_its_report.sql,6f45a3e6cc1f17fd0d4978d92b38693e83dba167b62873e6c3c6d7cb1b65c640,unwrapped,not read,2026-12-29-4490-layover-departure-with-its-report-rollback.sql,ran,no,0,0,
+147,4492_location_off_time.sql,29bfb10bd9e3431dc3eb53feabc6e6fb4e5c8289aad5d97ef241cc99108e09a9,unwrapped,not read,2026-12-29-4492-location-off-time-rollback.sql,ran,no,0,0,column location_off_at column position_asked_at

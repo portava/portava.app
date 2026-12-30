@@ -16,7 +16,9 @@ export const recordedPlan = readFileSync(new URL('dec21-plan.csv', here), 'utf8'
 export const earlierQualification = readFileSync(new URL('dec28-qualification.csv', here), 'utf8');
 export const combinedPlan = readFileSync(new URL('dec28-combined.csv', here), 'utf8');
 export const qualificationPlan = readFileSync(new URL('dec28-reconciled.csv', here), 'utf8');
-const pin = '1309019268921ca907a99987d322b2f462bab2e8062fd4400d32196d9c5ff18f';
+/** The same record as it was through 4472, with 129 files. History: today's files are not held to it. */
+export const planThrough4472 = readFileSync(new URL('dec28-reconciled-through-4472.csv', here), 'utf8');
+const pin = 'e1e5e81ee102ceaf4ee2111c09fe8142376054144ca3a106119ad533c45d6a92';
 
 export function verifyReleasePlan(run, rollback, plan = recordedPlan) {
   verifyPlan(run, rollback, plan, 83);
@@ -25,7 +27,7 @@ export function verifyReleasePlan(run, rollback, plan = recordedPlan) {
 export function verifyQualificationPlan(run, rollback, plan = qualificationPlan) {
   assert.equal(createHash('sha256').update(plan).digest('hex'), pin, 'Qualification plan SHA-256');
   for (const line of plan.trimEnd().split('\n').slice(1)) assert.equal(line.split(',')[4], 'not read', 'No live inventory in disposable qualification');
-  verifyPlan(run, rollback, plan, 129);
+  verifyPlan(run, rollback, plan, 147);
 }
 
 function verifyPlan(run, rollback, plan, files) {

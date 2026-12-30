@@ -6290,7 +6290,7 @@
         "artifacts/api-server/src/test/db/tripMemberLimit.db.test.ts": "d9d4b98b0b22ba9eaa0fb99c32940a91661045dc",
         "artifacts/api-server/src/test/db/tripReturnChatRecovery.db.test.ts": "c8d1d3c7e0ca4b3adb8ee485b781e2d4d0263b35",
         "artifacts/api-server/src/test/db/proposalFixtures.ts": "4e9bca1c9a96c0fe94c566ec9f202772661182a5",
-        "db/rollback/2026-12-16-4329-trip-chat-departure-resume.sql": "13578de12dd821fb8cb3ddcb6de14db7fe61217b",
+        "db/rollback/2026-12-16-4329-trip-chat-departure-resume.sql": "6d107a80e524c0499ae79ec59cb97eb4cec6ac14",
         "artifacts/api-server/src/test/db/releaseContractGaps.db.test.ts": "f8bb91a2f0b2e2e4dc0c7f5aec1b181a4f031467",
         "artifacts/api-server/src/test/db/roamRetirementReconciliation.db.test.ts": "7133cca976deb2f9bc96705021928ea7e975b49a",
         "artifacts/api-server/src/test/db/trailDispatchRollback.db.test.ts": "74d4d49894848f7833bef6b8d95b67e7f1163c5e",

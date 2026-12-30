@@ -55,6 +55,12 @@ const tableGone = (name) => ['object missing | table public.' + name, ...gone('T
 const indexGone = (name) => ['object missing | index public.' + name, ...gone('INDEX', name)];
 const triggerGone = (table, name) => [`trigger missing | ${name} on public.${table}`, `ALTER TRIGGER ${name} ON public.${table} RENAME TO crosswalk_gone`, `ALTER TRIGGER crosswalk_gone ON public.${table} RENAME TO ${name}`];
 const constraintGone = (table, name) => [`object missing | constraint public.${table}.${name}`, `ALTER TABLE public.${table} RENAME CONSTRAINT ${name} TO crosswalk_gone`, `ALTER TABLE public.${table} RENAME CONSTRAINT crosswalk_gone TO ${name}`];
+// 4487 and 4488 only change a function that was there before, so a missing function would say nothing about them. A piece
+// that stands in their own text alone is changed for a moment.
+const bodyChanged = (name, own, other) => {
+  const swap = (from, to) => `DO $change$ BEGIN EXECUTE replace(pg_get_functiondef('public.${name}'::regprocedure), '${from}', '${to}'); END $change$`;
+  return ['function body is not the expected one | public.' + name, swap(own, other), swap(other, own)];
+};
 // 4428 and 4432 change rows only. A later transaction can legitimately change
 // those same rows. Check the individual receipt without assuming a current row
 // count proves the historical operation. This substitution is its own inverse.
@@ -111,6 +117,24 @@ export const followupControls = new Map([
   ['4470', triggerGone('trip_members', 'trip_members_open_link_guard')],
   ['4471', fnGone('trip_kernel_execute(jsonb)')],
   ['4472', fnGone('rab_set_public_rating(uuid)')],
+  ['4473', triggerGone('trip_members', 'trip_members_place_guard')],
+  ['4474', fnGone('trip_plan_item_audience_decided(uuid, uuid, uuid[], text)')],
+  ['4475', fnGone('insert_trip_memory_once(jsonb)')],
+  ['4476', triggerGone('message_thread_members', 'telegraph_group_host_left')],
+  ['4477', fnGone('layover_session_start(uuid, jsonb, jsonb)')],
+  ['4478', fnGone('layover_crew_join(uuid, uuid, uuid, text)')],
+  ['4479', triggerGone('locate_friends_sessions', 'locate_session_alone')],
+  ['4480', triggerGone('meetup_invites', 'meetup_invites_open_meetup')],
+  ['4481', triggerGone('shared_moment_contributions', 'shared_moment_contributions_open_guard')],
+  ['4482', constraintGone('rent_buddy_city_restrictions', 'rent_buddy_city_restrictions_key_nnd')],
+  ['4483', fnGone('rb_accumulate_booking_tip_once(uuid, uuid, numeric, text, text)')],
+  ['4484', fnGone('answer_intel_claim(uuid, uuid, text, text, timestamp with time zone)')],
+  ['4485', fnGone('rab_decide_application(uuid, jsonb, jsonb)')],
+  ['4486', triggerGone('trip_members', 'trip_removal_like_leaving')],
+  ['4487', bodyChanged('reconcile_invite_link_slots(integer)', 'USING stranded s', 'USING crosswalk_gone s')],
+  ['4488', bodyChanged('trip_place_snapshot(uuid, uuid, bigint, uuid[], uuid)', 'CONTINUE WHEN EXISTS(SELECT FROM public.trip_plan_items', 'CONTINUE WHEN NOT EXISTS(SELECT FROM public.trip_plan_items')],
+  ['4490', fnGone('layover_disruption_move(uuid, uuid, uuid, jsonb, jsonb, jsonb)')],
+  ['4492', triggerGone('user_location_state', 'note_location_off')],
 ]);
 
 /** What the check missed, for the results of the controls above, by the number of the file. */

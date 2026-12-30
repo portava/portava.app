@@ -377,7 +377,7 @@ def main():
         total, passed = measurement["primaryRequests"], measurement["forwarded"]
         lines += [
             "- The disposable rehearsal passed 4072 and reached 4399. Rollback and cleanup restored the original empty project. Four tables denied direct client access.",
-            "- The 129 migrations use 128 rollback scripts. The 4362 script also handles 4387. Guards refused 4386 and 4392–4394. A verified backup and restore procedure is still required.",
+            "- The 147 migrations use 146 rollback scripts. The 4362 script also handles 4387. Guards refused 4386 and 4392–4394. A verified backup and restore procedure is still required.",
             f"- The synthetic SDK test forwarded {passed:,} healthy requests and refused {total - passed:,} of {total:,} total requests. All {measurement['recovered']} transient failures recovered on retry. These timings measure local client behavior.",
             "- The 29 earlier items received a change impact review. No item was regraded by file proximity.",
         ]
