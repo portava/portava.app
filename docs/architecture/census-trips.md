@@ -4521,7 +4521,7 @@ the merge, the apply, Batch C and two flags.
   `intel_state_snapshots`, since 2026-12-30 through the gated read of `lib/liveClaimRead.ts`, for the saved places' `crowd.level` /
   `crowd.trajectory` / `event.status` / `transit.condition`
   (`domain/trips/projections/TripPulseProjection.ts:99#export const PULSE_CLAIM_TYPES`); `weather_cache`
-  READ, never fetched (`domain/trips/projections/TripPulseProjection.ts:279#Read, not fetched`);
+  READ, never fetched (`domain/trips/projections/TripPulseProjection.ts:285#Read, not fetched`);
   crew presence through the crew map, which applies every §10 rule before this
   file sees a coordinate (`domain/trips/projections/TripPulseProjection.ts:205#through the crew map`).
   A source that cannot be read is UNREAD, not empty; context that cannot be

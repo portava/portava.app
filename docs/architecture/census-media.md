@@ -5576,7 +5576,7 @@ reading, not a new one.
 1. **Media shows a zone's plurality crowd state under a material dispute.**
    `readCurrentState` takes the crowd value from the rich envelope (§26.1,
    MD152). The legacy string read refuses it under the same conflict
-   (`artifacts/api-server/src/lib/liveClaimRead.ts:461#if (crowd.conflictState === "material") return null;`).
+   (`artifacts/api-server/src/lib/liveClaimRead.ts:476#if (crowd.conflictState === "material") return null;`).
    The "Mixed reports" line now accompanies the state. Whether the state chip
    should also be withheld is a projection change in
    `MediaProjectionService.ts`, and it is left for its owner.
@@ -13289,8 +13289,8 @@ was not fixed here.
      authors, SELECTing the mode. Then re-read each consumer.
 3. **Place pages list a withheld post at its place.**
    - The anonymous living page and its timeline
-     (`artifacts/api-server/src/routes/placeLiving.ts:208#((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p))`,
-     `artifacts/api-server/src/routes/placeLiving.ts:608#let posts: any[] = ((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p));`).
+     (`artifacts/api-server/src/routes/placeLiving.ts:218#((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p))`,
+     `artifacts/api-server/src/routes/placeLiving.ts:618#let posts: any[] = ((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p));`).
    - The place-day feed
      (`artifacts/api-server/src/routes/placeDays.ts:113#let visible = chunk.filter((p) => !blocked.has(p.author_id) && isEligiblePlaceDayPost(p));`).
    - Recaps
@@ -15185,33 +15185,33 @@ kept for every mode but `hidden`, as mapPublicPost keeps them (§59).
   `place_living_cache` and served to every caller, anonymous ones included, so
   it cannot be shaped for one viewer when it is built.
   - It SELECTs the mode
-    (`artifacts/api-server/src/routes/placeLiving.ts:195#post_status, publish_at, location_privacy_mode") // census-media §43: the owner`).
+    (`artifacts/api-server/src/routes/placeLiving.ts:205#post_status, publish_at, location_privacy_mode") // census-media §43: the owner`).
     The eligibility filter lane Q cited is unchanged
-    (`artifacts/api-server/src/routes/placeLiving.ts:208#((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p))`).
+    (`artifacts/api-server/src/routes/placeLiving.ts:218#((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p))`).
   - Each timeline and bucket entry of a withheld post carries its author's id
     under an internal key in the CACHED payload
-    (`artifacts/api-server/src/routes/placeLiving.ts:316#id:           p.id, ...livingPostMark(p),`,
-    `artifacts/api-server/src/routes/placeLiving.ts:342#id:           p.id, ...livingPostMark(p),`),
+    (`artifacts/api-server/src/routes/placeLiving.ts:326#id:           p.id, ...livingPostMark(p),`,
+    `artifacts/api-server/src/routes/placeLiving.ts:352#id:           p.id, ...livingPostMark(p),`),
     and the payload records that it was built with the marks
-    (`artifacts/api-server/src/routes/placeLiving.ts:424#[LIVING_MODE_AWARE_KEY]: true,`).
+    (`artifacts/api-server/src/routes/placeLiving.ts:434#[LIVING_MODE_AWARE_KEY]: true,`).
   - **Stripped at every `res.json`**, HIT, STALE and MISS
-    (`artifacts/api-server/src/routes/placeLiving.ts:485#res.json(await projectLivingDedup(`,
-    `artifacts/api-server/src/routes/placeLiving.ts:490#res.json(await projectLivingDedup(`,
-    `artifacts/api-server/src/routes/placeLiving.ts:538#res.json(await projectLivingDedup(`),
-    through `artifacts/api-server/src/routes/placeLiving.ts:695#export function livingPayloadForViewer(`.
+    (`artifacts/api-server/src/routes/placeLiving.ts:495#res.json(await projectLivingDedup(`,
+    `artifacts/api-server/src/routes/placeLiving.ts:500#res.json(await projectLivingDedup(`,
+    `artifacts/api-server/src/routes/placeLiving.ts:548#res.json(await projectLivingDedup(`),
+    through `artifacts/api-server/src/routes/placeLiving.ts:705#export function livingPayloadForViewer(`.
     A non-owner loses the entry; the owner keeps it; the two internal keys
     never reach a response.
   - A payload cached before this change cannot say which entries to withhold,
     so it is treated as a miss and rebuilt
-    (`artifacts/api-server/src/routes/placeLiving.ts:467#if (cached && Number.isSafeInteger(currentPlace.place.governance_version)`).
+    (`artifacts/api-server/src/routes/placeLiving.ts:477#if (cached && Number.isSafeInteger(currentPlace.place.governance_version)`).
     That costs one rebuild per cached place after deploy.
   - The place's shared AI summary is not written from a withheld caption
-    (`artifacts/api-server/src/routes/placeLiving.ts:288#const aiSummaryPosts = allPosts.filter((p: any) => !postPlaceWithheld(p))`).
+    (`artifacts/api-server/src/routes/placeLiving.ts:298#const aiSummaryPosts = allPosts.filter((p: any) => !postPlaceWithheld(p))`).
 - **The living timeline** SELECTs the mode and, after every slice and cut, lists
   a withheld post only to its author
-  (`artifacts/api-server/src/routes/placeLiving.ts:608#let posts: any[] = ((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p));`
+  (`artifacts/api-server/src/routes/placeLiving.ts:618#let posts: any[] = ((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p));`
   is unchanged; the filter is at
-  `artifacts/api-server/src/routes/placeLiving.ts:621#const formattedPosts = (await withPlaceWords<any>(sc, posts, timelineViewer?.user.id)).filter((p: any) => !postPlaceWithheldFrom(p, timelineViewer?.user.id))`).
+  `artifacts/api-server/src/routes/placeLiving.ts:631#const formattedPosts = (await withPlaceWords<any>(sc, posts, timelineViewer?.user.id)).filter((p: any) => !postPlaceWithheldFrom(p, timelineViewer?.user.id))`).
 - **The Place Day feed** SELECTs the mode
   (`artifacts/api-server/src/routes/placeDays.ts:101#publish_at, location_privacy_mode, published_at, profiles!author_id(id, is_private)")`)
   and skips another author's withheld post before paging
@@ -15496,15 +15496,15 @@ Each is the same class of disclosure, recorded with the reason.
 2. **Wall: the rank gap** (§43.3). It says an item was withheld, not where.
 3. **Living page aggregates.**
    - The rating averages the like counts of every public post at the place
-     (`artifacts/api-server/src/routes/placeLiving.ts:215#.select("id, author_id, like_count, location_privacy_mode, post_status")`).
+     (`artifacts/api-server/src/routes/placeLiving.ts:225#.select("id, author_id, like_count, location_privacy_mode, post_status")`).
    - `sparseMode` counts them
-     (`artifacts/api-server/src/routes/placeLiving.ts:227#const totalPostCount = allPosts.length;`).
+     (`artifacts/api-server/src/routes/placeLiving.ts:237#const totalPostCount = allPosts.length;`).
    - The coverage bucket counts are precomputed rows (`place_coverage_buckets`).
    - Why not fixed: counts, not listings. Changing them changes a number every
      viewer sees.
 4. **Near-duplicate groups at a place.**
    - They carry sample media ids, in the living payload
-     (`artifacts/api-server/src/routes/placeLiving.ts:421#dedupGroups:  dedupGroupsOut,`)
+     (`artifacts/api-server/src/routes/placeLiving.ts:431#dedupGroups:  dedupGroupsOut,`)
      and at GET /places/:id/dedup-groups
      (`artifacts/api-server/src/routes/places.ts:1629#.from("media_dedup_groups")`).
    - A withheld post's media can be in a group.
