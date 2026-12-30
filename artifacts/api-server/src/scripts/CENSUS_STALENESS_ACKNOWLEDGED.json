@@ -4385,7 +4385,7 @@
         "artifacts/api-server/src/test/mediaWorldProjection.test.ts": "f509babf9eb007dbd45ed35ff5481be948766928",
         "artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts": "0d690d75f2710b880dde073987541fdda9262a14",
         "artifacts/api-server/src/test/postLocationModeRemainingReaders.test.ts": "6181b86d94d02ad95e37e26a6d2ae7e8d5e1e8aa",
-        "artifacts/api-server/src/test/requiredCiTestRegistration.test.ts": "24560dafdb9ce5a304f982c1ffdedd352e933cf7",
+        "artifacts/api-server/src/test/requiredCiTestRegistration.test.ts": "fa6daae13e38737de2f5c0bbff843d2c30cb884e",
         "tools/media-dubbing/test-store.mts": "74041bb7616a33e3b6e1cbec1d7cfb44eabce53c",
         "tools/media-worker/test-integration.mjs": "53eed999a7f2438601beed29e122ae996b60e815",
         "travel-buddy-standalone/app/_layout.tsx": "ccc3dc28a09c7451e620e724b022118d612732a8",
@@ -4726,7 +4726,8 @@
       "reviewDec29Integration": "Moderation skips merged gems. The viewer test checks the treatment of counters that have not loaded.",
       "reviewDec29Client": "The sharing tests keep an opening bound to its item, including a dismissal or a change of follow status. They add no delivery channel.",
       "reviewDec29Local160": "CI checks the runner digest and demands 18 additional database suites. The registration test counts that expansion. Media readers and writes are unchanged.",
-      "reviewDec30SixLocal": "35f338ef93..93f2b07203. Shutdown limits jobs, new claims and publications, with a leased generation delivery kept open for acknowledgement. Database flag cleanup and CI registration supply fixture evidence. Live page validation, the root browser host and messaging changes preserve asset access, location disclosure and playback rules."
+      "reviewDec30SixLocal": "35f338ef93..93f2b07203. Shutdown limits jobs, new claims and publications, with a leased generation delivery kept open for acknowledgement. Database flag cleanup and CI registration supply fixture evidence. Live page validation, the root browser host and messaging changes preserve asset access, location disclosure and playback rules.",
+      "reviewDec30FullSuites": "At b00c01274b the test inventory missed the authorization catalog comparison. The updated registration test checks all three catalog suites before a snapshot restore and verifies failure propagation. It changes no media jobs, access decisions or policy predicates."
     },
     {
       "census": "census-sensing.md",
