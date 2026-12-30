@@ -9157,3 +9157,11 @@ No row, total, scope-coverage floor or citation threshold is promoted by this re
 Trip candidate retrieval and picker interactions follow the updated trip eligibility and source selections. Watched input suggestions remain scoped to the requesting session and do not turn a saved place or recording mark into fresh world evidence.
 
 Mobile suggestions and selection writes now apply request budgets and owner-aware cancellation. Date-only Trip validation and mounted tests cover screen blur, refocus, keyboard acceptance and selection recording.
+
+## Review of the changed files (2026-12-30): statements that are out of date — NO ROW MOVES
+
+Rent a Buddy asks its own switch in more places since December 30. The rows on Buddy suggestions were read against that change.
+No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
+
+- Lines 506, 8664 to 8667 and 8689. The launch leg is no longer behind `discovery_buddy_launch_gate_enabled` alone. What the gateway offers while somebody types now passes the shared rule for suggestions, and that rule offers a Buddy only while Rent a Buddy is switched on; a switch that cannot be read counts as off (`artifacts/api-server/src/lib/chosenVisibility.ts:52#export async function onlySuggestable`, called at `artifacts/api-server/src/lib/inputAssistance/gateway.ts:997#onlySuggestableResults(sc, p.userId, rows)`). So "with the seed, a buddy who is not payment-ready is still suggested" holds only while Rent a Buddy is on. The payment leg is unchanged, so G71 and G127 stay W.
+- Line 8688. The eligibility read of the gateway's Buddy search also withholds whoever is known to be under 18, by an identity check or by the date of birth on record, and withholds everybody when that cannot be read. An unknown date of birth withholds nobody.
