@@ -1,0 +1,20 @@
+{
+  "legacy": {
+    "plans": [],
+    "decisionBody": null,
+    "changeNote": 200,
+    "extraSql": []
+  },
+  "original": {
+    "plans": ["dec29-through-4496.csv", "dec29-local-4501.csv"],
+    "decisionBody": "5489548ec7d41522c84aa07d578a4321",
+    "changeNote": 503,
+    "extraSql": []
+  },
+  "companion": {
+    "plans": [],
+    "decisionBody": "1162a71dde8e05d0392ba27d0f5fb910",
+    "changeNote": 200,
+    "extraSql": ["buddy-decision-notices/forward.sql"]
+  }
+}

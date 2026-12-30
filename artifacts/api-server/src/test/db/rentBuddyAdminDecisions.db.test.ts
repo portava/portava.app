@@ -31,8 +31,9 @@ const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
 const file = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const MIGRATION = file("../../migrations/4482_city_restriction_identity.sql");
 const ROLLBACK = file("../../../../../db/rollback/2026-12-28-4482-city-restriction-identity-rollback.sql");
-const NOTICE_UPDATE = file("../../../../../docs/qualification/buddy-decision-notices/forward.sql");
-const NOTICE_REVERSE = file("../../../../../docs/qualification/buddy-decision-notices/reverse.sql");
+// Only the isolated companion tests read the proposal. Neither ordered plan needs it.
+const noticeUpdate = () => file("../../../../../docs/qualification/buddy-decision-notices/forward.sql");
+const noticeReverse = () => file("../../../../../docs/qualification/buddy-decision-notices/reverse.sql");
 const DECISION = file("../../migrations/4485_rab_application_decision.sql"), DECISION_UNDO = file("../../../../../db/rollback/2026-12-29-4485-rab-application-decision-rollback.sql");
 const inOneStep = () => scalar("SELECT to_regprocedure('public.rab_decide_application(uuid,jsonb,jsonb)') IS NOT NULL") === "t";
 const run = (sql: string) => { const r = psql(sql); assert.equal(r.status, 0, r.stderr); return r.stderr; };
@@ -109,8 +110,10 @@ const schemas = {
 type Schema = keyof typeof schemas;
 const receipt4485 = "4485_rab_application_decision.sql";
 const digest4485 = "c1e3214061461cce1fe0f4668359964de2ec81ba730176890595fe41df246483";
-const originalBody = "5489548ec7d41522c84aa07d578a4321";
-const companionBody = "1162a71dde8e05d0392ba27d0f5fb910";
+const expected: Record<Schema, { decisionBody: string | null; changeNote: number }> =
+  JSON.parse(file("../../../../../docs/qualification/migration-crosswalk-dec18/server-behavior.json"));
+const originalBody = expected.original.decisionBody;
+const companionBody = expected.companion.decisionBody;
 const bodyDigest = () => scalar("SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.rab_decide_application(uuid,jsonb,jsonb)')");
 
 async function open(copy: string, schema: Schema): Promise<void> {
@@ -129,9 +132,10 @@ async function open(copy: string, schema: Schema): Promise<void> {
     assert.equal(scalar(`SELECT checksum FROM schema_migration_ledger WHERE filename='${receipt4485}'`), digest4485);
   }
   if (schema === "companion") {
-    run(NOTICE_UPDATE);
-    assert.equal(bodyDigest(), companionBody);
+    run(noticeUpdate());
   }
+  assert.equal(bodyDigest(), expected[schema].decisionBody,
+    `${schemas[schema]}: restore the expected ${receipt4485} state. Keep buddy-decision-notices/forward.sql confined to the companion copy.`);
   setFlag("rent_buddy_enabled", true); setFlag("trust_engine_enabled", true); setFlag("COMPASS_ENABLED", true);
   exec(`DELETE FROM rent_buddy_launch_controls; INSERT INTO rent_buddy_launch_controls(enabled,require_id_verification,require_phone_verification) VALUES(true,false,false)`);
   pool = new pg.Pool({ connectionString: urlOf(copy), max: 8 });
@@ -588,8 +592,12 @@ function news(schema: Schema) {
       if (recorded) exec(`INSERT INTO rent_buddy_admin_actions(admin_id,target_type,target_id,action,created_at) VALUES('${admin}','application','${a.id}','status_changed_to_${status}',now()-interval '300 days')`);
       const decision = () => one<Row>(`SELECT reviewed_by,reviewed_at::text FROM rent_buddy_applications WHERE id='${a.id}'`), was = decision(), press = (body: Row = {}) => a.decide({ status, seenStatus: status, ...body }, admin2);
       const blocked = noted && schema === "original";
-      if (noted) changedNote(await press({ reviewNotes: "Still the same." }));
-      else ok(await press());
+      if (noted) {
+        const result = await press({ reviewNotes: "Still the same." });
+        assert.equal(result.status, expected[schema].changeNote,
+          `${schemas[schema]}: ${receipt4485} changed-note contract. Use a compatible server and retry after the reviewed upgrade.`);
+        changedNote(result);
+      } else ok(await press());
       await settled();
       if (blocked) assert.deepEqual([decision(), actions(a.id), a.heard(), a.trusted()], [was, Number(recorded), [], 0], why);
       ok(await press(), await press()); await settled();
@@ -1621,7 +1629,7 @@ function decisionUpdate(companion: boolean) {
     const writer = new pg.Client(db), creator = new pg.Client(db);
     // Pause the real decision in this disposable copy just after it has seen no page.
     // Waiting before the comparison would exercise only the ordinary stale-state check.
-    const text = /CREATE OR REPLACE FUNCTION[^]*?\nEND\n\$\$;/.exec(companion ? NOTICE_UPDATE : DECISION)![0];
+    const text = /CREATE OR REPLACE FUNCTION[^]*?\nEND\n\$\$;/.exec(companion ? noticeUpdate() : DECISION)![0];
     const compared = "IF state<>p_seen THEN RETURN jsonb_build_object('outcome','changed'); END IF;";
     assert.ok(text.includes(compared));
     await writer.connect();
@@ -1668,14 +1676,14 @@ function decisionUpdate(companion: boolean) {
     const effects = () => [a.heard(), a.trusted(), scalar(`SELECT count(*) FROM notifications WHERE user_id='${waits}'`)];
     const reviewer = who(), was = stored();
     try {
-      const [answer] = await during(STEP, press, async () => run(NOTICE_REVERSE));
+      const [answer] = await during(STEP, press, async () => run(noticeReverse()));
       upgradeRequired(answer);
       assert.equal(bodyDigest(), originalBody);
       upgradeRequired(await press());
       await settled();
       assert.equal(stored(), was);
       assert.deepEqual(effects(), [[], 0, "0"]);
-    } finally { run(NOTICE_UPDATE); }
+    } finally { run(noticeUpdate()); }
     assert.equal((await losing(STEP, press)).status, 500);
     ok(await press(), await press());
     await settled();
@@ -1688,11 +1696,11 @@ function decisionUpdate(companion: boolean) {
     const a = application(undefined, "approved");
     exec(`UPDATE rent_buddy_applications SET reviewed_by='${admin}',reviewed_at=now()-interval '3 days' WHERE id='${a.id}'`);
     const press = () => a.decide({ status: "approved" }, admin2);
-    const [answer] = await during(STEP, press, async () => run(NOTICE_REVERSE));
+    const [answer] = await during(STEP, press, async () => run(noticeReverse()));
     try {
       upgradeRequired(answer);
       assert.deepEqual([a.page(), actions(a.id), a.told(), a.trusted()], [null, 0, 0, 0]);
-    } finally { run(NOTICE_UPDATE); }
+    } finally { run(noticeUpdate()); }
     assert.equal((await losing(STEP, press)).status, 500);
     ok(await press(), await press());
     await settled();
@@ -1701,7 +1709,7 @@ function decisionUpdate(companion: boolean) {
   if (companion) it("both directions refuse missing or incorrect 4485 receipts and catalog drift", () => {
     const receipt = () => scalar(`SELECT row_to_json(r)::text FROM schema_migration_ledger r WHERE filename='${receipt4485}'`);
     const initial = receipt();
-    for (const sql of [NOTICE_REVERSE, NOTICE_UPDATE]) {
+    for (const sql of [noticeReverse(), noticeUpdate()]) {
       const before = bodyDigest();
       // Keep every deliberate fault in the same transaction as the attempted change.
       const fault = (statement: string, why: RegExp) => {
@@ -1719,26 +1727,26 @@ ${statement};`), why);
       fault(`REVOKE EXECUTE ON FUNCTION ${known} FROM service_role`, /only the server/);
       run(sql);
       assert.equal(receipt(), initial);
-      assert.equal(bodyDigest(), sql === NOTICE_REVERSE ? originalBody : companionBody);
+      assert.equal(bodyDigest(), sql === noticeReverse() ? originalBody : companionBody);
     }
   });
   if (companion) it("the notice change preserves the recorded source, decisions and grants and can be reversed", () => {
     const fingerprint = () => scalar("SELECT md5(prosrc)||':'||proowner::text||':'||proacl::text FROM pg_proc WHERE oid='public.rab_decide_application(uuid,jsonb,jsonb)'::regprocedure");
     const rowsBefore = stored(), latest = fingerprint();
-    run(NOTICE_UPDATE);
+    run(noticeUpdate());
     assert.equal(fingerprint(), latest);
     refused(DECISION_UNDO, /not the text of 4485/);
     refused(DECISION, /not a text this file knows/);
-    run(NOTICE_REVERSE);
+    run(noticeReverse());
     const previous = fingerprint();
     assert.notEqual(previous, latest);
-    refused(NOTICE_REVERSE, /Unrecognized Buddy/);
-    run(NOTICE_UPDATE);
+    refused(noticeReverse(), /Unrecognized Buddy/);
+    run(noticeUpdate());
     assert.equal(fingerprint(), latest);
-    run(NOTICE_REVERSE);
+    run(noticeReverse());
     assert.equal(fingerprint(), previous);
     assert.equal(stored(), rowsBefore);
-    run(NOTICE_UPDATE);
+    run(noticeUpdate());
   });
   if (companion) return; // The remaining tests require original 4485, even when run individually.
   it("4485 applies twice, can be undone and applied again, and what was decided with it holds without it", async () => {

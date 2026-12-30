@@ -7172,7 +7172,7 @@
         "artifacts/api-server/src/test/db/layoverDashboardVocabularyVerification.db.test.ts": "48076d81c1d71a194f0431521f80f93d93c0d73c",
         "artifacts/api-server/src/test/db/layoverDecisions.db.test.ts": "c4db60cd58497501fc8e4c44eee5f7dd2b13dbc5",
         "artifacts/api-server/src/test/db/layoverExperienceGeometry.db.test.ts": "354a69c3319c2384dd0ab9b616c51e2da68abdb6",
-        "artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts": "c217a30ef125bd13dceaebcd7b3ff97ea36e5a1e",
+        "artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts": "f5c900c89f91d29a7359f1258b14ec1bc33c3135",
         "artifacts/api-server/src/test/db/stampNonRepeatableOnce.db.test.ts": "040b35167e39ce2196f10dfadf86c4148ddb5b01",
         "artifacts/api-server/src/test/db/telegraphDecisions.db.test.ts": "d20b625e3224a165716dc8a42b9f7636ad41c5ba",
         "artifacts/api-server/src/test/db/telegraphDecisionsMigration.db.test.ts": "4bc4f373543a7e2aaa3eaed5f5597dad36c9a76b",
@@ -7476,7 +7476,8 @@
       "reviewDec30BuddyProposal": "The application decision path and its database regression now check concurrent suspended page creation, repeat decisions, notice delivery and rollback. The isolated SQL companion is outside the ordered plan.",
       "reviewDec30BuddyCompatibility": "The route and database suite distinguish an old decision from an undelivered one across three local schemas. TR133 still depends on the same booking time and slot checks. The companion remains isolated.",
       "reviewDec30DecisionFixtures": "The trip plan and group host tests now reverse 4500 before 4480 and 4499 before 4476 on named disposable copies. If a local receipt is missing they first replay the guarded SQL and record its digest. A mismatch stops the test. The three files passed 262 checks. No route, migration, grant or release conclusion changed.",
-      "reviewDec30OrderFixture": "The 4476 rollback test now installs 4499 and records its actual digest when its local transaction has no receipt. An existing receipt stays subject to the unchanged checksum guard. The 98 rollback checks passed. The transaction is rolled back and application behavior is unchanged."
+      "reviewDec30OrderFixture": "The 4476 rollback test now installs 4499 and records its actual digest when its local transaction has no receipt. An existing receipt stays subject to the unchanged checksum guard. The 98 rollback checks passed. The transaction is rolled back and application behavior is unchanged.",
+      "reviewDec30SixLocalBuddy": "The administration test now checks the installed decision function and the response to a changed note in each schema. Only the isolated companion fixture reads the proposed SQL. The booking window and TR133 verdict are unchanged."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
