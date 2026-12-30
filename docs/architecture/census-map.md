@@ -507,7 +507,7 @@ it can run in production: all four tables are absent** (`scripts/checkProduction
 | M93 | Group-scoped | **W** | Same migration `2219_locate_friends_sessions.sql:163#unrepresentable`; `src/stores/mapStore.tsx:101#LOCATE_FRIENDS:` refuses the mode without a scope *(repointed 2026-09-14 from lines 66-70, the prop's doc comment)*. Table absent — see M7. |
 | M94 | Temporary and auto-expiring | **W** | `2219_locate_friends_sessions.sql:83#expires_at` is NOT NULL with no default and `:105#interval` CHECK-bounds it to 12 h; expiry is re-enforced on every read so a stalled sweep cannot serve an expired session (`:118#CHECK-bounded`). `src/features/map/presence/locateFriends.ts:490#MAX_SESSION_MS`. Table absent — see M7. |
 | M95 | No public friend tracking | C ⌀ | `lib/locateFriendsSession.ts:111` — *"no `public` member, and adding one would be the §37 non-goal in a single [line]"*; migration `2219:310` "No public read path". Holds vacuously in production, where there is no path at all. |
-| M96 | UI states: Nearby ~40-80 m, Last seen 3m ago, Checkpoint: Food Court | C | `locateFriends.ts:103-116` `PROXIMITY_BUCKETS` + `PROXIMITY_BUCKET_RANGE`; `:435` `APPROXIMATE_DISTANCE_LADDER = [0,40,80,150,300,600,1200]` — the spec's own "~40-80m". Pure client formatting. |
+| M96 | UI states: Nearby ~40-80 m, Last seen 3m ago, Checkpoint: Food Court | C | `travel-buddy-standalone/src/features/map/presence/locateFriends.ts:103-116` `PROXIMITY_BUCKETS` + `PROXIMITY_BUCKET_RANGE`; `:435` `APPROXIMATE_DISTANCE_LADDER = [0,40,80,150,300,600,1200]` — the spec's own "~40-80m". Pure client formatting. |
 
 ### §13 Intent Mode (6)
 
@@ -2836,9 +2836,9 @@ check loosened, one map call site reverted — each reddened the suite; all rest
 
 ### 46.3 MAP-F08 — the circle need-help button
 
-- The route: `artifacts/api-server/src/routes/circle.ts:1673#router.post("/circle/contexts/:type/:id/need-help"`.
+- The route: `artifacts/api-server/src/routes/circle.ts:1629#router.post("/circle/contexts/:type/:id/need-help"`.
   It marks the caller `needs_help`, logs a check-in and an audit event, and sends ONE push to the
-  context's HOST with no location (`artifacts/api-server/src/routes/circle.ts:1734#// Alert the context host only (fire-and-forget).`).
+  context's HOST with no location (`artifacts/api-server/src/routes/circle.ts:1691#// Alert the context host only (fire-and-forget).`).
 - **Decision: the button says what the route does, not what the catalogue's intent line says.**
   The flow catalogue describes "circle members get an alert with your location". The route
   deliberately does neither — host only, no GPS — and that is the privacy position its own comments

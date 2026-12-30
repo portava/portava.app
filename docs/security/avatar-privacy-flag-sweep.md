@@ -93,7 +93,7 @@ not just add the column to the select.
    Existing gate: none on the `submitted_by` profile join — any authenticated viewer of
    that city's feed sees the submitter's avatar.
 
-9. **`routes/stampAdmire.ts:174,189`** (list of users who admired a stamp). Existing
+9. **`routes/stampAdmire.ts:175,190`** (list of users who admired a stamp). Existing
    gate: `canSee(stamp, ...)` — governs whether the viewer can see the *stamp*, not
    whether they're connected to each *admirer* listed underneath it. A public stamp's
    admirer list leaks every admirer's avatar to any viewer who can see the stamp.

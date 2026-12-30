@@ -213,7 +213,7 @@ export const staff: GroupProposals = { group: {
     ],
     holds: 'Which staff member opened which sensitive Rent a Buddy record, and why',
     why: 'The log shows that staff look into records only for a reason. It does that without your name.',
-    evidence: 'measured: admin_id unnamed, resource_id left. resource_id is the account number after a change of risk status or of checks (src/routes/rentABuddy.ts:8071, 8470), and reason can then be a staff note about the person (src/routes/rentABuddy.ts:8471). Otherwise it is a booking (src/routes/rentABuddy.ts:8382-8386), a switch (src/routes/rentABuddy.ts:7666, 7696) or a safety alert (src/lib/rentBuddySafetyAlerts.ts:246-249). The number of an alert about ending early is a digest of the booking and the person (src/services/notifications/buddySafetyAlertNotifier.ts:102), and the owner allows no such digest (src/migrations/2140_deletion_receipt.sql:29-35). So the second step takes out the alerts this person raised. Nothing reads the table. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:107.',
+    evidence: 'measured: admin_id unnamed, resource_id left. resource_id is the account number after a change of risk status or of checks (src/routes/rentABuddy.ts:8072, 8471), and reason can then be a staff note about the person (src/routes/rentABuddy.ts:8472). Otherwise it is a booking (src/routes/rentABuddy.ts:8383-8387), a switch (src/routes/rentABuddy.ts:7667, 7697) or a safety alert (src/lib/rentBuddySafetyAlerts.ts:246-249). The number of an alert about ending early is a digest of the booking and the person (src/services/notifications/buddySafetyAlertNotifier.ts:102), and the owner allows no such digest (src/migrations/2140_deletion_receipt.sql:29-35). So the second step takes out the alerts this person raised. Nothing reads the table. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:107.',
     doubt: 'The second step takes the number off every alert the person raised, because a step cannot pick only the ones about ending early. The alerts themselves stay. A reason that staff type when they open a booking stays too, and it can name somebody.',
   },
   {
@@ -226,7 +226,7 @@ export const staff: GroupProposals = { group: {
     ],
     holds: 'What staff decided about a Buddy, a traveller, a booking or a setting, with notes',
     why: 'What staff decided stays on record, so that it can be checked. Your name and the notes about you go.',
-    evidence: "measured: admin_id unnamed, target_id left, with action and notes. target_id may not be empty, so it is replaced. It is the account number for limits, risk status, checks and forced rules (src/routes/rentABuddy.ts:7219, 7275, 8062, 8461, src/routes/rentABuddyMarketplace.ts:3065, 3088), the staff member's own number for fee rules (src/routes/rentABuddyMarketplace.ts:3043), the Buddy's page for suspensions, levels and approvals (src/routes/rentABuddy.ts:6555-6625, 8324, src/routes/rentABuddySpec.ts:1149, 1192, 1231, src/routes/rentABuddyMarketplace.ts:2794-2840, src/migrations/4004_reported_content_audited_removal.sql:154), the application for decisions about it (src/routes/rentABuddy.ts:6419, 6509), and the warning for decisions about one (src/routes/rentABuddy.ts:6998, 7097, 7132). The number of an off-app warning is a digest of the person's number (src/services/notifications/offAppCaseNotifier.ts:56), and the staff note on a warning is copied here, so these rows are treated like the others. notes also repeats the staff note on the application and on the risk status. When staff set a birth date and type no note, it holds the birth date (src/routes/rentABuddy.ts:8453, 8466). details holds only the number of a booking and a yes or no (src/routes/rentABuddySpec.ts:2031, src/routes/rentABuddySafetyAlerts.ts:109). Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:108.",
+    evidence: "measured: admin_id unnamed, target_id left, with action and notes. target_id may not be empty, so it is replaced. It is the account number for limits, risk status, checks and forced rules (src/routes/rentABuddy.ts:7220, 7276, 8063, 8462, src/routes/rentABuddyMarketplace.ts:3066, 3089), the staff member's own number for fee rules (src/routes/rentABuddyMarketplace.ts:3044), the Buddy's page for suspensions, levels and approvals (src/routes/rentABuddy.ts:6556-6626, 8325, src/routes/rentABuddySpec.ts:1027, 1070, 1108, src/routes/rentABuddyMarketplace.ts:2795-2841, src/migrations/4004_reported_content_audited_removal.sql:154), the application for decisions about it (src/routes/rentABuddy.ts:6420, 6510), and the warning for decisions about one (src/routes/rentABuddy.ts:6999, 7098, 7133). The number of an off-app warning is a digest of the person's number (src/services/notifications/offAppCaseNotifier.ts:56), and the staff note on a warning is copied here, so these rows are treated like the others. notes also repeats the staff note on the application and on the risk status. When staff set a birth date and type no note, it holds the birth date (src/routes/rentABuddy.ts:8454, 8467). details holds only the number of a booking and a yes or no (src/routes/rentABuddySpec.ts:1908, src/routes/rentABuddySafetyAlerts.ts:109). Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:108.",
     others: 'Staff can no longer read why this person was limited or suspended, or see here which warning a decision was about.',
     lawyer: 'Whether the reason for a suspension has to be kept for some time, in case the person goes to court.',
     doubt: 'Notes on tours, reviews, disputes, payouts and safety alerts stay. They are about the thing, but staff can have written a name into them. The common proposal for staff names keeps them only for decisions about money. This log has decisions about payouts and fees too, but the database takes the name off every row, and the first step takes it off fee rules as well. Only for alerts about ending early. Their number is a digest of the booking and the person (src/services/notifications/buddySafetyAlertNotifier.ts:102), and this log repeats it (src/routes/rentABuddySafetyAlerts.ts:109). When the alert gets a random number, the copy here has to get the same one, because the list of alerts reads from it who handled an alert (src/lib/rentBuddySafetyAlerts.ts:237). The steps above work without that.',
@@ -235,13 +235,13 @@ export const staff: GroupProposals = { group: {
     table: 'rent_buddy_city_restrictions', fate: 'unname', steps: [],
     holds: 'Extra rules for a city or a kind of service, with the reason',
     why: "The rule protects people in that city, so it stays. The staff member's name is not needed for it.",
-    evidence: 'measured: created_by unnamed by the database. Written at src/routes/rentABuddyMarketplace.ts:3103, read before a booking at src/routes/rentABuddy.ts:1635. The reason is staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:113. The database does it.',
+    evidence: 'measured: created_by unnamed by the database. Written at src/routes/rentABuddyMarketplace.ts:3104, read before a booking at src/routes/rentABuddy.ts:1635. The reason is staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:113. The database does it.',
   },
   {
     table: 'rent_buddy_city_rollouts', fate: 'unname', steps: [],
     holds: 'In which cities Rent a Buddy is open, paused or closed, with staff notes',
     why: "The service needs this list to know where it is open. The staff member's name is not needed for it.",
-    evidence: 'measured: status_changed_by unnamed by the database. Written at src/routes/rentABuddyRollout.ts:602, 657, 743, 779, 818, src/routes/rentABuddySpec.ts:1762, 2209, 2281. The notes are staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:114. The database does it.',
+    evidence: 'measured: status_changed_by unnamed by the database. Written at src/routes/rentABuddyRollout.ts:602, 657, 738, 777, 816, src/routes/rentABuddySpec.ts:1639, 2086, 2281. The notes are staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:114. The database does it.',
   },
   {
     table: 'rent_buddy_global_controls', fate: 'unname', steps: [],
@@ -268,7 +268,7 @@ export const staff: GroupProposals = { group: {
     table: 'rent_buddy_launch_controls', fate: 'unname', steps: [],
     holds: 'Rules per country, city and service: open or closed, minimum age, required checks',
     why: "These rules protect everybody who books. The staff member's name is not needed for them.",
-    evidence: 'measured: created_by unnamed by the database. Written at src/lib/rentBuddyLaunchControls.ts:128, 139 and src/routes/rentABuddy.ts:7694. The notes are staff text about the rule. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:122. The database does it.',
+    evidence: 'measured: created_by unnamed by the database. Written at src/lib/rentBuddyLaunchControls.ts:128, 139 and src/routes/rentABuddy.ts:7695. The notes are staff text about the rule. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:122. The database does it.',
   },
   {
     table: 'stamp_admin_audit_log', fate: 'unname',
@@ -289,7 +289,7 @@ export const staff: GroupProposals = { group: {
     ],
     holds: 'Pictures of stamps, how they were made, and who on the team checked them.',
     why: 'The pictures stay, because many passports show them. If you work for the team, your name goes from them when you delete your account.',
-    evidence: "measured: created_by_admin_id left, reviewed_by_admin_id left; both have no key and may be empty. Written at src/routes/stampCatalog.ts:1072, :1191 (made by) and :535, src/routes/adminStamps.ts:594, :613 (checked by). For an uploaded picture generation_metadata keeps only the name the file had on the administrator's computer (src/routes/stampCatalog.ts:1073); nothing reads it, and the first step empties it. src/lib/deletion/leftoverIds.ts:132 proposes to take the names off. ADM-1, POS-16.",
+    evidence: "measured: created_by_admin_id left, reviewed_by_admin_id left; both have no key and may be empty. Written at src/routes/stampCatalog.ts:1102, :1221 (made by) and :535, src/routes/adminStamps.ts:595, src/lib/stamps/publishCandidate.ts:28 (checked by). For an uploaded picture generation_metadata keeps only the name the file had on the administrator's computer (src/routes/stampCatalog.ts:1103); nothing reads it, and the first step empties it. src/lib/deletion/leftoverIds.ts:132 proposes to take the names off. ADM-1, POS-16.",
   },
   {
     table: 'stamp_generation_queue', fate: 'unname',
@@ -298,7 +298,7 @@ export const staff: GroupProposals = { group: {
     ],
     holds: 'Jobs that draw the picture of a stamp, and what started them.',
     why: 'The job stays, because the picture is for everybody. If you work for the team and started it, a random number takes your place.',
-    evidence: 'measured: catalog_id untouched, no column for a person. Not measured: triggered_by_action holds the id of the administrator inside a text such as "admin_regenerate:<id>" or "admin_requeue:<id>" (src/routes/stampCatalog.ts:828, :852, :920). src/lib/deletion/leftoverIds.ts does not list it. For a stamp somebody earned it holds the number of that stamp (src/services/passport/StampAwardEngine.ts:572, src/services/passport/PassportStampService.ts:192), which leads nowhere once the stamp is gone. ADM-1.',
+    evidence: 'measured: catalog_id untouched, no column for a person. Not measured: triggered_by_action holds the id of the administrator inside a text such as "admin_regenerate:<id>" or "admin_requeue:<id>" (src/routes/stampCatalog.ts:854, :878, :950). src/lib/deletion/leftoverIds.ts does not list it. For a stamp somebody earned it holds the number of that stamp (src/services/passport/StampAwardEngine.ts:579, src/services/passport/PassportStampService.ts:192), which leads nowhere once the stamp is gone. ADM-1.',
   },
   {
     table: 'trend_integrity_reviews', fate: 'unname',

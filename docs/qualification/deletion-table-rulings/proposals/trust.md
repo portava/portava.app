@@ -31,7 +31,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Who else notices:** People who were protected by it. After a new registration nothing recognises the person.
 - **A lawyer has to confirm:** Whether, and for how long, the team may remember a banned person after the deletion in order to refuse a new registration.
 - **Not certain:** What happens to people with an active ban or restriction is still an open question of the owner (MOD-9), and the earlier list proposed to keep the number until then. That only helps if something compares it later, and nothing does. After a yes, the entry in erasureHolds.ts has to go as well, or the deletion still stops before this step.
-- **Shown by:** measured: the row stays and user_id still names the person. A row that names a trust event stops the deletion, also when it was lifted long ago (src/services/accountDeletion/erasureHolds.ts:73); no code writes that link today (src/services/trust/TrustAdminService.ts:311). Written at src/services/trust/TrustRestrictionService.ts:110. The table has a trigger (rab_party_evidence_changed); it looks for the new number, finds nobody, and nothing else happens. Keeping the number stops nobody: a new account gets a new number, and nothing in the repository compares a new sign-up with an old account. The reason also stands in the administrators' log (trust_admin_actions). R4, MOD-2, MOD-9.
+- **Shown by:** measured: the row stays and user_id still names the person. A row that names a trust event stops the deletion, also when it was lifted long ago (src/services/accountDeletion/erasureHolds.ts:73); no code writes that link today (src/services/trust/TrustAdminService.ts:319). Written at src/services/trust/TrustRestrictionService.ts:110. The table has a trigger (rab_party_evidence_changed); it looks for the new number, finds nobody, and nothing else happens. Keeping the number stops nobody: a new account gets a new number, and nothing in the repository compares a new sign-up with an old account. The reason also stands in the administrators' log (trust_admin_actions). R4, MOD-2, MOD-9.
 
 ## `location_trust_events`
 
@@ -62,7 +62,7 @@ Would go. One of the 312 undecided tables.
 - **What is done:** A number that leads to nobody takes the place of the person in `metadata` where it has the person somewhere inside.
 - **Who else notices:** Other people keep the points they got together with this person. Other users: somebody with a bad record starts as new after a new registration.
 - **Not certain:** The title of an event stands in the trust record of the host and of every guest (src/routes/events.ts:5181, 5203). If the host put a name into the title, it stays in the records of the guests, as it stays with the event.
-- **Shown by:** measured: the row is gone when the person leaves; reviewed_by is emptied when the administrator leaves. NOT measured: rows about OTHER people name this person in metadata, as the other side of a chat request or a review (src/services/trust/TrustEventService.ts:296, 784, src/routes/messaging.ts:1014, 1025, src/routes/rentABuddy.ts:6715), as the guide who checked a place (src/services/hiddenGems/HiddenGemVerificationService.ts:299) or as the administrator (src/services/hiddenGems/HiddenGemModerationService.ts:156, src/services/trust/TrustEventService.ts:615). The step puts a random number there, so other people keep their points. source_id never holds the number of somebody else: every writer passes a thing or the person themselves. Written at src/services/trust/TrustEventService.ts:330. R1, R5, MOD-10; the open question D-39 covers it too (MOD-4). The rows of the person go with the account: the database does it. The steps are about traces in the rows of others.
+- **Shown by:** measured: the row is gone when the person leaves; reviewed_by is emptied when the administrator leaves. NOT measured: rows about OTHER people name this person in metadata, as the other side of a chat request or a review (src/services/trust/TrustEventService.ts:296, 784, src/routes/messaging.ts:1014, 1025, src/routes/rentABuddy.ts:6716), as the guide who checked a place (src/services/hiddenGems/HiddenGemVerificationService.ts:299) or as the administrator (src/services/hiddenGems/HiddenGemModerationService.ts:156, src/services/trust/TrustEventService.ts:615). The step puts a random number there, so other people keep their points. source_id never holds the number of somebody else: every writer passes a thing or the person themselves. Written at src/services/trust/TrustEventService.ts:330. R1, R5, MOD-10; the open question D-39 covers it too (MOD-4). The rows of the person go with the account: the database does it. The steps are about traces in the rows of others.
 
 ## `trust_reviews`
 
@@ -72,7 +72,7 @@ Would go. One of the 312 undecided tables.
 - **Why:** The check is about your trust score and goes with it. In a check of somebody else a random number takes your place.
 - **What is done:** A number that leads to nobody takes the place of the person in `metadata` where it has the person somewhere inside.
 - **Who else notices:** The one who is left of such a pair: the check of that person stays.
-- **Shown by:** measured: the row is gone when the person leaves; assigned_to and resolved_by are emptied when an administrator leaves. The measured hold cannot happen: a check always belongs to an event of the same person (src/services/trust/TrustEventService.ts:401, src/lib/trustMaintenanceScheduler.ts:559). NOT measured: a check of somebody else can name this person as the other half of a pair that raised each other's score (withUserId, src/services/trust/TrustGamingDetectionService.ts:456). The step puts a random number there. R1, R5, MOD-10; the open question D-39 covers it too (MOD-4). The rows of the person go with the account: the database does it. The steps are about traces in the rows of others.
+- **Shown by:** measured: the row is gone when the person leaves; assigned_to and resolved_by are emptied when an administrator leaves. The measured hold cannot happen: a check always belongs to an event of the same person (src/services/trust/TrustEventService.ts:401, src/lib/trustMaintenanceScheduler.ts:559). NOT measured: a check of somebody else can name this person as the other half of a pair that raised each other's score (withUserId, src/services/trust/TrustGamingDetectionService.ts:461). The step puts a random number there. R1, R5, MOD-10; the open question D-39 covers it too (MOD-4). The rows of the person go with the account: the database does it. The steps are about traces in the rows of others.
 
 ## `blocks`
 
@@ -81,7 +81,7 @@ Goes already. One of the 312 undecided tables.
 - **Holds:** Who blocked whom, and since when.
 - **Why:** A block holds between two accounts. Without one of them there is nothing left to block.
 - **Who else notices:** The person who blocked. If the blocked one registers again, the block does not hold for the new account.
-- **Shown by:** measured: gone for both people (blocker_id, blocked_id). Written at src/routes/blocks.ts:46. R1, MOD-18.
+- **Shown by:** measured: gone for both people (blocker_id, blocked_id). Written at src/routes/blocks.ts:48. R1, MOD-18.
 
 ## `compass_suspension_requests`
 
@@ -116,7 +116,7 @@ Goes already. One of the 312 undecided tables.
 - **Holds:** Pauses after a block, report or refusal, before somebody may ask again.
 - **Why:** A pause holds between two accounts. Without one of them it has no effect.
 - **Who else notices:** The person it protects. If the other one registers again, the pause does not hold for the new account.
-- **Shown by:** measured: gone for both people (user_id, target_user_id). Written at src/routes/blocks.ts:119, src/routes/reports.ts:220, src/migrations/4469_friend_request_decisions.sql:143, src/lib/circleStanding.ts:101 and, for trip invitations, by database functions (src/migrations/4325_trip_invitation_responses.sql:54, src/migrations/4326_trip_legacy_invitation_response.sql:58). R1, MOD-18.
+- **Shown by:** measured: gone for both people (user_id, target_user_id). Written at src/routes/blocks.ts:121, src/routes/reports.ts:220, src/migrations/4469_friend_request_decisions.sql:143, src/lib/circleStanding.ts:101 and, for trip invitations, by database functions (src/migrations/4325_trip_invitation_responses.sql:54, src/migrations/4326_trip_legacy_invitation_response.sql:58). R1, MOD-18.
 
 ## `user_mutes`
 

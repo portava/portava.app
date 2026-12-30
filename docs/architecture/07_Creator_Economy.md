@@ -4,7 +4,7 @@
 unless the path starts with `docs/`, `supabase/` or `artifacts/`. Current-state claims cite a file
 and a line; anything not cited is design, and is labelled as such. Defers to
 `docs/discovery/ROADMAP.md` for what may be enabled, and to `00_STATUS.md` for the discovery
-defect ledger.*
+defect ledger. Bare line numbers without quoted text are those of the day they were written (note of 2026-12-30).*
 
 **The stub this replaces read "Traveler Impact and rewards." Both halves need correcting before
 anything can be built from them.** "Traveler Impact" is **not a name in the codebase** — a
@@ -151,9 +151,9 @@ The distinction that matters operationally is **who writes the row**.
 |---|---|---|---|---|---|
 | 0 | Contribution level L1–L5 | **earned, derived on read** | nobody — computed from `passport_contribution_events` | recomputes | `passport_contribution_events_enabled`, seeded **TRUE** (`2084:60`) |
 | 1 | CreatorActivityScore | **earned, recomputed** | the scheduler only | falls freely | `ACTIVITY_DISCOVERY_BOOST_ENABLED`, **OFF** |
-| 2 | Passport stamp (`user_stamps`) | **earned, minted** | `StampAwardEngine.awardStamp`, server-side only, idempotent on `(user, def, source_type, source_id)` (`services/passport/StampAwardEngine.ts:1-11`, `:288-292`) | revoke/restore, each requiring a successful audit write (`:8`, `:736`, `:822`) | per-definition criteria |
+| 2 | Passport stamp (`user_stamps`) | **earned, minted** | `StampAwardEngine.awardStamp`, server-side only, idempotent on `(user, def, source_type, source_id)` (`services/passport/StampAwardEngine.ts:1-11`, `:288-292`) | revoke/restore, each requiring a successful audit write (`:8`, `:743`, `:829`) | per-definition criteria |
 | 3 | Non-cash credits (`intel_reward_ledger`) | **earned, booked** | `RewardService.recordEarnedReward` via `lib/intelRewardScheduler` | **never** — INSERT+SELECT grant only (`2170:55-56`) | `intel_rewards`, **OFF** (`2170:59-65`) |
-| — | Featured by Portava | **granted** | an admin, plus the creator's own permission for video (`routes/adminFeatured.ts:12-19`, `:303-325`) | revoke decrements the count (`:551-565`) | admin role |
+| — | Featured by Portava | **granted** | an admin, plus the creator's own permission for video (`routes/adminFeatured.ts:12-19`, `:303-325`) | revoke decrements the count (`:548-563`) | admin role |
 | — | `profiles.is_official` | **granted** | privileged writers only; a BEFORE trigger rejects non-privileged writes in both directions (`migrations/2079_is_official_privileged_both_directions.sql:123`, `:168`) | admin | none on the grant; the boost it triggers is gated by `PORTAVA_PUBLISHER_BOOST_ENABLED` (`services/ranking/MediaFeedRankingService.ts:904`) |
 
 ### What "earned" is required to mean here
@@ -190,10 +190,10 @@ balance UI and no cash pool exist; do not describe one.
   `:419-422`). Extend that rule to any future creator-facing grant; do not special-case it.
 - **D6. Revocation must be as auditable as award.** `StampAwardEngine` already fails the
   revoke if the audit write fails (`StampAwardEngine.ts:7-8`). `featured_count`, by contrast, is
-  maintained by a **read-modify-write increment** (`routes/adminFeatured.ts:333-342`,
-  `:444-449`, `:561-565`) — the pattern `.agents/memory/counter-update-atomicity.md` records as
+  maintained by a **read-modify-write increment** (2026-12-30: no longer: `routes/adminFeatured.ts:82`
+  calls the RPC of 2331, the old way remains only without it) — the pattern `.agents/memory/counter-update-atomicity.md` records as
   rejected in completion review, requiring a SECURITY DEFINER RPC with `GREATEST(0, col + delta)`.
-  **Named as a known defect; not fixed here** (this task writes no code).
+  **Named as a known defect; not fixed here** (this task writes no code; corrected 2026-12-30: fixed since, by migration 2331 and `adjustProfileCounter`).
 
 ## 4. Anti-gaming and Sybil resistance
 
@@ -208,7 +208,7 @@ balance UI and no cash pool exist; do not describe one.
 | Double-count defence: `content_stamps` is polymorphic and one user can hold two rows for one post — deduped on `(user_id, entity_id)` | `:925-955` |
 | Every `.in()` chunked at 100 — an unbounded list is a 414 that supabase-js *returns*, reading identically to "nobody engaged", **monotonically worse the more a creator posts** | `:129-149`, `:731-742` |
 | Trust veto collapses the score at `overall_score < 20` | `:1135` |
-| Ring / cluster / rapid-jump detection that **never auto-penalises** — it files a `trust_reviews` row of type `gaming_suspected` | `services/trust/TrustGamingDetectionService.ts:1-11`, `:249-261` |
+| Ring / cluster / rapid-jump detection that **never auto-penalises** — it files a `trust_reviews` row of type `gaming_suspected` | `services/trust/TrustGamingDetectionService.ts:1-11`, `:249-262` |
 | Per-creator frequency caps on assembled feeds (max 2 consecutive, 3 per page) | `services/ranking/CreatorCapEnforcer.ts:1-30` |
 | Admin concentration alarm — `creator_concentration` top-1/5/10 % with an `alert` boolean | `routes/adminRankingMetrics.ts:52` |
 
@@ -235,7 +235,7 @@ id**, so one contribution is booked once, forever, on an append-only ledger
 (`lib/intelRewardScheduler.ts:66-72`; replay detected via the 23505 and returned as the original
 entry, `services/intel/RewardService.ts:75-91`). Rung 2 keys on
 `(user, definition, source_type, source_id)` and downgrades anything self-reported to the
-`reported` tier rather than `verified` (`stampPresenceView.ts:120`, asked in `StampAwardEngine.ts:795`). Any Impact-derived reward
+`reported` tier rather than `verified` (`stampPresenceView.ts:120`, asked in `StampAwardEngine.ts:802`). Any Impact-derived reward
 must be keyed the same way.
 
 **D8. Enabling `ACTIVITY_DISCOVERY_BOOST_ENABLED` is a Sybil decision, not a flag flip.** The

@@ -40,7 +40,7 @@ because none of these is checked in the route file:
 
 | Surface | Gate |
 |---|---|
-| Place living | `routes/placeLiving.ts:382`, `:469` |
+| Place living | `routes/placeLiving.ts:392`, `:479` |
 | Place days | `lib/places/placeDays.ts:93` |
 | Shared moments | `lib/places/sharedMoments.ts:6` |
 | Recaps (place + moment) | `lib/places/recaps.ts:17`, a ternary over both flag names |

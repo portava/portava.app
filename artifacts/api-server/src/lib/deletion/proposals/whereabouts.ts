@@ -32,7 +32,7 @@ export const whereabouts: GroupProposals = { group: {
     ],
     holds: 'A shared live map for a group, 12 hours at most, with an optional title.',
     why: 'A map that nobody else joined goes. One that others joined stays for them without your name and your title, and it ends by itself after 12 hours at the latest.',
-    evidence: 'measured: created_by left, it has no key; written at src/routes/locateFriends.ts:343. The person who started it has no special right anywhere in the code, so the map works without them. Everybody who ever joined has a row among its members, also after leaving (src/routes/locateFriends.ts:317 and :363, src/lib/locateFriendsSession.ts:1554), and only a member can store a place. created_by may not be empty today; the column is loosened with the step. The title is optional (travel-buddy-standalone/src/services/locateFriends.ts:513). Ruling 3, SAF-9.',
+    evidence: 'measured: created_by left, it has no key; written at src/routes/locateFriends.ts:309. The person who started it has no special right anywhere in the code, so the map works without them. Everybody who ever joined has a row among its members, also after leaving (src/routes/locateFriends.ts:736 and :339, src/lib/locateFriendsSession.ts:1552), and only a member can store a place. created_by may not be empty today; the column is loosened with the step. The title is optional (travel-buddy-standalone/src/services/locateFriends.ts:513). Ruling 3, SAF-9.',
     others: 'The others on that map. A running one goes on for them, only its title disappears.',
     doubt: 'SAF-9 and src/lib/deletion/leftoverIds.ts:72 speak for deleting every map the person started. That would end a running one for the whole group, while they look for each other. No job removes maps that have ended (src/migrations/2219_locate_friends_sessions.sql:54-58), so an entry without a name stays behind. A job that deletes ended maps would be better than both.',
   },
@@ -89,7 +89,7 @@ export const whereabouts: GroupProposals = { group: {
     ],
     holds: 'Who joined such a shared map, when and how.',
     why: 'It only says that you took part. On a map that is still running, the others no longer see you.',
-    evidence: 'measured: user_id left, it has no key; written at src/routes/locateFriends.ts:317 and :363. Leaving a map only marks the row (src/lib/locateFriendsSession.ts:1554), and no job removes it. Ruling 1, SAF-9.',
+    evidence: 'measured: user_id left, it has no key; written at src/routes/locateFriends.ts:339 and :736. Leaving a map only marks the row (src/lib/locateFriendsSession.ts:1552), and no job removes it. Ruling 1, SAF-9.',
   },
   {
     table: 'locate_friends_positions', fate: 'remove',
@@ -98,7 +98,7 @@ export const whereabouts: GroupProposals = { group: {
     ],
     holds: 'The last place of the person on such a shared map.',
     why: 'Where you were is yours alone. It goes with the account.',
-    evidence: 'measured: user_id left, it has no key; written at src/routes/locateFriends.ts:473, at the finest level as an exact point. It may be shown for 60 minutes, and nothing deletes it afterwards unless the person leaves the map by hand (src/lib/locateFriendsSession.ts:1547). Ruling 1, SAF-1, SAF-9.',
+    evidence: 'measured: user_id left, it has no key; written at src/routes/locateFriends.ts:452, at the finest level as an exact point. It may be shown for 60 minutes, and nothing deletes it afterwards unless the person leaves the map by hand (src/lib/locateFriendsSession.ts:1556). Ruling 1, SAF-1, SAF-9.',
   },
   {
     table: 'trip_crew_location_sessions', fate: 'remove',
@@ -114,13 +114,13 @@ export const whereabouts: GroupProposals = { group: {
     table: 'circle_checkins', fate: 'goes', steps: [],
     holds: 'Short messages to a trip or event, such as arrived or needs help.',
     why: 'These are your own messages about where you are and how you are. They go with the account.',
-    evidence: 'measured: user_id gone; written at src/routes/circle.ts:1243 and :1717, always for the signed-in person. The context is a trip or an event and never a person (rule of the table). No code reads the log. CIR-5.',
+    evidence: 'measured: user_id gone; written at src/routes/circle.ts:1240 and :1674, always for the signed-in person. The context is a trip or an event and never a person (rule of the table). No code reads the log. CIR-5.',
   },
   {
     table: 'circle_presence', fate: 'goes', steps: [],
     holds: 'The current status and area of the person within a trip or event.',
     why: 'It says where you are right now. It goes with the account.',
-    evidence: 'measured: user_id gone; written at src/routes/circle.ts:1137, :1245 and :1700, always for the signed-in person. A job ends old rows. It is delivered switched off, and production had it on (src/lib/capability/snapshots/20261114-post-4033-production-schema.json). It never ends a row without an end date, such as one that only a check-in made (src/routes/circle.ts:1245). CIR-5.',
+    evidence: 'measured: user_id gone; written at src/routes/circle.ts:1120, :1242 and :1669, always for the signed-in person. A job ends old rows. It is delivered switched off, and production had it on (src/lib/capability/snapshots/20261114-post-4033-production-schema.json). It never ends a row without an end date, such as one that only a check-in made (src/routes/circle.ts:1242). CIR-5.',
   },
   {
     table: 'hidden_gem_visits', fate: 'goes', steps: [],
@@ -189,7 +189,7 @@ export const whereabouts: GroupProposals = { group: {
     table: 'location_snapshots', fate: 'goes', steps: [],
     holds: 'Exact positions from the phone, used to notice faked ones.',
     why: 'They may stay for one day only and go with the account.',
-    evidence: 'measured: user_id gone; written at src/services/location/LocationSafetyService.ts:165, with every new position the phone sends (src/routes/location.ts:319), with a check-in at a meeting point (src/routes/geofence.ts:761) and with a visit to a hidden gem. SAF-8.',
+    evidence: 'measured: user_id gone; written at src/services/location/LocationSafetyService.ts:165, with every new position the phone sends (src/routes/location.ts:355), with a check-in at a meeting point (src/routes/geofence.ts:761) and with a visit to a hidden gem. SAF-8.',
     doubt: 'The job that deletes them after 24 hours is delivered switched off (src/migrations/2129_location_snapshot_purge_flag.sql:56). Production had it on (src/lib/capability/snapshots/20261114-post-4033-production-schema.json). On a server without it they stay until the account goes.',
   },
   {
@@ -220,7 +220,7 @@ export const whereabouts: GroupProposals = { group: {
     table: 'user_location_state', fate: 'goes', steps: [],
     holds: 'The current place of the person, one entry that is always overwritten.',
     why: 'It says where you are. It goes with the account.',
-    evidence: 'measured: user_id gone; written at src/routes/location.ts:372, :375, :381 and :390, only for the signed-in person. LOC-1.',
+    evidence: 'measured: user_id gone; written at src/routes/location.ts:402, :417, :442 and :452, only for the signed-in person. LOC-1.',
   },
   {
     table: 'user_locations', fate: 'goes', steps: [],

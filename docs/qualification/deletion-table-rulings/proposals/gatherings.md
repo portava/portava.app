@@ -21,7 +21,7 @@ Would stay without the person. One of the 312 undecided tables.
   2. The rows go where `host_user_id` is the person, only where no row of `trip_members` whose `trip_id` is its `context_id` names somebody else in `user_id`, and no row of `trips` whose `id` is its `context_id` names somebody else in `owner_id`, and no row of `event_rsvps` whose `event_id` is its `context_id` names somebody else in `user_id`, and no row of `event_roles` whose `event_id` is its `context_id` names somebody else in `user_id`, and no row of `events` whose `id` is its `context_id` names somebody else in `host_id`.
   3. `host_user_id` is emptied.
 - **Who else notices:** Today the people of a trip or event lose their meeting point when the host who set it leaves. With this proposal they keep it, but only a host may change it or take it back.
-- **Shown by:** measured: host_user_id gone, so today the others lose it; written at src/routes/circle.ts:1483, only by a host (circle.ts:130); shown to the people of the trip or event without the host's name, and only the one in use (circle.ts:1414). One that was replaced or taken back stays stored and is shown to nobody (circle.ts:1475, 1637), so those go in any case. context_id is the number of a trip or an event. host_user_id may not be empty today; it is loosened with the last step. Same treatment as the trip and the event themselves (TRI-1, EVE-1) and as a meeting point in a trip plan (TRI-5); rule 3.
+- **Shown by:** measured: host_user_id gone, so today the others lose it; written at src/routes/circle.ts:2409, only by a host (circle.ts:130); shown to the people of the trip or event without the host's name, and only the one in use (circle.ts:1397). One that was replaced or taken back stays stored and is shown to nobody (circle.ts:2389), so those go in any case. context_id is the number of a trip or an event. host_user_id may not be empty today; it is loosened with the last step. Same treatment as the trip and the event themselves (TRI-1, EVE-1) and as a meeting point in a trip plan (TRI-5); rule 3.
 
 ## `circles`
 
@@ -77,7 +77,7 @@ Would stay without the person. One of the 312 undecided tables.
   3. `circle_id` is emptied.
 - **Who else notices:** Guests keep the event without its host. Whoever saved an event that goes, or set a reminder for it, loses that. A post, a memory or a trip plan that names it loses the link, and a vote of a trip group about it goes. An event of somebody else loses its cover if this person had uploaded it.
 - **Not certain:** 1. Whoever has a role or has answered can still open such an event (src/lib/eventViewAccess.ts:78), and it is offered to nobody new (src/routes/events.ts:777). 2. An event that is still to come stays open, and only our team can call it off then (src/routes/events.ts:2910, 5045). Whether it is called off when the host leaves is a question for the owner. 3. Whether the cover goes is an open question of the owner (TRI-13). A cover that was restored once does not carry the person's number, and no step finds it. 4. Title, description, exact place, ticket link and safety notes stay as the host wrote them. They can hold a home address or a phone number. 5. A report whose author has already left names nobody, so it does not keep the event. 6. The chat of an event that goes stays behind, with the title of the event and nobody in it.
-- **Shown by:** measured: host_id unnamed by its key, so it needs no step; all texts stay; circle_id left: it is the number of a circle's owner, also on an event of somebody else (src/routes/events.ts:8045). Written at src/routes/events.ts:984, 2293, 2795. The address of an uploaded cover begins with the uploader's number (events.ts:871, src/services/accountDeletion/accountFiles.ts:22), so the step empties every cover that holds it, also one that the person put on somebody else's event as a co-host (events.ts:2797). A cover of a co-host, and one that the app drew (src/lib/visuals/service.ts:579), stay. Nobody else means: no answer, seat in the queue, request, role, text, photo, review or report of another person, and nobody else in its chat. An invitation nobody answered does not count, because it goes with the host who sent it, and neither does a bookmark or a reminder. Emptying circle_id opens an event to nobody: the readers that ask for a circle refuse an empty one (src/lib/eventViewAccess.ts:87), the schema knows only public, friends_only and invite_only, and the one reader that wants it empty takes public events only (src/migrations/4294_trip_reusable_events.sql:18). Rulings EVE-1 and MOD-15, rule 3, src/lib/deletion/leftoverIds.ts:196.
+- **Shown by:** measured: host_id unnamed by its key, so it needs no step; all texts stay; circle_id left: it is the number of a circle's owner, also on an event of somebody else (src/routes/events.ts:8045). Written at src/routes/events.ts:1019, 2323, 2795. The address of an uploaded cover begins with the uploader's number (events.ts:871, src/services/accountDeletion/accountFiles.ts:22), so the step empties every cover that holds it, also one that the person put on somebody else's event as a co-host (events.ts:2797). A cover of a co-host, and one that the app drew (src/lib/visuals/service.ts:579), stay. Nobody else means: no answer, seat in the queue, request, role, text, photo, review or report of another person, and nobody else in its chat. An invitation nobody answered does not count, because it goes with the host who sent it, and neither does a bookmark or a reminder. Emptying circle_id opens an event to nobody: the readers that ask for a circle refuse an empty one (src/lib/eventViewAccess.ts:87), the schema knows only public, friends_only and invite_only, and the one reader that wants it empty takes public events only (src/migrations/4294_trip_reusable_events.sql:18). Rulings EVE-1 and MOD-15, rule 3, src/lib/deletion/leftoverIds.ts:196.
 
 ## `generated_visuals`
 
@@ -306,7 +306,7 @@ Would go. One of the 312 undecided tables.
 - **Why:** Your own place in it goes. Somebody you invited stays, without a note that it was you.
 - **What is done:** No step is needed: the database or the deletion does it already.
 - **Who else notices:** Today the other members lose their place when the person who started the album leaves.
-- **Shown by:** measured: user_id gone; invited_by unnamed: the database does it, the key lets go of the name; moment_id gone (with an album the person started); written at src/routes/sharedMoments.ts:83, 130, 153, 156, 180, 193, 207; no free text; rules 1 and 3.
+- **Shown by:** measured: user_id gone; invited_by unnamed: the database does it, the key lets go of the name; moment_id gone (with an album the person started); written at src/routes/sharedMoments.ts:83, 180, 193, 207, 662, 663; no free text; rules 1 and 3.
 
 ## `circle_invites`
 
@@ -315,7 +315,7 @@ Goes already. One of the 312 undecided tables.
 - **Holds:** Who invited whom into a circle, and the answer.
 - **Why:** An invitation ends when one of the two people is gone.
 - **Who else notices:** An open invitation disappears for the other person.
-- **Shown by:** measured: owner_id gone; recipient_id gone; written at src/routes/friends.ts:807, 819 and src/lib/circleStanding.ts:77, 156, 183; no free text; rule 1.
+- **Shown by:** measured: owner_id gone; recipient_id gone; written at src/routes/friends.ts:816, 828 and src/lib/circleStanding.ts:77, 156, 183; no free text; rule 1.
 
 ## `circle_memberships`
 
@@ -342,7 +342,7 @@ Goes already. One of the 312 undecided tables.
 - **Holds:** Who invited whom to an event, and the answer.
 - **Why:** An invitation ends when one of the two people is gone.
 - **Who else notices:** People they invited lose an open invitation. Whoever has a seat keeps it. Somebody who accepted and still waits in the queue of an event by invitation has to be invited again.
-- **Shown by:** measured: inviter_id gone; invitee_id gone; written at src/routes/events.ts:5653; an invitation counts only together with the record of who sent it (events.ts:7978), so a row without the sender would open nothing; rule 1. An event by invitation asks for it again when a seat becomes free (events.ts:3386).
+- **Shown by:** measured: inviter_id gone; invitee_id gone; written at src/routes/events.ts:8610, 8617, 8641; an invitation counts only together with the record of who sent it (events.ts:7978), so a row without the sender would open nothing; rule 1. An event by invitation asks for it again when a seat becomes free (events.ts:3386).
 
 ## `event_roles`
 

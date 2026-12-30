@@ -8,7 +8,7 @@ relative to `artifacts/api-server/`, and a bare filename continues the directory
 named in — `src/lib/http.ts` on first mention, `http.ts:140` thereafter. All 72 citations below
 were verified to resolve and be in range at this commit. They are **not** mechanically
 re-verified: `artifacts/api-server/scripts/check-doc-citations.mjs` covers `docs/discovery/`,
-`00_STATUS.md` and `01` only, and deliberately does not glob `docs/architecture/` (`:58-69`).*
+`00_STATUS.md` and `01` only, and deliberately does not glob `docs/architecture/` (`:58-69`). Bare line numbers without quoted text are those of the day they were written (note of 2026-12-30).*
 
 There is **one HTTP surface**: a single Express app (`src/app.ts`) that mounts **one** aggregate
 router (`src/routes/index.ts`) at exactly one prefix, plus three deliberate exceptions. Everything
@@ -95,7 +95,7 @@ Two traps inside the rewrite itself:
 - It is an `else if` chain — at most **one** rewrite applies per request.
 - `/api/buddies/…` (with a trailing segment) is rewritten; bare `/api/buddies` is **not**
   (`specAliasRewrite.ts:19-22`), because that is a real list endpoint served by
-  `rentABuddy.ts:691`. The `/buddies` (1), `/rent-buddy` (3) and `/rent-a-buddy` (196) families
+  `rentABuddy.ts:1172`. The `/buddies` (1), `/rent-buddy` (3) and `/rent-a-buddy` (196) families
   are all live and all different.
 
 ## Rule 2 — registration order is authorization to serve
@@ -202,12 +202,12 @@ Four corollaries, each with a live example:
 Twenty modules use them (PR #469's own count; 15 more bypassed them). The current
 failure-vs-emptiness gap is what callers then do with
 `null`: most answer `200` with an empty collection —
-`rentABuddyMarketplace.ts:419,523,636,670,1143,1950`, `sharedMoments.ts:287`, `placeDays.ts:94`,
+`rentABuddyMarketplace.ts:419,523,636,670,1143,1951`, `sharedMoments.ts` (2026-12-30: refuses now, `:304`), `placeDays.ts:94`,
 `searchCandidates.ts:448,585,686,755,856,942,1057,1157,1489,1556,1654,1836`. That is **privacy-safe
 and diagnostically silent**: the viewer, the client and the operator all see "nothing here".
 
-Two sites already model the answer this campaign wants. `sharedMoments.ts:122,146` refuse with
-`forbidden` rather than serving an empty success. `places.ts:496` returns
+Two sites already model the answer this campaign wants. `sharedMoments.ts:121,145` refuse with
+`degraded_unavailable` rather than serving an empty success. `places.ts:496` returns
 `{ places: [], powered_by: "google", reason: "rate_limited" }` — an empty list carrying a
 **named refusal**, so a client reading only `places` is unaffected while a client that looks can
 tell why.
@@ -266,7 +266,7 @@ the new fail-closed wording, so a revert to the fail-open text trips it.
 ## Response shape conventions
 
 **camelCase, produced by hand-written formatters.** There is no serializer layer and no mapping
-table; each router formats its own rows. `formatEvent` (`routes/events.ts:4432-4486`) is the
+table; each router formats its own rows. `formatEvent` (`routes/events.ts:4441-4495`) is the
 reference: `startsAt`, `goingCount`, `maxAttendees` — **not** `start_time`, `attendee_count`,
 `max_capacity`. Guessing the snake_case form cost a shipped bug: the mobile mapper read
 `start_time`, got `new Date('').getTime()` → `NaN` on every event, and the Pulse header rendered
@@ -276,11 +276,11 @@ field**, and accept both forms as a fallback.
 
 Formatters are also where **field-level authorization** lives: `formatEvent` redacts
 `locationLat`/`locationLng` unless the viewer is the host or has a going RSVP, `priceUrl` to
-participants, `safetyNotes` to the host (`events.ts:3753-3787`). A new response path that reads
+participants, `safetyNotes` to the host (`events.ts:4444-4480`). A new response path that reads
 the row directly instead of calling the formatter silently drops those redactions.
 
 Four files leak snake_case: `adminRankingConfig.ts:220,316` (`old_value`, `old_enabled`),
-`compass.ts:2041,2083,2921` and `places.ts:461,495` (`powered_by`) — the compass ones because a
+`compass.ts:2725,2785,3666` and `places.ts:461,495` (`powered_by`) — the compass ones because a
 DB row is spread into the response as a fallback.
 
 **There is no uniform list envelope.** Each router names its own collection key — `places`,
@@ -312,8 +312,8 @@ Admin: one guard, `requireAdmin` (`lib/requireAdmin.ts:88-132`), default role se
 widened to `['admin','owner']` only by `rentABuddyRollout.ts`. The role is read through the
 *caller's own* client, not the service client (`requireAdmin.ts:103-111`).
 
-Machine callers: two `/internal/*` endpoints (`profile.ts:1627`,
-`rentABuddy.ts:6308`) plus the two webhooks, authenticated by shared secret through
+Machine callers (corrected 2026-12-30: more use the same check now, in `notifications.ts`, `circle.ts`, `postcards.ts`, `stamps.ts`, `health.ts` and `layoverEvents.ts`): two `/internal/*` endpoints (`profile.ts:1560`,
+`rentABuddy.ts:8907`) plus the two webhooks, authenticated by shared secret through
 `safeSecretEquals` (`http.ts:14-19`), which hashes both sides before `timingSafeEqual` so neither
 content nor length leaks through response timing.
 
@@ -323,7 +323,7 @@ hardcoded fallback and an origin-less allowance for mobile/curl (`app.ts:32-87`)
 decision, Redis-backed when `REDIS_URL` is set and **fail-open to per-process buckets** when it
 is not, so with N instances a client gets N× the budget. Any exact cross-instance ceiling must be
 enforced against the DB; the call-start limit is the worked example. `Retry-After` is set on
-some 429s (`circle.ts:725`, `searchCandidates.ts:2125`) but is not a global property of the code.
+some 429s (`circle.ts:833`, `discoverySearch.ts:215`) but is not a global property of the code.
 Rate-limit buckets are module-global and bleed across test files — call `_resetRateLimit()` per
 suite (`.agents/memory/api-server-testing.md`).
 
@@ -348,11 +348,11 @@ created_at.lt.<ts>, and(created_at.eq.<ts>, id.lt.<id>)
 **security-relevant, not hygiene**: both fields are interpolated **raw** into a PostgREST
 `.or()` filter, so `id` must match a UUID regex and `created_at` must carry none of the `( ) ,`
 metacharacters that could terminate the group (`mediaCursor.ts:34-41`). The other three sites
-hand-roll the same tuple: `mediaFeed.ts:926`, `placeDays.ts:107`, `sharedMoments.ts:298-300`
+hand-roll the same tuple: `mediaFeed.ts:926`, `placeDays.ts:107`, `sharedMoments.ts:315-317`
 (with its own `cursorSchema`, `sharedMoments.ts:25-34`).
 
 Two rules from `.agents/memory/shared-moments-pagination-approval.md`, both visible in
-`sharedMoments.ts:280-332`: **validate the cursor before the membership check**, and **page the
+`sharedMoments.ts:297-349`: **validate the cursor before the membership check**, and **page the
 source query separately from visibility filtering** — a blocked/private/unpublished row must not
 consume the only over-read slot, or an underfilled page terminates before older visible rows are
 reached.
@@ -365,7 +365,7 @@ insert: rows shift between pages. Nothing prevents a new endpoint from choosing 
 There is effectively none. **29** registrations sit under `/api/v1/*` — the intel family
 (`intel.ts`, `intelApi.ts`, `intelCoverage.ts`, `intelObservability.ts`, `intelOutcomes.ts`,
 `intelReadModels.ts`), `trails.ts` and `mediaViewRequest.ts`. The other **1353** are unversioned.
-`/api/v1/internal/intel/*` is both versioned *and* internal; `intel.ts:302` registers
+`/api/v1/internal/intel/*` is both versioned *and* internal; `intel.ts:304` registers
 `…/claims:action`, a colon-suffixed custom method that appears nowhere else. Treat `/v1` as an
 island one unit adopted, not a scheme.
 

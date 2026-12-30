@@ -257,7 +257,7 @@ Would stay without the person. One of the 312 undecided tables.
   1. `resource_id` is emptied, and `reason` is emptied there.
   2. `resource_id` is emptied where it leads to a row of `rent_buddy_safety_events` whose `actor_user_id` is the person.
 - **Not certain:** The second step takes the number off every alert the person raised, because a step cannot pick only the ones about ending early. The alerts themselves stay. A reason that staff type when they open a booking stays too, and it can name somebody.
-- **Shown by:** measured: admin_id unnamed, resource_id left. resource_id is the account number after a change of risk status or of checks (src/routes/rentABuddy.ts:8071, 8470), and reason can then be a staff note about the person (src/routes/rentABuddy.ts:8471). Otherwise it is a booking (src/routes/rentABuddy.ts:8382-8386), a switch (src/routes/rentABuddy.ts:7666, 7696) or a safety alert (src/lib/rentBuddySafetyAlerts.ts:246-249). The number of an alert about ending early is a digest of the booking and the person (src/services/notifications/buddySafetyAlertNotifier.ts:102), and the owner allows no such digest (src/migrations/2140_deletion_receipt.sql:29-35). So the second step takes out the alerts this person raised. Nothing reads the table. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:107.
+- **Shown by:** measured: admin_id unnamed, resource_id left. resource_id is the account number after a change of risk status or of checks (src/routes/rentABuddy.ts:8072, 8471), and reason can then be a staff note about the person (src/routes/rentABuddy.ts:8472). Otherwise it is a booking (src/routes/rentABuddy.ts:8383-8387), a switch (src/routes/rentABuddy.ts:7667, 7697) or a safety alert (src/lib/rentBuddySafetyAlerts.ts:246-249). The number of an alert about ending early is a digest of the booking and the person (src/services/notifications/buddySafetyAlertNotifier.ts:102), and the owner allows no such digest (src/migrations/2140_deletion_receipt.sql:29-35). So the second step takes out the alerts this person raised. Nothing reads the table. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:107.
 
 ## `rent_buddy_admin_actions`
 
@@ -273,7 +273,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Who else notices:** Staff can no longer read why this person was limited or suspended, or see here which warning a decision was about.
 - **A lawyer has to confirm:** Whether the reason for a suspension has to be kept for some time, in case the person goes to court.
 - **Not certain:** Notes on tours, reviews, disputes, payouts and safety alerts stay. They are about the thing, but staff can have written a name into them. The common proposal for staff names keeps them only for decisions about money. This log has decisions about payouts and fees too, but the database takes the name off every row, and the first step takes it off fee rules as well. Only for alerts about ending early. Their number is a digest of the booking and the person (src/services/notifications/buddySafetyAlertNotifier.ts:102), and this log repeats it (src/routes/rentABuddySafetyAlerts.ts:109). When the alert gets a random number, the copy here has to get the same one, because the list of alerts reads from it who handled an alert (src/lib/rentBuddySafetyAlerts.ts:237). The steps above work without that.
-- **Shown by:** measured: admin_id unnamed, target_id left, with action and notes. target_id may not be empty, so it is replaced. It is the account number for limits, risk status, checks and forced rules (src/routes/rentABuddy.ts:7219, 7275, 8062, 8461, src/routes/rentABuddyMarketplace.ts:3065, 3088), the staff member's own number for fee rules (src/routes/rentABuddyMarketplace.ts:3043), the Buddy's page for suspensions, levels and approvals (src/routes/rentABuddy.ts:6555-6625, 8324, src/routes/rentABuddySpec.ts:1149, 1192, 1231, src/routes/rentABuddyMarketplace.ts:2794-2840, src/migrations/4004_reported_content_audited_removal.sql:154), the application for decisions about it (src/routes/rentABuddy.ts:6419, 6509), and the warning for decisions about one (src/routes/rentABuddy.ts:6998, 7097, 7132). The number of an off-app warning is a digest of the person's number (src/services/notifications/offAppCaseNotifier.ts:56), and the staff note on a warning is copied here, so these rows are treated like the others. notes also repeats the staff note on the application and on the risk status. When staff set a birth date and type no note, it holds the birth date (src/routes/rentABuddy.ts:8453, 8466). details holds only the number of a booking and a yes or no (src/routes/rentABuddySpec.ts:2031, src/routes/rentABuddySafetyAlerts.ts:109). Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:108.
+- **Shown by:** measured: admin_id unnamed, target_id left, with action and notes. target_id may not be empty, so it is replaced. It is the account number for limits, risk status, checks and forced rules (src/routes/rentABuddy.ts:7220, 7276, 8063, 8462, src/routes/rentABuddyMarketplace.ts:3066, 3089), the staff member's own number for fee rules (src/routes/rentABuddyMarketplace.ts:3044), the Buddy's page for suspensions, levels and approvals (src/routes/rentABuddy.ts:6556-6626, 8325, src/routes/rentABuddySpec.ts:1027, 1070, 1108, src/routes/rentABuddyMarketplace.ts:2795-2841, src/migrations/4004_reported_content_audited_removal.sql:154), the application for decisions about it (src/routes/rentABuddy.ts:6420, 6510), and the warning for decisions about one (src/routes/rentABuddy.ts:6999, 7098, 7133). The number of an off-app warning is a digest of the person's number (src/services/notifications/offAppCaseNotifier.ts:56), and the staff note on a warning is copied here, so these rows are treated like the others. notes also repeats the staff note on the application and on the risk status. When staff set a birth date and type no note, it holds the birth date (src/routes/rentABuddy.ts:8454, 8467). details holds only the number of a booking and a yes or no (src/routes/rentABuddySpec.ts:1908, src/routes/rentABuddySafetyAlerts.ts:109). Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:108.
 
 ## `rent_buddy_city_restrictions`
 
@@ -282,7 +282,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Holds:** Extra rules for a city or a kind of service, with the reason
 - **Why:** The rule protects people in that city, so it stays. The staff member's name is not needed for it.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Shown by:** measured: created_by unnamed by the database. Written at src/routes/rentABuddyMarketplace.ts:3103, read before a booking at src/routes/rentABuddy.ts:1635. The reason is staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:113. The database does it.
+- **Shown by:** measured: created_by unnamed by the database. Written at src/routes/rentABuddyMarketplace.ts:3104, read before a booking at src/routes/rentABuddy.ts:1635. The reason is staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:113. The database does it.
 
 ## `rent_buddy_city_rollouts`
 
@@ -291,7 +291,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Holds:** In which cities Rent a Buddy is open, paused or closed, with staff notes
 - **Why:** The service needs this list to know where it is open. The staff member's name is not needed for it.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Shown by:** measured: status_changed_by unnamed by the database. Written at src/routes/rentABuddyRollout.ts:602, 657, 743, 779, 818, src/routes/rentABuddySpec.ts:1762, 2209, 2281. The notes are staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:114. The database does it.
+- **Shown by:** measured: status_changed_by unnamed by the database. Written at src/routes/rentABuddyRollout.ts:602, 657, 738, 777, 816, src/routes/rentABuddySpec.ts:1639, 2086, 2281. The notes are staff text about a city. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:114. The database does it.
 
 ## `rent_buddy_global_controls`
 
@@ -327,7 +327,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Holds:** Rules per country, city and service: open or closed, minimum age, required checks
 - **Why:** These rules protect everybody who books. The staff member's name is not needed for them.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Shown by:** measured: created_by unnamed by the database. Written at src/lib/rentBuddyLaunchControls.ts:128, 139 and src/routes/rentABuddy.ts:7694. The notes are staff text about the rule. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:122. The database does it.
+- **Shown by:** measured: created_by unnamed by the database. Written at src/lib/rentBuddyLaunchControls.ts:128, 139 and src/routes/rentABuddy.ts:7695. The notes are staff text about the rule. Staff names: src/migrations/2138_profiles_fk_convergence_prep.sql:122. The database does it.
 
 ## `stamp_admin_audit_log`
 
@@ -349,7 +349,7 @@ Would stay without the person. One of the 312 undecided tables.
   1. `created_by_admin_id` is emptied, and `generation_metadata` is emptied there, only where `generation_source` is `admin_upload`.
   2. `created_by_admin_id` is emptied.
   3. `reviewed_by_admin_id` is emptied.
-- **Shown by:** measured: created_by_admin_id left, reviewed_by_admin_id left; both have no key and may be empty. Written at src/routes/stampCatalog.ts:1072, :1191 (made by) and :535, src/routes/adminStamps.ts:594, :613 (checked by). For an uploaded picture generation_metadata keeps only the name the file had on the administrator's computer (src/routes/stampCatalog.ts:1073); nothing reads it, and the first step empties it. src/lib/deletion/leftoverIds.ts:132 proposes to take the names off. ADM-1, POS-16.
+- **Shown by:** measured: created_by_admin_id left, reviewed_by_admin_id left; both have no key and may be empty. Written at src/routes/stampCatalog.ts:1102, :1221 (made by) and :535, src/routes/adminStamps.ts:595, src/lib/stamps/publishCandidate.ts:28 (checked by). For an uploaded picture generation_metadata keeps only the name the file had on the administrator's computer (src/routes/stampCatalog.ts:1103); nothing reads it, and the first step empties it. src/lib/deletion/leftoverIds.ts:132 proposes to take the names off. ADM-1, POS-16.
 
 ## `stamp_generation_queue`
 
@@ -358,7 +358,7 @@ Would stay without the person.
 - **Holds:** Jobs that draw the picture of a stamp, and what started them.
 - **Why:** The job stays, because the picture is for everybody. If you work for the team and started it, a random number takes your place.
 - **What is done:** A number that leads to nobody takes the place of the person in `triggered_by_action` where it has the person somewhere inside.
-- **Shown by:** measured: catalog_id untouched, no column for a person. Not measured: triggered_by_action holds the id of the administrator inside a text such as "admin_regenerate:<id>" or "admin_requeue:<id>" (src/routes/stampCatalog.ts:828, :852, :920). src/lib/deletion/leftoverIds.ts does not list it. For a stamp somebody earned it holds the number of that stamp (src/services/passport/StampAwardEngine.ts:572, src/services/passport/PassportStampService.ts:192), which leads nowhere once the stamp is gone. ADM-1.
+- **Shown by:** measured: catalog_id untouched, no column for a person. Not measured: triggered_by_action holds the id of the administrator inside a text such as "admin_regenerate:<id>" or "admin_requeue:<id>" (src/routes/stampCatalog.ts:854, :878, :950). src/lib/deletion/leftoverIds.ts does not list it. For a stamp somebody earned it holds the number of that stamp (src/services/passport/StampAwardEngine.ts:579, src/services/passport/PassportStampService.ts:192), which leads nowhere once the stamp is gone. ADM-1.
 
 ## `trend_integrity_reviews`
 

@@ -26,7 +26,7 @@ line named in product discussion is unbuilt.
 |---|---|---|---|
 | 1 | **Marketplace commission** on Rent-a-Buddy bookings | % of a booking's `total_usd`, by buddy level | **Modelled, computed, never charged.** Fee schedule in `rent_buddy_fee_rules`; per-booking estimate written by `lib/rentBuddyEarningsLedger.ts` |
 | 2 | **Traveller-side service fee** on the same bookings | flat USD and/or % added to the traveller | **Schema + admin editor exist; structurally always 0** — see §2.4 |
-| 3 | **Tips** | traveller → buddy, post-completion | **Built** (`routes/rentABuddyMarketplace.ts:2112`), **and Portava takes none of it** — see §2.2 |
+| 3 | **Tips** | traveller → buddy, post-completion | **Built** (`routes/rentABuddyMarketplace.ts:2113`), **and Portava takes none of it** — see §2.2 |
 | 4 | **Event ticketing** | selling admission to events with capacity | **Deliberately not built.** `priceType` is `"free" \| "external"` only (`routes/events.ts:884`), ticket links must point off-platform to an allowlisted host (`:4515`) — see §3.5 |
 | 5 | **Subscriptions / paid tiers** | recurring consumer or buddy plans | **Not built.** No plan, subscription or entitlement table; no billing processor; no paywall — see §4 |
 | 6 | **Paid placement / promoted listings** | selling rank or feed position | **Refused by design**, with the refusal enforced in code in four places — see §6 |
@@ -113,7 +113,7 @@ The same commission is expressed as three different constants in three files:
 |---|---|---|
 | **per-level 25/22/15/12/12** | `rent_buddy_fee_rules` seed | the ledger writer, per booking |
 | **22 %** | `DEFAULT_PLATFORM_FEE_PERCENT` (`lib/rentBuddyEarningsLedger.ts:37`) | fallback when the buddy's level has no fee row |
-| **22 %** | `defaultFeePercent` (`routes/rentABuddyMarketplace.ts:2430`) | the buddy dashboard's fee estimate when the ledger is empty |
+| **22 %** | `defaultFeePercent` (`routes/rentABuddyMarketplace.ts:2431`) | the buddy dashboard's fee estimate when the ledger is empty |
 | **15 %** | `platformFeePct = 0.15`, level-blind — **REMOVED FROM THE TREE; see the correction below** | `GET /rent-a-buddy/dashboard/earnings/summary` — **for every buddy, at every level** |
 
 So a `new` buddy is quoted **15 %** by the earnings-summary screen, has **25 %** written to their
@@ -134,14 +134,14 @@ place, `artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:292#export async fu
 which returns a three-state result (`resolved` / `no_such_level` / `read_failed`) and has **no
 numeric fallback arm at all** — precisely because, as that module's header puts it, the deleted
 literals "were not defaults, they were guesses wearing a default's clothes". The earnings summary
-now consumes it at `artifacts/api-server/src/routes/rentABuddy.ts:8802#const feeSchedule = await resolveFeeSchedule(serviceClient, (bp as any).buddy_level);`
-and reads the rate at `artifacts/api-server/src/routes/rentABuddy.ts:8819#const rule = feeSchedule.rule;`,
+now consumes it at `artifacts/api-server/src/routes/rentABuddy.ts:8803#const feeSchedule = await resolveFeeSchedule(serviceClient, (bp as any).buddy_level);`
+and reads the rate at `artifacts/api-server/src/routes/rentABuddy.ts:8820#const rule = feeSchedule.rule;`,
 REFUSING (`conflict` on a level with no fee row, `db_error` on an unreadable table) rather than
 quoting a number nobody configured. A ratchet names all three dead literals so they cannot come
 back: `artifacts/api-server/src/test/rentBuddyFeeSchedule.test.ts:312`.
 
 The citations this section carried had also drifted onto unrelated code and are removed rather
-than moved: `routes/rentABuddy.ts:7446#const isNightlife` is the `isNightlife` line of the traveller-eligibility
+than moved: `routes/rentABuddy.ts:7447#const isNightlife` is the `isNightlife` line of the traveller-eligibility
 endpoint, line 6251 is blank, and line 6290 is elsewhere in that same endpoint — none of them ever
 held a fee literal. **What this correction does NOT do:** it does not re-score §2's other
 findings, and it does not touch `12_Claude_Code_Implementation.md`'s M1 severity or its M1/M10
@@ -153,7 +153,7 @@ The ledger reads `traveler_service_fee_usd` (`lib/rentBuddyEarningsLedger.ts:135
 populate only `traveler_service_fee_pct` (`0048_rent_buddy_marketplace.sql:418`,
 `0134:1208`), leaving `traveler_service_fee_usd` at its column default of `0`
 (`0048:402`). **No code anywhere reads `traveler_service_fee_pct`** — the only non-type,
-non-test references are the admin write (`routes/rentABuddyMarketplace.ts:2631`) and the admin
+non-test references are the admin write (`routes/rentABuddyMarketplace.ts:2632`) and the admin
 screen (`travel-buddy-standalone/app/(rent-a-buddy)/admin/fee-rules.tsx:124`).
 
 So `traveler_service_fee_amount` is 0 on every ledger row unless an admin has hand-set the USD
@@ -166,9 +166,9 @@ act on.
 writers:
 
 - `PATCH /rent-a-buddy/admin/buddies/:buddyId/level` — which validates against
-  `['standard', 'pro', 'elite']` (`routes/rentABuddy.ts:4649`), and
+  `['standard', 'pro', 'elite']` (`routes/rentABuddy.ts:4648`), and
 - `POST /rent-a-buddy/admin/profiles/:id/city-ambassador` — which sets
-  `city_ambassador` or `elite` (`routes/rentABuddyMarketplace.ts:2507`).
+  `city_ambassador` or `elite` (`routes/rentABuddyMarketplace.ts:2508`).
 
 Cross-referencing against the fee schedule:
 
@@ -254,8 +254,8 @@ Both payment endpoints return **503** and refuse to mark anything paid:
 The comment above them states the reason: return 503 "so no booking is ever marked 'paid' and no
 false milestone notification is sent to the traveler" (`:1687-1688`). The buddy dashboard says the
 same to the buddy: "All figures are estimates. Cash balance is tracked but not charged. **Payout
-system not connected.**" (`routes/rentABuddyMarketplace.ts:2437`), and each ledger row carries
-"Estimated — payout not processed" (`:2265`).
+system not connected.**" (`routes/rentABuddyMarketplace.ts:2438`), and each ledger row carries
+"Estimated — payout not processed" (`:2266`).
 
 There is **no payment processor in the tree at all**. The only Stripe references are Stripe
 *Identity* (KYC) adapters, and they are stubs whose every method throws
@@ -321,7 +321,7 @@ There is no subscription in this codebase. Specifically, and verified by search 
 the Stamp Wave 1 *composition engine* foundation: destination palettes, rarity tiers, artwork QC,
 thumbnails, behind `stamp_premium_rendering_enabled`, seeded FALSE (`0177:117`). "Premium" there
 describes the artwork pipeline — AI hero art plus server-composited borders and typography — and
-the same usage runs through `lib/stamps/generationWorker.ts:963-1042`,
+the same usage runs through `lib/stamps/generationWorker.ts:937-1031`,
 `lib/visuals/promptBuilder.ts:85` and `routes/passport.ts:1032`.
 
 Nothing in the stamp system is purchasable. `edition_size` and `is_limited` (`0177:74-75`) are
@@ -338,7 +338,7 @@ pays.** It is earned standing, not purchased access. A future consumer subscript
 axis, not an extension of this one — and it must not be allowed to collapse into it, because a
 buddy who could *buy* `elite` would be buying a 12 % take rate and a search-ranking position at
 the same time (`GET /api/buddies` sorts `featured DESC, average_rating DESC, review_count DESC`,
-per `docs/rent-buddy-product.md`; `featured` is admin-only — `routes/rentABuddy.ts:6550`).
+per `docs/rent-buddy-product.md`; `featured` is admin-only — `routes/rentABuddy.ts:6551`).
 
 ### 4.4 If a tier is ever built, this is how the entitlement check must work
 
@@ -516,7 +516,7 @@ not the buyer's, and a data product would immediately be in tension with all of 
 | Not built | Why it is not built |
 |---|---|
 | **Payment collection** (`pay-deposit`, `pay-full`) | Deliberate 503 stub so no booking is falsely marked paid (`routes/rentABuddy.ts:1724-1742`). Design is `09_Payment_Architecture.md`. |
-| **Payouts / disbursement** | Admin hold/release routes exist over `rent_buddy_payouts` (`routes/rentABuddySpec.ts:2113-2183`); disbursement does not. `09`. |
+| **Payouts / disbursement** | Admin hold/release routes exist over `rent_buddy_payouts` (`routes/rentABuddySpec.ts:1990-2060`); disbursement does not. `09`. |
 | **Traveller service fee** | Schema present, `_usd` column never seeded, `_pct` column never read (§2.4). |
 | **A single take rate** | Three disagreeing constants (§2.3); reconciliation is a product decision, not a refactor. |
 | **Buddy level progression** | No writer for `rising`, no automatic promotion, admin route accepts a level with no fee row (§2.5). |

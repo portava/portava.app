@@ -6415,10 +6415,10 @@ and the triggers write only the new tables.
   the new tables. Only `service_role` writes the crew tables:
   - 2984 revoked every client grant on them, with RLS on and no policy
     (`artifacts/api-server/src/migrations/2984_layover_crews.sql:204#REVOKE ALL ON public.layover_crew_members FROM authenticated;`);
-  - no SQL function writes them: of the migrations, only 2984 and 3996 name them in code;
+  - no SQL function writes them: of the migrations, only 2984 and 3996 name them in code (corrected 2026-12-30: `layover_crew_create` and `layover_crew_join` of 4478 write them now, and only `service_role` may run these);
   - the writers are the crew store's leave
-    (`artifacts/api-server/src/services/layover/LayoverCrewStore.ts:557#.update({ left_at: nowIso })`) and disband
-    (`artifacts/api-server/src/services/layover/LayoverCrewStore.ts:570#.update({ status: "disbanded", updated_at: nowIso })`,
+    (`artifacts/api-server/src/services/layover/LayoverCrewStore.ts:572#.update({ left_at: nowIso })`) and disband
+    (`artifacts/api-server/src/services/layover/LayoverCrewStore.ts:560#.update({ status: "disbanded", updated_at: nowIso })`,
     and the same statement at line 379), on the service client;
   - the packet's smoke drove both triggers as `service_role`.
 - Deletes now cascade into the new tables from the crew-expiry sweep

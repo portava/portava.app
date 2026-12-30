@@ -1,7 +1,7 @@
 # Build backlog
 
 Non-blocking defects found while building. Append; do not reorder or delete.
-Format: `- [lane] file:line — what is wrong, and what the user sees.`
+Format: `- [lane] file:line — what is wrong, and what the user sees.` Bare line numbers without quoted text are those of the day they were written (note of 2026-12-30).
 
 
 - [discovery] `travel-buddy-standalone/src/components/discovery/PlaceCard.tsx` — "Not interested" has no UNDO. A dismissal is permanent and viewer-scoped with no in-product way to reverse one, so a mis-tap removes a place from that person's Discovery results for good. The server side would support it directly (delete the `rank_events` row, or add a `dismiss_cleared` outcome), but WHICH of those is right is an owner decision about whether a reversal should erase the negative signal that migration 2297's RPC already counted, or leave it. Not built for that reason, not because it is hard. Stated in `lib/discoveryDismissed.ts`'s header as the cost of choosing a filter over a penalty. RE-VERIFIED 2026-10-03, and THE TWO OPTIONS THIS ENTRY OFFERED ARE NOT SYMMETRIC: one is destructive and the other is unbuildable. A dismiss is an UPDATE IN PLACE on the viewer's existing impression row (`routes/rankEvents.ts:229-232`; `upgradableOutcomesFor(DISMISS)` returns `["impression"]` at `:148`), so DELETING the row would destroy the exposure record the `content_distribution_stats` DENOMINATOR is built from — which is the exact defect migration 2297 was written to avoid (`migrations/2297_rank_events_dismiss_outcome.sql:36-44`, and `:148-149` keeps `eligible_impressions` deliberately out of the negative-signal RPC). And "erase the signal" cannot be built today: the cross-viewer counter is increment-only, there is no decrement anywhere, and `p_viewer_id` is accepted but DELIBERATELY UNUSED (`2297:115-117`), so a decrement could not be attributed to the viewer who earned it. A THIRD option, absent from this entry, is the one the data model actually supports: DOWNGRADE `outcome` back to `impression`, which keeps the exposure and withdraws the viewer-scoped suppression. It is cheaper than either recorded option because everything else a viewer would expect an undo to restore is derived at READ time and reverses for free (`lib/discoveryDismissed.ts:101`, `services/ranking/DiscoveryRankingService.ts:1544-1546` and `:1567-1570`, `migrations/3417_place_momentum_dismiss_excluded.sql:111`, `services/trails/TrailService.ts:695`). LOOP HAZARD for whoever builds it, already anticipated in the code: after an undo, a re-dismiss carries a FRESH `client_event_id`, so it is no replay at all — it passes the `!settled.duplicate` guard at `rankEvents.ts:262` and increments the cross-viewer counter a SECOND time. So the owner decision left is narrower than the entry says: not "erase or keep", but whether a downgrade may withdraw the per-viewer read while the cross-viewer numerator stands.
@@ -146,7 +146,7 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   lifecycle_state is WRITTEN here"; `highlights.lifecycle_state` is nullable
   with no DEFAULT (`2723_highlight_class_lifecycle_and_pin.sql:106`) and NULL on
   every row ever written; and the client toggle is wired at
-  `travel-buddy-standalone/src/components/HighlightViewer.tsx:383-409`, setting
+  `travel-buddy-standalone/src/components/HighlightViewer.tsx:384-410`, setting
   its local state from the SERVER's answer and never optimistically. So there is
   no contradiction to arbitrate — §5's missing `PINNED → ACTIVE` edge is
   correct, because nothing has to be undone when nothing was stored.
@@ -198,7 +198,7 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   tracks instead of from the `ftyp` brand.
 - [telegraph] `artifacts/api-server/src/domain/telegraph/projections/projectionRegistry.ts:143#id: "PRJ-06"`
   — PRJ-06's note says the content drawer is "dead-coded behind a literal
-  false". It is NOT, at HEAD: `travel-buddy-standalone/app/messages/[id].tsx:1945`
+  false". It is NOT, at HEAD: `travel-buddy-standalone/app/messages/[id].tsx:2018`
   mounts `onPress={() => setShowContentDrawer(true)}` on the header, and `GET
   /threads/:id/drawer` serves it. The registry's `status: "absent"` and
   census-telegraph T294's evidence are both stale on that clause.
@@ -352,13 +352,13 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   IS REPLY-BLIND BY CONSTRUCTION. `DRAWER_COLUMNS` (`routes/telegraphKinds.ts:110`)
   does not select `reply_to_id`, and `DrawerRow` (`:108-119`) has no reply field
   at all, so no §6.4 decision is waiting on anything. Replies render in the
-  THREAD read (`routes/messaging.ts:2445-2521`), which emits `replyToId`,
-  `replyToBody` and `replyToSenderName` at `:2587-2592`, and that path is
+  THREAD read (`routes/messaging.ts:2355-2431`), which emits `replyToId`,
+  `replyToBody` and `replyToSenderName` at `:2508-2513`, and that path is
   `msg_type`-agnostic — it would carry a typed reply today without a line
   changing. The REAL coupling: a typed message's `body` is
   `JSON.stringify(input.envelope)` in the one envelope writer
   (`services/telegraph/threadEnvelopeWrites.ts:139`) and the thread
-  read's quote builder copies a replied-to body VERBATIM (`messaging.ts:2504`),
+  read's quote builder copies a replied-to body VERBATIM (`messaging.ts:2423`),
   so persisting `reply_to_id` on the typed path would quote a raw JSON envelope
   into the thread. That is a display question on the THREAD READ, not a §6.4
   drawer question — which is why the refusal above was the cheap half and the
@@ -374,7 +374,7 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   the two paragraphs above now name the merged tree.)
 
   SUPERSEDES an earlier entry here that claimed `routes/messaging.ts` accepted
-  `reply_to_id` without checking the thread. IT DOES CHECK — `messaging.ts:2761`,
+  `reply_to_id` without checking the thread. IT DOES CHECK — `messaging.ts:2769`,
   fail-closed, 503 when the check cannot run and 400 when the reference is
   genuinely cross-thread — and has since it was built. The real gap was the
   voice route, which was added without it and is FIXED in this merge
