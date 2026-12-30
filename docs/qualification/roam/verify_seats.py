@@ -20,7 +20,10 @@ parser.add_argument("--template", required=True, help="Local empty schema before
 parser.add_argument("--migrated-template", action="store_true",
                     help="Clone an empty, integrated candidate and exercise its installed owners without replaying the Roam subset")
 parser.add_argument("--postgrest", required=True, type=Path)
-parser.add_argument("--reference", required=True, type=Path, help="Frozen Roam directory containing live.py")
+source = parser.add_mutually_exclusive_group(required=True)
+source.add_argument("--reference", type=Path, help="Frozen Roam directory containing live.py")
+source.add_argument("--without-reference", action="store_true",
+                    help="Leave out, by name, what needs that directory, and use a made-up city model")
 parser.add_argument("--output", required=True, type=Path, help="Directory for the concrete non-secret replay trace")
 parser.add_argument("--rehearse-rollout", action="store_true", help="Exercise populated migrations, concurrent discovery opens and flag rollback")
 parser.add_argument("--replacements-only", action="store_true", help="Run just the mounted Trips replacement case in a clean clone")
@@ -33,6 +36,8 @@ if args.replacements_only and args.rehearse_rollout:
     parser.error("Choose either the replacement scenario or the rollout scenario")
 if args.migrated_template and args.rehearse_rollout:
     parser.error("Rollout requires the pre-Roam template")
+if args.without_reference and args.rehearse_rollout:
+    parser.error("The rollout scenario needs --reference")
 args.output.mkdir(parents=True, exist_ok=True)
 trace = (args.output/"native-seat-trace.json").resolve()
 if not os.getenv("PGHOST", "").startswith("/"):
@@ -45,6 +50,19 @@ login = db + "_login"
 def query(sql, name=db):
     return subprocess.run(["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-d", name],
                           input=sql, text=True, check=True, stdout=subprocess.PIPE).stdout.strip()
+
+counted = {"scenario": 0, "notRun": 0}
+def run_part(command, **options):
+    """Run one part of the harness. Without the reference its printed scenarios and left-out comparisons are counted."""
+    if not args.without_reference:
+        return subprocess.run(command, check=True, **options)
+    with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, **options) as part:
+        for line in part.stdout:
+            print(line, end="", flush=True)
+            for kind in counted:
+                counted[kind] += line.startswith('{"%s":' % kind)
+    if part.returncode:
+        raise subprocess.CalledProcessError(part.returncode, command)
 
 secret = secrets.token_urlsafe(48)
 def token(fields):
@@ -148,6 +166,7 @@ try:
                           f'{row_cap}db-schemas = "public"\ndb-anon-role = "anon"\nserver-host = "127.0.0.1"\nserver-port = {port}\njwt-secret = "{secret}"\n')
         origin = f"http://127.0.0.1:{port}"
         service = token(dict(role="service_role", exp=int(time.time()) + 600))
+        complete = False
         gateway = subprocess.Popen([str(args.postgrest),str(config)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             for _ in range(100):
@@ -159,18 +178,29 @@ try:
                     if gateway.poll() is not None: raise RuntimeError("Local gateway exited")
                     time.sleep(.1)
             else: raise RuntimeError("Gateway failed readiness check")
-            fixture = dict(origin=origin, service=service, upgradeReplacements=args.upgrade_replacements, moment=moment, place=place, reference=str(args.reference.resolve()), users=users,
+            fixture = dict(origin=origin, service=service, upgradeReplacements=args.upgrade_replacements, moment=moment, place=place, reference=None if args.without_reference else str(args.reference.resolve()), users=users,
                            tokens={r: secrets.token_urlsafe(32) for r in users})
-            subprocess.run(["node","--import","tsx/esm",str(Path(__file__).with_name("exercise_seats.mjs")),
+            if args.without_reference and not args.replacements_only:
+                script, model = str(Path(__file__).with_name("without_reference.py")), str(args.output.resolve()/"made-up-city-model.json")
+                digest = subprocess.run([sys.executable, "-B", script, "model", model], check=True, text=True, stdout=subprocess.PIPE).stdout.strip()
+                fixture["withoutReference"] = dict(script=script, model=model, digest=digest)
+                print("Without the reserved reference. Every city score below comes from a made-up model", digest, flush=True)
+            run_part(["node","--import","tsx/esm",str(Path(__file__).with_name("exercise_seats.mjs")),
                             *(["--replacements-only"] if args.replacements_only else [])],
                            env=os.environ | {"ROAM_FIXTURE":json.dumps(fixture),"ROAM_ROLLOUT":str(int(args.rehearse_rollout)),"PGDATABASE":db,"ROAM_TRACE":str(trace)},
-                           cwd=api, check=True)
-            if not args.rehearse_rollout and not args.replacements_only:
+                           cwd=api)
+            if args.without_reference and not args.replacements_only:
+                run_part([sys.executable, "-B", script, "traces", str(trace.parent)])
+            elif not args.rehearse_rollout and not args.replacements_only:
                 subprocess.run([sys.executable, str(Path(__file__).with_name("compare_discovery.py")), str(args.reference), str(trace.parent / "discovery-comparison.json")], check=True)
                 subprocess.run([sys.executable, str(Path(__file__).with_name("replay_native_seats.py")), str(args.reference), str(trace)], check=True)
+            complete = True
         finally:
             gateway.terminate()
             gateway.wait(timeout=10)
+            if args.without_reference:
+                print(f"{counted['scenario']} scenarios ran. {counted['notRun']} comparisons with the reserved reference did not run."
+                      + ("" if complete else " The harness stopped before its end."), flush=True)
 finally:
     subprocess.run(["dropdb",db], check=True)
     query("DROP ROLE IF EXISTS "+login, "postgres")

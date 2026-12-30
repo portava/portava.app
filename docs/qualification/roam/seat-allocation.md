@@ -72,3 +72,38 @@ December 27, 2026. Migration 4434 ends the handover and every approval when the 
 | A chain that ends before 4330 | `--migrated-template --replacements-only --upgrade-replacements` | **Passed.** 23 scenarios. Pending work from the older schema survives the upgrade. |
 
 The first run does not take the older files off, because the order forbids it while 4434 stays. The second run and the [migration crosswalk](../migration-crosswalk-dec18/README.md) cover that way down.
+
+## Running the harness without the Roam reference
+
+December 30, 2026. The harness compares the app with the original Roam code, so it needs `--reference` and that directory. Whoever may not open the directory can run everything else with `--without-reference`. One of the two options is required, and `--reference` works as before.
+
+```sh
+cd artifacts/api-server
+npm run qualify:roam-seats:without-reference -- \
+  --template "$ROAM_TEMPLATE" --migrated-template --postgrest "$POSTGREST_BIN" --output "$ROAM_RESULTS"
+```
+
+In this mode the harness writes a city model of its own. The model is made up from numbers in the script and fitted to nothing. It goes through the [model importer](../../../artifacts/api-server/scripts/prepare-roam-city-model.py) unchanged. Each comparison with the original code is left out and named in a line `{"notRun":"…","why":"needs the reserved reference"}`. The last line says how many scenarios ran and how many comparisons did not. Where a migration or this page publishes the rule, the [harness calculates the expected value itself](without_reference.py) and says so.
+
+| Not run | What is checked instead |
+| --- | --- |
+| The original city model with its pinned checksum | The importer accepts the made-up model and refuses it with a wrong checksum. |
+| City heads | Own calculation of the logistic formula in 4238, within `1e-12` of PostgreSQL. |
+| Order of the city panel | Own calculation of the whole ranking in 4238 for three outings at the recorded instant. |
+| Scores and lanes of the media search | The chosen assets, as in the normal mode, and that each reviewed card is in one lane, in the order of the app's own scores. No migration and no page publishes the score, so the scores are not compared. |
+| Arrival cutoff of the last call | Own calculation of the rule in 4236, one second before, at and after the cutoff. |
+| Following order | Own calculation of the order in 4252 for all 1,110 posts and three traces. |
+| Order at a place | Only that each of the seven observations is there once. The rule is not published outside the code. |
+| Home ranking | That the higher interest comes first when everything else is equal. The weights are not compared. |
+| 28 seat decisions | Own calculation of outcome, remaining places and checkpoint from 4233 and the rules on this page. |
+
+**What a green run proves.** Every scenario through the mounted API and PostgreSQL holds: seats, waits on locks, withdrawals, workers, rollbacks and privacy. The app keeps the rules that the migrations publish.
+
+**What it does not prove.** It says nothing about agreement with the original Roam code. An own calculation and the migration could share a mistake that only the original would show. The scores of the media search, the weights of Home and the order at a place are not compared with anything. The made-up model says nothing about the quality of a real one. For these points the last run with the reference counts, of December 27, 2026, through 4462.
+
+| Schema | Options | Result |
+| --- | --- | --- |
+| Everything in this tree, through 4492 | `--migrated-template --without-reference` | **Passed** twice in a row, each time on a new copy of PostgreSQL 16.15. 82 scenarios ran and nine comparisons did not. |
+| The same | `--migrated-template --without-reference --replacements-only` | **Passed.** 22 scenarios. This part never uses the original code. |
+
+The run of December 27 had 79 scenarios. The three new ones came with the written rollback order of December 29: the pending reservation goes through 4323 and back a second time once 4434 is off, the files on 4434 come off and return, and the files on 4348 come off and return beside a finished request.
