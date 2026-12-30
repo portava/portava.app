@@ -1413,7 +1413,8 @@
       "reviewDec29Joined160": "A reported flight change may now be atomic. Trip copies collapse repeated sources. Neither change adds a discovery rank signal.",
       "reviewDec29Evidence": "The canonical test compares the exact 4496 window projection, 4494 dispatcher and their predecessors. The earlier single-history control keeps the original functions.",
       "reviewDec29Integration": "The admission handler preserves the role on repeated approval. The change does not alter Discovery ranking.",
-      "reviewDec29Local160": "The cache revocation test now ages its profile relative to the run date. It still checks the same access boundaries."
+      "reviewDec29Local160": "The cache revocation test now ages its profile relative to the run date. It still checks the same access boundaries.",
+      "reviewDec29AdditionalInputs": "Outcome fixtures use a relative service window and serve isolation sets a minor profile age relative to the year of the run."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -3148,7 +3149,7 @@
         "artifacts/api-server/src/routes/memories.ts": "2e83634c24e26699cefb1e7f29a255b67195d7f2",
         "artifacts/api-server/src/routes/messaging.ts": "f840e91394dcf75a9417bda316320e4960ea35cd",
         "artifacts/api-server/src/routes/trips.ts": "223e72cd2e1a98c304cd658ba19242c2f69ec574",
-        "artifacts/api-server/src/scripts/checkFlagSchemaPrerequisites.ts": "a7ad19ce53ead1a5676db3975ceb1a2127720c62",
+        "artifacts/api-server/src/scripts/checkFlagSchemaPrerequisites.ts": "3c44b48848531fe5e5b90554ff637caa1307638e",
         "artifacts/api-server/src/server/trips/privateAnchorShares.ts": "dd3bf159f750da3d6d3edd028d491f5082d5b595",
         "artifacts/api-server/src/services/airport/LayoverOpportunityNotifier.ts": "e1eda3cd0f91dee7b508cc642dc18b3d0afcf78b",
         "artifacts/api-server/src/services/airport/LayoverPrivacyGuard.ts": "d4b7f762dc718d5ee29bf02f15b4474ca39c2a92",
@@ -3258,7 +3259,8 @@
       "reviewDec29Joined151": "Event changes reach eligible planners and the trip view reports a moved start without silently changing the saved time.",
       "reviewDec29Followup": "The Compass graph now excludes analytics in its in-memory grouping as well as in the view. The database test retains real impressions and exercises reapplication.",
       "reviewDec29Joined160": "Disruption writes, cover reads and trip refusals change how these calls recover. None supplies a new Compass input.",
-      "reviewDec29Evidence": "The default flag check reads the dated observation for passport stamp styles. Overridden snapshots remain independent. No flag was switched."
+      "reviewDec29Evidence": "The default flag check reads the dated observation for passport stamp styles. Overridden snapshots remain independent. No flag was switched.",
+      "reviewDec29AdditionalInputs": "The prerequisite checker now checks missing RPC fallbacks in every file that calls them. The Layover move RPC returns to the fallback on a missing function. This changes the check, not Compass access."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
@@ -7464,7 +7466,8 @@
       "reviewDec29Client": "Trip API and UI report failed approvals independently. A later attempt can retry, and an existing co-host retains the role. The layover checks exercise partial success and recovery.",
       "reviewDec29Reading": "The shared chat lifecycle now distinguishes a finger scroll from a programmatic jump. Trip membership and the chat read floor are unchanged.",
       "reviewDec29Availability": "The availability write distinguishes a present override from an empty patch. It preserves the existing profile columns and eligibility conditions.",
-      "reviewDec29Local160": "The date-sensitive tests move trip, booking and layover windows, ages, deadlines and the daylight saving transition into the intended run period. The trip edit checks also preserve a completed status. Rollback coverage includes recently added routines and the patched 4488 definition. These files exercise existing surfaces without adding routes or granting access."
+      "reviewDec29Local160": "The date-sensitive tests move trip, booking and layover windows, ages, deadlines and the daylight saving transition into the intended run period. The trip edit checks also preserve a completed status. Rollback coverage includes recently added routines and the patched 4488 definition. These files exercise existing surfaces without adding routes or granting access.",
+      "reviewDec29AdditionalInputs": "The discovery outcome window, Buddy quote deadline, private walk expiry and shared checklist fixtures use dates relative to execution. They change no live trip or permission."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -9969,7 +9972,8 @@
       "reviewDec29Joined151": "Event changes reach eligible planners and the trip view reports a moved start without silently changing the saved time. The gem and itinerary annotations describe source ownership and locking. They confer no additional access.",
       "reviewDec29Followup": "The Compass graph now excludes analytics in its in-memory grouping as well as in the view. The database test retains real impressions and exercises reapplication.",
       "reviewDec29Joined160": "A failed cover lookup is distinct from an empty cover. Location replies can be overtaken by a switch-off. Earlier layover state and trip refusal handling are relevant to late writes.",
-      "reviewDec29Local160": "The share gate test ages Alice relative to its test clock. This does not change which media or routes a share can read."
+      "reviewDec29Local160": "The share gate test ages Alice relative to its test clock. This does not change which media or routes a share can read.",
+      "reviewDec29AdditionalInputs": "The memory action fixture moves the trip to a future year. The guard test masks only quoted comparison strings in the exact reviewed 4500 source and rejects changes to the block."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",
@@ -13470,7 +13474,7 @@
     "artifacts/api-server/src/test/db/discoveryDerivedRebuild.db.test.ts": "25c8e0acb60fcd4dac95f020400056943e3c9b26",
     "artifacts/api-server/src/test/db/discoveryEcosystemReport.db.test.ts": "eba38f63eda890f7049a164237277a51dd5759bd",
     "artifacts/api-server/src/test/db/discoveryOutcomeEnrichment.db.test.ts": "9bfdb2f5e0c66c58c3a6619a4cc2386d9342ab1f",
-    "artifacts/api-server/src/test/db/discoveryOutcomeMeasurement.db.test.ts": "eaccb36080ceb50d2b5bc84567942e4d80a26b11",
+    "artifacts/api-server/src/test/db/discoveryOutcomeMeasurement.db.test.ts": "69881e556427b4d00cab45a63bf307a9b2afb459",
     "artifacts/api-server/src/test/db/discoveryRankDesignFlags.db.test.ts": "58831e2c6a4c92665b9cd4ffe76736f259d3f807",
     "artifacts/api-server/src/test/db/discoverySearchCanonicalFold.db.test.ts": "f95767efdc1ea00c3e6dddaeec4718e075f675be",
     "artifacts/api-server/src/test/db/discoverySearchProtection.db.test.ts": "4403202f95b098606cce56a476603006d05cc6bb",
@@ -13595,7 +13599,7 @@
     "artifacts/api-server/src/test/db/proposals/voted_plan_visible.report.sql": "c7dc7cbaf50769cde1a9c16567e4bd46e575678e",
     "artifacts/api-server/src/test/db/pulseGeoTagsWriteBoundary.db.test.ts": "540fc0848d1c326ae76770844af3d381de7da049",
     "artifacts/api-server/src/test/db/rabPassportServiceReviewsParity.db.test.ts": "5b2b634a06bef183ca7804d2134ccdff2a09c842",
-    "artifacts/api-server/src/test/db/rabQuoteWriteDeadline.db.test.ts": "5be42d7aafb48ef645b79103ebe16f08761c3f73",
+    "artifacts/api-server/src/test/db/rabQuoteWriteDeadline.db.test.ts": "a1dc66d0501df5b34f34db236f4b24511c9f477e",
     "artifacts/api-server/src/test/db/rabReviewReleaseEffects.db.test.ts": "1511f537fc1728041adbbd53351dac57ba389867",
     "artifacts/api-server/src/test/db/rentBuddyBookingsWriteBoundary.db.test.ts": "2c6a2ad7ed40517c198d09c9efb27a6ced47b69b",
     "artifacts/api-server/src/test/db/rentBuddyEarningsSummaryFloor.db.test.ts": "ce9384de273310cc2c4d642c29da866b85a4ecd2",
@@ -13728,7 +13732,7 @@
     "artifacts/api-server/src/test/discoverySearchTestKit.ts": "fc985b1e7281d5af150d9106b3b6c1cfac0ade84",
     "artifacts/api-server/src/test/discoverySeasonReason.test.ts": "0d176134b341636cce16853183e6480f9082caa8",
     "artifacts/api-server/src/test/discoveryServeLogRetention.test.ts": "07217083269b22369b34cd658dbba6301daed647",
-    "artifacts/api-server/src/test/discoveryServePathIsolation.test.ts": "c3edf917e719e8c8eef4fff3a9f50993e62d566a",
+    "artifacts/api-server/src/test/discoveryServePathIsolation.test.ts": "0ab1c5504b8510fa933bda1ff2897021c1af0e9f",
     "artifacts/api-server/src/test/discoveryServedGraphReading.test.ts": "cebb048f565e4dd459361388fed2c33c58fff9df",
     "artifacts/api-server/src/test/discoveryStopEnforcement.test.ts": "e563d14a69e79f9b594d44a3dd411fd9668b66c0",
     "artifacts/api-server/src/test/discoveryStopGate.test.ts": "b62e2e39cd60bb2b9e871bcb4155a438e567296d",
@@ -13998,7 +14002,7 @@
     "artifacts/api-server/src/test/memoriesBlockFailClosed.test.ts": "6007957bf508efa690e542da0f8d9e1fe55c796a",
     "artifacts/api-server/src/test/memoriesClientBoundary.test.ts": "e93e394c93550470d2d6274055e44ea8c216c9ff",
     "artifacts/api-server/src/test/memoriesPublicFeedPrivacy.test.ts": "d39401b6e48c236f055e884593655c9c7c22c5e6",
-    "artifacts/api-server/src/test/memoryActions.test.ts": "e848d367415ce3b4f2697963467d7e3f45de5b98",
+    "artifacts/api-server/src/test/memoryActions.test.ts": "99b1b7dad1efe288941d4d44e360c0e0c6a54ac0",
     "artifacts/api-server/src/test/memoryCandidates.test.ts": "d3d9f7fc6c6930d2242d4f2852c5883c7ea96033",
     "artifacts/api-server/src/test/memoryCanonicalFields.test.ts": "2b9fa92b84fa6898f9113a0a03cb3cf174a595bf",
     "artifacts/api-server/src/test/memoryCertificationChaos.test.ts": "71c483ae36f295b98a9c55acaf9ac52c4d62409e",
@@ -14038,7 +14042,7 @@
     "artifacts/api-server/src/test/memoryResurfacingControls.test.ts": "4aad61eb2028be71f8c5fb7b5004d0073167a151",
     "artifacts/api-server/src/test/memoryResurfacingReadHonesty.test.ts": "9eeefdd851147741954dd8a01e27f7fc21e09f61",
     "artifacts/api-server/src/test/memorySearchRoute.test.ts": "6002fa9f990482692e3caee768233af90bca6927",
-    "artifacts/api-server/src/test/memorySocialClientBoundary.test.ts": "ba8f199f362784a4a5cbe0c75c3717f12b9ec97c",
+    "artifacts/api-server/src/test/memorySocialClientBoundary.test.ts": "8a56f1fcdcb1dcb29ce846ec4dc7854eec90666a",
     "artifacts/api-server/src/test/memoryTimeCorrection.test.ts": "e79667d7824091f25d7b2ebf6a22968c9266d7ec",
     "artifacts/api-server/src/test/memoryVideoSegments.pglite.test.ts": "b096df69c266e8705990472af7c3d819dca4f87b",
     "artifacts/api-server/src/test/memoryVideoSegments.postgres.test.ts": "1d3b00addda06eb049309ae849918d3264b71205",
@@ -14991,7 +14995,7 @@
     "travel-buddy-standalone/src/features/trips/planning/__tests__/TripProposalComposer.component.test.tsx": "99fadc27272077ec5214bc94abfc981b061eb98b",
     "travel-buddy-standalone/src/features/trips/planning/__tests__/TripStructureComposer.component.test.tsx": "104c27a0f2bf8696751ba6172c3a7e1e1d7dfd7f",
     "travel-buddy-standalone/src/features/trips/planning/__tests__/TripTransportPolicyCard.component.test.tsx": "9fda58073c396b78b8f7a7be3d57ba0d79811762",
-    "travel-buddy-standalone/src/features/trips/planning/__tests__/WholeTrailReviews.component.test.tsx": "385c7d22dffe9cb41db4f263cc01755b2497acb6",
+    "travel-buddy-standalone/src/features/trips/planning/__tests__/WholeTrailReviews.component.test.tsx": "42b188d8a91515c2edd7368ffc9d7b7298d1576d",
     "travel-buddy-standalone/src/features/trips/planning/__tests__/itineraryProposal.test.ts": "e6e0a01e47abe870acee80d36247a7b87b918063",
     "travel-buddy-standalone/src/features/trips/planning/__tests__/tripDecisionEntries.test.ts": "13b4ea29258691b0458e8e886ac68f9f49d61405",
     "travel-buddy-standalone/src/features/trips/planning/__tests__/tripGoals.test.ts": "7e0399735159f1c9e053aa8beed5585fab89713a",
@@ -15023,7 +15027,7 @@
     "travel-buddy-standalone/src/features/trips/shared/__tests__/latestRead.component.test.tsx": "41481731859a118d11cba2796fc6b894ff5da52b",
     "travel-buddy-standalone/src/features/trips/shared/latestRead.ts": "db0ea76b6541e4ac6e8e32ac757a677e0c6db66e",
     "travel-buddy-standalone/src/features/trips/shared/useTripClock.ts": "e3026aae090076b4af7cd9eeef74954f453e7261",
-    "travel-buddy-standalone/src/features/trips/sharedContent/__tests__/TripSharedContentSection.component.test.tsx": "981890232d702ce5607a2206b9d1d6c013c95635",
+    "travel-buddy-standalone/src/features/trips/sharedContent/__tests__/TripSharedContentSection.component.test.tsx": "67a388625f9ba8419e7c49f6588439f76d5b7922",
     "travel-buddy-standalone/src/features/trips/sharedContent/__tests__/tripSharedContent.test.ts": "d77b216e3fe476d4ed99a49e916b21e9936050a4",
     "travel-buddy-standalone/src/features/trips/sharedContent/tripSharedContent.ts": "0241dad78e628008b5dc2edaf2f287e9a8049851",
     "travel-buddy-standalone/src/features/trips/stages/__tests__/TripStageControls.component.test.tsx": "26038bc82bada94b1d1d8e7c90aa531566c3a43d",
