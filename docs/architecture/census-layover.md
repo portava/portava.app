@@ -13654,3 +13654,7 @@ A repeated start can recover the earlier session and preserve a later constraint
 A newer snapshot can support a selected plan if its conditions and deadline still hold. While returning, the traveller can stop an existing share. They cannot start a new share from that control. Another outing requires evidence of airport reentry followed by a return landside. See `artifacts/api-server/src/services/airport/LayoverExperiencePlans.ts:180#function holdsInNewerSnapshot`, `travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:93#canStop && shareEnabled` and `artifacts/api-server/src/services/airport/LayoverSafeReturnService.ts:789#function inTheCityAgain`.
 
 Where keyed sends are enabled, retrying a question after a lost response can recover the message sent to the same thread. A key reused for different content can be refused. See `artifacts/api-server/src/lib/threadMessage.ts:79#await idempotentSendEnabled`.
+
+## Buddy decision review, 30 December 2026
+
+L255 and L273 retain their verdicts. Deferring an administrator’s change to an existing Buddy decision leaves the specialist declaration and the checkout rule in place. A new layover booking still requires a layover context. See `artifacts/api-server/src/routes/rentABuddy.ts:6420#requireLayoverSpecialistDeclaration`, `artifacts/api-server/src/routes/rentABuddy.ts:1806#layover_checkout_required` and `artifacts/api-server/src/routes/rentABuddy.ts:10659#if (needsNoticeUpgrade`.

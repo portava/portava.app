@@ -2616,3 +2616,7 @@ Nothing was run on a device or in production for this review.
 The context thread and Live For You both require immediate availability to be enabled with either no end time or a future end time. Candidate selection evaluates the same rule at the ranking instant. An expired offer cannot qualify on its switch alone. See `artifacts/api-server/src/services/wall/ContextThreadService.ts:703#await whereAvailableNow`, `artifacts/api-server/src/services/wall/LiveForYouService.ts:532#await whereAvailableNow` and `artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:1046#if (!isAvailableNow`.
 
 The associated test doubles accept the time condition. The upload changes recover an existing file and its dimensions. They supply no new ranking weight or factual confidence signal.
+
+## Buddy decision review, 30 December 2026
+
+W122 stays C. Repeating an approval cannot reopen a suspended, disabled or held page. The Wall still requires active status, checks risk holds and availability at ranking time, and applies the shared booking checks. See `artifacts/api-server/src/routes/rentABuddy.ts:10606#if (closed && !paused)`, `artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:1046#if (!isAvailableNow`, `artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:1072#await enforceBookingCreationGates` and `artifacts/api-server/src/routes/rentABuddy.ts:1782#export async function enforceBookingCreationGates`.
