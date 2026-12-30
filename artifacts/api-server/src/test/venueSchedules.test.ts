@@ -13,7 +13,7 @@ import app from "../app.js";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { buildTripOpportunityProjection, _resetOpportunityPortfolios } from "../domain/trips/projections/TripOpportunityProjection.js";
-import { compileExperiences } from "../domain/trips/services/TripExperienceCompiler.js";
+import { compileExperiences, openMinutesAfterArrival } from "../domain/trips/services/TripExperienceCompiler.js";
 import { reviewedVenueHours } from "../domain/trips/services/ReviewedVenueHours.js";
 import { _resetTripDecisionLedger } from "../domain/trips/services/TripDecisionLedger.js";
 import { makeClient, base } from "./tripHealthProjection.test.js";
@@ -67,6 +67,43 @@ describe("a dated schedule is judged on exact instants", () => {
     }).experiences[0]!;
   }
   const at = (ms: number) => new Date(ms).toISOString();
+  it("uses the dated holiday hours, then restores ordinary hours and retires a withdrawn listing", () => {
+    // A synthetic winter listing. The reviewer supplies dated openings, including
+    // the short day and omitting the closed day, all within the 64-window limit.
+    const from = "2026-12-28T00:00:00-07:00", until = "2027-03-01T00:00:00-07:00";
+    const windows = [];
+    for (let t = Date.parse(from); t < Date.parse(until); t += 1440 * MIN) {
+      const date = at(t).slice(0, 10);
+      if (date === "2027-01-01") continue;
+      const close = date === "2026-12-31" ? "13:00" : "16:30";
+      windows.push({ opensAt: date + "T09:00:00-07:00", closesAt: date + "T" + close + ":00-07:00" });
+    }
+    const hours = reviewedVenueHours.parse({ zone: "America/Denver", from, until, windows });
+    assert.equal(hours.windows.length, 62);
+    assert.equal(reviewedVenueHours.safeParse({ ...hours, from: from.replace("-07:", "-06:") }).success, false);
+    // Independent minute grid starting on Monday, December 28. This interval has no DST change.
+    for (let day = 0; day < 63; day++) {
+      const end = day === 3 ? 780 : day === 4 ? 0 : 990;
+      for (let m = 0; m < 1440; m++) {
+        const time = Date.parse(from) + (day * 1440 + m) * MIN;
+        assert.equal(openMinutesAfterArrival(hours.windows, time), m >= 540 && m < end ? end - m : 0,
+          `day ${day}, minute ${m}`);
+      }
+    }
+    const check = (time: string) => visit(hours, time + ":00-07:00");
+    assert.equal(check("2026-12-31T12:15").verdict, "EXECUTABLE");
+    assert.ok(check("2026-12-31T12:16").reasonCodes.includes("EXPERIENCE_CLOSES_DURING_STAY"));
+    for (const time of ["2026-12-31T13:00", "2027-01-01T12:00"]) {
+      assert.ok(check(time).reasonCodes.includes("EXPERIENCE_CLOSED_BEFORE_ARRIVAL"));
+    }
+    const normal = "2027-01-02T15:45:00-07:00";
+    // Even a park, normally eligible without a schedule, loses eligibility after withdrawal.
+    const park = { placeType: "park", name: "Synthetic garden" };
+    assert.equal(visit(hours, normal, park).verdict, "EXECUTABLE");
+    const withdrawn = visit(hours, normal, { ...park, reviewedHours: undefined, reviewLapsed: true });
+    assert.equal(withdrawn.verdict, "UNCERTAIN");
+    assert.ok(withdrawn.reasonCodes.includes("EXPERIENCE_HOURS_UNKNOWN"));
+  });
   it("open is inclusive, close is exclusive, and the queue plus the minimum stay must fit to the second", () => {
     const open = Date.parse(T("10:00")), close = Date.parse(T("18:00"));
     const h = schedule(at(open), at(close));
