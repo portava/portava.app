@@ -19,6 +19,7 @@ import { PRESSED_SKIP_REASON, openPressedLayoverDb, type PressedDb, type Pressed
 import { invalidateDiscoveryTripProjectionFlagCache, readDiscoveryTripSourceDecisions } from "../../lib/discoveryTripProjectionConsumer.js";
 import { _resetRateLimit } from "../../lib/rateLimit.js";
 import { productionBaseFlags, startPressedLayoverApp, type PressedApp } from "./pressedLayoverApp.js";
+import { everyStep } from "../helpers/endOfSuite.js";
 
 const sql = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const [APPLY, UNDO] = [sql("../../migrations/4424_trip_shown_in_discovery.sql"), sql("../../../../../db/rollback/2026-12-26-4424-trip-shown-in-discovery-rollback.sql")];
@@ -39,11 +40,8 @@ describe("a public trip is found until its owner switches that off", { skip: PRE
     app = await startPressedLayoverApp(db, { extraRouters: routers.map((m) => (m as any).default) });
     owner = await db.seedUser("owner"); stranger = await db.seedUser("stranger");
   });
-  after(async () => {
-    await app?.close();
-    if (found) await db.exec(found === "true" ? APPLY : UNDO);
-    await db?.close();
-  });
+  // The database is put back also when a step before it fails.
+  after(() => everyStep(() => app?.close(), () => found && db.exec(found === "true" ? APPLY : UNDO), () => db?.close()));
 
   const create = async (title: string, visibility?: string, startDate = day(30)): Promise<string> => {
     const r = await app.call("POST", "/api/trips", owner, { title, destinationCity: "Tokyo", startDate, endDate: day(34), tripNotes: "Notes are the crew's", ...(visibility ? { visibility } : {}) }, { "Idempotency-Key": randomUUID() });

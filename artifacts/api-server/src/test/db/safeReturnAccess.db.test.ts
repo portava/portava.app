@@ -19,7 +19,7 @@ import { _setTestClient } from "../../lib/http.js";
 import { processExpiredLiveShares, processExpiredSessions } from "../../lib/safeReturnScheduler.js";
 import { markMissed } from "../../services/safeReturn/SafeReturnService.js";
 import { acknowledgeAlert, deliverAudience } from "../../services/safeReturn/MissedAlertRecovery.js";
-import { HAVE_DB, LOCAL_DB_URL } from "./localDb.js";
+import { HAVE_DB, LOCAL_DB_URL, atEnd, keepFlags } from "./localDb.js";
 import { lit, makeBridge, type Bridge } from "./postgrestSqlBridge.js";
 
 types.setTypeParser(1184, (v) => v);
@@ -36,7 +36,6 @@ describe("Safe Return access and races", { skip: HAVE_DB ? false : "LOCAL_DB_URL
   const tokens: Record<string, string> = {};
   const users: string[] = [];
   const holds: Array<{ match: RegExp; arrive(): void; released: Promise<void> }> = [];
-  let savedFlags: Array<{ flag: string; enabled: boolean }> = [];
 
   const sql = async <T = any>(text: string): Promise<T[]> => (await pool.query(text)).rows as T[];
   const prelude = (role: string, claims: Record<string, unknown>) =>
@@ -77,9 +76,10 @@ describe("Safe Return access and races", { skip: HAVE_DB ? false : "LOCAL_DB_URL
   }
   async function user(label: string): Promise<string> {
     const id = randomUUID(), handle = `${label}_${id.slice(0, 8)}`;
+    users.push(id);
     await sql(`INSERT INTO auth.users (id,email) VALUES ('${id}','${handle}@local.test');
       INSERT INTO public.profiles (id,handle,name) VALUES ('${id}','${handle}','${label}') ON CONFLICT (id) DO NOTHING;`);
-    tokens[`t-${id}`] = id; users.push(id);
+    tokens[`t-${id}`] = id;
     return id;
   }
   const here = (id: string, over: { city?: string; at?: number } = {}) =>
@@ -124,7 +124,14 @@ describe("Safe Return access and races", { skip: HAVE_DB ? false : "LOCAL_DB_URL
     pool = new Pool({ connectionString: LOCAL_DB_URL, max: 16, options: "-c search_path=public,extensions" });
     bridge = makeBridge(engine as any, { url: "http://safe-return-access.invalid", tokens: () => tokens });
     _setTestClient(bridge.client, true);
-    savedFlags = await sql(`SELECT flag, enabled FROM public.feature_flags WHERE flag = ANY(ARRAY[${FLAGS.map(lit)}])`);
+    keepFlags(...FLAGS, "trip_kernel_enabled");
+    atEnd("the accounts", () => {
+      const ids = `(SELECT unnest('{${users.join(",")}}'::uuid[]))`;
+      return `DELETE FROM public.message_threads WHERE trip_id IN (SELECT id FROM public.trips WHERE owner_id IN ${ids}); -- a removal starts the crew chat
+        DELETE FROM public.trips WHERE owner_id IN ${ids};
+        DELETE FROM public.profiles WHERE id IN ${ids};
+        DELETE FROM auth.users WHERE id IN ${ids};`;
+    });
     await sql(FLAGS.map((f) => `INSERT INTO public.feature_flags (flag,enabled) VALUES ('${f}',true) ON CONFLICT (flag) DO UPDATE SET enabled=true`).join(";"));
     const app = express();
     app.use(express.json());
@@ -139,19 +146,7 @@ describe("Safe Return access and races", { skip: HAVE_DB ? false : "LOCAL_DB_URL
   after(async () => {
     if (server) await new Promise<void>((r) => server.close(() => r()));
     _setTestClient(null as any, false);
-    if (!pool) return;
-    if (users.length) {
-      const ids = users.map((u) => `'${u}'`).join(",");
-      await sql(`DELETE FROM public.message_threads WHERE trip_id IN (SELECT id FROM public.trips WHERE owner_id IN (${ids}))`); // a removal starts the crew chat
-      await sql(`DELETE FROM public.trips WHERE owner_id IN (${ids})`);
-      await sql(`DELETE FROM public.profiles WHERE id IN (${ids})`);
-      await sql(`DELETE FROM auth.users WHERE id IN (${ids})`);
-    }
-    for (const f of FLAGS) {
-      const was = savedFlags.find((s) => s.flag === f);
-      await sql(was ? `UPDATE public.feature_flags SET enabled=${was.enabled} WHERE flag='${f}'` : `DELETE FROM public.feature_flags WHERE flag='${f}'`);
-    }
-    await pool.end();
+    await pool?.end();
   });
 
   // ── withdrawal ───────────────────────────────────────────────────────────

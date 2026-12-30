@@ -15,8 +15,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
-import { after, before, describe, it } from "node:test";
-import { HAVE_DB, currentDatabaseUrl, exec, rows, scalar, seedUser } from "./localDb.js";
+import { before, describe, it } from "node:test";
+import { HAVE_DB, atEnd, currentDatabaseUrl, exec, idList, rows, scalar, seedUser } from "./localDb.js";
 import { creatorPsqlClient, lit, pgError } from "./creatorLedgerPsqlClient.js";
 import { psql } from "./localDb.js";
 
@@ -114,32 +114,31 @@ describe("RAB released review effects", { skip }, () => {
   let originalActive: string | null;
   before(() => {
     originalActive = scalar("SELECT is_active FROM stamp_definitions WHERE slug='top_rated_buddy'");
+    atEnd("the reviews", () => {
+      const users = idList(worlds.flatMap((w) => w.users)), bookings = idList(worlds.flatMap((w) => w.bookings));
+      // Keep cascades enabled for dispatch receipts and delivery attempts.
+      // An attempt may have a null notification_id and only a profile FK.
+      return `DELETE FROM public.notifications WHERE user_id IN (${users});
+        DELETE FROM public.notification_delivery_attempts WHERE user_id IN (${users});
+        SET LOCAL session_replication_role = replica;
+        DELETE FROM rab_review_effects WHERE review_id IN (SELECT id FROM rent_buddy_reviews WHERE booking_id IN (${bookings}));
+        DELETE FROM rab_review_appeals WHERE review_id IN (SELECT id FROM rent_buddy_reviews WHERE booking_id IN (${bookings}));
+        DELETE FROM rent_buddy_reviews WHERE booking_id IN (${bookings});
+        DELETE FROM rent_buddy_bookings WHERE id IN (${bookings});
+        DELETE FROM trust_events WHERE user_id IN (${users});
+        DELETE FROM user_stamps WHERE user_id IN (${users});
+        DELETE FROM stamp_award_events WHERE user_id IN (${users});
+        DELETE FROM rent_buddy_profiles WHERE user_id IN (${users});
+        DELETE FROM rab_review_policies WHERE market IN (${idList(worlds.map((w) => w.market))});
+        DELETE FROM profiles WHERE id IN (${users});
+        DELETE FROM auth.users WHERE id IN (${users});
+        ${originalActive === null
+          ? "DELETE FROM stamp_definitions WHERE slug='top_rated_buddy'"
+          : "UPDATE stamp_definitions SET is_active=" + (originalActive === "t" ? "true" : "false") + " WHERE slug='top_rated_buddy'"};
+        DO $$BEGIN IF EXISTS(SELECT 1 FROM public.notification_delivery_attempts WHERE user_id IN (${users})) THEN RAISE EXCEPTION 'a delivery attempt was left behind'; END IF; END$$;`;
+    });
     exec(`INSERT INTO stamp_definitions(slug,name,stamp_type,category,rarity,is_active,is_repeatable)
       VALUES('top_rated_buddy','Top Rated Buddy','rent_buddy','rent_buddy','rare',true,false) ON CONFLICT (slug) DO UPDATE SET is_active = true`);
-  });
-  after(() => {
-    const users = worlds.flatMap((w) => w.users).map((u) => `'${u}'`).join(",") || "NULL";
-    const bookings = worlds.flatMap((w) => w.bookings).map((b) => `'${b}'`).join(",") || "NULL";
-    // Keep cascades enabled for dispatch receipts and delivery attempts.
-    // An attempt may have a null notification_id and only a profile FK.
-    exec(`DELETE FROM public.notifications WHERE user_id IN (${users});
-      DELETE FROM public.notification_delivery_attempts WHERE user_id IN (${users});
-      SET LOCAL session_replication_role = replica;
-      DELETE FROM rab_review_effects WHERE review_id IN (SELECT id FROM rent_buddy_reviews WHERE booking_id IN (${bookings}));
-      DELETE FROM rab_review_appeals WHERE review_id IN (SELECT id FROM rent_buddy_reviews WHERE booking_id IN (${bookings}));
-      DELETE FROM rent_buddy_reviews WHERE booking_id IN (${bookings});
-      DELETE FROM rent_buddy_bookings WHERE id IN (${bookings});
-      DELETE FROM trust_events WHERE user_id IN (${users});
-      DELETE FROM user_stamps WHERE user_id IN (${users});
-      DELETE FROM stamp_award_events WHERE user_id IN (${users});
-      DELETE FROM rent_buddy_profiles WHERE user_id IN (${users});
-      DELETE FROM rab_review_policies WHERE market IN (${worlds.map((w) => `'${w.market}'`).join(",") || "NULL"});
-      DELETE FROM profiles WHERE id IN (${users});
-      DELETE FROM auth.users WHERE id IN (${users});
-      ${originalActive === null
-        ? "DELETE FROM stamp_definitions WHERE slug='top_rated_buddy'"
-        : "UPDATE stamp_definitions SET is_active=" + (originalActive === "t" ? "true" : "false") + " WHERE slug='top_rated_buddy'"};`, { single: true });
-    assert.equal(scalar(`SELECT count(*) FROM public.notification_delivery_attempts WHERE user_id IN (${users})`), "0");
   });
 
   it("an inactive definition with three published reviews earns no stamp but preserves reviewer credit", async () => {

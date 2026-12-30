@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { buildPersonalDataExport, EXPORT_SECTIONS } from "../../lib/personalDataExport.js";
-import { HAVE_DB, LOCAL_DB_URL, deleteUser, seedUser } from "./localDb.js";
+import { HAVE_DB, LOCAL_DB_URL, atEnd, idList, seedUser } from "./localDb.js";
 import { lit, makeBridge, type Bridge } from "./postgrestSqlBridge.js";
 
 describe("personal data export on the migrated schema", { skip: HAVE_DB ? false : "LOCAL_DB_URL is not set" }, () => {
@@ -39,6 +39,14 @@ describe("personal data export on the migrated schema", { skip: HAVE_DB ? false 
   before(async () => {
     pool = new Pool({ connectionString: LOCAL_DB_URL, max: 6, options: "-c search_path=public,extensions" });
     bridge = makeBridge(engine as any, { url: "http://data-export.invalid", tokens: () => ({}) });
+    atEnd("their records", () => `
+      DELETE FROM public.safe_return_sessions WHERE user_id IN (${idList([alice, bob])});
+      DELETE FROM public.trails WHERE id='${trail}';
+      DELETE FROM public.moderation_reports WHERE reporter_id IN (${idList([alice])});
+      DELETE FROM public.rab_intro_contact_reports WHERE intro='${intro}'; DELETE FROM public.rab_introductions WHERE id='${intro}';
+      DELETE FROM public.rab_cash_reports WHERE booking_id='${booking}'; DELETE FROM public.rent_buddy_disputes WHERE booking_id='${booking}';
+      DELETE FROM public.rent_buddy_safety_events WHERE booking_id='${booking}'; DELETE FROM public.rent_buddy_safety_checkins WHERE booking_id='${booking}';
+      DELETE FROM public.rent_buddy_support_reports WHERE booking_id='${booking}'; DELETE FROM public.rent_buddy_bookings WHERE id='${booking}'; DELETE FROM public.rent_buddy_profiles WHERE id='${listing}';`);
     alice = seedUser("export_a"); bob = seedUser("export_b");
     await sql(`BEGIN;
       INSERT INTO public.rent_buddy_profiles(id,user_id,display_name,city) VALUES ('${listing}','${bob}','Synthetic','Testville');
@@ -66,17 +74,7 @@ describe("personal data export on the migrated schema", { skip: HAVE_DB ? false 
       COMMIT;`);
   });
   after(async () => {
-    if (!pool) return;
-    await sql(`
-      DELETE FROM public.safe_return_sessions WHERE user_id IN ('${alice}','${bob}');
-      DELETE FROM public.trails WHERE id='${trail}';
-      DELETE FROM public.moderation_reports WHERE reporter_id='${alice}';
-      DELETE FROM public.rab_intro_contact_reports WHERE intro='${intro}'; DELETE FROM public.rab_introductions WHERE id='${intro}';
-      DELETE FROM public.rab_cash_reports WHERE booking_id='${booking}'; DELETE FROM public.rent_buddy_disputes WHERE booking_id='${booking}';
-      DELETE FROM public.rent_buddy_safety_events WHERE booking_id='${booking}'; DELETE FROM public.rent_buddy_safety_checkins WHERE booking_id='${booking}';
-      DELETE FROM public.rent_buddy_support_reports WHERE booking_id='${booking}'; DELETE FROM public.rent_buddy_bookings WHERE id='${booking}'; DELETE FROM public.rent_buddy_profiles WHERE id='${listing}';`);
-    await pool.end();
-    for (const id of [alice, bob]) deleteUser(id);
+    await pool?.end();
   });
 
   it("the service role can read every section, and a person's reports are in theirs alone", async () => {

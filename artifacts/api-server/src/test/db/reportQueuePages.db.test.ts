@@ -19,7 +19,7 @@ import express from "express";
 import pg from "pg";
 import { _resetRateLimit } from "../../lib/rateLimit.js";
 import { _setTestServiceClient } from "../../lib/supabase.js";
-import { HAVE_DB, LOCAL_DB_URL } from "./localDb.js";
+import { HAVE_DB, LOCAL_DB_URL, removeAtEnd } from "./localDb.js";
 import { lit, makeBridge, type BridgeEngine } from "./postgrestSqlBridge.js";
 
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
@@ -85,6 +85,7 @@ const QUEUES: Queue[] = [
 
 before(async () => {
   if (!HAVE_DB) return;
+  removeAtEnd(me, colleague, reporter, author);
   await bare(`INSERT INTO auth.users(id,email) VALUES ${[me, colleague, reporter, author].map((id) => `('${id}','${id}@local.test')`).join(",")};
     INSERT INTO public.profiles(id,handle,name,role) VALUES ${[[me, "admin"], [colleague, "admin"], [reporter, "user"], [author, "user"]].map(([id, role]) => `('${id}','rq_${id!.slice(0, 8)}','Synthetic','${role}')`).join(",")}`);
   const bridge = makeBridge(engine, { url: "https://report-pages.invalid", tokens: () => Object.fromEntries([me, colleague, reporter].map((id) => [id, id])) });

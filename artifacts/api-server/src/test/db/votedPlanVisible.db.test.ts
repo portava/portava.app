@@ -19,6 +19,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { PRESSED_SKIP_REASON, openPressedLayoverDb, type PressedDb, type PressedUser } from "./pressedLayoverDb.js";
 import { productionBaseFlags, startPressedLayoverApp, type PressedApp } from "./pressedLayoverApp.js";
+import { everyStep } from "../helpers/endOfSuite.js";
 
 const H = 3_600_000;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -47,11 +48,10 @@ describe("a plan the group voted for is the group's", { skip: PRESSED_SKIP_REASO
     const routers = await Promise.all([import("../../routes/trips.js"), import("../../server/trips/commandRoute.js"), import("../../routes/tripDecisions.js"), import("../../routes/tripAnchorShares.js"), import("../../routes/discoverySearch.js")]);
     app = await startPressedLayoverApp(db, { extraRouters: routers.map((m) => (m as any).default) });
   });
-  after(async () => {
-    await app?.close();
+  // The database is put back also when a step before it fails.
+  after(() => everyStep(() => app?.close(), async () => {
     if (found) { await db.exec(found); assert.equal(await kernelText(), found, "the function is left as it was found"); }
-    await db?.close();
-  });
+  }, () => db?.close()));
 
   // ── the world ──────────────────────────────────────────────────────────────
 

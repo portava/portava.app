@@ -33,7 +33,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { HAVE_DB, deleteUser, exec, jsonLiteral, psql, rows, scalar, seedUser } from "./localDb.js";
+import { HAVE_DB, deleteUser, exec, keepFlags, jsonLiteral, psql, rows, scalar, seedUser } from "./localDb.js";
 import {
   certifySessionFeasibility,
   type FeasibilityAirport,
@@ -200,6 +200,7 @@ describe("layover_certified_computations — persistDecision against 2700 + 2992
     );
     assert.equal(found.length, 1, `${DECISION_PERSISTENCE_FLAG} has no row; 2992 seeds it`);
     flagWas = found[0]!.enabled;
+    keepFlags(DECISION_PERSISTENCE_FLAG); // should the hook below fail
     exec(`UPDATE public.feature_flags SET enabled = true WHERE flag = ${lit(DECISION_PERSISTENCE_FLAG)};`);
   });
   after(() => {

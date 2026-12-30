@@ -23,7 +23,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HAVE_DB, LOCAL_DB_URL, psql, exec, scalar, jsonLiteral, seedUser, deleteUser } from "./localDb.js";
+import { HAVE_DB, LOCAL_DB_URL, psql, exec, keepFlags, scalar, jsonLiteral, seedUser, deleteUser } from "./localDb.js";
 import { dwellRowFor } from "../../lib/discoveryDwell.js";
 import { servedRecommendationId } from "../../lib/discoveryRecommendationRecord.js";
 import { readTraceCorpus, runReadOnly } from "../../lib/discoveryTraceRead.js";
@@ -48,12 +48,12 @@ let user = "";
 function runFile(path: string) { return psql(readFileSync(path, "utf8")); }
 
 describe("§55 — outcome measurement on a real database", { skip: !HAVE_DB }, () => {
-  before(() => { user = seedUser("p6"); });
+  before(() => { keepFlags(FLAG); user = seedUser("p6"); });
   after(() => {
     exec(`DELETE FROM public.rank_events WHERE user_id = '${user}';`);
     exec(`DELETE FROM public.recommendations WHERE session_id = '${SESSION}';`);
     deleteUser(user);
-    // Leave 3395 applied and FALSE, as the harness found it — whatever a failed case left behind.
+    // Leave 3395 applied, whatever a failed case left behind. It refuses a switch that is on; keepFlags puts the value back.
     exec(`UPDATE public.feature_flags SET enabled = false WHERE flag = '${FLAG}';`);
     runFile(MIGRATION);
   });

@@ -33,7 +33,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HAVE_DB, exec, rows, seedUser, deleteUser } from "./localDb.js";
+import { HAVE_DB, exec, keepFlags, rows, seedUser, deleteUser } from "./localDb.js";
 import { computeTrendStates, explainTrendReading, TREND_STATE_MODEL_VERSION_V2, TREND_FEATURE_VERSION_V2, TREND_PRIOR_MS } from "../../lib/discoveryTrendState.js";
 import type { MomentumRow } from "../../lib/discoveryLocalMomentum.js";
 import {
@@ -97,6 +97,7 @@ const close = (a: unknown, b: number | null) =>
 
 describe("census-discovery §84 — the v2 rebuild IS lib/discoveryTrendNormalised", { skip: !HAVE_DB }, () => {
   before(() => {
+    keepFlags("discovery_trend_normalised_enabled");
     for (let i = 0; i < 40; i++) users.push(seedUser(`${TAG}u${i}`));
     const C1 = users[35]!, C2 = users[36]!;
     // ── places: label → [creator, neighbourhood, lat, lng, category, createdHoursAgo] ──
@@ -184,7 +185,6 @@ describe("census-discovery §84 — the v2 rebuild IS lib/discoveryTrendNormalis
   });
 
   after(() => {
-    flag(false);
     exec(`DELETE FROM public.place_momentum WHERE computed_at = '${P_NOW}'::timestamptz;
           DELETE FROM public.area_momentum WHERE computed_at = '${P_NOW}'::timestamptz;
           DELETE FROM public.content_trails WHERE trail_id = '${trailId}';

@@ -30,10 +30,10 @@
  * Skips without LOCAL_DB_URL, like every suite in this directory; run-tests.sh
  * refuses a skipped run.
  */
-import { describe, test, before, after } from "node:test";
+import { describe, test, before } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { HAVE_DB, LOCAL_DB_URL, exec, psql, rows, scalar, seedUser, deleteUser } from "./localDb.js";
+import { HAVE_DB, LOCAL_DB_URL, atEnd, exec, keepFlags, psql, rows, scalar, seedUser } from "./localDb.js";
 import { bridge, lit, type Bridge } from "./discoveryVerifyBridge.js";
 import { logDiscoveryServe, DiscoveryServePoint, invalidateServeLogFlagCache, _resetServeRequestTableLatch } from "../../lib/discoveryServeLog.js";
 import {
@@ -68,13 +68,19 @@ function drain(): void { for (let i = 0; i < 100 && purge(10000).more; i++) { /*
 const present = (ids: string[]) => rows<{ id: string }>(`SELECT id FROM public.recommendations WHERE id IN (${ids.map(lit).join(",")}) ORDER BY id`).map((r) => r.id);
 
 describe("§120 — the serve-log testing retention on a real database", { skip: !HAVE_DB }, () => {
-  let flagBefore = "";
-
   before(() => {
+    keepFlags(FLAG);
+    atEnd("the ledger and the log", () => `SET LOCAL session_replication_role = replica;
+      DELETE FROM public.creator_attributions WHERE beneficiary_user_id::text = '${creator}' OR rule_version = ${lit(RULE_VERSION)};
+      SET LOCAL session_replication_role = origin;
+      DELETE FROM public.creator_rule_versions WHERE rule_version = ${lit(RULE_VERSION)};
+      DELETE FROM public.rank_event_outcome_receipts WHERE user_id::text = '${viewer}';
+      DELETE FROM public.rank_events WHERE user_id::text = '${viewer}';
+      DELETE FROM public.recommendations WHERE id LIKE 'R3501%' OR route LIKE '/r3501/%' OR user_id::text = '${viewer}';
+      DELETE FROM public.job_health WHERE job = '${JOB_KEY}';`);
     viewer = seedUser("r3501v");
     creator = seedUser("r3501c");
-    flagBefore = scalar(`SELECT enabled::text || '|' || metadata::text FROM public.feature_flags WHERE flag = '${FLAG}'`) ?? "";
-    // A run that died before its after() leaves the fixture behind; clear it rather than collide with it.
+    // A run that died before its end leaves the fixture behind; clear it rather than collide with it.
     // The attribution delete needs replica mode: 3510's row-level guard refuses every DELETE of a creator
     // ledger row until the owner decides C-11, so a crashed run's leftover row cannot be cleared without it.
     // Same device, same reason, as creatorLedgerErasurePolicy.db.test.ts's purgeSyntheticSql().
@@ -91,20 +97,6 @@ describe("§120 — the serve-log testing retention on a real database", { skip:
       tokens: {},
     });
     drain();
-  });
-
-  after(() => {
-    if (flagBefore) exec(`UPDATE public.feature_flags SET enabled = ${flagBefore.split("|")[0] === "true"}, metadata = ${lit(flagBefore.slice(flagBefore.indexOf("|") + 1))}::jsonb WHERE flag = '${FLAG}';`);
-    exec(`SET session_replication_role = replica;
-          DELETE FROM public.creator_attributions WHERE beneficiary_user_id = '${creator}' OR rule_version = ${lit(RULE_VERSION)};
-          SET session_replication_role = origin;
-          DELETE FROM public.creator_rule_versions WHERE rule_version = ${lit(RULE_VERSION)};
-          DELETE FROM public.rank_event_outcome_receipts WHERE user_id = '${viewer}';
-          DELETE FROM public.rank_events WHERE user_id = '${viewer}';
-          DELETE FROM public.recommendations WHERE id LIKE 'R3501%' OR route LIKE '/r3501/%' OR user_id = '${viewer}';
-          DELETE FROM public.job_health WHERE job = '${JOB_KEY}';`);
-    deleteUser(viewer);
-    deleteUser(creator);
   });
 
   test("D1. an expired row is deleted and a newer row remains — as service_role, which holds no DELETE", () => {

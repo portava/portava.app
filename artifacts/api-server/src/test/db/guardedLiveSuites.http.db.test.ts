@@ -16,7 +16,7 @@ import { once } from "node:events";
 import { createServer, type AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { HAVE_DB, LOCAL_DB_URL, exec, scalar, seedUser } from "./localDb.ts";
+import { HAVE_DB, LOCAL_DB_URL, atEnd, exec, idList, scalar, seedUser } from "./localDb.ts";
 import { pressedPostgresServer } from "./pressedPostgres.ts";
 import { fetchSelectionMemory, recordSelection } from "../../lib/inputAssistance/personalization.ts";
 import { resolvePolicy } from "../../lib/inputAssistance/policyRegistry.ts";
@@ -60,11 +60,11 @@ describe("the guarded live suites, on the local database", { skip: !HAVE_DB }, (
       if (!ready) await new Promise((done) => setTimeout(done, 100));
     }
     assert.ok(ready, "the local database gateway did not start");
+    atEnd("the memories", () => `DELETE FROM public.compass_memories WHERE user_id IN (${idList([me, other])});`);
     me = seedUser("live_me");
     other = seedUser("live_other");
   });
-  after(async () => {
-    for (const id of [me, other]) if (id) exec(`DELETE FROM public.compass_memories WHERE user_id = '${id}'; DELETE FROM public.profiles WHERE id = '${id}'; DELETE FROM auth.users WHERE id = '${id}';`);
+  after(async () => { // localDb takes the rows out once this process ends, so nothing may keep it running
     if (gateway && gateway.exitCode === null) { gateway.kill("SIGKILL"); await once(gateway, "exit"); } // PostgREST does not always end on SIGTERM, and it keeps nothing
   });
 

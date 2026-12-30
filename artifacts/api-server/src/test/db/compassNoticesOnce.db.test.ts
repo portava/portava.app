@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { HAVE_DB, currentDatabaseUrl, exec, jsonLiteral, rows } from "./localDb.ts";
+import { HAVE_DB, currentDatabaseUrl, exec, jsonLiteral, removeAtEnd, rows } from "./localDb.ts";
 import { lisbon } from "../helpers/noticesWorld.ts";
 import type { Row } from "../helpers/noticesDb.ts";
 import { tellOnePerson } from "../../compass/CompassNoticeProducer.ts";
@@ -40,6 +40,7 @@ function send({ p_row, p_fence }: Row): Promise<number> {
 describe("two processes at one person", { skip: !HAVE_DB }, () => {
   it("store one notice, and the next one only when it is due", async () => {
     const me = randomUUID();
+    removeAtEnd(me);
     exec(`INSERT INTO auth.users (id, email) VALUES ('${me}', '${me}@local.test'); INSERT INTO public.profiles (id, handle, name) VALUES ('${me}', 'n_${me.slice(0, 8)}', 'n') ON CONFLICT (id) DO NOTHING;`);
     const stored = () => rows<Row>(`SELECT id, user_id, event_type, source_type, source_id, created_at FROM public.notifications WHERE user_id = '${me}' ORDER BY created_at DESC`);
     try {

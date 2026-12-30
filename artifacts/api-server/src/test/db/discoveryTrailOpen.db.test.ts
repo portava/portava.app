@@ -28,7 +28,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HAVE_DB, exec, rows, scalar, psql, seedUser, deleteUser, jsonLiteral } from "./localDb.js";
+import { HAVE_DB, exec, keepFlags, rows, scalar, psql, seedUser, deleteUser, jsonLiteral } from "./localDb.js";
 import { TRAIL_OPEN_FLAG } from "../../lib/discoveryTrailOpen.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -50,7 +50,7 @@ describe("census-discovery §133 — DV-78: the trail_open row", { skip: !HAVE_D
           SELECT 'LANDED' || count(*) FROM ins;`, { single: true }).find((l) => l.startsWith("LANDED"));
   };
 
-  before(() => { viewer = seedUser("trailopen"); });
+  before(() => { keepFlags(TRAIL_OPEN_FLAG); viewer = seedUser("trailopen"); });
   after(() => {
     exec(`DELETE FROM public.rank_events WHERE user_id = '${viewer}';`);
     deleteUser(viewer);

@@ -23,7 +23,7 @@ import { _setTestServiceClient } from "../../lib/supabase.js";
 import { startSafetySignalRedriveScheduler, stopSafetySignalRedriveScheduler } from "../../lib/safetySignalRedriveScheduler.js";
 import { _setAlertLimits } from "../../services/notifications/buddySafetyAlertNotifier.js";
 import { _forgetOffAppProgress, alertOffAppCase, offAppCaseId, tellUntoldOffAppCases } from "../../services/notifications/offAppCaseNotifier.js";
-import { HAVE_DB, LOCAL_DB_URL, exec, rows, seedUser } from "./localDb.js";
+import { HAVE_DB, LOCAL_DB_URL, atEnd, exec, idList, rows, seedUser } from "./localDb.js";
 import { everyStep } from "../helpers/endOfSuite.js";
 import { lit, makeBridge, type Bridge, type BridgeEngine } from "./postgrestSqlBridge.js";
 
@@ -84,6 +84,16 @@ function book(who = traveler, city = "Testville"): [string, string] {
 
 before(async () => {
   if (!HAVE_DB) return;
+  atEnd("the cases", () => `SET LOCAL session_replication_role = replica;
+    DELETE FROM public.notification_dispatch_pending WHERE notification_id IN (SELECT id FROM public.notifications WHERE source_type='rent_buddy_policy_flag' OR user_id IN (${idList(users)}));
+    DELETE FROM public.notifications WHERE source_type='rent_buddy_policy_flag' OR user_id IN (${idList(users)});
+    DELETE FROM public.rent_buddy_city_rollouts WHERE city LIKE 'Testville %';
+    DELETE FROM public.rent_buddy_admin_actions WHERE admin_id IN (${idList(users)}); DELETE FROM public.trust_events WHERE user_id IN (${idList(users)});
+    DELETE FROM public.rent_buddy_policy_flags WHERE booking_id IN (${idList(bookings)}); DELETE FROM public.buddy_booking_events WHERE booking_id IN (${idList(bookings)});
+    DELETE FROM public.message_edits WHERE message_id IN (SELECT id FROM public.messages WHERE thread_id IN (${idList(chats)})); DELETE FROM public.messages WHERE thread_id IN (${idList(chats)}); DELETE FROM public.message_thread_members WHERE thread_id IN (${idList(chats)});
+    DELETE FROM public.rent_buddy_bookings WHERE id IN (${idList(bookings)}); DELETE FROM public.message_threads WHERE id IN (${idList(chats)});
+    DELETE FROM public.rent_buddy_profiles WHERE id IN (${idList(profiles)});
+    SET LOCAL session_replication_role = origin; DELETE FROM auth.users WHERE id IN (${idList(users)});`);
   traveler = user("oatraveler"); adminA = user("oaadmina"); adminB = user("oaadminb"); gone = user("oagone");
   replica(`UPDATE public.profiles SET role='admin' WHERE id IN ('${adminA}','${adminB}','${gone}');
     UPDATE public.profiles SET account_status='deactivated' WHERE id='${gone}';`);
@@ -120,20 +130,8 @@ beforeEach(async () => {
 after(async () => {
   if (!HAVE_DB) return;
   // Every step runs, also when the database never came to rest: that is said at the end.
-  await everyStep(quiet, () => server.closeAllConnections(), () => new Promise((ok) => server.close(ok)), () => _setTestServiceClient(null as any), removed, () => pool!.end());
+  await everyStep(quiet, () => server.closeAllConnections(), () => new Promise((ok) => server.close(ok)), () => _setTestServiceClient(null as any), () => pool!.end());
 });
-function removed(): void {
-  const list = (ids: string[]) => ids.map((id) => `'${id}'`).join(",");
-  replica(`DELETE FROM public.notification_dispatch_pending WHERE notification_id IN (SELECT id FROM public.notifications WHERE source_type='rent_buddy_policy_flag' OR user_id IN (${list(users)}));
-    DELETE FROM public.notifications WHERE source_type='rent_buddy_policy_flag' OR user_id IN (${list(users)});
-    DELETE FROM public.rent_buddy_city_rollouts WHERE city LIKE 'Testville %';
-    DELETE FROM public.rent_buddy_admin_actions WHERE admin_id IN (${list(users)}); DELETE FROM public.trust_events WHERE user_id IN (${list(users)});
-    DELETE FROM public.rent_buddy_policy_flags WHERE booking_id IN (${list(bookings)}); DELETE FROM public.buddy_booking_events WHERE booking_id IN (${list(bookings)});
-    DELETE FROM public.message_edits WHERE message_id IN (SELECT id FROM public.messages WHERE thread_id IN (${list(chats)})); DELETE FROM public.messages WHERE thread_id IN (${list(chats)}); DELETE FROM public.message_thread_members WHERE thread_id IN (${list(chats)});
-    DELETE FROM public.rent_buddy_bookings WHERE id IN (${list(bookings)}); DELETE FROM public.message_threads WHERE id IN (${list(chats)});
-    DELETE FROM public.rent_buddy_profiles WHERE id IN (${list(profiles)});
-    SET LOCAL session_replication_role = origin; DELETE FROM auth.users WHERE id IN (${list(users)});`);
-}
 
 async function call(who: string, method: string, path: string, body?: unknown) {
   const res = await fetch(`${origin}/api${path}`, {

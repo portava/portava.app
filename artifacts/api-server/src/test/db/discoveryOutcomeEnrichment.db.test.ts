@@ -21,7 +21,7 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dirname, resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HAVE_DB, LOCAL_DB_URL, psql, exec, rows as dbRows, scalar, seedUser, deleteUser } from "./localDb.js";
+import { HAVE_DB, LOCAL_DB_URL, psql, exec, keepFlags, rows as dbRows, scalar, seedUser, deleteUser } from "./localDb.js";
 import { readOutcomeEnrichment, buildOutcomeReport, judgeOutcomeImprovement, OUTCOME_ENRICHMENT_SQL } from "../../lib/discoveryOutcomeReport.js";
 import { runReadOnly } from "../../lib/discoveryTraceRead.js";
 import { DISCOVERY_MODEL_VERSION, DISCOVERY_PDE_MODEL_VERSION } from "../../lib/discoveryRankProvenance.js";
@@ -46,6 +46,7 @@ const features = (arm: "pde" | "legacy") =>
 
 describe("§82 — the outcome enrichment and the arming flag on a real database", { skip: !HAVE_DB }, () => {
   before(() => {
+    keepFlags(FLAG);
     viewer = seedUser("w10o_v"); creatorNew = seedUser("w10o_cn"); creatorOld = seedUser("w10o_co");
     exec(`
       INSERT INTO public.discovery_places (id, name, place_type, submitted_by, status, created_at) VALUES

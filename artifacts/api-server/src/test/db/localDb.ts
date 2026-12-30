@@ -53,7 +53,7 @@ export function psql(script: string, opts: { single?: boolean; timeoutMs?: numbe
   if (!HAVE_DB) throw new Error("localDb: LOCAL_DB_URL is not set");
   const args = ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", currentDatabaseUrl()];
   if (opts.single) args.splice(1, 0, "-1");
-  const r = spawnSync("psql", args, { input: script, encoding: "utf8", timeout: opts.timeoutMs ?? 60_000 });
+  const r = spawnSync("psql", args, { input: script, encoding: "utf8", timeout: opts.timeoutMs ?? (/^\s*CREATE DATABASE\b/i.test(script) ? 180_000 : 60_000) }); // the server finishes a copy that its stopped client no longer waits for, and nobody would drop it
   return { status: r.status ?? -1, stdout: r.stdout ?? "", stderr: r.stderr || r.error?.message || "" };
 }
 
@@ -125,10 +125,75 @@ export function asUser(userId: string, script: string): string[] {
   ).slice(2);
 }
 
+const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
+
+/**
+ * What this process still has to put back. The suites share one database, and a clean-up that stops at its
+ * first failing statement would leave an account or a changed switch to the next suite.
+ */
+const owed = new Map<string, { database: string; script: () => string }>();
+process.on("exit", () => {
+  const dropped = new Set<string>();
+  for (const { database, script } of owed.values()) {
+    if (dropped.has(database)) continue;
+    useDatabase(database);
+    const sql = script();
+    const r = psql(sql, { single: true });
+    // A copy that the suite dropped took its rows along.
+    if (/database "[^"]*" does not exist/.test(r.stderr)) dropped.add(database);
+    if (r.status === 0 || dropped.has(database)) continue;
+    // This suite is red now, but the next one must not pay for it. Only a local test database gives up its guards.
+    const forced = LOOPBACK.includes(new URL(database).hostname) && psql(withoutGuards(sql), { single: true });
+    console.error(`localDb: this suite ${forced && forced.status === 0 ? "was cleaned up past the guards" : "leaves something behind"}:\n${r.stderr.trim()}\n${forced ? forced.stderr.trim() : ""}\n${sql}`);
+    process.exitCode = 1;
+  }
+});
+
+/** The same clean-up while no trigger of a table refuses it. Foreign keys still hold, and a failure rolls everything back. */
+function withoutGuards(sql: string): string {
+  const each = (how: string) => `DO $guards$DECLARE g record; BEGIN
+    FOR g IN SELECT * FROM lifted LOOP EXECUTE concat_ws(' ', g.relation, ${how}, g.name); END LOOP; END$guards$;`;
+  return `CREATE TEMP TABLE lifted ON COMMIT DROP AS
+      SELECT format('ALTER TABLE %s', t.tgrelid::regclass) AS relation, format('TRIGGER %I', t.tgname) AS name,
+        CASE t.tgenabled WHEN 'A' THEN 'ENABLE ALWAYS' WHEN 'R' THEN 'ENABLE REPLICA' ELSE 'ENABLE' END AS back
+      FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+      WHERE c.relnamespace IN ('public'::regnamespace, 'auth'::regnamespace) AND NOT t.tgisinternal AND t.tgenabled <> 'D';
+    ${each("'DISABLE'")}
+    ${sql}
+    RESET ROLE; SET CONSTRAINTS ALL IMMEDIATE;
+    ${each("g.back")}`;
+}
+
+/** Ids for `IN (…)`; also when the suite did not get as far as making them. */
+export const idList = (ids: readonly string[]): string => ids.filter(Boolean).map((id) => `'${id}'`).join(",") || "NULL";
+
+/** The clean-up of a suite, in one transaction, after its last hook and in the order of these calls. */
+export function atEnd(name: string, script: () => string): void {
+  owed.set(name, { database: currentDatabaseUrl(), script });
+}
+
+/** The suite changes these switches. They go back at its end to what they are now: a database may have them on. */
+export function keepFlags(...flags: string[]): void {
+  for (const flag of flags) {
+    if (owed.has(`switch ${flag}`)) continue;
+    const found = rows(`SELECT * FROM public.feature_flags WHERE flag = '${flag}'`);
+    atEnd(`switch ${flag}`, () => found.length === 0 ? `DELETE FROM public.feature_flags WHERE flag = '${flag}';`
+      : `INSERT INTO public.feature_flags AS f SELECT * FROM jsonb_populate_recordset(NULL::public.feature_flags, ${jsonLiteral(found)})
+           ON CONFLICT (flag) DO UPDATE SET enabled = EXCLUDED.enabled, metadata = EXCLUDED.metadata
+           WHERE (f.enabled, f.metadata) IS DISTINCT FROM (EXCLUDED.enabled, EXCLUDED.metadata);`);
+  }
+}
+
+/** The suite makes these accounts itself. They are removed at its end if its own clean-up did not get that far. */
+export function removeAtEnd(...ids: string[]): void {
+  for (const id of ids) atEnd(id, () => deleteUserSql(id));
+}
+
 /** Insert an auth.users + profiles pair; returns the id. */
 export function seedUser(label: string): string {
   const id = randomUUID();
   const handle = `${label}_${id.slice(0, 8)}`;
+  removeAtEnd(id); // first: the database may refuse the profile and keep the account
   exec(
     `INSERT INTO auth.users (id, email) VALUES ('${id}', '${handle}@local.test');\n` +
     `INSERT INTO public.profiles (id, handle, name) VALUES ('${id}', '${handle}', '${label}');`,
@@ -147,7 +212,7 @@ export function cleanupSyntheticMedia(userIds: readonly string[]): void {
   if (!ids.length) return;
   const target = currentDatabaseUrl();
   const url = new URL(target);
-  if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) throw new Error('fixture cleanup requires a local database');
+  if (!LOOPBACK.includes(url.hostname)) throw new Error('fixture cleanup requires a local database');
   if (ids.some(id => seededFixtureUsers.get(id) !== target)) throw new Error('fixture cleanup requires users seeded by this process in this database');
   const database = decodeURIComponent(url.pathname.slice(1));
   if (!/^[a-zA-Z0-9_]+$/.test(database)) throw new Error('fixture cleanup database identity is invalid');
@@ -192,13 +257,14 @@ export function cleanupSyntheticMedia(userIds: readonly string[]): void {
  * cascade then reaches it before its history depends on constraint trigger names, which
  * carry OIDs. Unlink first, as the harness owner: no client role can write the links. */
 export function deleteUser(id: string): void {
+  exec(deleteUserSql(id), { single: true });
+  owed.delete(id);
+}
+function deleteUserSql(id: string): string {
   // service_role owns the public rows; auth.users is GoTrue's and the service
   // role has no privilege on it (true on Supabase too), so that one delete runs
   // as the harness superuser after RESET ROLE.
-  exec(
-    `DELETE FROM public.trip_reservation_links WHERE reservation IN (SELECT r.id FROM public.trip_reservations r JOIN public.trips t ON t.id = r.trip_id WHERE t.owner_id = '${id}');\nSET LOCAL ROLE service_role;\nDELETE FROM public.trip_reservations WHERE trip_id IN (SELECT id FROM public.trips WHERE owner_id = '${id}');\nDELETE FROM public.trips WHERE owner_id = '${id}';\nDELETE FROM public.profiles WHERE id = '${id}';\nRESET ROLE;\nDELETE FROM auth.users WHERE id = '${id}';`,
-    { single: true },
-  );
+  return `DELETE FROM public.trip_reservation_links WHERE reservation IN (SELECT r.id FROM public.trip_reservations r JOIN public.trips t ON t.id = r.trip_id WHERE t.owner_id = '${id}');\nSET LOCAL ROLE service_role;\nDELETE FROM public.trip_reservations WHERE trip_id IN (SELECT id FROM public.trips WHERE owner_id = '${id}');\nDELETE FROM public.trips WHERE owner_id = '${id}';\nDELETE FROM public.profiles WHERE id = '${id}';\nRESET ROLE;\nDELETE FROM auth.users WHERE id = '${id}';`;
 }
 
 /**
@@ -225,6 +291,7 @@ export function creatorLedgerPurgeSql(beneficiaryIds: readonly string[], booking
 
 /** Fixture flags are scoped to this test, including on assertion failure. */
 export function setFlag(t:import('node:test').TestContext,flag:'trip_kernel_enabled'|'reservation_import_enabled'|'roam_activity_enabled'|'roam_public_live_plans_enabled'|'telegraph_history_bound_enabled',enabled:boolean) {
+  keepFlags(flag); // should the line below fail
   const previous=scalar(`SELECT enabled::text FROM feature_flags WHERE flag='${flag}'`);
   t.after(()=>{exec(previous===null ? `DELETE FROM feature_flags WHERE flag='${flag}'`
     : `UPDATE feature_flags SET enabled=${previous} WHERE flag='${flag}'`);});

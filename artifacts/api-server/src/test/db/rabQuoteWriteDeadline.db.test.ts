@@ -19,7 +19,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import { Client } from "pg";
-import { HAVE_DB, LOCAL_DB_URL, exec } from "./localDb.js";
+import { HAVE_DB, LOCAL_DB_URL, atEnd, exec } from "./localDb.js";
 
 type Action = "accept" | "withdraw" | "confirm" | "release";
 interface Offer { id: string; digest: string; expires: Date; start: number }
@@ -113,22 +113,9 @@ const reason = (r: PromiseSettledResult<unknown>) => (r.status === "rejected" ? 
 
 describe("RAB-05 quoted answers are decided at the write", { skip: !HAVE_DB && "requires a disposable schema from scripts/local-db" }, () => {
   before(async () => {
-    exec(`INSERT INTO auth.users(id,email) VALUES ${[traveler, provider, stranger].map((u) => `('${u}','${u}@example.invalid')`).join(",")};
-      INSERT INTO public.profiles(id,handle,name,verification_level) VALUES ${[traveler, provider, stranger].map((u) => `('${u}','rab05_${u.slice(0, 8)}','Local fixture','id_verified')`).join(",")}
-        ON CONFLICT(id) DO UPDATE SET verification_level=excluded.verification_level;
-      INSERT INTO public.identity_verifications(user_id,provider,provider_mode,status,is_over_18) VALUES('${provider}','stripe','live','verified',true);
-      INSERT INTO public.rent_buddy_profiles(id,user_id,city,status,verified,admin_status,hourly_rate_usd,risk_hold)
-        VALUES('${buddy}','${provider}','${market}','active',true,'active',40,false);
-      SELECT public.rab_publish_provider('${buddy}',1,1,${FAR * 2},'${JSON.stringify({ market, services: [service], account_ok: true, market_open: true, verified: true, transport: { clearances: [], seats: {} } })}');`);
-    admin = await connect("service_role");
-    holder = await connect();
-  });
-  after(async () => {
-    await Promise.all([...open].map(close));
-    if (!HAVE_DB) return;
     const mine = `(SELECT id FROM public.rent_buddy_bookings WHERE buddy_id='${buddy}')`;
     // Receipts and notices are append-only by design; only this disposable harness role may remove its own rows.
-    exec(`SET LOCAL session_replication_role=replica;
+    atEnd("the accounts and their dates", () => `SET LOCAL session_replication_role=replica;
       DELETE FROM public.rab_action_receipts WHERE buddy_id='${buddy}';
       DELETE FROM public.rab_accepted_segment_terms WHERE booking_id IN ${mine};
       DELETE FROM public.rab_appointment_notices WHERE offer_id IN ${mine};
@@ -141,7 +128,19 @@ describe("RAB-05 quoted answers are decided at the write", { skip: !HAVE_DB && "
       DELETE FROM public.identity_verifications WHERE user_id='${provider}';
       DELETE FROM public.rab_party_epochs WHERE user_id IN ('${traveler}','${provider}','${stranger}');
       DELETE FROM public.profiles WHERE id IN ('${traveler}','${provider}','${stranger}');
-      DELETE FROM auth.users WHERE id IN ('${traveler}','${provider}','${stranger}');`, { single: true });
+      DELETE FROM auth.users WHERE id IN ('${traveler}','${provider}','${stranger}');`);
+    exec(`INSERT INTO auth.users(id,email) VALUES ${[traveler, provider, stranger].map((u) => `('${u}','${u}@example.invalid')`).join(",")};
+      INSERT INTO public.profiles(id,handle,name,verification_level) VALUES ${[traveler, provider, stranger].map((u) => `('${u}','rab05_${u.slice(0, 8)}','Local fixture','id_verified')`).join(",")}
+        ON CONFLICT(id) DO UPDATE SET verification_level=excluded.verification_level;
+      INSERT INTO public.identity_verifications(user_id,provider,provider_mode,status,is_over_18) VALUES('${provider}','stripe','live','verified',true);
+      INSERT INTO public.rent_buddy_profiles(id,user_id,city,status,verified,admin_status,hourly_rate_usd,risk_hold)
+        VALUES('${buddy}','${provider}','${market}','active',true,'active',40,false);
+      SELECT public.rab_publish_provider('${buddy}',1,1,${FAR * 2},'${JSON.stringify({ market, services: [service], account_ok: true, market_open: true, verified: true, transport: { clearances: [], seats: {} } })}');`);
+    admin = await connect("service_role");
+    holder = await connect();
+  });
+  after(async () => {
+    await Promise.all([...open].map(close));
   });
 
   for (const action of ["accept", "withdraw", "confirm"] as const) for (const table of ["rent_buddy_bookings", "buddy_booking_events"] as const) {

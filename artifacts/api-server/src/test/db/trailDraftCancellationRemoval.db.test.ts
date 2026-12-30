@@ -22,6 +22,7 @@ import { currentDatabaseUrl, exec, HAVE_DB, psql, rows, scalar, useDatabase } fr
 import { paidChangeWorld, WorkerGone, type Person, type World } from "./paidChangeWorld.ts";
 import { fixture, migration, noticesOff, rollback } from "./proposalFixtures.ts";
 import { approvedPayment, heldPayment, payment, type Payment } from "./withdrawalSchedules.ts";
+import { everyStep } from "../helpers/endOfSuite.ts";
 
 type Worker = Awaited<ReturnType<World["worker"]>>;
 const DOCS = new URL("../../../../../docs/qualification/rc-capture-withdrawal/", import.meta.url), MIGRATIONS = new URL("../../migrations/", import.meta.url);
@@ -98,7 +99,7 @@ describe("the 4395 of 19 December comes off and the present one goes on", { skip
     await then.stop();
     [never, idle, late] = [await w.copy("never"), await w.copy("idle"), await w.copy("late")];
   });
-  after(async () => { for (const c of [never, idle, late]) c?.drop(); await w?.close(); });
+  after(() => everyStep(...[never, idle, late].map((c) => () => c?.drop()), () => w?.close()));
 
   it("a database where the draft was only installed ends as one that never had it: schema, receipts and every row", () => {
     useDatabase(idle.url);

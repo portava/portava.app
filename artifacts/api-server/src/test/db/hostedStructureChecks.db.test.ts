@@ -21,13 +21,22 @@ describe("the hosted structure checks on a replayed database", { skip: !HAVE_DB 
 
     const rights = run("checkAuthorizationContract.ts");
     assert.equal(rights.status, 0, rights.text.slice(-3000));
-    // CONTROL: one right given back, and one policy more.
+    // The read rule of the earlier review design may be there, in exactly its own form.
+    exec(`ALTER TABLE public.rent_buddy_reviews ADD COLUMN IF NOT EXISTS anonymous_public_id uuid;
+      DROP POLICY IF EXISTS rb_anonymous_review_read ON public.rent_buddy_reviews;
+      CREATE POLICY rb_anonymous_review_read ON public.rent_buddy_reviews AS RESTRICTIVE FOR SELECT TO anon, authenticated
+        USING (anonymous_public_id IS NULL OR reviewer_id = (SELECT auth.uid()));`);
+    const earlier = run("checkAuthorizationContract.ts");
+    assert.equal(earlier.status, 0, earlier.text.slice(-3000));
+    // CONTROL: one right given back, one policy more, and the earlier rule with another expression.
     exec(`GRANT UPDATE (caption) ON public.post_media TO authenticated;
+      ALTER POLICY rb_anonymous_review_read ON public.rent_buddy_reviews USING (true);
       CREATE POLICY control_open ON public.trip_join_requests FOR DELETE TO authenticated USING (true);`);
     const opened = run("checkAuthorizationContract.ts");
     assert.equal(opened.status, 1);
     assert.match(opened.text, /\[post_media\][^\n]*caption/);
     assert.match(opened.text, /\[trip_join_requests\][^\n]*control_open/);
+    assert.match(opened.text, /\[rent_buddy_reviews\][^\n]*rb_anonymous_review_read/);
 
     const declared = run("checkMissingLiveColumns.ts");
     assert.equal(declared.status, 0, declared.text.slice(-3000));
