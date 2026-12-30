@@ -226,7 +226,7 @@ describe("A. Conversation persistence", () => {
     const { status, body } = await ask({ prompt: "Best food in Barcelona?" });
     assert.equal(status, 200);
     assert.ok(typeof body.conversationId === "string", "should return conversationId");
-    assert.ok(typeof body.message === "string", "should return message"); assert.equal(body.quickActions[0].label, "Build itinerary", "a person never reads the marks of somebody's text");
+    assert.ok(typeof body.message === "string", "should return message"); assert.deepEqual((body.quickActions as Array<{ label: string }>).map((q) => q.label), ["Build itinerary"], "a person never reads the marks of somebody's text");
     assert.ok(body.promptVersion === "compass-v3.1");
   });
 
