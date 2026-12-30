@@ -8016,7 +8016,8 @@ Both numbers are provisional. The December 28 release list is unchanged. Product
 
 The [local rehearsal](qualification/migration-crosswalk-dec18/dec29-local-4501.md) covers 4486–4488, 4490 and 4497–4501 in addition to the 151 approved files. The following notes describe compatibility for a later authorized run. Neither manual execution nor new receipts are authorized. The installed version of 4485 retains its existing digest.
 
-Each file has its own section below. This holds for all of them. The numbers 4489 and 4491 are not used.
+Each file has its own section below. Neither 4489 nor 4491 is one of these nine additions.
+`4491_rab_confirmed_tax.sql` already appears in both the approved 151 files and the proposed 160 files.
 
 **Receipt.** None of these files writes its own row in `schema_migration_ledger`. `db:apply-migrations` writes it. Whoever
 runs a file by hand adds the row: the file name, the SHA-256 of the file and `applied_by` `'manual'`. No call of the server

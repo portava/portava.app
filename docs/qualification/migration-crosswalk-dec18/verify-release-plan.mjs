@@ -4,9 +4,11 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { classifyMigration } from '../../../scripts/src/apply-migrations.ts';
+import { migrationContracts } from '../../../artifacts/api-server/src/lib/capability/v2MigrationContracts.ts';
 
 const header = 'position,migration,sha256,shape,missing_claims,rollback_file,replay_rollback_result,receipt_retained,catalog_pg16,catalog_pg17,drops';
 const here = import.meta.url;
+export const serverBehavior = JSON.parse(readFileSync(new URL('server-behavior.json', here), 'utf8'));
 export const recordedPlan = readFileSync(new URL('dec21-plan.csv', here), 'utf8');
 
 // Keep the prior batches as immutable history. The December 21 record contains historical claims.
@@ -43,7 +45,37 @@ export function verifyQualificationPlan(run, rollback, plan = qualificationPlan)
   verifyPlan(run, rollback, plan, 151);
 }
 
+// Both plans start with the same two earlier replay stages. Use the pinned
+// receipts, not a numeric cut-off that would admit an unlisted older file.
+const prerequisite = new Map([...readFileSync(new URL('verify-target.sql', here), 'utf8')
+  .matchAll(/^  \('(?:PR 827|release 4200-4317)','(\w+\.sql)','([a-f0-9]{64})'\)/gm)]
+  .map(([, file, digest]) => [file, digest]));
+
+export function verifyServerRequirements(plan, contracts = migrationContracts) {
+  const name = plan === approvedPlan ? 'dec29-through-4496.csv' : plan === localCandidate ? 'dec29-local-4501.csv' : null;
+  assert.ok(name, 'Unknown database version. Select the approved 151 or the isolated 160 file list.');
+  const rows = plan.trimEnd().split('\n').slice(1).map(line => line.split(','));
+  const version = name + ' (' + rows.length + ' files)';
+  assert.equal(prerequisite.size, 53 + 118, version + ' requires both prerequisite receipt sets in verify-target.sql');
+  const receipts = new Map(prerequisite);
+  for (const [, file, digest] of rows) receipts.set(file, digest);
+  const decision = '4485_rab_application_decision.sql';
+  const companion = 'buddy-decision-notices/forward.sql';
+  assert.deepEqual(Object.keys(serverBehavior).filter(k => serverBehavior[k].plans.includes(name)), ['original'],
+    version + ' must test ' + decision + ' alone. Keep ' + companion + ' in a separate fixture.');
+  assert.ok(receipts.has(decision) && serverBehavior.original.extraSql.length === 0 && serverBehavior.original.changeNote === 503,
+    version + ' requires the guarded API on original ' + decision + '. Refuse unsafe edits before writing. Do not install ' + companion + '.');
+  for (const [file, digest, operations] of contracts) {
+    if (!receipts.has(file) || receipts.get(file) !== digest) {
+      const reason = receipts.has(file) ? 'checksum differs' : 'outside the ordered plan';
+      throw new Error(`${version}: ${file} (${reason}) required by ${operations.join(', ')}. ` +
+        'Keep the operation disabled or restore a compatible API. Qualify a new ordered plan before requesting approval.');
+    }
+  }
+}
+
 function verifyPlan(run, rollback, plan, files) {
+  verifyServerRequirements(plan);
   const [columns, ...rows] = plan.trimEnd().split(/\r?\n/);
   assert.equal(columns, header);
   assert.equal(rows.length, files);
@@ -54,9 +86,13 @@ function verifyPlan(run, rollback, plan, files) {
   const stage = run.stages.at(-1);
   assert.equal(stage.stage, '3-release');
   assert.equal(stage.trialFeeRule, 'off');
-  assert.equal(stage.applied, rows.length);
-  assert.equal(stage.pending.length, rows.length);
-  assert.equal(new Set(stage.pending).size, rows.length);
+  const ordered = rows.map(row => row.split(',')[1]);
+  const missing = ordered.filter(file => !stage.pending.includes(file));
+  const extra = stage.pending.filter(file => !ordered.includes(file));
+  const mismatch = `${files} files on PG${major} expected. Missing [${missing}], outside the list [${extra}]. Restore the ordered files and rehearse optional SQL separately.`;
+  assert.equal(stage.applied, rows.length, mismatch);
+  assert.equal(stage.pending.length, rows.length, mismatch);
+  assert.equal(new Set(stage.pending).size, rows.length, mismatch);
   assert.equal(rollback.steps.length, rows.length);
   // 4387 is paired with 4362. Reverse position is not a reliable join key.
   const steps = new Map(rollback.steps.map(s => [s.file, s]));
@@ -66,11 +102,12 @@ function verifyPlan(run, rollback, plan, files) {
     assert.equal(fields.length, 11);
     const [pos, file, digest, shape, , script, outcome, kept, pg16, pg17, drops] = fields;
     assert.equal(pos, String(i + 1));
-    assert.equal(file, stage.pending[i], 'Release order at position ' + pos);
+    assert.equal(file, stage.pending[i], `Release order at position ${pos}. Expected ${file}, got ${stage.pending[i]}. ${mismatch}`);
     assert.match(file, /^\d{4}_[a-zA-Z0-9_]+\.sql$/);
     assert.ok(!file.startsWith('4383_'), '4383 withheld by D1');
     const sql = readFileSync(new URL('../../../artifacts/api-server/src/migrations/' + file, here));
-    assert.equal(createHash('sha256').update(sql).digest('hex'), digest, file + ' SHA-256');
+    assert.equal(createHash('sha256').update(sql).digest('hex'), digest,
+      `${file} SHA-256 for ${files} files on PG${major}. Restore the pinned SQL and rerun the rehearsal.`);
     const cls = classifyMigration(sql.toString('utf8'), file);
     assert.notEqual(cls.kind, 'refuse', file);
     assert.equal(cls.kind + (cls.postconditions.trim() ? ' +postconditions' : ''), shape, file + ' shape');
