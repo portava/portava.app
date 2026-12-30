@@ -13658,3 +13658,9 @@ Where keyed sends are enabled, retrying a question after a lost response can rec
 ## Buddy decision review, 30 December 2026
 
 L255 and L273 retain their verdicts. Deferring an administrator’s change to an existing Buddy decision leaves the specialist declaration and the checkout rule in place. A new layover booking still requires a layover context. See `artifacts/api-server/src/routes/rentABuddy.ts:6420#requireLayoverSpecialistDeclaration`, `artifacts/api-server/src/routes/rentABuddy.ts:1806#layover_checkout_required` and `artifacts/api-server/src/routes/rentABuddy.ts:10659#if (needsNoticeUpgrade`.
+
+## Live claim review, 30 December 2026
+
+L276 and L294 retain their verdicts. This corrects the sequence at lines 7246–7252. When live intersection is enabled, the service checks the global gates and clears the cached release list before the loop. It then reads claims for each eligible candidate with a subject ID.
+
+New cards use the refreshed list. A marked failure degrades the result, while a successful empty read supplies no live evidence. Clearing the cache prevents a read already in progress from putting the old list back. This check covers card generation and gives no evidence of retroactive changes to stored cards. See `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:101#forgetReleasedScopes()`, `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:109#if (liveClaimReadFailed(envelopes))` and `artifacts/api-server/src/lib/liveClaimRead.ts:273#if (begun === _timesForgotten)`.

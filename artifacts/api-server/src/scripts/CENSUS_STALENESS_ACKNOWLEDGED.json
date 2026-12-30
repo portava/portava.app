@@ -1264,7 +1264,8 @@
         "artifacts/api-server/src/test/discoveryTrailIntegrity.test.ts": "9fb5d217b1352ec9097e1b72a4f11e6da70ca6a3",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
         "artifacts/api-server/src/services/ranking/FeedSlotAllocator.ts": "222092932451f3e4b1d8b135366b5f3c9956f9bb",
-        "artifacts/api-server/src/test/db/discoveryTrendCanonicalContext.db.test.ts": "059481e5f046bd750a21ca0911764fa2901bcb5a"
+        "artifacts/api-server/src/test/db/discoveryTrendCanonicalContext.db.test.ts": "059481e5f046bd750a21ca0911764fa2901bcb5a",
+        "artifacts/api-server/src/lib/liveClaimRead.ts": "1e9d65ca8d1feef29b40e8deed0a819e40dd89d4"
       },
       "review20261216ChatSuggestions": "Connected settings now reset at viewer changes. This changes chat preference display and confirmation only. Ranking, creator credit and catalog access are unchanged. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Events": "The API test command registers the attendance authority suite. Discovery, rank order and the quoted event read predicates are unchanged.",
@@ -1417,7 +1418,8 @@
       "reviewDec29Integration": "The admission handler preserves the role on repeated approval. The change does not alter Discovery ranking.",
       "reviewDec29Local160": "The cache revocation test now ages its profile relative to the run date. It still checks the same access boundaries.",
       "reviewDec29AdditionalInputs": "Outcome fixtures use a relative service window and serve isolation sets a minor profile age relative to the year of the run.",
-      "reviewDec30TripsScope": "The freshness checker adds the live claim reader to Trips only. The Discovery scope and the rules for checking source versions are unchanged."
+      "reviewDec30TripsScope": "The freshness checker adds the live claim reader to Trips only. The Discovery scope and the rules for checking source versions are unchanged.",
+      "reviewDec30LiveClaimRead": "Discovery still distinguishes an unreadable subject from an empty list of released claims. The shared cache can delay recognition of a remote withdrawal. The \u00a794 assessment of A07 stands."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -3184,7 +3186,8 @@
         "artifacts/api-server/src/compass/CompassNoticeProducer.ts": "436c33a07a37aa099a97fafd9781420a3cda30d5",
         "artifacts/api-server/src/routes/plan.ts": "0f338f809c8dc21b5fc6f9e3f97dc9e6bd03818a",
         "artifacts/api-server/src/compass/CompassScoringEngine.ts": "1900cff12d4f04bded0985d5d9907e8a7f09ca3f",
-        "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9"
+        "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
+        "artifacts/api-server/src/lib/liveClaimRead.ts": "1e9d65ca8d1feef29b40e8deed0a819e40dd89d4"
       },
       "review20261216ChatSuggestions": "CTG-06 keeps the same conversation permission owner. Encrypted and unknown threads are withheld before context or intent is used. No Compass tool, consent rule or ranking mode changed. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261113Activation": {
@@ -3265,7 +3268,8 @@
       "reviewDec29Followup": "The Compass graph now excludes analytics in its in-memory grouping as well as in the view. The database test retains real impressions and exercises reapplication.",
       "reviewDec29Joined160": "Disruption writes, cover reads and trip refusals change how these calls recover. None supplies a new Compass input.",
       "reviewDec29Evidence": "The default flag check reads the dated observation for passport stamp styles. Overridden snapshots remain independent. No flag was switched.",
-      "reviewDec29AdditionalInputs": "The prerequisite checker now checks missing RPC fallbacks in every file that calls them. The Layover move RPC returns to the fallback on a missing function. This changes the check, not Compass access."
+      "reviewDec29AdditionalInputs": "The prerequisite checker now checks missing RPC fallbacks in every file that calls them. The Layover move RPC returns to the fallback on a missing function. This changes the check, not Compass access.",
+      "reviewDec30LiveClaimRead": "Five Compass components read live claims directly. A page carrying a live read time requires a fresh release check before reuse. Uncertain release history prevents reuse. CX-09 and CX-13 stand."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
@@ -4463,7 +4467,8 @@
         "travel-buddy-standalone/src/components/media/__tests__/WatchItemOverlay.unreadCounts.component.test.tsx": "8bd6725a02ee194f83dc79408a2906b285069287",
         "travel-buddy-standalone/src/components/media/__tests__/WatchItemOverlay.share.component.test.tsx": "64f671f2760bbafb9abde2a6c97d60bc7f1a253f",
         "travel-buddy-standalone/src/components/media/__tests__/WatchItemOverlay.shareAfterUnfollow.component.test.tsx": "f10fb9131e740e3e66a0de7844e8dc904256bf47",
-        "travel-buddy-standalone/src/features/media/__tests__/MediaActionRail.shareSheet.component.test.tsx": "15322c695ec7fd549c8103811e5ebe09a3ca09fe"
+        "travel-buddy-standalone/src/features/media/__tests__/MediaActionRail.shareSheet.component.test.tsx": "15322c695ec7fd549c8103811e5ebe09a3ca09fe",
+        "artifacts/api-server/src/lib/liveClaimRead.ts": "1e9d65ca8d1feef29b40e8deed0a819e40dd89d4"
       },
       "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place.",
       "review20261113Activation": {
@@ -4682,7 +4687,8 @@
       "reviewDec29Joined160": "Sharing follows the current opening even when two items use the same sheet. The cover query distinguishes failure from absence. Gem verification and counter rendering are checked at their own boundaries.",
       "reviewDec29Integration": "Moderation skips merged gems. The viewer test checks the treatment of counters that have not loaded.",
       "reviewDec29Client": "The sharing tests keep an opening bound to its item, including a dismissal or a change of follow status. They add no delivery channel.",
-      "reviewDec29Local160": "CI checks the runner digest and demands 18 additional database suites. The registration test counts that expansion. Media readers and writes are unchanged."
+      "reviewDec29Local160": "CI checks the runner digest and demands 18 additional database suites. The registration test counts that expansion. Media readers and writes are unchanged.",
+      "reviewDec30LiveClaimRead": "Media still consumes the shared display read. Empty and failed reads leave NOW unavailable. The scalar conflict filter is separate from Media\u2019s envelope handling. Existing grades stand."
     },
     {
       "census": "census-sensing.md",
@@ -5016,7 +5022,8 @@
         "artifacts/api-server/src/routes/telegraphLiveReferences.ts": "e221b8dbda0c3f16991d909a3af5240274561c88",
         "artifacts/api-server/src/test/sensingAnonStore.test.ts": "6b0a82e813024a1a84643acce21966ee754af279",
         "travel-buddy-standalone/app.json": "823ca27961bb88a0ed17719f8e5e3f740e9bf2c1",
-        "artifacts/api-server/src/test/telegraphLiveReferencesRoute.test.ts": "2e7710e7ffc5015b0a1ac0ac285f75344fb670c0"
+        "artifacts/api-server/src/test/telegraphLiveReferencesRoute.test.ts": "2e7710e7ffc5015b0a1ac0ac285f75344fb670c0",
+        "artifacts/api-server/src/lib/liveClaimRead.ts": "1e9d65ca8d1feef29b40e8deed0a819e40dd89d4"
       },
       "review20261217EventOfferWithdrawal": "The Events withdrawal path requests exact counts on the two batch preference reads and suppresses push if the read is incomplete. Other callers retain their previous defaults. Quiet hours, attention rules, location reads and sensing inputs are unchanged.",
       "review20261113Activation": {
@@ -5070,7 +5077,8 @@
       "reviewDec29Joined151": "The gem and itinerary annotations describe source ownership and locking. They confer no additional access.",
       "reviewDec29Joined160": "A switch-off invalidates earlier requests. Sharing a reference still depends on the state found by the server.",
       "reviewDec29Integration": "The reference tests check responses to stale or malformed cards. They change no collection or storage of locations.",
-      "reviewDec29Wall": "The displayed availability interval now ends with the last eligible Buddy represented by the label. Its membership still depends on the city and nightlife filters."
+      "reviewDec29Wall": "The displayed availability interval now ends with the last eligible Buddy represented by the label. Its membership still depends on the city and nightlife filters.",
+      "reviewDec30LiveClaimRead": "The pulse filters snapshots by released zone and claim type. Timed display caching, explicit refresh for stored answers and refusal of uncertain page reuse have different roles. S47 and S79 stand."
     },
     {
       "review20261218PayoutReceipts": "Two new dispute and payout suites and five existing disposable fixture files changed at 0342ca619. The tests now check disputed payment display, refusal to roll back an unbooked loss and retention of the confirmed Trail reservation after chargeback. Proposal SQL remains outside active migrations. These additions do not establish live settlement or change the Trips census grades.",
@@ -8426,7 +8434,8 @@
         "artifacts/api-server/src/lib/inputAssistance/pasteEventLinks.ts": "9a82c91782d5db80c5e71772227e9289d5f22d86",
         "travel-buddy-standalone/src/features/trips/planning/__tests__/TripItineraryPaste.component.test.tsx": "2b24c62b75cc8f466d633a745ee118afa88bc8bf",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
-        "travel-buddy-standalone/app/__tests__/search.openCompassDispatch.component.test.tsx": "2c9e239bf86ae00a395c504c10d3532759bdf434"
+        "travel-buddy-standalone/app/__tests__/search.openCompassDispatch.component.test.tsx": "2c9e239bf86ae00a395c504c10d3532759bdf434",
+        "artifacts/api-server/src/lib/liveClaimRead.ts": "1e9d65ca8d1feef29b40e8deed0a819e40dd89d4"
       },
       "review20261216ChatSuggestions": "G320 still reports send results, regardless of AI availability. The picker uses authorized trip titles, and the composer supplies a confirmed message ID. No new free text collection. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217ClockAndWithdrawal": "The existing zone formatter map now bounds successful and unavailable zones together. Trip labels consume its parts without caching typed text, labels or instants. The message screen only forwards the status loading flag to the cancellation control. No change to suggestions, clipboard handling or user consent.",
@@ -8519,7 +8528,8 @@
       "review20261229SourceChanges": "The thread tracks position across a reload. Presence, profile cleanup and the search fixture supply no new source of suggestion text. The existing field policy and explicit application of a suggestion still govern these rows.",
       "review20261229AppLinks": "Recent searches distinguish category, sign-in retains the requested route, and the stamp editor uses the keyboard-aware form. A compact Passport is limited to traveler lists. The changes do not introduce another intent source or change the input gateway.",
       "reviewDec29Joined160": "Each sharing action now belongs to its particular opening and item. A stale completion cannot stand in for a fresh interaction.",
-      "reviewDec29Reading": "The thread restores the reader\u2019s chosen position after a delayed update. It does not change the permission to offer or accept input suggestions."
+      "reviewDec29Reading": "The thread restores the reader\u2019s chosen position after a delayed update. It does not change the permission to offer or accept input suggestions.",
+      "reviewDec30LiveClaimRead": "Input filters the shared claims before attaching a label. A suggestion score can change without changing claim confidence. The cache lifetime follows server time. G123, G194 and G196 stand."
     },
     {
       "review20261222RehearsalTests": "The event harness models a missing refund RPC and the waitlist fixture keeps the event in the future. These synthetic conditions do not verify the hosted routes or change the historical grade.",
@@ -9320,7 +9330,8 @@
         "travel-buddy-standalone/src/theme/tokens.ts": "bd185611d3c4bd05a36f3dddddec1ce00867f720",
         "artifacts/api-server/src/lib/buddyAvailableNow.ts": "89ac45b3984918a5ee1be4e8b2ed654e660b6334",
         "artifacts/api-server/src/lib/mediaProcessing.ts": "005572e63e44546d25f7df8b301353a2debdf6f1",
-        "travel-buddy-standalone/app.json": "823ca27961bb88a0ed17719f8e5e3f740e9bf2c1"
+        "travel-buddy-standalone/app.json": "823ca27961bb88a0ed17719f8e5e3f740e9bf2c1",
+        "artifacts/api-server/src/lib/liveClaimRead.ts": "1e9d65ca8d1feef29b40e8deed0a819e40dd89d4"
       },
       "review20261217GridStamps": "Private single-image lookups share one pending turn per epoch and transform. The upload paths, revocation, fallback and cache owner remain in place.",
       "review20261217VideoPoster": "The shared player keeps the original poster reference for the image owner. It draws a single foreground or blurred fill. Playback still waits for a usable video source and retains the source race, dubbing and sound tests.",
@@ -9346,7 +9357,8 @@
       "reviewDec29Joined151": "Buddy requests and amendments now share eligibility checks. The changes cover refusal handling and booking terms. Existing payout transitions are unchanged.",
       "reviewDec29Wall": "The displayed availability interval now ends with the last eligible Buddy represented by the label. Its membership still depends on the city and nightlife filters.",
       "reviewDec30BuddyProposal": "The application and decision route changes affect private retries and notices. The public feed and audience checks stay unchanged.",
-      "reviewDec30BuddyCompatibility": "The administrator retry guard leaves Wall eligibility unchanged. A restricted page stays closed and the loader still checks availability and booking eligibility."
+      "reviewDec30BuddyCompatibility": "The administrator retry guard leaves Wall eligibility unchanged. A restricted page stays closed and the loader still checks availability and booking eligibility.",
+      "reviewDec30LiveClaimRead": "Wall still requires active scope and valid evidence. An empty list suppresses place claims. Expiry checks do not establish immediate cross-process withdrawal or the current production state. W12, W19 and W89 stand."
     },
     {
       "review20261223Chat15Circles": "Highlight reply replay distinguishes old replies from removals. It does not restore deleted text or certify delivery on another device.",
@@ -10752,7 +10764,8 @@
         "travel-buddy-standalone/src/components/layover/__tests__/LayoverSafeReturnCard.component.test.tsx": "df00ecada2fb47f223ee3d575a9a5a3bd97edf80",
         "travel-buddy-standalone/src/features/trips/layover/TripFlightGateControl.tsx": "92f89b931fdacd4e55eb35f7b4747704d18f0d3b",
         "travel-buddy-standalone/src/features/trips/layover/__tests__/TripFlightGateControl.component.test.tsx": "fb29000c982d3fbd247be824682a976f76c019d9",
-        "travel-buddy-standalone/src/features/trips/layover/tripLayoverConnections.ts": "42ba216812aa7629a111482f625d9327e7e86539"
+        "travel-buddy-standalone/src/features/trips/layover/tripLayoverConnections.ts": "42ba216812aa7629a111482f625d9327e7e86539",
+        "artifacts/api-server/src/lib/liveClaimRead.ts": "1e9d65ca8d1feef29b40e8deed0a819e40dd89d4"
       },
       "review20261217Notifications": "The notification route still records per-device iOS capabilities at registration. Removal now checks the caller, token and registration time. Legacy cleanup, paging and receipt retries do not change airport warning timing or priority.",
       "review20261217InboxPaging": "Inbox continuation only changes the user notification list. The device capability registration and the airport warning clock, priority and escalation rules are unchanged.",
@@ -10828,7 +10841,8 @@
       "reviewDec29Availability": "The availability write distinguishes a present override from an empty patch. It preserves the existing profile columns and eligibility conditions.",
       "reviewDec29Local160": "The closed gate test sets a mock instant so the snapshot is measured during the intended session. This only changes the fixture.",
       "reviewDec30BuddyProposal": "The application and administrator decisions read an existing application before retries. These changes leave layover availability and its session gates intact.",
-      "reviewDec30BuddyCompatibility": "The retry guard changes application writes only. L255 and L273 still rely on the same availability, specialist and checkout checks."
+      "reviewDec30BuddyCompatibility": "The retry guard changes application writes only. L255 and L273 still rely on the same availability, specialist and checkout checks.",
+      "reviewDec30LiveClaimRead": "After the live intersection switch, a new card build clears releases before reading eligible subjects. A failed read remains distinct from an empty one. L276 and L294 stand."
     }
   ],
   "retired": [
@@ -12606,7 +12620,6 @@
     "artifacts/api-server/src/lib/layoverPresenceExpiryScheduler.ts": "dcd184b08f06daa9b0fe0b6c70a45eebfd4740f4",
     "artifacts/api-server/src/lib/layoverRolloutMode.ts": "197a7e1f6e7ee50cf3e64a174abeab78b10fba53",
     "artifacts/api-server/src/lib/legacyReportClose.ts": "b7d9f21d280de8834ddb7227b43268fba34b0c4d",
-    "artifacts/api-server/src/lib/liveClaimRead.ts": "0c0d674f7aebc2bdf849d509e058a3933982ba6a",
     "artifacts/api-server/src/lib/liveIntelligence.ts": "aef38d8b244f1fafcdb5b4ad31c16605a9011154",
     "artifacts/api-server/src/lib/locationPurposes.ts": "864d263b7c4a56780c722b62b6461f7627aaf543",
     "artifacts/api-server/src/lib/locationSharePurpose.ts": "9a04eef533265322e38a858ed9615ce6d091c4e7",

@@ -9163,3 +9163,9 @@ Mobile suggestions and selection writes now apply request budgets and owner-awar
 A delayed conversation refresh now preserves the reader’s position or the message they followed. Moving elsewhere or sending a message can supersede that position. These controls govern scrolling and focus. The field policy still decides which suggestions may appear and the user still chooses whether to apply a replacement. See `travel-buddy-standalone/app/messages/[id].tsx:1251#readAgain.current =`.
 
 The other changes concern presence expiry, profile image lookup and account limits in the search fixture. They introduce no new text source for suggestions. The image check reads both current profile image fields before testing the selected one. See `artifacts/api-server/src/routes/profile.ts:1937#select("avatar_url, cover_photo_url")`.
+
+## Live claim review, 30 December 2026
+
+G194 and G196 retain their verdicts. The shared reader supplies eligible claims and their confidence. The suggestion layer filters out claims that cannot become live labels and may raise the suggestion score when evidence qualifies. Where operating status matters, a current closure can lower the result before the layer adds a label or boost. This qualifies the earlier description of verbatim consumption and preserves the G123 rule.
+
+The server clock determines how long the reader can reuse the release list. A request for a future date cannot extend that time. The reader still evaluates expiry at the requested time. See `artifacts/api-server/src/lib/inputAssistance/liveSuggestions.ts:293#const envelopes = await readLiveClaimEnvelopes`, `artifacts/api-server/src/lib/inputAssistance/liveSuggestions.ts:305#if (closedIds.has(id))`, `artifacts/api-server/src/lib/inputAssistance/liveSuggestions.ts:315#confidence: Math.max(base, boosted)` and `artifacts/api-server/src/lib/liveClaimRead.ts:253#const t = Date.now()`.

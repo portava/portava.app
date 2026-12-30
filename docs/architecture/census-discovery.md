@@ -18190,3 +18190,9 @@ Nothing was run on a device or in production for this review.
 The category row can show a count while other categories are still loading. A reported zero is a count. A missing result leaves the number blank, and changing tabs after an incomplete round requests another count. The client discards callbacks for an obsolete search. See `travel-buddy-standalone/src/services/discovery.ts:960#if (wanted()) onCount` and `travel-buddy-standalone/app/(tabs)/discovery.tsx:681#countsMissing.current = TABS`.
 
 The search fixtures include Buddy account limits. When two people add the same gem to a trip, the duplicate response requires an existing item that the caller owns or can see. See `artifacts/api-server/src/routes/hiddenGems.ts:1902#function inPlanMeanwhile`.
+
+## Live claim review, 30 December 2026
+
+Section 94 remains the current account of A07. With the live gates open, an empty release list yields no claims. A failed release list or snapshot read also returns an empty result, but the reader marks it as failed. Discovery checks that mark and grades the affected place as unreadable. The distinction supersedes the earlier F2 limitation in §79.
+
+Display reads can reuse release rows for up to 30 seconds. The reader checks withdrawal and expiry on the rows it has. A withdrawal in another process can therefore take time to reach this ranking pass. See `artifacts/api-server/src/lib/liveClaimRead.ts:373#return failedLiveClaimRead()`, `artifacts/api-server/src/lib/liveClaimRead.ts:374#if (promotedScopes.size === 0)` and `artifacts/api-server/src/lib/discoveryLiveRankRead.ts:157#if (liveClaimReadFailed(envelopes))`.

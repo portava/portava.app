@@ -2620,3 +2620,9 @@ The associated test doubles accept the time condition. The upload changes recove
 ## Buddy decision review, 30 December 2026
 
 W122 stays C. Repeating an approval cannot reopen a suspended, disabled or held page. The Wall still requires active status, checks risk holds and availability at ranking time, and applies the shared booking checks. See `artifacts/api-server/src/routes/rentABuddy.ts:10606#if (closed && !paused)`, `artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:1046#if (!isAvailableNow`, `artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:1072#await enforceBookingCreationGates` and `artifacts/api-server/src/routes/rentABuddy.ts:1782#export async function enforceBookingCreationGates`.
+
+## Live claim review, 30 December 2026
+
+W12, W19 and W89 retain their verdicts. The statements at lines 144, 544, 616 and 1351–1352 about an empty production allowlist are historical. Migration 2430 provided a controlled way to promote and withdraw scopes. The current production count remains unverified.
+
+Live For You needs a released zone and claim type for a place label. An empty list produces no place claim. The strip drops expired evidence and Wall Moments distinguishes a failed read from an ordinary absence. A display read may use the cached release list for up to 30 seconds, so another process’s withdrawal need not be visible immediately. See `artifacts/api-server/src/lib/liveClaimRead.ts:412#if (!promotedScopes.has(scopeKey))`, `artifacts/api-server/src/services/wall/LiveForYouService.ts:287#if (freshness === "stale")`, `artifacts/api-server/src/routes/wallMoments.ts:133#if (liveClaimReadFailed(current))` and `artifacts/api-server/src/lib/liveClaimRead.ts:232#const PROMOTED_SCOPE_TTL_MS`.
