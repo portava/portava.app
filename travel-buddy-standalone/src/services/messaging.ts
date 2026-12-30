@@ -486,8 +486,8 @@ export async function getMyThreads(owner?: MessagingOwnerRequest): Promise<MsgRe
   return { ...result, data: { ...result.data, threads: result.data.threads.map(safeInboxRow) } };
 }
 
-export async function getUnreadCounts(owner?: MessagingOwnerRequest): Promise<MsgResult<{ messages: number; notifications: number; meetups: number; newHighlights: number; /** buckets the server could NOT count — their numbers are placeholders */ degraded?: Array<'messages' | 'notifications' | 'meetups' | 'newHighlights'> }>> {
-  return apiGet('/api/me/unread-counts', owner);
+export async function getUnreadCounts(owner = captureMessagingOwnerRequest(), signal?: AbortSignal): Promise<MsgResult<{ messages: number; notifications: number; meetups: number; newHighlights: number; /** buckets the server could NOT count — their numbers are placeholders */ degraded?: Array<'messages' | 'notifications' | 'meetups' | 'newHighlights'> }>> {
+  return owner ? deadlineRequest('/api/me/unread-counts', owner, 'GET', { signal, rejectDenied: true }) : noSignIn(null, 'loaded');
 }
 
 export async function markNotificationsRead(owner?: MessagingOwnerRequest): Promise<MsgResult<{ ok: boolean; viewedAt: string }>> {
@@ -1210,19 +1210,26 @@ export async function getPendingThreadMessages(threadId: string): Promise<Messag
 
 // A timed-out cancel has an unknown outcome. The control reconciles by
 // reading status and never sends another write without a fresh confirmation.
-async function deadlineRequest<T>(path: string, owner: MessagingOwnerRequest, method: 'GET' | 'POST'): Promise<MsgResult<T>> {
+async function deadlineRequest<T>(path: string, owner: MessagingOwnerRequest, method: 'GET' | 'POST',
+  options?: { signal?: AbortSignal; rejectDenied?: boolean }): Promise<MsgResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) {
     return method === 'GET' ? { ok: true, data: null } : { ok: false, data: null, errorKind: 'config_error' };
   }
   const read = method === 'GET' ? 'loaded' as const : undefined;
   try {
     const res = await fetchOwnedApi(path, {
-      owner, method, ...(method === 'POST' ? { headers: { 'Content-Type': 'application/json' } } : {}),
+      owner, method, signal: options?.signal, ...(method === 'POST' ? { headers: { 'Content-Type': 'application/json' } } : {}),
     });
     if (!owner.isCurrent()) return noSignIn(owner, read);
-    const result: MsgResult<T> = res.ok
-      ? { ok: true, data: await res.json() as T }
-      : mapApiError<T>(res.status, await res.json().catch(() => ({})), res.headers?.get?.('Retry-After') ?? null);
+    // A denial still retires private badges if the response body is empty or malformed.
+    let result: MsgResult<T>;
+    if (options?.rejectDenied && (res.status === 401 || res.status === 403)) {
+      result = { ok: false, data: null, errorKind: res.status === 401 ? 'unauthenticated' : 'forbidden' };
+    } else if (res.ok) {
+      result = { ok: true, data: await res.json() as T };
+    } else {
+      result = mapApiError<T>(res.status, await res.json().catch(() => ({})), res.headers?.get?.('Retry-After') ?? null);
+    }
     if (!owner.isCurrent()) return noSignIn(owner, read);
 
     // A stalled success body is a single failed operation. Publish one sample
@@ -1235,6 +1242,7 @@ async function deadlineRequest<T>(path: string, owner: MessagingOwnerRequest, me
     }
     return result;
   } catch (e) {
+    if (options?.signal?.aborted) return { ok: false, data: null, errorKind: 'cancelled' };
     if (!owner.isCurrent() || signInMissing(e)) return noSignIn(owner, read ?? (requestNotSent(e) ? 'changed' : undefined), signInMissing(e));
     const offline = isNetworkError(e);
     noteTelegraphRequest(offline ? 'network' : 'server');
