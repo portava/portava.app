@@ -12,7 +12,7 @@ import { pairWorld, pause } from "./trailPairWorld.ts";
 import { releaseWorld } from "./bookingOwnerReleaseWorld.ts";
 import { HAVE_DB, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
-import { ABOVE, bodyOf, fixture, migration, rollback, script } from "./proposalFixtures.ts";
+import { ABOVE, bodyOf, fixture, migration, restore4476Host, rollback, script } from "./proposalFixtures.ts";
 import { buildApplyStatement, checksumOf, classifyMigration, planApply, type LedgerRow } from "../../../../../scripts/src/apply-migrations.ts";
 
 const resumeScript = readFileSync(new URL("../../../../../db/rollback/2026-12-16-4341-event-menu-qualified-signals-resume.sql", import.meta.url), "utf8");
@@ -239,6 +239,15 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
     assert.equal(ends.size, 1);
   });
 
+  it("restoring the 4476 host consumes the 4499 receipt and refuses a conflicting one", () => undone(async () => {
+    const filename = fileOf(4499);
+    const restore = inside(restore4476Host())[1];
+    await w.script(restore);
+    assert.deepEqual(await w.root.all("SELECT 1 FROM public.schema_migration_ledger WHERE filename=$1", [filename]), []);
+    await w.root.all("INSERT INTO public.schema_migration_ledger(filename, checksum, applied_by) VALUES ($1,$2,'ci')", [filename, checksumOf("changed")]);
+    await assert.rejects(w.script(restore), /Missing or changed 4499 receipt/);
+  }));
+
   // A script that puts an earlier body back must not lose what a later file made of the present one.
   for (const [n, count] of CHANGED_LATER) it(`${n} refuses when one of its functions was changed since, and goes through as it is`, () => undone(async () => {
     if (n === 4472 && !await exists("rb_cache_visible_review_rating(uuid)")) { // the part of 4472 that only the earlier design has
@@ -246,7 +255,9 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
       await w.script(earlierReviews);
       await w.script(inside(migration(4472))[1]);
     }
-    for (const above of CHANGED_ABOVE[n] ?? []) await w.script(statements(above));
+    for (const above of CHANGED_ABOVE[n] ?? []) {
+      await w.script(above === 4499 ? inside(restore4476Host())[1] : statements(above));
+    }
     const names: string[] = [];
     for (const name of n === 4471 ? ["trip_kernel_execute"] : n === 4488 ? ["trip_place_snapshot"] : replacedBy(n)) if (await w.root.one("SELECT count(*)::int FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname=$1", [name])) names.push(name);
     assert.equal(names.length, count, names.join(", "));

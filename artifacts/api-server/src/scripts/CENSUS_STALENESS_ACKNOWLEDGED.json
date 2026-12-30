@@ -221,7 +221,7 @@
         "artifacts/api-server/src/routes/passport.ts": "32fddc0d7b87d8d51855ca3d813857d773b6c2f1",
         "artifacts/api-server/src/routes/rentABuddy.ts": "7ce83410745ac773a0cbae667e32cf9b238f80e0",
         "artifacts/api-server/src/routes/sharedMoments.ts": "ca7f9731ca254f794f8f339757a07357821cd286",
-        "artifacts/api-server/src/routes/trips.ts": "b7cce4ffabbb7a9350f778e9736d64029e3dfd61",
+        "artifacts/api-server/src/routes/trips.ts": "9c6c6ae9780c86711d1cbec345e2a2d4aca7e34d",
         "artifacts/api-server/src/services/interactionPermissions.ts": "a919c075d14b5997d505ff39983916ed3a3884c8",
         "artifacts/api-server/src/services/passport/EventPassportService.ts": "bad7dcefc1a78186fd60d66c3c768f1a10977ec0",
         "artifacts/api-server/src/services/passport/PassportJourneyService.ts": "d097b3be9d7bc4fac70fa5c83dcbb7c8a6d8f403",
@@ -331,7 +331,8 @@
       "reviewDec29Joined160": "A location reply can be older than the last switch-off. An airport change or a rejected trip operation is not an award receipt.",
       "reviewDec29Availability": "The availability write distinguishes a present override from an empty patch. It preserves the existing profile columns and eligibility conditions.",
       "reviewDec30BuddyProposal": "The revised application and review flow changes retries and notices. It leaves the stamp and edition rules unchanged.",
-      "reviewDec30SixLocal": "35f338ef93..93f2b07203. The P97 decision guard defers unsafe note changes and page repairs on original 4485 and preserves a paused page. Stored Compass claims refresh their releases. Tracking invitation effects and stopping new collection batches on shutdown preserve the identity gates, stamp rules and Contributor thresholds."
+      "reviewDec30SixLocal": "35f338ef93..93f2b07203. The P97 decision guard defers unsafe note changes and page repairs on original 4485 and preserves a paused page. Stored Compass claims refresh their releases. Tracking invitation effects and stopping new collection batches on shutdown preserve the identity gates, stamp rules and Contributor thresholds.",
+      "reviewDec30PlanTime": "Trip plan retries compare stored times in UTC. The Trips identity projection and host eligibility checks are unchanged."
     },
     {
       "review20261222BookingFinance": "Registers accounting, refund and administrator decision tests. Discovery behavior is unchanged.",
@@ -2557,7 +2558,7 @@
         "artifacts/api-server/src/routes/telegraphSharedContext.ts": "5016ebf704df9be3fd968e6def8275c77804efa3",
         "artifacts/api-server/src/routes/telegraphStream.ts": "de44e8d04572d4ae502e8cb2b9c829f0f1818381",
         "artifacts/api-server/src/routes/trips-expansion.ts": "7b85fce7cb4842b51d8801629e398c13ad2e2f5b",
-        "artifacts/api-server/src/routes/trips.ts": "b7cce4ffabbb7a9350f778e9736d64029e3dfd61",
+        "artifacts/api-server/src/routes/trips.ts": "9c6c6ae9780c86711d1cbec345e2a2d4aca7e34d",
         "artifacts/api-server/src/scripts/checkCensusFreshness.ts": "d178c9bf107f86f00a65c01133c0b5acd1d86b92",
         "artifacts/api-server/src/services/groupChatSync.ts": "a85b7c405d6d51343b3e6dcb6d483a54a8c8291e",
         "artifacts/api-server/src/services/interactionPermissions.ts": "a919c075d14b5997d505ff39983916ed3a3884c8",
@@ -2872,7 +2873,8 @@
       "reviewDec30BuddyProposal": "The generated inventory lists the new Buddy decision notice service. An old decision retains its original reviewer and timestamp when repeated.",
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. The hook is now watched for T289. Session-bound badge reads preserve degraded counts and cannot supply the missing nearby summary. T404 and T446 still render stored preview data, with session-aware browser retries on tap. Fresh releases for new cards, stream shutdown, tracked jobs and fixture cleanup preserve existing access and replay rules. The checker adds coverage for the Trips live reader, Telegraph badge hook, Discovery startup and database fixture cleanup. Grading rules are unchanged.",
       "reviewDec30BadgeBoundary": "The only reviewed writer of the shared poll remains useUnreadCounts. It owns last-reader disposal and publishes just four nonnegative integer counts. The browser's destination picker owns recipient details separately from Compass requests and browser settings. No new exceptions to T366 or changes to its historical grade.",
-      "reviewDec30BrowserSink": "T446 now checks both Linking.openURL and the first argument of openInAppBrowser, including calls with source metadata. The same exact preview.url exemption is limited to a viewer tap in LinkPreviewCard. No new exemptions, network behavior or grade changes."
+      "reviewDec30BrowserSink": "T446 now checks both Linking.openURL and the first argument of openInAppBrowser, including calls with source metadata. The same exact preview.url exemption is limited to a viewer tap in LinkPreviewCard. No new exemptions, network behavior or grade changes.",
+      "reviewDec30PlanTime": "Comparing the stored plan time on a retry or confirmation leaves trip chat membership, invitations and synchronization unchanged."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -3187,7 +3189,7 @@
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
         "artifacts/api-server/src/routes/memories.ts": "2e83634c24e26699cefb1e7f29a255b67195d7f2",
         "artifacts/api-server/src/routes/messaging.ts": "f840e91394dcf75a9417bda316320e4960ea35cd",
-        "artifacts/api-server/src/routes/trips.ts": "b7cce4ffabbb7a9350f778e9736d64029e3dfd61",
+        "artifacts/api-server/src/routes/trips.ts": "9c6c6ae9780c86711d1cbec345e2a2d4aca7e34d",
         "artifacts/api-server/src/scripts/checkFlagSchemaPrerequisites.ts": "3c44b48848531fe5e5b90554ff637caa1307638e",
         "artifacts/api-server/src/server/trips/privateAnchorShares.ts": "dd3bf159f750da3d6d3edd028d491f5082d5b595",
         "artifacts/api-server/src/services/airport/LayoverOpportunityNotifier.ts": "e1eda3cd0f91dee7b508cc642dc18b3d0afcf78b",
@@ -3306,7 +3308,8 @@
       "reviewDec29Joined160": "Disruption writes, cover reads and trip refusals change how these calls recover. None supplies a new Compass input.",
       "reviewDec29Evidence": "The default flag check reads the dated observation for passport stamp styles. Overridden snapshots remain independent. No flag was switched.",
       "reviewDec29AdditionalInputs": "The prerequisite checker now checks missing RPC fallbacks in every file that calls them. The Layover move RPC returns to the fallback on a missing function. This changes the check, not Compass access.",
-      "reviewDec30SixLocal": "35f338ef93..93f2b07203. CX-01, CC-10 and CX-09 retain their grades. Saved pages now carry the Live read time and can be rejected on a scope change. Ask, tools and sessions refresh releases before storing claims. Unsafe crowds cannot justify trip suggestions. The new withdrawal fixtures and shutdown tracking leave proposal checks and deployment evidence unchanged."
+      "reviewDec30SixLocal": "35f338ef93..93f2b07203. CX-01, CC-10 and CX-09 retain their grades. Saved pages now carry the Live read time and can be rejected on a scope change. Ask, tools and sessions refresh releases before storing claims. Unsafe crowds cannot justify trip suggestions. The new withdrawal fixtures and shutdown tracking leave proposal checks and deployment evidence unchanged.",
+      "reviewDec30PlanTime": "Trip PATCH now compares offset-free times as UTC when checking a retry or an unchanged confirmation. The command path, proposal handling and conflict checks for an actual move are unchanged."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
@@ -6572,7 +6575,7 @@
         "db/rollback/2026-12-27-4442-trip-return-chat-recovery-rollback.sql": "9c5d77f083486204bf034b469b9ed05571c7bae9",
         "artifacts/api-server/src/test/db/tripMemberLimit.db.test.ts": "d9d4b98b0b22ba9eaa0fb99c32940a91661045dc",
         "artifacts/api-server/src/test/db/tripReturnChatRecovery.db.test.ts": "c8d1d3c7e0ca4b3adb8ee485b781e2d4d0263b35",
-        "artifacts/api-server/src/test/db/proposalFixtures.ts": "2bf97c93db96d3292280af511554634383038e03",
+        "artifacts/api-server/src/test/db/proposalFixtures.ts": "3518151795b91e3d91fbc61bd136f314709d4220",
         "db/rollback/2026-12-16-4329-trip-chat-departure-resume.sql": "13578de12dd821fb8cb3ddcb6de14db7fe61217b",
         "artifacts/api-server/src/test/db/releaseContractGaps.db.test.ts": "f8bb91a2f0b2e2e4dc0c7f5aec1b181a4f031467",
         "artifacts/api-server/src/test/db/roamRetirementReconciliation.db.test.ts": "7133cca976deb2f9bc96705021928ea7e975b49a",
@@ -6656,7 +6659,7 @@
         "db/rollback/2026-12-27-4453-telegraph-card-once-in-a-plan-rollback.sql": "bef6f6c7271d2195418fb06ace623a46fc99ae45",
         "artifacts/api-server/src/test/db/telegraphCardOnce.db.test.ts": "1d28a8620fdbd99332f0d2c76b9951be591d4319",
         "artifacts/api-server/src/test/db/fixtures/rollbackOrderGuardsProposal.sql": "c4940b0a24ba2c535da452a1c9500987eb44df1e",
-        "artifacts/api-server/src/test/db/rollbackOrderGuards.db.test.ts": "5885f749fb6078907336c1a777956a9390775378",
+        "artifacts/api-server/src/test/db/rollbackOrderGuards.db.test.ts": "dbdbb927833c42a6ba4ded75734b0cf6d1c04a6a",
         "artifacts/api-server/src/migrations/4432_roam_fresh_handover.sql": "0c3e0516851c6a0be7b8bbbc4d3b34c27de5f11f",
         "artifacts/api-server/src/test/db/bookingOwnerLegacyGrants.db.test.ts": "357107c9ff9f74b07da8e67ed88ede84e9621c63",
         "artifacts/api-server/src/test/db/bookingOwnerRoam.db.test.ts": "85ce3ab0f01626a7802086997f39ee29a8523f59",
@@ -7120,7 +7123,7 @@
         "artifacts/api-server/src/routes/routePlan.ts": "1edd3394b49fdcb9d976f2aba965efe8ffb25192",
         "artifacts/api-server/src/routes/tripReservations.ts": "e435c182be97a559b71ece1959a7a67d2d0ff199",
         "artifacts/api-server/src/routes/trips-expansion.ts": "7b85fce7cb4842b51d8801629e398c13ad2e2f5b",
-        "artifacts/api-server/src/routes/trips.ts": "b7cce4ffabbb7a9350f778e9736d64029e3dfd61",
+        "artifacts/api-server/src/routes/trips.ts": "9c6c6ae9780c86711d1cbec345e2a2d4aca7e34d",
         "artifacts/api-server/src/scripts/tripKernelWriterBaseline.ts": "077f618a99e8f5ed8698fd3885163f4928291778",
         "artifacts/api-server/src/server/trips/privateAnchorShares.ts": "dd3bf159f750da3d6d3edd028d491f5082d5b595",
         "artifacts/api-server/src/services/airport/LayoverNotificationService.ts": "1c41781afdadb9e51cbb6007f3020600a49ada86",
@@ -7236,7 +7239,7 @@
         "artifacts/api-server/src/test/db/momentsGemsMediaDecisions.db.test.ts": "c5794cf165e27d7ed06d98e5eb110a71a07151c0",
         "artifacts/api-server/src/test/db/passportProfileDecisions.db.test.ts": "a7ac6bf98d944ae294d586212b8616dba989aa4b",
         "artifacts/api-server/src/test/db/safeReturnStartAward.db.test.ts": "b4cede8e0e345dc82e0bea15c86d280259015705",
-        "artifacts/api-server/src/test/db/tripDecisions.db.test.ts": "5fef2a7004eee6ef0b69086f430e10a9b8d3885d",
+        "artifacts/api-server/src/test/db/tripDecisions.db.test.ts": "bd8d0819d40647a2e0edf2130747a49b1818f2f8",
         "artifacts/api-server/src/test/db/tripPlaceDecisions.db.test.ts": "a1fff6470c2049e40a23de9f6e67e4c4423e9a90",
         "artifacts/api-server/src/migrations/4473_trip_places_under_the_lock.sql": "d2d8112cc39fc090bc4392f90a7537f72b75c503",
         "artifacts/api-server/src/domain/trips/contracts/tripReasonCodes.ts": "6977235bd0f404bdfc031c70c7c1de5ed821c7a4",
@@ -7250,8 +7253,8 @@
         "artifacts/api-server/src/test/db/layoverExperienceGeometry.db.test.ts": "354a69c3319c2384dd0ab9b616c51e2da68abdb6",
         "artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts": "f5c900c89f91d29a7359f1258b14ec1bc33c3135",
         "artifacts/api-server/src/test/db/stampNonRepeatableOnce.db.test.ts": "040b35167e39ce2196f10dfadf86c4148ddb5b01",
-        "artifacts/api-server/src/test/db/telegraphDecisions.db.test.ts": "4e603779f2518bf70d5a105ad0997ae1b9e63cbc",
-        "artifacts/api-server/src/test/db/telegraphDecisionsMigration.db.test.ts": "8021f08903ab72585d47b34c5a8f66c02b0e3adf",
+        "artifacts/api-server/src/test/db/telegraphDecisions.db.test.ts": "9c44d9a8772b5ea3cfa442e8e698f91b7da8edb5",
+        "artifacts/api-server/src/test/db/telegraphDecisionsMigration.db.test.ts": "7b63527b79c6f05bc060327bc87ea6d77161653e",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
         "travel-buddy-standalone/src/services/__tests__/trips.readFailure.component.test.ts": "20b771d2af76f6a2df3dfc5c7221f8eb89945df1",
         "artifacts/api-server/src/server/trips/planSources.ts": "10a6e083d4460196f598b0d56463930be1f6b47e",
@@ -7588,7 +7591,9 @@
       "reviewDec29AdditionalInputs": "The discovery outcome window, Buddy quote deadline, private walk expiry and shared checklist fixtures use dates relative to execution. They change no live trip or permission.",
       "reviewDec30BuddyProposal": "The application decision path and its database regression now check concurrent suspended page creation, repeat decisions, notice delivery and rollback. The isolated SQL companion is outside the ordered plan.",
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. Pulse and opportunities use the shared release checks and exclude unsafe crowd suggestions. Invitation effects and background jobs have bounded shutdown. Database cleanup, authorization and claim fixtures check local behavior only. Adding TripLiveClaims brings the inventory to 114 modules with 32 kernel issuer files and 85 direct paths. No grade changes.",
-      "reviewDec30EventRollback": "The local event and meetup fixture applies 4500 on its private clone and records its SHA-256 receipt before reversing 4500 then 4480. An existing mismatched receipt still blocks rollback. No production migration, source uniqueness rule or verdict changed."
+      "reviewDec30EventRollback": "The local event and meetup fixture applies 4500 on its private clone and records its SHA-256 receipt before reversing 4500 then 4480. An existing mismatched receipt still blocks rollback. No production migration, source uniqueness rule or verdict changed.",
+      "reviewDec30TelegraphRollback": "The private Telegraph fixtures restore the 4476 host function by applying 4499 with its SQL checksum and rolling it back first. Rollback order tests verify receipt removal and refusal of a conflicting checksum. Only test setup and coverage changed. Trip behavior and grades are unchanged.",
+      "reviewDec30PlanTime": "Reviews of the plan edit route and the trip decision tests cover duplicate edits and same-time confirmation when the server uses a different time zone from PostgreSQL. The route uses the shared stored-time reader. Withheld responses and the limits of the legacy audit path are unchanged."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -9024,7 +9029,7 @@
         "artifacts/api-server/src/routes/rentABuddySpec.ts": "fa18ea11f3514ad01dfd4219801b09cb201479ba",
         "artifacts/api-server/src/routes/requests.ts": "a7d78c19a2efd1b2334c06c463528e33a2845739",
         "artifacts/api-server/src/routes/reviews.ts": "cd825bd4eedec9e3e1138a0ebe5c0b4cf12dc0ca",
-        "artifacts/api-server/src/routes/trips.ts": "b7cce4ffabbb7a9350f778e9736d64029e3dfd61",
+        "artifacts/api-server/src/routes/trips.ts": "9c6c6ae9780c86711d1cbec345e2a2d4aca7e34d",
         "artifacts/api-server/src/routes/trust-admin.ts": "da87f0f33c774b950938fd768fca5b877558df39",
         "artifacts/api-server/src/routes/verification.ts": "22b6d20f1d8795fbbee90e500eba90b5f0d91904",
         "artifacts/api-server/src/services/interactionPermissions.ts": "a919c075d14b5997d505ff39983916ed3a3884c8",
@@ -9199,7 +9204,8 @@
       "reviewDec29Local160": "Four waitlist tests now schedule events and one reschedule relative to the test run. Existing seat, offer and permission assertions still apply.",
       "reviewDec30BuddyProposal": "The route and its specification distinguish a previous review from a new decision and check the prior application on retry. The database companion keeps the locked state through the decision. Promotion requires compatible server and SQL together.",
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. C17 keeps the expiry sweep and failure reporting. Shutdown admission and tracked invitation effects do not add a trust decision. Compass and safety scans refresh evidence. Same-status Buddy decisions may defer on original 4485, preserving TRV2-08 restrictions and verification checks.",
-      "reviewDec30TripClock": "In eventFailedReads.test.ts the native mixed-party recovery fixture uses the plan's evaluation time for dispatch and departure. The event read-fault cases cited at line 311 and the production Trust and event routes are unchanged. No grade changes."
+      "reviewDec30TripClock": "In eventFailedReads.test.ts the native mixed-party recovery fixture uses the plan's evaluation time for dispatch and departure. The event read-fault cases cited at line 311 and the production Trust and event routes are unchanged. No grade changes.",
+      "reviewDec30PlanTime": "The edit route compares plan times using the database convention after authorization. The hosting restriction, group membership and private-plan checks are unchanged."
     },
     {
       "census": "census-wall.md",
@@ -9926,7 +9932,7 @@
         "artifacts/api-server/src/routes/posts.ts": "48549e5626b90e347a6cae8011ee4f153da2fefe",
         "artifacts/api-server/src/routes/stamps.ts": "062a92d5f8e8255a50c11faceb90f3908027aba3",
         "artifacts/api-server/src/routes/storyArchive.ts": "235462677435910a348327f55e74052f9544f2ce",
-        "artifacts/api-server/src/routes/trips.ts": "b7cce4ffabbb7a9350f778e9736d64029e3dfd61",
+        "artifacts/api-server/src/routes/trips.ts": "9c6c6ae9780c86711d1cbec345e2a2d4aca7e34d",
         "artifacts/api-server/src/routes/wellKnownShare.ts": "4c604881057bb138dd5cc63fc1c5fea5e82616b3",
         "artifacts/api-server/src/services/airport/LayoverSessionService.ts": "3688dc8b53e0616716c3e59ef801d198f53b31b5",
         "artifacts/api-server/src/services/media/MediaProjectionService.ts": "15fe308905177027b8d83f9b798cc1221cca4684",
@@ -10118,7 +10124,8 @@
       "reviewDec29Joined160": "A failed cover lookup is distinct from an empty cover. Location replies can be overtaken by a switch-off. Earlier layover state and trip refusal handling are relevant to late writes.",
       "reviewDec29Local160": "The share gate test ages Alice relative to its test clock. This does not change which media or routes a share can read.",
       "reviewDec29AdditionalInputs": "The memory action fixture moves the trip to a future year. The guard test masks only quoted comparison strings in the exact reviewed 4500 source and rejects changes to the block.",
-      "reviewDec30SixLocal": "35f338ef93..93f2b07203. H157 and H193 retain the same eligibility and acknowledgement rules. Shutdown limits the start of new projection, expiry, outbox, deletion, graph, reminder and collection work. Tracked invitation effects and fresh Live reads for saved Compass answers change neither the stamp criteria nor the facts used by the Memory fallback."
+      "reviewDec30SixLocal": "35f338ef93..93f2b07203. H157 and H193 retain the same eligibility and acknowledgement rules. Shutdown limits the start of new projection, expiry, outbox, deletion, graph, reminder and collection work. Tracked invitation effects and fresh Live reads for saved Compass answers change neither the stamp criteria nor the facts used by the Memory fallback.",
+      "reviewDec30PlanTime": "Trip plan comparison now treats offset-free times as UTC. No trip completion event, presence check or stamp award call changed."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",

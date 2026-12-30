@@ -29,6 +29,7 @@ import { subscribe } from "../../lib/telegraphEvents.js";
 import { HAVE_DB, LOCAL_DB_URL, exec, psql, rows, scalar, seedUser, useDatabase } from "./localDb.js";
 import { lit, makeBridge, type Bridge, type BridgeEngine } from "./postgrestSqlBridge.js";
 import { pressedPostgresConnection, pressedPostgresServer } from "./pressedPostgres.js";
+import { restore4476Host } from "./proposalFixtures.js";
 
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
 const file = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -120,7 +121,7 @@ async function open(copy: string, withMigration: boolean): Promise<void> {
   onServer(`CREATE DATABASE "${copy}" TEMPLATE "${pressedPostgresServer(LOCAL_DB_URL).pathname.slice(1)}"`);
   useDatabase(urlOf(copy));
   if (!withMigration && installed()) {
-    run(file("../../../../../db/rollback/2026-12-29-4499-telegraph-host-eligibility-rollback.sql"));
+    run(restore4476Host());
     run(file(ROLLBACK));
   } else if (withMigration) {
     if (!installed()) run(file(MIGRATION));

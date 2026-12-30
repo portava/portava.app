@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { after, before, describe, it } from "node:test";
 import { HAVE_DB, LOCAL_DB_URL, exec, psql, rows, scalar, seedUser, useDatabase } from "./localDb.js";
 import { pressedPostgresConnection, pressedPostgresServer } from "./pressedPostgres.js";
+import { restore4476Host } from "./proposalFixtures.js";
 
 const file = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const UP = file("../../migrations/4476_telegraph_repeats_and_group_host.sql");
@@ -42,7 +43,10 @@ describe("4476 as an update", { skip: !HAVE_DB && "requires a disposable schema 
     onServer(`DROP DATABASE IF EXISTS "${copy}" WITH (FORCE)`);
     onServer(`CREATE DATABASE "${copy}" TEMPLATE "${pressedPostgresServer(LOCAL_DB_URL).pathname.slice(1)}"`);
     useDatabase(urlOf(copy));
-    if (installed()) run(DOWN);
+    if (installed()) {
+      run(restore4476Host());
+      run(DOWN);
+    }
     earlier = shape();
     [a, b, c] = [seedUser("host"), seedUser("host"), seedUser("host")];
     lost = chat("group", [[a, "admin", true], [b, "member", false], [c, "member", false]]);
