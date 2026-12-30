@@ -3101,6 +3101,6 @@ unchanged.
 
 ## Source review, 29 December 2026
 
-A public Buddy profile now checks account limits and the expiry of immediate availability. Approval of an application and a Buddy’s choice to keep their page paused are separate decisions. The application transaction can preserve that pause. See `artifacts/api-server/src/routes/passport.ts:354#availableNow: isAvailableNow` and `artifacts/api-server/src/routes/rentABuddy.ts:10587#callDecision(client, "rab_decide_application"`.
+A public Buddy profile now checks account limits and the expiry of immediate availability. Approval of an application and a Buddy’s choice to keep their page paused are separate decisions. The application transaction can preserve that pause. See `artifacts/api-server/src/routes/passport.ts:354#availableNow: isAvailableNow` and `artifacts/api-server/src/routes/rentABuddy.ts:10663#callDecision(client, "rab_decide_application"`.
 
 A memory retry checks the owner before returning an existing ID. For a nonrepeatable stamp the award engine checks whether the same source already holds it. An unreadable answer leaves the existing award record in place. Neither operation expands the audience for a profile. See `artifacts/api-server/src/services/passport/PassportMemoryService.ts:130#if (earlier)` and `artifacts/api-server/src/services/passport/StampAwardEngine.ts:510#const held = await holdsStampFrom`.
