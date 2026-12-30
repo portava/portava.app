@@ -116,7 +116,7 @@ export function TripRegroupCard({ tripId, timezone = null }: { tripId: string; /
               <Text style={s.cpTitle}>Meet at {point.recommended.name}</Text>
               <Text style={s.meta}>Longest way there: {point.recommended.longestJourneyMinutes} min</Text>
             </>
-          ) : <Text style={s.detail} testID="trip-meeting-point-none">No meeting point could be worked out.</Text>}
+          ) : <Text style={s.detail} testID="trip-meeting-point-none">No meeting point could be worked out.</Text>}{point.crowdUnread ? <Text style={s.meta} testID="trip-meeting-point-crowd-unread">Some saved places are left out, because we could not check whether it is dangerously crowded there.</Text> : null}
           {point.unplaced.length > 0 ? <Text style={s.meta}>{point.unplaced.length} of the crew {point.unplaced.length === 1 ? 'does' : 'do'} not share a location, so their way was not counted.</Text> : null}
           {point.recommended ? (
             <Pressable accessibilityRole="button" style={s.goBtn} disabled={busy} testID="trip-regroup-here"

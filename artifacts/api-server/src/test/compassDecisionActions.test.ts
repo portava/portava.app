@@ -157,7 +157,8 @@ describe("C. get_decision — the decision reaches /compass/ask as a tool", () =
     assert.equal(r.grounding?.truthClass, "corroborated");
     assert.deepEqual(r.confirmation, { required: false, reason: "no_committed_plan_changes" });
     assert.equal(r.compatibleAction?.actionType, "viewPlace");
-    assert.equal(r.compatibleAction?.label, "Go now Han Market");
+    assert.equal(r.compatibleAction?.label, "Go now <portava:ugc>Han Market</portava:ugc>", "the model reads the name as somebody's text");
+    assert.equal(r.placeName, "<portava:ugc>Han Market</portava:ugc>");
     assert.equal(r.compatibleAction?.params?.placeId, PLACE_ID);
     assert.equal(r.compatibleAction?.params?.decision, "GO_NOW");
   });

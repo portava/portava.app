@@ -5,7 +5,7 @@
  *
  * Run: node --import tsx/esm --test src/test/tripBoredRoute.test.ts
  */
-import { describe, it, beforeEach, after } from "node:test";
+import { describe, it, beforeEach, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
@@ -87,6 +87,17 @@ describe("§11.3 GET /bored (TR197)", () => {
     };
     assert.equal(await told(soon), 1, "a report that still holds");
     assert.equal(await told("2026-09-13T13:00:00.000Z"), 0, "a report that held at that moment only");
+  });
+  it("asked about another moment, it leaves nothing that the crew's next answer is compared with", async () => {
+    const { c } = install(fixture()), kept: string[] = [], from = c.from.bind(c);
+    c.from = (table: string) => table === "trip_decisions" ? Object.assign(from(table), { insert: async (row: Row) => { if (JSON.stringify(row).includes("opportunity_portfolio")) kept.push(table); return { data: null, error: null }; } }) : from(table);
+    mock.timers.enable({ apis: ["Date"], now: Date.parse(AT) });
+    try {
+      assert.ok((await get("owner-token", "2026-09-13T13:00:00.000Z")).body.candidates);
+      assert.equal(kept.length, 0);
+      assert.ok((await get("owner-token", null)).body.candidates);
+      assert.equal(kept.length, 1, "an ordinary question is kept");
+    } finally { mock.timers.reset(); }
   });
   it("a stranger is refused; the gate off is feature_disabled", async () => {
     install(fixture());

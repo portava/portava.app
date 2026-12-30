@@ -883,7 +883,7 @@ export async function toolGetCurrentTrip(sc: SupabaseClient, userId: string, tri
   // projection can be built it is the projection's summary that is served, so
   // the named path and this one describe the trip from the same object.
   return projectCurrentTrip(sc, t.id, {
-    id: t.id, title: t.title, destination_city: t.destinationCity,
+    id: t.id, title: t.title === null ? null : wrapUgc(t.title), destination_city: t.destinationCity,
     destination_country: t.destinationCountry, start_date: t.startDate,
     end_date: t.endDate, status: t.status,
   }, userId);
@@ -892,7 +892,7 @@ export async function toolGetCurrentTrip(sc: SupabaseClient, userId: string, tri
 /** The projection's trip summary on the wire shape this tool has always used. */
 function tripSummaryRow(t: { id: string; title: string | null; destinationCity: string | null; destinationCountry: string | null; startDate: string | null; endDate: string | null; status: string | null }) {
   return {
-    id: t.id, title: t.title,
+    id: t.id, title: t.title === null ? null : wrapUgc(t.title), // a member typed it, and the others ask about the same trip
     destination_city: t.destinationCity, destination_country: t.destinationCountry,
     start_date: typeof t.startDate === "string" ? t.startDate.slice(0, 10) : null,
     end_date:   typeof t.endDate   === "string" ? t.endDate.slice(0, 10)   : null,
@@ -1627,7 +1627,7 @@ export async function toolFindMeetingPoint(sc: SupabaseClient, userId: string, a
   const opt = (o: any) => ({ candidateId: o.candidateId, name: wrapUgc(o.name), primitive: o.primitive, groupBurdenMinutes: o.groupBurdenMinutes, longestJourneyMinutes: o.longestJourneyMinutes, journeys: o.journeys, refusals: o.refusals, explanation: o.explanation.map((x: string) => wrapUgc(x)) });
   return {
     meetingPoint: { recommended: r.result.recommended ? opt(r.result.recommended) : null, alternatives: r.result.alternatives.map(opt), refused: r.result.refused.map(opt), unplaced: r.result.unplaced, constraintsApplied: r.result.constraintsApplied, explanation: r.result.explanation },
-    candidatesConsidered: r.candidatesConsidered, ...(r.unread.length > 0 ? { info: "Some places of the trip could not be read, so this answer is not complete. Say that to the user." } : {}),
+    candidatesConsidered: r.candidatesConsidered, ...(r.unread.length > 0 ? { info: `${[...(r.unread.includes("intel_state_snapshots") ? ["Whether a dangerous crowd was reported at the saved places could not be read, so those places are left out."] : []), ...(r.unread.some((x) => x !== "intel_state_snapshots") ? ["Some places of the trip could not be read, so this answer is not complete."] : [])].join(" ")} Say that to the user.` } : {}),
   };
 }
 
@@ -2452,7 +2452,7 @@ async function toolGetDecision(sc: SupabaseClient, args: Record<string, unknown>
   const { result, place, liveIntelligenceReadable } = assembled;
   return {
     subjectId,
-    placeName: place.name ?? null,
+    placeName: place.name ? wrapUgc(place.name) : null,
     decision: result.decision,
     reasons: result.reasons,
     summary: result.summary,
@@ -2461,7 +2461,7 @@ async function toolGetDecision(sc: SupabaseClient, args: Record<string, unknown>
     interception: result.interception,
     switchingCost: result.switchingCost,
     liveIntelligenceReadable,
-    compatibleAction: compatibleActionFor(result.decision, { id: place.id, name: place.name ?? null }, result.reasons, result.confirmation.required),
+    compatibleAction: compatibleActionFor(result.decision, { id: place.id, name: place.name?.trim() ? wrapUgc(place.name.trim()) : null }, result.reasons, result.confirmation.required),
   };
 }
 

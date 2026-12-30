@@ -247,7 +247,7 @@ export async function buildTripOpportunityProjection(
   sc: any,
   tripId: string,
   viewerId: string,
-  opts: { now?: Date; /** For what is live: reports and positions (liveTimeFor). */ liveNow?: Date; health?: TripHealthProjection; freedom?: TripFreedomProjection; pulse?: TripPulseProjection; trigger?: OpportunityTrigger } = {},
+  opts: { now?: Date; /** For what is live: reports and positions (liveTimeFor). */ liveNow?: Date; /** False: a question about another moment. It is not kept as the portfolio that the next change is told from. */ keep?: boolean; health?: TripHealthProjection; freedom?: TripFreedomProjection; pulse?: TripPulseProjection; trigger?: OpportunityTrigger } = {},
 ): Promise<OpportunityProjectionResult> {
   const now = opts.now ?? new Date(), liveNow = opts.liveNow ?? now;
   const nowMs = now.getTime();
@@ -428,8 +428,8 @@ export async function buildTripOpportunityProjection(
   // 5. the event for the first window
   let event: OpportunityEvent | null = null;
   const recorded = { issued: false, duplicate: false, skipped: null as string | null, failed: null as string | null };
-  let notify: TripOpportunityProjection["notify"] = { wouldNotify: false, kind: null, level: null, reason: "no open window" };
-  if (views.length > 0) {
+  let notify: TripOpportunityProjection["notify"] = { wouldNotify: false, kind: null, level: null, reason: intelStatus === "unread" ? "what is reported at these places could not be read; the next answer that can read it tells what changed" : opts.keep === false ? "asked about another moment" : "no open window" };
+  if (views.length > 0 && intelStatus !== "unread" && opts.keep !== false) {
     const first = views[0];
     const nextP = toPortfolio(tripId, first, nowIso, canonicalVersion);
     const prevL = await readPreviousPortfolio(sc, tripId, first.windowId);

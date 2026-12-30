@@ -217,7 +217,7 @@ export async function buildTripPulseProjection(
   }
 
   // 3b. Intel snapshots for the trip's saved places.
-  const subjectIds = [...new Set(catalog.ids.values())], unread = catalog.unread.size > 0 ? `discovery_places could not be read; ${catalog.unread.size} saved idea(s) not looked up` : null;
+  for (const [i, s] of savedR.rows.entries()) if (catalog.unread.has(s.place_id)) savedIdeas[i]!.dangerousCrowd = true; /* which place it is could not be read, so nobody can say that no warning names it */ const subjectIds = [...new Set(catalog.ids.values())], unread = catalog.unread.size > 0 ? `discovery_places could not be read; ${catalog.unread.size} saved idea(s) not looked up` : null;
   if (subjectIds.length === 0) {
     sources.push({ name: "intel_state_snapshots", status: unread ? "unread" : "ok", observations: 0, detail: unread ?? "no saved idea names a canonical place; nothing to look up" });
   } else {
