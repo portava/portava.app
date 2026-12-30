@@ -1384,20 +1384,29 @@ describe("sendPushNotification — a 2xx reply without a ticket for every messag
 describe("sendPushNotification — one limit for the whole provider exchange, and rate-limited messages", () => {
   afterEach(() => { _setTestFetch(null); _setTestPushTimeoutMs(null); _setTestRetryRateLimited(null); });
 
-  it("headers that arrive late leave the body only the rest of the one limit, and the request is aborted", async () => {
+  it("headers that arrive late leave the body only the rest of the one limit, and the request is aborted", async t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     _setTestPushTimeoutMs(60);
     let aborted = false;
-    const started = Date.now();
+    let readingBody = false;
     _setTestFetch((async (_url: unknown, init: { signal: AbortSignal }) => {
       init.signal.addEventListener("abort", () => { aborted = true; });
       await new Promise((r) => setTimeout(r, 40));
-      return { ok: true, status: 200, json: () => new Promise(() => {}) };
+      return { ok: true, status: 200, json: () => {
+        readingBody = true;
+        return new Promise(() => {});
+      } };
     }) as never);
-    const result = await sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
-    const took = Date.now() - started;
+    const pending = sendPushNotification(["ExponentPushToken[tok]"], { title: "T", body: "B" });
+    t.mock.timers.tick(40);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(readingBody, true, "headers arrived at 40 ms");
+    t.mock.timers.tick(19);
+    assert.equal(aborted, false, "the body has the entire remaining budget");
+    t.mock.timers.tick(1);
+    assert.equal(aborted, true, "the original deadline still applies at 60 ms");
+    const result = await pending;
     assert.deepEqual(result, { sent: 1, errors: [], unconfirmed: true }, "the request was accepted; only the tickets are missing");
-    assert.ok(took < 110, `ended after ${took} ms: one limit of 60 ms, not one for the headers and another for the body`);
-    assert.equal(aborted, true, "the connection is not left open");
   });
 
   const limited = async () => new Response(JSON.stringify({ data: [
