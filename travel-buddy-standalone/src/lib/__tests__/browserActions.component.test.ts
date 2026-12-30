@@ -1,4 +1,5 @@
-import { askAboutText, destinations, saveStop, shareToThread } from '../browserActions.ts';
+import { askAboutText } from '../browserCompass.ts';
+import { destinations, saveStop, shareToThread } from '../browserActions.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { getMyThreads, sendMessage } from '../../services/messaging.ts';
 import { createPlanItem } from '../../features/trips/planning/tripPlan.ts';

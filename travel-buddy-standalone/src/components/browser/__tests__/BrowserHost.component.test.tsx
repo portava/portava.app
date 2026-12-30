@@ -8,6 +8,8 @@ import { useCallActions, useCallState } from '../../../context/CallContext.tsx';
 import { _resetDiscoveryViewerScopeForTests, invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { browserSessionStore, type BrowserOpenOptions } from '../../../lib/browserSessionStore.ts';
 import { closeCovers, COVER_GONE_MS } from '../../../lib/covers.ts';
+import { destinations, shareToThread } from '../../../lib/browserActions.ts';
+import { askAboutText } from '../../../lib/browserCompass.ts';
 import { BrowserHost } from '../BrowserHost.tsx';
 import type { BrowserFrameProps } from '../BrowserFrame.tsx';
 import type { BrowserNavigation, BrowserPageHandle, BrowserPageProps } from '../BrowserPage.types.ts';
@@ -20,6 +22,10 @@ jest.mock('expo-router', () => ({
 jest.mock('../../../context/SessionContext.tsx', () => ({ useSession: jest.fn() }));
 // NOTE: the real call provider's native media engine is outside this test.
 jest.mock('../../../context/CallContext.tsx', () => ({ useCallState: jest.fn(), useCallActions: jest.fn() }));
+// NOTE: keep outgoing chat and trip actions local to the browser component test.
+jest.mock('../../../lib/browserActions.ts', () => ({ destinations: jest.fn(), shareToThread: jest.fn(), saveStop: jest.fn() }));
+// NOTE: inspect exactly what is sent without making a Compass request.
+jest.mock('../../../lib/browserCompass.ts', () => ({ askAboutText: jest.fn() }));
 // NOTE: this suite fixes physical screen insets; the real BrowserFrame is used.
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 24, right: 0, bottom: 20, left: 0 }) }));
 // NOTE: useWindowDimensions is a single default-export native measurement hook.
@@ -544,6 +550,32 @@ it('preserves the same form across minimize, app navigation and restore', async 
   expect(screen.getByTestId('test-website-form').props.value).toBe('Window table');
   expect(mockPageMounted).toHaveBeenCalledTimes(1);
   expect(mockPageRemoved).not.toHaveBeenCalled();
+});
+
+it('discards the recipient and delivery confirmation before asking Compass', async () => {
+  const recipient = { id: 'private-thread', name: 'Dinner group', detail: 'group' };
+  jest.mocked(destinations).mockResolvedValueOnce([recipient]);
+  jest.mocked(shareToThread).mockResolvedValueOnce(undefined);
+  jest.mocked(askAboutText).mockResolvedValueOnce('Tea');
+  await openHost();
+  await currentPage({ title: 'Reservation confirmed' });
+  await fireEvent.press(screen.getByText('Possible booking · Review for trip'));
+  await fireEvent.press(screen.getByText('Send to Telegraph'));
+  await fireEvent.press(screen.getByText('Dinner group'));
+  expect(shareToThread).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Send this link'));
+  expect(shareToThread).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Sent to Dinner group')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Back'));
+  await fireEvent.press(screen.getByText('Translate text'));
+  expect(screen.queryByText(/Dinner group/)).toBeNull();
+  expect(screen.getByLabelText('Review text').props.value).toBe('');
+  await fireEvent.changeText(screen.getByLabelText('Review text'), 'Trà');
+  await fireEvent.press(screen.getByText('Send reviewed text to Compass'));
+  expect(askAboutText).toHaveBeenCalledWith(
+    { ownerId: 'viewer-a', current: expect.any(Function) }, 'restaurant.example', 'Trà', 'English', true,
+  );
+  expect(screen.getByText('Tea')).toBeTruthy();
 });
 
 it('offers a booking for review and never submits a trip change automatically', async () => {

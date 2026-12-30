@@ -149,6 +149,16 @@ it('a patch alone outranks a pending result and keeps the next timed poll', asyn
   expect(second.result.current).toMatchObject(counts);
 });
 
+it('retains only the four numeric badge totals when a thread broadcasts a patch', async () => {
+  const first = await renderHook(useUnreadCounts);
+  const patch = { messages: 2, meetups: -1, notifications: NaN, preview: 'private text' };
+  await act(async () => { broadcastUnreadCounts(patch); });
+  const second = await renderHook(useUnreadCounts);
+  for (const reader of [first, second]) {
+    expect(reader.result.current).toEqual({ ...counts, messages: 2, refresh: expect.any(Function) });
+  }
+});
+
 it('shares a resumed poll with a later mount and finishes a read after its first reader leaves', async () => {
   const first = await renderHook(useUnreadCounts);
   await visibility('inactive');

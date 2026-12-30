@@ -844,25 +844,32 @@ class UnreadPoll {
   }
 
   patch(patch: UnreadCountsPatch) {
+    // A broadcast can come from a thread screen. Only aggregate counts
+    // belong in a snapshot shared across screens.
+    const next = { ...this.counts };
+    let changed = false;
+    for (const key of Object.keys(EMPTY_COUNTS) as (keyof UnreadCounts)[]) {
+      const value = patch[key];
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) continue;
+      next[key] = value;
+      changed = true;
+    }
+    if (!changed) return;
     this.revision++;
-    this.publish({ ...this.counts, ...patch });
+    this.publish(next);
   }
 
   subscribe(scope: NotificationScope, update: (counts: UnreadCounts) => void) {
     this.readers.set(scope, update);
     if (this.readers.size === 1) void this.refresh();
     else update(this.counts);
-    return () => {
-      this.readers.delete(scope);
-      if (!this.readers.size) this.stop();
-    };
+    return () => this.readers.delete(scope);
   }
 
   stop() {
     clearInterval(this.timer);
     this.readers.clear();
     this.lifetime.abort();
-    if (unreadPoll === this) unreadPoll = undefined;
   }
 }
 
@@ -884,7 +891,15 @@ export function useUnreadCounts() {
       unreadPoll?.stop();
       unreadPoll = new UnreadPoll();
     }
-    return unreadPoll.subscribe(scope, value => update(() => value));
+    const poll = unreadPoll;
+    const unsubscribe = poll.subscribe(scope, value => update(() => value));
+    return () => {
+      unsubscribe();
+      if (poll === unreadPoll && !poll.readers.size) {
+        poll.stop();
+        unreadPoll = undefined;
+      }
+    };
   }, [scope, update]);
 
   const refresh = useCallback(async () => {
