@@ -24,6 +24,21 @@ PostgreSQL 17.11 gave the same check, byte for byte, from a database of its own.
 
 **A database that only `up.sh` built stops in `verify-target.sql`**, with `RESULT | STOP | 488 stop, 0 review`. `up.sh` applies the files without recording them, so that check finds 319 pending files and every object that they made. That is not a fault of the migrations. The same happens on a target where somebody ran files by hand and did not record them.
 
+### One fact more where the extension `vector` is
+
+`3982_media_visual_index.sql` needs that extension. The local PostgreSQL servers do not have it, so `up.sh` leaves 3982 out. It adds one trigger to a table that is compared: `media_visual_index_source_changed` on `public.media_assets`. Until December 30 the check did not know it and would have stopped with `unexpected trigger` on every complete database that has the extension.
+
+Now the check asks whether `vector` is there:
+
+| Target | What it expects |
+| --- | --- |
+| with the extension | the trigger, enabled, with this function. The `RESULT` line counts 3337 facts |
+| without it, as on the local servers | no such trigger. The line counts 3336 facts |
+
+**That one value was not read from a replayed database.** `make-catalog-check.mjs` makes the function and the trigger from the text of 3982, in a transaction that it rolls back, and reads them with the query of the check. PostgreSQL 16.15 and 17.11 gave the same. `mediaVisualGenerationSql.test.ts` runs the whole of 3982 with the real extension in PGlite, which is PostgreSQL 16, and has to find the same value there. `targetCatalogCheck.db.test.ts` tries the trigger missing, changed and switched off, and another trigger beside it. It writes the entry of the extension into the catalog and rolls it back. The whole check has not run on a server that really has the extension.
+
+No other update is in this position. 3982 and 2490 are the only two that a local server refuses, and 2490 runs on 17 without another result. What the other updates make conditional on an extension is only the schema of the operators of an index, and this check compares none of those indexes. If another update cannot be replayed, `make-catalog-check.mjs` stops until its list says what that update adds.
+
 ## The whole output of verify-target.sql
 
 ```text
@@ -95,7 +110,7 @@ Compare the three lines word for word, digests included. They explain that resul
 ## The order on a target
 
 1. `verify-target.sql`. Explain every `STOP` first.
-2. `verify-target-catalog.sql`. Expect `RESULT | OK`, or [the three lines above](#three-lines-that-are-expected-beside-the-earlier-design-of-the-reviews) where the earlier design of the reviews is. Before the last migrations are applied it stops, and names what is still to come.
+2. `verify-target-catalog.sql`. Expect `RESULT | OK`, with 3337 facts [where the extension `vector` is](#one-fact-more-where-the-extension-vector-is) and 3336 elsewhere, or [the three lines above](#three-lines-that-are-expected-beside-the-earlier-design-of-the-reviews) where the earlier design of the reviews is. Before the last migrations are applied it stops, and names what is still to come.
 3. `discovery-community-catalog.sql`, compared with the stored output by this command from the top of the repository:
 
    ```bash

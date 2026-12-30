@@ -649,9 +649,11 @@ It is read-only in the same way, and reads system catalogs only. It prints one `
 
 It also stops when a rule that a migration retires is still there: 4468 takes the earlier booking rule `rb_accepted_slot_overlap` away where a database has one, and no committed file makes it, so both checks have it in a list written by hand. A database that carries the earlier design of the Buddy reviews keeps [three objects that the check reports](target-check-reference.md#three-lines-that-are-expected-beside-the-earlier-design-of-the-reviews).
 
+On a database with the extension `vector` it also expects the trigger that 3982 adds to `media_assets`. No local server has that extension, so no replay runs 3982, and [the value comes from its text](target-check-reference.md#one-fact-more-where-the-extension-vector-is).
+
 It does not compare what a trigger function in turn uses, columns, constraints and indexes that no row names, the platform's schemas such as `auth` and `storage`, or any row. The header of the file has the whole list.
 
-[target-check-reference.md](target-check-reference.md) holds the output of both checks on a complete local database, and how that was made. The expected values come from a local replay of the committed migrations through 4492. A migration that changes one of these objects makes `targetCatalogCheck.db.test.ts` fail, and so does a change to `make-catalog-check.mjs` without a new `verify-target-catalog.sql`. Then run `make-catalog-check.mjs` again on a migrated local database.
+[target-check-reference.md](target-check-reference.md) holds the output of both checks on a complete local database, and how that was made. The expected values come from a local replay of the committed migrations through 4492, apart from that one trigger. A migration that changes one of these objects makes `targetCatalogCheck.db.test.ts` fail, and so does a change to `make-catalog-check.mjs` without a new `verify-target-catalog.sql`. Then run `make-catalog-check.mjs` again on a migrated local database.
 
 ## Rollback
 

@@ -10,6 +10,7 @@
 // src/test/db/targetCatalogCheck.db.test.ts runs the committed file on the migrated chain in CI,
 // so a changed object that is not recorded here fails there by name. It also runs this script and
 // compares, so a change here without a new file fails too.
+import { readFileSync } from 'node:fs';
 import { trySql } from './local-database.mjs';
 
 /** The last migration in the database that the committed file was made from. */
@@ -224,6 +225,16 @@ const RETIRED = [
   ['constraint', 'public.rent_buddy_bookings.rb_accepted_slot_overlap', '393', '4468'],
 ];
 
+// Updates that not every local database runs (scripts/local-db/KNOWN_UNREPLAYABLE.json), and what each adds to a table that is
+// compared: [extension, table, trigger, its function]. The database here cannot show that, so withExtension() makes it from the
+// text of the update, and the check expects it only where the extension is.
+const NOT_REPLAYED = {
+  // PostgreSQL 17 runs it and 16 does not. This script prints the same on both.
+  '2490_destructive_privilege_boundary.sql': [],
+  // The local servers have no pgvector. The rest of it is tables, a view and functions of its own, which no object here uses.
+  '3982_media_visual_index.sql': [['vector', 'public.media_assets', 'media_visual_index_source_changed', 'public.media_visual_index_source_changed']],
+};
+
 // Bodies that earlier migrations left in the same functions, oldest first. When a target still
 // has one of them, the check says which. Read from a replay that recorded every CREATE OR REPLACE.
 const EARLIER = [
@@ -328,8 +339,10 @@ const FACTS = String.raw`role(oid, name) AS (
 
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const values = (rows) => rows.map((r) => `  (${r.map(q).join(',')})`).join(',\n');
-function readJson(query) {
-  const read = trySql(`BEGIN TRANSACTION READ ONLY;\nSET LOCAL search_path = pg_catalog;\n${query};\nROLLBACK;`);
+/** The answer to one query. `first` may change the database: the transaction is rolled back, and it is read only without it. */
+function readJson(query, first = '') {
+  const begin = first ? `BEGIN;\nSET LOCAL lock_timeout = '10s';\nSET LOCAL client_min_messages = warning;\n${first}` : 'BEGIN TRANSACTION READ ONLY;';
+  const read = trySql(`${begin}\nSET LOCAL search_path = pg_catalog;\n${query};\nROLLBACK;`);
   if (!read.ok) throw new Error(read.text);
   return JSON.parse(read.text);
 }
@@ -389,8 +402,35 @@ SELECT json_agg(o ORDER BY o.key COLLATE "C") FROM (
 
 const all = walk();
 const scope = `scope(kind, key, rows, note) AS (VALUES\n${values(all)}\n)`;
-const facts = readJson(`WITH ${scope}, ${FACTS}
-SELECT json_agg(json_build_array(kind, key, fact, value) ORDER BY kind COLLATE "C", key COLLATE "C", fact COLLATE "C") FROM found`);
+const readFacts = (first) => readJson(`WITH ${scope}, ${FACTS}
+SELECT json_agg(json_build_array(kind, key, fact, value) ORDER BY kind COLLATE "C", key COLLATE "C", fact COLLATE "C") FROM found`, first);
+
+/**
+ * The facts of every target, and those of a target with an extension: [extension, kind, key, fact, value]. The function and the
+ * trigger are made here from the text of the update and read with the query of the check. A database that ran the update gives
+ * the same two lists, and an error if it holds another trigger than that text makes.
+ */
+function withExtension() {
+  const api = new URL('../../../artifacts/api-server/', import.meta.url), text = (path) => readFileSync(new URL(path, api), 'utf8');
+  for (const file of Object.keys(JSON.parse(text('scripts/local-db/KNOWN_UNREPLAYABLE.json')).files))
+    if (!(file in NOT_REPLAYED)) throw new Error(`${file} is not replayed everywhere. Write in NOT_REPLAYED what it adds to a table that is compared`);
+  const made = Object.entries(NOT_REPLAYED).flatMap(([file, list]) => list.map(([extension, table, trigger, fn]) => {
+    const statements = [`^CREATE FUNCTION ${fn}\\(\\)\\s[^]*?^\\$function\\$;$`, `^CREATE TRIGGER ${trigger}\\s[^;]*\\sON ${table}\\s[^;]*;$`].map((find) => new RegExp(find, 'm').exec(text(`src/migrations/${file}`))?.[0]);
+    if (statements.includes(undefined)) throw new Error(`${file}: the text of ${trigger} or of its function is not where it was`);
+    return { extension, drop: `DROP FUNCTION IF EXISTS ${fn}() CASCADE;`, make: statements.join('\n') };
+  }));
+  const only = (list, other) => { const has = new Set(other.map((row) => JSON.stringify(row))); return list.filter((row) => !has.has(JSON.stringify(row))); };
+  const drop = made.map((m) => m.drop).join('\n'), always = readFacts(drop);
+  const added = made.map((m) => {
+    const there = readFacts(`${drop}\n${m.make}`);
+    if (only(always, there).length || there.length !== always.length + 1) throw new Error(`with ${m.extension} more changes than one fact`);
+    return [m.extension, ...only(there, always)[0]];
+  });
+  const strange = only(only(readFacts(), always), added.map(([, ...row]) => row));
+  if (strange.length) throw new Error(`this database does not have what the update makes: ${strange.join('; ')}`);
+  return [always, added];
+}
+const [facts, extensionFacts] = withExtension();
 const seen = new Set(facts.map(([kind, key]) => `${kind} ${key}`));
 const wanted = new Set(all.map(([kind, key]) => `${kind} ${key}`));
 const absent = [...wanted].filter((o) => !seen.has(o)), extra = [...seen].filter((o) => !wanted.has(o));
@@ -408,6 +448,14 @@ process.stdout.write(`-- verify-target-catalog.sql: read-only comparison of the 
 -- artifacts/api-server/scripts/local-db/up.sh replayed the baseline and the available migrations
 -- through ${THROUGH}. The comparison matched on PostgreSQL 16 and 17. This includes the
 -- 4469 interaction pause and the 4470 approval, seating, waitlist and departure functions.
+--
+-- One expected value was NOT read from such a replay. 3982_media_visual_index.sql needs the extension
+-- vector, which the local servers do not have. It adds one trigger to a table that is compared:
+-- media_visual_index_source_changed on public.media_assets. The generator made that trigger and its
+-- function from the text of 3982, in a transaction that it rolled back, and read the value there.
+-- A target with the extension must have this trigger. A target without it must not, and has one fact
+-- less. mediaVisualGenerationSql.test.ts runs the whole of 3982 with the extension, in PGlite, and
+-- compares the value.
 --
 -- They describe a target that has all of these migrations. Run verify-target.sql first: it reads
 -- the receipts. On a target that is not that far, this check names what is missing, and for a
@@ -428,7 +476,8 @@ process.stdout.write(`-- verify-target-catalog.sql: read-only comparison of the 
 --   columns, defaults, constraints, indexes, sequences and types, and functions that only these
 --     call, except the columns, constraints and indexes that a row names
 --   the platform's schemas (auth, storage, realtime, cron and others) and extensions; the local
---     ones are stand-ins
+--     ones are stand-ins. It only asks whether vector is there
+--   the tables, the view and the other functions of 3982, which none of these objects uses
 --   rights on a schema, default privileges and the attributes of a role
 --   rows, feature flags and receipts; verify-target.sql reads receipts and flags
 --   the PostgreSQL 17 privilege MAINTAIN, which PostgreSQL 16 does not have
@@ -449,8 +498,11 @@ BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '60s';
 SET LOCAL lock_timeout = '2s';
 SET LOCAL search_path = pg_catalog;
-WITH ${scope}, expected(kind, key, fact, value) AS (VALUES
+WITH ${scope}, with_extension(extension, kind, key, fact, value) AS (VALUES
+${values(extensionFacts)}
+), expected(kind, key, fact, value) AS (VALUES
 ${values(facts)}
+UNION ALL SELECT w.kind, w.key, w.fact, w.value FROM with_extension w JOIN pg_extension x ON x.extname = w.extension
 ), earlier(key, left_by, sha256) AS (VALUES
 ${values(EARLIER)}
 ), retired(kind, key, rows, note) AS (VALUES
