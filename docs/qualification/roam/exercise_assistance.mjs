@@ -14,6 +14,8 @@ export async function exerciseAssistance({
   inbox,
   startWorker,
   log,
+  notRun,
+  ownCalculation,
 }) {
   const run = (user, body, code) => call(user, "/roam/assistance", body, code);
   const now = (ms) => new Date(Date.now() + ms).toISOString();
@@ -170,7 +172,9 @@ export async function exerciseAssistance({
     `update roam_assistance_grants set cutoff=release_at+interval '360 seconds' where id='${last}'`,
   );
   const bounds = [359, 360, 361];
-  const reference = spawnSync(
+  const own = f.withoutReference;
+  if (own) notRun("arrival cutoff against reachability.can_reach");
+  const reference = own ? ownCalculation("arrival", JSON.stringify(bounds)) : spawnSync(
     "python3",
     [
       "-B",
@@ -197,7 +201,9 @@ print(json.dumps([can_reach(0,city,venue,EntryMinimum(city,venue,-1,371,v,True),
   assert.deepEqual(actual, JSON.parse(reference.stdout));
   assert.deepEqual(actual, [true, false, false]);
   log(
-    "same arrival inputs against v2 can_reach and PostgreSQL, one second before, at and after the exclusive cutoff",
+    own
+      ? "same arrival inputs against the harness's own calculation of 4236 and PostgreSQL, one second before, at and after the exclusive cutoff"
+      : "same arrival inputs against v2 can_reach and PostgreSQL, one second before, at and after the exclusive cutoff",
     { bounds, actual },
   );
   await bulletin("manager", {

@@ -22,6 +22,8 @@ export async function exerciseExtensions({
   src,
   client,
   log,
+  notRun,
+  ownCalculation,
 }) {
   // From 4434 on every change of co-hosts raises it, so it is read again after one.
   const currentCheckpoint = async (outing) =>
@@ -169,9 +171,12 @@ export async function exerciseExtensions({
     "public cohost consent, revocation, venue lookup and private group asset moderation",
     { outing: live },
   );
-  const model = f.reference + "/history/city_model.json";
-  const digest =
-    "94d1f7174eff7108e843f2c4c05a434f878c1dbdefa62450e676acdca62a53d5";
+  const own = f.withoutReference;
+  if (own) notRun("the reference's city model with its pinned checksum (history/city_model.json)");
+  const model = own ? own.model : f.reference + "/history/city_model.json";
+  const digest = own
+    ? own.digest
+    : "94d1f7174eff7108e843f2c4c05a434f878c1dbdefa62450e676acdca62a53d5";
   const args = [
     "scripts/prepare-roam-city-model.py",
     model,
@@ -245,7 +250,8 @@ export async function exerciseExtensions({
     ids[0],
   );
   await action("host", cmd("end"), 200, duplicate);
-  const python = spawnSync(
+  if (own) notRun("city heads against city_model.components");
+  const python = own ? ownCalculation("heads", model) : spawnSync(
     "python3",
     [
       "-B",
@@ -288,7 +294,9 @@ print(json.dumps([c._design(x,'completion'),c._design(x,'yes_given_response'),c.
   sql(
     `update roam_occurrences set published=false where id='${duplicate}';delete from roam_first_displays`,
   );
-  for (const [i, id] of cohort.entries()) {
+  // Without the reference the scores follow the IDs, so that the model's order is never the order of the IDs, the fallback.
+  const scored = own ? cohort.slice().sort().reverse() : cohort;
+  for (const [i, id] of scored.entries()) {
     const q = [0.1, 0.55, 0.97][i],
       m = [0.2, 0.66, 0.91][i];
     sql(`insert into roam_public_signals select '${f.users.recover}',p.id,p.updated_at,now(),now()+interval '1 hour',${q},${m},.7,.6
@@ -300,7 +308,8 @@ print(json.dumps([c._design(x,'completion'),c._design(x,'yes_given_response'),c.
       extract(epoch from ends_at) "end",extract(epoch from meet_until) meet,extract(epoch from decision_until) decision,
       extract(epoch from (select max(at_time) from roam_first_displays)) now from roam_occurrences o join roam_public_signals sig on sig.post_id=o.source_post and sig.viewer='${f.users.recover}'
       where o.id=any(array[${cohort.map((id) => "'" + id + "'").join(",")}]::uuid[])) s`);
-  const replay = spawnSync(
+  if (own) notRun("city panel order against candidate.rank (replay_city_panel.py)");
+  const replay = own ? ownCalculation("panel", model, snapshot) : spawnSync(
     "python3",
     [
       "-B",
@@ -313,7 +322,9 @@ print(json.dumps([c._design(x,'completion'),c._design(x,'yes_given_response'),c.
   const compared = JSON.parse(replay.stdout);
   assert.deepEqual(selected, compared.selected);
   log(
-    "three real app snapshots ranked at the recorded display instant against v2 combined",
+    own
+      ? "three real app snapshots ranked at the recorded display instant against the harness's own calculation of 4238, with a made-up model"
+      : "three real app snapshots ranked at the recorded display instant against v2 combined",
     { facts: JSON.parse(snapshot), ...compared },
   );
   for (const id of cohort.slice(1)) await action("host", cmd("end"), 200, id);
@@ -860,7 +871,8 @@ print(json.dumps([c._design(x,'completion'),c._design(x,'yes_given_response'),c.
     await call("manager", api + "/evidence", evidence);
     assert.deepEqual((await record()).direct, []);
   }
-  const native = spawnSync(
+  if (own) notRun("media search scores and lanes against ranking.search_result (compare_media_search.py)");
+  const native = own ? ownCalculation("media", "-", JSON.stringify(samples)) : spawnSync(
     "python3",
     [
       fileURLToPath(new URL("./compare_media_search.py", import.meta.url)),
@@ -898,7 +910,9 @@ print(json.dumps([c._design(x,'completion'),c._design(x,'yes_given_response'),c.
   );
   await action("b", empty, 409, live);
   log(
-    "restart fence, fitted city heads versus v2, whole-slate opt-in, current feed evidence, owned source selection and recap withdrawal",
+    own
+      ? "restart fence, made-up city heads versus the harness's own calculation of 4238, whole-slate opt-in, current feed evidence, owned source selection and recap withdrawal"
+      : "restart fence, fitted city heads versus v2, whole-slate opt-in, current feed evidence, owned source selection and recap withdrawal",
     { digest, expected },
   );
 }
