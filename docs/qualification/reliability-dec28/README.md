@@ -2,6 +2,8 @@
 
 On December 29 the owner approved the [151-file list](../migration-crosswalk-dec18/dec29-through-4496.csv) after [local qualification of the stamp and Discovery migrations](../migration-crosswalk-dec18/dec29-through-4496.md). This supersedes the [144-file approval](../migration-crosswalk-dec18/dec29-with-4485.md). Approval covers the ordered files only. Production and beta remain on hold. The offline checks do not read a hosted target.
 
+The [160-file local rehearsal](../migration-crosswalk-dec18/dec29-local-4501.md) adds nine files. It leaves the approved list, live inventory requirement and release hold unchanged.
+
 ## Rollback 4440 after the December 28 merge
 
 The joined revision `df59dbd570` includes the [trip leave reversal](../../../db/rollback/2026-12-27-4440-trip-leave-rollback.sql) that refuses while the 4471 proposal change remains installed. Undo 4471 and 4441 before 4440. The rollback manifest now pins that reviewed script. The 129 forward files are unchanged.

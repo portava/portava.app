@@ -7,6 +7,8 @@ import { approvedPlan, before4485, with4485, qualificationPlan, recordedPlan, th
 const text = readFileSync(new URL('dec29-proposal-4496.csv', import.meta.url), 'utf8');
 const rows = text.trimEnd().split('\n').slice(1).map((l) => l.split(','));
 const files = rows.map((r) => r[2]);
+const localText = readFileSync(new URL('dec29-proposal-4501.csv', import.meta.url), 'utf8');
+const localFiles = localText.trimEnd().split('\n').slice(1).map(line => line.split(',')[2]);
 
 test('the proposal holds the order, the digests and the shapes of the files as they are now', () => {
   assert.equal(proposePlan(files), text);
@@ -16,7 +18,11 @@ test('the proposal holds the order, the digests and the shapes of the files as t
 
 test('the held proposal preserves the approved order and covers every release file from 4407 on', () => {
   const later = readdirSync(new URL('../../../artifacts/api-server/src/migrations/', import.meta.url)).filter((f) => /^\d{4}_.*\.sql$/.test(f) && f >= '4407').sort();
-  assert.deepEqual(files.filter((f) => f >= '4407'), later);
+  assert.deepEqual(localFiles.filter((f) => f >= '4407'), later);
+  assert.deepEqual(localFiles.filter(f => files.includes(f)), files);
+  assert.equal(proposePlan(localFiles, recordedRollback('rollback-local-160.csv'), recordedRollback('pg17/rollback-local-160.csv')), localText);
+  assert.ok(localText.trimEnd().split('\n').slice(1).every(row => row.startsWith(STATUS + ',')));
+  assert.throws(() => verifyReleasePlan({}, {}, localText), /Approved file list SHA-256/);
   assert.equal(text.trimEnd().split('\n').map(line => line.slice(line.indexOf(',') + 1)).join('\n') + '\n', qualificationPlan);
   assert.equal(qualificationPlan, approvedPlan);
   const previous = with4485.trimEnd().split('\n').slice(1).map(line => line.split(',')[1]);

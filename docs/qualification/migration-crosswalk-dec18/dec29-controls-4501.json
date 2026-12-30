@@ -1,0 +1,162 @@
+[
+  {
+    "pg": "16.15 (Homebrew)",
+    "stages": [
+      {
+        "stage": "1-release",
+        "applied": 118,
+        "trialFeeRule": "not there yet"
+      },
+      {
+        "stage": "2-pr827",
+        "applied": 53,
+        "trialFeeRule": "off"
+      },
+      {
+        "stage": "3-release",
+        "applied": 160,
+        "trialFeeRule": "off"
+      }
+    ],
+    "withheld": "4383_restore_service_grants.sql",
+    "fixtureRefused": [],
+    "followupCount": 77,
+    "problems": [],
+    "controls": {
+      "4486": [
+        "STOP | trigger missing | trip_removal_like_leaving_status on public.trip_members (4486_trip_removal_like_leaving.sql)"
+      ],
+      "4487": [
+        "STOP | function missing | public.reconcile_invite_link_slots(integer) (expected from release 4407-4501)"
+      ],
+      "4488": [
+        "STOP | function missing | public.trip_place_snapshot(uuid, uuid, bigint, uuid[], uuid) (expected from release 4407-4501)"
+      ],
+      "4490": [
+        "STOP | function missing | public.layover_disruption_move(uuid, uuid, uuid, jsonb, jsonb, jsonb) (expected from release 4407-4501)",
+        "STOP | object missing | grant-function public.layover_disruption_move(p_session uuid, p_user uuid, p_seen uuid, p_times jsonb, p_new jsonb, p_metadata jsonb) TO service_role (4490_layover_departure_with_its_report.sql)"
+      ],
+      "4497": [
+        "STOP | receipt drifted | 4497_exclude_graph_ranker_telemetry.sql"
+      ],
+      "4498": [
+        "STOP | receipt drifted | 4498_localize_momentum_index_writes.sql"
+      ],
+      "4499": [
+        "STOP | function missing | public.telegraph_keep_group_host(uuid) (expected from release 4407-4501)",
+        "STOP | object missing | grant-function public.telegraph_keep_group_host(p_thread_id uuid) TO service_role (4476_telegraph_repeats_and_group_host.sql)"
+      ],
+      "4500": [
+        "STOP | trigger missing | trip_plan_items_shared_source_once on public.trip_plan_items (4500_private_gem_plan_items.sql)"
+      ],
+      "4501": [
+        "STOP | trigger missing | note_location_off on public.user_location_state (4501_location_off_time.sql)"
+      ]
+    },
+    "baseline": "RESULT | REVIEW | 0 stop, 2 review",
+    "restored": "RESULT | REVIEW | 0 stop, 2 review",
+    "restore": {
+      "facts": 0,
+      "factsCompared": 25517,
+      "tables": 0,
+      "tablesCompared": 36,
+      "receiptsSame": true,
+      "receipts": 1072,
+      "reapply": {
+        "pending": 160,
+        "applied": 160,
+        "stoppedAt": null,
+        "facts": [],
+        "factsCompared": 26479,
+        "tables": [],
+        "receiptsSame": true
+      }
+    },
+    "rollback": {
+      "ran": 155,
+      "refused": 4,
+      "noScript": 0,
+      "receiptsLeft": 8
+    }
+  },
+  {
+    "pg": "17.11 (Homebrew)",
+    "stages": [
+      {
+        "stage": "1-release",
+        "applied": 118,
+        "trialFeeRule": "not there yet"
+      },
+      {
+        "stage": "2-pr827",
+        "applied": 53,
+        "trialFeeRule": "off"
+      },
+      {
+        "stage": "3-release",
+        "applied": 160,
+        "trialFeeRule": "off"
+      }
+    ],
+    "withheld": "4383_restore_service_grants.sql",
+    "fixtureRefused": [],
+    "followupCount": 77,
+    "problems": [],
+    "controls": {
+      "4486": [
+        "STOP | trigger missing | trip_removal_like_leaving_status on public.trip_members (4486_trip_removal_like_leaving.sql)"
+      ],
+      "4487": [
+        "STOP | function missing | public.reconcile_invite_link_slots(integer) (expected from release 4407-4501)"
+      ],
+      "4488": [
+        "STOP | function missing | public.trip_place_snapshot(uuid, uuid, bigint, uuid[], uuid) (expected from release 4407-4501)"
+      ],
+      "4490": [
+        "STOP | function missing | public.layover_disruption_move(uuid, uuid, uuid, jsonb, jsonb, jsonb) (expected from release 4407-4501)",
+        "STOP | object missing | grant-function public.layover_disruption_move(p_session uuid, p_user uuid, p_seen uuid, p_times jsonb, p_new jsonb, p_metadata jsonb) TO service_role (4490_layover_departure_with_its_report.sql)"
+      ],
+      "4497": [
+        "STOP | receipt drifted | 4497_exclude_graph_ranker_telemetry.sql"
+      ],
+      "4498": [
+        "STOP | receipt drifted | 4498_localize_momentum_index_writes.sql"
+      ],
+      "4499": [
+        "STOP | function missing | public.telegraph_keep_group_host(uuid) (expected from release 4407-4501)",
+        "STOP | object missing | grant-function public.telegraph_keep_group_host(p_thread_id uuid) TO service_role (4476_telegraph_repeats_and_group_host.sql)"
+      ],
+      "4500": [
+        "STOP | trigger missing | trip_plan_items_shared_source_once on public.trip_plan_items (4500_private_gem_plan_items.sql)"
+      ],
+      "4501": [
+        "STOP | trigger missing | note_location_off on public.user_location_state (4501_location_off_time.sql)"
+      ]
+    },
+    "baseline": "RESULT | REVIEW | 0 stop, 2 review",
+    "restored": "RESULT | REVIEW | 0 stop, 2 review",
+    "restore": {
+      "facts": 0,
+      "factsCompared": 25515,
+      "tables": 0,
+      "tablesCompared": 36,
+      "receiptsSame": true,
+      "receipts": 1072,
+      "reapply": {
+        "pending": 160,
+        "applied": 160,
+        "stoppedAt": null,
+        "facts": [],
+        "factsCompared": 26479,
+        "tables": [],
+        "receiptsSame": true
+      }
+    },
+    "rollback": {
+      "ran": 155,
+      "refused": 4,
+      "noScript": 0,
+      "receiptsLeft": 8
+    }
+  }
+]

@@ -6,11 +6,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { evidenceFile } from './evidence-rows.mjs';
 import { followupControls } from './verifier-evidence.mjs';
 import { proposePlan } from './propose-plan.mjs';
-import { with4485, before4485, combinedPlan, verifyReleasePlan, earlierQualification, qualificationPlan, reconciledPlan, through4475, through4484, recordedPlan, verifyQualificationPlan } from './verify-release-plan.mjs';
+import { approvedPlan, localCandidate, verifyLocalCandidate, with4485, before4485, combinedPlan, verifyReleasePlan, earlierQualification, qualificationPlan, reconciledPlan, through4475, through4484, recordedPlan, verifyQualificationPlan } from './verify-release-plan.mjs';
 
+const additions4501 = ['4486', '4487', '4488', '4490', '4497', '4498', '4499', '4500', '4501'];
 function fixture(server = '17.0', plan = qualificationPlan) {
   const pending = plan.trim().split('\n').slice(1).map(line => line.split(',')[1]);
-  const filename = plan === recordedPlan ? 'rollback-through-4406.csv' :
+  const filename = plan === localCandidate ? 'rollback-local-160.csv' : plan === recordedPlan ? 'rollback-through-4406.csv' :
     plan === earlierQualification ? 'rollback-through-4462.csv' :
     plan === reconciledPlan ? 'rollback-through-4472.csv' :
     plan === through4475 ? 'rollback-through-4475.csv' :
@@ -120,7 +121,12 @@ test('retain the first reconciliation and refuse its receipts for the subsequent
 test('the qualification covers every release file from 4407 on, after the files of both earlier lists', () => {
   const later = readdirSync(new URL('../../../artifacts/api-server/src/migrations/', import.meta.url)).filter((f) => /^\d{4}_.*\.sql$/.test(f) && f >= '4407').sort();
   const current = qualificationPlan.trimEnd().split('\n').slice(1).map(line => line.split(',')[1]);
-  assert.deepEqual(current.filter((f) => f >= '4407'), later);
+  const candidate = localCandidate.trimEnd().split('\n').slice(1).map(line => line.split(',')[1]);
+  assert.deepEqual(candidate.filter((f) => f >= '4407'), later);
+  assert.deepEqual(candidate.filter(f => current.includes(f)), current);
+  assert.deepEqual(candidate.filter(f => !current.includes(f)).map(f => f.slice(0, 4)), additions4501);
+  assert.equal(new Set(candidate).size, 160);
+  assert.deepEqual(candidate, [...candidate].sort());
   const proposed = readFileSync(new URL('dec27-plan-proposal.csv', import.meta.url), 'utf8').trimEnd().split('\n').slice(1).map(line => line.split(',')[2]);
   assert.deepEqual(current.slice(0, proposed.length), proposed);
   assert.deepEqual(proposePlan(current).trimEnd().split('\n').map(row => row.slice(row.indexOf(',') + 1)),
@@ -246,8 +252,8 @@ test('the earlier 144-file list with 4485 at position 142 preserves the 143 earl
 const stylesAndDiscovery = ['4463', '4464', '4465', '4493', '4494', '4495', '4496'];
 
 test('the stamp and Discovery controls catch each change and return to the original verdict', () => {
-  assert.equal(followupControls.size, 68);
-  checkRehearsals('dec29-controls-4496.json', 151, followupControls.size, stylesAndDiscovery);
+  assert.equal(followupControls.size, 77);
+  checkRehearsals('dec29-controls-4496.json', 151, 68, stylesAndDiscovery);
 });
 
 test('the 151-file qualification preserves every earlier input, reversal and position relative to its peers', () => {
@@ -272,6 +278,25 @@ test('the 151-file qualification preserves every earlier input, reversal and pos
       const prefix = new RegExp(step.file.slice(0, 4));
       assert.throws(() => verifyQualificationPlan(run, altered), prefix);
       assert.throws(() => verifyReleasePlan(run, altered), prefix);
+    }
+  }
+});
+
+test('all nine additional files are checked on both engines and excluded from approval', () => {
+  checkRehearsals('dec29-controls-4501.json', 160, followupControls.size, additions4501);
+  const proposal = readFileSync(new URL('dec29-proposal-4501.csv', import.meta.url), 'utf8');
+  assert.equal(proposal.trimEnd().split('\n').map(l => l.slice(l.indexOf(',') + 1)).join('\n') + '\n', localCandidate);
+  for (const major of ['16.0', '17.0']) {
+    const [run, rollback] = fixture(major, localCandidate);
+    verifyLocalCandidate(run, rollback);
+    assert.throws(() => verifyReleasePlan(run, rollback, localCandidate), /Approved file list SHA-256/);
+    assert.throws(() => verifyLocalCandidate(run, rollback, approvedPlan), /Local candidate SHA-256/);
+    for (const number of additions4501) {
+      const step = rollback.steps.find(s => s.file.startsWith(number + '_'));
+      assert.deepEqual([step.outcome, step.left, step.receiptKept], ['ran', 0, false]);
+      step.receiptKept = true;
+      assert.throws(() => verifyLocalCandidate(run, rollback), new RegExp(number));
+      step.receiptKept = false;
     }
   }
 });

@@ -51,6 +51,10 @@ Reverse 4436 before 4435. The clean-clone reversal restores the prior claim body
 
 ## Local rehearsal in migration order
 
+The [December 29 local rehearsal](dec29-local-chain.json) used the current pair after 4434 and then the 50 later files through 4501. PostgreSQL 16.15 and 17.11 returned identical checksums for all 52 files. Both rehearsals reversed the pair, checked the original function, reapplied the chain and found zero pending entries on retry. The two extra files are held proposals outside the 160-file rehearsal and the approved 151 files. A synthetic run cannot establish a provider reconciliation or an actual pause.
+
+For repeat runs, set the cron database to the template when seeding. Restart the isolated server with the cron worker attached to postgres before cloning the template. Keep active jobs disabled throughout. The runner pins the exact ordered sequence after 4434 as well as the candidate manifest.
+
 Both receipt files below were made before the change that lets a sent request wait for its host. Their checksum for 4435 is that of the earlier text. The current text is pinned in manifest.csv. Repeat the rehearsal before relying on the receipts.
 
 The [reconciled 21-file chain](dec28-reconciled-chain.json) supersedes the earlier comparison for digests 4468–4470. The two private clones agreed on all 21 receipts. Both reversed the two recovery candidates and left zero files pending on retry. These results cover isolated qualification only. The release hold and the target and processor conditions remain open.

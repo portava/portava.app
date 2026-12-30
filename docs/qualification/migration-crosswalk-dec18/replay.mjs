@@ -356,7 +356,7 @@ if (VERIFY && result.completed && arm === 'shared-ci') {
     ['a grant changed outside the ledger', 'GRANT SELECT ON public.recommendations TO service_role', () => 'REVOKE SELECT ON public.recommendations FROM service_role'],
     ['a PR 827 feature switched on', `UPDATE public.feature_flags SET enabled = true WHERE flag = 'rab_verified_booking_commission'`, () => `UPDATE public.feature_flags SET enabled = false WHERE flag = 'rab_verified_booking_commission'`],
   ]) { psql(`${change};`); const v = verdict(); tamper[name] = { noticed: v.stops.filter((l) => !tamper.untouched.stops.includes(l)), result: v.result }; psql(`${undo()};`); }
-  // One object per follow-up, or its receipt for the two data-only changes.
+  // One object per follow-up, or the recorded checksum for data and replacement changes.
   for (const [file, [, change, undo]] of followupControls) { psql(`${change};`); const v = verdict(); tamper[file] = { noticed: v.stops.filter((l) => !tamper.untouched.stops.includes(l)), result: v.result }; psql(`${undo};`); }
   // Two roles that cannot see enough must be told to stop, not to review. Row security hides the
   // receipts from the first. The second reads them all, and may not read the other tables.
