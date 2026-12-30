@@ -311,6 +311,31 @@ describe("the trip's ideas follow only live claims that may be shown", () => {
     assert.equal((await ask("13")).event?.trigger, "initial", "the first answer that counts");
     assert.equal(kept(), 1);
   });
+  it("a direct future preview cannot replace the current portfolio when keep is omitted", async () => {
+    mock.timers.enable({ apis: ["Date"], now: NOW.getTime() });
+    try {
+      const { client, stored } = world({ claims: CLOSED });
+      const project = async (now: Date) => {
+        const result = await buildTripOpportunityProjection(client, TRIP, OWNER, { now, liveNow: liveTimeFor(now) });
+        assert.ok(result.ok, JSON.stringify(result));
+        await settled();
+        return result.projection;
+      };
+      const saved = () => stored.filter((r) => r.decision_type === "opportunity_portfolio").length;
+      assert.equal((await project(NOW)).event?.trigger, "initial");
+      assert.equal(saved(), 1);
+      mock.timers.tick(1000);
+      const preview = await project(new Date(at("13:30"))); // The closure expires at 13:00.
+      assert.equal(preview.event, null);
+      assert.equal(preview.notify.wouldNotify, false);
+      assert.equal(saved(), 1);
+      mock.timers.tick(1000);
+      assert.equal((await project(new Date())).event?.significance, "none");
+      assert.equal(saved(), 2);
+    } finally {
+      mock.timers.reset();
+    }
+  });
   it("a meeting point is not where a dangerous crowd was reported, and says when that could not be read", async () => {
     const meet = async (w: World) => {
       fresh();
