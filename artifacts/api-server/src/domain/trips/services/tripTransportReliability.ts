@@ -70,7 +70,7 @@ export function estimateTransportReliability(seg: ReliabilitySegment, signals: r
       if (s.kind === "taxi_demand_high" && TAXI_LIKE_MODES.has(mode)) {
         const v = s.estimate.value as TaxiDemandValue;
         const soon = !Number.isFinite(dep) || (dep >= now - SIX_HOURS && dep <= now + SIX_HOURS);
-        if (HIGH_DEMAND.has(String(v.condition)) && soon) { factors.push({ kind: "taxi_demand_high", delta: -0.25, detail: `taxi demand is ${v.condition} in ${v.zone} within six hours of departure` }); value -= 0.25; }
+        if (HIGH_DEMAND.has(String(v.condition)) && soon) { factors.push({ kind: "taxi_demand_high", delta: -0.25, detail: `taxi demand is ${v.condition} near ${v.zone} within six hours of departure` }); value -= 0.25; }
       }
       if (s.kind === "rain_arriving" && WEATHER_EXPOSED_MODES.has(mode)) {
         const v = s.estimate.value as RainArrivingValue;

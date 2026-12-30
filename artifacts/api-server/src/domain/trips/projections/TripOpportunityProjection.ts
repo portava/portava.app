@@ -13,7 +13,7 @@
  * 2. Candidates: the crew's saved ideas (trip_saved_places), with a place
  *    type, coordinates, and — for the ones that name a canonical place —
  *    closure.state / queue.wait / access.reservation from
- *    intel_state_snapshots. Dated hours can come only from a current
+ *    intel_state_snapshots, only claims that may be shown (TripLiveClaims). Dated hours can come only from a current
  *    canonical place review. A bookable slot is not a schedule.
  * 3. Goals (trip_goals), participants (accepted members), the viewer's
  *    position — the pulse's, read under §10 — as the origin when the

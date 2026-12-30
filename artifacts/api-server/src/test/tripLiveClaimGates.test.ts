@@ -29,21 +29,32 @@ const claim = (claim_type: string, value: Row, over: Row = {}): Row => ({
   observed_at: at("11:40"), computed_at: at("11:50"), expires_at: at("13:00"), conflict_state: "none", source_class: "firsthand_unverified", ...over,
 });
 
-interface World { flags?: Row[]; scopes?: Row[]; claims: Row[]; unreadable?: string[] }
+interface World { flags?: Row[]; scopes?: Row[]; claims: Row[]; unreadable?: string[]; tables?: Record<string, Row[]>; warningsUnreadable?: boolean }
 /** The trip with one saved place, and everything the server stores while it answers. */
 function world(w: World) {
   const tables: Record<string, Row[]> = {
     ...base(), trip_stages: [{ id: "st1", trip_id: TRIP, sequence: 1, starts_at: at("00:00", "12"), ends_at: at("23:59", "15") }],
     trip_saved_places: [{ id: "idea", trip_id: TRIP, user_id: OWNER, place_id: VENUE, place_name: "Le Bar", place_type: "park", lat: 48.86, lng: 2.36 }],
-    intel_state_snapshots: w.claims, intel_live_promoted_scopes: w.scopes ?? released(...ALL_TYPES),
+    intel_state_snapshots: w.claims, intel_live_promoted_scopes: w.scopes ?? released(...ALL_TYPES), ...w.tables,
   };
   tables.feature_flags = [...tables.feature_flags!, ...(w.flags ?? flagsOn(...LIVE_FLAGS))];
   const client = makeClient(tables, w.unreadable) as any;
   const stored: Row[] = [];
   const from = client.from.bind(client);
   client.from = (table: string) => table === "trip_decisions"
-    ? Object.assign(from(table), { insert: async (row: Row) => { stored.push(row); return { data: null, error: null }; } }) : from(table);
+    ? Object.assign(from(table), { insert: async (row: Row) => { stored.push(row); return { data: null, error: null }; } })
+    : table === "intel_state_snapshots" && w.warningsUnreadable ? warningsFail(from(table)) : from(table);
   return { client, stored };
+}
+/** The table as it is, except that the question for the warnings (it names its columns, with subject_id first) gets no answer. */
+function warningsFail(table: any) {
+  const select = table.select.bind(table);
+  table.select = (columns: string) => {
+    if (!columns.startsWith("subject_id")) return select(columns);
+    const answer: any = new Proxy({}, { get: (_t, k) => k === "then" ? (done: any) => done({ data: null, error: { message: "no answer" } }) : () => answer });
+    return answer;
+  };
+  return table;
 }
 const settled = () => new Promise((done) => setImmediate(done));
 async function pulseOf(w: World) {
@@ -116,6 +127,47 @@ describe("the trip pulse shows and stores only live claims that may be shown", (
       assert.deepEqual(pulse.signals, []);
       assert.deepEqual(said(JSON.stringify(pulse), /better now/g), []);
     }
+  });
+  it("nor does another report of the place, when the warning is not released, is from another zone or is less sure", async () => {
+    const danger = (over: Row = {}) => claim("crowd.level", { level: "unsafe_density" }, { id: "danger", ...over });
+    const busyElsewhere = claim("crowd.level", { level: "busy" }, { id: "z2", zone_id: "z2", confidence: 0.95 });
+    const both = [...released(...ALL_TYPES), { scope_key: "z2|crowd.level", expires_at: null, withdrawn_at: null }];
+    for (const [why, w] of [
+      ["only the trajectory is released", { claims: [danger(), claim("crowd.trajectory", { trajectory: "building" })], scopes: released("crowd.trajectory") }],
+      ["the warning is from a zone that is not released", { claims: [danger({ zone_id: "z9" }), ...BUSY] }],
+      ["the busy report is surer", { claims: [danger(), busyElsewhere], scopes: both }],
+    ] as Array<[string, World]>) {
+      fresh();
+      const { pulse } = await pulseOf(w);
+      assert.deepEqual(pulse.signals, [], why);
+      assert.deepEqual(said(JSON.stringify(pulse), /better now/g), [], why);
+      fresh();
+      const { first } = await ideasOf(w);
+      assert.deepEqual(said(JSON.stringify(first), /EXPERIENCE_UNSAFE_DENSITY|EXPERIENCE_BETTER_NOW/g), ["EXPERIENCE_UNSAFE_DENSITY"], `${why}: one reason, and not its opposite as well`);
+    }
+    assert.equal((await pulseOf({ claims: [danger({ privacy_eligible: false, source_count: 1 }), ...BUSY.slice(1)] })).pulse.signals.length, 1, "a warning that the privacy gate holds back changes nothing");
+  });
+  it("a place with such a warning is no shelter from the rain either", async () => {
+    const rain = { weather_cache: [{ destination: "Paris", date_key: "2026-09-13", fetched_at: at("11:00"), forecasts_json: [{ date: "2026-09-13", precipMm: 9, weatherCode: 61, summary: "rain" }] }] };
+    const walk = { trip_plan_items: [{ id: "walk", trip_id: TRIP, creator_id: OWNER, title: "Walking tour", category: "tour", status: "confirmed", starts_at: at("15:00"), ends_at: at("17:00") }] };
+    const shelter = async (claims: Row[]) => {
+      fresh();
+      const { pulse } = await pulseOf({ claims, tables: { ...rain, ...walk, trip_saved_places: [{ id: "idea", trip_id: TRIP, user_id: OWNER, place_id: VENUE, place_name: "Le Musee", place_type: "museum", lat: 48.86, lng: 2.36 }] } });
+      return pulse.signals.flatMap((s) => s.effects).filter((e) => e.kind === "fallback_opportunity").map((e) => e.subjectIds);
+    };
+    assert.deepEqual(await shelter([]), [["idea"]]);
+    assert.deepEqual(await shelter([claim("crowd.level", { level: "unsafe_density" })]), [[]]);
+  });
+  it("warnings that cannot be read are UNREAD, and no crowd recommends a place meanwhile", async () => {
+    const { pulse } = await pulseOf({ claims: BUSY, warningsUnreadable: true });
+    assert.deepEqual(pulse.signals, []);
+    assert.equal(pulse.sources.find((s) => s.name === "intel_state_snapshots")!.status, "unread");
+  });
+  it("what is said about taxis names the place, and not its number", async () => {
+    const { pulse } = await pulseOf({ claims: [claim("transit.condition", { condition: "disrupted" })], tables: { trip_commitments: [{ id: "c1", trip_id: TRIP, type: "dinner", status: "confirmed", starts_at: at("15:00"), required_arrival_at: at("15:00"), title: "Dinner" }] } });
+    assert.deepEqual(pulse.signals.map((s) => s.kind), ["taxi_demand_high"]);
+    assert.match(pulse.signals[0]!.effects[0]!.detail, /Le Bar/);
+    assert.deepEqual(said(JSON.stringify(pulse.signals.map((s) => s.effects.map((e) => e.detail))), new RegExp(VENUE, "g")), []);
   });
   it("a conflict lowers the confidence", async () => {
     const { pulse } = await pulseOf({ claims: BUSY.map((c) => ({ ...c, conflict_state: "contextualized" })) });
