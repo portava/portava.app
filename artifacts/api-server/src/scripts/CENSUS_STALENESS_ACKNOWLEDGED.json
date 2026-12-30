@@ -1122,7 +1122,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "a9c4e31dfa00139e828c8912c6d867afbc0ef48a",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "8ca34b4c5ebb835c96ddd152c15e0b99d6c7765b",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "21e88760561dda47b7c1b5efebf1eafa0730f18e",
-        "artifacts/api-server/package.json": "386204c1e969d1dbedf1553b974ddad6f34ebf32",
+        "artifacts/api-server/package.json": "cd7094b352c5b58743d27581d9b908ded2ffe0c3",
         "travel-buddy-standalone/app/search.tsx": "9177d1e3e0dd4bdc6c5df3f8dfea06942da70e84",
         "artifacts/api-server/src/routes/compass.ts": "4479949231c14978ec88e9017c2ee56b0fa2ae80",
         "artifacts/api-server/src/routes/discovery.ts": "4d5b82a346e8abea07d659e8aa4a2ca9775be57f",
@@ -1436,7 +1436,8 @@
       "reviewDec30LiveClaimRead": "Discovery still distinguishes an unreadable subject from an empty list of released claims. The shared cache can delay recognition of a remote withdrawal. The \u00a794 assessment of A07 stands.",
       "reviewDec30JoinedSources": "Registration and cleanup changes concern the test harness. The joined trend fixture retains the measured window. Ordered traveller checks, section timestamps and a fresh read for new Layover cards leave the existing eligibility, attribution and failure rules intact.",
       "reviewDec30CompassTrips": "The Compass route removes text markers from action labels. Traveller admission, ordering and scoring are unchanged. The checker now watches the live claim regression suite in Trips only.",
-      "reviewDec30TelegraphScope": "The shared freshness checker adds the Telegraph badge hook and its test. The Discovery source list, grade rules and release gates are unchanged."
+      "reviewDec30TelegraphScope": "The shared freshness checker adds the Telegraph badge hook and its test. The Discovery source list, grade rules and release gates are unchanged.",
+      "reviewDec30RoamSeats": "The optional Roam seat harness runs without the reserved reference. It labels the comparisons it omits and uses a synthetic city model. The original command, joined test registrations, Discovery grades and release gates are unchanged."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
