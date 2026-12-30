@@ -4506,7 +4506,9 @@
         "artifacts/api-server/src/lib/media/generation/worker.ts": "920b520abbc1e7031fb877db7a333a4e3917e0a5",
         "artifacts/api-server/src/lib/media/mediaProcessingWorker.ts": "a7ae6cbb49eb4305aacc188f0bc0cc4e9e2b7110",
         "artifacts/api-server/src/lib/media/pendingUploadSweepScheduler.ts": "7a850308d8022620557b9fcf71d48c9858374188",
-        "artifacts/api-server/src/test/db/mediaDerivativeQueue.db.test.ts": "5140c81b2b4edfac293727f9425519d1c3e40710"
+        "artifacts/api-server/src/test/db/mediaDerivativeQueue.db.test.ts": "5140c81b2b4edfac293727f9425519d1c3e40710",
+        "artifacts/api-server/src/lib/media/adaptive/service.ts": "7d0a4e4fbd60f099f9e4951eee55e6a1f57c7d3b",
+        "artifacts/api-server/src/test/mediaAdaptive.test.ts": "b596d5a0c1480e5c5df1ad379f09e117e4629d44"
       },
       "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place.",
       "review20261113Activation": {
@@ -4727,7 +4729,8 @@
       "reviewDec29Client": "The sharing tests keep an opening bound to its item, including a dismissal or a change of follow status. They add no delivery channel.",
       "reviewDec29Local160": "CI checks the runner digest and demands 18 additional database suites. The registration test counts that expansion. Media readers and writes are unchanged.",
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. Shutdown limits jobs, new claims and publications, with a leased generation delivery kept open for acknowledgement. Database flag cleanup and CI registration supply fixture evidence. Live page validation, the root browser host and messaging changes preserve asset access, location disclosure and playback rules.",
-      "reviewDec30FullSuites": "At b00c01274b the test inventory missed the authorization catalog comparison. The updated registration test checks all three catalog suites before a snapshot restore and verifies failure propagation. It changes no media jobs, access decisions or policy predicates."
+      "reviewDec30FullSuites": "At b00c01274b the test inventory missed the authorization catalog comparison. The updated registration test checks all three catalog suites before a snapshot restore and verifies failure propagation. It changes no media jobs, access decisions or policy predicates.",
+      "reviewDec30AdaptivePublication": "At 238b9a3d98 a periodic staging scan could cross the output rename. The worker now waits for the scan and checks final disk usage before the move, retaining source and lease checks on both sides. The new tests exercise the rename and short encodes. MD277 still needs rollout and playback evidence."
     },
     {
       "census": "census-sensing.md",
@@ -12743,7 +12746,6 @@
     "artifacts/api-server/src/lib/media/adaptive/handler.ts": "2fcd1322433f410a298b8e42c473cad06b6c2cb1",
     "artifacts/api-server/src/lib/media/adaptive/jobs.ts": "e651e58ed49de58d3b2bed1e76eb2280c6a13665",
     "artifacts/api-server/src/lib/media/adaptive/runtime.ts": "6a4943e0fe7915057daea3af39ebd2fcbd43a763",
-    "artifacts/api-server/src/lib/media/adaptive/service.ts": "855b9926f7b854cdd1b7ae33f185adff19be7cda",
     "artifacts/api-server/src/lib/media/adaptive/types.ts": "716b64e0726097b6264d80c1c53cffff8e863d50",
     "artifacts/api-server/src/lib/media/captions/configuredSubtitleTranslationHandler.ts": "c5ac5077f904beeb18b311d1162fd5d2384b3ba5",
     "artifacts/api-server/src/lib/media/captions/deepgramCaptionTranscriber.ts": "191f9104d6c3fd477cbf443e9f23d367bc3cfe09",
@@ -14010,7 +14012,6 @@
     "artifacts/api-server/src/test/mediaAccessFailClosed.test.ts": "219d073866cdf5fb65602e9d709c62a32f14025d",
     "artifacts/api-server/src/test/mediaActionsCompass.test.ts": "42c8d1fe4e90694dfdd652176eabb5678f59775a",
     "artifacts/api-server/src/test/mediaActionsSection21.test.ts": "d222ea0d2dc01faf4a3b88cb79b03838d91eb7dd",
-    "artifacts/api-server/src/test/mediaAdaptive.test.ts": "95f2d71720049d19662b85520b19576599b4cee3",
     "artifacts/api-server/src/test/mediaAdaptiveArtifacts.test.ts": "df14c65818fbfcd0fa98095c1b95a4205d0e0c84",
     "artifacts/api-server/src/test/mediaAdaptiveEncoding.real.test.ts": "01f0035869fe37104d250e9bcdceae55a6ecb4ea",
     "artifacts/api-server/src/test/mediaAssetSourceDeclared.test.ts": "b779db268fbf6dd86337d03b838a7801870ee486",

@@ -215,6 +215,36 @@ for (const when of ["beforeStart", "afterDownload", "afterEncode", "beforePublis
   });
 }
 
+test("the staging monitor stops before publication moves the output directory", async t => {
+  const context = await fixture();
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const lease = t.mock.method(context.job, "isCurrent");
+  const commit = AdaptiveArtifacts.prototype.commit;
+  let checksAtMove = 0;
+  t.mock.method(AdaptiveArtifacts.prototype, "commit", async function (
+    this: AdaptiveArtifacts, ...args: Parameters<typeof commit>
+  ) {
+    const directory = await commit.apply(this, args);
+    checksAtMove = lease.mock.callCount();
+    // Simulate a slow directory sync after rename. The old staging path is gone.
+    t.mock.timers.tick(500);
+    assert.equal(lease.mock.callCount(), checksAtMove);
+    return directory;
+  });
+  await context.processor.processJob(context.job);
+  assert.ok(checksAtMove > 0);
+  assert.ok(lease.mock.callCount() > checksAtMove, "the lease is checked again after the move");
+});
+
+test("a short encode still checks the final staging budget before publication", async t => {
+  const context = await fixture();
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  t.mock.method(AdaptiveArtifacts.prototype, "withinBudget", async () => false);
+  await assert.rejects(context.processor.processJob(context.job), /budget/);
+  assert.deepEqual(await readdir(join(context.root, "outputs")), []);
+  assert.deepEqual(await readdir(join(context.root, "staging")), []);
+});
+
 test("lost lease publication CAS cleans unpublished output, preserves retry capability", async () => {
   const context = await fixture();
   context.state.losePublish = true;
