@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import { computeNeighborhoodPulse, MIN_PULSE_SUBJECTS, type PulseSnapshotInput } from "../lib/intelPulse.js";
 import intelReadModelsRouter from "../routes/intelReadModels.js";
 import { _setTestClient } from "../lib/http.js";
+import { _clearPromotedScopeCache } from "../lib/liveClaimRead.js";
 import { mountRouterApp, type ProjectionApp } from "./helpers/fakeMapDb.js";
 import { makeOracle, type Row } from "./helpers/postgrestOracle.js";
 
@@ -169,6 +170,8 @@ describe("GET /v1/neighborhoods/:id/pulse — the version stands for the distrib
     privacy_eligible: true, conflict_state: "none",
   });
 
+  const released = (scope_key: string, over: Row = {}): Row => ({ scope_key, promoted_at: at("12:00"), expires_at: null, withdrawn_at: null, ...over });
+
   let app: ProjectionApp | null = null;
   before(() => { mock.timers.enable({ apis: ["Date"], now: new Date(at("20:30")) }); });
   after(async () => { mock.timers.reset(); await app?.close(); _setTestClient(null, false); });
@@ -181,23 +184,32 @@ describe("GET /v1/neighborhoods/:id/pulse — the version stands for the distrib
     return { status: res.status, etag: res.headers.get("etag"), pulse: text === "" ? null : JSON.parse(text).pulse };
   }
 
-  it("gives the new distribution to a client that holds the old one, though the count and the newest report are the same", async () => {
-    // The third venue has the newest report, and keeps it to the end.
-    const [first, second, third] = [venue(1, "quiet", "20:10"), venue(2, "quiet", "20:12"), venue(3, "busy", "20:25")];
+  /** The neighborhood with these venues and released scopes, served by the real route. */
+  async function neighborhood(venues: Row[], scopes: Row[] = [released("|crowd.level")], failReads: Record<string, { code: string; message: string }> = {}) {
+    await app?.close();
+    _clearPromotedScopeCache();
     const on = ["intel_live_label_crowd", "intel_claim_projection_crowd", "intel_capture_quick_signal", "intel_limited_live"];
     const db = makeOracle({
+      failReads,
       tables: {
         profiles: [{ id: VIEWER, account_status: "active" }],
         user_account_states: [],
         feature_flags: [...on.map((flag) => ({ flag, enabled: true })), { flag: "disable_intel_live_labels", enabled: false }],
-        places: [first, second, third].map((v) => ({
+        places: venues.map((v) => ({
           id: v.subject_id, neighborhood: "an-thuong", moderation_status: "visible", merged_into_place_id: null,
         })),
-        intel_state_snapshots: [first, second, third],
+        intel_state_snapshots: venues, intel_live_promoted_scopes: scopes,
       },
     });
     db.client.auth.getUser = async () => ({ data: { user: { id: VIEWER } }, error: null });
     app = await mountRouterApp(intelReadModelsRouter, db.client, { token: TOKEN, userId: VIEWER });
+    return db;
+  }
+
+  it("gives the new distribution to a client that holds the old one, though the count and the newest report are the same", async () => {
+    // The third venue has the newest report, and keeps it to the end.
+    const [first, second, third] = [venue(1, "quiet", "20:10"), venue(2, "quiet", "20:12"), venue(3, "busy", "20:25")];
+    const db = await neighborhood([first, second, third]);
 
     const held = await get();
     assert.equal(held.status, 200);
@@ -217,5 +229,38 @@ describe("GET /v1/neighborhoods/:id/pulse — the version stands for the distrib
     assert.equal(next.status, 200, "one more venue has filled up");
     assert.deepEqual(next.pulse, { exposable: true, reason: "ok", subjectCount: 3, levels: { quiet: 1, busy: 2 } });
     assert.equal((await get(next.etag)).status, 304);
+  });
+
+  const NOTHING = { exposable: false, reason: "no_data", subjectCount: 0, levels: {} };
+  const three = () => [venue(1, "quiet", "20:10"), venue(2, "quiet", "20:12"), venue(3, "busy", "20:25")];
+  for (const [why, scopes] of [
+    ["was never released", []],
+    ["was released for another kind of report only", [released("|queue.wait")]],
+    ["was withdrawn", [released("|crowd.level", { withdrawn_at: at("20:29") })]],
+    ["has a release that ended", [released("|crowd.level", { expires_at: at("20:29") })]],
+  ] as Array<[string, Row[]]>) {
+    it(`counts no venue whose scope ${why}`, async () => {
+      await neighborhood(three(), scopes);
+      const { status, pulse } = await get();
+      assert.equal(status, 200);
+      assert.deepEqual(pulse, NOTHING);
+    });
+  }
+
+  it("counts only the venues of the released zones, and the floor holds for what is left", async () => {
+    const inZone = (zone: string) => [1, 2, 3].map((n) => ({ ...venue(n, "busy", "20:10"), zone_id: zone }));
+    const other = [4, 5].map((n) => ({ ...venue(n, "quiet", "20:12"), zone_id: "z2" }));
+    await neighborhood([...inZone("z1"), ...other], [released("z1|crowd.level")]);
+    assert.deepEqual((await get()).pulse, { exposable: true, reason: "ok", subjectCount: 3, levels: { busy: 3 } });
+    await neighborhood([...inZone("z1"), ...other], [released("z2|crowd.level")]);
+    const few = await get();
+    assert.deepEqual([few.pulse.exposable, few.pulse.reason, few.pulse.levels], [false, "below_threshold", {}]);
+  });
+
+  it("an unreadable list of released scopes is an error, not a quiet neighborhood", async () => {
+    await neighborhood(three(), [], { intel_live_promoted_scopes: { code: "57014", message: "canceling statement due to statement timeout" } });
+    const { status, pulse } = await get();
+    assert.equal(status, 500);
+    assert.equal(pulse, undefined, "no pulse is told");
   });
 });

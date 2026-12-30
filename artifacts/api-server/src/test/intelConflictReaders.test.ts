@@ -290,7 +290,7 @@ function pulseWorld(snapshots: Array<Record<string, unknown>>): FakeState {
       { id: "p3", neighborhood: NEIGHBORHOOD },
       { id: "p4", neighborhood: NEIGHBORHOOD },
     ],
-    intel_state_snapshots: snapshots,
+    intel_state_snapshots: snapshots, intel_live_promoted_scopes: [{ scope_key: "|crowd.level" }],
   };
 }
 
@@ -356,7 +356,7 @@ describe("GET /v1/neighborhoods/:id/pulse — the route reads the state, not jus
 
   it("SELECTS conflict_state — pinned in source, since the fake ignores projection", () => {
     const src = readFileSync(join(HERE, "../routes/intelReadModels.ts"), "utf8");
-    const select = src.match(/\.select\("subject_id, claim_type[^"]*"\)/)?.[0] ?? "";
+    const select = src.match(/\.select\("subject_id, zone_id, claim_type[^"]*"\)/)?.[0] ?? "";
     assert.ok(select.includes("conflict_state"), `the pulse select must read conflict_state: ${select}`);
   });
 });

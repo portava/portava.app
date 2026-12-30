@@ -692,6 +692,12 @@ async function loadPromotedScopes(sc: any, now: Date): Promise<Set<string> | nul
   return rows && new Set(rows.filter((r) => isPromotedScopeActive(r, now.getTime())).map((r) => r.scope_key));
 }
 
+/** Of these snapshots, the ones whose scope is released at `now`; null when the list could not be read. For a reader that counts snapshots itself. */
+export async function onlyReleasedScopes<T extends { zone_id?: unknown; claim_type?: unknown }>(sc: any, snapshots: readonly T[], now: Date): Promise<T[] | null> {
+  const released = await loadPromotedScopes(sc, now);
+  return released && snapshots.filter((s) => released.has(`${s.zone_id ?? ""}|${s.claim_type}`));
+}
+
 /**
  * A withdrawal carries the time at which it began, by the clock of the server that ran it. Until it is through, the scope
  * still reads as released, so an answer that was built up to this long after that time may still rest on it.
