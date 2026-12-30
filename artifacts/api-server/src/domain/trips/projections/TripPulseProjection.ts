@@ -47,7 +47,7 @@ import {
   type CrowdRisingValue, type RainArrivingValue, type TaxiDemandValue, type EventDelayedValue, type FriendNearbyValue,
   type GeoPoint, type AttentionState,
 } from "../services/TripSignals.js";
-import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
+import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js"; import { readTripLiveClaims } from "../services/TripLiveClaims.js";
 import { readTripPlaceCatalogIds } from "../services/TripPlaceCatalogIds.js"; import { takesPartInTrip } from "../invariants/tripMembership.js"; import { estimateTransportReliability, type ReliabilityEstimate } from "../services/tripTransportReliability.js";
 import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js"; import { isLayoverRow, isSomebodyElsesLayover } from "../policies/layoverInPlan.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { readCrewPlaces } from "../../../services/hiddenGems/gemPlanItems.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { daysOf, momentsTold } from "../services/PlanItemTime.js"; import { goalsVisibleTo } from "../policies/tripGoalVisibility.js";
@@ -221,27 +221,27 @@ export async function buildTripPulseProjection(
   if (subjectIds.length === 0) {
     sources.push({ name: "intel_state_snapshots", status: unread ? "unread" : "ok", observations: 0, detail: unread ?? "no saved idea names a canonical place; nothing to look up" });
   } else {
-    const { data: snaps, error: snapErr } = await sc
-      .from("intel_state_snapshots")
-      .select("subject_id, zone_id, claim_type, value, confidence, observed_at, expires_at, conflict_state, source_count")
-      .in("subject_id", subjectIds)
-      .in("claim_type", [...PULSE_CLAIM_TYPES])
-      .gt("expires_at", nowIso);
-    if (snapErr) {
-      sources.push({ name: "intel_state_snapshots", status: "unread", observations: 0, detail: snapErr.message });
+    // A signal says what a claim says, and so does the reason for a dropped one.
+    // Both go to the crew, to Compass and into the ledger, so only claims that
+    // may be shown are read.
+    const live = await readTripLiveClaims(sc, subjectIds, PULSE_CLAIM_TYPES, now);
+    if (live.status === "off") {
+      sources.push({ name: "intel_state_snapshots", status: unread ? "unread" : "no_source", observations: 0, detail: unread ?? "live reports are not switched on" });
+    } else if (live.status === "unread") {
+      sources.push({ name: "intel_state_snapshots", status: "unread", observations: 0, detail: "the live reports could not be read" });
     } else {
-      const rows = ((snaps ?? []) as any[]);
+      const rows = live.claims;
       sources.push({ name: "intel_state_snapshots", status: unread ? "unread" : "ok", observations: rows.length, detail: unread });
-      const obsOf = (r: any) => ({
-        confidence: (typeof r.confidence === "number" ? r.confidence : 0.5) * (r.conflict_state ? 0.5 : 1),
-        sourceClass: "firsthand_unverified" as const, observedAt: String(r.observed_at), expiresAt: String(r.expires_at),
+      const obsOf = (r: (typeof rows)[number]) => ({
+        confidence: (r.confidence ?? 0.5) * ((r.conflictState ?? "none") === "none" ? 1 : 0.5),
+        sourceClass: r.sourceClass, observedAt: r.observedAt, expiresAt: r.expiresAt,
       });
       // crowd: level and trajectory are two claim types about one subject; one signal per subject.
       const bySubject = new Map<string, any[]>();
-      for (const r of rows) { const l = bySubject.get(String(r.subject_id)) ?? []; l.push(r); bySubject.set(String(r.subject_id), l); }
+      for (const r of rows) { const l = bySubject.get(r.subjectId) ?? []; l.push(r); bySubject.set(r.subjectId, l); }
       for (const [subjectId, rs] of bySubject) {
-        const levels = rs.filter((r) => r.claim_type === "crowd.level");
-        const trajectories = rs.filter((r) => r.claim_type === "crowd.trajectory");
+        const levels = rs.filter((r) => r.claimType === "crowd.level");
+        const trajectories = rs.filter((r) => r.claimType === "crowd.trajectory");
         if (levels.length > 0 || trajectories.length > 0) {
           const level = estimateFromObservations(levels.map((r) => ({ value: scalar(r.value, ["level"]) ?? "unknown", ...obsOf(r) })), { now: nowMs });
           const traj = estimateFromObservations(trajectories.map((r) => ({ value: scalar(r.value, ["trajectory"]) ?? "unknown", ...obsOf(r) })), { now: nowMs });
@@ -254,7 +254,7 @@ export async function buildTripPulseProjection(
             fallbackUsed: (level?.fallbackUsed ?? false) || (traj?.fallbackUsed ?? false),
           } });
         }
-        const events = rs.filter((r) => r.claim_type === "event.status");
+        const events = rs.filter((r) => r.claimType === "event.status");
         if (events.length > 0) {
           const est = estimateFromObservations(events.map((r) => ({
             value: { eventId: subjectId, status: scalar(r.value, ["status", "state"]) ?? "unknown",
@@ -264,10 +264,10 @@ export async function buildTripPulseProjection(
           })), { now: nowMs });
           if (est) signals.push({ kind: "event_delayed", subjectId, estimate: est });
         }
-        const transit = rs.filter((r) => r.claim_type === "transit.condition");
+        const transit = rs.filter((r) => r.claimType === "transit.condition");
         if (transit.length > 0) {
           const est = estimateFromObservations(transit.map((r) => ({
-            value: { zone: String(r.zone_id ?? subjectId), condition: scalar(r.value, ["condition", "state", "status"]) ?? "unknown" } as TaxiDemandValue,
+            value: { zone: subjectId, condition: scalar(r.value, ["condition", "state", "status"]) ?? "unknown" } as TaxiDemandValue,
             ...obsOf(r),
           })), { now: nowMs });
           if (est) signals.push({ kind: "taxi_demand_high", subjectId, estimate: est });

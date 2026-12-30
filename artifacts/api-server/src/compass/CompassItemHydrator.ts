@@ -476,7 +476,7 @@ import { postPlaceMark, postPlaceWithheldFrom, postRowForViewer, postTownWithhel
 import { choiceSlug } from "../lib/compassChoices.js"; import { isLiveOffer, withoutStoppedOffers } from "../lib/buddyOfferAudience.js";
 import { budgetStyleOf, writtenHashtags } from "../lib/recommendationChoices.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 import { fetchCompassFlags } from "./flags.js"; import { heldBackByOperator, type NamedPlace } from "./CompassLaunchRegions.js"; import { inGoodStanding, type Standing } from "./CompassItemStanding.js";
-import { attendedEvent, isGovernedBySafeReturn, offeredDuring, readSafetyAttention, type Attended, type SafetyAttentionReading } from "./CompassSafetyAttention.js";
+import { livePageStillStands } from "../lib/liveClaimRead.js"; import { attendedEvent, isGovernedBySafeReturn, offeredDuring, readSafetyAttention, type Attended, type SafetyAttentionReading } from "./CompassSafetyAttention.js";
 
 /**
  * An audience revision cannot tell us that an author just withdrew a post.
@@ -486,8 +486,8 @@ import { attendedEvent, isGovernedBySafeReturn, offeredDuring, readSafetyAttenti
  * lift this page gave them, off since, and an operator who switched off a kind,
  * a country or a city (CompassLaunchRegions), and an account that was closed or a
  * place that a moderator withheld since (CompassItemStanding), and a Safe Return
- * session that began since and withholds a row (CompassSafetyAttention). `safeReturn`
- * is that state for a caller who has just built the page under it.
+ * session that began since and withholds a row (CompassSafetyAttention), and a release of live claims that ended. `safeReturn`
+ * is the state of that session for a caller who has just built the page under it.
  */
 export async function currentCompassSources(
   db: SupabaseClient, viewer: string, page: unknown,
@@ -519,7 +519,7 @@ export async function currentCompassSources(
     Date.parse(row.starts_at) > Date.now();
   const suggested: About[] = [], lifted: About[] = [], ranked: Array<NamedPlace & Attended> = [], standing: Standing[] = [], ahead: Attended[] = []; let reading = safeReturn;
   const mayStay = async (rows: Attended[]) => !rows.some(isGovernedBySafeReturn) || ((reading ??= await readSafetyAttention(db, viewer)).consulted && offeredDuring(reading, rows, (row) => row).length === rows.length);
-  function checkPage(value: Row) {
+  let liveReadAt: string | undefined; function checkPage(value: Row) { liveReadAt ??= value.liveReadAt ?? value.pipelineMeta?.liveConstraints?.readAt;
     for (const section of value.sections) for (const {item} of section.items) {
       ranked.push(item);
       if (item.type !== "hidden_gem") standing.push({ type: item.type, ownerId: item.authorId, communityPlaceId: item.type === "place" ? item.data.id : undefined });
@@ -586,7 +586,7 @@ export async function currentCompassSources(
         default: return false;
       }
     }
-    if (ranked.length > 0) {
+    if (liveReadAt && !await livePageStillStands(db, liveReadAt)) return false; if (ranked.length > 0) {
       const { flags, ok } = await fetchCompassFlags(db);
       if (!ok || ranked.some((item) => heldBackByOperator(flags, item))) return false;
     }

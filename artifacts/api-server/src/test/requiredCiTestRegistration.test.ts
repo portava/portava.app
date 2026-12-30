@@ -212,9 +212,11 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   // The Buddy booking chat suite (4405) joined on 2026-12-18, the checkout's Safe Return check-in on 2026-12-24.
   // The end time of a location share (4450), the release of an interrupted deletion (4455) and the trip chat for every role (4443) joined on 2026-12-27.
   // On 2026-12-29 the 18 suites that prove 4473 to 4492, and what a server has to do with and without them.
+  // On 2026-12-30 the suite that proves that a stopped clean-up leaves no account and no changed switch to the next suite.
   const databaseFiles = [...files].filter(file => file.startsWith("src/test/db/"));
   const raceFiles = [...files].filter(file => !file.startsWith("src/test/db/"));
-  assert.equal(databaseFiles.length, 149);
+  assert.equal(databaseFiles.length, 150);
+  assert.ok(files.has("src/test/db/leavesNothingBehind.db.test.ts"));
   assert.ok(files.has("src/test/db/trailDraftCancellationRemoval.db.test.ts"));
   assert.ok(files.has("src/test/db/auditSchemaDecisionOne.db.test.ts"));
   assert.ok(files.has("src/test/db/hostedStructureChecks.db.test.ts"));

@@ -26,7 +26,7 @@ import { THREAD_ALLOWED_STATUSES } from "../../lib/rentBuddyBookingStatus.js";
 import { _resetRateLimit } from "../../lib/rateLimit.js";
 import { sendDueEndingNotices } from "../../lib/rentBuddyEndingNotices.js";
 import { _setTestServiceClient } from "../../lib/supabase.js";
-import { HAVE_DB, LOCAL_DB_URL, asUser, exec, psql, rows, scalar, seedUser } from "./localDb.js";
+import { HAVE_DB, LOCAL_DB_URL, asUser, atEnd, exec, idList, keepFlags, psql, rows, scalar, seedUser } from "./localDb.js";
 import { lit, makeBridge, type Bridge, type BridgeEngine } from "./postgrestSqlBridge.js";
 
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
@@ -86,11 +86,11 @@ let atStart: Map<string, string> | undefined;
 let stampsBefore: string[] = [], queueBefore: string[] = [], drainedBefore = false;
 
 /** Removes everything this file made, whichever test failed. Suites that copy the whole database refuse to start while anybody is left. */
-function clear(): void {
-  if (seeded.length === 0) return;
-  const who = seeded.map((id) => `'${id}'`).join(",");
+const clear = () => exec(removal(), { single: true });
+function removal(): string {
+  const who = idList(seeded);
   const bookings = `SELECT b.id FROM public.rent_buddy_bookings b JOIN public.rent_buddy_profiles p ON p.id=b.buddy_id WHERE p.user_id IN (${who})`;
-  exec([
+  return [
     // The payment records refuse every deletion, and would stay without a name when the person goes.
     "SET LOCAL session_replication_role = replica;",
     `DELETE FROM public.rent_buddy_payment_recipients WHERE party_id IN (SELECT id FROM public.payment_parties WHERE profile_id IN (${who}));`,
@@ -109,7 +109,7 @@ function clear(): void {
     `DELETE FROM public.rent_buddy_safety_events WHERE booking_id IN (${bookings});`,
     `DELETE FROM public.rent_buddy_bookings WHERE id IN (${bookings});`,
     `DELETE FROM auth.users WHERE id IN (${who});`,
-  ].join("\n"), { single: true });
+  ].join("\n");
 }
 
 /** One more booking between the same two people, on its own day. */
@@ -156,6 +156,8 @@ describe("the chat of a Buddy booking", { skip }, () => {
     stampsBefore = rows<{ id: string }>("SELECT id::text FROM public.universal_stamp_catalog").map((r) => r.id);
     queueBefore = rows<{ id: string }>("SELECT id::text FROM public.stamp_generation_queue").map((r) => r.id);
     drainedBefore = rows("SELECT 1 FROM public.job_health WHERE job='telegraphOutboxDrain'").length > 0;
+    atEnd("the bookings and their chats", removal);
+    keepFlags("telegraph_history_bound_enabled"); // should a case fail to put it back
     bridge = makeBridge(engine, { url: "https://booking-chat.invalid", tokens: () => people });
     bridge.faults.push(({ method, target, params }) =>
       method === "GET" && target === "feature_flags" && params.get("flag") === "eq.rent_buddy_enabled"

@@ -22,7 +22,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import { HAVE_DB, command, deleteUser, exec, kernel, psql, scalar, seedUser } from "./localDb.ts";
+import { HAVE_DB, command, deleteUser, exec, keepFlags, kernel, psql, scalar, seedUser } from "./localDb.ts";
 
 const SKIP = HAVE_DB ? false : "LOCAL_DB_URL not set — scripts/local-db/up.sh provides one";
 
@@ -57,10 +57,9 @@ describe("3727: trip_plan_item_audience, the selection arm and the client never-
   const selected = () => exec(`SELECT member_id FROM public.trip_plan_item_audience WHERE plan_item_id = '${sail}' ORDER BY member_id;`);
   const sees = (uid: string, item = sail) => viewAs(uid, `SELECT id FROM public.trip_plan_items WHERE id = '${item}';`).includes(item);
 
-  let flagWas: string | null = null;
   before(() => {
     // The switch (seeded FALSE by 3727) gates the selection arm; this suite turns it ON and restores it after.
-    flagWas = scalar("SELECT enabled::text FROM public.feature_flags WHERE flag = 'trip_plan_selected_participants_enabled';");
+    keepFlags("trip_plan_selected_participants_enabled");
     exec("UPDATE public.feature_flags SET enabled = TRUE WHERE flag = 'trip_plan_selected_participants_enabled';");
     organizer = seedUser("tpa_org");
     ana = seedUser("tpa_ana");
@@ -83,7 +82,6 @@ describe("3727: trip_plan_item_audience, the selection arm and the client never-
   });
 
   after(() => {
-    exec(`UPDATE public.feature_flags SET enabled = ${flagWas === "true" ? "TRUE" : "FALSE"} WHERE flag = 'trip_plan_selected_participants_enabled';`);
     exec(`DELETE FROM public.trip_plan_items WHERE trip_id = '${tripId}';`);
     for (const u of [organizer, ana, ben, cleo, outsider]) if (u) deleteUser(u);
   });

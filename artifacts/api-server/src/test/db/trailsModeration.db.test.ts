@@ -20,7 +20,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
 import { randomUUID } from "node:crypto";
-import { HAVE_DB, exec, scalar, rows, seedUser } from "./localDb.js";
+import { HAVE_DB, exec, keepFlags, scalar, rows, seedUser } from "./localDb.js";
 import { makeTrailBridge } from "./trailPostgrestBridge.js";
 import { _setTestClient, _clearTestClient } from "../../lib/http.js";
 import adminTrailsRouter from "../../routes/adminTrails.js";
@@ -74,6 +74,7 @@ async function call(method: string, path: string, as: string, body?: unknown): P
 
 before(async () => {
   if (!HAVE_DB) return;
+  keepFlags(TRAIL_EXPLORATION_FLAG);
   for (const [what, sql] of [
     ["3485", "SELECT count(*) = 2 FROM public.feature_flags WHERE flag IN ('discovery_trail_exploration_enabled','discovery_trail_health_order_enabled')"],
     ["3486", "SELECT to_regprocedure('public.trail_admin_merge(uuid,uuid,uuid,text,text)') IS NOT NULL"],
@@ -89,7 +90,6 @@ after(() => {
   if (!HAVE_DB) return;
   server.close();
   _clearTestClient();
-  exec(`UPDATE public.feature_flags SET enabled = false WHERE flag = '${TRAIL_EXPLORATION_FLAG}';`);
   exec(`DELETE FROM public.trails WHERE slug LIKE '${TAG}-%';`);
   exec(`DELETE FROM public.posts WHERE content = '${TAG} post';`);
   exec(`DELETE FROM public.places WHERE name = '${TAG} place';`);

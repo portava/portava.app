@@ -231,10 +231,10 @@ export function toLiveClaimEnvelope(c: LiveClaim): LiveClaimEnvelope {
 let _promotedScopeCache: { at: number; rows: PromotedScopeRow[] } | null = null;
 const PROMOTED_SCOPE_TTL_MS = 30_000;
 
-interface PromotedScopeRow { scope_key: string; expires_at?: string | null; withdrawn_at?: string | null }
+interface PromotedScopeRow { scope_key: string; promoted_at?: string | null; expires_at?: string | null; withdrawn_at?: string | null }
 
 /** The allowlist projection (2430 columns included — the read path must see them). */
-export const PROMOTED_SCOPE_COLUMNS = "scope_key, expires_at, withdrawn_at";
+export const PROMOTED_SCOPE_COLUMNS = "scope_key, promoted_at, expires_at, withdrawn_at";
 /** The same projection for a schema predating migration 2430. */
 export const PROMOTED_SCOPE_COLUMNS_PRE_2430 = "scope_key";
 
@@ -249,12 +249,12 @@ export function isPromotedScopeActive(row: PromotedScopeRow, nowMs: number): boo
   return true;
 }
 
-async function loadPromotedScopes(sc: any, now: Date): Promise<Set<string> | null> {  // census-discovery §94 (§79 F2): null = the allowlist could NOT be read, which is not "nothing promoted"
+async function loadPromotedScopeRows(sc: any, now: Date): Promise<PromotedScopeRow[] | null> {  // census-discovery §94 (§79 F2): null = the allowlist could NOT be read, which is not "nothing promoted"
   const t = now.getTime();
-  const activeKeys = (rows: PromotedScopeRow[]) =>
-    new Set(rows.filter((r) => isPromotedScopeActive(r, t)).map((r) => String(r.scope_key)));
+  // Forgotten while this read was under way: its answer may be older than the withdrawal, so it is not kept.
+  const begun = _timesForgotten;
   if (_promotedScopeCache && t - _promotedScopeCache.at < PROMOTED_SCOPE_TTL_MS) {
-    return activeKeys(_promotedScopeCache.rows);
+    return _promotedScopeCache.rows;
   }
   try {
     let { data, error } = await sc.from("intel_live_promoted_scopes").select(PROMOTED_SCOPE_COLUMNS);
@@ -266,19 +266,19 @@ async function loadPromotedScopes(sc: any, now: Date): Promise<Set<string> | nul
     }
     if (error || !data) return null; // fail-closed (nothing serves) and visible to the caller; do not cache an error
     const rows = ((data as any[]) ?? []).map((r) => ({
-      scope_key: String(r.scope_key),
+      scope_key: String(r.scope_key), promoted_at: r.promoted_at ?? null,
       expires_at: r.expires_at ?? null,
       withdrawn_at: r.withdrawn_at ?? null,
     }));
-    _promotedScopeCache = { at: t, rows };
-    return activeKeys(rows);
+    if (begun === _timesForgotten) _promotedScopeCache = { at: t, rows };
+    return rows;
   } catch {
     return null;
   }
 }
 
 /** Test hook — clears the promoted-scope allowlist cache. */
-export function _clearPromotedScopeCache(): void { _promotedScopeCache = null; }
+export function _clearPromotedScopeCache(): void { forgetReleasedScopes(); }
 
 /**
  * The GLOBAL Live-label gates: the flag dependency chain, the emergency kill
@@ -667,4 +667,58 @@ function carryLiveClaimReadFailure<T extends object>(from: object, to: T): T {
  */
 export function liveClaimReadFailed(result: readonly unknown[]): boolean {
   return _failedLiveClaimReads.has(result);
+}
+
+// ── The short memory of the released scopes, and who may not rely on it ──────
+
+let _timesForgotten = 0;
+
+/**
+ * Forgets which scopes are released, so that the next read asks the database.
+ *
+ * A read that only shows something may be up to 30 seconds behind. Whoever STORES or SENDS a claim as live calls this
+ * directly before it reads: a card in a chat or a report outlives the memory by far, and an administrator who was told
+ * "withdrawn" must find no newer one. If the fresh read fails, nothing is live, as with every failed read here. The
+ * process that releases or withdraws a scope calls it too; other processes only learn of it by reading.
+ */
+export function forgetReleasedScopes(): void {
+  _timesForgotten += 1;
+  _promotedScopeCache = null;
+}
+
+/** The scopes that are released at `now`; null when the list could not be read. */
+async function loadPromotedScopes(sc: any, now: Date): Promise<Set<string> | null> {
+  const rows = await loadPromotedScopeRows(sc, now);
+  return rows && new Set(rows.filter((r) => isPromotedScopeActive(r, now.getTime())).map((r) => r.scope_key));
+}
+
+/** Of these snapshots, the ones whose scope is released at `now`; null when the list could not be read. For a reader that counts snapshots itself. */
+export async function onlyReleasedScopes<T extends { zone_id?: unknown; claim_type?: unknown }>(sc: any, snapshots: readonly T[], now: Date): Promise<T[] | null> {
+  const released = await loadPromotedScopes(sc, now);
+  return released && snapshots.filter((s) => released.has(`${s.zone_id ?? ""}|${s.claim_type}`));
+}
+
+/**
+ * A withdrawal carries the time at which it began, by the clock of the server that ran it. Until it is through, the scope
+ * still reads as released, so an answer that was built up to this long after that time may still rest on it.
+ */
+const WITHDRAWAL_UNDER_WAY_MS = 60_000;
+
+/**
+ * Whether a release of one of these claim types (null: of any) has ended since `sinceMs`, or so shortly before that the
+ * answer may not have seen it. For an answer that was stored with live claims in it and does not say which zone they came
+ * from. True as well when the list cannot be read, and when a scope was released since: releasing a withdrawn or lapsed
+ * scope again clears the end of the earlier release from its row, and nothing in the row tells that from a first release.
+ */
+export async function liveReleaseEndedSince(sc: any, claimTypes: readonly string[] | null, sinceMs: number, now = new Date()): Promise<boolean> {
+  const rows = await loadPromotedScopeRows(sc, now);
+  return !rows || rows.some((r) => (!claimTypes || claimTypes.some((type) => r.scope_key.endsWith(`|${type}`)))
+    && (isPromotedScopeActive(r, now.getTime()) ? Date.parse(String(r.promoted_at)) > sinceMs
+      : !(Date.parse(String(r.withdrawn_at ?? r.expires_at)) < sinceMs - WITHDRAWAL_UNDER_WAY_MS)));
+}
+
+/** Whether a page whose live claims were read at `readAt` may be sent again. It asks afresh, because sending it stores its labels again. */
+export async function livePageStillStands(sc: any, readAt: string): Promise<boolean> {
+  forgetReleasedScopes();
+  return (await liveLabelsServable(sc)) && !(await liveReleaseEndedSince(sc, null, Date.parse(readAt)));
 }

@@ -34,12 +34,12 @@
  *   L16 a view that predates 3385 makes the creator's read refuse, not under-report
  *   R1  the flag row was never turned on
  */
-import { describe, test, before, after } from "node:test";
+import { describe, test, before } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { HAVE_DB, LOCAL_DB_URL, creatorLedgerPurgeSql, exec, psql, rows, scalar, seedUser } from "./localDb.js";
+import { HAVE_DB, LOCAL_DB_URL, atEnd, creatorLedgerPurgeSql, exec, idList, psql, rows, scalar, seedUser } from "./localDb.js";
 import { creatorPsqlClient, lit } from "./creatorLedgerPsqlClient.js";
 import {
   bookCreatorEarningUnderRule,
@@ -141,6 +141,19 @@ const entriesOf = (attributionIds: string[]): EarningEntryRow[] =>
 
 describe("the creator ledger, end to end (census-discovery §52)", { skip: !HAVE_DB }, () => {
   before(() => {
+    // Superuser cleanup of THIS suite's rows. Account erasure is itself under
+    // test in L15; here the profiles go last so their cascades clean the rest.
+    atEnd("the ledger", () =>
+      // 3510 refuses every ledger DELETE while C-11 is open; the harness purge
+      // (superuser, replica mode) removes this suite's own synthetic rows.
+      `${creatorLedgerPurgeSql(users, bookings)}\n` +
+      `DELETE FROM public.rent_buddy_bookings WHERE id IN (${(bookings.length ? bookings : [randomUUID()]).map(lit).join(",")});\n` +
+      `DELETE FROM public.rent_buddy_profiles WHERE user_id IN (${idList(users)});\n` +
+      `DELETE FROM public.intel_reward_ledger WHERE actor_id IN (${idList(users)});\n` +
+      `DELETE FROM public.rank_events WHERE user_id IN (${idList(users)});\n` +
+      `DELETE FROM public.creator_rule_versions WHERE note LIKE 'TEST FIXTURE (census-discovery §52%';\n` +
+      `DELETE FROM public.profiles WHERE id IN (${idList(users)});\n` +
+      `DELETE FROM auth.users WHERE id IN (${idList(users)});`);
     creatorA = seedUser("p10creatorA"); creatorB = seedUser("p10creatorB");
     viewerV = seedUser("p10viewerV"); viewerW = seedUser("p10viewerW"); admin = seedUser("p10admin");
     users.push(creatorA, creatorB, viewerV, viewerW, admin);
@@ -150,23 +163,6 @@ describe("the creator ledger, end to end (census-discovery §52)", { skip: !HAVE
     buddyProfileB = scalar(`INSERT INTO public.rent_buddy_profiles (user_id, city) VALUES ('${creatorB}', 'Lisbon') RETURNING id`)!;
     publish("travel_partner", TP_V901, { creator_share_ppm: 700000, platform_fee_ppm: 200000 });
     publish("local_expert", LE_V901, { creator_share_ppm: 500000, platform_fee_ppm: 100000 });
-  });
-
-  after(() => {
-    // Superuser cleanup of THIS suite's rows. Account erasure is itself under
-    // test in L15; here the profiles go last so their cascades clean the rest.
-    exec(
-      // 3510 refuses every ledger DELETE while C-11 is open; the harness purge
-      // (superuser, replica mode) removes this suite's own synthetic rows.
-      `${creatorLedgerPurgeSql(users, bookings)}\n` +
-      `DELETE FROM public.rent_buddy_bookings WHERE id IN (${(bookings.length ? bookings : [randomUUID()]).map(lit).join(",")});\n` +
-      `DELETE FROM public.rent_buddy_profiles WHERE user_id IN (${users.map(lit).join(",")});\n` +
-      `DELETE FROM public.intel_reward_ledger WHERE actor_id IN (${users.map(lit).join(",")});\n` +
-      `DELETE FROM public.rank_events WHERE user_id IN (${users.map(lit).join(",")});\n` +
-      `DELETE FROM public.creator_rule_versions WHERE note LIKE 'TEST FIXTURE (census-discovery §52%';\n` +
-      `DELETE FROM public.profiles WHERE id IN (${users.map(lit).join(",")});\n` +
-      `DELETE FROM auth.users WHERE id IN (${users.map(lit).join(",")});`,
-    );
   });
 
   // ── L2 / L3 — the recommendation, bound ───────────────────────────────────

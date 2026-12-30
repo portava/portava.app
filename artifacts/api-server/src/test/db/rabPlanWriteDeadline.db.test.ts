@@ -18,7 +18,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { after, before, describe, it, type TestContext } from "node:test";
 import { Client } from "pg";
-import { HAVE_DB, LOCAL_DB_URL, exec } from "./localDb.js";
+import { HAVE_DB, LOCAL_DB_URL, atEnd, exec, keepFlags } from "./localDb.js";
 
 interface Buddy { id: string; user: string }
 interface Offer { id: string; buddy: Buddy; digest: string; expires: Date; start: number; minor: number }
@@ -202,23 +202,11 @@ const coordinate = async (c: Client, o: Offer, op: string, action: string, valid
 
 describe("RAB-05 plan, coordinator and rescue answers are decided at the last write", { skip: !HAVE_DB && "requires a disposable schema from scripts/local-db" }, () => {
   before(async () => {
-    exec(`${people.map(person).join("\n")}
-      INSERT INTO public.rab_source_contracts(kind,subject,principal,market,services,authority_reference) VALUES
-        ('coordinator','${traveler}','${coordinator}','${market}',ARRAY['${service}'],'fixture-only'),
-        ('central_payer','${traveler}','${treasury}','${market}',ARRAY['${service}'],'fixture-only');
-      INSERT INTO public.rab_rescue_policies(market,service,version,wait_seconds,effective_from,approval_reference,prestart_cash)
-        VALUES('${market}','${service}',1,600,now()-interval '1 day','fixture-only',true);`, { single: true });
-    root = await connect();
-    admin = await connect("service_role");
-    holder = await connect();
-  });
-  after(async () => {
-    await Promise.all([...open].map(close));
-    if (!HAVE_DB) return;
-    const users = [...people, ...buddies.map((b) => b.user)].map((x) => `'${x}'`).join(",");
+    keepFlags("layover_buddy_specialist_enabled");
+    const users = () => [...people, ...buddies.map((b) => b.user)].map((x) => `'${x}'`).join(",");
     const mine = `(SELECT id FROM public.rent_buddy_bookings WHERE traveler_id='${traveler}')`, plans = `(SELECT id FROM public.rab_service_plans WHERE traveler='${traveler}')`;
     // Receipts and notices are append-only by design; only this disposable harness role may remove its own rows.
-    exec(`SET LOCAL session_replication_role=replica;
+    atEnd("the accounts and their dates", () => `SET LOCAL session_replication_role=replica;
       DELETE FROM public.rab_plan_receipts WHERE plan_id IN ${plans};
       DELETE FROM public.rab_plan_positions WHERE plan_id IN ${plans};
       DELETE FROM public.rab_service_members WHERE plan_id IN ${plans};
@@ -241,11 +229,23 @@ describe("RAB-05 plan, coordinator and rescue answers are decided at the last wr
       DELETE FROM public.rent_buddy_profiles WHERE city='${market}';
       DELETE FROM public.rab_source_contracts WHERE market='${market}';
       DELETE FROM public.rab_rescue_policies WHERE market='${market}';
-      DELETE FROM public.identity_verifications WHERE user_id IN (${users});
-      DELETE FROM public.rab_party_epochs WHERE user_id IN (${users});
-      DELETE FROM public.user_deletion_requests WHERE user_id IN (${users});
-      DELETE FROM public.profiles WHERE id IN (${users});
-      DELETE FROM auth.users WHERE id IN (${users});`, { single: true });
+      DELETE FROM public.identity_verifications WHERE user_id IN (${users()});
+      DELETE FROM public.rab_party_epochs WHERE user_id IN (${users()});
+      DELETE FROM public.user_deletion_requests WHERE user_id IN (${users()});
+      DELETE FROM public.profiles WHERE id IN (${users()});
+      DELETE FROM auth.users WHERE id IN (${users()});`);
+    exec(`${people.map(person).join("\n")}
+      INSERT INTO public.rab_source_contracts(kind,subject,principal,market,services,authority_reference) VALUES
+        ('coordinator','${traveler}','${coordinator}','${market}',ARRAY['${service}'],'fixture-only'),
+        ('central_payer','${traveler}','${treasury}','${market}',ARRAY['${service}'],'fixture-only');
+      INSERT INTO public.rab_rescue_policies(market,service,version,wait_seconds,effective_from,approval_reference,prestart_cash)
+        VALUES('${market}','${service}',1,600,now()-interval '1 day','fixture-only',true);`, { single: true });
+    root = await connect();
+    admin = await connect("service_role");
+    holder = await connect();
+  });
+  after(async () => {
+    await Promise.all([...open].map(close));
   });
 
   it("P1 full confirmation: the first date closes while the second waits on its Buddy, and neither is confirmed", async (t) => {

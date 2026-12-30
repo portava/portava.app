@@ -364,4 +364,14 @@ describe("Safety candidates — the routes", () => {
     assert.equal(s.status, 400);
     assert.equal(s.body.error, "invalid_payload");
   });
+
+  it("after a withdrawal that another server process made, a scan files nothing from the withdrawn scope", async () => {
+    const inserted: Inserted = { rows: [] }, state = world([ON]);
+    app = await startRouterApp(adminSafetyCandidatesRouter, state, { token: TOKEN, userId: ADMIN });
+    writableReports(app, inserted);
+    assert.equal((await scan({ subjectIds: [PLACE_ID] })).body.filed, 2);
+    state.intel_live_promoted_scopes = ["|crowd.level", "|crowd.trajectory"].map((scope_key) => ({ scope_key, expires_at: null, withdrawn_at: iso(0) }));
+    assert.equal((await scan({ subjectIds: [PLACE_ID] })).body.filed, 0);
+    assert.equal(inserted.rows.length, 2);
+  });
 });

@@ -12,7 +12,7 @@ import express from "express";
 import { Pool } from "pg";
 import { _setTestClient } from "../../lib/http.js";
 import { confirmedCircleMembers } from "../../lib/circleConsent.js";
-import { HAVE_DB, LOCAL_DB_URL } from "./localDb.js";
+import { HAVE_DB, LOCAL_DB_URL, atEnd, removeAtEnd } from "./localDb.js";
 import { lit, makeBridge, type Bridge } from "./postgrestSqlBridge.js";
 
 describe("circle member removal", { skip: HAVE_DB ? false : "LOCAL_DB_URL is not set" }, () => {
@@ -52,6 +52,8 @@ describe("circle member removal", { skip: HAVE_DB ? false : "LOCAL_DB_URL is not
     pool = new Pool({ connectionString: LOCAL_DB_URL, max: 6, options: "-c search_path=public,extensions" });
     bridge = makeBridge(engine as any, { url: "http://circle-removal.invalid", tokens: () => ({ [`t-${owner}`]: owner, [`t-${member}`]: member }) });
     _setTestClient(bridge.client, true);
+    atEnd("the circle's chat", () => `DELETE FROM public.message_threads WHERE circle_owner_id = '${owner}';`);
+    removeAtEnd(owner, member);
     for (const id of [owner, member]) await sql(`INSERT INTO auth.users (id,email) VALUES ('${id}','${id}@local.test');
       INSERT INTO public.profiles (id,handle,name) VALUES ('${id}','c_${id.slice(0, 8)}','Fixture') ON CONFLICT (id) DO NOTHING;`);
     const app = express(); app.use(express.json());
@@ -64,10 +66,7 @@ describe("circle member removal", { skip: HAVE_DB ? false : "LOCAL_DB_URL is not
   after(async () => {
     if (server) await new Promise<void>((r) => server.close(() => r()));
     _setTestClient(null as any, false);
-    if (!pool) return;
-    await sql(`DELETE FROM public.message_threads WHERE circle_owner_id = '${owner}'`);
-    await sql(`DELETE FROM public.profiles WHERE id IN ('${owner}','${member}'); DELETE FROM auth.users WHERE id IN ('${owner}','${member}');`);
-    await pool.end();
+    await pool?.end();
   });
 
   it("the old acceptance ends with the membership; only a new invitation, accepted again, counts", async () => {

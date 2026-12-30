@@ -15,18 +15,29 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 export const CONTRACT_PATH = join(__dirname, "authorization-contract.json");
 
 export interface PolicyContract { name: string; cmd: string; permissive: boolean; roles: string[]; }
+/**
+ * A rule that MAY be there: a database may carry an earlier design. Only a restrictive rule can be entered,
+ * because it can only take rows away, and only in its exact form. `using` and `check` are the expressions as
+ * PostgreSQL prints them (pg_get_expr); null means that the rule has none.
+ */
+export interface OptionalPolicyContract extends PolicyContract { permissive: false; using: string; check: string | null; }
 export interface TableContract {
   note?: string;
   tableGrants: Record<string, string[]>;
   insertCols: Record<string, string[]>;
   updateCols: Record<string, string[]>;
   policies: PolicyContract[];
+  optionalPolicies?: OptionalPolicyContract[];
 }
 export interface Contract { tables: Record<string, TableContract>; }
 
 export interface GrantRow { table_name: string; grantee: string; privilege_type: string; }
 export interface ColRow { table_name: string; grantee: string; privilege_type: string; column_name: string; }
-export interface PolicyRow { table_name: string; name: string; cmd: string; permissive: boolean; roles: string[]; }
+export interface PolicyRow {
+  table_name: string; name: string; cmd: string; permissive: boolean; roles: string[];
+  /** The expressions as PostgreSQL prints them. A row without them never matches an optional rule. */
+  using?: string | null; check?: string | null;
+}
 
 const CLIENT_ROLES = ["anon", "authenticated"];
 const sortUniq = (a: string[]): string[] => Array.from(new Set(a)).sort();
@@ -35,9 +46,26 @@ const eqSet = (a: string[], b: string[]): boolean => {
   return x.length === y.length && x.every((v, i) => v === y[i]);
 };
 
-export function loadContract(): Contract {
-  return JSON.parse(readFileSync(CONTRACT_PATH, "utf8")) as Contract;
+/** Reads the contract. An optional rule that is permissive, inexact or also required is refused. */
+export function loadContract(text: string = readFileSync(CONTRACT_PATH, "utf8")): Contract {
+  const contract = JSON.parse(text) as Contract;
+  const said = (v: unknown): boolean => typeof v === "string" && v.trim() !== "";
+  for (const [table, c] of Object.entries(contract.tables)) {
+    for (const p of c.optionalPolicies ?? []) {
+      const exact = said(p.name) && said(p.cmd) && said(p.using) && (p.check === null || said(p.check))
+        && Array.isArray(p.roles) && p.roles.length > 0 && p.roles.every(said);
+      if (p.permissive !== false || !exact || c.policies.some((q) => q.name === p.name)) {
+        throw new Error(`authorization contract, ${table}: the optional RLS policy ${p.name} must be restrictive, `
+          + "name its command, roles, using and check exactly, and not be a required policy too");
+      }
+    }
+  }
+  return contract;
 }
+
+const isOptional = (c: TableContract, live: PolicyRow): boolean => live.permissive === false
+  && (c.optionalPolicies ?? []).some((p) => p.name === live.name && p.cmd === live.cmd && eqSet(p.roles, live.roles)
+    && p.using === live.using && p.check === live.check);
 
 /**
  * The pure comparison: given the approved contract and the live authorization
@@ -82,10 +110,10 @@ export function evaluateContract(
       }
     }
 
-    // ── Invariant 3: RLS policy set must EQUAL the approved set ──
+    // ── Invariant 3: RLS policy set must EQUAL the approved set, apart from an optional rule in its exact form ──
     const key = (p: { name: string; cmd: string; permissive: boolean; roles: string[] }) =>
       `${p.name}|${p.cmd}|${p.permissive ? "P" : "R"}|${sortUniq(p.roles).join("+")}`;
-    const livePolicies = polRows.filter((r) => r.table_name === table).map(key).sort();
+    const livePolicies = polRows.filter((r) => r.table_name === table && !isOptional(c, r)).map(key).sort();
     const approvedPolicies = c.policies.map(key).sort();
     if (!eqSet(livePolicies, approvedPolicies)) {
       const added = livePolicies.filter((p) => !approvedPolicies.includes(p));

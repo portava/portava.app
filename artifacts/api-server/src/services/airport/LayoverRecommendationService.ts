@@ -51,7 +51,7 @@ import { localHour } from "./AirportTime.js"; import { layoverExperienceFor, typ
 // the Live gates in lib/liveClaimRead: with either closed this reads nothing
 // and every card is generated exactly as it was before.
 import { isFlagEnabled } from "../../lib/featureFlags.js"; import { landsideMaturityDecision } from "./layoverMaturityGate.js"; // §22 L249 — one line, because every anchored citation below is line-pinned
-import { liveLabelsServable, readLiveClaimEnvelopes, liveClaimReadFailed, type LiveClaimEnvelope } from "../../lib/liveClaimRead.js";
+import { forgetReleasedScopes, liveLabelsServable, readLiveClaimEnvelopes, liveClaimReadFailed, type LiveClaimEnvelope } from "../../lib/liveClaimRead.js";
 import {
   compareByLive,
   intentFromVibeChips,
@@ -98,7 +98,7 @@ export async function readLayoverLive(
   try {
     let readable = false; const reasons: string[] = [];
     try { readable = await liveLabelsServable(db); } catch (err) { logger.warn({ err, sessionId: session.id }, "layover live gates read failed"); }
-    const now = new Date(nowMs);
+    const now = new Date(nowMs); forgetReleasedScopes(); // the cards that this shapes are stored
     const graded: LayoverLiveCandidate[] = [];
     for (const c of candidates) {
       let envelopes: LiveClaimEnvelope[] = [];

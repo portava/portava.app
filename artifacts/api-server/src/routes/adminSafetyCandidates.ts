@@ -58,7 +58,7 @@ import { sendError } from "../lib/http.js";
 import { requireAdmin } from "../lib/requireAdmin.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
-import { liveLabelsServable, readLiveClaimEnvelopes } from "../lib/liveClaimRead.js";
+import { forgetReleasedScopes, liveLabelsServable, readLiveClaimEnvelopes } from "../lib/liveClaimRead.js";
 import { readPreviousReadings } from "../lib/wallMomentRead.js";
 import { SAFETY_CANDIDATE_CLAIM_TYPES, detectSafetyCandidates, type SafetyCandidateReason } from "../lib/safetyCandidate.js";
 import { fileCandidateReport, listOpenCandidates, listSweepSubjects, openCandidateReasons } from "../lib/safetyCandidateStore.js";
@@ -132,7 +132,7 @@ router.post(
     for (const subjectId of subjectIds) {
       const report: ScanSubjectReport = { subjectId, detected: [], filed: [], alreadyOpen: [], refusal: null };
       subjects.push(report);
-      const current = await readLiveClaimEnvelopes(sc, subjectId, { claimTypes: SAFETY_CANDIDATE_CLAIM_TYPES, now });
+      forgetReleasedScopes(); const current = await readLiveClaimEnvelopes(sc, subjectId, { claimTypes: SAFETY_CANDIDATE_CLAIM_TYPES, now });
       if (current.length === 0) continue;
       const previous = await readPreviousReadings(sc, subjectId, ["crowd.level"]);
       if (!previous.ok) {

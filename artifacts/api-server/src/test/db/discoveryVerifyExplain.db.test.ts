@@ -36,7 +36,7 @@ import { createServer, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import express from "express";
 import pino from "pino";
-import { HAVE_DB, exec, scalar, seedUser } from "./localDb.js";
+import { HAVE_DB, atEnd, exec, idList, keepFlags, scalar, seedUser } from "./localDb.js";
 import { bridge, lit, type Bridge } from "./discoveryVerifyBridge.js";
 import { _setTestClient } from "../../lib/http.js";
 import { _setTestServiceClient } from "../../lib/supabase.js";
@@ -94,6 +94,19 @@ describe("DV-52 — the graph and Discovery's debug surfaces explain, and only t
   const seeded = { nodes: [] as string[], edges: [] as string[] };
 
   before(async () => {
+    atEnd("the graph and the ledger", () => {
+      const u = idList(users);
+      return (incident ? `SELECT public.close_ranking_debug_incident('${incident}'); DELETE FROM public.ranking_debug_access_log WHERE incident_id='${incident}'; DELETE FROM public.ranking_debug_incidents WHERE id='${incident}';\n` : "") +
+        `DELETE FROM public.ranking_debug_samples WHERE viewer_id IN (${u});\n` +
+        `DELETE FROM public.compass_graph_edges WHERE src_key LIKE 'p12x-%' OR dst_key LIKE 'p12x-%' OR src_key IN (${u}) OR dst_key IN (${u});\n` +
+        `DELETE FROM public.compass_graph_nodes WHERE node_key LIKE 'p12x-%' OR node_key IN (${u});\n` +
+        `DELETE FROM public.compass_city_confidence WHERE city = ${lit(CITY)};\n` +
+        `DELETE FROM public.rank_events WHERE user_id IN (${u});\n` +
+        `DELETE FROM public.recommendations WHERE user_id IN (${u});\n` +
+        `DELETE FROM public.profiles WHERE id IN (${u});\n` +
+        `DELETE FROM auth.users WHERE id IN (${u});`;
+    });
+    keepFlags("ranking_debug_incident_capture_enabled"); // opening and closing an incident sets it
     viewerA = seedUser("p12xA"); viewerB = seedUser("p12xB"); admin = seedUser("p12xAdmin");
     users.push(viewerA, viewerB, admin);
     exec(`UPDATE public.profiles SET role = 'admin' WHERE id = '${admin}';`);
@@ -123,18 +136,6 @@ describe("DV-52 — the graph and Discovery's debug surfaces explain, and only t
     _setTestDbPlacesOverride(null);
     _setTestClient(null as any, false);
     _setTestServiceClient(null as any);
-    const u = users.map(lit).join(",");
-    exec(
-      (incident ? `SELECT public.close_ranking_debug_incident('${incident}'); DELETE FROM public.ranking_debug_access_log WHERE incident_id='${incident}'; DELETE FROM public.ranking_debug_incidents WHERE id='${incident}';\n` : "") +
-      `DELETE FROM public.ranking_debug_samples WHERE viewer_id IN (${u});\n` +
-      `DELETE FROM public.compass_graph_edges WHERE src_key LIKE 'p12x-%' OR dst_key LIKE 'p12x-%' OR src_key IN (${u}) OR dst_key IN (${u});\n` +
-      `DELETE FROM public.compass_graph_nodes WHERE node_key LIKE 'p12x-%' OR node_key IN (${u});\n` +
-      `DELETE FROM public.compass_city_confidence WHERE city = ${lit(CITY)};\n` +
-      `DELETE FROM public.rank_events WHERE user_id IN (${u});\n` +
-      `DELETE FROM public.recommendations WHERE user_id IN (${u});\n` +
-      `DELETE FROM public.profiles WHERE id IN (${u});\n` +
-      `DELETE FROM auth.users WHERE id IN (${u});`,
-    );
   });
 
   // §59 pinned DV-52 here as test("X1. DEFECT, pinned: the DRS debug sample omits production's NOT NULL content_type/content_id — every sample is refused and swallowed"). §62 flipped it:

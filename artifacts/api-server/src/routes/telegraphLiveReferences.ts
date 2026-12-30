@@ -34,7 +34,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isFlagEnabled } from "../lib/featureFlags.js"; import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js"; import { findEarlierMessage, type EarlierMessage } from "../services/telegraph/messageIdentity.js";
-import { liveLabelsServable, readLiveClaimEnvelopes } from "../lib/liveClaimRead.js";
+import { forgetReleasedScopes, liveLabelsServable, readLiveClaimEnvelopes } from "../lib/liveClaimRead.js";
 import { truthOfEnvelopes } from "../lib/liveEnvelopeTruth.js";
 import { detectTransitions, type WorldTransition } from "../lib/wallMoments.js";
 import { readPreviousReadings } from "../lib/wallMomentRead.js";
@@ -149,7 +149,7 @@ router.post(
       return;
     }
     const claimTypes = LIVE_REFERENCE_CLAIM_TYPES[kind];
-    const envelopes = await readLiveClaimEnvelopes(sc, subjectId, { claimTypes, now });
+    forgetReleasedScopes(); const envelopes = await readLiveClaimEnvelopes(sc, subjectId, { claimTypes, now }); // the card stays: a scope withdrawn a moment ago is not in it
 
     let transition: WorldTransition | null = null;
     if (kind === "world_moment") {

@@ -47,7 +47,7 @@ import { mapLimit } from "../services/telegraph/inboxReads.js";
 import { allowDiscoveryPersonCard } from "../services/passport/PassportConsumerAccess.js";
 import { readCompassTrailReview } from '../lib/masterRanking/wholeTrail.js';
 import { isCompassEnabled, isEnabled, fetchCompassFlags, getFlagLoad } from "../compass/flags.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; import { readBoostPreference, saveBoostPreference } from "../compass/CompassActiveUserRewardEngine.js";
-import { isFlagEnabled as isPlatformFlagEnabled } from "../lib/featureFlags.js";
+import { isFlagEnabled as isPlatformFlagEnabled } from "../lib/featureFlags.js"; import { forgetReleasedScopes } from "../lib/liveClaimRead.js";
 import { buildCompassHomeProjection } from "./compassHome.js";
 import {
   assembleAskKernel,
@@ -820,7 +820,7 @@ router.get("/compass/feed/section/:section", async (req, res) => {
       sections: result.section ? [result.section] : [],
       nextCursor: result.nextCursor,
       fallback: false,
-      compassEnabled: true,
+      compassEnabled: true, liveReadAt: result.liveReadAt,
     }; if (saidNothingUnread(res, page, unread)) return;
     const response = await registerPage(sc, user.id, page, res, sectionParam);
     if (!response) return;
@@ -1788,7 +1788,7 @@ router.post("/compass/ask", async (req, res) => {
   let liveClaimEvidence:      GroundingEvidence  = EMPTY_GROUNDING_EVIDENCE;
   let structuredLines:        string[]        = [];
   let modeWeightingLines:     string[]        = [];
-
+  forgetReleasedScopes(); // the answer is stored in the conversation, so its live claims are not from a remembered release: also before each live read below, because other requests fill the memory again
   try { locationCtx = await buildLocationCompassContext(auth.client, user.id); } catch { /* */ }
 
   const wxCity = effectiveCity || locationCtx?.currentCity || currentCity || null;
@@ -2011,7 +2011,7 @@ router.post("/compass/ask", async (req, res) => {
   /** The opportunity block, held until the S83 block is in front of it — see below. */
   let opportunityLines: string[] = [];
   try {
-    askKernel = await assembleAskKernel(sc, user.id, topPlaceIds, {
+    forgetReleasedScopes(); askKernel = await assembleAskKernel(sc, user.id, topPlaceIds, {
       utcOffsetMinutes: tzOffsetForRequest(req),
       now: new Date(turnNowMs),
       // §8 intent mode (CX-02): parsed by the shared parser; an off-vocabulary
@@ -2034,7 +2034,7 @@ router.post("/compass/ask", async (req, res) => {
   // so it degrades to "no current evidence" rather than to a stale value
   // presented as current. Never fatal.
   try {
-    const live = await buildLiveClaimContext(sc, topSubjects, { now: new Date(turnNowMs) });
+    forgetReleasedScopes(); const live = await buildLiveClaimContext(sc, topSubjects, { now: new Date(turnNowMs) });
     if (live.lines.length > 0) ctxLines.push(...live.lines);
     liveClaimEvidence = live.evidence;
   } catch { /* non-fatal — proceed without live claims, and with no band */ }

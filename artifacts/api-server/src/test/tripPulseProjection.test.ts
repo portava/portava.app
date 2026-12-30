@@ -30,11 +30,14 @@ const T = (hhmm: string, day = "13") => `2026-09-${day}T${hhmm}:00.000Z`;
 const NOW = new Date(T("12:00"));
 type Row = Record<string, any>;
 
+/** Live reports are switched on and these scopes are released: tripLiveClaimGates.test.ts has the other cases. */
+const LIVE_ON: Row[] = ["intel_live_label_crowd", "intel_claim_projection_crowd", "intel_capture_quick_signal", "intel_limited_live"].map((flag) => ({ flag, enabled: true }));
+const RELEASED: Row[] = ["|crowd.level", "z2|crowd.level", "|crowd.trajectory"].map((scope_key) => ({ scope_key, expires_at: null, withdrawn_at: null }));
 function withStages(tables: Record<string, Row[]>): Record<string, Row[]> {
-  return { ...tables, trip_stages: tables.trip_stages ?? [{ id: "st1", trip_id: TRIP_ID, sequence: 1, starts_at: T("00:00", "12"), ends_at: T("23:59", "15") }] };
+  return { ...tables, feature_flags: [...(tables.feature_flags ?? []), ...LIVE_ON], intel_live_promoted_scopes: RELEASED, trip_stages: tables.trip_stages ?? [{ id: "st1", trip_id: TRIP_ID, sequence: 1, starts_at: T("00:00", "12"), ends_at: T("23:59", "15") }] };
 }
 const snapshot = (claimType: string, value: any, o: Row = {}): Row => ({
-  subject_id: VENUE_ID, zone_id: "", claim_type: claimType, value, confidence: 0.8, observed_at: T("11:50"), expires_at: T("13:00"), conflict_state: null, source_count: 2, ...o,
+  subject_id: VENUE_ID, zone_id: "", claim_type: claimType, value, confidence: 0.8, observed_at: T("11:50"), expires_at: T("13:00"), conflict_state: null, source_count: 20, privacy_eligible: true, ...o,
 });
 const walk = (o: Row = {}): Row => ({ id: "walk", trip_id: TRIP_ID, title: "Walking tour of Montmartre", category: "activity", status: "planned", starts_at: T("15:00"), ends_at: T("17:00"), lat: null, lng: null, location_name: null, removed_at: null, location_is_private: false, privacy_scope: "crew", ...o });
 const forecast = (o: Row = {}): Row => ({ destination: "Paris", date_key: "2026-09-13:2026-09-15", fetched_at: T("11:00"), forecasts_json: [{ date: "2026-09-13", precipMm: 9, weatherCode: 63, summary: "Rain" }, { date: "2026-09-14", precipMm: 0, weatherCode: 1, summary: "Clear" }], ...o });

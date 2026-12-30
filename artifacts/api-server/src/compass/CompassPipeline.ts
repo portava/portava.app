@@ -97,7 +97,7 @@ export interface LiveExclusionRecord {
  * pipeline output is identical to the pre-IG-07 behaviour.
  */
 export interface PipelineLiveConstraintsSummary {
-  ran:             boolean;
+  ran:             boolean; /** When the live claims that this page rests on were read; absent if it rests on none. */ readAt?: string;
   subjectsChecked: number;
   subjectsSkipped: number;
   excluded:        LiveExclusionRecord[];
@@ -443,7 +443,7 @@ export async function runPipeline(
     results,
     liveExcludedCount: liveExcluded.length,
     liveConstraints: {
-      ran:             liveStage !== null,
+      ran:             liveStage !== null, ...(liveStage?.annotations.size ? { readAt: liveStage.now.toISOString() } : {}),
       subjectsChecked: liveStage?.subjectsChecked ?? 0,
       subjectsSkipped: liveStage?.subjectsSkipped ?? 0,
       excluded:        liveExcluded,

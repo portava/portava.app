@@ -4518,7 +4518,7 @@ the merge, the apply, Batch C and two flags.
   version first, health accepted against it, the trip context read (stage,
   saved ideas, plans, commitments, transport segments, goals, crew), then three
   sources reported BY NAME with a status (`domain/trips/projections/TripPulseProjection.ts:57#export const PULSE_SOURCES`):
-  `intel_state_snapshots` for the saved places' `crowd.level` /
+  `intel_state_snapshots`, since 2026-12-30 through the gated read of `lib/liveClaimRead.ts`, for the saved places' `crowd.level` /
   `crowd.trajectory` / `event.status` / `transit.condition`
   (`domain/trips/projections/TripPulseProjection.ts:99#export const PULSE_CLAIM_TYPES`); `weather_cache`
   READ, never fetched (`domain/trips/projections/TripPulseProjection.ts:279#Read, not fetched`);
@@ -4689,7 +4689,7 @@ production baseline through the chain: 39 database tests, 0 skipped.
 - **The projection** — `domain/trips/projections/TripOpportunityProjection.ts:246#export async function buildTripOpportunityProjection`:
   version first; health, freedom and pulse accepted against it; candidates
   from the crew's saved ideas with `closure.state` / `queue.wait` /
-  `crowd.level` / `access.reservation` from `intel_state_snapshots` for the
+  `crowd.level` / `access.reservation` from `intel_state_snapshots` (since 2026-12-30 through the gated read of `lib/liveClaimRead.ts`; only a reviewed warning of a dangerous crowd does not wait for its scope, as on the map) for the
   ones that name a canonical place; goals, accepted members, the viewer's
   position as origin when the window has none. A current canonical place review can supply dated
   opening intervals. A venue-bound candidate remains UNCERTAIN without coverage

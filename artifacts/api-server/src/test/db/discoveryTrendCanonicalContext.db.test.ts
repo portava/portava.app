@@ -41,7 +41,7 @@ import { installedRepoFiles } from "./replayHistory.js";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HAVE_DB, exec, rows, scalar, psql, seedUser, deleteUser } from "./localDb.js";
+import { HAVE_DB, exec, keepFlags, rows, scalar, psql, seedUser, deleteUser } from "./localDb.js";
 import { pgError } from "./discoverySearchPsqlClient.js";
 import { computeTrendStates, explainTrendReading, TREND_STATE_MODEL_VERSION_V2, TREND_FEATURE_VERSION_V2, TREND_PRIOR_MS } from "../../lib/discoveryTrendState.js";
 import { loadTrendContext, type MomentumRow } from "../../lib/discoveryLocalMomentum.js";
@@ -169,6 +169,7 @@ describe("census-discovery §133 — 3920: the v2 trend producer keys the places
   let ctx: TrendContext = {};
 
   before(async () => {
+    keepFlags(FLAG, "discovery_trend_normalised_enabled");
     for (let i = 0; i < 40; i++) users.push(seedUser(`${TAG}u${i}`));
     for (const l of ["A1", "A2", "A3", "A4", "T", "S", "D1", "X", "M", "B1", "B2", "B3", "B4"]) P[l] = randomUUID();
     const C = users[39]!;
@@ -226,8 +227,6 @@ describe("census-discovery §133 — 3920: the v2 trend producer keys the places
   });
 
   after(() => {
-    setFlag(FLAG, false);
-    setFlag("discovery_trend_normalised_enabled", false);
     exec(`DELETE FROM public.place_momentum WHERE computed_at = '${P_NOW}'::timestamptz;
           DELETE FROM public.area_momentum WHERE computed_at = '${P_NOW}'::timestamptz;
           DELETE FROM public.content_trails WHERE trail_id IN ('${trailOk}', '${trailPending}');

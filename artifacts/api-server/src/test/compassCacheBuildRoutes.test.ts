@@ -18,6 +18,8 @@ import {
   type CacheEntryType,
 } from "../compass/CompassCacheEngine.js";
 import { decodeRecommendationToken } from "../compass/CompassExplanationEngine.js";
+import { COMPASS_LIVE_CONSTRAINTS_ENV } from "../compass/CompassLiveConstraints.js";
+import { forgetReleasedScopes } from "../lib/liveClaimRead.js";
 import { recordOutcome, revokeServedRecommendation } from "../compass/CompassOutcomeEngine.js";
 
 type QueryResult = { data: Row | Row[] | null; error: null | { message: string }; count: number };
@@ -967,3 +969,79 @@ for (const surface of ["feed", "section", "frontload"] as const) {
     assert.deepEqual(fake.unexpectedMethods, []);
   });
 }
+
+describe("a page that was built with live claims, after an administrator of another server process ended the release", () => {
+  const LIVE = /Live: busy right now/;
+  const receipts = (fake: ReturnType<typeof fakeDatabase>) => (fake.tables.compass_served_recommendations ?? []).filter((row) => LIVE.test(JSON.stringify(row))).length;
+  beforeEach(() => { process.env[COMPASS_LIVE_CONSTRAINTS_ENV] = "true"; forgetReleasedScopes(); });
+  afterEach(() => { delete process.env[COMPASS_LIVE_CONSTRAINTS_ENV]; forgetReleasedScopes(); });
+
+  function seedLivePlace() {
+    const { fake } = seedPreviews(), place = randomUUID(), canonical = randomUUID(), now = new Date().toISOString(), soon = new Date(Date.now() + 3600_000).toISOString();
+    for (const flag of ["intel_live_label_crowd", "intel_claim_projection_crowd", "intel_capture_quick_signal", "intel_limited_live"]) fake.tables.feature_flags!.push({ flag, enabled: true });
+    fake.tables.places = [{ id: canonical, name: "City Museum", status: "active", moderation_status: "visible", merged_into_place_id: null }];
+    fake.tables.discovery_places = [{ id: place, name: "City Museum", city: "Lisbon", place_type: "museum", category: "museum", status: "active", canonical_location_id: canonical, rating: 4.8, submitted_by: null, created_at: now }];
+    fake.tables.intel_state_snapshots = [{ id: "snap-1", subject_id: canonical, zone_id: null, claim_type: "crowd.level", value: { level: "busy" }, confidence: 0.9, source_count: 30,
+      observed_at: now, expires_at: soon, privacy_eligible: true, conflict_state: "none", source_class: "firsthand_unverified", computed_at: now }];
+    fake.tables.intel_live_promoted_scopes = [{ scope_key: "|crowd.level", expires_at: soon, withdrawn_at: null }];
+    return fake;
+  }
+  const withdraw = (fake: ReturnType<typeof fakeDatabase>) => { fake.tables.intel_live_promoted_scopes![0]!.withdrawn_at = new Date().toISOString(); };
+  const openPage = async (surface: Surface) => { const body = JSON.stringify(await invoke(surface)); await settleWrites(); return LIVE.test(body); };
+
+  for (const surface of ["feed", "section", "frontload"] as const) {
+    it(`${surface}: the kept page is used while the release stands, and is neither shown nor stored again after it ended`, async () => {
+      const fake = seedLivePlace();
+      assert.equal(await openPage(surface), true);
+      const builds = fake.upserts.length, stored = structuredClone(fake.tables.compass_feed_cache!);
+      assert.equal(await openPage(surface), true);
+      assert.equal(fake.upserts.length, builds, "the release stands: no new build");
+      withdraw(fake);
+      const before = receipts(fake);
+      assert.equal(await openPage(surface), false, "kept by this process");
+      fake.tables.compass_feed_cache = stored;
+      clearL1Cache();
+      assert.equal(await openPage(surface), false, "kept in the database");
+      assert.equal(receipts(fake), before, "no new receipt says live");
+      assert.doesNotMatch(JSON.stringify(fake.tables.compass_feed_cache), LIVE);
+    });
+
+    it(`${surface}: a kept page does not come back when the scope is released again after a withdrawal`, async () => {
+      const fake = seedLivePlace(), row = fake.tables.intel_live_promoted_scopes![0]!;
+      row.promoted_at = new Date(Date.now() - 3600_000).toISOString();
+      assert.equal(await openPage(surface), true);
+      const builds = fake.upserts.length;
+      assert.equal(await openPage(surface), true);
+      assert.equal(fake.upserts.length, builds, "released before the page was built: no new build");
+      await new Promise((done) => setTimeout(done, 5));
+      row.promoted_at = new Date().toISOString(); // withdrawn and released again: the row keeps nothing of the withdrawal
+      fake.tables.intel_state_snapshots = [];
+      assert.equal(await openPage(surface), false, "the page is built again, from what is live now");
+    });
+
+    it(`${surface}: a page that is built after the withdrawal does not rest on the remembered release`, async () => {
+      const fake = seedLivePlace();
+      assert.equal(await openPage(surface), true);
+      withdraw(fake);
+      fake.tables.compass_feed_cache = [];
+      clearL1Cache();
+      const before = receipts(fake);
+      assert.equal(await openPage(surface), false);
+      assert.equal(receipts(fake), before, "no new receipt says live");
+      assert.doesNotMatch(JSON.stringify(fake.tables.compass_feed_cache), LIVE);
+    });
+
+    it(`${surface}: a kept page is not used when the released scopes cannot be read, or when live labels were stopped`, async () => {
+      const fake = seedLivePlace();
+      assert.equal(await openPage(surface), true);
+      fake.faults.add("intel_live_promoted_scopes");
+      assert.equal(await openPage(surface), false, "unread");
+      fake.faults.clear();
+      fake.tables.compass_feed_cache = [];
+      clearL1Cache();
+      assert.equal(await openPage(surface), true);
+      fake.tables.feature_flags!.push({ flag: "disable_intel_live_labels", enabled: true });
+      assert.equal(await openPage(surface), false, "stopped");
+    });
+  }
+});

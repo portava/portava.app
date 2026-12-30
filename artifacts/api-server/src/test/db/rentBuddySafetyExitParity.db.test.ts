@@ -45,7 +45,7 @@ import { runBuddyRequestSweep } from "../../lib/rentBuddyRequestSweeper.js";
 import { recoverNotificationDispatches } from "../../services/notifications/NotificationDispatch.js";
 import { planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.js";
 import { supabaseBookingPaymentStore } from "../../services/payments/bookingPayments/supabaseStore.js";
-import { HAVE_DB, LOCAL_DB_URL, exec, rows, scalar, seedUser } from "./localDb.js";
+import { HAVE_DB, LOCAL_DB_URL, atEnd, exec, idList, keepFlags, rows, scalar, seedUser } from "./localDb.js";
 import { lit, makeBridge, type Bridge, type BridgeEngine } from "./postgrestSqlBridge.js";
 
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
@@ -143,8 +143,7 @@ before(async () => {
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
-after(async () => {
-  for (const w of [...left]) forget(w);
+after(async () => { // localDb takes out what a failed test left behind
   if (!HAVE_DB) return;
   await quiet();
   server.closeAllConnections();
@@ -156,24 +155,25 @@ after(async () => {
 });
 
 /** Removes a finished story, so that the lists of all Buddies and all people show only the next one. */
-const left = new Set<World>(); // a test that fails must not leave its people behind for the next comparison
-function forget(w: World): void {
-  left.delete(w);
-  const who = `'${w.traveler}','${w.buddy}','${w.stranger}'`;
-  exec([
+const forget = (w: World) => exec(removalOf(w.booking, w.profile, [w.traveler, w.buddy, w.stranger]), { single: true });
+/** Also right for a story that was not told to its end. */
+function removalOf(booking: string, profile: string, cast: readonly string[]): string {
+  return [
     // The records of a service plan are kept on purpose, so the tables are cleared without their guards.
     "SET LOCAL session_replication_role = replica;",
     ...["rab_finance_followups", "rab_segment_settlements", "rab_segment_decisions", "rab_cash_reports", "rab_internal_holds", "rab_served_segments", "rab_service_members", "rent_buddy_booking_payments", "rab_ending_notices"]
-      .map((t) => `DELETE FROM public.${t} WHERE booking_id='${w.booking}';`),
-    `DELETE FROM public.rab_service_plans WHERE anchor='${w.booking}';`,
+      .map((t) => `DELETE FROM public.${t} WHERE booking_id='${booking}';`),
+    `DELETE FROM public.rab_service_plans WHERE anchor='${booking}';`,
+    `DELETE FROM public.rent_buddy_monthly_payouts WHERE recipient_ref='acct_${booking}';`,
+    `DELETE FROM public.payment_parties WHERE profile_id IN (${idList(cast)});`, // it would stay without a name when the person goes
     "SET LOCAL session_replication_role = origin;",
-    `DELETE FROM public.message_threads WHERE id='${w.thread}';`,
+    `DELETE FROM public.message_threads WHERE id=(SELECT telegraph_thread_id FROM public.rent_buddy_bookings WHERE id='${booking}');`,
     // These keep their booking: no cascade, on purpose.
-    ...["rent_buddy_safety_events", "rent_buddy_support_reports", "rent_buddy_policy_flags"].map((t) => `DELETE FROM public.${t} WHERE booking_id='${w.booking}';`),
-    `DELETE FROM public.rent_buddy_bookings WHERE id='${w.booking}';`,
-    `DELETE FROM public.rent_buddy_profiles WHERE id='${w.profile}';`,
-    `DELETE FROM auth.users WHERE id IN (${who});`,
-  ].join("\n"), { single: true });
+    ...["rent_buddy_safety_events", "rent_buddy_support_reports", "rent_buddy_policy_flags"].map((t) => `DELETE FROM public.${t} WHERE booking_id='${booking}';`),
+    `DELETE FROM public.rent_buddy_bookings WHERE id='${booking}';`,
+    `DELETE FROM public.rent_buddy_profiles WHERE id='${profile}';`,
+    `DELETE FROM auth.users WHERE id IN (${idList(cast)});`,
+  ].join("\n");
 }
 
 /** The answers about chats: lists, messages, capabilities, context. */
@@ -193,9 +193,11 @@ async function call(who: string | null, method: string, path: string, body?: unk
 /** `plan`: the booking is a date of a service plan. `over`: its three booked hours are over. `later`: what happens after the first 15 minutes; `secret`: the money is held where only Finance sees it. */
 interface Shape { plan?: boolean; over?: boolean; more?: string; later?: Array<[string, (w: World, secret: boolean) => unknown]> }
 async function makeWorld({ plan, over, more }: Shape = {}): Promise<World> {
-  const traveler = seedUser("exittraveler"), buddy = seedUser("exitbuddy"), stranger = seedUser("exitstranger");
   const profile = randomUUID(), booking = randomUUID(), city = `Testville${booking.slice(0, 8)}`;
-  ours = [traveler, buddy, stranger];
+  const cast: string[] = ours = [];
+  atEnd(`the story of ${booking}`, () => removalOf(booking, profile, cast));
+  for (const role of ["exittraveler", "exitbuddy", "exitstranger"]) cast.push(seedUser(role));
+  const [traveler, buddy, stranger] = cast as [string, string, string];
   for (const id of ours) people[id] = id;
   exec(`SET LOCAL session_replication_role = replica;
     INSERT INTO public.rent_buddy_profiles(id,user_id,display_name,city,status,admin_status,completed_count) VALUES('${profile}','${buddy}','Synthetic Buddy','${city}','active','active',4);
@@ -213,7 +215,6 @@ async function makeWorld({ plan, over, more }: Shape = {}): Promise<World> {
     names: [[traveler, "<traveler>"], [buddy, "<buddy>"], [stranger, "<stranger>"], [profile, "<profile>"], [booking, "<booking>"], [thread, "<thread>"],
       [city, "<city>"], [city.toLowerCase(), "<city>"], [handle(traveler), "<traveler handle>"], [handle(buddy), "<buddy handle>"], [handle(stranger), "<stranger handle>"]],
   };
-  left.add(world);
   // Made on first use, which two reads side by side would both try.
   for (const who of [traveler, buddy, stranger]) await call(who, "GET", "/api/me/preferences");
   return world;
@@ -693,11 +694,10 @@ describe("what the two people are told after an ending waits 15 minutes", { skip
       };
       return { w, payment, plan };
     };
-    const gone = (w: World) => { exec(`SET LOCAL session_replication_role = replica; DELETE FROM public.rent_buddy_monthly_payouts WHERE recipient_ref='acct_${w.booking}'`, { single: true }); forget(w); };
 
     const usual = await ended("complete");
     assert.deepEqual([await finance(usual.w), await usual.plan()], [[], true], "control: an ordinary ending at that time is paid");
-    gone(usual.w);
+    forget(usual.w);
 
     const kept = await ended("safety/end-early");
     const aboutIt = async () => Object.fromEntries(Object.entries(await everythingReadBy(kept.w, kept.w.buddy, [kept.w.traveler])).filter(([path]) => /buddy|payments|notifications|threads/.test(path)));
@@ -709,7 +709,7 @@ describe("what the two people are told after an ending waits 15 minutes", { skip
     assert.deepEqual([decide(kept.w, 6000).state, decide(kept.w, 6000).state], ["released", "released"], "pressing twice is one decision");
     assert.deepEqual(differences({ buddy: before }, { buddy: await aboutIt() }), [], "the Buddy never sees that there was a hold");
     assert.deepEqual([await finance(kept.w), await kept.plan()], [[], true]);
-    gone(kept.w);
+    forget(kept.w);
 
     const lowered = await ended("safety/end-early");
     assert.throws(() => decide(lowered.w, 6001), /segment_terms_changed/);
@@ -717,7 +717,7 @@ describe("what the two people are told after an ending waits 15 minutes", { skip
     assert.deepEqual([await finance(lowered.w), await lowered.plan(), booked(lowered.w).rab_settlement_hold], [[false], "segment_settlement_review", true], "from here it is the review that both can see");
     const theirs = JSON.parse((await call(lowered.w.buddy, "GET", on(lowered.w, "segment-settlement"))).text).statement;
     assert.deepEqual([theirs.dueMinor, theirs.refundDueMinor], [4000, 2000]);
-    gone(lowered.w);
+    forget(lowered.w);
   });
 });
 
@@ -962,6 +962,7 @@ describe("the protections around an ending", { skip }, () => {
 
   it("with stamps switched on in the database, the notice about a stamp waits 15 minutes as well", async () => {
     // Here the stored switch is used, not the one this process pretends: it is put back as it was.
+    keepFlags("stamp_system_v2_enabled"); // should the last line fail
     const was = rows<Row>("SELECT enabled FROM public.feature_flags WHERE flag='stamp_system_v2_enabled'")[0];
     exec("INSERT INTO public.feature_flags(flag,enabled) VALUES('stamp_system_v2_enabled',true) ON CONFLICT (flag) DO UPDATE SET enabled=true");
     try {

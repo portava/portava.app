@@ -80,7 +80,7 @@ import {
   INTEL_OUTCOMES,
   recordIntelOutcome,
 } from "../lib/intelOutcomes.js";
-import { liveLabelsServable } from "../lib/liveClaimRead.js";
+import { forgetReleasedScopes, liveLabelsServable } from "../lib/liveClaimRead.js";
 import { haversineKm } from "../lib/mapSearch.js";
 import { WALKING_SPEED_KMH } from "../compass/CompassLiveConstraints.js";
 import { ATTENTION_RELEVANCE } from "../lib/attentionEngine.js";
@@ -298,7 +298,7 @@ router.post(
       }
     }
 
-    const readable = await liveLabelsServable(g.sc);
+    const readable = await liveLabelsServable(g.sc); forgetReleasedScopes(); // the session is stored with the claims it rests on
     const subject: SubjectWorldContext = await readSubjectWorld(g.sc, q.subjectId, {
       now,
       readable,

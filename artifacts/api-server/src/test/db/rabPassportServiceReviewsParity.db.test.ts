@@ -19,8 +19,8 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { after, before, describe, it } from "node:test";
-import { HAVE_DB, exec, scalar, seedUser } from "./localDb.js";
+import { before, describe, it } from "node:test";
+import { HAVE_DB, atEnd, exec, idList, scalar, seedUser } from "./localDb.js";
 
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
 
@@ -61,18 +61,15 @@ function review(b: { user: string; profile: string }, o: { status: string; ratin
 
 describe("rab_passport_service_reviews counts what disclosure publishes", { skip }, () => {
   before(() => {
+    atEnd("the reviews", () => `SET LOCAL session_replication_role = replica;
+      DELETE FROM rent_buddy_reviews WHERE booking_id IN (${idList(bookings)});
+      DELETE FROM rent_buddy_bookings WHERE id IN (${idList(bookings)});
+      DELETE FROM rent_buddy_profiles WHERE user_id IN (${idList(users)});
+      DELETE FROM rab_review_policies WHERE id='${policy}';
+      DELETE FROM profiles WHERE id IN (${idList(users)});
+      DELETE FROM auth.users WHERE id IN (${idList(users)});`);
     exec(`INSERT INTO rab_review_policies(id,market,service,version,approval_reference,effective_from,release_on_pair,delay_seconds)
       VALUES('${policy}','${market}','fixture-service','rab-review-v1.0','local exercise only','2000-01-01Z',true,604800)`);
-  });
-  after(() => {
-    const u = users.map((x) => `'${x}'`).join(",") || "NULL", b = bookings.map((x) => `'${x}'`).join(",") || "NULL";
-    exec(`SET LOCAL session_replication_role = replica;
-      DELETE FROM rent_buddy_reviews WHERE booking_id IN (${b});
-      DELETE FROM rent_buddy_bookings WHERE id IN (${b});
-      DELETE FROM rent_buddy_profiles WHERE user_id IN (${u});
-      DELETE FROM rab_review_policies WHERE id='${policy}';
-      DELETE FROM profiles WHERE id IN (${u});
-      DELETE FROM auth.users WHERE id IN (${u});`, { single: true });
   });
 
   it("a published auto_approved review counts in the Passport as it does on the profile", () => {

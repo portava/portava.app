@@ -22,7 +22,7 @@ import { _resetRateLimit } from "../../lib/rateLimit.js";
 import { _setTestServiceClient } from "../../lib/supabase.js";
 import { _forgetAlertProgress, _setAlertLimits, alertNoticeId, repeatUntoldAlerts, storeSafetyAlert, tellAdministrators } from "../../services/notifications/buddySafetyAlertNotifier.js";
 import { alertOffAppCase } from "../../services/notifications/offAppCaseNotifier.js";
-import { HAVE_DB, LOCAL_DB_URL, exec, rows, seedUser } from "./localDb.js";
+import { HAVE_DB, LOCAL_DB_URL, atEnd, exec, idList, rows, seedUser } from "./localDb.js";
 import { lit, makeBridge, type Bridge, type BridgeEngine } from "./postgrestSqlBridge.js";
 
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
@@ -67,6 +67,29 @@ function book(profileId: string): string {
 
 before(async () => {
   if (!HAVE_DB) return;
+  atEnd("the bookings", () => {
+    const ids = idList(bookings);
+    const who = idList([traveler, buddy, stranger, adminA, adminB, adminBuddy]);
+    return [
+      `SET LOCAL session_replication_role = replica;`,
+      `DELETE FROM public.notification_dispatch_pending WHERE notification_id IN (SELECT id FROM public.notifications WHERE source_type='rent_buddy_safety_event' OR user_id IN (${who}));`,
+      `DELETE FROM public.notifications WHERE source_type='rent_buddy_safety_event' OR user_id IN (${who});`,
+      `DELETE FROM public.rent_buddy_admin_actions WHERE admin_id IN (${who});`,
+      `DELETE FROM public.rent_buddy_admin_access_logs WHERE admin_id IN (${who});`,
+      `DELETE FROM public.rent_buddy_review_notes WHERE booking_id IN (${ids});`,
+      `DELETE FROM public.reports WHERE reporter_id IN (${who});`, `DELETE FROM public.posts WHERE author_id IN (${who});`,
+      `DELETE FROM public.user_account_states WHERE user_id IN (${who});`, `DELETE FROM public.rent_buddy_city_rollouts WHERE city='Testville';`,
+      ...["rent_buddy_reviews", "rent_buddy_support_reports", "rent_buddy_disputes", "rent_buddy_safety_events", "rent_buddy_safety_checkins", "rent_buddy_policy_flags", "buddy_booking_events"]
+        .map((t) => `DELETE FROM public.${t} WHERE booking_id IN (${ids});`),
+      `DELETE FROM public.moderation_reports WHERE reporter_id IN (${who});`,
+      // Replica mode suppresses the 4406 booking cascade. Clear only this suite's delayed notices.
+      `DELETE FROM public.rab_ending_notices WHERE booking_id IN (${ids});`,
+      `DELETE FROM public.rent_buddy_bookings WHERE id IN (${ids});`,
+      `DELETE FROM public.rent_buddy_profiles WHERE id IN (${idList([profile, adminProfile])});`,
+      `SET LOCAL session_replication_role = origin;`,
+      `DELETE FROM auth.users WHERE id IN (${who});`,
+    ].join("\n");
+  });
   traveler = seedUser("satraveler"); buddy = seedUser("sabuddy"); stranger = seedUser("sastranger");
   adminA = seedUser("saadmina"); adminB = seedUser("saadminb"); adminBuddy = seedUser("saadminbuddy");
   profile = randomUUID(); adminProfile = randomUUID();
@@ -122,27 +145,6 @@ after(async () => {
   server.closeAllConnections();
   await new Promise((ok) => server.close(ok));
   _setTestServiceClient(null as any);
-  const ids = bookings.map((b) => `'${b}'`).join(",");
-  const who = [traveler, buddy, stranger, adminA, adminB, adminBuddy].map((u) => `'${u}'`).join(",");
-  exec([
-    `SET LOCAL session_replication_role = replica;`,
-    `DELETE FROM public.notification_dispatch_pending WHERE notification_id IN (SELECT id FROM public.notifications WHERE source_type='rent_buddy_safety_event' OR user_id IN (${who}));`,
-    `DELETE FROM public.notifications WHERE source_type='rent_buddy_safety_event' OR user_id IN (${who});`,
-    `DELETE FROM public.rent_buddy_admin_actions WHERE admin_id IN (${who});`,
-    `DELETE FROM public.rent_buddy_admin_access_logs WHERE admin_id IN (${who});`,
-    `DELETE FROM public.rent_buddy_review_notes WHERE booking_id IN (${ids});`,
-    `DELETE FROM public.reports WHERE reporter_id IN (${who});`, `DELETE FROM public.posts WHERE author_id IN (${who});`,
-    `DELETE FROM public.user_account_states WHERE user_id IN (${who});`, `DELETE FROM public.rent_buddy_city_rollouts WHERE city='Testville';`,
-    ...["rent_buddy_reviews", "rent_buddy_support_reports", "rent_buddy_disputes", "rent_buddy_safety_events", "rent_buddy_safety_checkins", "rent_buddy_policy_flags", "buddy_booking_events"]
-      .map((t) => `DELETE FROM public.${t} WHERE booking_id IN (${ids});`),
-    `DELETE FROM public.moderation_reports WHERE reporter_id IN (${who});`,
-    // Replica mode suppresses the 4406 booking cascade. Clear only this suite's delayed notices.
-    `DELETE FROM public.rab_ending_notices WHERE booking_id IN (${ids});`,
-    `DELETE FROM public.rent_buddy_bookings WHERE id IN (${ids});`,
-    `DELETE FROM public.rent_buddy_profiles WHERE id IN ('${profile}','${adminProfile}');`,
-    `SET LOCAL session_replication_role = origin;`,
-    `DELETE FROM auth.users WHERE id IN (${who});`,
-  ].join("\n"), { single: true });
   await pool!.end();
 });
 

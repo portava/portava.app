@@ -48,7 +48,7 @@ import { createHash } from "node:crypto";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { liveClaimReadFailed, liveLabelsServable, resolvePlaceIntelState, sourceCountBucket } from "../lib/liveClaimRead.js";
+import { liveClaimReadFailed, liveLabelsServable, onlyReleasedScopes, resolvePlaceIntelState, sourceCountBucket } from "../lib/liveClaimRead.js";
 import { confidenceBand, mayCountAsConsensus, PRIVACY_THRESHOLD_V1 } from "../lib/intelContracts.js";
 import { meetsKAnonymity } from "../lib/kAnonymity.js"; import { patternWindowPassed, publishedConfidence } from "../lib/intelPatternLearning.js";
 import { truthOfEnvelope, truthOfEnvelopes } from "../lib/liveEnvelopeTruth.js";
@@ -350,14 +350,15 @@ router.get("/v1/neighborhoods/:id/pulse", asyncHandler(async (req, res) => {
       // conflict_state is SELECTED: computeNeighborhoodPulse drops a materially
       // conflicted subject rather than fold its plurality value into the
       // distribution (§10). A column that is not read reads as "no conflict".
-      .select("subject_id, claim_type, value, observed_at, privacy_eligible, expires_at, conflict_state")
+      .select("subject_id, zone_id, claim_type, value, observed_at, privacy_eligible, expires_at, conflict_state")
       .in("subject_id", subjectIds)
       .eq("claim_type", "crowd.level")
       .eq("privacy_eligible", true)
       .gt("expires_at", now.toISOString())
       .limit(MAX_SNAPSHOTS);
     if (snapErr) { logger.warn({ err: snapErr }, "pulse: snapshot read failed"); return sendError(res, "db_error", "snapshot read failed"); }
-    snapshots = ((snapData as any[]) ?? []).map((r) => ({
+    const released = await onlyReleasedScopes(sc, (snapData as any[]) ?? [], now); if (released === null) return sendError(res, "db_error", "released scopes read failed"); // the switches above say whether live is on at all, this list for which zone
+    snapshots = released.map((r) => ({
       subjectId: String(r.subject_id),
       claimType: String(r.claim_type),
       value: r.value,

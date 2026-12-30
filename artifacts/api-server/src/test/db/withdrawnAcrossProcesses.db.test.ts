@@ -20,7 +20,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 
-import { HAVE_DB, LOCAL_DB_URL } from "./localDb.ts";
+import { HAVE_DB, LOCAL_DB_URL, atEnd, keepFlags, removeAtEnd } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { localGateway, stopped, type Gateway } from "./roamLocalGateway.ts";
 
@@ -58,14 +58,23 @@ async function apiProcess(origin: string, service: string) {
 type Api = Awaited<ReturnType<typeof apiProcess>>;
 
 describe("what was withdrawn through one API process is not served by the other", { skip: !HAVE_DB }, () => {
-  let w: World, gateway: Gateway, one: Api, two: Api, moderator: string;
-  let flagsBefore: Array<{ flag: string; enabled: boolean }>;
-  const people: string[] = [], places: string[] = [];
+  let w: World, gateway: Gateway, one: Api, two: Api, moderator: string, places = 0;
   const all = (sql: string, args: unknown[] = []) => w.root.all(sql, args);
 
   before(async () => {
     w = await bookingOwnerWorld("withdrawn", new URL(LOCAL_DB_URL).pathname.slice(1));
-    flagsBefore = await w.root.all("SELECT flag, enabled FROM public.feature_flags WHERE flag=ANY($1)", [Object.keys(FLAGS)]);
+    keepFlags(...Object.keys(FLAGS));
+    const mine = `LIKE '${TOWN} %'`, places = `(SELECT id FROM public.places WHERE city ${mine})`;
+    // The record of a moderator's act stays for good otherwise. These people and places were never real.
+    atEnd("the towns", () => `SET LOCAL session_replication_role=replica;
+      DELETE FROM public.place_governance_actions WHERE place_id IN ${places};
+      DELETE FROM public.moderation_reports WHERE subject_id IN (SELECT p.id::text FROM ${places} p);
+      SET LOCAL session_replication_role=origin;
+      DELETE FROM public.posts WHERE location_city ${mine};
+      DELETE FROM public.events WHERE city ${mine};
+      DELETE FROM public.discovery_places WHERE city ${mine};
+      DELETE FROM public.external_place_references WHERE place_id IN ${places};
+      DELETE FROM public.places WHERE city ${mine};`);
     for (const [flag, on] of Object.entries(FLAGS)) await all("INSERT INTO public.feature_flags(flag,enabled) VALUES ($1,$2) ON CONFLICT(flag) DO UPDATE SET enabled=excluded.enabled", [flag, on]);
     moderator = await person("Mod");
     await all("UPDATE public.profiles SET role='admin' WHERE id=$1", [moderator]);
@@ -75,29 +84,12 @@ describe("what was withdrawn through one API process is not served by the other"
   });
   after(async () => {
     await one?.stop(); await two?.stop(); await gateway?.stop();
-    if (!w) return;
-    try {
-      // The record of a moderator's act stays for good otherwise. These people and places were never real.
-      await all("SET session_replication_role=replica");
-      await all("DELETE FROM public.place_governance_actions WHERE place_id=ANY($1)", [places]);
-      await all("DELETE FROM public.moderation_reports WHERE subject_id=ANY($1)", [places]);
-      await all("SET session_replication_role=origin");
-      await all("DELETE FROM public.posts WHERE author_id=ANY($1)", [people]);
-      await all("DELETE FROM public.events WHERE host_id=ANY($1)", [people]);
-      await all("DELETE FROM public.discovery_places WHERE submitted_by=ANY($1)", [people]);
-      await all("DELETE FROM public.external_place_references WHERE place_id=ANY($1)", [places]);
-      await all("DELETE FROM public.places WHERE id=ANY($1)", [places]);
-      await all("DELETE FROM auth.users WHERE id=ANY($1)", [people]);
-      if (flagsBefore) {
-        await all("DELETE FROM public.feature_flags WHERE flag=ANY($1) AND flag<>ALL($2)", [Object.keys(FLAGS), flagsBefore.map((row) => row.flag)]);
-        for (const { flag, enabled } of flagsBefore) await all("UPDATE public.feature_flags SET enabled=$2 WHERE flag=$1", [flag, enabled]);
-      }
-    } finally { await w.close(); }
+    await w?.close(); // localDb takes the rows out and puts the switches back
   });
 
   async function person(name: string) {
     const id = randomUUID();
-    people.push(id);
+    removeAtEnd(id);
     await all("INSERT INTO auth.users(id,email) VALUES ($1,$2)", [id, `${id}@example.invalid`]);
     await all("INSERT INTO public.profiles(id,handle,name,date_of_birth) VALUES ($1,$2,$3,'1990-01-01') ON CONFLICT(id) DO UPDATE SET date_of_birth=excluded.date_of_birth", [id, `w_${id.slice(0, 8)}`, name]);
     return id;
@@ -106,8 +98,7 @@ describe("what was withdrawn through one API process is not served by the other"
   /** A traveler in a town of their own, and somebody who published a place, an event and a post about it there. */
   async function townOf() {
     const town = `${TOWN} ${randomUUID().slice(0, 8)}`, viewer = await person("Ana"), author = await person("Ben");
-    const place = randomUUID(), directory = randomUUID(), event = randomUUID(), post = randomUUID(), osm = `node/${Date.now()}${places.length}`;
-    places.push(directory);
+    const place = randomUUID(), directory = randomUUID(), event = randomUUID(), post = randomUUID(), osm = `node/${Date.now()}${++places}`;
     await all("INSERT INTO public.user_location_state(user_id,city,country,source,manual_city,manual_country) VALUES ($1,$2,'Nowhere','manual_city',$2,'Nowhere') ON CONFLICT(user_id) DO UPDATE SET city=excluded.city,source=excluded.source,manual_city=excluded.manual_city", [viewer, town]);
     // The same spot in the shared directory, by its number on the map: that row is the one a moderator holds.
     await all("INSERT INTO public.places(id,name,normalized_name,city,status) VALUES ($1,'Quiet Yard','quiet yard',$2,'active')", [directory, town]);
