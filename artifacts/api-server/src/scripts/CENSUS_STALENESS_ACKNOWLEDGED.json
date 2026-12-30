@@ -4419,7 +4419,8 @@
         "artifacts/api-server/src/lib/capability/snapshots/20261114-post-4033-production-schema.json": "ff9530262582ece7315a2a1fbbd202b1ae763d4a",
         "travel-buddy-standalone/src/components/media/__tests__/WatchItemOverlay.share.component.test.tsx": "64f671f2760bbafb9abde2a6c97d60bc7f1a253f",
         "travel-buddy-standalone/src/components/media/__tests__/WatchItemOverlay.shareAfterUnfollow.component.test.tsx": "f10fb9131e740e3e66a0de7844e8dc904256bf47",
-        "travel-buddy-standalone/src/features/media/__tests__/MediaActionRail.shareSheet.component.test.tsx": "15322c695ec7fd549c8103811e5ebe09a3ca09fe"
+        "travel-buddy-standalone/src/features/media/__tests__/MediaActionRail.shareSheet.component.test.tsx": "15322c695ec7fd549c8103811e5ebe09a3ca09fe",
+        "artifacts/api-server/src/test/mediaEncodingCi.test.ts": "7b4a03ba93b70522f84b45a46cff8ba1cfd32400"
       },
       "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place.",
       "review20261113Activation": {
@@ -4623,7 +4624,7 @@
       "review20261226TripsAsTheirPage": "The in-memory database of the tests (src/test/helpers/ownedFilesWorld.ts) also answers a search for a piece of text (ilike). What it answered before is unchanged. Trips in the search and on the page of an experience follow the trip's own page, one cited line was renewed for it. No verdict moves.",
       "review20261226CompassTravellers": "The list of travellers asks the trip's own page, its organizer and the person before it says that somebody goes to the same city (domain/trips/policies/comingTripsTold.ts, the rule of \"Both going to\"), and gives the reasons of a private account to its friends only. The stand-in database of the tests also knows a pattern with a fixed beginning. No media reader changed. No verdict moves.",
       "rc_round_20261226_h": "Finished branches joined. What a person is doing now, the event they are at and their coming trips are told in the Passport and in Compass's list of travellers by the choices they made and by what the trip's own page opens. Each branch's own entry describes its files; the clashes were settled with the release's version. No verdict of this census rests on what changed. Corrections after the review: the notice about a post that was taken down names it and leads to the appeal, and comes once; an approval says 'is out now' only of a post that others see; a deleted post is not hidden from a report; administrators do not decide about a post of their own; a post deleted on the media page is dated like any other; event drafts, event posts, event photos and shared places take only one's own upload.",
-      "review20261227": "MD282 and MD284. Both Android modules are in the tree. The rows stay open: resumable upload is off and no run on a real phone is recorded. What changed in each of the 203 files read for this report, and which rows rest on it, stands in docs/qualification/census-review-20261227-files.csv.",
+      "review20261227": "MD282 and MD284. Both Android modules are in the tree. The rows stay open: resumable upload is off and no run on a real phone is recorded. What changed in each of the 204 files read for this report, and which rows rest on it, stands in docs/qualification/census-review-20261227-files.csv.",
       "review20261227Names": "docs/qualification/census-review-20261227.md. 134 files that this entry had covered by name only were read against the report and are pinned to the version that was read. Their notes are in the same table.",
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: MediaProjectionService.ts, mediaCanonicalLayers.test.ts, mediaPeopleLensPopulations.test.ts, mediaVisibility.ts, smallListsAcrossABlock.test.ts.",
       "review20261228CombinedLocal": "a9486f8982. Media boundary tests now distinguish the two database histories. Test registration follows the same runner. A late tag approval cannot reveal a removed Memory tag. File authorization remains with the existing owners."
@@ -13856,7 +13857,6 @@
     "artifacts/api-server/src/test/mediaDubbingRoutes.test.ts": "34265ff0159b8d4044d7e2caf334283a197b0a3e",
     "artifacts/api-server/src/test/mediaDubbingRuntime.test.ts": "3385d231fc52aa1d306f9057c3769bc8cc4623db",
     "artifacts/api-server/src/test/mediaDubbingWriteSettlement.test.ts": "dcba0a755a2dd62ed0f0eb26c7958588c64d5f6f",
-    "artifacts/api-server/src/test/mediaEncodingCi.test.ts": "1f45bd5e0f1e2d1670a54f19df3096b51d057b60",
     "artifacts/api-server/src/test/mediaEncodingRunner.test.ts": "1aec0ffa8b2546814d7f9448ebf62106ae21afdf",
     "artifacts/api-server/src/test/mediaEventLink.test.ts": "fe35417bd7af102a4072dc77e528e90a2e565446",
     "artifacts/api-server/src/test/mediaEvidenceEligibility.test.ts": "69c637294521e1dc48cbf5e894124a417e787a0e",
