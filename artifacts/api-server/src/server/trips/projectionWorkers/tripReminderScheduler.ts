@@ -28,7 +28,7 @@
 import { logger as rootLogger } from "../../../lib/logger.js";
 import { getServiceClient } from "../../../lib/supabase.js";
 import { sendTripPush } from "../../../domain/trips/policies/tripPush.js"; import { runTripEndAwards } from "../../../services/passport/tripEndAwards.js"; import { returnUnansweredRecords } from "../../../domain/trips/commands/tripInviteResponse.js";
-
+import { apiShutdown } from "../../../lib/apiShutdown.js";
 const logger = rootLogger.child({ job: "TripReminderScheduler" });
 
 // ── test clock hook ───────────────────────────────────────────────────────────
@@ -241,7 +241,7 @@ async function recoverStaleClaims(sc: ReturnType<typeof getServiceClient>): Prom
     const rawCount = trip.reminder_retry_count;
     const retryCount: number = (rawCount as number) ?? 0;
     const newCount = retryCount + 1;
-
+    if (apiShutdown.stopping()) return;
     // Compare-and-set claim on the retry counter BEFORE sending. Two concurrent
     // recovery runs both read the same stale trip; without this both would
     // increment and both would send the 24h reminder (double push). The CAS
@@ -335,7 +335,7 @@ export async function runOnce() {
   for (const trip of trips as any[]) {
     const tripId = trip.id as string;
     if (reminded.has(tripId)) continue;
-
+    if (apiShutdown.stopping()) return;
     // Atomically claim the trip before sending: only the process that flips
     // reminder_sent_at from NULL wins, so restarts (or concurrent instances)
     // can't double-send. Claiming before the push errs on the side of at-most-once.
@@ -400,6 +400,6 @@ export function startTripReminderScheduler(): void {
   logger.info({ intervalMs: POLL_INTERVAL_MS }, "TripReminderScheduler: starting");
 
   // Run immediately, then on every interval.
-  void pollOnce();
-  setInterval(() => { void pollOnce(); }, POLL_INTERVAL_MS);
+  apiShutdown.job(pollOnce);
+  setInterval(() => { apiShutdown.job(pollOnce); }, POLL_INTERVAL_MS);
 }

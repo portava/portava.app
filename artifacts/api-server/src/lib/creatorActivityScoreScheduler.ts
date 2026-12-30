@@ -46,7 +46,7 @@ import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
 import { calculateAndPersistScore } from "../services/ranking/CreatorActivityScoreService.js";
 import { getConfigValue }           from "../services/ranking/rankingConfig.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ job: "CreatorActivityScoreScheduler" });
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -307,15 +307,15 @@ export async function runActivityScoreJob(): Promise<ActivityScoreJobSummary> {
  */
 export function startCreatorActivityScoreScheduler(): ReturnType<typeof setInterval> {
   const startupTimer = setTimeout(() => {
-    runActivityScoreJob().catch((err) =>
+    apiShutdown.job(() => runActivityScoreJob().catch((err) =>
       logger.warn({ err }, "CreatorActivityScoreScheduler: initial run error"),
-    );
+    ));
   }, STARTUP_DELAY_MS);
 
   const interval = setInterval(() => {
-    runActivityScoreJob().catch((err) =>
+    apiShutdown.job(() => runActivityScoreJob().catch((err) =>
       logger.warn({ err }, "CreatorActivityScoreScheduler: tick error"),
-    );
+    ));
   }, JOB_INTERVAL_MS);
 
   interval.unref();

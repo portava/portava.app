@@ -49,7 +49,7 @@ import { getServiceClient } from "./supabase.js";
 import { isFlagEnabled } from "./featureFlags.js";
 import { logger } from "./logger.js";
 import { publishToThread, type PublishOutcome } from "./telegraphEvents.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 export const JOB_KEY = "telegraphOutboxDrain";
 export const OUTBOX_FANOUT_FLAG = "telegraph_outbox_fanout_enabled";
 export const TELEGRAPH_OUTBOX_INTERVAL_MS = 5_000;
@@ -214,7 +214,7 @@ export async function runTelegraphOutboxDrainPass(
   const db = "client" in opts && opts.client !== undefined ? opts.client : getServiceClient();
   if (!db) return empty("failed", "no_client");
   try {
-    if (!(await outboxFanoutInForce(db))) return empty("off");
+    if (!(await outboxFanoutInForce(db)) || apiShutdown.stopping()) return empty("off");
     const { data, error } = await db.rpc("telegraph_outbox_claim", {
       p_limit: opts.limit ?? TELEGRAPH_OUTBOX_BATCH,
       p_lease_seconds: TELEGRAPH_OUTBOX_LEASE_SECONDS,
@@ -339,17 +339,17 @@ let _again = false;
  */
 export function requestTelegraphOutboxDrain(): void {
   if (_running) { _again = true; return; }
-  _running = true;
-  void (async () => {
+  apiShutdown.job(async () => {
+    _running = true;
     try {
       do {
         _again = false;
         await runTelegraphOutboxDrainTick();
-      } while (_again);
+      } while (_again && !apiShutdown.stopping());
     } finally {
       _running = false;
     }
-  })();
+  });
 }
 
 export function startTelegraphOutboxDrainScheduler(): void {
@@ -359,9 +359,9 @@ export function startTelegraphOutboxDrainScheduler(): void {
     "TelegraphOutboxDrainScheduler scheduled (claims nothing until both flags are on)",
   );
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runTelegraphOutboxDrainTick().finally(() => {
+    apiShutdown.job(() => runTelegraphOutboxDrainTick().finally(() => {
       if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, TELEGRAPH_OUTBOX_INTERVAL_MS); _timer.unref?.(); }
-    });
+    }));
   }, STARTUP_DELAY_MS);
   _timer.unref?.();
 }

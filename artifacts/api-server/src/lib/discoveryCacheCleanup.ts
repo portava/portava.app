@@ -37,7 +37,7 @@
 
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger } from "./logger.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 // ─── Configuration ────────────────────────────────────────────────────────────
 
 /**
@@ -134,11 +134,11 @@ export async function purgeExpiredDiscoveryCache(opts?: {
  */
 export function startDiscoveryCacheCleanup(): ReturnType<typeof setInterval> {
   const initialTimer = setTimeout(() => {
-    purgeExpiredDiscoveryCache().catch(() => {});
+    apiShutdown.job(() => purgeExpiredDiscoveryCache().catch(() => {}));
   }, STARTUP_DELAY_MS);
 
   const interval = setInterval(() => {
-    purgeExpiredDiscoveryCache().catch(() => {});
+    apiShutdown.job(() => purgeExpiredDiscoveryCache().catch(() => {}));
   }, CLEANUP_INTERVAL_MS);
 
   // unref both so a pending cleanup never holds the process open.

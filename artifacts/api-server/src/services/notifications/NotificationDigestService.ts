@@ -67,7 +67,7 @@ export class NotificationDigestService {
   private readonly router: NotificationRouter;
   private readonly prefService: NotificationPreferenceService;
 
-  constructor(private readonly db: SupabaseClient) {
+  constructor(private readonly db: SupabaseClient, private readonly stopping: () => boolean = () => false) {
     this.notifService = new NotificationService(db);
     this.router = new NotificationRouter(db);
     this.prefService = new NotificationPreferenceService(db);
@@ -81,6 +81,7 @@ export class NotificationDigestService {
     const since = this.getStartOfYesterday();
 
     for (const category of DIGEST_CATEGORIES) {
+      if (this.stopping()) return;
       await this.sendCategoryDigest(userId, category, since);
     }
   }
@@ -221,6 +222,7 @@ export class NotificationDigestService {
         metadata:   { digestCategory: category, count: deliverable.length },
       };
 
+      if (this.stopping()) return;
       const row = await this.notifService.create(input);
       if (row) {
         // Route via NotificationRouter so delivery attempts are logged and

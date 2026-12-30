@@ -29,7 +29,7 @@
 import { randomUUID } from "node:crypto";
 import { getServiceClient } from "../supabase.js"; import { errorText } from "../logger.js";
 import { areDuplicates, clusterByPhash } from "./pHashUtils.js";
-
+import { apiShutdown } from "../apiShutdown.js";
 const WORKER_INTERVAL_MS = 20 * 60 * 1_000; // 20 minutes
 const BATCH_SIZE = 1_000;
 const MAX_SAMPLE_IDS = 3;
@@ -41,9 +41,9 @@ let _workerTimer: ReturnType<typeof setInterval> | null = null;
 export function startMediaDedupWorker(): void {
   if (_workerTimer) return;
   _workerTimer = setInterval(() => {
-    void runDedupTick();
+    apiShutdown.job(runDedupTick);
   }, WORKER_INTERVAL_MS);
-  void runDedupTick(); // immediate first pass
+  apiShutdown.job(runDedupTick); // immediate first pass
 }
 
 /** Stop the worker (for tests / graceful shutdown). */

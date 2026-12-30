@@ -30,7 +30,7 @@
 
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ service: "InviteSlotReconciler" });
 
 // ── Configuration ─────────────────────────────────────────────────────────────
@@ -180,13 +180,13 @@ export function startInviteSlotReconciler(): void {
   );
 
   const initialTimer = setTimeout(() => {
-    reconcileInviteSlots().catch(() => {});
+    apiShutdown.job(() => reconcileInviteSlots().catch(() => {}));
   }, STARTUP_DELAY_MS);
 
   if (typeof initialTimer.unref === "function") initialTimer.unref();
 
   _timer = setInterval(() => {
-    reconcileInviteSlots().catch(() => {});
+    apiShutdown.job(() => reconcileInviteSlots().catch(() => {}));
   }, RECONCILE_INTERVAL_MS);
 
   if (typeof _timer.unref === "function") _timer.unref();

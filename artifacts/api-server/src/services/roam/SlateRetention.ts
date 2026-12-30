@@ -1,6 +1,6 @@
 import { getServiceClient } from "../../lib/supabase.js";
 import { logger } from "../../lib/logger.js";
-
+import { apiShutdown } from "../../lib/apiShutdown.js";
 // Drain full batches promptly, and poll once a minute when caught up. The
 // database locks each batch so multiple API instances can share the sweep.
 export function startRoamSlateRetention() {
@@ -21,12 +21,12 @@ export function startRoamSlateRetention() {
       logger.warn({ err }, "Roam snapshot cleanup will retry");
     } finally {
       if (!stopped) {
-        timer = setTimeout(sweep, delay);
+        timer = setTimeout(() => apiShutdown.job(sweep), delay);
         timer.unref();
       }
     }
   }
-  void sweep();
+  apiShutdown.job(sweep);
   return () => {
     stopped = true;
     clearTimeout(timer);

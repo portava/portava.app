@@ -22,7 +22,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveCountry, countryNameFromCode, type ResolvedCountry } from "./countryLookup.js";
 import { reverseGeocode } from "../../services/geocodingService.js";
 import { getServiceClient } from "../supabase.js"; import { errorText } from "../logger.js";
-
+import { apiShutdown } from "../apiShutdown.js";
 export interface GeocodedCountry {
   country: string;
   countryCode: string; // real ISO alpha-2, uppercase
@@ -207,7 +207,7 @@ let _sweepTimer: ReturnType<typeof setInterval> | null = null;
  */
 export function startCorrectionSweep(intervalMs = 5 * 60 * 1_000): () => void {
   if (_sweepTimer !== null) clearInterval(_sweepTimer);
-  _sweepTimer = setInterval(() => { runCorrectionSweep().catch(() => {}); }, intervalMs);
+  _sweepTimer = setInterval(() => { apiShutdown.job(() => runCorrectionSweep().catch(() => {})); }, intervalMs);
   // setInterval refs the event loop — unref so it doesn't prevent a clean exit
   // when the server decides to shut down without explicitly calling stop.
   if (typeof (_sweepTimer as any).unref === "function") (_sweepTimer as any).unref();

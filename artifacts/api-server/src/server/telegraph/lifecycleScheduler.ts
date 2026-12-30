@@ -76,7 +76,7 @@ import {
   sweepExpiredLocationShares,
 } from "../../services/telegraph/lifecycleSweep.js";
 import { MAX_LOCATION_SHARE_HOURS } from "../../services/telegraph/messageKinds.js";
-
+import { apiShutdown } from "../../lib/apiShutdown.js";
 const logger = rootLogger.child({ job: "telegraphLifecycleScheduler" });
 
 export const SWEEP_INTERVAL_MS = 5 * 60_000; // 5 minutes
@@ -386,9 +386,9 @@ export function startTelegraphLifecycleScheduler(): void {
     "telegraphLifecycleScheduler: started",
   );
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void tickOnce().finally(() => {
+    apiShutdown.job(() => tickOnce().finally(() => {
       if (generation === _generation) _timer = setTimeout(tick, SWEEP_INTERVAL_MS);
-    });
+    }));
   }, STARTUP_DELAY_MS);
 }
 

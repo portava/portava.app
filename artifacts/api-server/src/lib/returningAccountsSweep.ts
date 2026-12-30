@@ -3,7 +3,7 @@ import { boundedServiceFetch } from './boundedServiceFetch.js';
 import { logger } from './logger.js';
 import { getServiceClient } from './supabase.js';
 import { sweepReturningAccounts, type SweepResult } from '../services/moderation/returningAccounts.js';
-
+import { apiShutdown } from "./apiShutdown.js";
 const EVERY_MS = 60_000, FIRST_MS = 45_000;
 const state = { lastAttemptAt: null as string | null, lastSuccessAt: null as string | null, consecutiveFailures: 0, last: null as SweepResult | null };
 export const getReturningAccountsSweepStatus = () => ({ ...state });
@@ -21,7 +21,7 @@ export async function runReturningAccountsSweep(sc: any = getServiceClient(bound
 let timer: ReturnType<typeof setTimeout> | null = null, generation = 0;
 export function startReturningAccountsSweep(): void {
   if (timer) return;
-  const mine = ++generation, tick = () => { void runReturningAccountsSweep().finally(() => { if (mine === generation) { timer = setTimeout(tick, EVERY_MS); timer.unref?.(); } }); };
+  const mine = ++generation, tick = () => { apiShutdown.job(() => runReturningAccountsSweep().finally(() => { if (mine === generation) { timer = setTimeout(tick, EVERY_MS); timer.unref?.(); } })); };
   timer = setTimeout(tick, FIRST_MS); timer.unref?.();
 }
 export function stopReturningAccountsSweep(): void { generation++; if (timer) clearTimeout(timer); timer = null; }

@@ -19,7 +19,7 @@ import { getServiceClient } from "../supabase.js";
 import { processJob } from "./service.js";
 import { emitVisualEvent } from "./analytics.js";
 import { logger } from "../logger.js";
-
+import { apiShutdown } from "../apiShutdown.js";
 const WORKER_ID = `visual-worker-${randomUUID()}`;
 const LOCK_DURATION_MS = 5 * 60 * 1_000; // 5-min pessimistic lock
 
@@ -137,7 +137,7 @@ export async function runVisualGenerationCycle(): Promise<{
     return { processed: false };
   }
 
-  if (!job) return { processed: false }; // Nothing ready to process.
+  if (!job || apiShutdown.stopping()) return { processed: false };
 
   const {
     id: visualId,
@@ -319,14 +319,14 @@ export function startVisualGenerationWorker(intervalMs = DEFAULT_POLL_INTERVAL_M
   });
 
   // Run immediately on start, then on each interval.
-  runVisualGenerationCycle().catch((e) =>
+  apiShutdown.job(() => runVisualGenerationCycle().catch((e) =>
     logger.error({ event: "visual_worker.cycle_error", error: e?.message }),
-  );
+  ));
 
   _workerInterval = setInterval(() => {
-    runVisualGenerationCycle().catch((e) =>
+    apiShutdown.job(() => runVisualGenerationCycle().catch((e) =>
       logger.error({ event: "visual_worker.cycle_error", error: e?.message }),
-    );
+    ));
   }, intervalMs);
 }
 

@@ -13,7 +13,7 @@ import { logger as rootLogger } from "./logger.js";
 import { getServiceClient } from "./supabase.js";
 import { recoverNotificationDispatches } from "../services/notifications/NotificationDispatch.js";
 import { PushRetryQueue } from "./pushRetryQueue.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ service: "PushRetryWorker" });
 
 const POLL_INTERVAL_MS = 5_000;
@@ -26,25 +26,25 @@ export function startPushRetryWorker(): void {
   logger.info({ pollIntervalMs: POLL_INTERVAL_MS }, "push retry worker: starting");
 
   let recovering = false;
-  _timer = setInterval(async () => {
+  _timer = setInterval(() => apiShutdown.job(async () => {
     const db = getServiceClient();
     if (!db) return; // service client not yet configured — skip tick
 
     // A stalled initial delivery must not delay the existing push retry tick.
     if (!recovering) {
       recovering = true;
-      void recoverNotificationDispatches(db)
+      void apiShutdown.track(recoverNotificationDispatches(db, apiShutdown.stopping))
         .catch(() => logger.warn("Initial notification recovery unavailable"))
         .finally(() => { recovering = false; });
     }
 
     try {
-      const queue = new PushRetryQueue(db);
+      const queue = new PushRetryQueue(db, apiShutdown.stopping);
       await queue.processQueue();
     } catch (err) {
       logger.warn({ err }, "push retry worker: unhandled error during tick");
     }
-  }, POLL_INTERVAL_MS);
+  }), POLL_INTERVAL_MS);
 
   // Don't keep the Node.js event loop alive purely for this timer
   if (typeof _timer.unref === "function") _timer.unref();

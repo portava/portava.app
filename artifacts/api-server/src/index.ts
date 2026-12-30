@@ -69,7 +69,7 @@ import { startRoamDeliveryWorker } from "./services/roam/InboxDelivery.js";
 import { startTripOutboxWorker } from "./server/trips/outboxWorker.js";
 import { startTripProjectionWorkers } from "./server/trips/projectionWorkers/index.js";
 import { startPlaceDayLifecycleWorker } from "./lib/places/placeDaysWorker.js";
-
+import { apiShutdown } from "./lib/apiShutdown.js";
 assertRequiredEnv(logger);
 
 // ── Crash backstop for fire-and-forget side effects ──────────────────────────
@@ -111,12 +111,12 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
-app.listen(port, (err) => {
+const server = app.listen(port, (err) => {
   if (err) {
     logger.error({ err }, "Error listening on port");
     process.exit(1);
   }
-
+  if (apiShutdown.stopping()) return;
   logger.info({ port }, "Server listening"); if (accountDeletionEnabled()) logger.warn({ setting: ACCOUNT_DELETION_SETTING }, "Permanent account deletion is switched ON on this server");
   startDailyBriefCleanup(); startSchedulerHeartbeat(); // schedulerHeartbeat: reported at /healthz/schedulers, line-neutral
   startSuggestionSeenCleanup();
@@ -259,7 +259,7 @@ app.listen(port, (err) => {
   // Reload coordinate-learned city timezones so a restart doesn't reset
   // brand-new cities to UTC. Fail-soft: errors leave the in-memory resolver
   // fully functional, just non-durable.
-  void initCityTimezonePersistence(getServiceClient()).then((loaded) => {
+  void apiShutdown.track(initCityTimezonePersistence(getServiceClient())).then((loaded) => {
     logger.info({ loaded }, "City timezone persistence initialized");
   });
   // startDiscoveryCacheWarmer calls warmUpDiscoveryCache immediately on startup
@@ -362,7 +362,7 @@ app.listen(port, (err) => {
   // Startup stamp-worker health summary — log pending queue depth and any
   // jobs stuck in `generating` past their lock (a crashed worker never
   // released them) so operators see queue state immediately on deploy.
-  queryStampWorkerHealth().then((health) => {
+  apiShutdown.track(queryStampWorkerHealth()).then((health) => {
     if (!health) return; // service client not configured — skip
     logger.info(
       {
@@ -404,7 +404,7 @@ app.listen(port, (err) => {
   (async () => {
     const sc = getServiceClient();
     if (!sc) return; // service client not configured — skip
-    await runSchemaDriftCheck(sc, logger);
+    await apiShutdown.track(runSchemaDriftCheck(sc, logger));
   })().catch((e) =>
     logger.warn({ err: e }, "startup: schema drift check failed to run"),
   );
@@ -412,7 +412,7 @@ app.listen(port, (err) => {
   // Startup health check — warn if the cleanup job hasn't run recently.
   // Queries the persistent job_health table so the check is accurate across
   // server restarts (not just for the current process lifecycle).
-  queryCleanupHealth().then(({ cleanupStatus, lastRunAt }) => {
+  apiShutdown.track(queryCleanupHealth()).then(({ cleanupStatus, lastRunAt }) => {
     if (cleanupStatus === "critical") {
       logger.error(
         { lastRunAt },
@@ -430,7 +430,7 @@ app.listen(port, (err) => {
 
   // Startup push retry health check — warn if rows have been stuck in the
   // queue for more than 10 minutes, which suggests the worker may be stalled.
-  queryPushRetryHealth().then((health) => {
+  apiShutdown.track(queryPushRetryHealth()).then((health) => {
     if (!health) return; // service client not yet available — skip
     if (health.queued_count > 0 && health.oldest_queued_at) {
       const ageMs = Date.now() - new Date(health.oldest_queued_at).getTime();
@@ -451,7 +451,10 @@ app.listen(port, (err) => {
     logger.warn({ err: startupErr }, "startup: could not query push retry queue health");
   });
 });
-
+apiShutdown.bind(server, (err) => {
+  logger.error({ err }, "Scheduled API job failed");
+  Sentry.captureException(err);
+});
 import { initCommentTypingBroadcast } from "./lib/commentTyping.js"; import { ACCOUNT_DELETION_SETTING, accountDeletionEnabled } from "./services/accountDeletion/deletionSwitch.js";
 
 import { startDepartureNotices } from "./routes/tripLeave.js";

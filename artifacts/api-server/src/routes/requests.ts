@@ -43,7 +43,7 @@ import {
   setTripVersionHeader,
 } from "../domain/trips/commands/tripKernel.js";
 import { randomUUID } from "node:crypto";
-
+import { apiShutdown } from "../lib/apiShutdown.js";
 const router = Router();
 
 /**
@@ -602,8 +602,8 @@ router.post("/me/requests/trip_invite/:tripId/accept", async (req, res) => {
     if (result.duplicate) { res.status(200).json(answer); return; }
   }
   // As acceptance from Trips does. Opening the chat repeats this, so a failure here loses nothing.
-  syncTripChatMembers(tripId, sc).catch((e) => req.log.error({ err: e }, "syncTripChatMembers failed"));
-  void notifyTripInviteAccepted(getServiceClient(), { actorId: user.id, hostId: host, tripId });
+  void apiShutdown.track(syncTripChatMembers(tripId, sc).catch((e) => req.log.error({ err: e }, "syncTripChatMembers failed")));
+  void apiShutdown.track(notifyTripInviteAccepted(getServiceClient(), { actorId: user.id, hostId: host, tripId }));
   res.status(200).json(answer);
 });
 

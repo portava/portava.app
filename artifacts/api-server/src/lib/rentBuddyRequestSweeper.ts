@@ -54,7 +54,7 @@ import { notifyBookingParty } from "./bookingNotify.js";
 import { isFlagEnabled } from "./featureFlags.js";
 import { AWAITING_BUDDY_STATUSES } from "./rentBuddyBookingStatus.js";
 import { affectedIds, affectedRows } from "./affectedRows.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 /** Master feature flag that gates the whole Rent-a-Buddy surface. */
 const RAB_MASTER_FLAG = "rent_buddy_enabled";
 
@@ -545,7 +545,7 @@ let _timer: ReturnType<typeof setTimeout> | null = null; let _generation = 0; //
 async function tickOnce(): Promise<void> {
   try {
     const r = await runBuddyRequestSweep();
-    if (r.unavailable) return; // no service client yet — try again next tick
+    if (r.unavailable || apiShutdown.stopping()) return; // no service client yet — try again next tick
     const db = getServiceClient();
     if (db) {
       try {
@@ -567,8 +567,8 @@ async function tickOnce(): Promise<void> {
         logger.warn({ err }, "RAB late rescue awaits retry");
       }
     }
-    if(db && await isFlagEnabled(db,RAB_MASTER_FLAG)) { await deliverSlotAlerts(db).catch(err=>logger.warn({err},"RAB slot alerts await retry")); await clearEndedAvailability(db).catch(err=>logger.warn({err},"RAB ended availability awaits retry")); }
-    if(db) await deliverAppointmentNotices(db).catch(err=>logger.warn({err},"RAB appointment notices await retry")); if(db) await retryTravellerRefundRequests(db).catch(err=>logger.warn({err},"RAB refund requests await retry")); if(db) await stopPaymentsOfCancelledBookings(db).catch(err=>logger.warn({err},"RAB payments of cancelled bookings await retry"));
+    if(db && await isFlagEnabled(db,RAB_MASTER_FLAG) && !apiShutdown.stopping()) { await deliverSlotAlerts(db).catch(err=>logger.warn({err},"RAB slot alerts await retry")); await clearEndedAvailability(db).catch(err=>logger.warn({err},"RAB ended availability awaits retry")); }
+    if(db && !apiShutdown.stopping()) await deliverAppointmentNotices(db).catch(err=>logger.warn({err},"RAB appointment notices await retry")); if(db && !apiShutdown.stopping()) await retryTravellerRefundRequests(db).catch(err=>logger.warn({err},"RAB refund requests await retry")); if(db && !apiShutdown.stopping()) await stopPaymentsOfCancelledBookings(db).catch(err=>logger.warn({err},"RAB payments of cancelled bookings await retry"));
     if(db) await repairTripProjections(db);
     _status.lastRunAt = new Date().toISOString();
     _status.lastExpired = r.expired;
@@ -604,9 +604,9 @@ export function startBuddyRequestSweeper(): void {
   );
 
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void tickOnce().finally(() => {
+    apiShutdown.job(() => tickOnce().finally(() => {
       if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, SWEEP_INTERVAL_MS); _timer.unref?.(); } // a stop() during the run must not re-arm
-    });
+    }));
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 
@@ -621,7 +621,7 @@ export function stopBuddyRequestSweeper(): void {
  */
 export async function repairTripProjections(db: NonNullable<ReturnType<typeof getServiceClient>>): Promise<void> {
   let waiting = 0;
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 50 && !apiShutdown.stopping(); i++) {
     const repair = await db.rpc("rab_repair_trip_projection", { p_request: null });
     if (repair.error) logger.warn({ err: repair.error }, "RAB itinerary repair pending");
     if (repair.data === "refused") logger.warn("Trips refused a RAB appointment; rab_trip_projections.last_error says why");
@@ -673,7 +673,7 @@ export async function reconcileRescueFinance(
   db: NonNullable<ReturnType<typeof getServiceClient>>,
   deps?: import("../services/payments/bookingPayments/deps.js").PaymentSliceDeps,
 ): Promise<void> {
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 50 && !apiShutdown.stopping(); i++) {
     const claim = await db.rpc("rab_claim_rescue_finance");
     if (claim.error) throw claim.error;
     if (!claim.data) break;

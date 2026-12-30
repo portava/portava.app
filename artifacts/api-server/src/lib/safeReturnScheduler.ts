@@ -17,7 +17,7 @@ import {
 import { alertFellShort } from "../services/safeReturn/SafeReturnNotificationService";
 import { deliverMissedAlerts, resumeMissedAlerts, severalAtOnce } from "../services/safeReturn/MissedAlertRecovery.js";
 import { expireShareSettled } from "../services/safeReturn/SafeReturnLiveShareService";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ job: "SafeReturnScheduler" });
 
 const POLL_INTERVAL_MS = 60_000; // every 60 seconds
@@ -106,6 +106,7 @@ async function escalateNewMisses(db: NonNullable<ReturnType<typeof getServiceCli
   logger.info({ count: expired.length }, "processExpiredSessions: processing sessions");
 
   await severalAtOnce(expired, async (session) => {
+    if (apiShutdown.stopping()) return;
     try {
       const missedResult = await markMissed(db, session.id, session.userId);
       if (missedResult.outcome === "unavailable") {
@@ -287,11 +288,11 @@ export function startSafeReturnScheduler(): void {
   if (_interval) return;
   logger.info({ intervalMs: POLL_INTERVAL_MS }, "SafeReturnScheduler: starting");
   _interval = setInterval(() => {
-    tick().catch((err: unknown) => logger.warn({ err }, "SafeReturnScheduler: tick threw"));
+    apiShutdown.job(() => tick().catch((err: unknown) => logger.warn({ err }, "SafeReturnScheduler: tick threw")));
   }, POLL_INTERVAL_MS);
   // Run immediately on startup (brief delay to let the server finish init)
   setTimeout(() => {
-    tick().catch((err: unknown) => logger.warn({ err }, "SafeReturnScheduler: initial tick threw"));
+    apiShutdown.job(() => tick().catch((err: unknown) => logger.warn({ err }, "SafeReturnScheduler: initial tick threw")));
   }, 5_000);
 }
 

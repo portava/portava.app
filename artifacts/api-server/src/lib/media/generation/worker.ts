@@ -4,7 +4,7 @@ import { getServiceClient } from "../../supabase.js";
 import { boundedServiceFetch } from "../../boundedServiceFetch.js";
 import { configuration, GenerationError } from "./higgsfield.js";
 import { leaseGenerationJob } from "./lease.js"; import { processGenerationJob, type GenerationJob } from "./service.js";
-
+import { apiShutdown } from "../../apiShutdown.js";
 const STREAM = "portava:media-generation:v1";
 const GROUP = "generation-workers";
 let producer: Promise<Redis> | null = null;
@@ -19,7 +19,7 @@ async function publisher() {
     const client = connection();
     // A reconnect is an event: repair SQL commits whose stream handoff failed
     // during the outage. Never run a periodic queue/database scan.
-    client.on("ready", () => { void recoverGenerationHandoffs().catch(() => console.error('{"event":"generation_recovery_failed"}')); });
+    client.on("ready", () => { apiShutdown.job(() => recoverGenerationHandoffs().catch(() => console.error('{"event":"generation_recovery_failed"}'))); });
     try { await client.connect(); return client; }
     catch (error) { client.disconnect(); throw error; }
   })().catch(error => { producer = null; throw error; });
@@ -35,11 +35,10 @@ function scheduleExpiry(job: GenerationJob, soonest = 1) {
   const due = Date.parse(job.created_at) + 7 * 86400000 + 1000 - Date.now(), wait = due > soonest ? Math.min(due, 2 ** 31 - 1) : soonest; // a second later, so that the draft has expired when it fires. A longer wait than that would fire at once
   const timer = setTimeout(() => {
     expiryTimers.delete(job.id);
-    void enqueueGeneration(job.id).catch(() => console.warn('{"event":"generation_expiry_delivery_failed"}'));
+    apiShutdown.job(() => enqueueGeneration(job.id).catch(() => console.warn('{"event":"generation_expiry_delivery_failed"}')));
   }, wait);
   timer.unref(); expiryTimers.set(job.id, timer);
 }
-const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 let recovery: Promise<void> | null = null;
 async function recoverGenerationHandoffs() {
@@ -48,10 +47,11 @@ async function recoverGenerationHandoffs() {
     const sc = getServiceClient(boundedServiceFetch(110000, 15000));
     if (!sc) throw new Error("generation_database_unavailable");
     let cursor = "00000000-0000-0000-0000-000000000000";
-    for (;;) {
+    while (!apiShutdown.stopping()) {
       const page = await sc.from("media_generation_jobs").select("*").neq("state", "deleted").gt("id", cursor).order("id").limit(500);
       if (page.error) throw new Error("generation_recovery_failed");
       for (const job of page.data ?? []) {
+        if (apiShutdown.stopping()) return;
         scheduleExpiry(job);
         if (job.state === "queued" || job.delete_requested || job.state === "running" && !job.provider_receipt || job.completion && (!job.provider_cleaned || job.state === "running")) await enqueueGeneration(job.id);
       }
@@ -102,6 +102,11 @@ export function startHiggsfieldGenerationWorker() {
   started = true; stopped = false; booted = false;
   const boot = async () => {
     const client = connection(true);
+    // Interrupt only an idle, blocking Redis read. A worker holding a lease
+    // still needs its connection to acknowledge the completed delivery.
+    let idle = false;
+    const interruptRead = () => { if (idle) client.disconnect(); };
+    apiShutdown.signal.addEventListener("abort", interruptRead, { once: true });
     client.on("ready", () => { connected = true; });
     client.on("close", () => { connected = false; });
     try {
@@ -114,16 +119,20 @@ export function startHiggsfieldGenerationWorker() {
       // Reclaim abandoned deliveries once on startup, never on a scan timer.
       let claimCursor = "0-0";
       do {
+        if (apiShutdown.stopping()) return;
         const claimed = await client.xautoclaim(STREAM, GROUP, consumer, 120000, claimCursor, "COUNT", 100) as [string, Array<[string, string[]]>];
         claimCursor = claimed[0];
         for (const [messageId, fields] of claimed[1]) { await enqueueGeneration(fields[1]); await client.xack(STREAM, GROUP, messageId); await client.xdel(STREAM, messageId); }
       } while (claimCursor !== "0-0");
       booted = true;
-      for (;;) {
+      while (!apiShutdown.stopping()) {
+        idle = true;
         const batches = await client.xreadgroup("GROUP", GROUP, consumer, "COUNT", 1, "BLOCK", 0, "STREAMS", STREAM, ">") as Array<[string, Array<[string, string[]]>]> | null;
+        idle = false;
         for (const [, messages] of batches ?? []) for (const [messageId, fields] of messages) {
           let delivered = false;
           for (let attempt = 0; attempt < DELIVERY_TRIES; attempt++) {
+            if (apiShutdown.stopping()) return; // Keep pending for a replacement.
             try {
               lastRunAt = new Date().toISOString();
               const jobClient = getServiceClient(boundedServiceFetch(110000, 15000));
@@ -131,15 +140,19 @@ export function startHiggsfieldGenerationWorker() {
               await deliver(jobClient, fields[1]);
               lastSuccessAt = new Date().toISOString(); consecutiveFailures = 0; delivered = true; break;
             }
-            catch { consecutiveFailures++; await delay(pauseAfterTry(attempt)); }
+            catch { consecutiveFailures++; await apiShutdown.pause(pauseAfterTry(attempt)); }
           }
           if (!delivered) throw new Error("generation_delivery_exhausted"); // Preserve pending for restart/operator replay.
           await client.xack(STREAM, GROUP, messageId); await client.xdel(STREAM, messageId);
         }
       }
-    } finally { client.disconnect(); }
+    } finally { apiShutdown.signal.removeEventListener("abort", interruptRead); client.disconnect(); }
   };
-  void boot().catch(() => { started = false; stopped = true; connected = false; consecutiveFailures++; console.error('{"event":"media_generation_consumer_stopped","recovery":"restart_or_replay"}'); });
+  apiShutdown.job(() => boot().catch(() => {
+    if (apiShutdown.stopping()) return;
+    started = false; stopped = true; connected = false; consecutiveFailures++;
+    console.error('{"event":"media_generation_consumer_stopped","recovery":"restart_or_replay"}');
+  }));
 }
 
 /** The tries of one delivery have to outlast a lease (media_generation_claim): the one of a

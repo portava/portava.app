@@ -1,3 +1,4 @@
+import { apiShutdown } from "./apiShutdown.js";
 import { getServiceClient } from './supabase.js';
 import { logger } from './logger.js';
 export const MAP_NAVIGATION_RETENTION_INTERVAL_MS = 60000;
@@ -25,9 +26,9 @@ export async function runMapNavigationRetention(client: any = getServiceClient()
 export function startMapNavigationRetentionScheduler(): void {
   if (timer !== null) return;
   const runGeneration = ++generation;
-  const tick = () => { void runMapNavigationRetention().finally(() => {
+  const tick = () => { apiShutdown.job(() => runMapNavigationRetention().finally(() => {
     if (timer !== null && generation === runGeneration) { timer = setTimeout(tick, MAP_NAVIGATION_RETENTION_INTERVAL_MS); timer.unref?.(); }
-  }); };
+  })); };
   timer = setTimeout(tick, MAP_NAVIGATION_RETENTION_INTERVAL_MS); timer.unref?.();
 }
 export function stopMapNavigationRetentionScheduler(): void { generation++; if (timer !== null) clearTimeout(timer); timer = null; }

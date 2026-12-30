@@ -21,7 +21,7 @@ import { sendPushWithRetry } from "./pushWithRetry.js"; import { afterRelease } 
 import { ensurePlaceDay, isEligiblePlaceDayPost } from "./places/placeDays.js"; import { syncPostPlace } from "./places/postPlace.js"; import { postPlaceWithheld } from "./postSchemas.js"; import { placeWordOf, wordHidesVenue } from "./postPlaceWord.js"; import { withPlaceWords } from "./postPlaceWordRead.js"; import { resolveAccountRestriction } from "./accountStateGate.js"; import { ACCOUNT_DELETION_STARTED, erasureStarted } from "./accountErasureGate.js"; // same line: cited by line
 
 const logger = rootLogger.child({ job: "DelayedPostPublisher" });
-
+import { apiShutdown } from "./apiShutdown.js";
 // ── Config ────────────────────────────────────────────────────────────────────
 
 export function parsePublishIntervalMinutes(raw: string | undefined): number {
@@ -203,6 +203,7 @@ export async function runDelayedPostPublisher(opts?: { client?: any }): Promise<
   let errors = 0;
 
   for (const post of eligible) {
+    if (apiShutdown.stopping()) break;
     try {
       // HOLD a banned or suspended author's post. This job publishes on the
       // author's behalf, so a restriction must stop it exactly as the gate stops
@@ -351,11 +352,11 @@ export async function queryPublisherHealth(): Promise<{
 
 export function startDelayedPostPublisher(): ReturnType<typeof setInterval> {
   const initial = setTimeout(() => {
-    runDelayedPostPublisher().catch(() => {});
+    apiShutdown.job(() => runDelayedPostPublisher().catch(() => {}));
   }, PUBLISH_STARTUP_DELAY_MS);
 
   const interval = setInterval(() => {
-    runDelayedPostPublisher().catch(() => {});
+    apiShutdown.job(() => runDelayedPostPublisher().catch(() => {}));
   }, PUBLISH_INTERVAL_MS);
 
   interval.unref();

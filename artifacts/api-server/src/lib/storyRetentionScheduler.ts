@@ -51,7 +51,7 @@
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger } from "./logger.js";
 import { runStoryRetention, type RetentionReport } from "../services/stories/storyRetention.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 export const JOB_KEY = "storyRetention";
 
 /** Hourly, per decision 4. Not env-tunable: the cadence was decided, not configured. */
@@ -365,8 +365,8 @@ let _timer: NodeJS.Timeout | null = null;
 export function startStoryRetentionScheduler(): void {
   if (_timer) return;
   setTimeout(() => {
-    void hydrateStoryRetentionStatus().then(() => runStoryRetentionTick());
-    _timer = setInterval(() => void runStoryRetentionTick(), STORY_RETENTION_INTERVAL_MS);
+    apiShutdown.job(() => hydrateStoryRetentionStatus().then(() => apiShutdown.job(runStoryRetentionTick)));
+    _timer = setInterval(() => apiShutdown.job(runStoryRetentionTick), STORY_RETENTION_INTERVAL_MS);
     if (typeof _timer.unref === "function") _timer.unref();
   }, STORY_RETENTION_STARTUP_DELAY_MS).unref?.();
 }

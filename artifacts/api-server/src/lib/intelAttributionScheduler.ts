@@ -34,7 +34,7 @@ import {
 } from "./intelOutcomes.js";
 import { deriveAttributions, ATTRIBUTION_ALGORITHM_VERSION, type AttributionRow, type Contribution } from "./intelAttribution.js";
 import { buildScopeKey, scopeFor } from "./intelScopedTrust.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 export const ATTRIBUTION_FLAG = "intel_outcome_attribution_enabled";
 // After promotion (2m) + projection (3m) + reward (6m): outcomes reference
 // snapshots those passes produce, and the reward oracle reads what this writes.
@@ -246,9 +246,9 @@ export function startIntelAttributionScheduler(): void {
     "IntelAttributionScheduler scheduled (no-op until the flag is enabled)",
   );
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runIntelAttributionPass()
+    apiShutdown.job(() => runIntelAttributionPass()
       .catch((err) => logger.warn({ err }, "attribution pass failed"))
-      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, INTERVAL_MS); _timer.unref?.(); } });
+      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, INTERVAL_MS); _timer.unref?.(); } }));
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 

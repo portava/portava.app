@@ -5,7 +5,7 @@ import {
   alertFellShort, CHECKED_IN, notifyHost, notifyTripCrew, notifyTrustedCircle,
   sendMissedCheckIn, type AlertOutcome,
 } from "./SafeReturnNotificationService.js";
-
+import { apiShutdown } from "../../lib/apiShutdown.js";
 type Audience = "traveller" | "trustedCircle" | "host" | "crew";
 const skipped: AlertOutcome = { attempted: 0, delivered: 0, failed: 0, incomplete: false };
 
@@ -60,6 +60,7 @@ export async function resumeMissedAlerts(db: SupabaseClient, circleEnabled: bool
     const jobsOf = new Map<string, typeof data>(); // one session's alerts stay one after another, in their order
     for (const job of data) jobsOf.set(job.session_id, [...(jobsOf.get(job.session_id) ?? []), job]);
     await severalAtOnce(jobsOf.values(), async (jobs) => { for (const job of jobs) {
+      if (apiShutdown.stopping()) return;
       try {
         const claim = await db.from("safe_return_pending_alerts").update({
           attempt: job.attempt + 1, retry_at: new Date(now + 60_000).toISOString(),

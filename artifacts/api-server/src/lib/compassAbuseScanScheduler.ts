@@ -24,7 +24,7 @@
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
 import { runScan } from "../compass/CompassAbuseDefenseEngine.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ service: "CompassAbuseScanner" });
 
 const STARTUP_DELAY_MS = 60_000;         // 1 minute
@@ -95,11 +95,11 @@ export function triggerOnDemandScan(userId: string): void {
  */
 export function startCompassAbuseScanScheduler(): ReturnType<typeof setInterval> {
   const startupTimer = setTimeout(() => {
-    runGlobalScan().catch(() => {});
+    apiShutdown.job(() => runGlobalScan().catch(() => {}));
   }, STARTUP_DELAY_MS);
 
   const interval = setInterval(() => {
-    runGlobalScan().catch(() => {});
+    apiShutdown.job(() => runGlobalScan().catch(() => {}));
   }, SCAN_INTERVAL_MS);
 
   interval.unref();

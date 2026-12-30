@@ -47,7 +47,7 @@ import {
   applySearchDecay,
   type SearchSignalRow,
 } from "../compass/CompassSearchDecayService.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ job: "CompassSearchDecayFlushScheduler" });
 
 const STARTUP_DELAY_MS  = 60_000;           // 1 minute
@@ -372,11 +372,11 @@ export async function runDecayFlushOnce(): Promise<FlushRunResult> {
  */
 export function startCompassSearchDecayFlushScheduler(): ReturnType<typeof setInterval> {
   const startupTimer = setTimeout(() => {
-    runDecayFlushOnce().catch(() => {});
+    apiShutdown.job(() => runDecayFlushOnce().catch(() => {}));
   }, STARTUP_DELAY_MS);
 
   const interval = setInterval(() => {
-    runDecayFlushOnce().catch(() => {});
+    apiShutdown.job(() => runDecayFlushOnce().catch(() => {}));
   }, FLUSH_INTERVAL_MS);
 
   interval.unref();

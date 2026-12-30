@@ -28,7 +28,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"; import { errorText 
 import { canonicalLocationKeyFromStrings } from "./locationKey.js";
 import { resolveCountry, type ResolvedCountry } from "./countryLookup.js";
 import { geocodeCityCountry } from "./countryGeocoder.js";
-
+import { apiShutdown } from "../apiShutdown.js";
 export interface RepairStats {
   scanned: number;
   catalogRekeyed: number;
@@ -482,9 +482,9 @@ export function startXXCatalogSweeper(
   }));
 
   const tick = () =>
-    runSweep(getClient).catch((e) =>
+    apiShutdown.job(() => runSweep(getClient).catch((e) =>
       console.warn("[xx-repair] sweep failed:", errorText(e)),
-    );
+    ));
 
   _sweepTimeout = setTimeout(tick, initialDelayMs);
   (_sweepTimeout as any).unref?.();

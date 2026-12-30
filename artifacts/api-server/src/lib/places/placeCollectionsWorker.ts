@@ -39,7 +39,7 @@
 import { randomUUID } from "crypto";
 import { getServiceClient } from "../supabase.js"; import { errorText } from "../logger.js";
 import { placePostScore, isPublicPlaceRailPost } from "./placeCollections.js"; import { withPlaceWords } from "../postPlaceWordRead.js";
-
+import { apiShutdown } from "../apiShutdown.js";
 const WORKER_ID = `place-worker-${randomUUID()}`;
 
 // ── Timing constants ──────────────────────────────────────────────────────────
@@ -403,7 +403,7 @@ export async function runCollectionsTick(scOverride?: any): Promise<CollectionsT
   }
 
   const batch = ((rows ?? []) as Array<{ place_id: string; queued_at: string }>);
-  if (batch.length === 0) return result;
+  if (batch.length === 0 || apiShutdown.stopping()) return result;
 
   const placeIds = batch.map((r) => r.place_id);
   const nowLockedUntil = lockedUntilIso();
@@ -1003,7 +1003,7 @@ export function drainPassesFor(requeued: number): number {
  */
 export async function runCollectionsDrain(sc: any, maxPasses: number): Promise<CollectionsDrainResult> {
   const out: CollectionsDrainResult = { claimed: 0, processed: 0, errors: 0, passes: 0 };
-  while (out.passes < maxPasses) {
+  while (out.passes < maxPasses && !apiShutdown.stopping()) {
     const r = await runCollectionsTick(sc);
     out.passes++;
     out.claimed += r.claimed;
@@ -1209,12 +1209,12 @@ async function runScheduledSweep(trigger: "scheduled" | "follow_up"): Promise<vo
       _sweepStatus.followUpsInARow += 1;
       _followUpTimer = setTimeout(() => {
         _followUpTimer = null;
-        void runScheduledSweep("follow_up").catch((err) =>
+        apiShutdown.job(() => runScheduledSweep("follow_up").catch((err) =>
           console.warn(JSON.stringify({
             event: "place_collections.follow_up_sweep_error",
             error: errorText(err),
           })),
-        );
+        ));
       }, delay);
       if (typeof _followUpTimer.unref === "function") _followUpTimer.unref();
     } else if (!remains) {
@@ -1249,38 +1249,38 @@ export function startPlaceCollectionsWorker(): {
   // Run initial tick + sweep after a short startup delay.
   const STARTUP_DELAY_MS = 2 * 60 * 1_000; // 2 min — let other init finish
   const startupTimer = setTimeout(() => {
-    void runCollectionsTick().catch((err) =>
+    apiShutdown.job(() => runCollectionsTick().catch((err) =>
       console.warn(JSON.stringify({
         event: "place_collections.initial_tick_error",
         error: errorText(err),
       })),
-    );
-    void runScheduledSweep("scheduled").catch((err) =>
+    ));
+    apiShutdown.job(() => runScheduledSweep("scheduled").catch((err) =>
       console.warn(JSON.stringify({
         event: "place_collections.initial_sweep_error",
         error: errorText(err),
       })),
-    );
+    ));
   }, STARTUP_DELAY_MS);
   if (typeof startupTimer.unref === "function") startupTimer.unref();
 
   const tickInterval = setInterval(() => {
-    void runCollectionsTick().catch((err) =>
+    apiShutdown.job(() => runCollectionsTick().catch((err) =>
       console.warn(JSON.stringify({
         event: "place_collections.tick_error",
         error: errorText(err),
       })),
-    );
+    ));
   }, TICK_INTERVAL_MS);
   tickInterval.unref();
 
   const sweepInterval = setInterval(() => {
-    void runScheduledSweep("scheduled").catch((err) =>
+    apiShutdown.job(() => runScheduledSweep("scheduled").catch((err) =>
       console.warn(JSON.stringify({
         event: "place_collections.sweep_error",
         error: errorText(err),
       })),
-    );
+    ));
   }, SWEEP_INTERVAL_MS);
   sweepInterval.unref();
 

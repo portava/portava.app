@@ -50,7 +50,7 @@ import {
   sweepAbandonedPendingUploads,
   type PendingUploadSweepResult,
 } from "../../services/media/PendingUploadSweep.js";
-
+import { apiShutdown } from "../apiShutdown.js";
 const logger = rootLogger.child({ job: "PendingUploadSweepScheduler" });
 
 /**
@@ -132,12 +132,12 @@ export function startPendingUploadSweepScheduler(
     "PendingUploadSweepScheduler scheduled (no-op until the flag is enabled)",
   );
   _timer = setTimeout(function tick() {
-    void Promise.resolve()
+    apiShutdown.job(() => Promise.resolve()
       .then(runPass)
       .catch((err) => logger.warn({ err }, "pending-upload sweep pass threw"))
       .finally(() => {
         if (generation === _generation) _timer = setTimeout(tick, PENDING_UPLOAD_SWEEP_INTERVAL_MS);
-      });
+      }));
   }, PENDING_UPLOAD_SWEEP_STARTUP_DELAY_MS);
 }
 

@@ -65,7 +65,7 @@ import {
 } from "../services/groupChatHistoryBound.js";
 import { readSequenceResume, parseSequenceCursors, SEQUENCE_CURSOR_HEADER, type SequenceResume } from "../services/telegraphStreamSequenceResume.js"; // census-telegraph T233 (§71)
 import { sequenceResumeEnabled, dropBlockedSenders } from "../services/telegraphReliability.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
-
+import { apiShutdown } from "../lib/apiShutdown.js";
 const router = Router();
 
 const log = rootLogger.child({ route: "telegraphStream" });
@@ -381,12 +381,12 @@ router.get("/telegraph/stream", async (req, res) => {
     res.end();
   }; const maxAgeTimer = setTimeout(() => reconnect("max_age"), MAX_CONNECTION_AGE_MS);
   maxAgeTimer.unref?.(); const stopSessionWatch = watchStreamSession({ client: sc, token, userId, log: req.log, closed: () => cleanedUp || res.writableEnded || res.destroyed, deny: terminate, reconnect: () => reconnect("token_expired"), drop: () => { res.end(); } });
-
   req.on("close", cleanup);
   res.on("close", cleanup);
   res.on("finish", cleanup);
   res.on("error", cleanup);
-
+  apiShutdown.subscription(res);
+  if (res.writableEnded) return;
   try {
     // ── §17.3 resume ────────────────────────────────────────────────────────────
     // Runs BEFORE the live subscription is useful to the client but AFTER it is

@@ -19,7 +19,7 @@ import { logger as rootLogger } from "./logger.js";
 import { compassNoticesState } from "./compassNoticeSwitches.js";
 import { isCompassEnabled } from "../compass/flags.js";
 import { tellOnePerson } from "../compass/CompassNoticeProducer.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ job: "compassNotices" });
 const JOB_KEY = "compass_notices";
 
@@ -122,7 +122,7 @@ export async function runCompassNoticeSweep(db?: SupabaseClient): Promise<Readon
 }
 
 export function startCompassNoticeScheduler(): ReturnType<typeof setInterval> {
-  const tick = () => { void runCompassNoticeSweep().catch((err) => logger.warn({ err }, "compassNotices: tick error")); };
+  const tick = () => { apiShutdown.job(() => runCompassNoticeSweep().catch((err) => logger.warn({ err }, "compassNotices: tick error"))); };
   setTimeout(tick, STARTUP_DELAY_MS).unref();
   const interval = setInterval(tick, NOTICE_SWEEP_INTERVAL_MS);
   interval.unref();

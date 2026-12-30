@@ -108,7 +108,7 @@ import { logger as rootLogger } from "./logger.js";
 import { getServiceClient } from "./supabase.js";
 import { NotificationDigestService } from "../services/notifications/NotificationDigestService.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ scheduler: "notificationMaintenance" });
 
 /** A positive finite env float, else the default (house pattern: eventWaitlistSweeper). */
@@ -325,7 +325,7 @@ export async function runNotificationMaintenance(
   if (shouldDigest) {
     digestAttempted = true;
     try {
-      const r = await new NotificationDigestService(db).runForAllUsers();
+      const r = await new NotificationDigestService(db, apiShutdown.stopping).runForAllUsers();
       digestUsersProcessed = r.usersProcessed;
       digestRecipientsUnreadable = r.recipientsUnreadable;
       if (r.recipientsUnreadable) {
@@ -489,9 +489,9 @@ export function startNotificationMaintenanceScheduler(): void {
   );
 
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void tickOnce().finally(() => {
+    apiShutdown.job(() => tickOnce().finally(() => {
       if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, NOTIFICATION_MAINTENANCE_INTERVAL_MS); _timer.unref?.(); } // a stop() during the run must not re-arm
-    });
+    }));
   }, NOTIFICATION_MAINTENANCE_STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 

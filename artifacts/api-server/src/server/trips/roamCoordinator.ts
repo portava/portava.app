@@ -7,7 +7,7 @@ import {
   RoamOwnerRefusal,
   RoamOwnerPaused,
 } from "../../services/roam/TripsCoordination.js";
-
+import { apiShutdown } from "../../lib/apiShutdown.js";
 type Store = NonNullable<ReturnType<typeof getServiceClient>>;
 export async function runRoamCoordinator(
   store: Store,
@@ -97,7 +97,7 @@ export function startRoamCoordinator() {
     running = true;
     try {
       await runMixedRecovery(client, principal!, owner).catch(err=>logger.warn({err},"Mixed replacement awaiting reconciliation"));
-      for (let n = 0; n < 16; n++)
+      for (let n = 0; n < 16 && !apiShutdown.stopping(); n++)
         if ((await runRoamCoordinator(client, principal!, owner)) === "idle")
           break;
     } catch (err) {
@@ -109,8 +109,8 @@ export function startRoamCoordinator() {
       running = false;
     }
   }
-  const timer = setInterval(() => void drain(), 5000);
+  const timer = setInterval(() => apiShutdown.job(drain), 5000);
   timer.unref();
-  void drain();
+  apiShutdown.job(drain);
   return () => clearInterval(timer);
 }

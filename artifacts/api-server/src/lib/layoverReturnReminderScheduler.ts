@@ -12,7 +12,7 @@ import { logger } from "./logger.js";
 import { getServiceClient } from "./supabase.js";
 import { auditedLayoverClient, withLayoverSystemAudit } from "./layoverServiceAudit.js";
 import { sendDueReturnReminders, serverSendsReturnReminders, type ReminderPass } from "../services/airport/LayoverReturnReminders.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 export const LAYOVER_RETURN_REMINDER_POLL_MS = 60_000;
 const STARTUP_DELAY_MS = 20_000;
 
@@ -55,9 +55,9 @@ export function startLayoverReturnReminderScheduler(): void {
   if (timer !== null) return;
   const mine = ++generation;
   timer = setTimeout(function tick() {
-    void runLayoverReturnReminderTick().finally(() => {
+    apiShutdown.job(() => runLayoverReturnReminderTick().finally(() => {
       if (timer !== null && mine === generation) { timer = setTimeout(tick, LAYOVER_RETURN_REMINDER_POLL_MS); timer.unref?.(); }
-    });
+    }));
   }, STARTUP_DELAY_MS);
   timer.unref?.();
 }

@@ -11,7 +11,7 @@
  */
 
 import { logger } from "./logger.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 // ── Cities ───────────────────────────────────────────────────────────────────
 //
 // Ordered roughly by traveler-demand (most requested first based on usage logs).
@@ -79,7 +79,8 @@ export async function warmUpDiscoveryCache(port: number): Promise<void> {
 
   for (const { city, category } of pairs) {
     // Wait between requests to stay within rate limits.
-    await new Promise<void>((r) => setTimeout(r, REQUEST_INTERVAL_MS));
+    await apiShutdown.pause(REQUEST_INTERVAL_MS);
+    if (apiShutdown.stopping()) return;
 
     try {
       const url = `http://localhost:${port}/api/discovery?destination=${encodeURIComponent(city)}&category=${category}`;
@@ -116,15 +117,15 @@ export async function warmUpDiscoveryCache(port: number): Promise<void> {
  */
 export function startDiscoveryCacheWarmer(port: number): void {
   // Run once immediately (non-blocking — don't await).
-  warmUpDiscoveryCache(port).catch((e) =>
+  apiShutdown.job(() => warmUpDiscoveryCache(port).catch((e) =>
     logger.warn({ err: e }, "discovery warm-up: unhandled error"),
-  );
+  ));
 
   // Repeat hourly.
   const interval = setInterval(() => {
-    warmUpDiscoveryCache(port).catch((e) =>
+    apiShutdown.job(() => warmUpDiscoveryCache(port).catch((e) =>
       logger.warn({ err: e }, "discovery warm-up: hourly repeat error"),
-    );
+    ));
   }, WARMUP_CYCLE_INTERVAL_MS);
 
   // Allow the process to exit cleanly even if the interval is still pending.

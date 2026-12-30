@@ -57,7 +57,7 @@ import {
   type ContributionPurposeScope,
   type IntelligenceContributionPolicy,
 } from "./sensingContributionPolicy.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 /** The capability flag 3313 seeds FALSE. Literal, `*_enabled` ⇒ fail-closed. */
 export const SENSING_PUBLICATION_FLAG = "sensing_publication_enabled";
 
@@ -276,9 +276,9 @@ export function startSensingPublicationScheduler(): void {
     "SensingPublicationScheduler scheduled (refuses on every gate until the owner acts)",
   );
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runSensingPublicationPass().finally(() => {
+    apiShutdown.job(() => runSensingPublicationPass().finally(() => {
       if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, SENSING_PUBLICATION_INTERVAL_MS); _timer.unref?.(); } // a stop() during the run must not re-arm
-    });
+    }));
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 

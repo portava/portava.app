@@ -47,7 +47,7 @@ import { NotificationService } from "../services/notifications/NotificationServi
 import { resolveGateAccountRestriction } from "./accountStateGate.js";
 import { logger as rootLogger } from "./logger.js";
 import { getServiceClient } from "./supabase.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 import { claimCancellations, finishCancellation, stuckCancellations, type CancellationClaim } from "../services/payments/bookingPayments/reviewedCancellation.js";
 
 const logger = rootLogger.child({ service: "RentBuddyEndingNotices" });
@@ -220,7 +220,7 @@ export interface EndingNoticePass { handled: number; failed: number }
 /** One look at what is due. A row that fails is tried again later, each time after a longer wait, and never holds up the others. */
 export async function sendDueEndingNotices(db: SupabaseClient): Promise<EndingNoticePass> {
   const pass: EndingNoticePass = { handled: 0, failed: 0 };
-  for (let page = 0; page < MAX_PAGES; page += 1) {
+  for (let page = 0; page < MAX_PAGES && !apiShutdown.stopping(); page += 1) {
     const due = (await read<Due[] | null>("the endings that are due", db.rpc("rab_claim_ending_notices"))) ?? [];
     await Promise.all(due.map(async (row) => {
       try {
@@ -322,9 +322,9 @@ export function startEndingNoticeScheduler(): void {
   if (timer !== null) return;
   const mine = ++generation;
   timer = setTimeout(function tick() {
-    void tickOnce().finally(() => {
+    apiShutdown.job(() => tickOnce().finally(() => {
       if (timer !== null && mine === generation) { timer = setTimeout(tick, ENDING_NOTICE_POLL_MS); timer.unref?.(); }
-    });
+    }));
   }, ENDING_NOTICE_POLL_MS);
   timer.unref?.();
 }

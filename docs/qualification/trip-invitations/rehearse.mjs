@@ -13,13 +13,16 @@ import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 
 const api = new URL("../../../artifacts/api-server/src/", import.meta.url);
-const { exec, scalar, seedUser, kernel, command, currentDatabaseUrl } = await import(new URL("test/db/localDb.ts", api).href);
+const { exec, scalar, seedUser, kernel, command, currentDatabaseUrl, LOCAL_DB_URL } = await import(new URL("test/db/localDb.ts", api).href);
 const { onOwnCopy } = await import(new URL("test/db/tripInviteCopy.ts", api).href);
 const { migration, rollback, script, noticesOff } = await import(new URL("test/db/proposalFixtures.ts", api).href);
 const { migrationContracts } = await import(new URL("lib/capability/v2MigrationContracts.ts", api).href);
 const { buildApplyStatement, checksumOf, classifyMigration } = await import(new URL("../../../scripts/src/apply-migrations.ts", import.meta.url).href);
 const { BEFORE_4325, BEFORE_4326, TRIPS_LOCAL_POSTGREST: binary } = process.env;
 assert.ok(BEFORE_4325 && BEFORE_4326 && binary, "Set BEFORE_4325, BEFORE_4326 and TRIPS_LOCAL_POSTGREST");
+assert.match(LOCAL_DB_URL, /^postgresql:\/\/postgres@127\.0\.0\.1:\d+\/portava_local$/);
+assert.match(process.env.PORTAVA_TEST_CLUSTER_ID ?? "", /^\d+$/, "Set PORTAVA_TEST_CLUSTER_ID for the disposable cluster");
+assert.equal(scalar("SELECT system_identifier FROM pg_control_system()"), process.env.PORTAVA_TEST_CLUSTER_ID);
 const TODAY = fileURLToPath(api);
 
 const FILES = [4325, 4326, 4327, 4328, 4329, 4427, 4440, 4441, 4442, 4443, 4471, 4473, 4474];
@@ -45,6 +48,16 @@ await onOwnCopy("trip_two_servers", async (database) => {
     .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url")).join(".");
   const service = `${signed}.${createHmac("sha256", secret).update(signed).digest("base64url")}`;
 
+  /** The query of README.md: every other session that is active, waiting or in an open transaction. */
+  const BUSY = `SELECT pid, application_name, state, wait_event_type, left(query, 80) FROM pg_stat_activity
+    WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid() AND state IS DISTINCT FROM 'idle'`;
+  const busy = (which = "true") => Number(scalar(`SELECT count(*) FROM (${BUSY}) s WHERE ${which}`));
+  /** Until the database has been quiet twice in a row. */
+  async function quiet() {
+    for (let i = 0, still = 0; still < 2; i++) { assert.ok(i < 100, "the database becomes quiet"); still = busy() ? 0 : still + 1; await wait(200); }
+  }
+  await quiet();
+
   // The database as it was before 4325. The other migrations stay: none of them touches an invitation.
   // Other suites can have left departure notices in it. Only this preparation deletes them; the way back below drains.
   for (const n of [...FILES].reverse()) n === 4441 ? exec(noticesOff()) : back(n);
@@ -61,27 +74,44 @@ await onOwnCopy("trip_two_servers", async (database) => {
   /** Start a server of one version. */
   async function start(label, src, settings = {}) {
     const child = fork(new URL("server.mjs", import.meta.url), [], { execArgv: ["--import", "tsx/esm"], cwd: fileURLToPath(new URL("..", api)),
-      env: { PATH: process.env.PATH, NODE_ENV: "test", SUPABASE_URL: "http://127.0.0.1:9", SUPABASE_SERVICE_ROLE_KEY: "dummy", API_SRC: src, REST: rest, SERVICE: service, ...settings },
-      stdio: ["ignore", "ignore", process.env.VERBOSE ? "inherit" : "ignore", "ipc"] });
+      env: { PATH: process.env.PATH, NODE_ENV: "test", EVENT_MENU_RANKING_MODE: "shadow", CURRENT_API: src === TODAY ? "1" : "0",
+        SUPABASE_URL: "http://127.0.0.1:9", SUPABASE_SERVICE_ROLE_KEY: "dummy", API_SRC: src, REST: rest, SERVICE: service, ...settings },
+      stdio: ["ignore", "ignore", "pipe", "ipc"] });
+    let errors = "";
+    child.stderr.setEncoding("utf8").on("data", chunk => {
+      errors += chunk;
+      if (process.env.VERBOSE) process.stderr.write(chunk);
+    });
     children.add(child);
-    const exit = once(child, "exit");
+    const exit = once(child, "close");
     const [ready] = await Promise.race([once(child, "message"), exit.then(([code]) => { throw new Error(`${label} ended with ${code}`); })]);
     const ask = async (who, method, path, body = {}, headers = {}) => {
-      const r = await fetch(`http://127.0.0.1:${ready.port}/api${path}`, { method, headers: { authorization: `Bearer ${who}`, "content-type": "application/json", connection: "close", ...headers }, body: method === "GET" ? undefined : JSON.stringify(body) });
+      const r = await fetch(`http://127.0.0.1:${ready.port}/api${path}`, {
+        method, signal: AbortSignal.timeout(40_000),
+        headers: { authorization: `Bearer ${who}`, "content-type": "application/json", connection: "close", ...headers },
+        body: method === "GET" ? undefined : JSON.stringify(body),
+      });
       const text = await r.text();
-      return { status: r.status, body: text.startsWith("{") ? JSON.parse(text) : text };
+      return { status: r.status, body: text.startsWith("{") ? JSON.parse(text) : text, version: r.headers.get("x-trip-version") };
     };
-    /** SIGTERM, as a deployment sends it. No version has a handler, so the signal itself ends the process. */
-    const kill = async () => { child.kill("SIGTERM"); const [, signal] = await exit; children.delete(child); assert.equal(signal, "SIGTERM", label); };
-    return { label, ask, kill };
-  }
-  /** The query of README.md: every other session that is active, waiting or in an open transaction. */
-  const BUSY = `SELECT pid, application_name, state, wait_event_type, left(query, 80) FROM pg_stat_activity
-    WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid() AND state IS DISTINCT FROM 'idle'`;
-  const busy = (which = "true") => Number(scalar(`SELECT count(*) FROM (${BUSY}) s WHERE ${which}`));
-  /** Until the database has been quiet twice in a row. */
-  async function quiet() {
-    for (let i = 0, still = 0; still < 2; i++) { assert.ok(i < 100, "the database becomes quiet"); still = busy() ? 0 : still + 1; await wait(200); }
+    const terminate = () => {
+      assert.ok(child.kill("SIGTERM"), label);
+      // A broken drain must fail the rehearsal even if the writer is stuck on SQL.
+      const watchdog = setTimeout(() => child.kill("SIGKILL"), 35_000);
+      child.once("close", () => clearTimeout(watchdog));
+    };
+    const finished = async (timeout = false) => {
+      const result = await exit;
+      children.delete(child);
+      assert.deepEqual(result, src === TODAY ? [timeout ? 1 : 0, null] : [null, "SIGTERM"], label);
+      if (timeout) {
+        const line = errors.split("\n").find(s => s.includes('"api_shutdown_timeout"'));
+        assert.ok(line, "the deadline must report unfinished work");
+        assert.equal(JSON.parse(line).activeRequests, 1);
+      }
+    };
+    const kill = async () => { terminate(); await finished(); };
+    return { label, ask, kill, terminate, finished };
   }
   /** Steps 1 to 4: the caller sends nothing more, the running requests end, the servers are stopped, the database is quiet. */
   async function stopAll(...servers) {
@@ -211,10 +241,82 @@ await onOwnCopy("trip_two_servers", async (database) => {
 
     // 3. Install with nobody writing, then start today's server.
     const began = performance.now();
+    await quiet();
     for (const n of FILES) install(n);
     exec(RELOAD);
     say(`3 ${FILES.join(", ")} installed in ${Math.round(performance.now() - began)} ms`);
     const next = await start("today's server", TODAY);
+    for (const on of ["kernel", "direct"]) {
+      flag("trip_kernel_enabled", on === "kernel");
+      for (const timeout of [false, true]) {
+        const id = randomUUID(), guest = seedUser("drain"), key = randomUUID();
+        const issue = (type, payload) => {
+          const made = kernel(command({ trip_id: id, actor_user_id: host, type, payload }));
+          assert.equal(made.ok, true, JSON.stringify(made));
+        };
+        issue("CREATE_TRIP", { title: "Drain", destination_city: "Porto", visibility: "private" });
+        issue("INVITE_PARTICIPANT", { user_id: guest });
+        const writer = await start("current invitation writer", TODAY, { API_SHUTDOWN_TIMEOUT_MS: timeout ? "1500" : "15000" });
+        const list = await writer.ask(guest, "GET", "/me/requests");
+        const revision = list.body.items.find(i => i.type === "trip_invite" && i.id === id)?.invitationRevision;
+        assert.match(revision, /^[a-f0-9]{64}$/);
+        const path = `/me/requests/trip_invite/${id}/accept`;
+        const headers = { "Idempotency-Key": key, "X-Trip-Invitation-Revision": revision };
+        const snapshot = () => scalar(`SELECT json_build_array(version,
+          (SELECT count(*) FROM trip_events WHERE trip_id='${id}'),
+          (SELECT count(*) FROM trip_command_receipts WHERE trip_id='${id}'),
+          (SELECT count(*) FROM trip_outbox WHERE trip_id='${id}'),
+          (SELECT jsonb_agg(to_jsonb(m) ORDER BY user_id) FROM trip_members m WHERE trip_id='${id}'),
+          (SELECT jsonb_agg(to_jsonb(r)) FROM trip_invitation_response_scope r WHERE trip_id='${id}'),
+          (SELECT count(*) FROM notifications WHERE user_id IN ('${guest}','${host}')))
+          FROM trips WHERE id='${id}'`);
+        assert.equal((await writer.ask(guest, "GET", "/healthz/ready")).status, 200);
+        const release = await hold(`SELECT 1 FROM trip_members WHERE trip_id='${id}' AND user_id='${guest}' FOR UPDATE`);
+        const response = writer.ask(guest, "POST", path, {}, headers).catch(error => error);
+        try {
+          await until(1, "invitation blocked on the guest's row");
+          assert.match(waiting(), /trip_invitation_response_once/);
+          writer.terminate();
+          for (let i = 0; (await writer.ask(guest, "GET", "/healthz/ready")).status !== 503; i++) {
+            assert.ok(i < 50, "readiness changes while the invitation waits");
+            await wait(10);
+          }
+          const refused = await writer.ask(guest, "POST", path, {}, headers);
+          assert.equal(refused.status, 503);
+          assert.equal(refused.body.error, "server_draining");
+          assert.equal((await writer.ask(guest, "GET", "/healthz")).status, 200);
+          if (timeout) {
+            await writer.finished(true);
+            assert.match((await response).message, /fetch failed|socket|terminated/);
+            assert.equal(waiters(), 1, "exit does not prove SQL has stopped");
+          }
+        } finally { await release(); }
+        if (!timeout) {
+          const result = await response;
+          assert.equal(result.status, 200, JSON.stringify(result));
+          assert.deepEqual(result.body, { status: "member", tripId: id });
+          await writer.finished();
+        }
+        await quiet();
+        const saved = snapshot();
+        assert.equal(scalar(`SELECT count(*) FROM trip_invitation_response_scope WHERE trip_id='${id}'
+          AND traveler_id='${guest}' AND response='ACCEPT_INVITE' AND revision='${revision}' AND kernel=${on === "kernel"}`), "1");
+        assert.equal(scalar(`SELECT count(*) FROM trip_members WHERE trip_id='${id}' AND user_id='${guest}'
+          AND role='member' AND status='accepted'`), "1");
+        assert.equal(scalar(`SELECT count(*) FROM trip_command_receipts WHERE trip_id='${id}'
+          AND command_type='ACCEPT_INVITE'`), on === "kernel" ? "1" : "0");
+        const retry = (token) => next.ask(guest, "POST", path, {}, { ...headers, "X-Trip-Invitation-Revision": token });
+        assert.equal((await retry((revision[0] === "0" ? "1" : "0") + revision.slice(1))).status, 409);
+        const repeated = await retry(revision);
+        assert.equal(repeated.status, 200, JSON.stringify(repeated));
+        assert.deepEqual(repeated.body, { status: "member", tripId: id });
+        assert.deepEqual(await retry(revision), repeated);
+        if (!timeout) assert.deepEqual(repeated, await response);
+        await quiet();
+        assert.equal(snapshot(), saved, "no extra decision, membership, receipt, event, outbox or notification");
+        say(`3 ${on}, ${timeout ? "timeout" : "drain"}: ready 503, live 200, new POST 503, one acceptance, stale retry 409, exact retries unchanged`);
+      }
+    }
     for (const on of ["kernel", "direct"]) {
       await answer(next, on, "after", "accept"); joined(on, "after");
       await answer(next, on, "declined", "decline"); refused(on, "declined");
@@ -254,9 +356,9 @@ await onOwnCopy("trip_two_servers", async (database) => {
       assert.deepEqual([ok, place(guests[`${on}.cut`], on), told(guests[`${on}.cut`], on)], [true, "member/left", 0]);
     }
     assert.equal(notices(), 4, "with the worker off each departure leaves a row");
+    await stopAll(next);
     assert.throws(() => back(4441), /Drain departure notices before rollback/, "CONTROL: the real file refuses before the drain");
     assert.equal(notices(), 4);
-    await stopAll(next);
     const worker = await start("today's server with its notice worker", TODAY, { TRIP_DEPARTURE_NOTICE_WORKER: "1" });
     await reach(() => notices() === 0, "the worker takes every row");
     for (const on of ["kernel", "direct"]) {

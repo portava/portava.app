@@ -63,7 +63,7 @@ async function tripKernel(): Promise<SupabaseClient | null> {
   if (!sc) return null;
   return (await isTripKernelEnabled(sc)) ? sc : null;
 }
-
+import { apiShutdown } from "../lib/apiShutdown.js";
 /**
  * Explicit column list for all trip selects.
  * Intentionally avoids SELECT * so new internal columns (e.g. internal_notes,
@@ -1396,11 +1396,11 @@ router.post("/trips/:tripId/accept-invite", async (req, res) => {
     if (result.duplicate) { res.status(200).json(answer); return; }
   }
 
-  // Fire-and-forget: sync group chat membership for this trip.
-  syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed"));
-
-  // Fire-and-forget: notify trip owner their invite was accepted (#129).
-  (async () => {
+  // Keep both side effects off the response path, but include them in a drain.
+  const chatSync = syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed"));
+  void apiShutdown.track(chatSync);
+  // Notify the trip owner their invite was accepted (#129).
+  void apiShutdown.track((async () => {
     try {
       const sc2 = getServiceClient();
       if (!sc2) return;
@@ -1420,7 +1420,7 @@ router.post("/trips/:tripId/accept-invite", async (req, res) => {
         data: { type: "trip_invite_accepted", tripId },
       });
     } catch { /* best-effort */ }
-  })();
+  })());
 
   res.status(200).json(answer);
 });

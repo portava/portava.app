@@ -48,7 +48,7 @@ import { isFlagEnabled } from "./featureFlags.js";
 import { logger as rootLogger } from "./logger.js";
 import { drainPendingExternalEvents } from "../services/layover/layoverExternalEventConsumer.js";
 import { layoverExternalReplanPort } from "../services/airport/LayoverExternalReplanPort.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ scheduler: "layoverExternalEvent" });
 
 /**
@@ -111,7 +111,7 @@ async function runLayoverExternalEventDrainImpl(
   const db = auditedLayoverClient("client" in opts && opts.client !== undefined ? opts.client : getServiceClient());
   if (!db) return { ...empty, skipped: true, reason: "no_client" };
 
-  if (!(await isFlagEnabled(db, "layover_event_ingest_enabled"))) {
+  if (!(await isFlagEnabled(db, "layover_event_ingest_enabled")) || apiShutdown.stopping()) {
     return { ...empty, skipped: true, reason: "gate_closed" };
   }
 
@@ -169,9 +169,9 @@ export function startLayoverExternalEventScheduler(): void {
     "LayoverExternalEventScheduler scheduled (a no-op on every database where the ingest gate is closed)",
   );
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    let nextDelay=DRAIN_INTERVAL_MS;void runLayoverExternalEventDrain({ nowMs: Date.now() }).then(result=>{if(result.routeBacklog)nextDelay=30_000;}).finally(() => {
+    let nextDelay=DRAIN_INTERVAL_MS;apiShutdown.job(() => runLayoverExternalEventDrain({ nowMs: Date.now() }).then(result=>{if(result.routeBacklog)nextDelay=30_000;}).finally(() => {
       if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, nextDelay); _timer.unref?.(); } // a stop() during the run must not re-arm
-    });
+    }));
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 

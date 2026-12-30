@@ -58,7 +58,7 @@ import {
   claimExternalEvent,
   readPendingExternalEvents,
 } from "./LayoverExternalEventService.js";
-
+import { apiShutdown } from "../../lib/apiShutdown.js";
 const logger = rootLogger.child({ service: "layoverExternalEventConsumer" });
 
 /** What a replan reports back. A failure names itself rather than throwing. */
@@ -146,6 +146,7 @@ export async function drainPendingExternalEvents(
   report.unreadable = pending.unreadable;
 
   for (const event of pending.events) {
+    if (apiShutdown.stopping()) break;
     if(event.subjectRefs.some(s=>s.kind==='route')){
       // Route work never takes the legacy claim-before-replan path. Mixed unions
       // remain unclaimed until a complete union processor is implemented.

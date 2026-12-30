@@ -8,7 +8,7 @@ import { getServiceClient } from './supabase.js';
 import { readLayoverMetricsReport } from '../services/airport/LayoverMetricsReport.js';
 import { createPushgatewaySink, renderPrometheusText, type MetricsSink } from './providers/metricsExporter.js';
 import type { LayoverMetricValue } from '../services/airport/layoverObservability.js';
-
+import { apiShutdown } from "./apiShutdown.js";
 const ALERT_COOLDOWN_MS = 15*60_000;
 const lastAlert = new Map<string,number>();
 let timer: ReturnType<typeof setTimeout>|null=null;
@@ -63,9 +63,9 @@ export function startLayoverMetricsScheduler():void {
  const tick=async()=>{
   timer=null;
   await runLayoverMetricsTick();
-  if(running&&generation===current){timer=setTimeout(()=>{void tick();},interval());timer.unref();}
+  if(running&&generation===current){timer=setTimeout(()=>{apiShutdown.job(tick);},interval());timer.unref();}
  };
- timer=setTimeout(()=>{void tick();},120_000);timer.unref();
+ timer=setTimeout(()=>{apiShutdown.job(tick);},120_000);timer.unref();
 }
 export function stopLayoverMetricsScheduler():void {
  running=false;generation++;if(timer)clearTimeout(timer);timer=null;

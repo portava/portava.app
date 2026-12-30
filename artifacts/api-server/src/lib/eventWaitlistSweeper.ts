@@ -72,7 +72,7 @@ import { logger as rootLogger } from "./logger.js";
 import { eligibleWaitlisted, WAITLIST_PROMOTE_SCAN, notifyWaitlistOffer, claimWaitlistSeatForSweeper, settleAfterLapsedOffers, offerEachPlace } from "../routes/events.js"; import { offerStillStands, pushWaitlistOffer } from "./eventOfferPush.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js";
 import { readFlagState } from "./capability/schemaCapability.js"; import { readEveryRow } from "./moderationCounts.js"; import { offerEventStands } from "./pushRetrySafety.js"; // wave 5 follow-up B2: the four-state reader the routes use for events_waitlist_enabled
 const logger = rootLogger.child({ service: "EventWaitlistSweeper" });
-
+import { apiShutdown } from "./apiShutdown.js";
 // ── Configuration ─────────────────────────────────────────────────────────────
 
 function parseEnvFloat(raw: string | undefined, def: number): number {
@@ -333,9 +333,9 @@ export function startEventWaitlistSweeper(): void {
   logger.info({ startupDelayMs: STARTUP_DELAY_MS, intervalMs: SWEEP_INTERVAL_MS }, "EventWaitlistSweeper scheduled");
 
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runSweep().then(tellOfOffers).then(offerToOpenQueues).finally(() => {
+    apiShutdown.job(() => runSweep().then(tellOfOffers).then(() => apiShutdown.stopping() ? undefined : offerToOpenQueues()).finally(() => {
       if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, SWEEP_INTERVAL_MS); _timer.unref?.(); } // a stop() during the run must not re-arm
-    });
+    }));
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 
@@ -396,7 +396,7 @@ async function promoteUnderEventLock(sc: any, out: SweepPassResult, eventId: str
   const claimed: string[] = [];
   let taken = 0;
   let unlocked: string[] = [];
-  for (let i = 0; i < promoteIds.length; i++) {
+  for (let i = 0; i < promoteIds.length && !apiShutdown.stopping(); i++) {
     const userId = promoteIds[i]!;
     const claim = await claimWaitlistSeatForSweeper(sc, eventId, userId, offerExpiresAt, logger);
     if (claim.kind === "unlocked") {

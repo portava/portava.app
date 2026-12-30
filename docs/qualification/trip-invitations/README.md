@@ -1,7 +1,8 @@
 # Trip invitations and chats: rollout and way back with two server versions
 
-**Local rehearsal of 27 December 2026. Nothing here ran on a hosted database**, and the hosted run stays open. It covers
-4325 to 4329, 4427 and 4440 to 4443, with an older server beside today's on one copy of the full chain through 4462.
+**Local rehearsals of December 27 and 30, 2026. The hosted run stays open.** The original run covered
+4325 to 4329, 4427 and 4440 to 4443 on a copy of the chain through 4462. The December 30 run also
+included 4471, 4473 and 4474, with both server versions on a disposable database.
 
 | Server | Commit | Writes invitations |
 | --- | --- | --- |
@@ -32,15 +33,23 @@ correct retry, and leave the database snapshot intact. Check the actual serving 
 
 ## Stopping a server
 
-No version of the API has a handler for SIGTERM. The signal ends the process at once and drops the requests it is working
-on. PostgREST does not notice: a statement that has reached it goes on and is saved **after the process has ended**. "The
-process is gone" therefore does not mean that nothing writes. Stop servers in this order:
+The [current API](../../../artifacts/api-server/src/lib/apiShutdown.ts) handles SIGTERM and SIGINT.
+Use `GET /api/healthz/ready` for routing. During a drain it returns 503 and the live probe
+`GET /api/healthz` continues to return 200. New application requests receive 503, including
+those on reused connections. Scheduled passes stop taking new work. Already admitted requests,
+tracked effects and active jobs have 25 seconds by default to finish. Set `API_SHUTDOWN_TIMEOUT_MS`
+to an integer from 1 through 300000 below the platform termination limit. A clean drain exits 0.
+On expiry the API reports `api_shutdown_timeout` with counts on stderr and exits 1.
 
-1. Stop new traffic to them.
+Older servers drop active responses immediately. After either an abrupt stop or a timeout,
+PostgREST can still commit a waiting statement. Preserve the original invitation revision
+and idempotency key for a retry. Keep the independent database check before migrations.
+
+1. Stop new traffic to the servers.
 2. After the last request was let in, wait at least as long as the longest request may take. Then repeat the query below
    until it returns no row several times in a row, some seconds apart. One empty answer proves nothing: a request makes
    several database calls, and between two of them the query is empty.
-3. Stop the processes. Their background work ends with them.
+3. Signal the processes and wait for exit. Check the drain logs and reconcile unfinished work.
 4. Repeat the query until it returns no row, twice, some seconds apart. Only then run a file.
 
 ```sql
@@ -106,7 +115,27 @@ Each file is one transaction. One that refuses has changed nothing, but the file
 
 The rehearsal met only the waiting departure notice.
 
-## What came out
+## Shutdown regression on the December 30 integration
+
+The [rehearsal](rehearse.mjs) runs the original `6b5401d127` immediate-exit control and
+uses the current Express app with its production admission and shutdown handlers.
+The loopback gateway supplies synthetic identities. The harness waits for an invitation
+to block on the guest's row, signals the writer, checks both probes and sends another POST.
+The following results held for both kernel and direct writes on disposable PostgreSQL 16.
+
+| Writer | Result while locked | After release |
+| --- | --- | --- |
+| Older control | Connection lost, SQL still waiting | Membership committed |
+| Current, 15 s budget | Ready 503, live 200, new POST 503 | Original HTTP 200, clean exit |
+| Current, 1.5 s budget | Same refusals, one unfinished request, exit 1 | SQL committed after exit |
+
+For both current paths another server rejected a changed revision with 409. Two matching
+retries returned the saved response without changing membership, event, receipt, outbox
+or notification state. There was one scoped decision. The HTTP tests in
+[apiShutdown.test.ts](../../../artifacts/api-server/src/test/apiShutdown.test.ts)
+also cover client disconnects, repeated signals, reused connections and active workers.
+
+## Earlier rollout results
 
 Every row was run with `trip_kernel_enabled` on and off.
 
@@ -137,26 +166,27 @@ left a trip is back at their place at the end. Somebody who came back in between
 often the chat was opened, and nothing from their absence. The chat also opens on the older server when a returned traveler
 has closed it or was removed and taken in again. A co-host and a viewer are out of the chat there. After going forward they
 see what they saw before and everything since. No server takes part in it: the test makes the older one's two writes to the
-chat itself. The rehearsal with two servers below is of 27 December, before 4471, 4473, 4474 and the script of step 7.
+chat itself. The two-server rehearsal below also runs the return script in step 7.
 
 From `artifacts/api-server`, with a disposable database that has the full chain, and the two older versions unpacked with
 `git archive <commit> artifacts/api-server lib` into a folder of their own that links to this package's `node_modules`:
 
 ```sh
-LOCAL_DB_URL=postgresql://postgres@127.0.0.1:PORT/portava_local TRIPS_LOCAL_POSTGREST=/path/to/postgrest \
+PORTAVA_TEST_CLUSTER_ID=DISPOSABLE_CLUSTER_ID LOCAL_DB_URL=postgresql://postgres@127.0.0.1:PORT/portava_local TRIPS_LOCAL_POSTGREST=/path/to/postgrest \
 BEFORE_4325=/path/to/6b5401d127/artifacts/api-server/src BEFORE_4326=/path/to/81b4b640a4/artifacts/api-server/src \
   node --import tsx/esm ../../docs/qualification/trip-invitations/rehearse.mjs
 ```
 
-It works in a copy of that database and drops the copy at the end. `VERBOSE=1` shows what the servers log. `server.mjs`
-loads the routes of a version without the rest of `src/index.ts`. So that file was also started by itself in all three
-versions, without a database: SIGTERM ended each within 30 ms and cut the request that was open.
+Use the cluster identifier from the local test harness. The script checks the identifier
+before creating a copy and drops the copy at the end. `VERBOSE=1` shows server errors.
+`server.mjs` starts only the departure worker from the normal job list. The older processes
+load their archived routes. The current process uses the full HTTP middleware and router.
 
 ## Still open
 
 The approved older build is not named: the two commits stand for it. PostgREST ran alone here, so the hosted schema reload
-and a deployment that replaces servers one by one were not tried. "Stop new traffic" was only this: the rehearsal sent
-nothing more. How the hosted front does that has to be settled before the window.
+and a deployment that replaces servers one by one were not tried. Verify the hosted router's
+readiness configuration, termination budget, serving builds and both client screens separately.
 
 The older server keeps to a start only while `telegraph_history_bound_enabled` is on. Whether to turn it on before the way
 back is not decided (step 7 of the way back).

@@ -28,7 +28,7 @@
 
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ service: "InviteSlotSweeper" });
 
 // ── Configuration ──────────────────────────────────────────────────────────────
@@ -183,13 +183,13 @@ export function startInviteSlotSweeper(): void {
   );
 
   const initialTimer = setTimeout(() => {
-    sweepStrandedSlots().catch(() => {});
+    apiShutdown.job(() => sweepStrandedSlots().catch(() => {}));
   }, STARTUP_DELAY_MS);
 
   if (typeof initialTimer.unref === "function") initialTimer.unref();
 
   _timer = setInterval(() => {
-    sweepStrandedSlots().catch(() => {});
+    apiShutdown.job(() => sweepStrandedSlots().catch(() => {}));
   }, SWEEP_INTERVAL_MS);
 
   if (typeof _timer.unref === "function") _timer.unref();
