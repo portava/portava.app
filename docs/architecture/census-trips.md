@@ -4599,7 +4599,7 @@ ratchet unchanged (864 across 116); `check:schema-references`,
 | TR208 `getLiveConditions(tripId)` | N | **C** | `get_live_conditions` → the pulse projection through the §19.1 rule; a stranger gets nothing. |
 | TR299 Trip Pulse is not a generic city feed; it projects world intelligence through the active Trip context | N | **C** | `PulseContext` carries all seven axes; every kept signal names the axes it passed on, every dropped one its reason; the projection looks up only places the trip holds. |
 | TR300 Signal: crowd rising | N | **C** | `crowd.level` / `crowd.trajectory` snapshots for saved places → `saved_idea_better_now` + `queue_risk_later`; interpretation is the spec's sentence. |
-| TR301 Signal: rain arriving | N | **C** | `weather_cache` read → `plan_invalidated` for weather-sensitive plans that day + `fallback_opportunity` naming indoor ideas that pass the crowd filter. A failed Discovery lookup can leave an idea outside that check. |
+| TR301 Signal: rain arriving | N | **C** | `weather_cache` read → `plan_invalidated` for weather-sensitive plans that day + `fallback_opportunity` naming indoor ideas that pass the crowd filter. An idea whose Discovery link cannot be read is excluded from these alternatives. |
 | TR302 Signal: taxi demand high | N | **C** | `transit.condition` → `transport_uncertainty` on taxi-like 2782 segments and commitments within six hours. |
 | TR303 Signal: event delayed | N | **C** | `event.status` → `free_window_may_appear` + `downstream_conflict` on the later commitments. |
 | TR304 Signal: friend nearby → meetup opportunity subject to both parties' privacy/presence | W | **C** | From the crew map, so every §10 rule applies first; surfaced only when BOTH share, the one-sided case dropped with `TRIP_PRIVACY_SCOPE`. |
@@ -4694,8 +4694,8 @@ production baseline through the chain: 39 database tests, 0 skipped.
   position as origin when the window has none. A current canonical place review can supply dated
   opening intervals. A venue-bound candidate remains UNCERTAIN without coverage
   (`domain/trips/projections/TripOpportunityProjection.ts:376#trip_opportunity_place_reviews`). Compiled per
-  open window, current-or-next first; the first window's portfolio is
-  ledgered as `opportunity_portfolio` and diffed against the last one
+  open window, current-or-next first. For an ordinary read with available reports, the first window’s portfolio is
+  recorded as `opportunity_portfolio` and compared with the previous one
   (`domain/trips/projections/TripOpportunityProjection.ts:203#async function readPreviousPortfolio`). Under
   AT_RISK / SAFETY_EVENT the executable list is served empty with the
   suppression named (`domain/trips/projections/TripOpportunityProjection.ts:426#suppressed`).
@@ -4921,7 +4921,7 @@ route writes goes through the kernel as a command that already exists
   their reasons, the participants it could not place and why, and an
   explanation — never a coordinate. Positions come only through the crew
   map, so every §10 rule runs first and a participant not sharing is
-  unplaced by name; candidates are the crew's saved ideas and the day's
+  unplaced by name. Known danger and unread warnings both exclude a saved place and any plan at those coordinates. Candidates come from saved ideas and the day’s
   plans with a public point (`domain/trips/services/TripReplanService.ts:61#computeMeetingPoint`).
   `POST /trips/:tripId/meeting-point`
   (`server/trips/readRoutes/tripProjections.ts:596#/trips/:tripId/meeting-point`); Compass
@@ -5849,7 +5849,7 @@ and the column §17.4 needed.
   returns the candidates it considered), takes the recommended option, or
   the alternative the caller picked, or a point the crew already agreed on,
   and issues `CREATE_MEETING_CHECKPOINT` with the whole computation —
-  chosen-by, alternatives, refusals, the unplaced and why — as the
+  who chose the point, alternatives, refusals, missing evidence and participants without a position — as the
   checkpoint's `explanation`; nothing recommendable and no point given is
   `TRIP_MEETING_NO_CANDIDATE` with the alternatives and the unplaced, and
   nothing reaches the kernel. `POST /trips/:tripId/regroup`
@@ -5952,8 +5952,8 @@ transport segment and estimated nothing (TR287).
   it, and the §13 candidates the opportunity projection compiled for that
   window — executable, uncertain, and how many were not — in one answer,
   with `nextWindow` when the moment is not free (`at` asks about a moment other than now) and a `touched: nothing` reading
-  that is true: no commitment, plan or reservation is written, and the
-  only kernel traffic is the projection's own §13.3 diff record.
+  that is true. The read leaves commitments, plans and reservations intact.
+  An explicit valid `at` also leaves the prior opportunity portfolio intact.
   `test/tripBoredRoute.test.ts:51#touched` pins that no changing command is
   issued.
 - **§15.1 `reliability`, estimated (TR287)** — `domain/trips/services/tripTransportReliability.ts:52#estimateTransportReliability(`:
@@ -12089,12 +12089,12 @@ These cases exercise application decisions. TR133 stays W. For an exact appointm
 
 ## Joined source review, 30 December 2026
 
-TR301 needs a narrower reading. The rain rule drops ideas flagged for a dangerous crowd. When a saved Discovery place cannot be resolved, Pulse can omit it from the warning lookup and still suggest it as shelter. The signal rule only sees flags that reach it.
+TR301 excludes an indoor idea from rain shelters if its Discovery place cannot be resolved. The signal still filters known danger. See `artifacts/api-server/src/domain/trips/projections/TripPulseProjection.ts:220#catalog.unread.has(s.place_id)` and `artifacts/api-server/src/domain/trips/services/TripSignals.ts:351#const indoorIdeas`.
 
-TR212, TR272 and TR198 need another assessment. An unread warning can leave a saved place eligible for a meeting. A plan at the same coordinates can survive a refusal of the saved place. Regroup can omit the missing evidence from its answer and checkpoint. Compass can describe a failed warning lookup as a missing place.
+TR212, TR272 and TR198 distinguish a reviewed warning from one the server could not read. Either condition excludes the saved place and matching coordinates from the recommendations. Regroup preserves missing sources in the response and the checkpoint when one is created. Compass distinguishes missing places from missing warnings. The crew preview explains why places were left out. See `artifacts/api-server/src/domain/trips/services/TripMeetingPoint.ts:109#VENUE_CROWD_UNKNOWN`, `artifacts/api-server/src/domain/trips/services/TripMeetingCheckpoints.ts:170#unread: mp.unread` and `artifacts/api-server/src/compass/CompassTools.ts:1630#Whether a dangerous crowd`.
 
-TR186, TR197 and the opportunity change rows also remain open. Today can report an empty success after a failed read. Comparing a partial portfolio can produce a critical removal event. A request about a later time can replace the comparison used by the next ordinary read. The check of the stored reason distinguished unknown crowd conditions from confirmed danger.
+TR186 and TR197. Today lists the missing report source even when the opportunity list is empty. If the reports are unreadable, the projection emits no change event and keeps the last readable portfolio. A request for another time also leaves that comparison intact. A direct future preview defaults to the same behavior. Free-time suggestions explain when a crowd warning could not be checked. See `artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:540#reportsUnread`, `artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts:255#const keep`, `artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts:432#intelStatus` and `artifacts/api-server/src/test/tripLiveClaimGates.test.ts:295#assert.equal(ideas.event, null)`.
 
-TR434 now counts 114 service and library modules, 32 kernel issuer files, 85 direct write paths and 180 routes. The engine version labels, queue bounds, reciprocal sharing rule and projection fixtures do not resolve the cases above. The database changes concern fixture cleanup and local policy checks. Where migration 4417 applies, a newly voted plan defaults to sharing its place with the crew and attributes it to the proposer while they remain a member. The earlier Buddy decision and rollback evidence still applies. See `artifacts/api-server/src/domain/trips/projections/TripPulseProjection.ts:220#catalog.unread.size`, `artifacts/api-server/src/domain/trips/services/TripSignals.ts:351#const indoorIdeas`, `artifacts/api-server/src/domain/trips/services/TripReplanService.ts:121#unread.push`, `artifacts/api-server/src/compass/CompassTools.ts:1630#Some places of the trip`, `artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:378#liveNow: liveTimeFor(now)`, `artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts:449#lastPortfolio.set` and `artifacts/api-server/src/test/db/votedPlanVisible.db.test.ts:4#4417_voted_plan_visible.sql`.
+TR434 now counts 114 service and library modules, 32 kernel issuer files, 85 direct write paths and 180 routes. The database changes concern fixture cleanup and local policy checks. Where migration 4417 applies, a newly voted plan defaults to sharing its place with the crew and attributes it to the proposer while they remain a member. The earlier Buddy decision and rollback evidence still applies. See `artifacts/api-server/src/domain/trips/projections/TripPulseProjection.ts:220#catalog.unread.size`, `artifacts/api-server/src/domain/trips/services/TripSignals.ts:351#const indoorIdeas`, `artifacts/api-server/src/domain/trips/services/TripReplanService.ts:121#unread.push`, `artifacts/api-server/src/compass/CompassTools.ts:1630#intel_state_snapshots`, `artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:378#keep: !Number.isFinite(atRaw)`, `artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts:449#lastPortfolio.set` and `artifacts/api-server/src/test/db/votedPlanVisible.db.test.ts:4#4417_voted_plan_visible.sql`.
 
-Trip display claims use the later of the requested time and the server clock. A separate lookup checks privacy eligibility and expiry before it can rule out a crowded place. The route test for past dates covers expired reports. It leaves the effect of a future request on the next comparison open. The transport change adjusts the wording of taxi demand without changing its threshold or weight. The interrupted cleanup fixtures check that child failures remain visible and that accounts and switches return to their prior state. The anonymous session cases require an issuing profile only when they use it. See `artifacts/api-server/src/domain/trips/services/TripLiveClaims.ts:26#Math.max(asked.getTime(), Date.now())`.
+Trip display claims use the later of the requested time and the server clock. A separate lookup checks privacy eligibility and expiry before it can rule out a crowded place. The route tests cover expired reports and confirm that a preview leaves the next comparison intact. The transport change adjusts the wording of taxi demand without changing its threshold or weight. The interrupted cleanup fixtures check that child failures remain visible and that accounts and switches return to their prior state. The anonymous session cases require an issuing profile only when they use it. See `artifacts/api-server/src/domain/trips/services/TripLiveClaims.ts:26#Math.max(asked.getTime(), Date.now())`.

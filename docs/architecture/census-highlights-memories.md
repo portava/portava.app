@@ -10426,4 +10426,4 @@ A competing award from the same source can already hold the live stamp. In that 
 
 H4 and H266 retain their scope. Ask refreshes released scopes when preparing live context. A tool also clears its remembered releases before its result can be saved in the conversation.
 
-These changes affect which live facts can accompany a reply. The gates on Memory facts, their audience and the fallback remain in place. The check of how Compass marks member-written text is still open in CR-05. See `artifacts/api-server/src/routes/compass.ts:2037#forgetReleasedScopes()` and `artifacts/api-server/src/compass/CompassTools.ts:2476#forgetReleasedScopes()`.
+These changes affect which live facts can accompany a reply. The gates on Memory facts, their audience and the fallback remain in place. Compass now marks the trip title and decision place name as user text. The quick action loses those markers for display. See `artifacts/api-server/src/routes/compass.ts:2037#forgetReleasedScopes()` and `artifacts/api-server/src/compass/CompassTools.ts:2476#forgetReleasedScopes()`.
