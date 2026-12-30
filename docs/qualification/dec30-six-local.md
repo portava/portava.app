@@ -2,7 +2,7 @@
 
 The baseline was `ed3b7b8a6c`. The checkout includes the published local booking
 rehearsal `d90422c807`, Buddy guard `ca0e6161e5` and selected browser sources.
-The census review below covers the integrated sources through `93f2b07203`. The staging API
+The census review below covers the integrated sources through `613cd78ca9`. The staging API
 remains separate. No hosted target, phone, issue status, release approval or requirement verdict changed.
 
 ## Results
@@ -20,14 +20,61 @@ Counts overlap and should be read separately. A focused 41-test database run cov
 permissions, the three Buddy fixtures, Safe Return recovery and invitation rehearsal consistency.
 API production typechecking, API and standalone test typechecking, test registration, scheduler
 coverage, scheduler relative windows, document citations, census integrity and schema references
-passed. The static schema check reported zero known dead references. The full joined suite was
-outside this run.
+passed. The static schema check reported zero known dead references.
+
+## Full local suites, 30 December
+
+The package runs used the isolated checkout, dummy service credentials and local fixtures.
+The table reports the full runs and the files rerun after fixes. Some of the final results
+come from separate runs. The reruns kept the original application deadlines.
+
+| Suite | Full run | Verification |
+| --- | --- | --- |
+| API pretest | 3,158 passed | All 113 files ran with three workers. The two embedded SQL runners passed 18 media and 69 memory tests. |
+| API main | 56,675 passed and 6 failed in 2,564 files | All six failing files passed on rerun. One run covered 593 tests across seven files, including the push and citation checks. The security runner passed its 17 tests separately. |
+| Standalone Node | 10,915 passed | All 528 files ran. No known-broken exclusions or skips. |
+| Standalone native components | 22,087 passed and 6 failed in 1,929 files | The two affected files, offline access and modal navigation, passed all 22 cases together with the original 20-second timeout. |
+| Standalone web components | 103 passed | All 17 files ran separately because the native failure interrupted the combined command. |
+
+Both packages passed production and test typechecking. The standalone image, configuration,
+meeting card, proxy and test registration checks passed. Separate local runs passed 368 tests
+on PostgreSQL 17, 57 account and memory tests on PostgreSQL 16, 15 database race tests,
+273 Telegraph integration tests and two real encoding tests with FFmpeg and FFprobe 8.0.
+
+The media worker now finishes staging checks before renaming its output directory. Browser
+navigation dismisses a covering page and preserves a minimized one. The destination picker
+owns its recipient list and delivery confirmation. Badge broadcasts accept only the four
+numeric totals. No conversation-to-memory exception was added.
+
+The push deadline test waits for the logger before controlling the clock. The event
+read-failure fixture uses a fixed trip clock for dispatch and departure. The trip privacy
+fixture closes each connection so a long source scan cannot leave the next request with a
+stale socket. Three API responses returned 503 during the full run, and the security runner
+and two native component files timed out. These failures did not recur on the file reruns.
+Neither package has a single clean run of the entire suite after the fixes.
+
+The last full API and standalone runs are in `api-main-3.tap.log` and
+`standalone-full-2.log` under `.local/dec30/`. The corresponding reruns are
+`api-final-subset.tap.log`, `api-security-quiet.tap.log`, `standalone-last-two.log`
+and `standalone-web.log`.
+
+### Supplemental database tests
+
+The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)
+ran serially on a private PostgreSQL 16.15 cluster with PostGIS 3.7.0 and PostgREST 16.6.
+It replayed 948 migrations with the two documented exceptions below. The booking fixture
+passed with the private cluster set to UTC. The event rollback fixture now records and checks the
+migration receipt on its private database. Both files passed on rerun.
+
+Across the initial run, recovery and reruns, 264 of 433 files passed with 5,641 tests.
+The run was interrupted during `rabDuplicateDecisions.db.test.ts`. The 169 unverified
+files include that partial file. Its partial results are excluded from the count.
 
 ## Census review
 
 Twelve censuses were stale at the baseline. The shutdown change to the
 [map projection worker](../../artifacts/api-server/src/lib/mapTripProjectionWorker.ts)
-raised the count to 13. The 30 December source reviews cover 135 distinct files.
+raised the count to 13. The initial 30 December source reviews covered 135 distinct files.
 The [review ledger](../../artifacts/api-server/src/scripts/CENSUS_STALENESS_ACKNOWLEDGED.json)
 records their versions and the reasons for retaining the historical grades.
 
@@ -73,4 +120,5 @@ This measures concurrent readers for one login. Battery and live traffic effects
 
 Selected local logs are under `.local/dec30/` in this checkout, outside Git. The pinned
 staging source for the [timer comparison](browser-links/README.md#safe-return-comparison) is
-`.local/dec30/stage-safe-return.ts`. Temporary database clusters were stopped and removed.
+`.local/dec30/stage-safe-return.ts`. The local database servers were stopped. The interrupted
+kernel run's data and logs remain under `.local/dec30/sql-full/`.
