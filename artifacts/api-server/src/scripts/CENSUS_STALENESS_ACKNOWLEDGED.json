@@ -219,7 +219,7 @@
         "artifacts/api-server/src/routes/location.ts": "016688c6d44d0f978ca6993bbc69068873e818d6",
         "artifacts/api-server/src/routes/mapProjection.ts": "fee70d1bca406db673c2c53c1d40b2fe412d9880",
         "artifacts/api-server/src/routes/passport.ts": "32fddc0d7b87d8d51855ca3d813857d773b6c2f1",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "f732aa2b2857909c2a8aa85114a1c5608ced0ed8",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "f59258631a005f5da2114121baa5d6c5aab564ec",
         "artifacts/api-server/src/routes/sharedMoments.ts": "ca7f9731ca254f794f8f339757a07357821cd286",
         "artifacts/api-server/src/routes/trips.ts": "223e72cd2e1a98c304cd658ba19242c2f69ec574",
         "artifacts/api-server/src/services/interactionPermissions.ts": "a919c075d14b5997d505ff39983916ed3a3884c8",
@@ -329,7 +329,8 @@
       "reviewDec29Joined151": "Buddy requests and amendments now share eligibility checks. The changes cover refusal handling and booking terms. Existing payout transitions are unchanged. Event changes reach eligible planners and the trip view reports a moved start without silently changing the saved time. The gem and itinerary annotations describe source ownership and locking. They confer no additional access.",
       "reviewDec29Followup": "The Compass graph now excludes analytics in its in-memory grouping as well as in the view. The database test retains real impressions and exercises reapplication.",
       "reviewDec29Joined160": "A location reply can be older than the last switch-off. An airport change or a rejected trip operation is not an award receipt.",
-      "reviewDec29Availability": "The availability write distinguishes a present override from an empty patch. It preserves the existing profile columns and eligibility conditions."
+      "reviewDec29Availability": "The availability write distinguishes a present override from an empty patch. It preserves the existing profile columns and eligibility conditions.",
+      "reviewDec30BuddyProposal": "The revised application and review flow changes retries and notices. It leaves the stamp and edition rules unchanged."
     },
     {
       "review20261222BookingFinance": "Registers accounting, refund and administrator decision tests. Discovery behavior is unchanged.",
@@ -2398,7 +2399,7 @@
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "b2e379a62181fea16edf649ecb9b46618eabe0cd",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "86a330ee95f8d2542846d90ece66c6048571e85b",
-        "docs/architecture/telegraph-phase0-inventory.md": "d8f778e593d1aafcb0c909d309b2705bd43346f0",
+        "docs/architecture/telegraph-phase0-inventory.md": "d66837cc78544943cdcd25d31eedabe1c15dbc2e",
         "travel-buddy-standalone/app/messages/[id].tsx": "a11045539543c32aef68de82210a37267c451196",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "3b120c0ef8a7e63ef889724718243082395a5e7a",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "67ae7e29121f1b81dba6513a276e80e22a921c4f",
@@ -2834,7 +2835,8 @@
       "reviewDec29Integration": "The admission handler now preserves a co-host on a repeated approval. The change adds no path from conversation contents to Memories.",
       "reviewDec29Reading": "A user scroll cancels a pending jump. A message sent during refresh and an interruption during a jump are covered for threads and groups. Navigation state contains scroll anchors and intent. It adds no Memory creation path.",
       "reviewDec29Position": "The message list fixture and jump reader tests exercise scroll position and interruption. They add no new history access or Memory creation.",
-      "reviewDec29Local160": "Regenerated the inventory for this branch. The messaging table scan includes 4476 and 4499. The separate Buddy notice proposal is outside this server."
+      "reviewDec29Local160": "Regenerated the inventory for this branch. The messaging table scan includes 4476 and 4499. The separate Buddy notice proposal is outside this server.",
+      "reviewDec30BuddyProposal": "The generated inventory lists the new Buddy decision notice service. An old decision retains its original reviewer and timestamp when repeated."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -7036,7 +7038,7 @@
         "artifacts/api-server/src/routes/index.ts": "ce9430bf74f6860597ab53a7642f4df226ee1693",
         "artifacts/api-server/src/routes/locateFriends.ts": "b78ee07da592fd89864c58c879a26bb4029bfad4",
         "artifacts/api-server/src/routes/location.ts": "016688c6d44d0f978ca6993bbc69068873e818d6",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "f732aa2b2857909c2a8aa85114a1c5608ced0ed8",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "f59258631a005f5da2114121baa5d6c5aab564ec",
         "artifacts/api-server/src/routes/routePlan.ts": "1edd3394b49fdcb9d976f2aba965efe8ffb25192",
         "artifacts/api-server/src/routes/tripReservations.ts": "e435c182be97a559b71ece1959a7a67d2d0ff199",
         "artifacts/api-server/src/routes/trips-expansion.ts": "f098aa96e9bc33fbe730f16ad8f163d77e80ea72",
@@ -7168,7 +7170,7 @@
         "artifacts/api-server/src/test/db/layoverDashboardVocabularyVerification.db.test.ts": "48076d81c1d71a194f0431521f80f93d93c0d73c",
         "artifacts/api-server/src/test/db/layoverDecisions.db.test.ts": "c4db60cd58497501fc8e4c44eee5f7dd2b13dbc5",
         "artifacts/api-server/src/test/db/layoverExperienceGeometry.db.test.ts": "354a69c3319c2384dd0ab9b616c51e2da68abdb6",
-        "artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts": "dcbc21936284611d26abae26d358f9ec4ce20321",
+        "artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts": "18a09ee31ab647d0db5bbc8f7f92e6087a56ef9b",
         "artifacts/api-server/src/test/db/stampNonRepeatableOnce.db.test.ts": "040b35167e39ce2196f10dfadf86c4148ddb5b01",
         "artifacts/api-server/src/test/db/telegraphDecisions.db.test.ts": "4e603779f2518bf70d5a105ad0997ae1b9e63cbc",
         "artifacts/api-server/src/test/db/telegraphDecisionsMigration.db.test.ts": "8021f08903ab72585d47b34c5a8f66c02b0e3adf",
@@ -7467,7 +7469,8 @@
       "reviewDec29Reading": "The shared chat lifecycle now distinguishes a finger scroll from a programmatic jump. Trip membership and the chat read floor are unchanged.",
       "reviewDec29Availability": "The availability write distinguishes a present override from an empty patch. It preserves the existing profile columns and eligibility conditions.",
       "reviewDec29Local160": "The date-sensitive tests move trip, booking and layover windows, ages, deadlines and the daylight saving transition into the intended run period. The trip edit checks also preserve a completed status. Rollback coverage includes recently added routines and the patched 4488 definition. These files exercise existing surfaces without adding routes or granting access.",
-      "reviewDec29AdditionalInputs": "The discovery outcome window, Buddy quote deadline, private walk expiry and shared checklist fixtures use dates relative to execution. They change no live trip or permission."
+      "reviewDec29AdditionalInputs": "The discovery outcome window, Buddy quote deadline, private walk expiry and shared checklist fixtures use dates relative to execution. They change no live trip or permission.",
+      "reviewDec30BuddyProposal": "The application decision path and its database regression now check concurrent suspended page creation, repeat decisions, notice delivery and rollback. The isolated SQL companion is outside the ordered plan."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -8891,9 +8894,9 @@
         "artifacts/api-server/src/routes/messaging.ts": "f840e91394dcf75a9417bda316320e4960ea35cd",
         "artifacts/api-server/src/routes/passport.ts": "32fddc0d7b87d8d51855ca3d813857d773b6c2f1",
         "artifacts/api-server/src/routes/profile.ts": "a37b8d867b93e19a8abd622aa478da7f9af71167",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "f732aa2b2857909c2a8aa85114a1c5608ced0ed8",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "f59258631a005f5da2114121baa5d6c5aab564ec",
         "artifacts/api-server/src/routes/rentABuddyMarketplace.ts": "99f9aa61bf2dd03183ea1685a7919104e2da7e2c",
-        "artifacts/api-server/src/routes/rentABuddySpec.ts": "b651cfe6d7a62d159e9eb7f03afe00bcebc108a4",
+        "artifacts/api-server/src/routes/rentABuddySpec.ts": "fa18ea11f3514ad01dfd4219801b09cb201479ba",
         "artifacts/api-server/src/routes/requests.ts": "a345fdaf84b47eccead09258eb099afb2cdefaf8",
         "artifacts/api-server/src/routes/reviews.ts": "cd825bd4eedec9e3e1138a0ebe5c0b4cf12dc0ca",
         "artifacts/api-server/src/routes/trips.ts": "223e72cd2e1a98c304cd658ba19242c2f69ec574",
@@ -9066,7 +9069,8 @@
       "reviewDec29Joined151": "Buddy requests and amendments now share eligibility checks. The changes cover refusal handling and booking terms. Existing payout transitions are unchanged. Event changes reach eligible planners and the trip view reports a moved start without silently changing the saved time. The gem and itinerary annotations describe source ownership and locking. They confer no additional access.",
       "reviewDec29Joined160": "Event seating can resume after a lost response. Retried requests must agree with their stored decision. Suspicion evidence is compared with the review queue and the latest event. Gem and trip errors are kept distinct from an absence.",
       "reviewDec29Availability": "The availability write distinguishes a present override from an empty patch. It preserves the existing profile columns and eligibility conditions.",
-      "reviewDec29Local160": "Four waitlist tests now schedule events and one reschedule relative to the test run. Existing seat, offer and permission assertions still apply."
+      "reviewDec29Local160": "Four waitlist tests now schedule events and one reschedule relative to the test run. Existing seat, offer and permission assertions still apply.",
+      "reviewDec30BuddyProposal": "The route and its specification distinguish a previous review from a new decision and check the prior application on retry. The database companion keeps the locked state through the decision. Promotion requires compatible server and SQL together."
     },
     {
       "census": "census-wall.md",
@@ -9275,7 +9279,7 @@
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
         "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
         "artifacts/api-server/src/routes/posts.ts": "48549e5626b90e347a6cae8011ee4f153da2fefe",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "f732aa2b2857909c2a8aa85114a1c5608ced0ed8",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "f59258631a005f5da2114121baa5d6c5aab564ec",
         "artifacts/api-server/src/routes/wall.ts": "13d2470945b7ed26d999370e094d6ee50df3277d",
         "artifacts/api-server/src/services/media/MediaProjectionService.ts": "15fe308905177027b8d83f9b798cc1221cca4684",
         "artifacts/api-server/src/services/wall/ContextThreadService.ts": "6fb7a17dd13b7ce0dc15713c9a6a9d25fac24f89",
@@ -9327,7 +9331,8 @@
       "review20261229AppLinks": "Public postcard decorations reference visible awards. Buddy enrichment and traveler lookup scheduling changed. Android routes and login recovery preserve shared destinations. These changes do not authorize a feed item or bypass its visibility checks.",
       "review20261229StampDeletion": "4463 adds an optional design attached to an award. The design and reset revision are removed by the user_stamps foreign key. This registration adds no account column and changes no deletion logic for wall.",
       "reviewDec29Joined151": "Buddy requests and amendments now share eligibility checks. The changes cover refusal handling and booking terms. Existing payout transitions are unchanged.",
-      "reviewDec29Wall": "The displayed availability interval now ends with the last eligible Buddy represented by the label. Its membership still depends on the city and nightlife filters."
+      "reviewDec29Wall": "The displayed availability interval now ends with the last eligible Buddy represented by the label. Its membership still depends on the city and nightlife filters.",
+      "reviewDec30BuddyProposal": "The application and decision route changes affect private retries and notices. The public feed and audience checks stay unchanged."
     },
     {
       "review20261223Chat15Circles": "Highlight reply replay distinguishes old replies from removals. It does not restore deleted text or certify delivery on another device.",
@@ -10636,7 +10641,7 @@
         "artifacts/api-server/src/routes/hiddenGems.ts": "e3097fb7a0c02b9f0488927c2a3ed68449cbdf12",
         "artifacts/api-server/src/routes/layoverCrewLocation.ts": "b12f4b3d8d3155225a4b8343da12e27343f5f191",
         "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "f732aa2b2857909c2a8aa85114a1c5608ced0ed8",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "f59258631a005f5da2114121baa5d6c5aab564ec",
         "artifacts/api-server/src/services/airport/LayoverConnectionDetection.ts": "102c1004567d0023eab3d08405152f4b93b43251",
         "artifacts/api-server/src/services/airport/LayoverDepartureFlight.ts": "1308ec6a511ace9bce0f802a4343ac921d8cabcf",
         "artifacts/api-server/src/services/airport/LayoverExperienceService.ts": "47e773ec14b8df370e491ac4fd12ab54b79a6e3c",
@@ -10807,7 +10812,8 @@
       "reviewDec29Integration": "The server distinguishes saving a flight from reconciling the layover, airport and Safe Return timer. The app and its tests keep an unresolved update visible.",
       "reviewDec29Client": "The flight form and client now keep a saved flight separate from any stale layover, airport or timer. The component tests check the follow-up warning.",
       "reviewDec29Availability": "The availability write distinguishes a present override from an empty patch. It preserves the existing profile columns and eligibility conditions.",
-      "reviewDec29Local160": "The closed gate test sets a mock instant so the snapshot is measured during the intended session. This only changes the fixture."
+      "reviewDec29Local160": "The closed gate test sets a mock instant so the snapshot is measured during the intended session. This only changes the fixture.",
+      "reviewDec30BuddyProposal": "The application and administrator decisions read an existing application before retries. These changes leave layover availability and its session gates intact."
     }
   ],
   "retired": [
