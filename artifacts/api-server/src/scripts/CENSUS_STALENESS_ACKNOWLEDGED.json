@@ -6579,7 +6579,7 @@
         "db/rollback/2026-12-27-4453-telegraph-card-once-in-a-plan-rollback.sql": "bef6f6c7271d2195418fb06ace623a46fc99ae45",
         "artifacts/api-server/src/test/db/telegraphCardOnce.db.test.ts": "1d28a8620fdbd99332f0d2c76b9951be591d4319",
         "artifacts/api-server/src/test/db/fixtures/rollbackOrderGuardsProposal.sql": "c4940b0a24ba2c535da452a1c9500987eb44df1e",
-        "artifacts/api-server/src/test/db/rollbackOrderGuards.db.test.ts": "5885f749fb6078907336c1a777956a9390775378",
+        "artifacts/api-server/src/test/db/rollbackOrderGuards.db.test.ts": "b6e0f1ae43b7c41575dc15f32f387b80f85ca5ff",
         "artifacts/api-server/src/migrations/4432_roam_fresh_handover.sql": "0c3e0516851c6a0be7b8bbbc4d3b34c27de5f11f",
         "artifacts/api-server/src/test/db/bookingOwnerLegacyGrants.db.test.ts": "357107c9ff9f74b07da8e67ed88ede84e9621c63",
         "artifacts/api-server/src/test/db/bookingOwnerRoam.db.test.ts": "85ce3ab0f01626a7802086997f39ee29a8523f59",
@@ -7473,7 +7473,8 @@
       "reviewDec29Local160": "The date-sensitive tests move trip, booking and layover windows, ages, deadlines and the daylight saving transition into the intended run period. The trip edit checks also preserve a completed status. Rollback coverage includes recently added routines and the patched 4488 definition. These files exercise existing surfaces without adding routes or granting access.",
       "reviewDec29AdditionalInputs": "The discovery outcome window, Buddy quote deadline, private walk expiry and shared checklist fixtures use dates relative to execution. They change no live trip or permission.",
       "reviewDec30BuddyProposal": "The application decision path and its database regression now check concurrent suspended page creation, repeat decisions, notice delivery and rollback. The isolated SQL companion is outside the ordered plan.",
-      "reviewDec30DecisionFixtures": "The trip plan and group host tests now reverse 4500 before 4480 and 4499 before 4476 on named disposable copies. If a local receipt is missing they first replay the guarded SQL and record its digest. A mismatch stops the test. The three files passed 262 checks. No route, migration, grant or release conclusion changed."
+      "reviewDec30DecisionFixtures": "The trip plan and group host tests now reverse 4500 before 4480 and 4499 before 4476 on named disposable copies. If a local receipt is missing they first replay the guarded SQL and record its digest. A mismatch stops the test. The three files passed 262 checks. No route, migration, grant or release conclusion changed.",
+      "reviewDec30OrderFixture": "The 4476 rollback test now installs 4499 and records its actual digest when its local transaction has no receipt. An existing receipt stays subject to the unchanged checksum guard. The 98 rollback checks passed. The transaction is rolled back and application behavior is unchanged."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
