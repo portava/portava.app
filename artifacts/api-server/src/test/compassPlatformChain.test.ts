@@ -43,7 +43,7 @@ import express, { type Express } from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestOpenAI } from "../lib/openai.js";
 import { invalidateFlagsCache } from "../compass/flags.js";
-import { _clearPromotedScopeCache } from "../lib/liveClaimRead.js";
+import { _clearPromotedScopeCache, readLiveClaimEnvelopes } from "../lib/liveClaimRead.js";
 import { _clearCompassHomeCache } from "../routes/compassHome.js";
 import { dayPartOf, localHourFrom } from "../lib/contextKernel.js";
 import { FORBIDDEN_WORLD_VALUE_KEYS } from "../lib/opportunityEngine.js";
@@ -86,6 +86,10 @@ interface FakeState {
   liveGatesOpen?: boolean;
   /** Seed no live snapshot for the place (no evidence, a refusal not a silence). */
   withSnapshots?: boolean;
+  /** Every released scope was withdrawn a moment ago. */
+  scopesWithdrawn?: boolean;
+  /** Runs once, when the answer first reads this table: what other requests and servers do meanwhile. */
+  meanwhile?: { table: string; run: (client: any, db: Record<string, any[]>) => Promise<void> };
 }
 
 function makeClient(state: FakeState = {}) {
@@ -112,7 +116,7 @@ function makeClient(state: FakeState = {}) {
       id: PLACE_ID, city: "Da Nang", name: "Han Market", category: "market", status: "active", rating: 4.5,
       created_at: iso(-10_000), submitted_by: null, latitude: 16.0678, longitude: 108.2208,
     }],
-    intel_live_promoted_scopes: [{ scope_key: "|crowd.level" }, { scope_key: "|crowd.trajectory" }],
+    intel_live_promoted_scopes: [{ scope_key: "|crowd.level" }, { scope_key: "|crowd.trajectory" }].map((row) => ({ ...row, withdrawn_at: state.scopesWithdrawn ? iso(0) : null })),
     intel_state_snapshots: state.withPlace === false || state.withSnapshots === false ? [] : [snapshot(PLACE_ID)],
     notifications: [],
     notification_preferences: [],
@@ -158,16 +162,23 @@ function makeClient(state: FakeState = {}) {
     return b;
   }
 
-  return {
+  let ran = false;
+  const client: any = {
     from: (table: string) => {
       if (throwTables.has(table)) throw new Error(`fake client: ${table} unavailable`);
-      return builder(table, db[table] ?? []);
+      const rows = builder(table, db[table] ?? []), then = rows.then, { meanwhile } = state;
+      if (meanwhile?.table === table && !ran) {
+        ran = true;
+        rows.then = (res: any, rej: any) => meanwhile.run(client, db).then(() => then(res), rej);
+      }
+      return rows;
     },
     auth: {
       getUser: async (token: string) =>
         token === "test-token" ? { data: { user: { id: ALICE } }, error: null } : { data: { user: null }, error: { message: "not authed" } },
     },
-  } as any;
+  };
+  return client;
 }
 
 interface Capture { mainMessages: any[] | null }
@@ -248,6 +259,32 @@ describe("CX-10 — Compass consumes lib/contextKernel", () => {
     const ctx = await askWith({});
     assert.ok(ctx.includes(`Subject ${PLACE_ID}: crowd busy;`), ctx);
     assert.ok(ctx.includes("live intelligence readable: yes"));
+  });
+
+  it("an answer stays in the conversation, so it does not rest on a scope that another server process withdrew", async () => {
+    assert.match(await askWith({}), /crowd busy;/);
+    assert.doesNotMatch(await askWith({ scopesWithdrawn: true }), /crowd busy;/);
+  });
+
+  it("also when another request had the release remembered again while this answer was being put together", async () => {
+    // The hashtags are read after the first line of the answer and before both live reads.
+    const table = "user_hashtag_follows", seen: number[] = [];
+    const ctx = await askWith({ meanwhile: { table, run: async (client, db) => {
+      seen.push((await readLiveClaimEnvelopes(client, PLACE_ID)).length);
+      for (const row of db.intel_live_promoted_scopes) row.withdrawn_at = new Date().toISOString(); // by another server process
+      seen.push((await readLiveClaimEnvelopes(client, PLACE_ID)).length);
+    } } });
+    assert.ok(seen.length === 2 && seen[0] > 0 && seen[1] === seen[0], `the release was not remembered: ${seen}`);
+    assert.doesNotMatch(ctx, /crowd busy;|crowd\.level=.*busy/);
+  });
+
+  it("nor do its named live claims rest on the reading that the lines above them needed a moment before", async () => {
+    // The kernel has asked for the released scopes and reads its snapshots when another server process withdraws them.
+    const ctx = await askWith({ meanwhile: { table: "intel_state_snapshots", run: async (_client, db) => {
+      for (const row of db.intel_live_promoted_scopes) row.withdrawn_at = new Date().toISOString();
+    } } });
+    assert.match(await askWith({}), /crowd\.level=.*busy/);
+    assert.doesNotMatch(ctx, /crowd\.level=.*busy/);
   });
 
   it("with the Live gates closed the world is reported as unreadable, not empty", async () => {

@@ -821,12 +821,12 @@ export async function buildSection(
   db:          SupabaseClient | null = null,
   cursor:      string | null = null,
   _overrides:  FeedBuilderTestOverrides = {}, unread?: Set<string>, // as for buildFeed
-): Promise<{ section: FeedSection; nextCursor: string | null; fallback: false }> {
+): Promise<{ section: FeedSection; nextCursor: string | null; fallback: false; liveReadAt?: string }> {
   const ignoredSet = new Set(profile.ignoredItemIds);
   const filteredItems = ignoredSet.size > 0
     ? items.filter((it) => !ignoredSet.has(String(it.id ?? "")))
     : items;
-  const { sectionMap } = await runFeedPipeline(
+  const { sectionMap, pipelineMeta } = await runFeedPipeline(
     filteredItems, profile, context, db, _overrides, unread,
   );
 
@@ -874,7 +874,7 @@ export async function buildSection(
   return {
     section:    { name: sectionName, items: feedItems, total: allItems.length },
     nextCursor,
-    fallback:   false,
+    fallback:   false, liveReadAt: pipelineMeta.liveConstraints?.readAt,
   };
 }
 

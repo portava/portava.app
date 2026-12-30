@@ -589,4 +589,19 @@ describe("Telegraph live references — the routes", () => {
     assert.equal(g.body.ok, false);
     assert.equal(g.body.refusal, "malformed_reference");
   });
+
+  for (const [name, scopes] of [
+    ["was withdrawn", [{ scope_key: "|crowd.level", expires_at: null, withdrawn_at: iso(0) }]],
+    ["can no longer be read", { error: { message: "unavailable" } }],
+  ] as const) {
+    it(`after a release that this server remembers ${name}, no further card is stored as live`, async () => {
+      const inserted: Inserted = { rows: [] }, state = world([ON]);
+      app = await startRouterApp(telegraphLiveReferencesRouter, state, { token: TOKEN, userId: VIEWER });
+      writableMessages(app, inserted);
+      assert.equal((await post(THREAD, { subjectId: PLACE_ID, kind: "experience_state" })).status, 201);
+      state.intel_live_promoted_scopes = scopes as unknown as FakeState[string];
+      const late = await post(THREAD, { subjectId: PLACE_ID, kind: "experience_state" });
+      assert.deepEqual([late.status, late.body.refusal, inserted.rows.length], [200, "nothing_to_reference", 1]);
+    });
+  }
 });

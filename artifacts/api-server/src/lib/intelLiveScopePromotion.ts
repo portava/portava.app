@@ -56,7 +56,7 @@
  */
 import { getServiceClient } from "./supabase.js";
 import { logger } from "./logger.js";
-import { isFlagEnabled } from "./featureFlags.js";
+import { isFlagEnabled } from "./featureFlags.js"; import { forgetReleasedScopes } from "./liveClaimRead.js";
 
 /** CAPABILITY flag (2430). Literal so scripts/check-flag-polarity.mjs resolves it. */
 export const LIVE_SCOPE_PROMOTION_FLAG = "intel_live_scope_promotion_enabled";
@@ -225,7 +225,7 @@ export async function promoteLiveScope(
   } catch (err) {
     logger.warn({ err, scopeKey }, "intel live-scope promotion threw");
     return { ...base, skipped: true, reason: "error" };
-  }
+  } finally { forgetReleasedScopes(); } // also after an error: the database may have done it all the same
 }
 
 /**
@@ -276,7 +276,7 @@ export async function withdrawLiveScope(
   } catch (err) {
     logger.warn({ err, scopeKey }, "intel live-scope withdrawal threw");
     return { ...base, skipped: true, reason: "error" };
-  }
+  } finally { forgetReleasedScopes(); }
 }
 
 /**
@@ -305,5 +305,5 @@ export async function runLiveScopeExpiryPass(opts: { client?: any; now?: Date } 
   } catch (err) {
     logger.warn({ err }, "intel live-scope expiry pass threw");
     return { skipped: true, reason: "error", expired: 0 };
-  }
+  } finally { forgetReleasedScopes(); }
 }

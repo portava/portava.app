@@ -20,7 +20,7 @@ import { readCanonicalPlaceGroup, readCanonicalPlaceVisibility, readCanonicalPla
  */
 
 import { Router } from "express"; import { errorText } from "../lib/logger.js";
-import { readLiveCrowdLevel, readLiveClaimEnvelopes, liveLabelsServable } from "../lib/liveClaimRead.js";
+import { forgetReleasedScopes, liveReleaseEndedSince, readLiveCrowdLevel, readLiveClaimEnvelopes, liveLabelsServable } from "../lib/liveClaimRead.js";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { optionalUser, sendError } from "../lib/http.js";
@@ -253,7 +253,7 @@ async function assembleLivingPayload(sc: any, placeId: string): Promise<any> {
   // function (and the /timeline endpoint) — the projection writes snapshots for the
   // canonical subject, so a request against a merged place id must resolve first or
   // it silently shows no live label while /timeline shows one.
-  const crowdLevel = await readLiveCrowdLevel(sc, survivorId);
+  forgetReleasedScopes(); const crowdLevel = await readLiveCrowdLevel(sc, survivorId); // this payload is stored for up to a day
   // Forward-compatible richer read: the full set of live claims as decision-
   // exposure envelopes (value + band + source class + observed/valid-until +
   // live state + provenance id), deterministically ordered best/current first.
@@ -476,7 +476,7 @@ router.get("/places/:id/living", asyncHandler(async (req, res) => {
     // portion the moment Live is no longer servable — a thrown kill switch must not
     // keep serving a Live label for hours. Everything else in the cache is served
     // untouched.
-    const payload = (await liveLabelsServable(sc))
+    const payload = (await liveLabelsServable(sc)) && !(await releaseEndedAfter(sc, cached)) // nor may a scope that was withdrawn after the card was built
       ? (cached as any).payload
       : suppressStaleLiveIntel((cached as any).payload);
 
@@ -491,9 +491,9 @@ router.get("/places/:id/living", asyncHandler(async (req, res) => {
     // Best-effort background revalidation (don't await)
     void (async () => {
       try {
+        const revalMs = Date.now(); // before the build: a withdrawal during it counts as later than the card
         const payload = await assembleLivingPayload(sc, id);
         if (!payload) return;
-        const revalMs = Date.now();
         await sc.from("place_living_cache").upsert(
           {
             place_id:  id,
@@ -714,4 +714,10 @@ export function livingPayloadForViewer(payload: any, viewerId: string | null | u
     );
   }
   return out;
+}
+
+/** Whether a live scope that this stored card may rest on was withdrawn, or lapsed, after the card was built or while it was. */
+function releaseEndedAfter(sc: any, cached: any): Promise<boolean> {
+  const claims: any[] = Array.isArray(cached.payload.liveClaims) ? cached.payload.liveClaims : [];
+  return liveReleaseEndedSince(sc, ["crowd.level", ...claims.map((c) => String(c?.claimType))], Date.parse(cached.cached_at));
 }

@@ -69,7 +69,7 @@ import { CHANGE_KINDS as SIM_CHANGE_KINDS } from "../domain/trips/services/TripI
 import { planRescue, RESCUE_PROBLEMS } from "../domain/trips/services/TripRescue.js";
 import { valueOfInformation, unknownsFromExperiences } from "../domain/trips/services/TripValueOfInformation.js";
 import { executeTripCommand } from "../domain/trips/commands/tripKernel.js";
-import { isFlagEnabled as isKernelFlagEnabled } from "../lib/featureFlags.js";
+import { isFlagEnabled as isKernelFlagEnabled } from "../lib/featureFlags.js"; import { forgetReleasedScopes } from "../lib/liveClaimRead.js";
 import { COMPASS_DECISION_FLAG, assembleCompassDecision } from "../lib/compassDecisionAssembly.js";
 import { certifiedLayoverSnapshot, isDegradedRefusal } from "../services/airport/LayoverSnapshot.js";
 import { compileExperiencePlan } from "../services/media/MediaActionResolver.js";
@@ -2473,7 +2473,7 @@ export async function executeCompassTool(
   args: Record<string, unknown>,
 ): Promise<unknown> {
   try {
-    let raw: unknown;
+    let raw: unknown; forgetReleasedScopes(); // the result is stored in the conversation
     switch (name) {
       case "get_user_profile":     raw = await toolGetUserProfile(sc, userId); break;
       case "get_current_trip":     raw = await toolGetCurrentTrip(sc, userId, typeof args.tripId === "string" ? args.tripId : undefined); break;
