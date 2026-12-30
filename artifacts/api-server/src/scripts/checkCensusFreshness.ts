@@ -240,11 +240,11 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     "artifacts/api-server/src/routes/locateFriends.ts",
     "artifacts/api-server/src/domain/trips/invariants/tripStatus.ts",
     "artifacts/api-server/src/domain/trips/invariants/tripMembership.ts",
-    // lib/http.ts is a SHARED library and is scoped anyway: canEditPlan and
-    // canEditPlanItem live in it and are the whole evidence for TR52, TR106 and
-    // TR107. The cost — unrelated HTTP churn ages this census — is accepted,
-    // because the alternative is three C verdicts nothing watches.
+    // The shared HTTP library owns canEditPlan and canEditPlanItem, the only
+    // evidence for TR52, TR106 and TR107. Keeping those verdicts covered means
+    // unrelated HTTP changes also trigger review.
     "artifacts/api-server/src/lib/http.ts",
+    "artifacts/api-server/src/lib/liveClaimRead.ts", // Trip pulse and ideas depend on released scopes.
     "artifacts/api-server/src/lib/mapTripProjectionWorker.ts",
     "artifacts/api-server/src/compass/CompassTools.ts",
     "artifacts/api-server/src/services/safeReturn/",
@@ -2291,6 +2291,7 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     // The client half, per the Trips scope's rule that a server-only scope ages
     // a census on the end that was never the problem.
     "travel-buddy-standalone/src/components/telegraph/",
+    "travel-buddy-standalone/src/hooks/useMessaging.ts",
     "travel-buddy-standalone/src/services/messaging.ts",
     "travel-buddy-standalone/src/components/TelegraphInboxScreen.tsx",
     "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx",
@@ -4722,6 +4723,7 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     "artifacts/api-server/src/test/discoveryTrailExploration.test.ts",
     "artifacts/api-server/src/test/adminTrailsRoutes.test.ts",
     "artifacts/api-server/src/test/helpers/fakeTrailRulesDb.ts",
+    "artifacts/api-server/src/test/db/localDb.ts", // Discovery fixtures rely on restoring the original flags.
     "artifacts/api-server/src/test/db/trailsModeration.db.test.ts",
     "docs/architecture/discovery-decision-register.md",
     "artifacts/api-server/src/test/discoveryTrailModifier.test.ts", // §86.8: two DC-05 cases restated
@@ -4729,6 +4731,7 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     // (3475 flags, 3476 store, 3477 rebuild, their rollbacks), the scheduler, the retest, the governor's proposal
     // half, and the four suites that grade DV-28..DV-34, DV-80, DC-06, DC-07 and DC-21.
     "artifacts/api-server/src/lib/discoveryTrendNormalised.ts",
+    "artifacts/api-server/src/index.ts", // DC-07 depends on the trend scheduler actually starting.
     "artifacts/api-server/src/lib/discoveryTrendRebuildScheduler.ts",
     "artifacts/api-server/src/lib/discoveryTrendRediscovery.ts",
     "artifacts/api-server/src/lib/discoveryEcosystemBounds.ts",

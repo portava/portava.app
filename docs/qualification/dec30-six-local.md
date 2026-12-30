@@ -2,8 +2,8 @@
 
 The baseline was `ed3b7b8a6c`. The checkout includes the published local booking
 rehearsal `d90422c807`, Buddy guard `ca0e6161e5` and selected browser sources.
-The separate census follow-up and staging API remain outside this integration. No hosted target,
-phone, issue status, release approval or requirement verdict changed.
+The census review below covers the integrated sources through `93f2b07203`. The staging API
+remains separate. No hosted target, phone, issue status, release approval or requirement verdict changed.
 
 ## Results
 
@@ -22,6 +22,21 @@ API production typechecking, API and standalone test typechecking, test registra
 coverage, scheduler relative windows, document citations, census integrity and schema references
 passed. The static schema check reported zero known dead references. The full joined suite was
 outside this run.
+
+## Census review
+
+Twelve censuses were stale at the baseline. The shutdown change to the
+[map projection worker](../../artifacts/api-server/src/lib/mapTripProjectionWorker.ts)
+raised the count to 13. The 30 December source reviews cover 135 distinct files.
+The [review ledger](../../artifacts/api-server/src/scripts/CENSUS_STALENESS_ACKNOWLEDGED.json)
+records their versions and the reasons for retaining the historical grades.
+
+The [freshness check](../../artifacts/api-server/src/scripts/checkCensusFreshness.ts) now
+watches the shared live-claim reader for Trips, the unread-count hook for Telegraph,
+and scheduler startup and database fixture cleanup for Discovery. All 13 censuses passed
+freshness and scope coverage. Integrity parsed 3,518 verdicts. All 103 census tests passed.
+These checks establish source coverage and internal consistency. The scores retain their
+original measurement dates.
 
 ## Unread badge measurement
 
@@ -55,10 +70,6 @@ This measures concurrent readers for one login. Battery and live traffic effects
 - Keep the local Safe Return update. Staging started a timer that expired between its read and write.
   The [handoff follow-up](browser-links/README.md) fixed lost destinations, the exact www alias and
   competing presentations in this checkout. Live URL routing and device behavior remain unverified.
-- **Census freshness failed.** Twelve files were stale at the baseline. Thirteen are stale here.
-  The newly affected map census cites [the projection worker](../../artifacts/api-server/src/lib/mapTripProjectionWorker.ts),
-  which now checks for shutdown after reading the feature flag. The independent census review
-  needs to assess the changed sources. Its acknowledgements remain untouched.
 
 Selected local logs are under `.local/dec30/` in this checkout, outside Git. The pinned
 staging source for the [timer comparison](browser-links/README.md#safe-return-comparison) is

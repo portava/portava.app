@@ -2616,3 +2616,9 @@ Nothing was run on a device or in production for this review.
 The context thread and Live For You both require immediate availability to be enabled with either no end time or a future end time. Candidate selection evaluates the same rule at the ranking instant. An expired offer cannot qualify on its switch alone. See `artifacts/api-server/src/services/wall/ContextThreadService.ts:703#await whereAvailableNow`, `artifacts/api-server/src/services/wall/LiveForYouService.ts:532#await whereAvailableNow` and `artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:1046#if (!isAvailableNow`.
 
 The associated test doubles accept the time condition. The upload changes recover an existing file and its dimensions. They supply no new ranking weight or factual confidence signal.
+
+## Source review, 30 December 2026
+
+**W12, W19 and W89.** Live For You still obtains place state from the shared claim reader. The reader now keeps promotion times and discards a late cache fill after invalidation. It checks withdrawals and expiry on the rows it has. A display read can still use a release list cached for 30 seconds, so the expiry check does not guarantee immediate withdrawal across processes. See `artifacts/api-server/src/lib/liveClaimRead.ts:242#export function isPromotedScopeActive` and `artifacts/api-server/src/lib/liveClaimRead.ts:256#PROMOTED_SCOPE_TTL_MS`.
+
+**W122 stays C.** A Buddy administrator may have to retry a same-status note or page repair during an upgrade. That private decision path leaves the Wall’s checks for active status, a risk hold, current availability and booking eligibility intact. The loader still calls `artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:1072#await enforceBookingCreationGates`. Mounting the browser host after the navigation stack changes neither feed selection nor the Wall tab’s visibility.

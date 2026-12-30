@@ -9163,3 +9163,11 @@ Mobile suggestions and selection writes now apply request budgets and owner-awar
 A delayed conversation refresh now preserves the reader’s position or the message they followed. Moving elsewhere or sending a message can supersede that position. These controls govern scrolling and focus. The field policy still decides which suggestions may appear and the user still chooses whether to apply a replacement. See `travel-buddy-standalone/app/messages/[id].tsx:1251#readAgain.current =`.
 
 The other changes concern presence expiry, profile image lookup and account limits in the search fixture. They introduce no new text source for suggestions. The image check reads both current profile image fields before testing the selected one. See `artifacts/api-server/src/routes/profile.ts:1937#select("avatar_url, cover_photo_url")`.
+
+## Source review, 30 December 2026
+
+**G194 and G196.** The shared reader now retains promotion times and prevents a read started before cache invalidation from restoring the old release list. Display reads can still reuse that list for 30 seconds. Live suggestions still project eligible claims, with no label invented for an unknown value. See `artifacts/api-server/src/lib/liveClaimRead.ts:232#PROMOTED_SCOPE_TTL_MS` and `artifacts/api-server/src/lib/liveClaimRead.ts:269#promoted_at: r.promoted_at`.
+
+**G263 stays W.** The browser host mounts after the navigation stack. The app still installs the telemetry sink at `travel-buddy-standalone/app/_layout.tsx:349#<InputTelemetrySetup />`. Preloading `tr46` affects the Node test runner. Neither change establishes delivery of a production event.
+
+Shutdown now stops new retention passes and tracks those already running. The input pass still deletes by server receipt time after 90 days, independent of the collection switch. See `artifacts/api-server/src/lib/intelRetentionScheduler.ts:568#.lt("received_at", cutoff)` and `artifacts/api-server/src/lib/intelRetentionScheduler.ts:613#apiShutdown.job`.

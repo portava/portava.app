@@ -3690,3 +3690,9 @@ Nothing was run on a device or in production for this review.
 The Buddy map read includes the end time alongside the immediate availability switch. A consumer that needs current availability must account for both. Reading that field supplies no new position or permission to display a person. See `artifacts/api-server/src/lib/buddyMapRead.ts:82#available_now_until`.
 
 Category counts can arrive separately while a search is current. The callback reports valid totals, including zero. It supplies no marker coordinates and changes no map layer or location policy. See `travel-buddy-standalone/src/services/discovery.ts:960#if (wanted()) onCount`.
+
+## Source review, 30 December 2026
+
+**Trip stops (§9).** If shutdown begins while the worker waits for the feature flag, the worker returns `disabled` before calling `trip_map_projection_drain`. An enabled flag alone is therefore insufficient to start a batch. See `artifacts/api-server/src/lib/mapTripProjectionWorker.ts:89#apiShutdown.stopping()` and the call at `artifacts/api-server/src/lib/mapTripProjectionWorker.ts:93#db.rpc(TRIP_MAP_PROJECTION_DRAIN_RPC`.
+
+The new check can defer pending events to another run. It leaves the order of applied events, the reader’s fallback to canonical trips and the fields exposed by `trip_stop` unchanged. This review supplies no measurement of projection lag or evidence of enabled production flags. No grade changes.
