@@ -36,6 +36,7 @@ import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 import notificationsRouter from "../routes/notifications.js";
+import { awaitLoggerTransportReady } from "./helpers/loggerTransportReady.js";
 
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -225,6 +226,7 @@ function makeFakeClient(state: FakeState = {}) {
 // ── Shared server setup for route tests ───────────────────────────────────────
 
 before(async () => {
+  await awaitLoggerTransportReady();
   const state: FakeState = {
     profiles: [
       { id: USER_ID, role: "user", expo_push_token: LEGACY_TOKEN },
