@@ -2291,6 +2291,8 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     // The client half, per the Trips scope's rule that a server-only scope ages
     // a census on the end that was never the problem.
     "travel-buddy-standalone/src/components/telegraph/",
+    "travel-buddy-standalone/src/hooks/useMessaging.ts",
+    "travel-buddy-standalone/src/hooks/__tests__/useUnreadCounts.shared.component.test.ts",
     "travel-buddy-standalone/src/services/messaging.ts",
     "travel-buddy-standalone/src/components/TelegraphInboxScreen.tsx",
     "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx",
