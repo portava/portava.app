@@ -783,62 +783,62 @@ portava-ci and never on production.
 ### 1.1 What was built, and where
 
 - **The anonymous store, executed** —
-  `test/db/sensingAnonStore.db.test.ts:130#foreign` runs 2315, 2340 and 2480
+  `test/db/sensingAnonStore.db.test.ts:134#foreign` runs 2315, 2340 and 2480
   on the local replica as the roles the grants name. The catalog holds no
   foreign key and no identity-shaped column and RLS is on with no user policy
   (`migrations/2315_sensing_anon_contributions.sql:343#installation_id`); a
   user role cannot read the table and service_role cannot UPDATE a row
-  (`test/db/sensingAnonStore.db.test.ts:140#UPDATE`;
+  (`test/db/sensingAnonStore.db.test.ts:144#UPDATE`;
   `migrations/2340_sensing_anon_replay_and_time_bounds.sql:137#service_role`);
   a row past 72 hours is unrepresentable
   (`migrations/2315_sensing_anon_contributions.sql:171#sensing_anon_contributions_ttl_check`).
   A replay of one (cohort, contributor) is a unique violation on exactly the
   replay index and the second row never exists
-  (`test/db/sensingAnonStore.db.test.ts:164#replay`;
+  (`test/db/sensingAnonStore.db.test.ts:168#replay`;
   `migrations/2340_sensing_anon_replay_and_time_bounds.sql:107#sensing_anon_contributions_replay_idx`);
   forty writes from one device are one row, and the aggregate over what the
   database returned is one contributor, below k
-  (`test/db/sensingAnonStore.db.test.ts:174#forty`). A bucket two minutes
+  (`test/db/sensingAnonStore.db.test.ts:178#forty`). A bucket two minutes
   ahead of, or 73 hours behind, its `created_at` is a check violation and the
   edge of the window is accepted
-  (`test/db/sensingAnonStore.db.test.ts:189#bucket`;
+  (`test/db/sensingAnonStore.db.test.ts:193#bucket`;
   `migrations/2340_sensing_anon_replay_and_time_bounds.sql:123#sensing_anon_contributions_time_bounds_check`).
   One device in two epochs is two unrelated tokens — the device folds the
   epoch into its secret and the server folds it into the token, each pinned on
-  its own (`test/db/sensingAnonStore.db.test.ts:216#oneCommitment`;
+  its own (`test/db/sensingAnonStore.db.test.ts:220#oneCommitment`;
   `lib/sensingAnonStore.ts:192#deriveEpochSecret(`;
   `lib/sensingAnonStore.ts:211#deriveContributorToken(`) — and revealing one
   epoch's secret revokes that epoch only, through the SQL function that sees an
   epoch and a token and nothing else
-  (`test/db/sensingAnonStore.db.test.ts:205#epochs`;
+  (`test/db/sensingAnonStore.db.test.ts:209#epochs`;
   `migrations/2315_sensing_anon_contributions.sql:239#revoke_sensing_contributions(`);
   both functions refuse `authenticated`
-  (`test/db/sensingAnonStore.db.test.ts:237#service_role`). The purge takes its
+  (`test/db/sensingAnonStore.db.test.ts:241#service_role`). The purge takes its
   instant and a second pass deletes nothing
-  (`test/db/sensingAnonStore.db.test.ts:246#purge`;
+  (`test/db/sensingAnonStore.db.test.ts:250#purge`;
   `migrations/2315_sensing_anon_contributions.sql:216#purge_expired_sensing_contributions(`).
   Then the part no unit suite could do: **k** contributors in six parties
   written fifteen minutes ago, read back from the database, clear the real
   privacy gate, and k − 1 do not; the presence state built from the real
   aggregate is `observed` with an unlabelled ordinal and `few` coverage at k
   and `unknown` on every axis below it, and nothing the database returned
-  appears in it (`test/db/sensingAnonStore.db.test.ts:260#privacy`;
+  appears in it (`test/db/sensingAnonStore.db.test.ts:264#privacy`;
   `lib/sensingCoverageAggregate.ts:295#aggregateSensingCohort(`;
   `lib/sensingPresenceState.ts:133#buildSensingPresenceState(`); one more
   contributor is not a new publication and the previous value is served
-  (`test/db/sensingAnonStore.db.test.ts:316#evaluateDifferencing(agg,`); the
+  (`test/db/sensingAnonStore.db.test.ts:320#evaluateDifferencing(agg,`); the
   in-memory revocation model predicts exactly what the SQL function does to a
-  fresh read (`test/db/sensingAnonStore.db.test.ts:326#modelSensingRevocation(readCohort(cohortKey),`);
+  fresh read (`test/db/sensingAnonStore.db.test.ts:330#modelSensingRevocation(readCohort(cohortKey),`);
   fifteen contributors with no party tag earn no group credit on the database
-  either (`test/db/sensingAnonStore.db.test.ts:336#derived,`). And 2480's
+  either (`test/db/sensingAnonStore.db.test.ts:340#derived,`). And 2480's
   sessions: a session stores only the bearer's HMAC, its budget is consumed
   atomically in SQL and refused at zero, `unknown` / `not_started` / `expired`
   / `revoked` are told apart, UPDATE is not a path, and the purge removes the
-  revoked and the expired (`test/db/sensingAnonStore.db.test.ts:356#budget`;
+  revoked and the expired (`test/db/sensingAnonStore.db.test.ts:360#budget`;
   `migrations/2480_sensing_contribution_sessions.sql:126#sensing_session_consume(`);
   a scope outside §3's seven verbs and a lifetime past 72 hours are check
   violations, and the contribution store carries no session column
-  (`test/db/sensingAnonStore.db.test.ts:403#seven`;
+  (`test/db/sensingAnonStore.db.test.ts:408#seven`;
   `migrations/2480_sensing_contribution_sessions.sql:113#sensing_contribution_sessions_scopes_check`).
   The replica carries 2481 because the harness replays every file, so a
   session row names an issuing profile there and an anonymous one is

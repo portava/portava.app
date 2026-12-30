@@ -15386,8 +15386,8 @@ file's tail kept so the suite imports. Every file was restored byte-identical
   - where the place is still read internally, order, membership and score are
     unchanged (A2, A4, B1, B3, B4).
 - **One existing test changed with the behaviour.** In
-  `artifacts/api-server/src/test/placeLiving.test.ts:391#_placeModeAware: true`
-  and `artifacts/api-server/src/test/placeLiving.test.ts:551#_placeModeAware: true`,
+  `artifacts/api-server/src/test/placeLiving.test.ts:400#_placeModeAware: true`
+  and `artifacts/api-server/src/test/placeLiving.test.ts:560#_placeModeAware: true`,
   the two cached-payload fixtures now carry the mode-aware key: they model a
   row written by the new assembler.
   - Without it, the new rule rebuilds them as a miss (C3). The rebuild then
