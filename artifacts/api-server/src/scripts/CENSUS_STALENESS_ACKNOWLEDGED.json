@@ -7094,7 +7094,7 @@
         "artifacts/api-server/src/domain/trips/projections/TripCompassRosterProjection.ts": "af5fd4048994631d321b9a912f95677fcbbf1d94",
         "artifacts/api-server/src/domain/trips/projections/TripFreedomProjection.ts": "42c42fa059c8f3d9c749fc25db2bb6ac3b65d70d",
         "artifacts/api-server/src/domain/trips/projections/TripHealthProjection.ts": "297558ffe0f10b17ee89a6271fb5b62473f5d5ae",
-        "artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts": "32e24befd5ff30631e4c28d6abfa0325c9c34a3b",
+        "artifacts/api-server/src/domain/trips/projections/TripOpportunityProjection.ts": "48d8f79e1c6d3aa4f038e2c95d482862f3e61c6e",
         "artifacts/api-server/src/domain/trips/projections/TripPostTripProjections.ts": "37e0ac1fbc8603575182fbfafd39f2cb8a0c32ce",
         "artifacts/api-server/src/domain/trips/projections/TripPulseProjection.ts": "bde1d01d0a04c543359d35771f618c09c199c782",
         "artifacts/api-server/src/domain/trips/projections/TripRouteChainProjection.ts": "1f20a8a7a8ca29caf6fec7311a977840453e0594",
@@ -7601,7 +7601,8 @@
       "reviewDec30JoinedSources": "Engine version labels and inventory counts describe the current implementation. The compiler distinguishes unknown from unsafe and uses available queue bounds. The signal rule filters flagged places and requires mutual sharing. Projection tests, fixture cleanup and policy checks do not change those rules. The tool, two projections, meeting service and route stay open for unresolved places, missing warnings and portfolio history.",
       "reviewDec30AdditionalSources": "Trip display claims use the later of the requested time and the server clock. A separate lookup checks privacy eligibility and expiry before it can rule out a crowded place. The route test for past dates covers expired reports. It leaves the effect of a future request on the next comparison open. The transport change adjusts the wording of taxi demand without changing its threshold or weight. The interrupted cleanup fixtures check that child failures remain visible and that accounts and switches return to their prior state. The anonymous session cases require an issuing profile only when they use it.",
       "reviewDec30CompassTrips": "TR301 excludes unresolved Discovery places from rain shelters. TR212 and TR272 refuse known danger and unread crowd reports at matching coordinates. TR198 carries unread sources into the checkpoint and client. TR186 discloses missing reports. TR197 previews and failed reads leave the prior portfolio intact. Tests cover these cases, including a direct future preview. The shared Compass changes mark text and distinguish missing warnings from missing places. No new permission or trip command is introduced.",
-      "reviewDec30TelegraphCounts": "The messaging service uses cancellation and denial handling for unread totals. Group formation, the request identifier and trip message access are unchanged."
+      "reviewDec30TelegraphCounts": "The messaging service uses cancellation and denial handling for unread totals. Group formation, the request identifier and trip message access are unchanged.",
+      "reviewDec30TripOpportunityClock": "TR197 compares a requested preview with the same clock reading that supplies the default projection time. A direct future preview still leaves the saved portfolio untouched. Explicit keep and liveNow settings retain their precedence."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

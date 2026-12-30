@@ -249,10 +249,10 @@ export async function buildTripOpportunityProjection(
   viewerId: string,
   opts: { now?: Date; /** For what is live: reports and positions (liveTimeFor). */ liveNow?: Date; /** False: a question about another moment. It is not kept as the portfolio that the next change is told from. */ keep?: boolean; health?: TripHealthProjection; freedom?: TripFreedomProjection; pulse?: TripPulseProjection; trigger?: OpportunityTrigger } = {},
 ): Promise<OpportunityProjectionResult> {
-  const now = opts.now ?? new Date(), liveNow = opts.liveNow ?? now;
-  const nowMs = now.getTime();
-  const nowIso = now.toISOString();
-  const keep = opts.keep ?? (nowMs <= Date.now()); // A direct caller can preview a future time without going through /bored.
+  const observedMs = Date.now();
+  const now = opts.now ?? new Date(observedMs), liveNow = opts.liveNow ?? now;
+  const nowMs = now.getTime(), nowIso = now.toISOString();
+  const keep = opts.keep ?? (nowMs <= observedMs); // A direct caller can preview a future time without going through /bored.
   const gate = await tripOperationalProjectionsGate(sc);
   if (!gate.enabled) return refusalForGate(gate);
 
