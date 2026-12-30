@@ -36,7 +36,7 @@ import { createServer, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import express from "express";
 import pino from "pino";
-import { HAVE_DB, atEnd, exec, idList, keepFlags, scalar, seedUser } from "./localDb.js";
+import { HAVE_DB, atEnd, exec, idList, keepFlags, keepOnlyTheseRows, scalar, seedUser } from "./localDb.js";
 import { bridge, lit, type Bridge } from "./discoveryVerifyBridge.js";
 import { _setTestClient } from "../../lib/http.js";
 import { _setTestServiceClient } from "../../lib/supabase.js";
@@ -106,6 +106,7 @@ describe("DV-52 — the graph and Discovery's debug surfaces explain, and only t
         `DELETE FROM public.profiles WHERE id IN (${u});\n` +
         `DELETE FROM auth.users WHERE id IN (${u});`;
     });
+    keepOnlyTheseRows("content_distribution_stats", "item_id");
     keepFlags("ranking_debug_incident_capture_enabled"); // opening and closing an incident sets it
     viewerA = seedUser("p12xA"); viewerB = seedUser("p12xB"); admin = seedUser("p12xAdmin");
     users.push(viewerA, viewerB, admin);

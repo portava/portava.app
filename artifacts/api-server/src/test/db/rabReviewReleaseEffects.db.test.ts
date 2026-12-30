@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { before, describe, it } from "node:test";
-import { HAVE_DB, atEnd, currentDatabaseUrl, exec, idList, rows, scalar, seedUser } from "./localDb.js";
+import { HAVE_DB, atEnd, currentDatabaseUrl, exec, idList, keepOnlyTheseRows, rows, scalar, seedUser } from "./localDb.js";
 import { creatorPsqlClient, lit, pgError } from "./creatorLedgerPsqlClient.js";
 import { psql } from "./localDb.js";
 
@@ -137,6 +137,7 @@ describe("RAB released review effects", { skip }, () => {
           : "UPDATE stamp_definitions SET is_active=" + (originalActive === "t" ? "true" : "false") + " WHERE slug='top_rated_buddy'"};
         DO $$BEGIN IF EXISTS(SELECT 1 FROM public.notification_delivery_attempts WHERE user_id IN (${users})) THEN RAISE EXCEPTION 'a delivery attempt was left behind'; END IF; END$$;`;
     });
+    keepOnlyTheseRows("universal_stamp_catalog"); // the first award of a stamp makes its entry and a job for its picture, which goes along
     exec(`INSERT INTO stamp_definitions(slug,name,stamp_type,category,rarity,is_active,is_repeatable)
       VALUES('top_rated_buddy','Top Rated Buddy','rent_buddy','rent_buddy','rare',true,false) ON CONFLICT (slug) DO UPDATE SET is_active = true`);
   });

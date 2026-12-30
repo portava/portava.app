@@ -78,6 +78,7 @@ before(async () => {
       `DELETE FROM public.rent_buddy_bookings WHERE id IN (${ids});`,
       `DELETE FROM public.rent_buddy_profiles WHERE id IN (${idList([profile])});`,
       `DELETE FROM public.notifications WHERE user_id IN (${who});`,
+      `DELETE FROM public.rent_buddy_admin_access_logs WHERE admin_id IN (${who});`, // it would stay without a name when the person goes
       `SET LOCAL session_replication_role = origin;`,
       `DELETE FROM auth.users WHERE id IN (${who});`,
     ].join("\n");
