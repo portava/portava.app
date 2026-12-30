@@ -4,6 +4,12 @@ import { openInAppBrowser } from '../../lib/inAppBrowser.ts';
 import { updatePreferences, trustedBrowserOrigin } from '../../lib/browserPreferences.ts';
 import { router } from 'expo-router';
 
+// The Expo native stub has no scheduled notifications in this test account.
+jest.mock('expo-notifications', () => ({
+  ...jest.requireActual('expo-notifications'),
+  getAllScheduledNotificationsAsync: jest.fn(async () => []),
+}));
+
 it.each([null, 'user-y'])('clears the browser, remembered invite and pending handoff when the SDK publishes %s', async next => {
   await mountProvider();
   const origin = 'https://dinner.example';

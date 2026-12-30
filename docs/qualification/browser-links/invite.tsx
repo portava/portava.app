@@ -2,11 +2,11 @@
 import { openInAppBrowser } from '../../../src/lib/inAppBrowser.ts';
 import { beginSignInRoute, routeSignedInViewer } from '../../../src/lib/postAuthRedirect.ts';
 
-it('routes a browser invitation through signed-out preview and back to the same invite without accepting', async () => {
+it.each(['https://rumazi.com', 'https://www.rumazi.com', 'travelbuddy://'])('returns a signed-out %s invitation to the same preview without accepting', async origin => {
   session(null);
   const navigation = require('expo-router').router;
   navigation.push = jest.fn();
-  expect(await openInAppBrowser('https://rumazi.com/invite/link-b?redirect=ignored')).toBe(true);
+  expect(await openInAppBrowser(origin + '/invite/link-b?redirect=ignored')).toBe(true);
   expect(navigation.push).toHaveBeenCalledWith('/invite/link-b');
   const path = navigation.push.mock.calls[0][0];
   mockInvite = path.split('/').at(-1);

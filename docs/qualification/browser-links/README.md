@@ -1,41 +1,81 @@
-# Browser and app link rehearsal
+# Browser and app link integration
 
-The direct invitation path survived sign-in. Two handoffs still need attention before merge.
+The isolated checkout now preserves public destinations through the [tour launch](../../../public-tour/open-rumazi.js),
+[mobile link policy](../../../travel-buddy-standalone/src/lib/browserLinkPolicy.ts) and
+[browser handoff](../../../travel-buddy-standalone/src/lib/inAppBrowser.ts).
+The [integration runner](run.mjs) tests the current files in a disposable copy. It no longer
+fetches an older implementation or applies a proposed fix at test time.
 
-- The [public tour](https://github.com/portava/portava.app/commit/93e30a06f6) attempts `travelbuddy:///` once on eligible iOS visits. A cancelled attempt leaves the waitlist and manual launch link available. Even when given an invitation path, the button targets the app root. Expo Router extracts an empty destination, and the content browser blocks that root. A destination-preserving web fallback remains unproven.
-- While a device browser is open, the [browser tools candidate](https://github.com/portava/portava.app/commit/e013806bd6) reports success for a different URL without presenting it. The same happens if the account changes during the first presentation. [The control](pending-control.ts) reproduces it. [The proposed patch](pending-browser.patch) runs only in the second temporary pass.
+## What changed
 
-The mobile reader also recognizes `www.rumazi.com` as an app origin. The browser policy sends those links to the web. Keep the explicit host policy under review before expanding native routing.
+- A marked iOS visit makes one automatic attempt for a supported destination. The button retains
+  the same path after cancellation. Reloads and restored pages never launch automatically.
+  The waitlist stays available. The exact home link `travelbuddy:///` uses the app's session gate.
+- The tour and the browser forward only public route parameters. A query cannot replace an
+  invitation token or direct the visitor elsewhere. The exact HTTPS `www.rumazi.com` alias and
+  canonical domain resolve to the same screen. Private screens, lookalike hosts and account
+  callbacks cannot become native destinations through this path.
+- A pending system presentation can be shared only by the same normalized URL, handoff method
+  and session. A different request returns `false`. The [message preview](../../../travel-buddy-standalone/src/features/telegraph/linkPreview/LinkPreviewCard.tsx)
+  offers a retry after a refusal. Dismissal or failure frees the next attempt. A previous login's
+  delayed result cannot display an error or navigate on the next account.
+- Signing out clears the active page, pending invite, deferred navigation and trusted-origin lookup.
+  Opted-in secure preferences remain stored separately for each account. Declining the optional
+  tools records no preference or browsing history.
+
+## December 30 rerun
+
+| Check | Result |
+| --- | --- |
+| Public launch, app links, browser policy, session store, browser tools and WebView package checks | 75 passed |
+| Ten component suites including sign-in, invitation return, cancellation, retry and account replacement | 204 passed |
+| API share pages and the bridge from the served invitation button to the mobile policy | 68 passed |
+| Headless WebKit with a simulated iPhone viewport and cancelled OS launch | Manual link and waitlist visible, no retry on reload, private route refused |
+| Native package configuration, scene lifecycle and build setup | 12 passed |
+| Standalone production and test TypeScript | Zero diagnostics |
+
+The signed-out invitation flow returned to the original preview with one GET and no automatic
+acceptance. The mock Expo environment emitted a notification support warning. No live services,
+phone, app installation, deployment, browser branch or census acknowledgement were changed.
 
 ## Repeat locally
 
-From the repository root, with Git, tar, Node 24 and the existing standalone dependencies available, run
+Use Node 24 and the locked standalone dependencies, including the patched WebView and `tr46` 3.0.0.
+From the repository root run
 
 ```sh
-RUMAZI_SITE_REPO="$HOME/rumazi-site" node docs/qualification/browser-links/run.mjs
+node docs/qualification/browser-links/run.mjs
+(
+  cd artifacts/api-server
+  NODE_ENV=test SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
+    node --require ../../travel-buddy-standalone/node_modules/tr46 --import tsx/esm --test \
+      src/test/wellKnownShare.test.ts ../../docs/qualification/browser-links/api-landing.test.mjs
+)
 ```
 
-The site path defaults to the example above. It must contain the public tour commit. The mobile repository needs the commit objects pinned in [run.mjs](run.mjs). The runner uses a fresh temporary directory, symlinks existing dependencies and removes the directory on exit. It requires the browser branch's `tr46` 3.0.0, here already available under `whatwg-url/node_modules`. The standalone's top-level 0.0.3 is unsuitable. The full `tsx` loader preserves the CommonJS mapping table on Node 24.
+The [public tour](https://github.com/portava/portava.app/commit/93e30a06f6) is a separate static site.
+This checkout tracks the two changed files. For the [WebKit test](tour-webkit.mjs) provide the
+unchanged assets from the pinned site, a resolvable `playwright-core` and its matching WebKit.
+The test serves all requests from disk and intercepts the outgoing custom scheme.
 
-The runner combines the app and tests from `ed3b7b8a6c` with the browser files from `793def7508`, a descendant of [the in-app browser](https://github.com/portava/portava.app/commit/eb539d7f1c). The GitHub commit `e013806bd6` was unavailable in both local repositories. An independent comparison matched 18 mobile source blobs between it and `793def7508`, including the browser host, tools, libraries, session context and root layout. This comparison covers selected files only. The offline runner uses the local commit and its tests.
+```sh
+assets=$(mktemp -d)
+git -C "${RUMAZI_SITE_REPO:-$HOME/rumazi-site}" archive 93e30a06f6 public-tour | tar -xf - -C "$assets"
+node docs/qualification/browser-links/tour-webkit.mjs "$assets/public-tour"
+```
 
-Only the browser host registration and session invalidation changes are applied to the integrated layout and session provider. The integration's canonical URL helpers and account handling remain in place. The test fragments in this directory extend disposable copies of existing suites, keeping their SDK, router, native storage and WebView fixtures. No API, census or native project changes enter this rehearsal.
+The isolated page test supplies a nested path directly. The live tour has no verified rewrite
+for nested paths. Keep actual invitation URLs on the API's private, no-store landing page.
+It already emits a token-preserving button. No invitation is sent to the waitlist host.
+Hosted URL rewrites, OS associations, native WebView behavior and real dismissal remain unverified.
 
-## Results on December 30
+This checkout also has a complete local copy of the static site with the changed files overlaid in
+`.local/dec30/public-tour/`. Its assets and the test logs in `.local/dec30/` stay outside Git.
 
-| Pass | Passed | What the checks establish |
-| --- | ---: | --- |
-| Node | 65 | Public launch and cancellation, restored pages, direct HTTPS and app links on cold and warm starts, policy, session store and tools |
-| Original browser in the integration | 163 | Six component suites, including the known failure reproduced as a control |
-| Proposed patch in the same temporary integration | 106 | Four rerun component suites, including revised handoff expectations, rejection, dismissal and recovery |
-
-The last pass repeats coverage from the previous pass. The counts are separate.
-
-The invite screen remembered the browser's sanitized invitation route, returned to the same preview after synthetic sign-in and made a single GET with no acceptance. Cancelling a handoff kept the edited form. Closing the tools with history and sponsored personalization off produced no preference write. A signed-out or replaced session cleared the live browser, trusted-origin lookup, remembered invitation and pending route. Opted-in secure preferences remain stored per account and become available again to that same account.
-
-The patch shares one pending result only for the same normalized URL and session generation. A different URL or generation gets `false` without a second presentation. A stale completion cannot show an error to the new viewer. A subsequent tap works after dismissal or failure. The OS still controls the actual window until its promise settles.
-
-These tests use synthetic authentication, responses, timers, storage and native boundaries. The Expo notification mock logs warnings during the session tests. No site was published, no app was installed, and no device or live service was exercised. Installed-app routing, OS association files, WebView behavior and real browser dismissal need separate evidence.
+The mobile sources came from local `793def7508`, a descendant of [the in-app browser](https://github.com/portava/portava.app/commit/eb539d7f1c).
+The prior comparison matched 18 selected mobile files against [the browser tools commit](https://github.com/portava/portava.app/commit/e013806bd6).
+The isolated integration takes the browser host, its dependencies and WebView patch, session
+and safety hooks and the message preview entry point. Other branch changes remain separate.
 
 ## Safe Return comparison
 
