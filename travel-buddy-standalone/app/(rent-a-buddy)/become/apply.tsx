@@ -16,7 +16,7 @@ import { color, space, radius, type as t, icon, aspect, avatar } from '../../../
 import { useMediaComposer } from '../../../src/hooks/useMediaComposer';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyCategory, TrainingItem, ChecklistItem, ProfileSubmitResult } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, bookingRefusalAction, changeNotice, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { typedNumber } from '../../../src/lib/typedNumber.ts'; import { describeGateRefusal } from '../../../src/services/rentABuddyGates'; import { answerWithin, UPLOAD_ANSWER_MS } from '../../../src/lib/answerWithin'; import { TravelErrorState } from '../../../src/components/primitives';
+import { applicationNotice, bookingErrorCopy, bookingRefusalAction, changeNotice, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { typedNumber } from '../../../src/lib/typedNumber.ts'; import { describeGateRefusal } from '../../../src/services/rentABuddyGates'; import { answerWithin, UPLOAD_ANSWER_MS } from '../../../src/lib/answerWithin'; import { TravelErrorState } from '../../../src/components/primitives';
 
 // census-trust TV-2a. Both verification refusals below told the applicant to
 // verify — one of them to "contact support to begin the verification process" —
@@ -417,7 +417,7 @@ export default function ApplyToBeBuddy() {
         const labels = missing.map((k) => fieldNames[k] ?? k).join('\n• ');
         Alert.alert('Profile Incomplete', `Please complete the following before submitting:\n\n• ${labels}`);
       } else {
-        Alert.alert(...changeNotice(result, 'Could not submit', 'Please try again.', REPEAT_IS_SAFE));
+        Alert.alert(...applicationNotice(result));
       }
     } finally {
       submitLockRef.current = false;
@@ -461,7 +461,7 @@ export default function ApplyToBeBuddy() {
         const labels = (ip.missing ?? []).map((k) => fieldNames[k] ?? k).join('\n• ');
         Alert.alert('Profile Incomplete', `Please complete the following before submitting:\n\n• ${labels}`);
       } else {
-        Alert.alert(...changeNotice(result, 'Could not submit', 'Please try again.', REPEAT_IS_SAFE));
+        Alert.alert(...applicationNotice(result));
       }
     } finally {
       setSubmitting(false);

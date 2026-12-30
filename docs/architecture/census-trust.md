@@ -4879,7 +4879,7 @@ is uncommitted and not deployed, so production keeps the defect below until it s
 `.or(traveler_id.eq.U,buddy_user_id.eq.U)`. `rent_buddy_bookings` has no `buddy_user_id`. No SQL in the repository
 declares it, and the 2026-09-22 production capture does not have it. The buddy column is `buddy_id`, and it references
 `rent_buddy_profiles(id)`, not a user. PostgREST failed the read with 42703, and the result read as "no booking". Both
-the traveller and the buddy were refused with `403 review_not_eligible`. `rent_buddy_enabled` is FALSE in production, so
+the traveller and the buddy were refused with `403 review_not_eligible`. `rent_buddy_enabled` was FALSE in production then (Corrected 2026-12-30), so
 few users were reached. No row of this census grades booking-review eligibility: its review rows grade the review lists'
 reviewer reads and block filters. So no row moves.
 
@@ -4933,7 +4933,7 @@ now answer `503 degraded_unavailable` and state the reason
 `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:3040#isFeeScheduleSchemaAbsent(feeErr) ? sendError(res, 'degraded_unavailable', FEE_SCHEDULE_NOT_DEPLOYED_ADMIN)`).
 No rate is invented and nothing is written. Any other read failure is still a 500. Both route edits are line-neutral,
 so no citation into the route file moves. Both answers clear when 3601 is applied. Two other readers of the column
-are behind `rent_buddy_enabled` = FALSE and are unchanged: the dashboard summary in `routes/rentABuddy.ts` and the
+are behind `rent_buddy_enabled` (FALSE then; Corrected 2026-12-30: do not rely on it) and are unchanged: the dashboard summary in `routes/rentABuddy.ts` and the
 earnings ledger.
 
 **Tests.** `artifacts/api-server/src/test/rentBuddyFeeScheduleNotDeployed.test.ts:151#it("answers 503 degraded_unavailable with the reason, and publishes no fee or earnings figure"`

@@ -22,7 +22,7 @@ import { inGoodStanding } from "./CompassItemStanding.js";
 import { heldBackByOperator, type NamedPlace } from "./CompassLaunchRegions.js";
 import { isGovernedBySafeReturn, offeredDuring, readSafetyAttention } from "./CompassSafetyAttention.js";
 import { isLiveOffer, OFFER_STATE_COLUMNS, withoutLimited } from "../lib/buddyOfferAudience.js";
-import { maySuggest } from "../lib/chosenVisibility.js";
+import { maySuggest } from "../lib/chosenVisibility.js"; import { readFlagState } from "../lib/featureFlags.js";
 import { readManyCompassChoices, type CompassChoices } from "../lib/compassChoices.js";
 import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 import { postRowForViewer } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js";
@@ -98,7 +98,7 @@ async function currentRows(db: SupabaseClient, viewer: string, kind: Kind, ids: 
       if (!open) throw new Error("who may open the events could not be read");
       return open.map((r) => ({ id: r.id, author: r.host_id, item: recommendedEvent(r), place: { city: r.city }, category: r.category }));
     }
-    case "buddy":
+    case "buddy": if (await marketClosed(db)) return [];
       return (await notClosed(db, viewer, (await rowsOf(db.from("rent_buddy_profiles").select(`user_id, categories, ${OFFER_STATE_COLUMNS}`).in("user_id", ids)))
         .filter(isLiveOffer))).map((r) => ({ id: r.user_id, author: r.user_id, item: recommendedBuddy(r) }));
     case "place":
@@ -155,4 +155,11 @@ async function notClosed(db: SupabaseClient, viewer: string, rows: Row[]): Promi
   const open = await withoutLimited(db, viewer, rows, (row) => row.user_id);
   if (!open) throw new Error("whether these Buddies are closed could not be read");
   return open;
+}
+
+/** Rent a Buddy is switched off, so no Buddy is offered. Throws when the switch could not be read, like every other source here: the phone then keeps what it shows, and no new card is made. */
+async function marketClosed(db: SupabaseClient): Promise<boolean> {
+  const market = await readFlagState(db, "rent_buddy_enabled");
+  if (market === "unknown") throw new Error("whether Rent a Buddy is switched on could not be read");
+  return market === "off";
 }

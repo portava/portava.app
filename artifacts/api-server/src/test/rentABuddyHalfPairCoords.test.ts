@@ -130,8 +130,12 @@ function makeServiceClient() {
     auth: { getUser: () => Promise.resolve({ data: { user: null }, error: null }) },
     from: (table: string) => {
       if (table === "feature_flags") {
-        return makeBuilder({ flag: "rent_buddy_enabled", enabled: true });
+        // Rent a Buddy is on and no emergency stop is: a request is only read once a booking could follow.
+        const flags = makeBuilder(null);
+        flags.eq = (_column: string, flag: string) => makeBuilder({ flag, enabled: flag === "rent_buddy_enabled" });
+        return flags;
       }
+      if (table === "rent_buddy_city_rollouts") return makeBuilder({ id: "rollout-1", city: "Bangkok", country: "TH", status: "public_mvp" });
       return makeBuilder(null);
     },
   };

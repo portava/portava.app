@@ -332,7 +332,7 @@ router.get("/users/:username/passport", async (req, res) => {
       .eq("admin_status", "active")
       .maybeSingle();
 
-    if (bp && (await withoutLimited(sc, viewerId, [bp], () => targetId))?.length) { // nor the offer of somebody an administrator closed
+    if (bp && await isFlagEnabled(sc, "rent_buddy_enabled") && (await withoutLimited(sc, viewerId, [bp], () => targetId))?.length) { // no offer while Rent a Buddy is switched off, nor that of somebody an administrator closed
       // available_now lives on rent_buddy_profiles itself (not rent_buddy_availability)
       const { data: avail } = await sc
         .from("rent_buddy_profiles")

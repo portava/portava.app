@@ -8,7 +8,7 @@ import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalen
 import { GlobalTimePicker } from '../../src/components/selectors/GlobalTimePicker';
 import type { Place } from '../../src/lib/location/placeTypes';
 import { appointmentCriteria, requestAppointmentInventory } from '../../src/services/rentABuddy';
-import { noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
+import { noReply, REPEAT_IS_SAFE, wishRefused, type BookingRefusalAction } from '../../src/services/rentABuddyBookingErrors';
 import { color, space, radius, type as typography } from '../../src/theme/tokens';
 import { buddyServiceName } from '../../src/lib/buddyServices.ts'; import { typedNumber } from '../../src/lib/typedNumber.ts';
 import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
@@ -76,6 +76,7 @@ function AppointmentForm() {
   const [catalog, setCatalog] = useState<Array<{ key: string; label: string }>>([]);
   const [required, setRequired] = useState<Record<string, number>>({}),
     [preferred, setPreferred] = useState<Record<string, number>>({});
+  const [clearedBy, setClearedBy] = useState<BookingRefusalAction | null>(null);
   const [message, setMessage] = useState(''),
     [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -122,7 +123,7 @@ function AppointmentForm() {
       Math.floor(Number(windowMinutes)/Number(stepMinutes))>=48)){
       setMessage('Choose a window of up to seven days with 2 to 48 possible starts.');return;
     }
-    setBusy(true);
+    setBusy(true); setClearedBy(null);
     const r = await requestAppointmentInventory({
       appointment: {
         market: market.trim(),
@@ -147,11 +148,13 @@ function AppointmentForm() {
     if(!mounted.current)return;
     setBusy(false);
     if (!r.ok) {
+      const refused = wishRefused(r, 'The request could not be recorded. Check the details and try again.');
+      setClearedBy(noReply(r) ? null : refused.action);
       setShowFold(r.error === 'invalid_appointment_time');
       setMessage(
         r.error === 'invalid_appointment_time'
           ? 'Check the date and local time. If this hour repeats, choose the intended occurrence.'
-          : noReply(r) ? REPEAT_IS_SAFE : 'The request could not be recorded. Check the details and try again.',
+          : noReply(r) ? REPEAT_IS_SAFE : refused.body,
       );
       return;
     }
@@ -254,6 +257,7 @@ function AppointmentForm() {
         </View>
       ))}
       {!!message && <Text accessibilityRole="alert">{message}</Text>}
+      {clearedBy && <Choice label={clearedBy.label} onPress={() => router.push(clearedBy.route as any)} />}
       <Choice label={busy ? 'Sending…' : 'Request matching offers'} onPress={submit} />
       <GlobalPlacePicker
         visible={dialog === 'place'}

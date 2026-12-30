@@ -984,7 +984,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/approve", asyncHandler(async (
       .eq("id", buddyId)
       .maybeSingle();
     const buddyUserId = (prof as any)?.user_id ?? null;
-    if (!buddyUserId) return res.status(404).json({ error: "not_found" });
+    if (!buddyUserId) return res.status(404).json({ error: "not_found" }); if (await refuseMinorAsBuddy(serviceClient, res, buddyUserId, "staff")) return;
 
     const { data: app } = await serviceClient
       .from("rent_buddy_applications")
@@ -1096,7 +1096,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/unsuspend", asyncHandler(async
   const { buddyId } = req.params;
   const { note } = req.body ?? {};
 
-  const before = await buddyAsRead(res, serviceClient, buddyId); if (!before) return; const hold = before.risk_hold === true, unseen = holdNotSeen(req.body?.riskHold, before); if (unseen) return res.status(409).json({ error: "invalid_state", message: unseen });
+  const before = await buddyAsRead(res, serviceClient, buddyId); if (!before) return; const hold = before.risk_hold === true, unseen = holdNotSeen(req.body?.riskHold, before); if (unseen) return res.status(409).json({ error: "invalid_state", message: unseen }); if (before.user_id && await refuseMinorAsBuddy(serviceClient, res, before.user_id, "staff")) return;
   const { data, error } = await serviceClient.from("rent_buddy_profiles")
     .update({ admin_status: "active", status: "active", risk_hold: false, updated_at: before.at }) // the hold is lifted with it, for whoever has read it
     .eq("id", buddyId).eq("status", before.status).eq("admin_status", before.admin_status).neq("risk_hold", !hold)
@@ -1384,7 +1384,7 @@ router.post("/rent-a-buddy/me/profile/submit", asyncHandler(async (req, res) => 
     return res.status(409).json({ error: "invalid_state", message: `Profile in '${p.status}' state cannot be submitted for review.` });
   }
 
-  if (p.admin_status === "disabled") return res.status(403).json({ error: "admin_hold", message: "An administrator has put your profile on hold, so it cannot be sent for review now." });
+  if (p.admin_status === "disabled") return res.status(403).json({ error: "admin_hold", message: "An administrator has put your profile on hold, so it cannot be sent for review now." }); if (await refuseMinorAsBuddy(serviceClient, res, auth.user.id, "them")) return;
   // Accept acknowledgments passed in the submit body
   const { acceptSafety, acceptBoundaries } = req.body ?? {};
   const now = new Date().toISOString();
@@ -2463,7 +2463,7 @@ function toOwnBuddyProfileRow(row: any) {
 const ADMIN_ONLY_SAFETY_EVENT = "venue_scam_complaint";
 
 /** The two states an administrator decides on, the time of a decision that is made now (`at`) and whether the person applied again since the page was written (`applied`), or null once it is answered that there is no such page. */
-async function buddyAsRead(res: any, serviceClient: any, buddyId: string): Promise<{ status: string; admin_status: string; risk_hold?: boolean; at: string; applied: boolean } | null> {
+async function buddyAsRead(res: any, serviceClient: any, buddyId: string): Promise<{ user_id?: string | null; status: string; admin_status: string; risk_hold?: boolean; at: string; applied: boolean } | null> {
   const { data, error } = await serviceClient.from("rent_buddy_profiles").select("user_id, status, admin_status, risk_hold, updated_at").eq("id", buddyId).maybeSingle();
   const time = data?.user_id ? await decisionTime(serviceClient, data.user_id) : { at: timeAfter(data?.updated_at), sent: null, error: null }, unread = error ?? time.error; // nobody: they deleted their account
   if (unread) sendError(res, "db_error", unread.message);
@@ -2485,7 +2485,7 @@ async function answerBuddyMeanwhile(res: any, serviceClient: any, id: string, wa
     : "Your Buddy profile was changed meanwhile, so nothing was saved. Look at it again before you decide." });
 }
 
-import { HOLD_LIFTED, decisionTime, holdNotSeen, pageClosedBy, stillClosedNote, timeAfter } from "./rentABuddy.js"; import { invalidateGcCache, writeAuditLog } from "./rentABuddyRollout.js"; // at the foot: every cited line above keeps its number
+import { HOLD_LIFTED, decisionTime, holdNotSeen, pageClosedBy, refuseMinorAsBuddy, stillClosedNote, timeAfter } from "./rentABuddy.js"; import { invalidateGcCache, writeAuditLog } from "./rentABuddyRollout.js"; // at the foot: every cited line above keeps its number
 
 /** Stops all bookings everywhere, or lifts that. The booking gate reads it before the control of any place. The row is made when it is missing. */
 async function pauseAllBookings(sc: any, adminId: string, paused: boolean): Promise<{ error: { message: string } | null }> {

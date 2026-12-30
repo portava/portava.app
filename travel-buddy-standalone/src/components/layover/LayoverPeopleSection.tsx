@@ -248,7 +248,7 @@ function BuddiesNotice({ answer }: { answer: LayoverBuddiesAnswer | null }) {
     id = 'layover-buddies-unavailable';
     text = errorCopy(answer.message, 'The buddies here could not be loaded right now.');
   } else if (answer.refusal === 'rent_buddy_not_enabled') {
-    // Rent-a-Buddy is off for launch. Explore, the AI tab and Compass
+    // Rent-a-Buddy is switched off here. Explore, the AI tab and Compass
     // preferences draw nothing for it while rent_buddy_enabled is off; a
     // "not switched on yet" line on every layover dashboard advertised a
     // feature nobody can use. Nothing is claimed about who is here.

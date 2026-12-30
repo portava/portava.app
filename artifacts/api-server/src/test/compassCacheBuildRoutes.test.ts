@@ -53,7 +53,7 @@ function fakeDatabase(userId: string, barrier: ReturnType<typeof readBarrier>) {
     feature_flags: [
       { flag: "COMPASS_ENABLED", enabled: true },
       { flag: "COMPASS_FEED_ENABLED", enabled: true },
-      { flag: "COMPASS_FALLBACK_MODE_ENABLED", enabled: false },
+      { flag: "COMPASS_FALLBACK_MODE_ENABLED", enabled: false }, { flag: "rent_buddy_enabled", enabled: true },
     ],
     compass_feed_cache: [],
     compass_cache_invalidations: [],
@@ -447,6 +447,17 @@ it("preloads respect permanent hides, temporary dismissals, location and suggest
   for (const entry of fake.upserts) assert.doesNotMatch(String(entry.cache_key).replace(/:v2:[0-9a-f]{64}$/,""),/event-0|post-a|Lisbon|cafe/);
   fake.faults.add("compass_settings");
   await invoke("frontload",503);
+});
+it("a preload that was built while Rent a Buddy was on offers no Buddy once it is switched off, on a hot and on a persisted hit",async()=>{
+  const {fake,author} = seedPreviews();
+  assert.deepEqual(preview(await invoke("frontload"),"top_buddies"),[author]);
+  fake.tables.feature_flags = fake.tables.feature_flags!.map(row=>row.flag==="rent_buddy_enabled"?{...row,enabled:false}:row);
+  for (const disk of [false,true]) {
+    if (disk) clearL1Cache();
+    const off = await invoke("frontload");
+    assert.deepEqual(preview(off,"top_buddies"),[]);
+    assert.deepEqual(preview(off,"top_events"),["event-0"],"nothing else goes away");
+  }
 });
 for (const surface of ["feed","section","frontload"] as const) {
   it(`${surface} uses both block directions and mutes with a warm profile and after an L1 eviction`,async()=>{

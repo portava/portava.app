@@ -55,7 +55,7 @@
 import { logger } from "./logger.js"; import { withPrivateCopy } from "./locationPrivateCopy.js";
 import { resolveInvisibleMode, suppressesSurface } from "./invisibleMode.js";
 import type { ConsumerAccessDecision } from "../services/passport/PassportConsumerAccess.js";
-import { readBuddyEligibility, type BuddyAsk } from "./discoveryPeopleBuddy.js";
+import { readBuddyEligibility, type BuddyAsk } from "./discoveryPeopleBuddy.js"; import { knownMinorsAmong } from "./gateAge.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. Invisible mode
@@ -135,7 +135,7 @@ export type DiscoveryPeopleGate =
 
 /**
  * `buddyAsk` null ⇒ the traveler role (Invisible only). Non-null ⇒ the buddy
- * role: Invisible AND buddy eligibility. The two reads run in parallel; the
+ * role: Invisible, buddy eligibility and nobody known to be under 18. The reads run in parallel; the
  * first unreadable one, in that order, is what the caller reports.
  */
 export async function readDiscoveryPeopleGate(
@@ -144,15 +144,15 @@ export async function readDiscoveryPeopleGate(
   viewerId: string,
   buddyAsk: BuddyAsk | null,
 ): Promise<DiscoveryPeopleGate> {
-  const [invisible, buddy] = await Promise.all([
+  const [invisible, buddy, minors] = await Promise.all([
     readDiscoveryInvisiblePeople(sc, candidateIds, viewerId),
-    buddyAsk ? readBuddyEligibility(sc, candidateIds, buddyAsk) : Promise.resolve(null),
+    buddyAsk ? readBuddyEligibility(sc, candidateIds, buddyAsk) : Promise.resolve(null), buddyAsk ? knownMinorsAmong(sc, candidateIds) : new Set<string>(),
   ]);
   if (!invisible.ok) return { ok: false, relation: invisible.relation, error: invisible.error };
   if (buddy && !buddy.ok) return { ok: false, relation: buddy.relation, error: buddy.error };
-  if (!buddy || buddy.ineligible.size === 0) return { ok: true, withheld: invisible.hidden };
+  if (!minors) return { ok: false, relation: "profiles", error: new Error("the age of Buddies could not be checked") }; if (!buddy || buddy.ineligible.size + minors.size === 0) return { ok: true, withheld: invisible.hidden };
   const withheld = new Set<string>(invisible.hidden);
-  for (const id of buddy.ineligible.keys()) withheld.add(id);
+  for (const id of [...buddy.ineligible.keys(), ...minors]) withheld.add(id);
   return { ok: true, withheld };
 }
 

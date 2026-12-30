@@ -10,7 +10,7 @@ import {
 } from '../../../src/components/primitives';
 import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, changeNotice, noReply, notAvailableNow, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { fromISODate, formatDisplayDate } from '../../../src/lib/dateTime/formatters';
 import { weekdayKeyFromISODate } from '../../../src/lib/weekdayFromISODate';
@@ -160,7 +160,7 @@ export default function BuddyAvailabilityScreen() {
           { text: 'OK', onPress: () => { if (router.canGoBack()) router.back(); } },
         ]);
       } else {
-        const failed = [gridRes, settingsRes].filter((r) => !r.ok);
+        const failed = [gridRes, settingsRes].filter((r) => !r.ok), held = gridRes.ok && !settingsRes.ok ? notAvailableNow(settingsRes.error) : null; if (held) { if (!settingsRes.ok && settingsRes.error === 'payout_setup_required') setAvailableNow(false); Alert.alert(...held); return; }
         Alert.alert(...changeNotice(failed.find((r) => !noReply(r)) ?? failed[0], 'Error', 'Could not save availability.', REPEAT_IS_SAFE));
       }
     } finally {

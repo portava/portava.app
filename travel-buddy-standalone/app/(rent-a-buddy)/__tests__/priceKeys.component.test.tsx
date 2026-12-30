@@ -112,3 +112,49 @@ it.each([['2.5'], ['2,5']])('a suggested duration of %s is two hours and a half'
   await press('Send suggestion');
   expect(calls('suggestChanges')).toEqual([['bk-1', expect.objectContaining({ proposedDurationH: 2.5 })]]);
 });
+
+/** What stops a Buddy is said in plain words, and what they typed is still there. */
+describe('a refusal keeps the form', () => {
+  const refuse = (name: string, error: string, httpStatus: number) => (service as unknown as Record<string, jest.Mock>)[name]!.mockResolvedValueOnce({ ok: false, error, httpStatus });
+  const said = () => (Alert.alert as unknown as jest.Mock).mock.calls.map((c) => c.slice(0, 2).join(': '));
+  const NO_PAYOUTS = /: Travellers can't book you yet, because your payouts aren't set up and verified\. .* there is nothing for you to do here at the moment\.$/;
+
+  it.each([
+    ['an offer', 'createBuddyOffer', 'Send offer', '75', async () => {
+      await render(<Offer />); await settle();
+      await press('City Tour'); await press('Select date'); await press('Done');
+      await type('e.g. 75', '75');
+    }],
+    ['an offer on the long form', 'submitOffer', /Send Offer/, '80', async () => { await render(<OfferCreate />); await settle(); await type('e.g. 80', '80'); }],
+    ['a package', 'createPackage', 'Save package', '60', async () => {
+      await render(<Packages />); await settle(); await press(/(Create|Add|New).*package/i);
+      await fireEvent.changeText(screen.getByPlaceholderText('e.g. Bangkok Night Market Tour'), 'Night market'); await type('e.g. 60', '60');
+    }],
+  ] as const)('%s without payouts', async (_, send, button, typed, fill) => {
+    refuse(send, 'payout_setup_required', 403);
+    await fill();
+    await press(button);
+    expect(said()).toEqual([expect.stringMatching(NO_PAYOUTS)]);
+    expect(said()[0]).not.toMatch(/^Error/);
+    expect(screen.getByDisplayValue(typed)).toBeTruthy();
+    await press(button); // the next answer of the server is yes
+    expect(calls(send)).toHaveLength(2);
+  });
+
+  it.each([
+    ['age_requirement', 403, 'Only from 18: Only people aged 18 and over can become a Buddy, so this was not sent. If you think this is wrong, contact support.'],
+    ['age_verification_unavailable', 503, "Could not submit: We couldn't check your age just now, so this was not sent. Please try again in a moment."],
+  ])('an application that is refused for %s', async (error, httpStatus, words) => {
+    refuse('submitApplication', error, httpStatus);
+    await render(<Apply />); await settle();
+    for (let step = 1; step < 4; step += 1) await press('Continue');
+    await type('e.g. 35', '35');
+    for (let step = 4; step < 7; step += 1) await press('Continue');
+    for (const box of screen.getAllByRole('checkbox')) await fireEvent.press(box);
+    await press('Submit application');
+    expect(said()).toEqual([words]);
+    await press('Submit application'); // still on the last page, with everything filled in
+    expect(calls('submitApplication')).toHaveLength(2);
+    expect(calls('submitApplication')[1]).toEqual(calls('submitApplication')[0]);
+  });
+});

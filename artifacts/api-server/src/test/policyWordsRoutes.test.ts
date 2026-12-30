@@ -98,7 +98,7 @@ beforeEach(() => {
   db = {
     profiles: [{ id: USER, role: "user", account_status: "active", is_banned: false }],
     feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }, { flag: "events_enabled", enabled: true }],
-    rent_buddy_profiles: [{ id: "buddy-1", user_id: USER, admin_status: "active", risk_hold: false, bio: "old" }],
+    rent_buddy_profiles: [{ id: "buddy-1", user_id: USER, admin_status: "active", risk_hold: false, bio: "old" }], rent_buddy_city_rollouts: [{ id: "r1", city: "Da Nang", country: "VN", status: "public_mvp" }],
   };
 });
 

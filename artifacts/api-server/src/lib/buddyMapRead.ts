@@ -284,6 +284,6 @@ export async function readBuddyMapPins(
  * optionalUser and stays public, while this reader is always called with a
  * viewer in hand.
  *
- * STILL OPEN, and not this module's to fix: GET /api/rent-a-buddy/sections has
- * no block filter either — the same defect class on a different endpoint.
+ * GET /api/rent-a-buddy/sections had the same gap. It filters blocks as well now
+ * (`shelf` in routes/rentABuddyMarketplace.ts; corrected 2026-12-30).
  */

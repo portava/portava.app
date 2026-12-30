@@ -15,7 +15,7 @@ documents it is named and not restated.
 
 **Portava has one built revenue surface — the Rent-a-Buddy marketplace — it has a commission
 model expressed in three places that disagree with each other, and it collects nothing, because
-no payment path exists and the marketplace's master switch is seeded OFF.** Every other revenue
+no payment path exists and the marketplace's master switch is seeded OFF (Corrected 2026-12-30: an operator can turn it on; no charge follows from that).** Every other revenue
 line named in product discussion is unbuilt.
 
 ---

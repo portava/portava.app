@@ -89,3 +89,31 @@ it('from the list, with no application open, the form comes up on the page', asy
   await wait(2 * MOVE_MS);
   expect([form(), phone.page.up?.state ?? 'none', phone.frozen]).toEqual([false, 'none', false]);
 });
+
+describe('what staff see of the age', () => {
+  const reopen = async (ageOnRecord?: string) => {
+    await cleanup(); await jest.runOnlyPendingTimersAsync(); phone.reset();
+    jest.mocked(globalThis.fetch).mockImplementation((async () => answer({ applications: [{ ...APPLICATION, ageOnRecord }], total: 1 })) as never);
+    await render(<AdminApplications />); await wait(100);
+    await openApplication();
+  };
+  it.each([['not_known', 'Date of birth not known'], ['under_18', /Under 18 by what is on record/], ['not_checked', /could not be checked/]])('%s stands in the application and again where they approve', async (age, words) => {
+    await reopen(age);
+    expect(screen.getAllByText(words)).toHaveLength(1);
+    await pressText('Approve'); await wait(MOVE_MS + 50);
+    expect(form()).toBe(true);
+    expect(screen.getAllByText(words)).toHaveLength(2);
+  });
+  it('not where they reject, and an adult stands in the application alone', async () => {
+    await reopen('not_known');
+    await pressText('Reject'); await wait(MOVE_MS + 50);
+    expect(screen.getAllByText('Date of birth not known')).toHaveLength(1);
+    await reopen('adult');
+    await pressText('Approve'); await wait(MOVE_MS + 50);
+    expect(screen.getAllByText('18 or over')).toHaveLength(1);
+  });
+  it('an earlier server says nothing about it, and neither does the page', async () => {
+    await reopen(undefined);
+    expect(screen.queryByText('AGE')).toBeNull();
+  });
+});

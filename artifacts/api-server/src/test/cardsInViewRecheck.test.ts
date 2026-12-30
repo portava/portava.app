@@ -122,7 +122,7 @@ beforeEach(() => {
     ],
     feature_flags: [
       { flag: "COMPASS_ENABLED", enabled: true }, { flag: "COMPASS_FEED_ENABLED", enabled: true },
-      { flag: "COMPASS_FALLBACK_MODE_ENABLED", enabled: false },
+      { flag: "COMPASS_FALLBACK_MODE_ENABLED", enabled: false }, { flag: "rent_buddy_enabled", enabled: true },
     ],
     posts: [{ id: ids.post, author_id: author, status: "active", visibility: "public", post_status: "published", category: "music", content: "A quiet evening",
       location_city: "Lisbon", location_country: "Portugal", location_privacy_mode: "none" }],
@@ -212,6 +212,8 @@ describe("Compass cards in view", () => {
     ["an event that began", cards[1]!, () => { tables.events![0]!.starts_at = new Date(Date.now() - 1_000).toISOString(); }],
     ["a stopped Buddy offer", cards[2]!, () => { tables.rent_buddy_profiles![0]!.risk_hold = true; }],
     ["the offer of a Buddy whom an administrator closed", cards[2]!, () => { tables.rent_buddy_user_limits = [{ user_id: author, rent_buddy_disabled: false, buddy_disabled: true }]; }],
+    ["the offer of a Buddy who is under 18 by the date of birth", cards[2]!, () => { tables.profiles![1]!.date_of_birth = soon().replace(/^\d+/, (year) => String(Number(year) - 15)).slice(0, 10); }],
+    ["a Buddy offer when Rent a Buddy was switched off", cards[2]!, () => { tables.feature_flags = tables.feature_flags!.filter((one) => one.flag !== "rent_buddy_enabled"); }],
     ["a removed place", cards[3]!, () => { tables.discovery_places![0]!.status = "hidden"; }],
     ["a gem that became sensitive", cards[4]!, () => { tables.hidden_gems![0]!.sensitivity_level = "protected"; }],
     ["a card the viewer hid on another device", cards[3]!, () => {

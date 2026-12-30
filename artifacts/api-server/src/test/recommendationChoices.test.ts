@@ -60,7 +60,7 @@ function world() {
     id, name, category, primary_category: null, place_type: null, city: "Rome", status: "active", rating: 4, submitted_by: by, created_at: soon(-2), verified: true,
   });
   return makeChoicesDb({
-    feature_flags: [{ flag: "COMPASS_ENABLED", enabled: true }, { flag: "COMPASS_FEED_ENABLED", enabled: true }],
+    feature_flags: [{ flag: "COMPASS_ENABLED", enabled: true }, { flag: "COMPASS_FEED_ENABLED", enabled: true }, { flag: "rent_buddy_enabled", enabled: true }],
     profiles: [
       { id: ME, account_status: "active", spoken_languages: ["nl"], travel_styles: ["solo"], interests: [] },
       { id: VERA, account_status: "active", verified: true }, { id: UNA, account_status: "active", verified: false },
@@ -695,7 +695,7 @@ describe("what is said around the Wall", () => {
   const PLACE = uuid(71), at = { placeId: PLACE, name: "Piazza", city: "Rome", country: "IT" };
   const asked = async () => ({ db: sc, viewerId: ME, choices: await (await import("../lib/recommendationChoices.js")).choicesForRecommendations(sc, ME) });
   beforeEach(() => {
-    db.tables.feature_flags!.push(...["rent_buddy_enabled", "wall_context_threads_enabled"].map((flag) => ({ flag, enabled: true })));
+    db.tables.feature_flags!.push({ flag: "wall_context_threads_enabled", enabled: true });
     db.tables.places = [{ id: PLACE, name: "Piazza", city: "Rome", latitude: 41.9, longitude: 12.5, status: "active", merged_into_place_id: null }];
     db.tables.rent_buddy_profiles = [{ id: "b", user_id: VERA, city: "Rome", status: "active", admin_status: "active", risk_hold: false, available_now: true, categories: ["nightlife"] }];
     Object.assign(db.tables.hidden_gems![0]!, { category: "bar", canonical_place_id: PLACE, verification_level: "gps_verified", updated_at: soon(-1), save_count: 1, visit_count: 9 });

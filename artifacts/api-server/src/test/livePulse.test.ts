@@ -1297,7 +1297,7 @@ describe("GET /api/pulse/live", () => {
   it("P — approved buddy in city surfaces as available_buddy item", async () => {
     const buddyProfileId = "ba000000-0000-0000-0000-000000000001";
     const buddyUserId    = "ba000001-0000-0000-0000-000000000001";
-    _setTestClient(makeClient({
+    _setTestClient(makeClient({ feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }],
       rent_buddy_profiles: [{
         id:                buddyProfileId,
         user_id:           buddyUserId,

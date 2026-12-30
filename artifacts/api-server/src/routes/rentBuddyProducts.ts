@@ -15,7 +15,7 @@ import {
   label,
 } from '../services/rentBuddy/MarketplaceForms.js';
 import { checkRentBuddyAccess } from './rentABuddyRollout.js';
-import { requireRentBuddyEnabled } from './rentABuddy.js';
+import { bookingCouldFollow, requireRentBuddyEnabled } from './rentABuddy.js';
 
 const router = Router();
 type Context = { db: any; actor: string; req: Request; res: Response };
@@ -371,15 +371,15 @@ router.post(
       })
       .strict()
       .parse(req.body);
-    const access = await checkRentBuddyAccess({
-      sc: db,
+    const mayFollow = await bookingCouldFollow(db, res, {
       userId: actor,
       city: x.shared.city,
       category: x.shared.service,
       groupSize: x.shared.party,
-      action: 'book',
+      durationH: x.shared.minutes / 60,
+      by: 'offer', // it becomes a posted request, so the same has to hold for it
     });
-    if (!access.allowed) throw new Error('market_not_ready');
+    if (!mayFollow) return;
     const e =
       (await read(
         db

@@ -688,10 +688,11 @@ describe("F: buddy profile share pages", () => {
   /** nameVisibleFor reads profile_privacy_settings. */
   const optedIn  = [{ user_id: BUDDY_USER, show_real_name: true }];
   const optedOut: any[] = [];
+  const on = [{ flag: "rent_buddy_enabled", enabled: true }]; // Rent a Buddy
 
   it("renders an active buddy who opted in to showing their name", async () => {
     _setTestServiceClient(makeEntitySc({
-      rent_buddy_profiles: [buddy()], profile_privacy_settings: optedIn,
+      feature_flags: on, rent_buddy_profiles: [buddy()], profile_privacy_settings: optedIn,
     }) as any);
     const { status, text } = await getReq(`/buddy/${EID}`);
     assert.equal(status, 200);
@@ -700,9 +701,17 @@ describe("F: buddy profile share pages", () => {
     assert.match(text, new RegExp(`href="travelbuddy://buddy/${EID}"`));
   });
 
+  it("while Rent a Buddy is switched off, or its switch cannot be read, the page names no Buddy", async () => {
+    for (const [flags, unreadable] of [[[{ flag: "rent_buddy_enabled", enabled: false }]], [[]], [on, "feature_flags"]] as Array<[any[], string?]>) {
+      _setTestServiceClient(makeEntitySc({ feature_flags: flags, rent_buddy_profiles: [buddy()], profile_privacy_settings: optedIn }, unreadable) as any);
+      const { text } = await getReq(`/buddy/${EID}`);
+      assert.doesNotMatch(text, /Ana Sousa|Fado and food tours|Lisbon/);
+    }
+  });
+
   it("falls back to the city when the buddy has not opted in", async () => {
     _setTestServiceClient(makeEntitySc({
-      rent_buddy_profiles: [buddy()], profile_privacy_settings: optedOut,
+      feature_flags: on, rent_buddy_profiles: [buddy()], profile_privacy_settings: optedOut,
     }) as any);
     const { status, text } = await getReq(`/buddy/${EID}`);
     assert.equal(status, 200);
@@ -717,7 +726,7 @@ describe("F: buddy profile share pages", () => {
       { risk_hold: true },
     ]) {
       _setTestServiceClient(makeEntitySc({
-        rent_buddy_profiles: [buddy(o)], profile_privacy_settings: optedIn,
+        feature_flags: on, rent_buddy_profiles: [buddy(o)], profile_privacy_settings: optedIn,
       }) as any);
       const { status, text } = await getReq(`/buddy/${EID}`);
       assertGenericCard(status, text, "Ana Sousa");
@@ -732,7 +741,7 @@ describe("F: buddy profile share pages", () => {
       { account_status: "active", user_account_states: "not a list" },
     ]) {
       _setTestServiceClient(makeEntitySc({
-        rent_buddy_profiles: [buddy()], profile_privacy_settings: optedIn, profiles: [{ id: BUDDY_USER, ...profile }],
+        feature_flags: on, rent_buddy_profiles: [buddy()], profile_privacy_settings: optedIn, profiles: [{ id: BUDDY_USER, ...profile }],
       }) as any);
       const { status, text } = await getReq(`/buddy/${EID}`);
       assert.ok(!text.includes("Fado and food tours"), JSON.stringify(profile));

@@ -100,6 +100,28 @@ it.each([
 });
 
 it.each([
+  ['payout_setup_required', /can't book you yet, because your payouts aren't set up.*weekly times were saved.*the switch is off again, so save once more/s, false],
+  ['payout_status_unavailable', /couldn't check whether your payouts are set up.*weekly times were saved.*save again/s, true],
+] as const)('switched on without payouts (%s): the person hears why and what was saved, and names no page that is not there', async (error, words, still) => {
+  const said = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const { server, save } = await openWith(false), answers = jest.mocked(setAvailabilitySettings), usual = answers.getMockImplementation()!;
+  answers.mockImplementation((async (sent: { availableNow?: boolean }) => (sent.availableNow ? (server.asked.push(true), { ok: false, error, httpStatus: 403 }) : usual(sent as never))) as never);
+  await save(true);
+  const [title, text] = said.mock.calls.at(-1)!;
+  expect(title).toBe('Not switched on');
+  expect(text).toMatch(words);
+  expect(text).not.toMatch(/_|tap|open the/i);
+  expect(screen.getByLabelText('Available Right Now').props.value).toBe(still);
+  if (!still) { // the page can be saved now
+    await fireEvent.press(screen.getByText('Save availability'));
+    expect(server.asked).toEqual([true, false]);
+    expect(said.mock.calls.at(-1)!.slice(0, 2)).toEqual(['Saved', 'Your availability has been updated.']);
+  }
+  expect(server.on).toBe(false);
+  said.mockRestore();
+});
+
+it.each([
   ['unauthenticated', 'Could not check your sign-in, so nothing was changed. Please try again.'],
   ['feature_disabled', "Rent a Buddy isn't available yet. We'll open bookings once it's ready."],
   ['db_error', 'Please try again.'],

@@ -11,7 +11,7 @@
  * the Buddy marketplace, the list of events, their bookings, plans and invitations.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { whoAllows, type CompassChoices } from "./compassChoices.js"; import { refusedOwners } from "./contentOwnerAccounts.js"; import { withoutLimited } from "./buddyOfferAudience.js";
+import { whoAllows, type CompassChoices } from "./compassChoices.js"; import { refusedOwners } from "./contentOwnerAccounts.js"; import { withoutLimited } from "./buddyOfferAudience.js"; import { isFlagEnabled } from "./featureFlags.js";
 
 type Rule = (choices: CompassChoices) => boolean;
 export interface About { id?: unknown; type: string; personId: string | null | undefined }
@@ -47,18 +47,18 @@ async function switchedOff<T>(db: SupabaseClient, items: readonly T[], about: (i
 
 /**
  * The list without Buddies, events and people who do not want to be recommended, and without Buddies whose account is
- * closed or could not be read, or whom an administrator closed: none of it stands on their offer. Their own things stay for the viewer.
+ * closed or could not be read, or whom an administrator closed: none of it stands on their offer. Their own things stay for the viewer. While Rent a Buddy is switched off (`rent_buddy_enabled`; a switch that cannot be read counts as off) no Buddy is offered at all.
  `notRead`: their choices or limits could not be read, so theirs are missing. */
-export async function onlySuggestable<T>(db: SupabaseClient, viewerId: string, items: readonly T[], about: (item: T) => About, notRead?: () => void): Promise<T[]> {
+export async function onlySuggestable<T>(db: SupabaseClient, viewerId: string, items: readonly T[], about: (item: T) => About, notRead?: () => void, ages = true): Promise<T[]> {
   const buddyOf = (item: T) => { const { type, personId } = about(item); return type === "buddy" && personId ? personId : null; };
-  const [off, closed, unlimited] = await Promise.all([
+  const [off, closed, unlimited, marketOpen] = await Promise.all([
     switchedOff(db, items, about, SUGGESTED, viewerId, notRead),
-    refusedOwners(db, viewerId, items.flatMap((item) => buddyOf(item) ?? []), undefined, "suggested Buddies"), withoutLimited(db, viewerId, items.filter(buddyOf), (item) => buddyOf(item) ?? ""),
+    refusedOwners(db, viewerId, items.flatMap((item) => buddyOf(item) ?? []), undefined, "suggested Buddies"), withoutLimited(db, viewerId, items.filter(buddyOf), (item) => buddyOf(item) ?? "", ages), items.some((item) => about(item).type === "buddy") && isFlagEnabled(db, "rent_buddy_enabled"),
   ]); if (!unlimited) notRead?.(); const open = new Set(unlimited);
-  return items.filter((item) => !off.has(item) && !closed.has(buddyOf(item) ?? "") && (!buddyOf(item) || open.has(item)));
+  return items.filter((item) => (marketOpen || about(item).type !== "buddy") && !off.has(item) && !closed.has(buddyOf(item) ?? "") && (!buddyOf(item) || open.has(item)));
 }
 
-/** The same for search results that are offered while somebody types. An event they go to is no suggestion. */
+/** The same for search results that are offered while somebody types. An event they go to is no suggestion. Their ages are asked where the search looks for people (readDiscoveryPeopleGate): it reads no date of birth. */
 export function onlySuggestableResults<T extends { type: string; id: string; metadata?: unknown; actionState?: unknown }>(
   db: SupabaseClient, viewerId: string, rows: readonly T[],
 ): Promise<T[]> {
@@ -66,7 +66,7 @@ export function onlySuggestableResults<T extends { type: string; id: string; met
     if (row.type === "buddies") return { type: "buddy", personId: row.id };
     if (row.type !== "events" || (row.actionState as { isAttending?: boolean } | null)?.isAttending) return { type: "other", personId: null };
     return { type: "event", personId: (row.metadata as { hostId?: string } | null)?.hostId };
-  });
+  }, undefined, false);
 }
 
 /** The ids of the posts and Buddy profiles that get no lift. They keep the place that ranking gives them. */

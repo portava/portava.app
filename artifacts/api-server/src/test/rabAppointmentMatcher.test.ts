@@ -312,6 +312,7 @@ it("checks an exact slot against current eligibility before issuing its alert",a
 function accountsOf(accounts: Record<string, object | "unreadable"> = {}, others?: (table: string) => unknown, read = { offers: true }) {
   const personOf = (offer: string) => "person " + offer;
   return (table: string) => {
+    if (table === "identity_verifications") { const none = { select: () => none, in: () => none, order: () => none, limit: async () => ({ data: [], error: null }) }; return none; }
     if (table !== "rent_buddy_profiles" && table !== "profiles" && table !== "rent_buddy_user_limits") return others?.(table);
     return { select: () => ({ in: async (_column: string, ids: string[]) => {
       if (table === "rent_buddy_profiles") return read.offers ? { data: ids.map((id) => ({ id, user_id: personOf(id) })), error: null } : { data: null, error: Error("no answer") };
@@ -328,6 +329,7 @@ const CLOSED: Record<string, object> = {
   "deactivated, which is also what a request for deletion does": { account_status: "deactivated" },
   "being deleted": { account_status: "pending_deletion" },
   "closed by an administrator for Rent a Buddy alone": { limited: true },
+  "that of somebody under 18 by the date of birth": { date_of_birth: `${new Date().getFullYear() - 12}-01-01` },
 };
 const OVER = { user_account_states: [{ state: "suspended", expires_at: "1970-01-01T00:00:01Z" }] };
 /** Linh and Minh are free for the same appointment, now and a little later. Everything but the accounts is as it should be. */

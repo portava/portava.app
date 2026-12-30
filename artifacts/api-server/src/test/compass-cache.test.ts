@@ -1167,7 +1167,7 @@ describe("top_buddies — live-schema column check", () => {
       verified:       true,
     };
 
-    const { db } = makeFakeDb({ buddy_profiles: [fakeBuddy] });
+    const { db } = makeFakeDb({ feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }], buddy_profiles: [fakeBuddy] });
 
     const payload = await buildFrontLoadPayload(db, USER_A, captureCacheBuild(USER_A), baseProfile(), { networkHint: "wifi" });
 
@@ -1200,7 +1200,7 @@ describe("top_buddies — live-schema column check", () => {
     const BLOCKED_BUDDY = "00000000-0000-0000-dddd-000000000001";
     const SAFE_BUDDY    = "00000000-0000-0000-dddd-000000000002";
 
-    const { db } = makeFakeDb({
+    const { db } = makeFakeDb({ feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }],
       buddy_profiles: [
         {
           user_id: BLOCKED_BUDDY, display_name: "Blocked Buddy", tagline: "hidden",

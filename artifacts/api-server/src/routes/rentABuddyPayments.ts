@@ -27,7 +27,7 @@
  *   POST /api/payments/webhooks/:endpoint                     provider → us; RAW body, mounted in app.ts
  *                                                             before the JSON parser
  *
- * Every user route also requires `rent_buddy_enabled` (FALSE in production,
+ * Every user route also requires `rent_buddy_enabled` (seeded FALSE by
  * migration 2210), exactly as the rest of Rent-a-Buddy does.
  */
 import express, { Router, type Request, type Response } from "express";

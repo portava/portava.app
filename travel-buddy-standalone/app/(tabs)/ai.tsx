@@ -631,7 +631,7 @@ function RecCard({
   onAddPlaceToPlan: (place: CompassUiPlace) => void;
 }) {
   // "Find Buddy" opens Rent a Buddy, which is served only while
-  // rent_buddy_enabled is on (off in production, 2026-10-22): the chip led to
+  // rent_buddy_enabled is on (corrected 2026-12-30): with it off, the chip led to
   // the "COMING SOON" gate. While it is off the chip is not drawn.
   const rentABuddyOn = useRentABuddyFlag().enabled;
   const quickActions = (rec.quickActions ?? []).filter((a) => a.actionType !== 'findBuddy' || rentABuddyOn);

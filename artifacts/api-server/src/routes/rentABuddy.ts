@@ -45,7 +45,7 @@ import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEng
 import { checkRentBuddyAccess, invalidateSuggestedCityCache } from "./rentABuddyRollout.js";
 import { requireBookingKyc, MARKET_DECIDED_LATER } from "../lib/rentBuddyKycGate.js";
 import { notifyBookingParty } from "../lib/bookingNotify.js";
-import { loadTravelerIdentity, readVerifiedAgeSignal } from "../lib/travelerVerification.js";
+import { loadTravelerIdentity } from "../lib/travelerVerification.js";
 import {
   AWAITING_BUDDY_STATUSES, ACCEPTED_STATUSES,
   CANCELLABLE_STATUSES, CHANGE_ALLOWED_STATUSES, THREAD_ALLOWED_STATUSES,
@@ -765,7 +765,7 @@ function mapBooking(row: any) {
 // `profile` is the applicant's rent_buddy_profiles row (if any). Wizard-collected
 // fields (displayName, bio, hourlyRateUsd, availability, zones) are persisted there
 // at apply time, so we surface them on the application shape for admin review.
-function mapApplication(row: any, profile?: any) {
+function mapApplication(row: any, profile?: any, age?: GateAge) {
   if (!row) return null;
   return {
     id: row.id,
@@ -773,7 +773,7 @@ function mapApplication(row: any, profile?: any) {
     status: row.status,
     city: row.city,
     country: row.country,
-    categories: row.categories ?? [],
+    categories: row.categories ?? [], ...(age && { ageOnRecord: ageOnRecord(age) }), // for staff alone, and never the date
     languages: row.languages ?? [],
     motivation: row.motivation,
     displayName: profile?.display_name ?? null,
@@ -1735,7 +1735,7 @@ export async function enforceCityRestrictions(opts: {
 }
 
 /**
- * Refuse a booking when a provider result on file says the traveller is a minor.
+ * Refuse a booking when a provider result on file, or the date of birth on record, says the traveller is a minor.
  *
  * ── WHAT THIS IS FOR (IDF-25 / IDF-27) ──────────────────────────────────────
  * `profiles.date_of_birth` is typed by the user. `identity_verifications.
@@ -1746,7 +1746,7 @@ export async function enforceCityRestrictions(opts: {
  * typed and booked a stranger for an in-person meeting.
  *
  * ── THREE ANSWERS, NOT TWO ─────────────────────────────────────────────────
- *   verified minor      → 403 `age_requirement`. An AGE refusal, not a
+ *   known minor         → 403 `age_requirement`. An AGE refusal, not a
  *                         "verify your ID" nudge the user could go satisfy, and
  *                         deliberately not the missing-DOB message either: the
  *                         date of birth is on file and is contradicted.
@@ -1754,22 +1754,22 @@ export async function enforceCityRestrictions(opts: {
  *                         is an outage, not a verdict about this person, and it
  *                         refuses THIS booking exactly as the unreadable
  *                         launch-control and city-restriction reads already do.
- *   no contradiction    → true, and the gate stack continues unchanged.
+ *   anything else       → true (also an unknown date of birth), and the gate stack continues unchanged.
  *
  * Nothing beyond the refusal happens here — no suspension, no age restriction,
  * no rewrite of the contradicted date of birth. Those are a separate owner
  * decision; this function is the refusal only.
  */
-export async function refuseKnownMinorTraveler(serviceClient: any, res: any, userId: string): Promise<boolean> {
-  const signal = await readVerifiedAgeSignal(serviceClient, userId);
-  if (signal.verificationUnreadable) {
+export async function refuseKnownMinorTraveler(serviceClient: any, res: any, userId: string, known?: GateAge): Promise<boolean> {
+  const age = known ?? await resolveGateAge(serviceClient, userId);
+  if (age.state === "unreadable") {
     res.status(503).json({
       error: "age_verification_unavailable",
       message: "Your age could not be verified right now. Please try again shortly.",
     });
     return false;
   }
-  if (signal.verifiedMinor) {
+  if (isKnownMinor(age)) {
     res.status(403).json({
       error: "age_requirement",
       message: "Rent a Buddy bookings are only available to users aged 18 and over.",
@@ -5572,7 +5572,7 @@ router.post("/rent-a-buddy/apply", async (req, res) => {
     city, country, categories = [], languages = [], motivation, socialLinks = {},
     displayName, bio, hourlyRateUsd, availability, zones, photos,
   } = req.body ?? {};
-  if (!city) return res.status(400).json({ error: "invalid_payload", message: "city required." }); if(!await requireLayoverSpecialistDeclaration(serviceClient,res,auth.user.id,categories))return; if (await refuseOthersBuddyMedia(res, serviceClient, auth.user.id, [photos])) return;
+  if (!city) return res.status(400).json({ error: "invalid_payload", message: "city required." }); if (await refuseMinorAsBuddy(serviceClient, res, auth.user.id, "them")) return; if(!await requireLayoverSpecialistDeclaration(serviceClient,res,auth.user.id,categories))return; if (await refuseOthersBuddyMedia(res, serviceClient, auth.user.id, [photos])) return;
   const sent = await readOwnApplication(serviceClient, auth.user.id, req.body); if (sent.error) return sendError(res, "db_error", sent.error.message); if (sent.repeated) return res.status(201).json(applicationAnswer(sent.stored, sent.page)); const start = await readBuddyPage(serviceClient, auth.user.id), at = timeAfter(sent.stored?.updated_at, sent.stored?.reviewed_at, start.row?.updated_at); if (start.error) return sendError(res, "db_error", start.error.message);
   if (motivation) {
     const matches = await scanForPolicyViolations({
@@ -6070,7 +6070,7 @@ router.patch("/rent-a-buddy/dashboard/availability/settings", async (req, res) =
   if (bufferMinutes !== undefined) patch.buffer_minutes = bufferMinutes == null ? null : Number(bufferMinutes);
   if (maxBookingsPerDay !== undefined) patch.max_bookings_per_day = maxBookingsPerDay == null ? null : Number(maxBookingsPerDay);
 
-  if (Object.keys(patch).length > 1 || availableNow) { const write = (more: { available_now?: true }) => serviceClient.from("rent_buddy_profiles").update("available_now" in more ? { ...patch, available_now: true, available_now_until: null } : patch).eq("id", (bp as any).id);
+  if (availableNow && !await requireBuddyPaymentReadyToPublish(serviceClient, res, auth.user.id)) return; /* as the button asks: POST /me/available-now */ if (Object.keys(patch).length > 1 || availableNow) { const write = (more: { available_now?: true }) => serviceClient.from("rent_buddy_profiles").update("available_now" in more ? { ...patch, available_now: true, available_now_until: null } : patch).eq("id", (bp as any).id);
     const { error } = availableNow ? await switchOnAvailableNow(write) : await write({}); // on and the other settings: both or neither
     if (error) return sendError(res, "db_error", error.message);
     // Invalidate the suggested-city cache when available_now changes
@@ -6384,7 +6384,7 @@ router.get("/rent-a-buddy/admin/applications", async (req, res) => {
   // Enrich with wizard-collected profile fields so the review page shows
   // everything in one place (no separate profile-tab lookup needed).
   const userIds = Array.from(new Set(rows.map((r: any) => r.user_id).filter(Boolean)));
-  const profilesByUserId = new Map<string, any>();
+  const profilesByUserId = new Map<string, any>(), ages = await resolveGateAges(serviceClient, userIds as string[]);
   if (userIds.length > 0) {
     const { data: profileRows } = await serviceClient
       .from("rent_buddy_profiles")
@@ -6394,7 +6394,7 @@ router.get("/rent-a-buddy/admin/applications", async (req, res) => {
   }
 
   return res.json({
-    applications: rows.map((r: any) => mapApplication(r, profilesByUserId.get(r.user_id))),
+    applications: rows.map((r: any) => mapApplication(r, profilesByUserId.get(r.user_id), ages.get(r.user_id) ?? { state: "unreadable" })),
     total: count ?? 0,
   });
 });
@@ -6438,7 +6438,7 @@ router.patch("/rent-a-buddy/admin/applications/:appId", async (req, res) => {
   // Training must be completed before a buddy can be approved.
   // Source of truth: rent_buddy_training_checklist (where training route writes),
   // keyed by application_id so no profile needs to exist yet.
-  if (status === "approved") {if(!await requireLayoverSpecialistDeclaration(serviceClient,res,(app as any).user_id,Array.isArray(approvedCategories)&&approvedCategories.length?approvedCategories:(app as any).categories))return;
+  if (status === "approved") {if (await refuseMinorAsBuddy(serviceClient, res, (app as any).user_id, "staff")) return; if(!await requireLayoverSpecialistDeclaration(serviceClient,res,(app as any).user_id,Array.isArray(approvedCategories)&&approvedCategories.length?approvedCategories:(app as any).categories))return;
     const { count: trainedCount } = await serviceClient
       .from("rent_buddy_training_checklist")
       .select("id", { count: "exact" })
@@ -6565,7 +6565,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/reactivate", async (req, res) 
   const { sc: serviceClient, userId } = admin; if (await refusedOwnBuddy(req, res, serviceClient, userId, "rent_buddy_profiles", req.params.buddyId)) return;
   const { buddyId } = req.params;
   const { data: buddy, error: unread } = await serviceClient.from("rent_buddy_profiles").select("id,user_id,status,admin_status,risk_hold,updated_at").eq("id", buddyId).maybeSingle(), hold = (buddy as any)?.risk_hold === true;
-  if (unread) return sendError(res, "db_error", unread.message); if (!buddy) return res.status(404).json({ error: "not_found" }); if (!(buddy as any).user_id) return sendError(res, "conflict", "This Buddy deleted their account, so the page can't be activated. Nothing was changed."); // it only stays for old bookings
+  if (unread) return sendError(res, "db_error", unread.message); if (!buddy) return res.status(404).json({ error: "not_found" }); if (!(buddy as any).user_id) return sendError(res, "conflict", "This Buddy deleted their account, so the page can't be activated. Nothing was changed."); if (await refuseMinorAsBuddy(serviceClient, res, (buddy as any).user_id, "staff")) return; // it only stays for old bookings
   const unseen = holdNotSeen(req.body?.riskHold, buddy); if (unseen) return sendError(res, "conflict", unseen); const { at, error: noTime } = await decisionTime(serviceClient, (buddy as any).user_id); if (noTime) return sendError(res, "db_error", noTime.message); const opens = (buddy as any).status !== "active" || (buddy as any).admin_status !== "active" || hold; // the same press again leaves one record
   { const { data: stored, error: refused } = await serviceClient.from("rent_buddy_profiles").update({ admin_status: "active", status: "active", risk_hold: false, updated_at: at }).eq("id", buddyId).eq("user_id", (buddy as any).user_id).eq("status", (buddy as any).status).eq("admin_status", (buddy as any).admin_status).neq("risk_hold", !hold).select("id"); if (refused) return sendError(res, "db_error", refused.message); if (affectedRows(stored) === 0) return answerNotReactivated(res, serviceClient, buddyId); } // nor one whose Buddy leaves, or that is put on hold, at this moment
   await recordDecision(serviceClient, { admin_id: userId, target_type: "buddy", target_id: buddyId, action: "reactivated", notes: hold ? HOLD_LIFTED : null, created_at: opens ? at : (buddy as any).updated_at }, opens ? at : (buddy as any).updated_at, opens ? undefined : ["reactivated", "suspended", "rejected"]); await tellReopened(serviceClient, (buddy as any).user_id, buddyId); return res.json({ ok: true, ...await stillClosedNote(serviceClient, (buddy as any).user_id) });
@@ -7341,7 +7341,7 @@ export interface ResolvedLaunchControl {
 /**
  * The SINGLE precedence order for "which launch control applies", most-specific
  * first. Every path that resolves a launch control — getLaunchControl() (DB) and
- * resolveLaunchControlFromRows() (in-memory; no route asks it any more) —
+ * resolveLaunchControlFromRows() (in-memory; bookingCouldFollow asks it) —
  * builds its match order from THIS function so the two cannot drift. Mirrors the
  * `country → city → category` fallthrough the product owner specified. A control for a city without its country goes before the one of the country as well, but only closes: see onlyCloses.
  */
@@ -7373,8 +7373,8 @@ export function mapLaunchControlRow(data: any): ResolvedLaunchControl {
 }
 
 /**
- * Pure resolver over an already-loaded set of launch-control rows. The short request
- * was its only user and runs enforceBookingCreationGates now. The precedence + row
+ * Pure resolver over an already-loaded set of launch-control rows, for a wish whose
+ * country may not be known yet (bookingCouldFollow). The precedence + row
  * mapping are IDENTICAL to the DB-backed getLaunchControl() below.
  */
 export function resolveLaunchControlFromRows(
@@ -10787,4 +10787,78 @@ export async function changeMayBeMade(client: any, res: any, callerId: string, b
   if (body.error === "buddy_unavailable" || (byBuddy && status < 500 && !TOLD_TO_THE_BUDDY.has(body.error))) return notNow();
   res.status(status).json(body);
   return false;
+}
+
+import { AGE_CHECK_UNAVAILABLE_MESSAGE, ageOnRecord, isKnownMinor, resolveGateAge, resolveGateAges, type GateAge } from "../lib/gateAge.js";
+
+/**
+ * Nobody becomes a Buddy, by their own application or by a decision of staff, who is under 18 by what is on record: the
+ * date of birth, or an identity check. Sends the refusal and answers true. An unknown date of birth refuses nobody; staff
+ * see that it is not known (`ageOnRecord` of the application). What could not be read refuses, as an outage.
+ */
+export async function refuseMinorAsBuddy(client: any, res: any, userId: string, told: "them" | "staff"): Promise<boolean> {
+  const age = await resolveGateAge(client, userId);
+  if (age.state === "unreadable") {
+    if (told === "staff") sendError(res, "degraded_unavailable", "This person's age could not be checked, so nothing was changed. Please try again shortly.");
+    else res.status(503).json({ error: "age_verification_unavailable", message: AGE_CHECK_UNAVAILABLE_MESSAGE });
+    return true;
+  }
+  if (!isKnownMinor(age)) return false;
+  if (told === "staff") res.status(400).json({ error: "applicant_under_age", message: "What is on record says that this person is under 18, so they can't be a Buddy. Nothing was changed." });
+  else res.status(403).json({ error: "age_requirement", message: "Only people aged 18 and over can become a Buddy." });
+  return true;
+}
+
+/**
+ * Whether a booking could follow, for a wish that names no Buddy yet: a posted request (`by: "offer"`, which is booked by
+ * accepting an offer) or a search for an appointment. It is only stored when one could. The checks, the answers and their
+ * order are those of POST /rent-a-buddy/bookings, as far as they can be asked without a Buddy: the identity gate, the
+ * emergency stops, the size of the group, access and city, the limits of the account, the country, the age, and the control
+ * of the place. Left for the booking itself: what the person can still put right (a verified identity or phone, a missing
+ * date of birth) and everything about the Buddy. `requireRentBuddyEnabled` comes before this. Sends the refusal and answers false.
+ *
+ * The country of a posted request is the one that staff entered for the city, because accepting an offer goes by it too. An
+ * appointment has the country of the Buddy, who is not chosen yet: it is refused where no country could open the place.
+ */
+export async function bookingCouldFollow(client: any, res: any, wish: {
+  userId: string; city: unknown; category: unknown; groupSize?: unknown; durationH?: number; by: "offer" | "appointment";
+}): Promise<boolean> {
+  const { userId, groupSize, durationH = 0, by } = wish, city = typeof wish.city === "string" ? wish.city.trim() : "", category = typeof wish.category === "string" ? wish.category : "";
+  const refuse = (status: number, error: string, message: string): false => { res.status(status).json({ error, message }); return false; };
+  if (!await requireBookingKyc(client, res, MARKET_DECIDED_LATER)) return false;
+  if (await isKillSwitchEngaged(client, "disable_rent_buddy_booking") || await isKillSwitchEngaged(client, "disable_rab_bookings")) {
+    res.status(404).json({ error: "feature_disabled", gate: await engagedRabBookingKillSwitch(client), message: "Rent-a-Buddy bookings are temporarily disabled" });
+    return false;
+  }
+  if (groupSize != null && !isGroupSize(groupSize)) { sendError(res, "invalid_payload", NO_PARTY_SIZE); return false; }
+  const mayGo = (action: "book" | "offer-accept") => checkRentBuddyAccess({ sc: client, userId, city, category, action, groupSize: groupSize == null ? undefined : Number(groupSize), paymentMode: "full_in_app" });
+  const book = await mayGo("book"), offer = by === "offer" && (book.allowed || book.code === "verification_required") ? await mayGo("offer-accept") : book;
+  const access = offer.allowed ? book : offer; // nobody is sent to verify an identity while offers are closed anyway
+  if (!access.allowed) return refuse(access.httpStatus, access.code, access.message);
+  const limits = await getUserLimits(client, userId);
+  if (limits?.rent_buddy_disabled || limits?.traveler_booking_disabled) return refuse(403, "access_limited", "Rent a Buddy access is limited while your account is under review.");
+  const beyond = travelerLimitRefusal(limits, { category, durationH, paymentMode: "full_in_app" });
+  if (beyond) return refuse(403, "access_limited", beyond);
+
+  const { data: rollout, error: noCountry } = city && by === "offer" ? await client.from("rent_buddy_city_rollouts").select("country").eq("city", city).maybeSingle() : { data: null, error: null };
+  if (noCountry) { sendLaunchControlsUnavailable(res); return false; }
+  const country = deriveServiceCountry(rollout);
+  if (country && !await requireBookingKyc(client, res, country)) return false;
+  const age = await resolveGateAge(client, userId);
+  if (!await refuseKnownMinorTraveler(client, res, userId, age)) return false;
+
+  const { data: rows, error } = await client.from("rent_buddy_launch_controls").select("*");
+  if (error || !Array.isArray(rows)) { sendLaunchControlsUnavailable(res); return false; }
+  // What the place asks of the meeting point and the payment is still open here. Only a list that can't be read refuses.
+  const placeRules = () => enforceCityRestrictions({ sc: client, res, city, category, paymentMode: "full_in_app" });
+  if (rows.length === 0) return placeRules();
+  const elsewhere = "any other country", countries = country ? [country] : [...new Set<string>([...rows.flatMap((row: any) => row.country_code ?? []), elsewhere])];
+  const controls = countries.map((countryCode) => resolveLaunchControlFromRows(rows, { countryCode, city, category })), open = controls.flatMap((control) => control?.enabled ? [control] : []);
+  if (open.length === 0) return controls.some((control) => control?.waitlistOnly)
+    ? refuse(403, "waitlist_only", "Rent a Buddy bookings for this location are currently waitlist-only. Join the waitlist to be notified when it opens.")
+    : refuse(403, "location_unavailable", "Rent a Buddy is not yet available in this location or category.");
+  const minAge = Math.min(...open.map((control) => category === "nightlife" ? control.nightlifeMinAge : control.minAge));
+  if (age.state === "ok" && age.age !== null && age.age < minAge) return refuse(403, "age_requirement", category === "nightlife"
+    ? `Nightlife bookings require you to be at least ${minAge} years old.` : `You must be at least ${minAge} years old to book in this location.`);
+  return placeRules();
 }

@@ -266,3 +266,40 @@ export async function readVerifiedAgeSignals(
 export function ageForFailClosedFilter(resolved: GateAge): number | null {
   return resolved.state === "ok" ? resolved.age : null;
 }
+
+/**
+ * Does what is on record say that this person is under 18? True for a provider result that says so and for a date of
+ * birth that says so. An unknown date of birth is `false` here: nothing is known. `unreadable` is `false` too, so ask
+ * for that state first.
+ */
+export function isKnownMinor(age: GateAge): boolean {
+  return age.state === "verified_minor" || (age.state === "ok" && age.age !== null && age.age < PLATFORM_MIN_AGE);
+}
+
+/** What staff see of somebody's age: never the date itself. */
+export function ageOnRecord(age: GateAge | undefined): "adult" | "under_18" | "not_known" | "not_checked" {
+  if (!age || age.state === "unreadable") return "not_checked";
+  return isKnownMinor(age) ? "under_18" : age.state === "ok" && age.age !== null ? "adult" : "not_known";
+}
+import { PLATFORM_MIN_AGE } from "./ageEligibility.js";
+
+/** The latest date of birth that is 18 today. `calculateUserAge` is asked, so the day of the birthday has one rule. */
+function latestAdultBirthDate(): string {
+  const now = new Date(), day = (n: number) => new Date(Date.UTC(now.getFullYear() - PLATFORM_MIN_AGE, now.getMonth(), now.getDate() + n)).toISOString().slice(0, 10);
+  let n = 2; while ((calculateUserAge(day(n)) ?? 0) < PLATFORM_MIN_AGE) n -= 1;
+  return day(n);
+}
+
+/**
+ * Who of these people is under 18 by what is on record: `isKnownMinor` for a list. The database compares, so no date of
+ * birth is read, and a search may ask this too. An unknown date of birth is not among them. `null`: it could not be read.
+ */
+export async function knownMinorsAmong(db: any, ids: readonly string[]): Promise<Set<string> | null> {
+  if (ids.length === 0) return new Set();
+  const young = async (): Promise<any[] | null> => {
+    try { const { data, error } = await db.from("profiles").select("id").in("id", ids).gt("date_of_birth", latestAdultBirthDate()); return error || !Array.isArray(data) ? null : data; } catch { return null; }
+  };
+  const [rows, checks] = await Promise.all([young(), readVerifiedAgeSignals(db, [...ids])]);
+  if (!rows || ids.some((id) => checks.get(id)?.verificationUnreadable !== false)) return null;
+  return new Set([...rows.map((row) => row.id as string), ...ids.filter((id) => checks.get(id)!.verifiedMinor)]);
+}

@@ -129,8 +129,8 @@ export async function createEarningsLedgerEntry(
 
   // M4 (mismatch half). The schedule amount now reads BOTH fee columns, so an
   // admin-set `_pct` is no longer invisible. Whether it is applied is gated:
-  // while `rent_buddy_enabled` is off, the
-  // recorded amount is 0, exactly as it is today. Charging travellers is
+  // while `rent_buddy_enabled` is off, or the schedule holds no such fee, the
+  // recorded amount is 0 (corrected 2026-12-30). Charging travellers is
   // Stage 4 and requires ruling R1; see travelerServiceFeeIsChargeable.
   const scheduledTravelerFee = travelerServiceFeeUsdFor(total, rule);
 

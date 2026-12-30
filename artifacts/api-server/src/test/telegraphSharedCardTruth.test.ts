@@ -115,7 +115,7 @@ function baseDb(): Record<string, any[]> {
       { id: MEETUP_NOT_INVITED, creator_id: SENDER, title: "Private dinner", location_name: "Home", starts_at: null, status: "pending", visibility: "private", updated_at: null },
     ],
     meetup_invites: [{ meetup_id: MEETUP_INVITED, user_id: VIEWER, status: "going" }],
-    feature_flags: [],
+    feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }],
   };
 }
 
@@ -849,6 +849,7 @@ describe("a page of cards asks for the accounts of their owners together", () =>
   it("only a read of accounts by a list of ids is folded, each asker gets its own people, and an answer that is no list is an error", async () => {
     const OWNERS = `id, ${ACCOUNT_STATE_GATE_SELECT}`;
     assert.deepEqual(coalescableShape([["select", [OWNERS]], ["in", ["id", ["x", "y", "x"]]]]), { kind: "account_ids", cols: OWNERS, ids: ["x", "y"] });
+    assert.deepEqual(coalescableShape([["select", ["id, date_of_birth"]], ["in", ["id", ["x"]]]]), { kind: "account_ids", cols: "id, date_of_birth", ids: ["x"] }, "whether a Buddy is under 18");
     for (const calls of [
       [["select", [OWNERS]], ["in", ["id", []]]], [["select", [OWNERS]], ["in", ["handle", ["x"]]]], [["select", [OWNERS]], ["in", ["id", ["x"]]], ["limit", [1]]],
       [["select", ["id, name"]], ["in", ["id", ["x"]]]], [["select", [OWNERS, { count: "exact" }]], ["in", ["id", ["x"]]]],

@@ -129,6 +129,39 @@ describe("a Buddy's offer that was stopped", () => {
     });
   }
 
+  for (const [name, close] of Object.entries({
+    "the date of birth": () => { w.profile(ANNA).date_of_birth = day(-15 * 366); },
+    "an identity check": () => { w.add("identity_verifications", { id: idOf("c", 70), user_id: ANNA, provider: "mock", provider_mode: "local_mock", status: "verified", is_over_18: false, created_at: at(-9), verified_at: at(-9) }); },
+  })) it(`under 18 by ${name}: no place offers them to anybody new`, async () => {
+    world(); close();
+    assert.deepEqual(await given("ben"), []);
+    assert.deepEqual(await given(null), []);
+    for (const who of ["anna", "staff", "guest"]) assert.ok(await PLACES["the page"]!(who), `${who} keeps the page`);
+    assert.equal(await SIGNED_IN["book again"]!("guest"), false, "but not again");
+  });
+
+  it("an unknown date of birth, and an 18th birthday, close nothing", async () => {
+    const today = new Date(), birthday = `${today.getUTCFullYear() - 18}-${today.toISOString().slice(5, 10).replace("02-29", "02-28")}`;
+    for (const date_of_birth of [null, birthday]) {
+      world(); Object.assign(w.profile(ANNA), { date_of_birth });
+      assert.deepEqual(await given("ben"), Object.keys(SIGNED_IN), String(date_of_birth));
+    }
+  });
+
+  it("an age that cannot be checked is an error, not an open offer", async () => {
+    world(); w.readErrors.identity_verifications = { code: "57014", message: "canceling statement due to statement timeout" };
+    for (const [method, path, body] of [["GET", "/api/buddies?city=Oslo"], ["POST", "/api/rent-a-buddy/search", { city: "Oslo" }], ["GET", `/api/rent-a-buddy/buddies/${OFFER}`]] as [string, string, unknown?][]) {
+      const answer = await routes.call("ben", path, method, body);
+      assert.deepEqual([answer.status, answer.text.includes("Anna in Oslo")], [503, false], path);
+    }
+    assert.equal(await SIGNED_IN.Compass!("ben"), false); assert.equal(await SIGNED_IN["the start page of Compass"]!("ben"), false);
+  });
+
+  it("while Rent a Buddy is switched off no place offers anybody", async () => {
+    world(); w.tables.feature_flags!.find((one) => one.flag === "rent_buddy_enabled")!.enabled = false;
+    assert.deepEqual(await given("ben", Object.fromEntries(Object.entries(SIGNED_IN).filter(([place]) => /Compass|map|shelves|best|available now|match|search|list/.test(place)))), []);
+  });
+
   it("a suspension that is over closes nothing", async () => {
     world();
     Object.assign(w.profile(ANNA), { user_account_states: [{ state: "suspended", expires_at: at(-1) }] });

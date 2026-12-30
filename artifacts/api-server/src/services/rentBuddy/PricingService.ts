@@ -52,9 +52,9 @@
  * every booking-creation path calls it.
  *
  * ── This charges nobody either way ─────────────────────────────────────────
- * `pay-deposit` and `pay-full` return 503, `rent_buddy_enabled` is FALSE on
- * every database, and payment processing stays in test mode. These numbers are
- * what a booking row records, not money that moves.
+ * `pay-deposit` and `pay-full` return 503, and payment processing stays in test
+ * mode, whether `rent_buddy_enabled` is on or off (corrected 2026-12-30). These
+ * numbers are what a booking row records, not money that moves.
  */
 
 export interface PricingSuggestionResult {
