@@ -10311,7 +10311,7 @@ a private item's source id owner-only, so each refusal told the caller where tha
 helper now decides what is a duplicate:
 `artifacts/api-server/src/server/trips/privateAnchorShares.ts:307#export async function findVisibleSourcedPlanItem(`
 — the first live item carrying the source that the caller may see (public, their own, or shared with them while
-sharing is on, through `canSeePlanItemLocation`); otherwise the caller's own item is added as far as the database allows it (2026-12-28: without 4480 it keeps one live item per trip and source, whoever made it; with 4480 a private item for an event, a meetup, a place or (corrected 2026-12-30: since 2026-12-29) a hidden gem keeps nobody else's out), and an unreadable read still
+sharing is on, through `canSeePlanItemLocation`); otherwise the caller's own item is added as far as the database allows it (one live item per trip and source before 4480, separate private items for events, meetups and places from 4480, and the same protection for hidden gems from 4500 in the joined history), and an unreadable read still
 refuses. The doors:
 `artifacts/api-server/src/routes/plan.ts:74#findVisibleSourcedPlanItem(client, tripId, user.id, "meetup", meetupId)`,
 `artifacts/api-server/src/routes/plan.ts:180#findVisibleSourcedPlanItem(client, tripId, user.id, "place", placeId)`,
