@@ -272,7 +272,7 @@ export const NIGHTLIFE_PLACE_TYPES: readonly string[] = ["bar", "club", "nightcl
 export const TAXI_LIKE_MODES: readonly string[] = ["taxi", "rideshare", "ride_hail", "car_hire", "car"];
 
 const RISING_TRAJECTORIES = new Set(["emerging", "building", "peaking"]);
-const BUSY_LEVELS = new Set(["busy", "packed", "unsafe_density"]);
+const BUSY_LEVELS = new Set(["busy", "packed"]);
 const DELAY_STATUSES = new Set(["delayed", "not_started", "starting_soon", "cancelled"]);
 const HIGH_DEMAND = new Set(["delayed", "disrupted", "closed", "high_demand", "surge"]);
 
@@ -322,6 +322,7 @@ export function interpretSignal(signal: TripSignal, ctx: PulseContext): { kept: 
   switch (signal.kind) {
     case "crowd_rising": {
       const v = signal.estimate.value as CrowdRisingValue;
+      if (v.level === "unsafe_density") return drop("a reviewed warning of a dangerous crowd is no reason to go there");
       const rising = RISING_TRAJECTORIES.has(v.trajectory) || BUSY_LEVELS.has(v.level);
       if (!rising) return drop(`crowd is ${v.level}/${v.trajectory}, not rising`);
       const ideas = ctx.savedIdeas.filter((s) => s.placeId === v.placeId);

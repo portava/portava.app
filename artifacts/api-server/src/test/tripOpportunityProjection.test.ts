@@ -43,8 +43,11 @@ type Row = Record<string, any>;
 // base() puts commitment A at 10:00 (ORIGIN) and B's required arrival at 16:00 (DEST); the window between is fw:A:B.
 const NEAR_A = { lat: 48.8600, lng: 2.3600 };
 
+/** Live reports are switched on and these scopes are released: tripLiveClaimGates.test.ts has the other cases. */
+const LIVE_ON: Row[] = ["intel_live_label_crowd", "intel_claim_projection_crowd", "intel_capture_quick_signal", "intel_limited_live"].map((flag) => ({ flag, enabled: true }));
+const RELEASED: Row[] = ["|closure.state", "|queue.wait"].map((scope_key) => ({ scope_key, expires_at: null, withdrawn_at: null }));
 function withStages(tables: Record<string, Row[]>): Record<string, Row[]> {
-  return { ...tables, trip_stages: tables.trip_stages ?? [{ id: "st1", trip_id: TRIP_ID, sequence: 1, starts_at: T("00:00", "12"), ends_at: T("23:59", "15") }] };
+  return { ...tables, feature_flags: [...(tables.feature_flags ?? []), ...LIVE_ON], intel_live_promoted_scopes: RELEASED, trip_stages: tables.trip_stages ?? [{ id: "st1", trip_id: TRIP_ID, sequence: 1, starts_at: T("00:00", "12"), ends_at: T("23:59", "15") }] };
 }
 const saved = (id: string, o: Row = {}): Row => ({ id, trip_id: TRIP_ID, user_id: OWNER_ID, place_id: null, place_name: id, place_type: "park", lat: NEAR_A.lat, lng: NEAR_A.lng, ...o });
 function withRpc(c: any, rpc: (fn: string, args: Row) => Promise<{ data: any; error: any }>) { c.rpc = rpc; return c; }
@@ -105,7 +108,7 @@ describe("§13 buildTripOpportunityProjection — the eight inputs from the trip
     ]) assert.ok((await read([stale])).reasonCodes.includes("EXPERIENCE_HOURS_UNKNOWN"));
     assert.ok((await read([{...valid,opening_hours:{...hours,windows:[]}}])).reasonCodes.includes("EXPERIENCE_CLOSED_BEFORE_ARRIVAL"));
     const exact=Date.parse(visit.arriveAt!)+(visit.properties.minimumMinutes+10)*60000;
-    tables.intel_state_snapshots=[{subject_id:VENUE_ID,zone_id:"",claim_type:"queue.wait",value:{minutes:10},
+    tables.intel_state_snapshots=[{subject_id:VENUE_ID,zone_id:"",claim_type:"queue.wait",value:{minutes:10},privacy_eligible:true,
       confidence:1,observed_at:T("11:59"),expires_at:T("13:00")}];
     const until=(ms:number)=>read([{...valid,opening_hours:{...hours,windows:[{opensAt:T("11:00"),closesAt:new Date(ms).toISOString()}]}}]);
     assert.equal((await until(exact)).leaveBy,new Date(exact).toISOString());
@@ -144,7 +147,7 @@ describe("§13 buildTripOpportunityProjection — the eight inputs from the trip
   it("a saved park near the origin is EXECUTABLE in the window with a walk each way; a saved museum with unknown hours is UNCERTAIN; a live closure makes a venue NOT_EXECUTABLE", async () => {
     const tables = base();
     tables.trip_saved_places = [saved("park"), saved("museum", { place_type: "museum" }), saved("bar", { place_type: "bar", place_id: VENUE_ID })];
-    tables.intel_state_snapshots = [{ subject_id: VENUE_ID, zone_id: "", claim_type: "closure.state", value: { state: "temporarily_closed" }, confidence: 0.9, observed_at: T("11:50"), expires_at: T("13:00") }];
+    tables.intel_state_snapshots = [{ subject_id: VENUE_ID, zone_id: "", privacy_eligible: true, claim_type: "closure.state", value: { state: "temporarily_closed" }, confidence: 0.9, observed_at: T("11:50"), expires_at: T("13:00") }];
     const r = await buildTripOpportunityProjection(makeClient(withStages(tables)) as any, TRIP_ID, OWNER_ID, { now: NOW });
     assert.ok(r.ok, JSON.stringify(r));
     const w = r.projection.windows[0];
@@ -547,7 +550,7 @@ describe("§13 the opportunity projection reads ids from Discovery and Compass",
     const tables = base();
     tables.trip_saved_places = [saved("served", { place_id: `db/${VENUE_ID}` }), saved("compass", { place_id: `place:${COMMUNITY}` }), saved("unlinked", { place_id: `db/${UNLINKED}` })];
     tables.discovery_places = [{ id: COMMUNITY, canonical_location_id: VENUE_ID }, { id: UNLINKED, canonical_location_id: null }];
-    const closed = (subject_id: string) => ({ subject_id, zone_id: "", claim_type: "closure.state", value: { state: "temporarily_closed" }, confidence: 0.9, observed_at: T("11:50"), expires_at: T("13:00") });
+    const closed = (subject_id: string) => ({ subject_id, zone_id: "", privacy_eligible: true, claim_type: "closure.state", value: { state: "temporarily_closed" }, confidence: 0.9, observed_at: T("11:50"), expires_at: T("13:00") });
     // A fact about a catalog row that only shares its uuid with a community place says nothing about that place.
     tables.intel_state_snapshots = [closed(VENUE_ID), closed(UNLINKED)];
     const read = async (errorOn: string[] = []) => {

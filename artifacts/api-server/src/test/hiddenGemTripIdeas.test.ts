@@ -27,9 +27,11 @@ const NOW = new Date(at("12:00"));
 
 function trip(gem: Row): Record<string, Row[]> {
   const idea = (id: string, place_id: string, place_name: string) => ({ id, trip_id: TRIP, user_id: SUBMITTER, place_id, place_name, place_type: "bar", lat: 48.86, lng: 2.36, notes: null, saved_at: at("08:00") });
-  const crowded = (subject_id: string) => ({ subject_id, zone_id: "", claim_type: "crowd.level", value: { level: "busy" }, confidence: 0.8, observed_at: at("11:59"), expires_at: at("14:00"), evidence_count: 3 });
+  const crowded = (subject_id: string) => ({ subject_id, zone_id: "", privacy_eligible: true, claim_type: "crowd.level", value: { level: "busy" }, confidence: 0.8, observed_at: at("11:59"), expires_at: at("14:00"), evidence_count: 3 });
   return {
-    ...base(), trip_stages: [{ id: "st1", trip_id: TRIP, sequence: 1, starts_at: at("00:00", "12"), ends_at: at("23:59", "15") }],
+    ...base(), intel_live_promoted_scopes: [{ scope_key: "|crowd.level", expires_at: null, withdrawn_at: null }],
+    feature_flags: [...base().feature_flags!, ...["intel_live_label_crowd", "intel_claim_projection_crowd", "intel_capture_quick_signal", "intel_limited_live"].map((flag) => ({ flag, enabled: true }))],
+    trip_stages: [{ id: "st1", trip_id: TRIP, sequence: 1, starts_at: at("00:00", "12"), ends_at: at("23:59", "15") }],
     hidden_gems: [{ id: GEM, submitted_by: SUBMITTER, visibility: "public", status: "active", moderation_status: "approved", ...gem }],
     trip_saved_places: [idea("gem", GEM, "Quiet cove"), idea("place", PLACE, "Le Bar")], intel_state_snapshots: [crowded(GEM), crowded(PLACE)],
   };

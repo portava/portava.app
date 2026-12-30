@@ -36,7 +36,7 @@
  * decide. It does not search the city: candidates are what the crew saved.
  */
 import { readVenueReviews, type VenueReviews } from "../services/ReviewedVenueHours.js";
-import { randomUUID } from "node:crypto"; import { readTripPlaceCatalogIds } from "../services/TripPlaceCatalogIds.js";
+import { randomUUID } from "node:crypto"; import { readTripPlaceCatalogIds } from "../services/TripPlaceCatalogIds.js"; import { placesWithDangerousCrowd, readTripLiveClaims } from "../services/TripLiveClaims.js";
 import { logger } from "../../../lib/logger.js";
 import { isFlagEnabled } from "../../../lib/featureFlags.js";
 import { tripOperationalProjectionsGate, refusalForGate } from "../policies/tripOperationalProjections.js";
@@ -295,21 +295,23 @@ export async function buildTripOpportunityProjection(
   const live = new Map<string, { closure?: string | null; queueWaitMinutes?: number | null; crowdLevel?: string | null; reservationRequired?: boolean | null; confidence?: number | null }>();
   let intelStatus: "ok" | "unread" | "none" = catalog.unread.size > 0 ? "unread" : "none";
   if (subjectIds.length > 0) {
-    const { data: snaps, error: iErr } = await sc.from("intel_state_snapshots").select("subject_id, claim_type, value, confidence, expires_at").in("subject_id", subjectIds).in("claim_type", [...OPPORTUNITY_CLAIM_TYPES]).gt("expires_at", nowIso);
-    if (iErr) intelStatus = "unread";
-    else {
+    const reports = await readTripLiveClaims(sc, subjectIds, OPPORTUNITY_CLAIM_TYPES, now); // only claims that may be shown: a reason names what the claim says
+    if (reports.status === "unread") intelStatus = "unread";
+    else if (reports.status === "ok") {
       if (intelStatus === "none") intelStatus = "ok";
-      for (const r of ((snaps ?? []) as any[])) {
-        if (Date.parse(String(r.expires_at)) <= nowMs) continue;
-        const l = live.get(String(r.subject_id)) ?? {};
-        if (r.claim_type === "closure.state") l.closure = scalar(r.value, ["state", "status"]);
-        if (r.claim_type === "queue.wait") l.queueWaitMinutes = numberOf(r.value, ["minutes", "wait_minutes", "p90", "value"]);
-        if (r.claim_type === "crowd.level") l.crowdLevel = scalar(r.value, ["level"]);
-        if (r.claim_type === "access.reservation") { const s = scalar(r.value, ["state", "status", "policy"]); l.reservationRequired = s ? /required|only/.test(s) : null; }
-        l.confidence = typeof r.confidence === "number" ? r.confidence : l.confidence ?? null;
-        live.set(String(r.subject_id), l);
+      for (const r of reports.claims.reverse()) { // the best claim of a place comes last, and stays
+        if (Date.parse(r.expiresAt) <= nowMs) continue;
+        const l = live.get(r.subjectId) ?? {};
+        if (r.claimType === "closure.state") l.closure = scalar(r.value, ["state", "status"]);
+        if (r.claimType === "queue.wait") l.queueWaitMinutes = numberOf(r.value, ["maxMinutes", "minMinutes", "minutes", "wait_minutes", "p90", "value"]);
+        if (r.claimType === "crowd.level") l.crowdLevel = scalar(r.value, ["level"]);
+        if (r.claimType === "access.reservation") { const s = scalar(r.value, ["reservation", "state", "status", "policy"]); l.reservationRequired = s ? /required|only/.test(s) : null; }
+        l.confidence = r.confidence ?? l.confidence ?? null;
+        live.set(r.subjectId, l);
       }
     }
+    const dangerous = await placesWithDangerousCrowd(sc, subjectIds, now); if (!dangerous) intelStatus = "unread";
+    for (const id of dangerous ?? []) live.set(id, { ...live.get(id), crowdLevel: "unsafe_density" }); // no calmer report cancels it
   }
   const candidates: ExperienceCandidate[] = savedRows.map((s) => {
     const placeId = s.place_id ? catalog.ids.get(s.place_id) ?? String(s.place_id) : null, l = placeId ? live.get(placeId) : undefined;
