@@ -104,25 +104,25 @@ function DestinationPicker({ mode, url, ownerId, current, close, back }: {
     }, mode === 'chat' ? 'Delivery unconfirmed. Check Telegraph before trying again.' : 'Save unconfirmed. Check your trip and editing permissions.');
   }
   return <Panel mode={mode} back={back} close={close} scroll={scroll} busy={busy} answer={answer}>
-      {!done && <>
-        {!choice ? choices.map(row => <Button key={row.id} label={row.name} hint={row.detail} press={() => {
-          client.current = 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2);
-          setChoice(row); scroll.current?.scrollTo({ y: 0, animated: false });
-        }} />) : <>
-          <Text style={s.note}>{choice.name} · {choice.detail}</Text>
-          {mode === 'trip' && <>
-            <Field label="Itinerary title" value={name} set={setName} max={100} />
-            <Field label="Date if known (YYYY-MM-DD)" value={date} set={setDate} max={10} />
-            {date && !validDay(date) ? <Text style={s.note}>Enter a valid calendar date.</Text> : null}
-            <Button label={confirmed ? 'Confirmed by me' : 'Tentative'} hint="Change only if you verified the booking." disabled={busy} press={() => setConfirmed(!confirmed)} />
-          </>}
-          <Text selectable style={s.hint}>{link}</Text>
-          {short !== url && <Button label={full ? 'Use shorter address' : 'Include full address'} disabled={busy}
-            hint="A full address may include personal details or access codes. Check before sharing." press={() => setFull(!full)} />}
-          <Button label={mode === 'chat' ? 'Send this link' : 'Save private itinerary item'} press={deliver}
-            disabled={busy || !link || link.length > 1800 || (mode === 'trip' && (!name.trim() || (!!date && !validDay(date))))} />
+    {!done && <>
+      {!choice ? choices.map(row => <Button key={row.id} label={row.name} hint={row.detail} press={() => {
+        client.current = 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+        setChoice(row); scroll.current?.scrollTo({ y: 0, animated: false });
+      }} />) : <>
+        <Text style={s.note}>{choice.name} · {choice.detail}</Text>
+        {mode === 'trip' && <>
+          <Field label="Itinerary title" value={name} set={setName} max={100} />
+          <Field label="Date if known (YYYY-MM-DD)" value={date} set={setDate} max={10} />
+          {date && !validDay(date) ? <Text style={s.note}>Enter a valid calendar date.</Text> : null}
+          <Button label={confirmed ? 'Confirmed by me' : 'Tentative'} hint="Change only if you verified the booking." disabled={busy} press={() => setConfirmed(!confirmed)} />
         </>}
+        <Text selectable style={s.hint}>{link}</Text>
+        {short !== url && <Button label={full ? 'Use shorter address' : 'Include full address'} disabled={busy}
+          hint="A full address may include personal details or access codes. Check before sharing." press={() => setFull(!full)} />}
+        <Button label={mode === 'chat' ? 'Send this link' : 'Save private itinerary item'} press={deliver}
+          disabled={busy || !link || link.length > 1800 || (mode === 'trip' && (!name.trim() || (!!date && !validDay(date))))} />
       </>}
+    </>}
   </Panel>;
 }
 
@@ -156,7 +156,7 @@ export function BrowserTools({ url, title, ownerId, close, open, excerpt, autofi
     scroll.current?.scrollTo({ y: 0, animated: false });
   }
   if (mode === 'trip' || mode === 'chat') {
-    return <DestinationPicker key={mode} mode={mode} url={url} ownerId={ownerId} current={current} close={close} back={() => go('home')} />;
+    return <DestinationPicker key={JSON.stringify([mode, ownerId, url])} mode={mode} url={url} ownerId={ownerId} current={current} close={close} back={() => go('home')} />;
   }
   function read() {
     void run(async () => {
@@ -169,89 +169,70 @@ export function BrowserTools({ url, title, ownerId, close, open, excerpt, autofi
     hint="Up to 30 recent public links for 30 days on this device. Excludes Telegraph, query strings and sensitive paths. Switching off clears the list."
     press={() => edit(p => ({ ...p, history: !p.history }))} />;
   return <Panel mode={mode} back={() => go('home')} close={close} scroll={scroll} busy={busy} answer={answer}>
-      {!ownerId && <Text style={s.hint}>Sign in to save, send, use Compass or change preferences.</Text>}
-      {mode === 'home' && <>
-        {booking && <Text style={s.note}>Possible booking found. Check the reservation with the provider before marking it confirmed.</Text>}
-        {(['trip', 'chat', 'ask', 'translate', 'money', 'history', 'privacy'] as Mode[]).map(key =>
-          <Button key={key} label={titles[key]} press={() => go(key)}
-            disabled={(!page && !['history', 'privacy', 'money'].includes(key)) || (!ownerId && ['trip','chat','ask','translate'].includes(key))}
-            hint={key === 'trip' && booking ? 'Review reservation' : undefined} />)}
-        {page && <Button label="Sign in & autofill" hint="Reopen this address in the system browser. Unsaved form entries stay here." press={autofill} />}
-      </>}
-      {(mode === 'trip' || mode === 'chat') && !done && <>
-        {!choice ? choices.map(row => <Button key={row.id} label={row.name} hint={row.detail} press={() => {
-          client.current = 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2);
-          setChoice(row); scroll.current?.scrollTo({ y: 0, animated: false });
-        }} />) : <>
-          <Text style={s.note}>{choice.name} · {choice.detail}</Text>
-          {mode === 'trip' && <>
-            <Field label="Itinerary title" value={name} set={setName} max={100} />
-            <Field label="Date if known (YYYY-MM-DD)" value={date} set={setDate} max={10} />
-            {date && !validDay(date) ? <Text style={s.note}>Enter a valid calendar date.</Text> : null}
-            <Button label={confirmed ? 'Confirmed by me' : 'Tentative'} hint="Change only if you verified the booking." disabled={busy} press={() => setConfirmed(!confirmed)} />
-          </>}
-          <Text selectable style={s.hint}>{link}</Text>
-          {short !== url && <Button label={full ? 'Use shorter address' : 'Include full address'} disabled={busy}
-            hint="A full address may include personal details or access codes. Check before sharing." press={() => setFull(!full)} />}
-          <Button label={mode === 'chat' ? 'Send this link' : 'Save private itinerary item'} press={deliver}
-            disabled={busy || !link || link.length > 1800 || (mode === 'trip' && (!name.trim() || (!!date && !validDay(date))))} />
-        </>}
-      </>}
-      {(mode === 'ask' || mode === 'translate') && <>
-        <Text style={s.hint}>Read visible text on this device or paste a passage. Remove personal details before sending. Compass may save the request in your conversations.</Text>
-        <Button label="Read visible page text" press={read} disabled={busy} />
-        <Field label="Review text" value={text} set={setText} max={textLimit} multi />
-        {mode === 'ask' ? <Field label="Your question" value={question} set={setQuestion} max={200} />
-          : <Field label="Translate into" value={language} set={setLanguage} max={40} />}
-        <Button label="Send reviewed text to Compass" hint={'Includes the domain ' + page?.host}
-          disabled={busy || !(mode === 'ask' ? question : language).trim() || !text.trim()}
-          press={() => void run(() => (require('../../lib/browserCompass.ts') as typeof import('../../lib/browserCompass.ts'))
-            .askAboutText(ctx, page!.host, text, mode === 'ask' ? question : language, mode === 'translate'), 'Compass could not answer. Please try again.')} />
-      </>}
-      {mode === 'money' && <>
-        {page && <Button label="Find prices on this page" disabled={busy} hint="Read visible text on your device. Review the amount before converting."
-          press={() => void run(async () => {
-            const matches = visiblePrices(await excerpt());
-            if (active()) setPrices(matches);
-            return matches.length ? '' : 'No clear currency labels found. Enter the price below.';
-          }, 'Enter the price below.')} />}
-        {prices.map(p => <Button key={p.currency + p.amount} label={p.amount + ' ' + p.currency} disabled={busy}
-          press={() => { setAnswer(''); setFrom(p.currency); setAmount(p.amount); }} />)}
-        <Field label="Price without thousands separators" value={amount} set={v => { if (busy) return; setAnswer(''); setAmount(v); }} max={19} />
-        <Field label="From currency" value={from} set={v => { if (busy) return; setAnswer(''); setFrom(v.toUpperCase()); }} max={3} />
-        <Button label="Swap currencies" disabled={busy} press={() => { setAnswer(''); setFrom(to); setTo(from); }} />
-        <Field label="Preferred currency" value={to} set={v => { if (busy) return; setAnswer(''); setTo(v.toUpperCase()); }} max={3} />
-        <Button label="Convert" disabled={busy || from === to || !/^[A-Z]{3}$/.test(to) || !/^[A-Z]{3}$/.test(from) || !/^\d{1,12}(\.\d{1,6})?$/.test(amount)}
-          hint="Frankfurter receives the currency pair only. Your bank may use a different rate or charge fees."
-          press={() => void run(async () => {
-            const value = await convertPrice(amount, from, to);
-            if (active() && ownerId) await updatePreferences(ownerId, p => ({ ...p, currency: to })).catch(() => {});
-            return value;
-          }, 'No recent rate available. Check the codes and your connection.')} />
-      </>}
-      {mode === 'history' && <>
-        {privacy}
-        {prefs.history && <Button label="Clear history" press={() => edit(p => ({ ...p, visits: [] }))} />}
-        {prefs.history && !prefs.visits.length && <Text style={s.hint}>No recent links.</Text>}
-        {prefs.visits.map(v => <View key={v.url} style={s.row}>
-          <View style={s.flex}><Button label={v.url} hint={new Date(v.at).toLocaleDateString()} press={() => open(v.url)} /></View>
-          <Button label="Remove" press={() => edit(p => ({ ...p, visits: p.visits.filter(item => item.url !== v.url) }))} />
-        </View>)}
-      </>}
-      {mode === 'privacy' && <>
-        {privacy}
-        <Button label={'Personalize sponsored cards · ' + (prefs.ads ? 'On' : 'Off')} disabled={!ownerId || busy}
-          hint="Use travel topics from eligible pages for 30 days to order sponsored cards on this device. No browsing list goes to advertisers. Switching off clears topics."
-          press={() => edit(p => ({ ...p, ads: !p.ads }))} />
-        {prefs.ads && <Button label="Clear ad interests" hint={Object.keys(prefs.interests).join(', ') || 'No interests yet'} press={() => edit(p => ({ ...p, interests: {} }))} />}
-        <Text style={s.note}>Saved sessions & autofill</Text>
-        <Text style={s.hint}>For trusted sites, use the system browser when opening a link. The browser controls site logins, contacts and cards. Removing a site stops automatic routing. Sign out of the site in that browser to end its session.</Text>
-        {origin && !trusted && <Button label={'Remember login via system browser for ' + origin} disabled={!ownerId || busy || origin.length > 120 || prefs.trusted.length >= 8}
-          press={() => edit(p => ({ ...p, trusted: [...p.trusted, origin] }))} />}
-        {prefs.trusted.map(site => <Button key={site} label={'Forget ' + site} press={() => edit(p => ({ ...p, trusted: p.trusted.filter(v => v !== site) }))} />)}
-        {page && <Button label="Open with device autofill" press={autofill} />}
-        <Button label="Reset browser preferences and history" disabled={!ownerId || busy} press={() => edit(defaults)} />
-      </>}
+    {!ownerId && <Text style={s.hint}>Sign in to save, send, use Compass or change preferences.</Text>}
+    {mode === 'home' && <>
+      {booking && <Text style={s.note}>Possible booking found. Check the reservation with the provider before marking it confirmed.</Text>}
+      {(['trip', 'chat', 'ask', 'translate', 'money', 'history', 'privacy'] as Mode[]).map(key =>
+        <Button key={key} label={titles[key]} press={() => go(key)}
+          disabled={(!page && !['history', 'privacy', 'money'].includes(key)) || (!ownerId && ['trip','chat','ask','translate'].includes(key))}
+          hint={key === 'trip' && booking ? 'Review reservation' : undefined} />)}
+      {page && <Button label="Sign in & autofill" hint="Reopen this address in the system browser. Unsaved form entries stay here." press={autofill} />}
+    </>}
+    {(mode === 'ask' || mode === 'translate') && <>
+      <Text style={s.hint}>Read visible text on this device or paste a passage. Remove personal details before sending. Compass may save the request in your conversations.</Text>
+      <Button label="Read visible page text" press={read} disabled={busy} />
+      <Field label="Review text" value={text} set={setText} max={textLimit} multi />
+      {mode === 'ask' ? <Field label="Your question" value={question} set={setQuestion} max={200} />
+        : <Field label="Translate into" value={language} set={setLanguage} max={40} />}
+      <Button label="Send reviewed text to Compass" hint={'Includes the domain ' + page?.host}
+        disabled={busy || !(mode === 'ask' ? question : language).trim() || !text.trim()}
+        press={() => void run(() => (require('../../lib/browserCompass.ts') as typeof import('../../lib/browserCompass.ts'))
+          .askAboutText(ctx, page!.host, text, mode === 'ask' ? question : language, mode === 'translate'), 'Compass could not answer. Please try again.')} />
+    </>}
+    {mode === 'money' && <>
+      {page && <Button label="Find prices on this page" disabled={busy} hint="Read visible text on your device. Review the amount before converting."
+        press={() => void run(async () => {
+          const matches = visiblePrices(await excerpt());
+          if (active()) setPrices(matches);
+          return matches.length ? '' : 'No clear currency labels found. Enter the price below.';
+        }, 'Enter the price below.')} />}
+      {prices.map(p => <Button key={p.currency + p.amount} label={p.amount + ' ' + p.currency} disabled={busy}
+        press={() => { setAnswer(''); setFrom(p.currency); setAmount(p.amount); }} />)}
+      <Field label="Price without thousands separators" value={amount} set={v => { if (busy) return; setAnswer(''); setAmount(v); }} max={19} />
+      <Field label="From currency" value={from} set={v => { if (busy) return; setAnswer(''); setFrom(v.toUpperCase()); }} max={3} />
+      <Button label="Swap currencies" disabled={busy} press={() => { setAnswer(''); setFrom(to); setTo(from); }} />
+      <Field label="Preferred currency" value={to} set={v => { if (busy) return; setAnswer(''); setTo(v.toUpperCase()); }} max={3} />
+      <Button label="Convert" disabled={busy || from === to || !/^[A-Z]{3}$/.test(to) || !/^[A-Z]{3}$/.test(from) || !/^\d{1,12}(\.\d{1,6})?$/.test(amount)}
+        hint="Frankfurter receives the currency pair only. Your bank may use a different rate or charge fees."
+        press={() => void run(async () => {
+          const value = await convertPrice(amount, from, to);
+          if (active() && ownerId) await updatePreferences(ownerId, p => ({ ...p, currency: to })).catch(() => {});
+          return value;
+        }, 'No recent rate available. Check the codes and your connection.')} />
+    </>}
+    {mode === 'history' && <>
+      {privacy}
+      {prefs.history && <Button label="Clear history" press={() => edit(p => ({ ...p, visits: [] }))} />}
+      {prefs.history && !prefs.visits.length && <Text style={s.hint}>No recent links.</Text>}
+      {prefs.visits.map(v => <View key={v.url} style={s.row}>
+        <View style={s.flex}><Button label={v.url} hint={new Date(v.at).toLocaleDateString()} press={() => open(v.url)} /></View>
+        <Button label="Remove" press={() => edit(p => ({ ...p, visits: p.visits.filter(item => item.url !== v.url) }))} />
+      </View>)}
+    </>}
+    {mode === 'privacy' && <>
+      {privacy}
+      <Button label={'Personalize sponsored cards · ' + (prefs.ads ? 'On' : 'Off')} disabled={!ownerId || busy}
+        hint="Use travel topics from eligible pages for 30 days to order sponsored cards on this device. No browsing list goes to advertisers. Switching off clears topics."
+        press={() => edit(p => ({ ...p, ads: !p.ads }))} />
+      {prefs.ads && <Button label="Clear ad interests" hint={Object.keys(prefs.interests).join(', ') || 'No interests yet'} press={() => edit(p => ({ ...p, interests: {} }))} />}
+      <Text style={s.note}>Saved sessions & autofill</Text>
+      <Text style={s.hint}>For trusted sites, use the system browser when opening a link. The browser controls site logins, contacts and cards. Removing a site stops automatic routing. Sign out of the site in that browser to end its session.</Text>
+      {origin && !trusted && <Button label={'Remember login via system browser for ' + origin} disabled={!ownerId || busy || origin.length > 120 || prefs.trusted.length >= 8}
+        press={() => edit(p => ({ ...p, trusted: [...p.trusted, origin] }))} />}
+      {prefs.trusted.map(site => <Button key={site} label={'Forget ' + site} press={() => edit(p => ({ ...p, trusted: p.trusted.filter(v => v !== site) }))} />)}
+      {page && <Button label="Open with device autofill" press={autofill} />}
+      <Button label="Reset browser preferences and history" disabled={!ownerId || busy} press={() => edit(defaults)} />
+    </>}
   </Panel>;
 }
 
