@@ -18196,3 +18196,9 @@ The search fixtures include Buddy account limits. When two people add the same g
 Section 94 remains the current account of A07. With the live gates open, an empty release list yields no claims. A failed release list or snapshot read also returns an empty result, but the reader marks it as failed. Discovery checks that mark and grades the affected place as unreadable. The distinction supersedes the earlier F2 limitation in §79.
 
 Display reads can reuse release rows for up to 30 seconds. The reader checks withdrawal and expiry on the rows it has. A withdrawal in another process can therefore take time to reach this ranking pass. See `artifacts/api-server/src/lib/liveClaimRead.ts:373#return failedLiveClaimRead()`, `artifacts/api-server/src/lib/liveClaimRead.ts:374#if (promotedScopes.size === 0)` and `artifacts/api-server/src/lib/discoveryLiveRankRead.ts:157#if (liveClaimReadFailed(envelopes))`.
+
+## Joined source review, 30 December 2026
+
+Compass carries the live read time into sections. It checks traveller eligibility before projecting identity fields, preserving the order of eligible people. A13 and §94 still distinguish a failed live read from a successful read without evidence. Layover refreshes the release list before building new cards.
+
+The test command keeps the joined test registrations. The outcome, enrichment, search, trail, retention, trend, creator and explanation fixtures clean up test data and restore earlier settings. The joined trend fixture also retains its approved time window. These changes leave serving, ranking and attribution rules intact. See `artifacts/api-server/src/compass/CompassFeedBuilder.ts:877#liveReadAt: pipelineMeta`, `artifacts/api-server/src/routes/compass.ts:4477#mapLimit(intentPool, 4` and `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:101#forgetReleasedScopes()`.

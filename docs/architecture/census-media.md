@@ -18468,3 +18468,9 @@ The profile cleanup path reads the current avatar and cover before deciding whet
 MD4, MD67, MD141 and MD434 retain their verdicts. After checking that the place is visible, Media uses the shared claim reader for the NOW band. A missing place, an exception or an empty claim list leaves the current state unavailable. This projection gives the same empty state for a marked read failure and for an ordinary empty result.
 
 Media can use the short display cache. The separate check for reusing a stored Compass page does not run here. The conflict caveat at lines 5576–5582 still applies. The scalar crowd helper suppresses a materially disputed value. Media derives its crowd label from the returned claims and can show it alongside a disagreement warning. See `artifacts/api-server/src/services/media/MediaProjectionService.ts:798#claims = await readLiveClaimEnvelopes`, `artifacts/api-server/src/services/media/MediaProjectionService.ts:802#return EMPTY_CURRENT_STATE` and `artifacts/api-server/src/lib/liveClaimRead.ts:476#if (crowd.conflictState === "material")`.
+
+## Joined source review, 30 December 2026
+
+MD95 and MD242 still concern live context around media. Feed sections carry the time of the live read. Ask refreshes the release list before it reads named claims. These changes do not alter attachment access, publication or playback.
+
+The registration checks still require the Media suites. The joined runner places two catalog comparisons before snapshot restores. A separate branch has a third comparison. The derivative queue fixture restores its own data without changing worker behavior. See `artifacts/api-server/src/routes/compass.ts:823#liveReadAt: result.liveReadAt`, `artifacts/api-server/src/routes/compass.ts:2037#forgetReleasedScopes()` and `artifacts/api-server/src/test/requiredCiTestRegistration.test.ts:477#const compare =`.

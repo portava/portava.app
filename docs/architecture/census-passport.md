@@ -3108,3 +3108,9 @@ A memory retry checks the owner before returning an existing ID. For a nonrepeat
 ## Buddy decision review, 30 December 2026
 
 A Buddy can gain approved categories while their page stays paused. The decision handler skips activation and the approval notice while the pause holds. The profile projection and block checks for P97, P120 and P169 are unchanged. See `artifacts/api-server/src/routes/rentABuddy.ts:10616#if (!paused`, `artifacts/api-server/src/routes/rentABuddy.ts:10672#if (!paused) await approvalStands` and `artifacts/api-server/src/routes/rentABuddy.ts:1393#const [reviewsRes, savedRes, trust, passport]`.
+
+## Joined source review, 30 December 2026
+
+P42, P61, P96, P100 and P169 retain their latest grades. The traveller route checks eligibility with up to four concurrent calls, preserves candidate order and asks for identity fields alone.
+
+Ask and the tools refresh live releases for stored replies. This leaves the Passport compatibility calculation, intent weighting and the fields visible to the viewer unchanged. See `artifacts/api-server/src/routes/compass.ts:4477#mapLimit(intentPool, 4`, `artifacts/api-server/src/routes/compass.ts:4481#identityOnly` and `artifacts/api-server/src/compass/CompassTools.ts:2476#forgetReleasedScopes()`.

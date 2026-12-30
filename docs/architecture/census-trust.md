@@ -6080,3 +6080,9 @@ With migration 4485 the server can store the Buddy application decision, page ch
 ## Buddy decision review, 30 December 2026
 
 On original 4485, the server returns a retryable HTTP 503 before writing a changed note on the same decision. It also defers a page status repair when an approval or rejection has a review time but no audit record. Deferring the note preserves the reviewer and review time so the old approval cannot earn trust again. Deferring the repair keeps a missing notice recoverable after a lost response. New decisions and ordinary retries with identical notes can proceed. The isolated companion advertises support for these writes in the state the database checks. See `artifacts/api-server/src/routes/rentABuddy.ts:10659#if (needsNoticeUpgrade`, `artifacts/api-server/src/routes/rentABuddy.ts:10691#function needsNoticeUpgrade` and `artifacts/api-server/src/routes/rentABuddy.ts:10663#const held = await callDecision`.
+
+## Joined source review, 30 December 2026
+
+TRV2-03 still requires human review. The administrative scan refreshes the list of released scopes for each subject and can create a safety candidate. It has no authority to impose a restriction.
+
+TRV2-08 retains its confirmation check. Refreshing live evidence for Ask or a stored tool response leaves the restriction decision and trust event rules intact. See `artifacts/api-server/src/routes/adminSafetyCandidates.ts:135#forgetReleasedScopes()`, `artifacts/api-server/src/routes/compass.ts:2463#await checkCompassActionRestriction` and `artifacts/api-server/src/compass/CompassTools.ts:2476#forgetReleasedScopes()`.

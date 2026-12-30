@@ -10421,3 +10421,9 @@ Nothing was run on a device or in production for this review.
 When a memory insert encounters an existing ID, the service checks both the ID and the owner before reporting that the earlier save succeeded. A failed read cannot establish ownership. This recovery step grants no new access to the memory. See `artifacts/api-server/src/services/passport/PassportMemoryService.ts:130#if (earlier)`.
 
 A competing award from the same source can already hold the live stamp. In that case the engine keeps the event. An unreadable source leaves the decision pending. The inventory counts eight reads in the award path and nine without a place among 52 classified reads. See `artifacts/api-server/src/services/passport/StampAwardEngine.ts:510#const held = await holdsStampFrom` and `artifacts/api-server/src/test/stampReaderCallSites.test.ts:557#writer: 8`.
+
+## Joined source review, 30 December 2026
+
+H4 and H266 retain their scope. Ask refreshes released scopes when preparing live context. A tool also clears its remembered releases before its result can be saved in the conversation.
+
+These changes affect which live facts can accompany a reply. The gates on Memory facts, their audience and the fallback remain in place. The check of how Compass marks member-written text is still open in CR-05. See `artifacts/api-server/src/routes/compass.ts:2037#forgetReleasedScopes()` and `artifacts/api-server/src/compass/CompassTools.ts:2476#forgetReleasedScopes()`.

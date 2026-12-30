@@ -13664,3 +13664,9 @@ L255 and L273 retain their verdicts. Deferring an administrator’s change to an
 L276 and L294 retain their verdicts. This corrects the sequence at lines 7246–7252. When live intersection is enabled, the service checks the global gates and clears the cached release list before the loop. It then reads claims for each eligible candidate with a subject ID.
 
 New cards use the refreshed list. A marked failure degrades the result, while a successful empty read supplies no live evidence. Clearing the cache prevents a read already in progress from putting the old list back. This check covers card generation and gives no evidence of retroactive changes to stored cards. See `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:101#forgetReleasedScopes()`, `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:109#if (liveClaimReadFailed(envelopes))` and `artifacts/api-server/src/lib/liveClaimRead.ts:273#if (begun === _timesForgotten)`.
+
+## Joined source review, 30 December 2026
+
+L102, L276 and L294 retain their scope. The Compass tool selection is unchanged. The service refreshes releases once before building candidate cards, and a read failure can degrade that result. The Trips compiler changes leave the shared place types, defaults and rain rules used here intact.
+
+The certified verdict fixture restores its prior switch. The authorization contract leaves the Layover entries used by L199 and L201 intact. Comparisons with saved catalogs establish only the state captured in those copies. See `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:101#forgetReleasedScopes()` and `artifacts/api-server/src/compass/CompassTools.ts:2476#forgetReleasedScopes()`.

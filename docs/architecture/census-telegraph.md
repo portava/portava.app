@@ -16288,3 +16288,9 @@ An edit must pass the write rules for blocks, restrictions, mutes and links. Edi
 Where migration 4476 is present, the server can form a group with its members and carried items in one operation. A coordination transition compares the observed step count under a lock. The client sends the group request ID in a header so a retry can identify the same action. See `artifacts/api-server/src/services/telegraph/groupFormation.ts:401#function formAtOnce`, `artifacts/api-server/src/services/telegraph/threadEnvelopeWrites.ts:264#function addCoordinationStep` and `travel-buddy-standalone/src/services/messaging.ts:1169#Idempotency-Key`.
 
 A delayed server reply respects the reader’s later scroll or send. The shared context rail stays mounted while the keyboard hides it. These changes preserve the reader’s place without extending their access to message history. See `travel-buddy-standalone/app/messages/[id].tsx:1251#readAgain.current =` and `travel-buddy-standalone/src/features/telegraph/sharedContext/SharedContextRail.tsx:196#hidden && styles.hidden`.
+
+## Joined source review, 30 December 2026
+
+A new live reference clears the remembered release list before reading an envelope for the card. An empty or withdrawn scope cannot establish a new live claim. The existing card still has its own read checks.
+
+Compass refreshes live context before a tool result enters a stored answer. The membership fixture cleans up its test users and thread. Neither change widens membership or the audience of a message. See `artifacts/api-server/src/routes/telegraphLiveReferences.ts:152#forgetReleasedScopes()` and `artifacts/api-server/src/compass/CompassTools.ts:2476#forgetReleasedScopes()`.
