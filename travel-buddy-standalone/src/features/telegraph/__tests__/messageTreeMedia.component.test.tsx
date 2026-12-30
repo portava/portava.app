@@ -108,6 +108,7 @@ const SINKS: ReadonlyArray<[string, RegExp]> = [
   ['Image source', /source=\{\{\s*uri(?::\s*([^}]*?))?\s*\}\}/g], // `{{ uri }}` shorthand names `uri`
   ['video poster', /\bposterUri=\{([^}]*)\}/g],
   ['open in browser', /Linking\.openURL\(([^)]*)\)/g],
+  ['open in browser', /\bopenInAppBrowser\s*\(\s*([^,)]+)/g], // URL before the optional source and title
   ['video session', /openMessageVideo\(\{\s*mediaRef:\s*([^,}]*)/g],
   ['voice note', /<VoiceMessagePlayer[\s\S]*?\burl=\{([^}]*)\}/g],
 ];
@@ -140,8 +141,7 @@ function guarded(src: string, expr: string): boolean {
   return new RegExp(`const\\s+${id.replace('$', '\\$')}\\s*=\\s*messageTreeMediaOrNull\\(`).test(src);
 }
 
-function sinksOf(file: string): Array<{ kind: string; expr: string }> {
-  const src = read(file);
+function sinksIn(src: string): Array<{ kind: string; expr: string }> {
   const found: Array<{ kind: string; expr: string }> = [];
   for (const [kind, re] of SINKS) {
     for (const m of src.matchAll(re)) found.push({ kind, expr: (m[1] ?? 'uri').trim() });
@@ -149,7 +149,19 @@ function sinksOf(file: string): Array<{ kind: string; expr: string }> {
   return found;
 }
 
+function sinksOf(file: string) {
+  return sinksIn(read(file));
+}
+
 describe('T446 — STRUCTURAL: the message tree fetches nothing a message named, except through the rule', () => {
+  it('checks both browser entry points and keeps the entire URL expression separate from the options', () => {
+    expect(sinksIn('Linking.openURL(row.url); openInAppBrowser(row.url); openInAppBrowser(preview.url + suffix, { source });')).toEqual([
+      { kind: 'open in browser', expr: 'row.url' },
+      { kind: 'open in browser', expr: 'row.url' },
+      { kind: 'open in browser', expr: 'preview.url + suffix' },
+    ]);
+  });
+
   it('S1 the tree is the files it claims to be, and they hold sinks to check (not vacuous)', () => {
     for (const f of MESSAGE_TREE) expect(fs.existsSync(path.join(ROOT, f))).toBe(true);
     expect(MESSAGE_TREE.length).toBeGreaterThan(40);
