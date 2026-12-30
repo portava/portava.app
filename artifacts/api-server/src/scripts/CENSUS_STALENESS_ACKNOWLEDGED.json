@@ -7166,14 +7166,14 @@
         "artifacts/api-server/src/routes/plan.ts": "0f338f809c8dc21b5fc6f9e3f97dc9e6bd03818a",
         "artifacts/api-server/src/server/trips/decisionReads.ts": "ac84ce2fe156700fc0178445a91f4557f19c94d7",
         "artifacts/api-server/src/test/db/buddyBookingDecisions.db.test.ts": "c0202db59ef5cc305271e5238387cfce3ea22877",
-        "artifacts/api-server/src/test/db/eventMeetupDecisions.db.test.ts": "7e9f2237861a7c61b0fcd49d192fc2f32b667e8d",
+        "artifacts/api-server/src/test/db/eventMeetupDecisions.db.test.ts": "b4be90b2813cf25256f6d548c5ad350428230433",
         "artifacts/api-server/src/test/db/layoverDashboardVocabularyVerification.db.test.ts": "48076d81c1d71a194f0431521f80f93d93c0d73c",
         "artifacts/api-server/src/test/db/layoverDecisions.db.test.ts": "c4db60cd58497501fc8e4c44eee5f7dd2b13dbc5",
         "artifacts/api-server/src/test/db/layoverExperienceGeometry.db.test.ts": "354a69c3319c2384dd0ab9b616c51e2da68abdb6",
         "artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts": "18a09ee31ab647d0db5bbc8f7f92e6087a56ef9b",
         "artifacts/api-server/src/test/db/stampNonRepeatableOnce.db.test.ts": "040b35167e39ce2196f10dfadf86c4148ddb5b01",
-        "artifacts/api-server/src/test/db/telegraphDecisions.db.test.ts": "4e603779f2518bf70d5a105ad0997ae1b9e63cbc",
-        "artifacts/api-server/src/test/db/telegraphDecisionsMigration.db.test.ts": "8021f08903ab72585d47b34c5a8f66c02b0e3adf",
+        "artifacts/api-server/src/test/db/telegraphDecisions.db.test.ts": "d20b625e3224a165716dc8a42b9f7636ad41c5ba",
+        "artifacts/api-server/src/test/db/telegraphDecisionsMigration.db.test.ts": "4bc4f373543a7e2aaa3eaed5f5597dad36c9a76b",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
         "travel-buddy-standalone/src/services/__tests__/trips.readFailure.component.test.ts": "20b771d2af76f6a2df3dfc5c7221f8eb89945df1",
         "artifacts/api-server/src/server/trips/planSources.ts": "10a6e083d4460196f598b0d56463930be1f6b47e",
@@ -7470,7 +7470,8 @@
       "reviewDec29Availability": "The availability write distinguishes a present override from an empty patch. It preserves the existing profile columns and eligibility conditions.",
       "reviewDec29Local160": "The date-sensitive tests move trip, booking and layover windows, ages, deadlines and the daylight saving transition into the intended run period. The trip edit checks also preserve a completed status. Rollback coverage includes recently added routines and the patched 4488 definition. These files exercise existing surfaces without adding routes or granting access.",
       "reviewDec29AdditionalInputs": "The discovery outcome window, Buddy quote deadline, private walk expiry and shared checklist fixtures use dates relative to execution. They change no live trip or permission.",
-      "reviewDec30BuddyProposal": "The application decision path and its database regression now check concurrent suspended page creation, repeat decisions, notice delivery and rollback. The isolated SQL companion is outside the ordered plan."
+      "reviewDec30BuddyProposal": "The application decision path and its database regression now check concurrent suspended page creation, repeat decisions, notice delivery and rollback. The isolated SQL companion is outside the ordered plan.",
+      "reviewDec30DecisionFixtures": "The trip plan and group host tests now reverse 4500 before 4480 and 4499 before 4476 on named disposable copies. If a local receipt is missing they first replay the guarded SQL and record its digest. A mismatch stops the test. The three files passed 262 checks. No route, migration, grant or release conclusion changed."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
