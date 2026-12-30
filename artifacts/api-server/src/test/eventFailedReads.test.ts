@@ -3731,6 +3731,10 @@ it('publishes from the four HTTP owners and reads both event menus through the s
           }
           if(native && surface==='pulse') {
             await db.exec('SAVEPOINT complete_party');
+            // Dispatch and departure read Date.now() directly. Use the same
+            // pre-departure instant as the reviewed plan, even if the preceding
+            // owner checks took longer than the first ride's travel window.
+            const partyClock=t.mock.method(Date,'now',()=>evaluation*1000);
             // Keep an unrelated, already-reviewed flight on the companion's
             // next day throughout the replacement and all processor retries.
             const flight=key(9803);
@@ -4149,6 +4153,7 @@ it('publishes from the four HTTP owners and reads both event menus through the s
             assert.deepEqual(await flightFacts(),preservedFlight);
             t.diagnostic('Unrelated private flight survived replacement and fare refunds with its reviewed occurrence intact');
             await db.exec('ROLLBACK TO SAVEPOINT complete_party');
+            partyClock.mock.restore();
             if(process.env.TRIPS_REPLACEMENT_EXPORT) writeFileSync(process.env.TRIPS_REPLACEMENT_EXPORT,JSON.stringify(replacementCases));
             t.diagnostic('Independent Buddy acceptance survived a lost reply; Roam waited for its exact projected receipt');
             t.diagnostic('Whole-party reservation, durable partial replacement, journal-backed departure, personal recurring conflict and refund verified');

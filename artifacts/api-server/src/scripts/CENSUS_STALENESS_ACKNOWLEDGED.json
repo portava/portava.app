@@ -8955,7 +8955,7 @@
         "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "9495e965768ef6adbf3b613d220f78f861aa1e8c",
         "artifacts/api-server/src/routes/events.ts": "16df35d83558fe20a20287c31feb59a0eefe52cd",
         "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "3e2b396d417918dbfe67f7074d731d9f2544fd0d",
-        "artifacts/api-server/src/test/eventFailedReads.test.ts": "91c16be6ef425e1d28cd3dd5f1070db275fe16bd",
+        "artifacts/api-server/src/test/eventFailedReads.test.ts": "155ff75c65e090e32762e32c014e1cacaee87220",
         "artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts": "6b1289a2ae2396e2fe09af7be50870ae1132f8ac",
         "artifacts/api-server/src/test/eventsWaitlistFreedSeatToQueue.test.ts": "7ec3265866dedc8b3203cacb3433180b2454d6cc",
         "artifacts/api-server/src/test/eventsWaitlistHeldSeatAndOfferNotice.test.ts": "6e33b4ef3ca23364a17391f6568a278eb97ff7f5",
@@ -9194,7 +9194,8 @@
       "reviewDec29Availability": "The availability write distinguishes a present override from an empty patch. It preserves the existing profile columns and eligibility conditions.",
       "reviewDec29Local160": "Four waitlist tests now schedule events and one reschedule relative to the test run. Existing seat, offer and permission assertions still apply.",
       "reviewDec30BuddyProposal": "The route and its specification distinguish a previous review from a new decision and check the prior application on retry. The database companion keeps the locked state through the decision. Promotion requires compatible server and SQL together.",
-      "reviewDec30SixLocal": "35f338ef93..93f2b07203. C17 keeps the expiry sweep and failure reporting. Shutdown admission and tracked invitation effects do not add a trust decision. Compass and safety scans refresh evidence. Same-status Buddy decisions may defer on original 4485, preserving TRV2-08 restrictions and verification checks."
+      "reviewDec30SixLocal": "35f338ef93..93f2b07203. C17 keeps the expiry sweep and failure reporting. Shutdown admission and tracked invitation effects do not add a trust decision. Compass and safety scans refresh evidence. Same-status Buddy decisions may defer on original 4485, preserving TRV2-08 restrictions and verification checks.",
+      "reviewDec30TripClock": "In eventFailedReads.test.ts the native mixed-party recovery fixture uses the plan's evaluation time for dispatch and departure. The event read-fault cases cited at line 311 and the production Trust and event routes are unchanged. No grade changes."
     },
     {
       "census": "census-wall.md",
