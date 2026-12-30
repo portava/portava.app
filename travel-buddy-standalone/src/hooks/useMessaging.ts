@@ -1,4 +1,4 @@
-import { useNotificationScope, useNotificationState } from './useNotificationScope.ts';
+import { useNotificationScope, useNotificationState, type NotificationScope } from './useNotificationScope.ts';
 import { historyRowChanged, offlineHistory, offlineInbox } from '../features/telegraph/sharing/historyVisibility.ts';
 import { before, confirmed } from '../features/telegraph/lifecycle/useConversationViewport.ts'; import { useConversationTyping } from '../features/telegraph/lifecycle/useConversationTyping.ts';
 /**
@@ -18,6 +18,7 @@ import { mergePendingMessages, recoverPendingMessages, withoutPendingMessages } 
 import { cursorOf, mergeResumed, resumeFromCursor } from '../features/telegraph/connection/sequenceResume.ts'; import { useCompactPlaybackSource, isAccessLoss } from '../features/telegraph/media/useCompactPlaybackSource.ts'; // §6.3 T62 — on this line so no cited line moves
 import { noteThreadCursor } from '../features/telegraph/connection/sequenceCursorStore.ts';
 import { AppState, type AppStateStatus } from 'react-native';
+import { denyNotifications } from '../services/notificationEvents.ts';
 import {
   getMessagePermission,
   sendMessageRequest,
@@ -51,12 +52,11 @@ import { useSnapshotCache } from './useSnapshotCache.ts'; import { recordScreen 
 // When realtime is connected we lean on pushed events and poll only as a slow
 // safety net. When realtime is unavailable the service reports 'polling' and
 // these intervals carry the full load.
-const THREAD_POLL_MS = 3_000; const REFUSED_THREAD_POLL_MS = 30_000; // refused: only to notice that the viewer was let in again, which the stream also tells
+const THREAD_POLL_MS = 3_000;
+const REFUSED_THREAD_POLL_MS = 30_000; // refused: only to notice that the viewer was let in again, which the stream also tells
 const INBOX_POLL_MS = 7_000;
+// The tab badge shares one poll across foreground readers.
 const UNREAD_POLL_MS = 15_000;
-
-/** How long a peer is shown as "typing" before we auto-clear it. */
-
 
 function makeClientId(): string {
   return `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
@@ -781,62 +781,115 @@ export function useThreadMessages(threadId: string | null) {
 
 // ── Unread counts (for tab badge) ─────────────────────────────────────────────
 
-/**
- * Each useUnreadCounts() caller holds independent state (the tab badge in
- * (tabs)/_layout.tsx is its own instance), so a screen that stamps counts as
- * viewed (e.g. the Activity Center calling markNotificationsRead) cannot reach
- * the badge's state directly. This module-level broadcast lets it optimistically
- * patch every mounted instance (pass a partial counts object) or ask them all
- * to refetch from the server (pass null).
- */
-type UnreadCountsPatch = Partial<{
-  messages: number;
-  notifications: number;
-  meetups: number;
-  newHighlights: number;
-}>;
-const unreadCountsListeners = new Set<(patch: UnreadCountsPatch | null) => void>();
+const EMPTY_COUNTS = { messages: 0, notifications: 0, meetups: 0, newHighlights: 0 };
+type UnreadCounts = typeof EMPTY_COUNTS;
+type UnreadCountsPatch = Partial<UnreadCounts>;
 
-export function broadcastUnreadCounts(patch: UnreadCountsPatch | null): void {
-  unreadCountsListeners.forEach((listener) => listener(patch));
+// A current scope checks the observed login, Discovery, social and access revisions.
+// Per-hook visibility counters can differ for a tab mounted after foregrounding.
+class UnreadPoll {
+  readonly readers = new Map<NotificationScope, (counts: UnreadCounts) => void>();
+  private counts = EMPTY_COUNTS;
+  private lifetime = new AbortController();
+  private pending?: Promise<void>;
+  private queued = false;
+  private revision = 0;
+  private timer = setInterval(() => {
+    if (!this.pending && this.current()) void this.refresh();
+  }, UNREAD_POLL_MS);
+
+  current() {
+    for (const scope of this.readers.keys()) if (scope.isCurrent()) return scope;
+  }
+
+  private async read() {
+    try {
+      do {
+        this.queued = false;
+        const owner = this.current()?.owner;
+        if (!owner) return;
+        const ticket = this.revision;
+        const res = await getUnreadCounts(owner, this.lifetime.signal).catch(() => null);
+        if (!this.current()) return;
+        if (res && requestRefused(res)) { denyNotifications(owner); return; }
+        const data = res?.ok && res.data;
+        if (!data || ticket !== this.revision || (data.degraded != null && !Array.isArray(data.degraded))) continue;
+        const unknown = new Set(data.degraded ?? []);
+        const next = { ...this.counts };
+        for (const key of Object.keys(next) as (keyof UnreadCounts)[]) {
+          // Preserve the last measurement when the server supplied a placeholder.
+          if (!unknown.has(key) && Number.isSafeInteger(data[key]) && data[key] >= 0) next[key] = data[key];
+        }
+        this.publish(next);
+      } while (this.queued);
+    } finally {
+      this.pending = undefined;
+    }
+  }
+
+  refresh() {
+    // Only explicit events invalidate a busy read. A timer tick just skips it.
+    if (this.pending) {
+      this.revision++;
+      this.queued = true;
+    } else {
+      this.pending = this.read();
+    }
+    return this.pending;
+  }
+
+  private publish(counts: UnreadCounts) {
+    this.counts = counts;
+    for (const update of this.readers.values()) update(counts);
+  }
+
+  patch(patch: UnreadCountsPatch) {
+    this.revision++;
+    this.publish({ ...this.counts, ...patch });
+  }
+
+  subscribe(scope: NotificationScope, update: (counts: UnreadCounts) => void) {
+    this.readers.set(scope, update);
+    if (this.readers.size === 1) void this.refresh();
+    else update(this.counts);
+    return () => {
+      this.readers.delete(scope);
+      if (!this.readers.size) this.stop();
+    };
+  }
+
+  stop() {
+    clearInterval(this.timer);
+    this.readers.clear();
+    this.lifetime.abort();
+    if (unreadPoll === this) unreadPoll = undefined;
+  }
 }
 
-const EMPTY_COUNTS = { messages: 0, notifications: 0, meetups: 0, newHighlights: 0 };
+let unreadPoll: UnreadPoll | undefined;
+
+/** Apply a local read or request one fresh snapshot for all visible readers. */
+export function broadcastUnreadCounts(patch: UnreadCountsPatch | null): void {
+  if (!unreadPoll?.current()) return;
+  if (patch === null) void unreadPoll.refresh();
+  else unreadPoll.patch(patch);
+}
 
 export function useUnreadCounts() {
   const scope = useNotificationScope();
   const [counts, update] = useNotificationState(scope, EMPTY_COUNTS);
-  const seq = useRef(0);
-  const refresh = useCallback(async () => {
+  useLayoutEffect(() => {
     if (!scope.isCurrent()) return;
-    const ticket = ++seq.current;
-    const res = await getUnreadCounts(scope.owner!).catch(() => null);
-    const data = res?.ok && res.data;
-    if (!data || ticket !== seq.current) return;
-    // Degraded buckets keep the last measurement for this viewer only.
-    const unknown = new Set(data.degraded ?? []);
-    update(prev => {
-      const next = { ...prev };
-      for (const key of Object.keys(prev) as (keyof typeof prev)[]) {
-        if (!unknown.has(key) && Number.isSafeInteger(data[key]) && data[key] >= 0) next[key] = data[key];
-      }
-      return next;
-    });
+    if (!unreadPoll?.current()) {
+      unreadPoll?.stop();
+      unreadPoll = new UnreadPoll();
+    }
+    return unreadPoll.subscribe(scope, value => update(() => value));
   }, [scope, update]);
 
-  useEffect(() => {
-    if (!scope.enabled) return;
-    void refresh();
-    const listener = (patch: UnreadCountsPatch | null) => {
-      if (!scope.isCurrent()) return;
-      if (patch === null) { void refresh(); return; }
-      seq.current++;
-      update(prev => ({ ...prev, ...patch }));
-    };
-    unreadCountsListeners.add(listener);
-    const timer = setInterval(refresh, UNREAD_POLL_MS);
-    return () => { unreadCountsListeners.delete(listener); clearInterval(timer); };
-  }, [refresh, scope, update]);
+  const refresh = useCallback(async () => {
+    if (scope.isCurrent() && unreadPoll?.readers.has(scope)) await unreadPoll.refresh();
+  }, [scope]);
 
   return { ...counts, refresh };
 }
