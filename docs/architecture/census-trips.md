@@ -4518,10 +4518,10 @@ the merge, the apply, Batch C and two flags.
   version first, health accepted against it, the trip context read (stage,
   saved ideas, plans, commitments, transport segments, goals, crew), then three
   sources reported BY NAME with a status (`domain/trips/projections/TripPulseProjection.ts:57#export const PULSE_SOURCES`):
-  `intel_state_snapshots`, since 2026-12-30 through the gated read of `lib/liveClaimRead.ts`, for the saved places' `crowd.level` /
+  The pulse reads `intel_state_snapshots` for saved places. It checks that the zone and claim type are released together (`lib/liveClaimRead.ts:412#if (!promotedScopes.has(scopeKey))`) before using `crowd.level` /
   `crowd.trajectory` / `event.status` / `transit.condition`
-  (`domain/trips/projections/TripPulseProjection.ts:99#export const PULSE_CLAIM_TYPES`); `weather_cache`
-  READ, never fetched (`domain/trips/projections/TripPulseProjection.ts:285#Read, not fetched`);
+  (`domain/trips/projections/TripPulseProjection.ts:99#export const PULSE_CLAIM_TYPES`). A reviewed warning of a dangerous crowd can exclude a place even when its crowd label is unreleased. The pulse then drops the rising-crowd suggestion and excludes the place from indoor alternatives during rain (`domain/trips/services/TripSignals.ts:325#if (v.level === "unsafe_density")` and `domain/trips/services/TripSignals.ts:351#const indoorIdeas`). It reads
+  `weather_cache` without fetching a forecast (`domain/trips/projections/TripPulseProjection.ts:285#Read, not fetched`) and checks
   crew presence through the crew map, which applies every §10 rule before this
   file sees a coordinate (`domain/trips/projections/TripPulseProjection.ts:205#through the crew map`).
   A source that cannot be read is UNREAD, not empty; context that cannot be
@@ -4687,10 +4687,10 @@ production baseline through the chain: 39 database tests, 0 skipped.
   "weather changed" with no viable change is none, and the test says so in
   those words (`src/test/tripExperienceCompiler.test.ts:216#raw data`).
 - **The projection** — `domain/trips/projections/TripOpportunityProjection.ts:246#export async function buildTripOpportunityProjection`:
-  version first; health, freedom and pulse accepted against it; candidates
-  from the crew's saved ideas with `closure.state` / `queue.wait` /
-  `crowd.level` / `access.reservation` from `intel_state_snapshots` (since 2026-12-30 through the gated read of `lib/liveClaimRead.ts`; only a reviewed warning of a dangerous crowd does not wait for its scope, as on the map) for the
-  ones that name a canonical place; goals, accepted members, the viewer's
+  The projection checks the version first and accepts health, freedom and pulse for that version. For saved ideas linked to a canonical place, it reads
+  `closure.state` / `queue.wait` /
+  `crowd.level` / `access.reservation` from `intel_state_snapshots` through `lib/liveClaimRead.ts:354#export async function readLiveClaims`.
+  The separate warning check can rule a place out even when its crowd label is unreleased (`domain/trips/projections/TripOpportunityProjection.ts:313#const dangerous`). Other inputs include goals, accepted members and the viewer's
   position as origin when the window has none. A current canonical place review can supply dated
   opening intervals. A venue-bound candidate remains UNCERTAIN without coverage
   (`domain/trips/projections/TripOpportunityProjection.ts:376#trip_opportunity_place_reviews`). Compiled per
@@ -4782,7 +4782,7 @@ database tests, 0 skipped).
 | TR227 …+ participants | N | **C** | The window's participants ride on every experience; a participant's accessibility need against a candidate's constraint is `EXPERIENCE_ACCESSIBILITY_UNMET`. |
 | TR228 …+ live conditions | N | **C** | The pulse's kept signals invalidate or favour candidates; intel closure / queue / crowd claims per saved place. |
 | TR229 …+ transport | W | **W** | **Holds.** Travel to and back, by mode, from a `TravelEstimator` (straight-line, the provider's constants); 2782's segments exist (§41) and are not yet consulted for the leg. |
-| TR230 …+ opening/queue constraints | W | **C** | `openingWindows` decide EXECUTABLE / `EXPERIENCE_CLOSED_BEFORE_ARRIVAL` / `_CLOSES_DURING_STAY`; unknown hours are UNCERTAIN, never promoted; a queue's p90 is subtracted and `EXPERIENCE_QUEUE_EXCEEDS_WINDOW` refuses. |
+| TR230 …+ opening/queue constraints | W | **C** | A venue that closes before arrival or during the minimum visit fails the opening hours check. Incomplete hours can leave the result UNCERTAIN. For a live queue range, Trips uses the upper bound when available and otherwise the lower bound (`domain/trips/projections/TripOpportunityProjection.ts:306#l.queueWaitMinutes`). Without a live estimate, the compiler uses the distribution’s 90th percentile when available (`domain/trips/services/TripExperienceCompiler.ts:400#const queueP90`). If the wait leaves less than the minimum stay, `EXPERIENCE_QUEUE_EXCEEDS_WINDOW` rules out the visit. |
 | TR231 …+ goals/preferences | W | **C** | `GOAL_PRIMITIVES` maps the spec's and 2762's goal types to primitives; an open goal served is named and scored; preferences (styles, energy) adjust the score. |
 | TR232 …+ next commitment | N | **C** | `leaveBy` is the commitment's arrival less travel back and prep. |
 | TR233 Activity primitives EAT … TRANSIT | W | **C** | The thirteen, verbatim, and a place-type → primitive mapping. |
