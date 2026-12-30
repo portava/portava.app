@@ -13670,3 +13670,5 @@ New cards use the refreshed list. A marked failure degrades the result, while a 
 L102, L276 and L294 retain their scope. The Compass tool selection is unchanged. The service refreshes releases once before building candidate cards, and a read failure can degrade that result. The Trips compiler changes leave the shared place types, defaults and rain rules used here intact.
 
 The certified verdict fixture restores its prior switch. The authorization contract leaves the Layover entries used by L199 and L201 intact. Comparisons with saved catalogs establish only the state captured in those copies. See `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:101#forgetReleasedScopes()` and `artifacts/api-server/src/compass/CompassTools.ts:2476#forgetReleasedScopes()`.
+
+The guard permits one earlier restrictive Buddy review policy only with its exact command, roles and expressions. The tests check both its absence and rejection of a changed rule. Layover still uses the same required policies, table grants and column checks. See `artifacts/api-server/src/security/authorizationContract.ts:66#const isOptional`.
