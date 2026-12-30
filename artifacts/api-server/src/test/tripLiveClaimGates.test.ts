@@ -8,9 +8,13 @@
 import { after, before, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { executeCompassTool } from "../compass/CompassTools.js";
+import { wrapUgc } from "../compass/CompassStructuredContext.js";
 import { buildTripOpportunityProjection, _resetOpportunityPortfolios } from "../domain/trips/projections/TripOpportunityProjection.js";
 import { buildTripPulseProjection } from "../domain/trips/projections/TripPulseProjection.js";
 import { _resetTripDecisionLedger } from "../domain/trips/services/TripDecisionLedger.js";
+import { liveTimeFor, placesWithDangerousCrowd } from "../domain/trips/services/TripLiveClaims.js";
+import { computeMeetingPoint } from "../domain/trips/services/TripReplanService.js";
+import { _clearPromotedScopeCache, liveReleaseEndedSince, readLiveClaims } from "../lib/liveClaimRead.js";
 import { makeClient, base } from "./tripHealthProjection.test.js";
 
 type Row = Record<string, any>;
@@ -29,21 +33,36 @@ const claim = (claim_type: string, value: Row, over: Row = {}): Row => ({
   observed_at: at("11:40"), computed_at: at("11:50"), expires_at: at("13:00"), conflict_state: "none", source_class: "firsthand_unverified", ...over,
 });
 
-interface World { flags?: Row[]; scopes?: Row[]; claims: Row[]; unreadable?: string[] }
+interface World { flags?: Row[]; scopes?: Row[]; claims: Row[]; unreadable?: string[]; tables?: Record<string, Row[]>; warningsUnreadable?: boolean; /** What asks for these reads fails (the warnings ask for the switches as well). */ claimsUnreadable?: boolean; switchUnreadable?: string }
 /** The trip with one saved place, and everything the server stores while it answers. */
 function world(w: World) {
   const tables: Record<string, Row[]> = {
     ...base(), trip_stages: [{ id: "st1", trip_id: TRIP, sequence: 1, starts_at: at("00:00", "12"), ends_at: at("23:59", "15") }],
     trip_saved_places: [{ id: "idea", trip_id: TRIP, user_id: OWNER, place_id: VENUE, place_name: "Le Bar", place_type: "park", lat: 48.86, lng: 2.36 }],
-    intel_state_snapshots: w.claims, intel_live_promoted_scopes: w.scopes ?? released(...ALL_TYPES),
+    intel_state_snapshots: w.claims, intel_live_promoted_scopes: w.scopes ?? released(...ALL_TYPES), ...w.tables,
   };
   tables.feature_flags = [...tables.feature_flags!, ...(w.flags ?? flagsOn(...LIVE_FLAGS))];
   const client = makeClient(tables, w.unreadable) as any;
   const stored: Row[] = [];
   const from = client.from.bind(client);
   client.from = (table: string) => table === "trip_decisions"
-    ? Object.assign(from(table), { insert: async (row: Row) => { stored.push(row); return { data: null, error: null }; } }) : from(table);
+    ? Object.assign(from(table), { insert: async (row: Row) => { stored.push(row); return { data: null, error: null }; } })
+    : table === "intel_state_snapshots" && (w.warningsUnreadable || w.claimsUnreadable) ? partFails(from(table), w.warningsUnreadable === true)
+    : table === "feature_flags" && w.switchUnreadable ? switchFails(from(table), w.switchUnreadable) : from(table);
   return { client, stored };
+}
+const noAnswer = (): any => { const answer: any = new Proxy({}, { get: (_t, k) => k === "then" ? (done: any) => done({ data: null, error: { message: "no answer" } }) : () => answer }); return answer; };
+/** The table as it is, except that the question for the warnings (it names its columns, with subject_id first), or every other one, gets no answer. */
+function partFails(table: any, theWarnings: boolean) {
+  const select = table.select.bind(table);
+  table.select = (columns: string) => columns.startsWith("subject_id") === theWarnings ? noAnswer() : select(columns);
+  return table;
+}
+/** The switches as they are, except that this one cannot be read. */
+function switchFails(table: any, flag: string) {
+  const eq = table.eq.bind(table);
+  table.eq = (column: string, value: unknown) => column === "flag" && value === flag ? noAnswer() : eq(column, value);
+  return table;
 }
 const settled = () => new Promise((done) => setImmediate(done));
 async function pulseOf(w: World) {
@@ -117,6 +136,54 @@ describe("the trip pulse shows and stores only live claims that may be shown", (
       assert.deepEqual(said(JSON.stringify(pulse), /better now/g), []);
     }
   });
+  it("nor does another report of the place, when the warning is not released, is from another zone or is less sure", async () => {
+    const danger = (over: Row = {}) => claim("crowd.level", { level: "unsafe_density" }, { id: "danger", ...over });
+    const busyElsewhere = claim("crowd.level", { level: "busy" }, { id: "z2", zone_id: "z2", confidence: 0.95 });
+    const both = [...released(...ALL_TYPES), { scope_key: "z2|crowd.level", expires_at: null, withdrawn_at: null }];
+    for (const [why, w] of [
+      ["only the trajectory is released", { claims: [danger(), claim("crowd.trajectory", { trajectory: "building" })], scopes: released("crowd.trajectory") }],
+      ["the warning is from a zone that is not released", { claims: [danger({ zone_id: "z9" }), ...BUSY] }],
+      ["the busy report is surer", { claims: [danger(), busyElsewhere], scopes: both }],
+    ] as Array<[string, World]>) {
+      fresh();
+      const { pulse } = await pulseOf(w);
+      assert.deepEqual(pulse.signals, [], why);
+      assert.deepEqual(said(JSON.stringify(pulse), /better now/g), [], why);
+      fresh();
+      const { first } = await ideasOf(w);
+      assert.deepEqual(said(JSON.stringify(first), /EXPERIENCE_UNSAFE_DENSITY|EXPERIENCE_BETTER_NOW/g), ["EXPERIENCE_UNSAFE_DENSITY"], `${why}: one reason, and not its opposite as well`);
+    }
+    assert.equal((await pulseOf({ claims: [danger({ privacy_eligible: false, source_count: 1 }), ...BUSY.slice(1)] })).pulse.signals.length, 1, "a warning that the privacy gate holds back changes nothing");
+  });
+  it("a place with such a warning is no shelter from the rain either", async () => {
+    const rain = { weather_cache: [{ destination: "Paris", date_key: "2026-09-13", fetched_at: at("11:00"), forecasts_json: [{ date: "2026-09-13", precipMm: 9, weatherCode: 61, summary: "rain" }] }] };
+    const walk = { trip_plan_items: [{ id: "walk", trip_id: TRIP, creator_id: OWNER, title: "Walking tour", category: "tour", status: "confirmed", starts_at: at("15:00"), ends_at: at("17:00") }] };
+    const shelter = async (claims: Row[], over: Partial<World> = {}) => {
+      fresh();
+      const { pulse } = await pulseOf({ claims, ...over, tables: { ...rain, ...walk, trip_saved_places: [{ id: "idea", trip_id: TRIP, user_id: OWNER, place_id: VENUE, place_name: "Le Musee", place_type: "museum", lat: 48.86, lng: 2.36 }] } });
+      return pulse.signals.flatMap((s) => s.effects).filter((e) => e.kind === "fallback_opportunity").map((e) => e.subjectIds);
+    };
+    assert.deepEqual(await shelter([]), [["idea"]]);
+    assert.deepEqual(await shelter([claim("crowd.level", { level: "unsafe_density" })]), [[]]);
+    // Whatever could not be read: the place may have such a warning, or has one that is told although the other reports are not.
+    assert.deepEqual(await shelter([], { warningsUnreadable: true }), [[]], "the warnings");
+    assert.deepEqual(await shelter([claim("crowd.level", { level: "unsafe_density" })], { claimsUnreadable: true }), [[]], "the other reports");
+    assert.deepEqual(await shelter([], { claimsUnreadable: true }), [["idea"]], "the other reports, and there is no warning");
+    for (const flag of LIVE_FLAGS) assert.deepEqual(await shelter([], { switchUnreadable: flag }), [[]], `the switch ${flag}`);
+    assert.deepEqual(await shelter([], { switchUnreadable: "disable_intel_live_labels" }), [["idea"]], "a stop that cannot be read counts as pulled, as everywhere");
+    assert.deepEqual(await shelter([claim("crowd.level", { level: "unsafe_density" })], { flags: [] }), [["idea"]], "live reports are off: nothing is asked");
+  });
+  it("warnings that cannot be read are UNREAD, and no crowd recommends a place meanwhile", async () => {
+    const { pulse } = await pulseOf({ claims: BUSY, warningsUnreadable: true });
+    assert.deepEqual(pulse.signals, []);
+    assert.equal(pulse.sources.find((s) => s.name === "intel_state_snapshots")!.status, "unread");
+  });
+  it("what is said about taxis names the place, and not its number", async () => {
+    const { pulse } = await pulseOf({ claims: [claim("transit.condition", { condition: "disrupted" })], tables: { trip_commitments: [{ id: "c1", trip_id: TRIP, type: "dinner", status: "confirmed", starts_at: at("15:00"), required_arrival_at: at("15:00"), title: "Dinner" }] } });
+    assert.deepEqual(pulse.signals.map((s) => s.kind), ["taxi_demand_high"]);
+    assert.match(pulse.signals[0]!.effects[0]!.detail, /Le Bar/);
+    assert.deepEqual(said(JSON.stringify(pulse.signals.map((s) => s.effects.map((e) => e.detail))), new RegExp(VENUE, "g")), []);
+  });
   it("a conflict lowers the confidence", async () => {
     const { pulse } = await pulseOf({ claims: BUSY.map((c) => ({ ...c, conflict_state: "contextualized" })) });
     assert.equal(pulse.signals[0]!.estimate.confidence, 0.4);
@@ -172,8 +239,101 @@ describe("the trip's ideas follow only live claims that may be shown", () => {
     assert.ok((await codes("access.reservation", { reservation: "required" })).includes("EXPERIENCE_RESERVATION_REQUIRED"));
     for (const reservation of ["recommended", "not_needed", "unknown"]) assert.deepEqual(await codes("access.reservation", { reservation }), [], reservation);
   });
+  it("a report whose value cannot be read takes back nothing that another one says", async () => {
+    const scopes = [...released(...ALL_TYPES), ...["closure.state", "queue.wait", "access.reservation"].map((type) => ({ scope_key: `z2|${type}`, expires_at: null, withdrawn_at: null }))];
+    for (const [type, value, code] of [["closure.state", { state: "temporarily_closed" }, "EXPERIENCE_CLOSED_LIVE"], ["queue.wait", { minMinutes: 600, maxMinutes: 700 }, "EXPERIENCE_QUEUE_EXCEEDS_WINDOW"], ["access.reservation", { reservation: "required" }, "EXPERIENCE_RESERVATION_REQUIRED"]] as const) {
+      fresh();
+      const { first } = await ideasOf({ scopes, claims: [claim(type, value), claim(type, { unknown_name: 1 }, { id: "z2", zone_id: "z2", confidence: 0.95 })] });
+      assert.ok(first.notExecutable[0]?.reasonCodes.includes(code), `${type}: ${JSON.stringify(verdicts(first))}`);
+    }
+  });
   it("claims that cannot be read are UNREAD", async () => {
     assert.equal((await ideasOf({ claims: CLOSED, unreadable: ["intel_state_snapshots"] })).ideas.sources.intelSnapshots, "unread");
+  });
+  it("no idea is offered as good while it is not known whether a dangerous crowd was reported there", async () => {
+    // Its opening hours are reviewed: without them the place would be uncertain anyway.
+    const open = [{ place_id: VENUE, verified: [], party: 2, starts_s: 0, ends_s: 2_000_000_000, observed_s: 0, until_s: 2_000_000_000, opening_hours: { zone: "UTC", from: at("00:00", "12"), until: at("00:00", "16"), windows: [{ opensAt: at("00:00", "12"), closesAt: at("23:59", "15") }] } }];
+    const offered = async ({ tables, ...over }: Partial<World>) => { fresh(); const { ideas, first } = await ideasOf({ claims: [], tables: { trip_opportunity_place_reviews: open, ...tables }, ...over }); return [first.executable.length, first.uncertain.map((e) => e.reasonCodes.includes("EXPERIENCE_CROWD_UNKNOWN")), ideas.sources.intelSnapshots]; };
+    assert.deepEqual(await offered({}), [1, [], "ok"]);
+    assert.deepEqual(await offered({ warningsUnreadable: true }), [0, [true], "unread"]);
+    for (const flag of LIVE_FLAGS) assert.deepEqual(await offered({ switchUnreadable: flag }), [0, [true], "unread"], flag);
+    assert.deepEqual(await offered({ switchUnreadable: "disable_intel_live_labels" }), [1, [], "none"], "a stop that cannot be read counts as pulled, as everywhere");
+    assert.deepEqual(await offered({ warningsUnreadable: true, tables: { trip_saved_places: [{ id: "own", trip_id: TRIP, user_id: OWNER, place_id: null, place_name: "Our corner", place_type: "park", lat: 48.86, lng: 2.36 }] } }), [1, [], "none"], "nobody can report about a place that is in no catalog");
+    assert.deepEqual(await offered({ flags: [], warningsUnreadable: true }), [1, [], "none"], "live reports are off");
+  });
+  it("an answer with as many warnings as one answer can hold may have been cut off, so the places are asked for in small groups", async () => {
+    const full = (n: number) => Array.from({ length: n }, (_, i) => claim("crowd.level", { level: "busy" }, { id: `r${i}` }));
+    assert.deepEqual(await placesWithDangerousCrowd(world({ claims: full(999) }).client, [VENUE], NOW), new Set());
+    assert.equal(await placesWithDangerousCrowd(world({ claims: full(1000) }).client, [VENUE], NOW), null);
+    const places = Array.from({ length: 60 }, (_, i) => `place-${i}`), asked: number[] = [];
+    const { client } = world({ claims: places.map((id) => claim("crowd.level", { level: "unsafe_density" }, { id, subject_id: id })) });
+    const from = client.from.bind(client);
+    client.from = (table: string) => { const t = from(table); const within = t.in.bind(t); t.in = (column: string, ids: string[]) => { if (table === "intel_state_snapshots") asked.push(ids.length); return within(column, ids); }; return t; };
+    assert.deepEqual(await placesWithDangerousCrowd(client, places, NOW), new Set(places));
+    assert.deepEqual(asked, [25, 25, 10]);
+  });
+  it("a meeting point is not where a dangerous crowd was reported, and says when that could not be read", async () => {
+    const meet = async (w: World) => {
+      fresh();
+      const r = await computeMeetingPoint(world(w).client, TRIP, OWNER, { now: NOW });
+      assert.ok(r.ok, JSON.stringify(r));
+      return { refused: r.result.refused.filter((o) => o.refusals.includes("VENUE_UNSAFE_DENSITY")).map((o) => o.candidateId), unread: r.unread.includes("intel_state_snapshots") };
+    };
+    mock.timers.enable({ apis: ["Date"], now: NOW.getTime() });
+    try {
+      const danger = claim("crowd.level", { level: "unsafe_density" });
+      assert.deepEqual(await meet({ claims: [] }), { refused: [], unread: false });
+      assert.deepEqual(await meet({ claims: [danger] }), { refused: ["saved:idea"], unread: false });
+      assert.deepEqual(await meet({ claims: [danger], scopes: [] }), { refused: ["saved:idea"], unread: false }, "not released, as on the map");
+      assert.deepEqual(await meet({ claims: [{ ...danger, privacy_eligible: false }] }), { refused: [], unread: false }, "held back by the privacy gate");
+      assert.deepEqual(await meet({ claims: [danger], warningsUnreadable: true }), { refused: [], unread: true });
+    } finally { mock.timers.reset(); }
+  });
+});
+
+describe("the time that somebody asks about is not the time by which live reports are judged", () => {
+  before(() => { mock.timers.enable({ apis: ["Date"], now: NOW.getTime() }); });
+  after(() => { mock.timers.reset(); });
+
+  it("a question about tomorrow does not keep today's released scopes in memory until then", async () => {
+    const tomorrow = new Date(at("12:00", "14")), claims = BUSY.map((c) => ({ ...c, expires_at: at("13:00", "14") }));
+    for (const now of [undefined, tomorrow]) {
+      fresh();
+      assert.equal((await readLiveClaims(world({ claims }).client, VENUE, { now: tomorrow })).length, 2);
+      mock.timers.tick(31_000);
+      assert.deepEqual(await readLiveClaims(world({ claims, scopes: [] }).client, VENUE, { now }), [], "withdrawn by another server meanwhile");
+      mock.timers.tick(31_000);
+    }
+  });
+  it("a list from a time that has not come yet is not used: the clock was put back", async () => {
+    fresh(); _clearPromotedScopeCache();
+    await readLiveClaims(world({ claims: BUSY }).client, VENUE);
+    mock.timers.setTime(Date.now() - 1_000);
+    assert.deepEqual(await readLiveClaims(world({ claims: BUSY, scopes: [] }).client, VENUE), []);
+    mock.timers.setTime(Date.now() + 1_000);
+  });
+  it("whether a release has ended is in doubt, and counts as ended, when the list does not say it", async () => {
+    const row = { scope_key: "|crowd.level", promoted_at: at("10:00"), expires_at: null, withdrawn_at: null };
+    const list = (answer: (columns: string) => { data: Row[] | null; error: object | null }) => ({ from: () => ({ select: async (columns: string) => answer(columns) }) });
+    const ended = (answer: Parameters<typeof list>[0], types: string[] | null = ["crowd.level"]) => { _clearPromotedScopeCache(); return liveReleaseEndedSince(list(answer), types, Date.parse(at("11:00"))); };
+    assert.equal(await ended(() => ({ data: [row], error: null })), false, "released before, and still");
+    assert.equal(await ended(() => ({ data: null, error: { message: "no answer" } })), true, "the list cannot be read");
+    assert.equal(await ended((columns) => columns.includes("withdrawn_at") ? { data: null, error: { code: "42703", message: 'column "withdrawn_at" does not exist' } } : { data: [{ scope_key: row.scope_key }], error: null }), true, "a database without the ends");
+    assert.equal(await ended(() => ({ data: [], error: null }), null), true, "nothing is released any more");
+    assert.equal(await ended(() => ({ data: [row], error: null }), ["crowd.level", "queue.wait"]), true, "one of the two kinds has no release");
+    _clearPromotedScopeCache();
+  });
+  it("a question about the past shows no report and no release that has ended since", async () => {
+    const past = new Date(at("11:45"));
+    const ended = [["the report", { claims: BUSY.map((c) => ({ ...c, expires_at: at("11:55") })) }], ["the release", { claims: BUSY, scopes: released(...ALL_TYPES).map((s) => ({ ...s, expires_at: at("11:55") })) }]] as const;
+    for (const [why, w] of [["nothing", { claims: BUSY }], ...ended] as Array<[string, World]>) {
+      fresh();
+      const r = await buildTripPulseProjection(world(w).client, TRIP, OWNER, { now: past, liveNow: liveTimeFor(past) });
+      assert.ok(r.ok);
+      assert.equal(r.projection.signals.length, why === "nothing" ? 1 : 0, `${why} has ended`);
+    }
+    assert.equal(liveTimeFor(past).getTime(), Date.now());
+    assert.equal(liveTimeFor(new Date(at("12:00", "14"))).toISOString(), at("12:00", "14"), "a later moment sees what lasts until then");
   });
 });
 
@@ -194,4 +354,11 @@ describe("Compass is given, and so stores, only live claims that may be shown", 
       assert.deepEqual(held, { answered: true, said: [] });
     });
   }
+  it("the name that a member gave a place is marked as somebody's text wherever Compass reads it", async () => {
+    const taxi: World = { claims: [claim("transit.condition", { condition: "disrupted" })], tables: { trip_commitments: [{ id: "c1", trip_id: TRIP, type: "dinner", status: "confirmed", starts_at: at("15:00"), required_arrival_at: at("15:00"), title: "Dinner" }] } };
+    const answer = await executeCompassTool(world(taxi).client, OWNER, null, "get_live_conditions", { tripId: TRIP }) as any;
+    const signal = answer.pulse.signals[0];
+    assert.equal(signal.kind, "taxi_demand_high");
+    assert.equal(signal.estimate.value.zone, wrapUgc("Le Bar"));
+  });
 });

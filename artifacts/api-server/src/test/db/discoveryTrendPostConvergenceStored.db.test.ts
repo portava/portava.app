@@ -165,6 +165,7 @@ describe("census-discovery §95.9 — the stored rebuild carries the post-after-
 
   after(() => {
     exec(`DELETE FROM public.place_momentum WHERE computed_at >= '${P_NOW}'::timestamptz AND place_id IN (${inList(MINE())});
+          DELETE FROM public.area_momentum WHERE computed_at = '${P_NOW}'::timestamptz;
           DELETE FROM public.discovery_places WHERE city = '${CITY}';`);
     for (const u of Object.values(users)) deleteUser(u);   // cascades rank_events and memories
   });

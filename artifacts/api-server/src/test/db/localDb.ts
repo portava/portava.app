@@ -184,6 +184,12 @@ export function keepFlags(...flags: string[]): void {
   }
 }
 
+/** Rows that name nobody, so no person takes them along: at the end of the suite only those that are there now stay. */
+export function keepOnlyTheseRows(table: string, key = "id"): void {
+  const found = rows<{ k: string }>(`SELECT ${key}::text AS k FROM public.${table}`).map((r) => r.k);
+  atEnd(`the rows of ${table}`, () => `DELETE FROM public.${table} WHERE ${key}::text NOT IN (SELECT jsonb_array_elements_text(${jsonLiteral(found)}));`);
+}
+
 /** The suite makes these accounts itself. They are removed at its end if its own clean-up did not get that far. */
 export function removeAtEnd(...ids: string[]): void {
   for (const id of ids) atEnd(id, () => deleteUserSql(id));

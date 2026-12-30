@@ -77,6 +77,7 @@ describe("§120 — the serve-log testing retention on a real database", { skip:
       DELETE FROM public.rank_event_outcome_receipts WHERE user_id::text = '${viewer}';
       DELETE FROM public.rank_events WHERE user_id::text = '${viewer}';
       DELETE FROM public.recommendations WHERE id LIKE 'R3501%' OR route LIKE '/r3501/%' OR user_id::text = '${viewer}';
+      DELETE FROM public.content_distribution_stats WHERE item_id IN (${ITEMS.map((i) => lit(i.id)).join(",")});
       DELETE FROM public.job_health WHERE job = '${JOB_KEY}';`);
     viewer = seedUser("r3501v");
     creator = seedUser("r3501c");

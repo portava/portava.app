@@ -13,7 +13,7 @@
  * 2. Candidates: the crew's saved ideas (trip_saved_places), with a place
  *    type, coordinates, and — for the ones that name a canonical place —
  *    closure.state / queue.wait / access.reservation from
- *    intel_state_snapshots. Dated hours can come only from a current
+ *    intel_state_snapshots, only claims that may be shown (TripLiveClaims). Dated hours can come only from a current
  *    canonical place review. A bookable slot is not a schedule.
  * 3. Goals (trip_goals), participants (accepted members), the viewer's
  *    position — the pulse's, read under §10 — as the origin when the
@@ -247,9 +247,9 @@ export async function buildTripOpportunityProjection(
   sc: any,
   tripId: string,
   viewerId: string,
-  opts: { now?: Date; health?: TripHealthProjection; freedom?: TripFreedomProjection; pulse?: TripPulseProjection; trigger?: OpportunityTrigger } = {},
+  opts: { now?: Date; /** For what is live: reports and positions (liveTimeFor). */ liveNow?: Date; health?: TripHealthProjection; freedom?: TripFreedomProjection; pulse?: TripPulseProjection; trigger?: OpportunityTrigger } = {},
 ): Promise<OpportunityProjectionResult> {
-  const now = opts.now ?? new Date();
+  const now = opts.now ?? new Date(), liveNow = opts.liveNow ?? now;
   const nowMs = now.getTime();
   const nowIso = now.toISOString();
 
@@ -281,7 +281,7 @@ export async function buildTripOpportunityProjection(
   const fa = accept(freedom, "TripFreedomProjection"); if (!fa.ok) return fa;
   let pulse = opts.pulse;
   if (!pulse) {
-    const b = await buildTripPulseProjection(sc, tripId, viewerId, { now, health });
+    const b = await buildTripPulseProjection(sc, tripId, viewerId, { now, liveNow, health });
     if (!b.ok) return b.reason === "TRIP_PROJECTION_UNAVAILABLE" ? { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: `Pulse: ${b.message}` } : b;
     pulse = b.projection;
   }
@@ -293,24 +293,24 @@ export async function buildTripOpportunityProjection(
   const savedRows = ((saved ?? []) as any[]);
   const catalog = await readTripPlaceCatalogIds(sc, savedRows.map((s) => s.place_id)), subjectIds = [...new Set(catalog.ids.values())];
   const live = new Map<string, { closure?: string | null; queueWaitMinutes?: number | null; crowdLevel?: string | null; reservationRequired?: boolean | null; confidence?: number | null }>();
-  let intelStatus: "ok" | "unread" | "none" = catalog.unread.size > 0 ? "unread" : "none";
+  let warningsUnread = false; let intelStatus: "ok" | "unread" | "none" = catalog.unread.size > 0 ? "unread" : "none";
   if (subjectIds.length > 0) {
-    const reports = await readTripLiveClaims(sc, subjectIds, OPPORTUNITY_CLAIM_TYPES, now); // only claims that may be shown: a reason names what the claim says
+    const reports = await readTripLiveClaims(sc, subjectIds, OPPORTUNITY_CLAIM_TYPES, liveNow); // only claims that may be shown: a reason names what the claim says
     if (reports.status === "unread") intelStatus = "unread";
     else if (reports.status === "ok") {
       if (intelStatus === "none") intelStatus = "ok";
       for (const r of reports.claims.reverse()) { // the best claim of a place comes last, and stays
         if (Date.parse(r.expiresAt) <= nowMs) continue;
         const l = live.get(r.subjectId) ?? {};
-        if (r.claimType === "closure.state") l.closure = scalar(r.value, ["state", "status"]);
-        if (r.claimType === "queue.wait") l.queueWaitMinutes = numberOf(r.value, ["maxMinutes", "minMinutes", "minutes", "wait_minutes", "p90", "value"]);
-        if (r.claimType === "crowd.level") l.crowdLevel = scalar(r.value, ["level"]);
-        if (r.claimType === "access.reservation") { const s = scalar(r.value, ["reservation", "state", "status", "policy"]); l.reservationRequired = s ? /required|only/.test(s) : null; }
+        if (r.claimType === "closure.state") l.closure = scalar(r.value, ["state", "status"]) ?? l.closure; // a value that cannot be read takes nothing back
+        if (r.claimType === "queue.wait") l.queueWaitMinutes = numberOf(r.value, ["maxMinutes", "minMinutes", "minutes", "wait_minutes", "p90", "value"]) ?? l.queueWaitMinutes;
+        if (r.claimType === "crowd.level") l.crowdLevel = scalar(r.value, ["level"]) ?? l.crowdLevel;
+        if (r.claimType === "access.reservation") { const s = scalar(r.value, ["reservation", "state", "status", "policy"]); if (s) l.reservationRequired = /required|only/.test(s); }
         l.confidence = r.confidence ?? l.confidence ?? null;
         live.set(r.subjectId, l);
       }
     }
-    const dangerous = await placesWithDangerousCrowd(sc, subjectIds, now); if (!dangerous) intelStatus = "unread";
+    const dangerous = await placesWithDangerousCrowd(sc, subjectIds, liveNow); if (!dangerous) { intelStatus = "unread"; warningsUnread = true; }
     for (const id of dangerous ?? []) live.set(id, { ...live.get(id), crowdLevel: "unsafe_density" }); // no calmer report cancels it
   }
   const candidates: ExperienceCandidate[] = savedRows.map((s) => {
@@ -319,7 +319,7 @@ export async function buildTripOpportunityProjection(
       id: String(s.id), placeId, name: String(s.place_name ?? ""), placeType: s.place_type ?? null, point: point(s.lat, s.lng),
       properties: l?.reservationRequired === true ? { reservationRequired: true } : undefined,
       liveConditions: l ? { closure: l.closure ?? null, queueWaitMinutes: l.queueWaitMinutes ?? null, crowdLevel: l.crowdLevel ?? null, confidence: l.confidence ?? null } : null,
-      source: "saved_idea",
+      source: "saved_idea", crowdUnread: warningsUnread && placeId !== null && subjectIds.includes(placeId),
     };
   });
 

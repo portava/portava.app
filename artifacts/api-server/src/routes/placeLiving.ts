@@ -101,6 +101,16 @@ function suppressStaleLiveIntel(payload: any): any {
   return out;
 }
 
+/** The stored card without the reports that have ended since: a report lives minutes, a card up to a day. `crowdLevel` is the best crowd report that is left. */
+function withoutEndedReports(payload: any, nowMs: number): any {
+  const stored: any[] = Array.isArray(payload.liveClaims) ? payload.liveClaims : [];
+  const liveClaims = stored.filter((c) => Date.parse(String(c?.validUntil)) > nowMs);
+  if (payload.crowdLevel == null && liveClaims.length === stored.length) return payload;
+  const crowd = liveClaims.find((c) => c.claimType === "crowd.level"), level = !crowd || crowd.conflictState === "material" ? null : crowd.value?.level ?? crowd.value;
+  const crowdLevel = payload.crowdLevel != null && typeof level === "string" ? level : null;
+  return { ...payload, crowdLevel, liveClaims, ...(payload.timeline && typeof payload.timeline === "object" ? { timeline: { ...payload.timeline, crowdLevel } } : {}) };
+}
+
 // ── Shared place + refs loader ─────────────────────────────────────────────────
 
 async function loadPlaceGroup(
@@ -477,7 +487,7 @@ router.get("/places/:id/living", asyncHandler(async (req, res) => {
     // keep serving a Live label for hours. Everything else in the cache is served
     // untouched.
     const payload = (await liveLabelsServable(sc)) && !(await releaseEndedAfter(sc, cached)) // nor may a scope that was withdrawn after the card was built
-      ? (cached as any).payload
+      ? withoutEndedReports((cached as any).payload, nowMs) // nor a report that has ended
       : suppressStaleLiveIntel((cached as any).payload);
 
     if (ageMs < ttl) {
@@ -719,5 +729,6 @@ export function livingPayloadForViewer(payload: any, viewerId: string | null | u
 /** Whether a live scope that this stored card may rest on was withdrawn, or lapsed, after the card was built or while it was. */
 function releaseEndedAfter(sc: any, cached: any): Promise<boolean> {
   const claims: any[] = Array.isArray(cached.payload.liveClaims) ? cached.payload.liveClaims : [];
-  return liveReleaseEndedSince(sc, ["crowd.level", ...claims.map((c) => String(c?.claimType))], Date.parse(cached.cached_at));
+  const types = new Set([...(cached.payload.crowdLevel == null ? [] : ["crowd.level"]), ...claims.map((c) => String(c?.claimType))]);
+  return types.size === 0 ? Promise.resolve(false) : liveReleaseEndedSince(sc, [...types], Date.parse(cached.cached_at));
 }

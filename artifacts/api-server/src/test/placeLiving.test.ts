@@ -554,7 +554,7 @@ describe("GET /places/:id/living — cached Live label honours the serve-time ki
       hero:       { imageUrl: null, videoUrl: null },
       rating:     null,
       crowdLevel: "busy",
-      liveClaims: [{ id: "snap-1", claimType: "crowd.level", value: { level: "busy" }, state: "live" }],
+      liveClaims: [{ id: "snap-1", claimType: "crowd.level", value: { level: "busy" }, state: "live", validUntil: hoursAgo(-1) }],
       officialInfo: {},
       timeline:   { slice: "today", posts: [], crowdLevel: "busy", weatherBrief: null },
       generatedAt: hoursAgo(0.1), _placeModeAware: true, // census-media §43: a row written by the mode-aware assembler; one without the key is rebuilt as a miss (postLocationModeRemainingReaders C3)
@@ -577,7 +577,7 @@ describe("GET /places/:id/living — cached Live label honours the serve-time ki
   }
 
   it("serves the cached Live label when Live IS servable (kill switch clear, flags on)", async () => {
-    const res = await get(makeFakeSc({ livingCache: cacheWithLiveLabel(), extraFlags: LIVE_FLAGS_ON }));
+    const res = await get(makeFakeSc({ livingCache: cacheWithLiveLabel(), extraFlags: LIVE_FLAGS_ON, releasedScopes: [{ scope_key: "|crowd.level", promoted_at: hoursAgo(5), expires_at: null, withdrawn_at: null }] }));
     assert.equal(res.status, 200);
     assert.equal(res.headers["x-cache"]?.toLowerCase(), "hit");
     // Not over-stripped: the label survives when Live is still servable.
@@ -630,9 +630,11 @@ describe("GET /places/:id/living — a withdrawn live scope", () => {
   const scope = (withdrawnAt: string | null, claimType = "crowd.level") => ({ scope_key: `|${claimType}`, expires_at: null, withdrawn_at: withdrawnAt });
   const busy = { id: "snap-1", subject_id: PLACE_ID, zone_id: null, claim_type: "crowd.level", value: { level: "busy" }, confidence: 0.9, source_count: 30, observed_at: hoursAgo(0.05), expires_at: hoursAgo(-1), privacy_eligible: true, conflict_state: "none", source_class: "firsthand_unverified", computed_at: hoursAgo(0.05) };
   const cached = { place_id: PLACE_ID, cached_at: hoursAgo(0.5), sparse: false, payload: {
-    placeId: PLACE_ID, sparseMode: false, crowdLevel: "busy", liveClaims: [{ id: "snap-1", claimType: "crowd.level", value: { level: "busy" }, state: "live" }],
+    placeId: PLACE_ID, sparseMode: false, crowdLevel: "busy", liveClaims: [{ id: "snap-1", claimType: "crowd.level", value: { level: "busy" }, state: "live", validUntil: hoursAgo(-1) }],
     timeline: { slice: "today", posts: [], crowdLevel: "busy" }, _placeModeAware: true,
   } };
+  /** The same kind of report is released in another zone, since before the card. */
+  const STILL_RELEASED = { ...scope(null), scope_key: "z1|crowd.level", promoted_at: hoursAgo(5) };
   async function get(opts: Parameters<typeof makeFakeSc>[0]) {
     server = http.createServer(makeApp(makeFakeSc({ extraFlags: LIVE_ON, ...opts })));
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -672,8 +674,26 @@ describe("GET /places/:id/living — a withdrawn live scope", () => {
   it("leaves a stored card alone when the withdrawal is older than the card, or is about another claim", async () => {
     for (const other of [scope(hoursAgo(1)), scope(hoursAgo(0.25), "queue.wait"), { ...scope(null), promoted_at: hoursAgo(1) }, { ...scope(null, "queue.wait"), promoted_at: hoursAgo(0.25) }]) {
       _clearPromotedScopeCache();
-      assert.deepEqual(await get({ livingCache: cached, releasedScopes: [other] }), ["busy", 1, "busy"]);
+      assert.deepEqual(await get({ livingCache: cached, releasedScopes: [other, STILL_RELEASED] }), ["busy", 1, "busy"]);
     }
+  });
+
+  it("is not served when no scope of its kind is released any more, or when the list does not say whether a release has ended", async () => {
+    for (const [why, releasedScopes] of [["the list is empty", []], ["only another kind is released", [{ ...scope(null, "queue.wait"), promoted_at: hoursAgo(5) }]],
+      ["the list was cut off", Array.from({ length: 1000 }, (_, i) => ({ ...STILL_RELEASED, scope_key: `z${i}|crowd.level` }))]] as const) {
+      _clearPromotedScopeCache();
+      assert.deepEqual(await get({ livingCache: cached, releasedScopes: [...releasedScopes] }), [null, 0, null], why);
+    }
+  });
+
+  it("a report that has ended since is not served from a stored card, and the best one that is left gives the crowd", async () => {
+    const report = (level: string, validUntil: string, over: object = {}) => ({ id: level, claimType: "crowd.level", value: { level }, state: "live", validUntil, ...over });
+    const card = (...liveClaims: object[]) => ({ ...cached, payload: { ...cached.payload, liveClaims } });
+    const shown = async (livingCache: object) => { _clearPromotedScopeCache(); return get({ livingCache: livingCache as any, releasedScopes: [STILL_RELEASED] }); };
+    assert.deepEqual(await shown(card(report("busy", hoursAgo(0.1)))), [null, 0, null]);
+    assert.deepEqual(await shown(card(report("busy", hoursAgo(0.1)), report("quiet", hoursAgo(-1)))), ["quiet", 1, "quiet"]);
+    assert.deepEqual(await shown(card(report("busy", hoursAgo(0.1)), report("quiet", hoursAgo(-1), { conflictState: "material" }))), [null, 1, null], "reports that contradict each other give no crowd");
+    assert.deepEqual(await shown({ ...card(report("busy", hoursAgo(-1))), cached_at: hoursAgo(5) }), ["busy", 1, "busy"], "an old card with a report that still holds");
   });
 });
 

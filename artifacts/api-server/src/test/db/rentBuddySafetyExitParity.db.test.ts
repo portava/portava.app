@@ -45,7 +45,7 @@ import { runBuddyRequestSweep } from "../../lib/rentBuddyRequestSweeper.js";
 import { recoverNotificationDispatches } from "../../services/notifications/NotificationDispatch.js";
 import { planMonthlyPayouts } from "../../services/payments/bookingPayments/payouts.js";
 import { supabaseBookingPaymentStore } from "../../services/payments/bookingPayments/supabaseStore.js";
-import { HAVE_DB, LOCAL_DB_URL, atEnd, exec, idList, keepFlags, rows, scalar, seedUser } from "./localDb.js";
+import { HAVE_DB, LOCAL_DB_URL, atEnd, exec, idList, keepFlags, keepOnlyTheseRows, rows, scalar, seedUser } from "./localDb.js";
 import { lit, makeBridge, type Bridge, type BridgeEngine } from "./postgrestSqlBridge.js";
 
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
@@ -101,6 +101,7 @@ const ABOUT_PEOPLE = /:|buddy|buddies|\/me\b|\/me\/|passport|stamps|appeals|paym
 
 before(async () => {
   if (!HAVE_DB) return;
+  keepOnlyTheseRows("universal_stamp_catalog"); // the first award of a stamp makes its entry and a job for its picture, which goes along
   globalThis.fetch = ((input: any, init?: any) =>
     String(input?.url ?? input).startsWith(origin) ? realFetch(input, init) : Promise.reject(new Error("no other computer"))) as typeof fetch;
   https.request = (() => { throw new Error("no other computer"); }) as any;
@@ -165,11 +166,14 @@ function removalOf(booking: string, profile: string, cast: readonly string[]): s
       .map((t) => `DELETE FROM public.${t} WHERE booking_id='${booking}';`),
     `DELETE FROM public.rab_service_plans WHERE anchor='${booking}';`,
     `DELETE FROM public.rent_buddy_monthly_payouts WHERE recipient_ref='acct_${booking}';`,
-    `DELETE FROM public.payment_parties WHERE profile_id IN (${idList(cast)});`, // it would stay without a name when the person goes
+    // A party would stay without a name when the person goes. Its accounts go first: here no foreign key keeps them from losing their owner.
+    `DELETE FROM public.payment_accounts WHERE owner_id IN (SELECT id FROM public.payment_parties WHERE profile_id IN (${idList(cast)}));`,
+    `DELETE FROM public.payment_parties WHERE profile_id IN (${idList(cast)});`,
     "SET LOCAL session_replication_role = origin;",
     `DELETE FROM public.message_threads WHERE id=(SELECT telegraph_thread_id FROM public.rent_buddy_bookings WHERE id='${booking}');`,
     // These keep their booking: no cascade, on purpose.
     ...["rent_buddy_safety_events", "rent_buddy_support_reports", "rent_buddy_policy_flags"].map((t) => `DELETE FROM public.${t} WHERE booking_id='${booking}';`),
+    `DELETE FROM public.rent_buddy_marketplace_analytics_events WHERE user_id IN (${idList(cast)}) OR buddy_id='${profile}';`,
     `DELETE FROM public.rent_buddy_bookings WHERE id='${booking}';`,
     `DELETE FROM public.rent_buddy_profiles WHERE id='${profile}';`,
     `DELETE FROM auth.users WHERE id IN (${idList(cast)});`,

@@ -147,7 +147,7 @@ export interface ExperienceCandidate {
   /** null = hours unknown (UNCERTAIN unless the primitive is always-open); [] = never open. */
   openingWindows?: OpeningWindow[] | null;
   /** Outside a finite review, missing intervals do not prove closure. `hoursUnread`: a review may exist and could not be read — never "no hours", even open-air. */
-  reviewedHours?: ReviewedVenueHours; hoursUnread?: boolean; /** Closed, withheld or merged in the registry, or its review is no longer current (D5-1). */ reviewLapsed?: boolean;
+  reviewedHours?: ReviewedVenueHours; hoursUnread?: boolean; /** Closed, withheld or merged in the registry, or its review is no longer current (D5-1). */ reviewLapsed?: boolean; /** Whether a dangerous crowd was reported there could not be read: never EXECUTABLE. */ crowdUnread?: boolean;
   liveConditions?: LiveConditions | null;
   /** Where it came from: a saved idea, a plan, a pulse fallback. */
   source: string;
@@ -227,7 +227,7 @@ export const EXPERIENCE_REASON_CODES = [
   "EXPERIENCE_HOURS_UNKNOWN",
   "EXPERIENCE_QUEUE_EXCEEDS_WINDOW",
   "EXPERIENCE_CLOSED_LIVE",          // a live closure claim
-  "EXPERIENCE_UNSAFE_DENSITY",
+  "EXPERIENCE_UNSAFE_DENSITY", "EXPERIENCE_CROWD_UNKNOWN", // the second: the warnings could not be read
   "EXPERIENCE_RESERVATION_REQUIRED",
   "EXPERIENCE_ACCESSIBILITY_UNMET",
   "EXPERIENCE_WEATHER_INVALIDATED",
@@ -424,7 +424,7 @@ export function compileExperiences(inputs: CompileInputs): CompileResult {
     }
     if (stayMinutes !== null && stayMinutes < props.idealMinutes) { reasons.push("EXPERIENCE_COMPRESSED"); explanation.push(`${stayMinutes} min of an ideal ${props.idealMinutes}`); }
     if (c.liveConditions?.closure && CLOSED_STATES.has(c.liveConditions.closure)) fail("EXPERIENCE_CLOSED_LIVE", `a live claim says ${c.liveConditions.closure}`);
-    if (c.liveConditions?.crowdLevel === "unsafe_density") fail("EXPERIENCE_UNSAFE_DENSITY", "a live claim says unsafe density");
+    if (c.liveConditions?.crowdLevel === "unsafe_density") fail("EXPERIENCE_UNSAFE_DENSITY", "a live claim says unsafe density"); else if (c.crowdUnread) unsure("EXPERIENCE_CROWD_UNKNOWN", `whether a dangerous crowd was reported at ${c.name} could not be read`);
     if (props.reservationRequired === true) fail("EXPERIENCE_RESERVATION_REQUIRED", `${c.name} requires a reservation and none is held`);
 
     // participants
