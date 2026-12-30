@@ -1229,8 +1229,8 @@ router.get("/posts", async (req, res) => {
       );
     }
 
-    // Step 1b: fetch caller's hidden post IDs before the main LIMIT query so
-    // the DB returns exactly `limit` visible posts (no premature end-of-feed).
+    // Step 1b: fetch caller's hidden post IDs before the main LIMIT query so the DB returns exactly `limit` visible posts (no premature end-of-feed).
+    const apart = await readBlockExclusions(sc, user.id); if (!apart.ok) { sendError(res, "degraded_unavailable", FEED_UNFILTERED); return; } followingIds = followingIds.filter((id) => !apart.ids.has(id)); if (followingIds.length === 0) { res.status(200).json({ posts: [], feed: "following" }); return; } // whatever a stale follow says, a block closes both ways
     const followingHiddenIds: string[] = []; const followingFailed = new FailedSources(req.log, "following feed"); // census-media §47: every read this feed could not make is named in failedSources
     const followingHiddenRead = await readWhole<any>((after, size) => afterKey(
       sc
@@ -1253,8 +1253,8 @@ router.get("/posts", async (req, res) => {
       // newest posts, and the page is the newest of all of these (lib/idParts.ts).
     if (before) q = q.lt("created_at", before);
     if (hidden.first) q = q.not("id", "in", hidden.first); return q; };
-    const browse = (from?: number, to?: number) => readFirstByIds<any>(followingIds, matching, newestFirst(limit, from, to)); // hidden posts the address has no room for are dropped here, and older windows are read until the page is full
-    const { data: postRows, error: postErr, cut }: ReadOn = await (hidden.rest.size === 0 ? browse() : readUntilEnough<any>(browse, async (rows) => rows.filter((post) => !hidden.rest.has(post.id)), { enough: limit, window: limit * 3, most: ROWS_PER_READ - limit * 3 }));
+    const browse = (from?: number, to?: number) => readFirstByIds<any>(followingIds, matching, newestFirst(limit, from, to)); // authors who may not be read now, and hidden posts the address has no room for, are dropped here, and older windows are read until the page is full
+    const { data: postRows, error: postErr, cut }: ReadOn = await readUntilEnough<any>(browse, (rows) => readableNow(sc, user.id, rows.filter((post) => !hidden.rest.has(post.id))), { enough: limit, window: limit * 3, most: ROWS_PER_READ - limit * 3 }); if (!postRows && !postErr) { sendError(res, "degraded_unavailable", FEED_UNFILTERED); return; }
     if (postErr) {
       req.log.error({ err: postErr }, "Failed to load following feed posts");
       sendError(res, "db_error", postErr.message);
@@ -1430,7 +1430,7 @@ router.get("/posts", async (req, res) => {
       return;
     }
   }
-  const [hidden, closed] = leaveOutBoth(new Set(globalHiddenIds), privateAuthorIdSet), named = hidden.rest.size + closed.rest.size === 0; // named: everything to be left out stands in the read
+  const apart = await readBlockExclusions(svc, user.id); if (!apart.ok) { sendError(res, "degraded_unavailable", FEED_UNFILTERED); return; } const [hidden, closed] = leaveOutBoth(new Set(globalHiddenIds), new Set([...privateAuthorIdSet, ...apart.ids])); // a block closes both ways
   const choices = await choicesForRecommendations(svc, user.id), browse = (from?: number, to?: number) => {
   let q = svc
     .from("posts")
@@ -1442,9 +1442,9 @@ router.get("/posts", async (req, res) => {
   if (before) q = q.lt("created_at", before);
   if (hidden.first) q = q.not("id", "in", hidden.first);
   if (closed.first) q = q.not("author_id", "in", closed.first); return pageOf(q, newestFirst(limit, from, to)); };
-  // An app takes a short page as the end: for somebody with choices, and when more is to be left out than the address
-  // of a read has room for (lib/idParts.ts), older windows are read until it is full.
-  const { data, error, cut }: ReadOn = await (named && removesNothing(choices) ? browse() : readUntilEnough<any>(browse, (rows) => keepRecommendations(svc, user.id, rows.filter((post) => !hidden.rest.has(post.id) && !closed.rest.has(post.author_id)), recommendedPost, { choices }), { enough: limit, window: limit * 3, most: ROWS_PER_READ + hidden.rest.size }));
+  // An app takes a short page as the end. Authors who are banned or suspended now, the choices of the reader, and what the address
+  // of a read has no room for (lib/idParts.ts) are left out afterwards, so older windows are read until the page is full.
+  const { data, error, cut }: ReadOn = await readUntilEnough<any>(browse, async (rows) => { const open = await readableNow(svc, user.id, rows.filter((post) => !hidden.rest.has(post.id) && !closed.rest.has(post.author_id))); return open && keepRecommendations(svc, user.id, open, recommendedPost, { choices }); }, { enough: limit, window: limit * 3, most: ROWS_PER_READ + hidden.rest.size }); if (!data && !error) { sendError(res, "degraded_unavailable", FEED_UNFILTERED); return; }
   if (error) {
     req.log.error({ err: error }, "Failed to list posts");
     sendError(res, "db_error", error.message);
@@ -3878,7 +3878,7 @@ async function opensAsThePost(res: any, post: AskedPost, userId: string): Promis
 }
 
 // Declared below so that no cited line above moves; ESM hoists imports.
-import { choicesForRecommendations, keepRecommendations, liftLanguages, readUntilEnough, recommendedPost, removesNothing } from "../lib/recommendationChoices.js"; import { refuseRetainedTripWrite } from "../lib/tripRetainedRecordGuard.js";
+import { choicesForRecommendations, keepRecommendations, liftLanguages, readUntilEnough, recommendedPost } from "../lib/recommendationChoices.js"; import { refuseRetainedTripWrite } from "../lib/tripRetainedRecordGuard.js";
 
 // What an author may do with a post that is not out: one that waits, or that they
 // canceled, goes out by their word; one under review does not.
@@ -3919,3 +3919,8 @@ async function holdsSameBytes(sc: any, path: string, bytes: Buffer): Promise<boo
   const { data, error } = await sc.storage.from(STORAGE_BUCKET).download(path);
   return !error && Boolean(data) && bytes.equals(Buffer.from(await data.arrayBuffer()));
 }
+
+const FEED_UNFILTERED = "Feed privacy filter unavailable";
+
+/** The rows whose author's posts this person may read now, as when one post is opened: nobody banned or suspended. Null: that could not be read. */
+const readableNow = (sc: any, viewerId: string, rows: any[]): Promise<any[] | null> => filterCurrentPostAuthors(sc, viewerId, rows, { throwOnUnavailable: true }).catch(() => null);

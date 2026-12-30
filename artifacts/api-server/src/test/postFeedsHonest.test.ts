@@ -318,3 +318,59 @@ describe("hides and authors (census-media §47)", () => {
     assert.ok((r.body.failedSources ?? []).includes("profiles"), JSON.stringify(r.body.failedSources));
   });
 });
+
+/** PF17 a block closes both lists both ways. PF18 nothing of a banned or suspended author. PF19 blocks or accounts unread: 503, never the unfiltered page. PF20 who is left out does not make the page short. */
+describe("who may be in the lists: the same as when one post is opened", () => {
+  const LISTS = ["/posts", "/posts?feed=following"];
+  const id = (n: number) => `22222222-0000-4000-a000-${String(n).padStart(12, "0")}`;
+  /** The seed with more people whom the viewer follows, and one post of each. */
+  function withPeople(states: Record<string, unknown[]>, over: Partial<FakeFeedDbSpec> = {}) {
+    const spec = seed(over);
+    for (const person of Object.keys(states)) {
+      spec.tables.profiles.push({ id: person, handle: `h${person.slice(-2)}`, is_private: false, passport_visibility: "public", account_status: "active", user_account_states: states[person] });
+      spec.tables.user_follows.push({ follower_id: VIEWER, following_id: person });
+    }
+    spec.tables.posts = [post(P1), ...Object.keys(states).map((person, i) => post(id(i + 1), { author_id: person, created_at: `2026-09-1${i}T00:00:00Z` }))];
+    return spec;
+  }
+  const shown = async (path: string) => { const r = await get(path); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.posts.map((p: any) => p.author_id); };
+
+  for (const path of LISTS) {
+    it(`PF17 — ${path}: a block closes the list both ways`, async () => {
+      const spec = withPeople({ [uid(1)]: [], [uid(2)]: [], [uid(3)]: [] });
+      spec.tables.blocks = [{ blocker_id: VIEWER, blocked_id: uid(1) }, { blocker_id: uid(2), blocked_id: VIEWER }, { blocker_id: uid(3), blocked_id: uid(1) }];
+      use(spec);
+      assert.deepEqual(await shown(path), [uid(3), AUTHOR], "a block between two others changes nothing for this reader");
+    });
+
+    it(`PF18 — ${path}: nothing of an author who is banned, suspended or closed now`, async () => {
+      const spec = withPeople({
+        [uid(1)]: [{ state: "banned", expires_at: null }],
+        [uid(2)]: [{ state: "suspended", expires_at: "2999-01-01T00:00:00Z" }],
+        [uid(3)]: [{ state: "suspended", expires_at: "2026-01-01T00:00:00Z" }],
+        [uid(4)]: [],
+      });
+      spec.tables.profiles.find((p) => p.id === uid(4))!.account_status = "deactivated";
+      use(spec);
+      assert.deepEqual(await shown(path), [uid(3), AUTHOR], "an ended suspension opens the posts again");
+    });
+
+    it(`PF19 — ${path}: blocks or the authors' accounts unread → 503`, async () => {
+      const unread: NonNullable<FakeFeedDbSpec["failReads"]>[] = [{ blocks: true }, { profiles: (q) => q.select.startsWith("id,is_private,account_status") }];
+      for (const failReads of unread) {
+        use(withPeople({ [uid(1)]: [] }, { failReads }));
+        const r = await get(path);
+        assert.equal(r.status, 503, JSON.stringify(r.body));
+        assert.match(JSON.stringify(r.body), /Feed privacy filter unavailable/, "the list refused, not the sign-in before it");
+      }
+    });
+
+    it(`PF20 — ${path}: a page is full although the newest authors are left out`, async () => {
+      const spec = withPeople(Object.fromEntries(Array.from({ length: 9 }, (_, i) => [uid(i + 1), i < 7 ? [{ state: "banned", expires_at: null }] : []])));
+      // The seven newest are of banned people, more than one window (three pages of 2) holds.
+      spec.tables.posts = spec.tables.posts.map((p): Record<string, any> => ({ ...p, created_at: `2026-09-${String(29 - [P1, ...Array.from({ length: 9 }, (_, i) => id(i + 1))].indexOf(p.id)).padStart(2, "0")}T00:00:00Z` })).filter((p) => p.id !== P1);
+      use(spec);
+      assert.deepEqual(await shown(`${path}${path.includes("?") ? "&" : "?"}limit=2`), [uid(8), uid(9)]);
+    });
+  }
+});

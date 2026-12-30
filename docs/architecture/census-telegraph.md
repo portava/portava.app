@@ -14150,7 +14150,7 @@ re-checked, when, and what is not.
 ### 90.1 The defect, re-verified on `895f6dddc`
 
 - A thread video was a thumbnail whose tap opened a full-screen `Modal` OWNED BY THE BUBBLE, holding the shared
-  `expo-av` player (the bubble's `handleVideoPress` and its `<Modal>` on main). The bubble is a row of an inverted `FlatList` in both
+  `expo-av` player (the bubble's `handleVideoPress` and its `<Modal>` on main). The bubble is a row of a `FlatList` (corrected 2026-12-30: not an inverted one) in both
   thread screens; a list that virtualises the row away unmounts the bubble, and the Modal and the player with it.
   Nothing anywhere in the client could play a video outside the row that held it: no picture-in-picture, no
   mini-player, no `expo-video` (only `expo-video-thumbnails`), no `allowsPictureInPicture`. The row's N was accurate.

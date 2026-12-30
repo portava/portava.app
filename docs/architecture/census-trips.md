@@ -9165,7 +9165,7 @@ decision rather than a judgement:
 | TR33 · TR92 · TR93 | a foreign key or a reconciliation table for `trip_plan_items.source_id` | 2770 adds `place_id uuid` with **no** FK and says in its own comment that this is deliberate; no reconciliation table exists in any migration |
 | TR77 | a migration adding `trips.current_stage_id` and `trips.home_timezone` | both tokens still have **zero** occurrences across every `.ts` and `.sql` under `artifacts/api-server/src/`, re-counted here |
 | TR152 | a subgroup column on a transport segment | `2782_trip_transport_segments.sql`'s CREATE TABLE has no `subgroup_id`; the only `subgroup` in the file is a kernel-family assertion |
-| TR173 | re-scoping the Locate-My-Friends session from a `route_plans.id` to a trip, plus `locate_friends_enabled` | §70.4 already corrected this row's deployment claim; the flag and the re-scope remain |
+| TR173 | re-scoping the Locate-My-Friends session from a `route_plans.id` to a trip, plus `locate_friends_enabled` | §70.4 already corrected this row's deployment claim; corrected 2026-12-30: the re-scope does not remain. A session names the kind of its group, and a trip is one of the kinds, with its own check of who is on it (`artifacts/api-server/src/routes/locateFriends.ts:144#trip: async (sc, tripId, userId)`); a route plan is only another kind. Whether `locate_friends_enabled` is on belongs to the deployment, not to the code |
 | TR229 | 2782 applied — **the code half is DONE**, by §70.5's `segmentAwareEstimator`, with a byte-identical decision-diff golden | nothing was built here; §70.5 already argued this row is OWNER in all but the label |
 | TR256 | an ANCHOR object — schema — and the projection over it | §69.1 already distinguished 2610's map anchor from §14.1's private one; nothing in 2764–2796 adds the latter |
 | TR261 · TR437 | deleting `route_plans`' second optimizer, which may only happen after the gate is flipped | `services/routeOptimizer.ts` still serves route plans NOT attached to a trip, and the gate is FALSE, so the deletion would remove a live surface |
@@ -9675,7 +9675,7 @@ recount reproduces §76.3 exactly: **OWNER 102 · BOTH 24 · BRANCH 0 · NEITHER
 | --- | --- | --- |
 | code-actionable now | none — BRANCH is 0 (§73.1, held by §74 and §76) | 0 |
 | built; awaits a hosted apply, a flag or production evidence | the 102 OWNER rows; TR116, TR150, TR153, TR290 (§75's code half); TR229 (§70.5); TR174 | 108 |
-| owner decision | TR1, TR435 (`APPEAL_RESTORE_SEMANTICS`); TR128, TR267, TR341, TR412 (Routes API key and spend); TR261, TR437 (deleting `route_plans`' optimizer after the gate flip); TR173 (`locate_friends_enabled` and the re-scope) | 9 |
+| owner decision | TR1, TR435 (`APPEAL_RESTORE_SEMANTICS`); TR128, TR267, TR341, TR412 (Routes API key and spend); TR261, TR437 (deleting `route_plans`' optimizer after the gate flip); TR173 (`locate_friends_enabled` and the re-scope; corrected 2026-12-30: the re-scope is not open, see TR173 in §75.6) | 9 |
 | needs a schema change, then the owner's apply | TR33, TR92, TR93, TR77, TR152, TR256, TR378, TR408, TR425, TR440 | 10 |
 | external | TR176, TR178, TR340 (N: map tiles, Bluetooth proximity, relay metadata); TR427 (NEITHER) | 4 |
 
@@ -10311,7 +10311,7 @@ a private item's source id owner-only, so each refusal told the caller where tha
 helper now decides what is a duplicate:
 `artifacts/api-server/src/server/trips/privateAnchorShares.ts:307#export async function findVisibleSourcedPlanItem(`
 — the first live item carrying the source that the caller may see (public, their own, or shared with them while
-sharing is on, through `canSeePlanItemLocation`); otherwise the caller's own item is added as far as the database allows it (2026-12-28: without 4480 it keeps one live item per trip and source, whoever made it; with 4480 a private item for an event, a meetup or a place keeps nobody else's out), and an unreadable read still
+sharing is on, through `canSeePlanItemLocation`); otherwise the caller's own item is added as far as the database allows it (2026-12-28: without 4480 it keeps one live item per trip and source, whoever made it; with 4480 a private item for an event, a meetup, a place or (corrected 2026-12-30: since 2026-12-29) a hidden gem keeps nobody else's out), and an unreadable read still
 refuses. The doors:
 `artifacts/api-server/src/routes/plan.ts:74#findVisibleSourcedPlanItem(client, tripId, user.id, "meetup", meetupId)`,
 `artifacts/api-server/src/routes/plan.ts:180#findVisibleSourcedPlanItem(client, tripId, user.id, "place", placeId)`,
