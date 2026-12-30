@@ -5,12 +5,16 @@ SET LOCAL lock_timeout = '3s';
 DO $guard$
 DECLARE f oid := to_regprocedure('public.rab_decide_application(uuid,jsonb,jsonb)');
 BEGIN
-  IF f IS NULL OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=f) NOT IN ('b6331d703ea201f429b1e95ea184026e')
+  IF f IS NULL OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=f) NOT IN ('1162a71dde8e05d0392ba27d0f5fb910')
     OR (SELECT count(*) FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname='rab_decide_application')<>1 THEN
     RAISE EXCEPTION 'Unrecognized Buddy decision function. Check 4485 and subsequent changes.';
   END IF;
-  IF EXISTS (SELECT FROM public.schema_migration_ledger WHERE filename='4485_rab_application_decision.sql'
-      AND checksum IS DISTINCT FROM 'c1e3214061461cce1fe0f4668359964de2ec81ba730176890595fe41df246483') THEN
+  IF NOT EXISTS (SELECT FROM pg_proc WHERE oid=f AND NOT prosecdef AND provolatile='v'
+      AND proconfig=ARRAY['search_path=pg_catalog, public'] AND proowner='postgres'::regrole) THEN
+    RAISE EXCEPTION 'Unexpected Buddy decision owner, security, volatility or search path';
+  END IF;
+  IF NOT EXISTS (SELECT FROM public.schema_migration_ledger WHERE filename='4485_rab_application_decision.sql'
+      AND checksum='c1e3214061461cce1fe0f4668359964de2ec81ba730176890595fe41df246483' FOR SHARE) THEN
     RAISE EXCEPTION 'The receipt for 4485 does not match the approved source';
   END IF;
 END $guard$;
@@ -94,7 +98,10 @@ BEGIN
     RAISE EXCEPTION 'POSTCONDITION FAILED (Buddy decision notices): the function was not written as expected';
   END IF;
   IF EXISTS (SELECT FROM pg_proc f CROSS JOIN LATERAL aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) g
-       WHERE f.oid='public.rab_decide_application(uuid,jsonb,jsonb)'::regprocedure AND g.grantee NOT IN (f.proowner,'service_role'::regrole::oid))
+       WHERE f.oid='public.rab_decide_application(uuid,jsonb,jsonb)'::regprocedure
+       AND (g.grantee NOT IN (f.proowner,'service_role'::regrole::oid) OR (g.grantee='service_role'::regrole AND g.is_grantable)))
+     OR has_function_privilege('anon','public.rab_decide_application(uuid,jsonb,jsonb)','EXECUTE')
+     OR has_function_privilege('authenticated','public.rab_decide_application(uuid,jsonb,jsonb)','EXECUTE')
      OR NOT has_function_privilege('service_role','public.rab_decide_application(uuid,jsonb,jsonb)','EXECUTE') THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (Buddy decision notices): the server, and only the server, may run the function';
   END IF;

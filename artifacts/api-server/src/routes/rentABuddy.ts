@@ -10582,7 +10582,7 @@ const rejectedMeanwhile = (before: any, page: any): boolean => page?.status === 
   && (before?.status !== "rejected" || (before.admin_status !== "rejected" && page.admin_status === "rejected"));
 
 /** What 4485 read in one moment. It writes only while all of it is still so. */
-type ApplicationState = { application: any; page: any | null; recorded: boolean };
+type ApplicationState = { application: any; page: any | null; recorded: boolean; notice_version?: number };
 /** `late`: the administrator has not seen the decision that is stored. */
 type ApplicationPress = { status: string; notes: string | null; categories: unknown; seen: unknown; late: boolean };
 /** What a press does: `decide` the application gets the decision, `page` what the page gets, `record` it is a decision of its own. */
@@ -10644,7 +10644,7 @@ async function decideInOneStep(res: any, client: any, adminId: string, appId: st
   let app = read, before: any | null | undefined;
   for (let tries = 0; tries < 5; tries += 1) {
     const now = await callDecision(client, "rab_decide_application", { p_application: appId });
-    if (!now) return false;
+    if (!now) return tries === 0 ? false : deferDecision(res);
     if (now.error) { sendError(res, "db_error", now.error.message); return true; }
     const state = now.data.state as ApplicationState | undefined;
     if (!state) { res.status(404).json({ error: "not_found" }); return true; }
@@ -10656,13 +10656,13 @@ async function decideInOneStep(res: any, client: any, adminId: string, appId: st
     app = state.application;
     const step = applicationStep(state, press, before);
     if (step.refusal !== undefined) { sendError(res, step.invalid ? "invalid_payload" : "conflict", step.refusal); return true; }
+    if (needsNoticeUpgrade(state, press, step)) return deferDecision(res);
     if (before === undefined) before = state.page;
     const tells = app.status !== press.status || await toldNobody(client, appId, app); // read before anything is written
-
     if (step.decide || step.page || !state.recorded) {
       const held = await callDecision(client, "rab_decide_application", { p_application: appId, p_seen: state,
         p_decision: { admin_id: adminId, status: press.status, notes: press.notes, decide: step.decide, page: step.page, record: step.record } });
-      if (!held) return false;
+      if (!held) return deferDecision(res);
       if (held.error) { sendError(res, "db_error", held.error.message); return true; }
       if (held.data.outcome !== "stored") continue; // somebody was faster: nothing was written, and it is looked at again
     }
@@ -10676,6 +10676,24 @@ async function decideInOneStep(res: any, client: any, adminId: string, appId: st
   sendError(res, "conflict", PAGE_BUSY);
   return true;
 }
+
+function deferDecision(res: Response): true {
+  sendPreconditionUnavailable(res, "This change could not be saved during an upgrade. Please try again later.");
+  return true;
+}
+
+/**
+ * Original 4485 restamps an unchanged decision when saving a note. It also dates a
+ * missing record at the time of repair, hiding an undelivered notice on retry.
+ * The capability travels inside p_seen so a reversal before the write returns
+ * "changed" and we check again. Never split one of these writes across requests.
+ */
+function needsNoticeUpgrade(state: ApplicationState, press: ApplicationPress, step: Extract<ApplicationStep, { decide: boolean }>): boolean {
+  if (state.notice_version === 1 || state.application.status !== press.status) return false;
+  const repairsPage = press.status !== "under_review" && !state.recorded && !!state.application.reviewed_at && !!step.page?.status;
+  return step.decide || repairsPage;
+}
+
 import { derivedUuid } from "../services/memory/memoryIdentity.js";
 import { callDecision } from "../lib/decisionFunction.js"; // at the foot: every cited line above keeps its number
 

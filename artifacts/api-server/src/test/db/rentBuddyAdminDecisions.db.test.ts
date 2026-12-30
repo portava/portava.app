@@ -1,11 +1,11 @@
 /**
  * What an administrator decides about Rent a Buddy is what holds afterwards: applications, pages, the city rollout, reviews,
  * packages, launch controls, city restrictions, limits, risk and support reports. Over HTTP through the real routes and
- * PostgreSQL, on two structures:
+ * PostgreSQL, on three separate copies:
  *
  *   without 4482 and 4485   a copy of the database this suite is given, with both taken out where they are installed
- *   with them               every check as well. 4485 stores the decision about an application in one step: the statement
- *                           of that step then stands for each of the three writes it holds
+ *   original 4485           4482 and the recorded 4485 alone
+ *   companion               both migrations and the isolated notice proposal
  *
  * `during` lets a second request finish at the moment the first one is about to send the named statement, after everything
  * it has read. Nothing waits for a clock. PostgREST is postgrestSqlBridge. Synthetic people; the copies are dropped afterwards.
@@ -101,13 +101,37 @@ async function settled(): Promise<void> {
   for (let quiet = 0; quiet < 50;) { await new Promise((ok) => setTimeout(ok, 1)); quiet = busy === 0 ? quiet + 1 : 0; }
 }
 
-async function open(copy: string, withMigration: boolean): Promise<void> {
+const schemas = {
+  legacy: "without 4482 and 4485",
+  original: "with 4482 and original 4485 alone",
+  companion: "with 4482, 4485 and the notice companion",
+} as const;
+type Schema = keyof typeof schemas;
+const receipt4485 = "4485_rab_application_decision.sql";
+const digest4485 = "c1e3214061461cce1fe0f4668359964de2ec81ba730176890595fe41df246483";
+const originalBody = "5489548ec7d41522c84aa07d578a4321";
+const companionBody = "1162a71dde8e05d0392ba27d0f5fb910";
+const bodyDigest = () => scalar("SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.rab_decide_application(uuid,jsonb,jsonb)')");
+
+async function open(copy: string, schema: Schema): Promise<void> {
+  const withMigration = schema !== "legacy";
   onServer(`DROP DATABASE IF EXISTS "${copy}" WITH (FORCE)`);
   onServer(`CREATE DATABASE "${copy}" TEMPLATE "${pressedPostgresServer(LOCAL_DB_URL).pathname.slice(1)}"`);
   useDatabase(urlOf(copy));
   if (withMigration !== installed()) run(withMigration ? MIGRATION : ROLLBACK);
   if (withMigration !== inOneStep()) run(withMigration ? DECISION : DECISION_UNDO);
-  if (withMigration) run(NOTICE_UPDATE);
+  assert.equal(createHash("sha256").update(DECISION).digest("hex"), digest4485);
+  assert.equal(bodyDigest(), withMigration ? originalBody : null);
+  if (withMigration) {
+    // The disposable seed may be built without a ledger. Never overwrite a conflicting receipt.
+    exec(`INSERT INTO schema_migration_ledger(filename,checksum,applied_by,notes)
+      VALUES('${receipt4485}','${digest4485}','ci','synthetic Buddy test fixture') ON CONFLICT DO NOTHING`);
+    assert.equal(scalar(`SELECT checksum FROM schema_migration_ledger WHERE filename='${receipt4485}'`), digest4485);
+  }
+  if (schema === "companion") {
+    run(NOTICE_UPDATE);
+    assert.equal(bodyDigest(), companionBody);
+  }
   setFlag("rent_buddy_enabled", true); setFlag("trust_engine_enabled", true); setFlag("COMPASS_ENABLED", true);
   exec(`DELETE FROM rent_buddy_launch_controls; INSERT INTO rent_buddy_launch_controls(enabled,require_id_verification,require_phone_verification) VALUES(true,false,false)`);
   pool = new pg.Pool({ connectionString: urlOf(copy), max: 8 });
@@ -463,8 +487,14 @@ function applications() {
   });
 }
 
-/** Who hears of a decision: it follows from what is stored and what the person heard last, not from what a press still had to write. */
-function news() {
+function upgradeRequired(answer: Answer) {
+  assert.deepEqual([answer.status, answer.body.error, answer.body.retryable], [503, "precondition_unavailable", true], got(answer));
+  assert.match(answer.body.message, /upgrade/);
+}
+
+/** Who hears of a decision depends on what is stored and what the person heard last. */
+function news(schema: Schema) {
+  const changedNote = schema === "original" ? upgradeRequired : ok;
   const long = (a: ReturnType<typeof application>) => exec(`UPDATE notifications SET created_at=created_at-interval '3 days' WHERE user_id='${a.user}'; UPDATE trust_events SET created_at=created_at-interval '3 days' WHERE user_id='${a.user}'`);
   it("a decision whose answer was lost is told by the next press, once", async () => {
     for (const status of ["approved", "rejected"] as const) for (const table of inOneStep() ? HELD.slice(0, 1) : HELD.slice(0, 2)) {
@@ -480,6 +510,21 @@ function news() {
       const a = application(); ok(await a.apply());
       assert.equal((await losing(saved("rent_buddy_profiles"), () => a.underBuddies(word))).status, 500); await settled(); assert.deepEqual(a.heard(), []);
       ok(await a.underBuddies(word), await a.underBuddies(word, {}, admin)); await settled(); assert.deepEqual(a.heard(), [heard], `${word} under Buddies`);
+    }
+  });
+  it("an identical note on a retry keeps the first reviewer and delivers the missing decision once", async () => {
+    for (const status of ["approved", "rejected", "under_review"]) {
+      const a = application(), press = (who: string) => a.decide({ status, reviewNotes: "Already checked." }, who);
+      const review = () => one<Row>(`SELECT reviewed_by,reviewed_at::text,review_notes FROM rent_buddy_applications WHERE id='${a.id}'`);
+      assert.equal((await losing(saved("rent_buddy_applications"), () => press(admin))).status, 500);
+      const was = review();
+      assert.equal(was.reviewed_by, admin);
+      assert.equal(was.review_notes, "Already checked.");
+      assert.ok(was.reviewed_at);
+      ok(await press(admin2), await press(admin));
+      await settled();
+      assert.deepEqual([review(), actions(a.id), a.heard(), a.trusted()],
+        [was, 1, status === "under_review" ? [] : [status], status === "approved" ? 1 : 0], status);
     }
   });
   it("a notice that could not be stored comes with the next press", async () => {
@@ -522,7 +567,9 @@ function news() {
   });
   it("a rejection that was overtaken is not told by pressing it again", async () => {
     const a = application(); ok(await a.apply(), await a.decide({ status: "rejected" })); await settled(); ok(await a.underBuddies("approve")); await settled();
-    ok(await a.decide({ status: "rejected" }), await a.decide({ status: "rejected", reviewNotes: "As I said." }, admin2), await a.decide({ status: "rejected" })); await settled();
+    ok(await a.decide({ status: "rejected" }));
+    changedNote(await a.decide({ status: "rejected", reviewNotes: "As I said." }, admin2));
+    ok(await a.decide({ status: "rejected" })); await settled();
     assert.deepEqual([a.page()!.status, a.heard()], ["active", ["rejected", "approved"]]);
     const b = application(); ok(await b.decide({ status: "approved" })); await settled(); ok(await b.apply({ categories: ["city", "food"] }));
     assert.equal((await losing(saved("rent_buddy_applications"), () => b.decide({ status: "rejected" }))).status, 500); ok(await b.decide({ status: "rejected" }), await b.decide({ status: "rejected" })); await settled();
@@ -540,10 +587,16 @@ function news() {
       exec(`UPDATE rent_buddy_applications SET reviewed_by='${admin}',reviewed_at=now()-interval '300 days',updated_at=now()-interval '300 days' WHERE id='${a.id}'; INSERT INTO rent_buddy_waitlist(user_id,city,status) VALUES('${waits}','${b.city}','active')`);
       if (recorded) exec(`INSERT INTO rent_buddy_admin_actions(admin_id,target_type,target_id,action,created_at) VALUES('${admin}','application','${a.id}','status_changed_to_${status}',now()-interval '300 days')`);
       const decision = () => one<Row>(`SELECT reviewed_by,reviewed_at::text FROM rent_buddy_applications WHERE id='${a.id}'`), was = decision(), press = (body: Row = {}) => a.decide({ status, seenStatus: status, ...body }, admin2);
-      ok(await press(noted ? { reviewNotes: "Still the same." } : {})); await settled(); ok(await press(), await press()); await settled();
+      const blocked = noted && schema === "original";
+      if (noted) changedNote(await press({ reviewNotes: "Still the same." }));
+      else ok(await press());
+      await settled();
+      if (blocked) assert.deepEqual([decision(), actions(a.id), a.heard(), a.trusted()], [was, Number(recorded), [], 0], why);
+      ok(await press(), await press()); await settled();
       for (const who of [admin, admin2]) ok(await a.underBuddies(status === "approved" ? "approve" : "reject", {}, who)); await settled();
       assert.deepEqual([a.heard(), a.trusted(), scalar(`SELECT count(*) FROM notifications WHERE user_id='${waits}'`)], [[], 0, "0"], why);
-      assert.deepEqual([decision(), scalar(`SELECT review_notes FROM rent_buddy_applications WHERE id='${a.id}'`), actions(a.id)], [was, noted ? "Still the same." : null, noted && (recorded || inOneStep()) ? 2 : 1], `${why}: who decided, and when, stays`);
+      const savedNote = noted && !blocked;
+      assert.deepEqual([decision(), scalar(`SELECT review_notes FROM rent_buddy_applications WHERE id='${a.id}'`), actions(a.id)], [was, savedNote ? "Still the same." : null, savedNote && (recorded || inOneStep()) ? 2 : 1], `${why}: who decided, and when, stays`);
     }
   });
   it("a decision whose answer was lost is told by the next press, also when that comes days later or brings a note", async () => {
@@ -552,7 +605,10 @@ function news() {
       const at = new Date(Date.now() - 3 * 864e5).toISOString(), h = createHash("sha256").update(`rent_buddy_admin_action:application:${a.id}:status_changed_to_${status}:${Date.parse(at)}`).digest("hex");
       exec(`DELETE FROM notifications WHERE user_id='${a.user}'; DELETE FROM trust_events WHERE user_id='${a.user}'; UPDATE rent_buddy_applications SET reviewed_at='${at}' WHERE id='${a.id}';
         UPDATE rent_buddy_admin_actions SET created_at='${at}',id='${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}' WHERE target_id='${a.id}'`);
-      ok(await a.decide({ status, ...body }), await a.decide({ status }, admin2)); await settled();
+      const answer = await a.decide({ status, ...body });
+      if (body.reviewNotes) changedNote(answer);
+      else ok(answer);
+      ok(await a.decide({ status }, admin2)); await settled();
       assert.deepEqual([a.heard(), a.trusted()], [[status], status === "approved" ? 1 : 0], JSON.stringify([status, body]));
     }
   });
@@ -561,7 +617,11 @@ function news() {
       const a = application(), why = JSON.stringify([waits, word, lost]); ok(await a.apply());
       ok(waits ? await a.underBuddies("reject") : await a.decide({ status: "rejected" })); await settled(); long(a); assert.deepEqual(a.heard(), ["rejected"]);
       ok(await a.underBuddies(word)); await settled(); assert.equal(a.page()!.status, "active");
-      if (!waits) { ok(await a.decide({ status: "rejected" }), await a.decide({ status: "rejected", reviewNotes: "As I said." })); await settled(); assert.deepEqual([a.page()!.status, a.heard()], ["active", ["rejected"]], `${why}: the page stays open`); }
+      if (!waits) {
+        ok(await a.decide({ status: "rejected" }));
+        changedNote(await a.decide({ status: "rejected", reviewNotes: "As I said." }));
+        await settled(); assert.deepEqual([a.page()!.status, a.heard()], ["active", ["rejected"]], `${why}: the page stays open`);
+      }
       if (lost) assert.equal((await losing(saved("rent_buddy_profiles"), () => a.underBuddies("reject"))).status, 500);
       ok(await a.underBuddies("reject"), await a.underBuddies("reject", {}, admin)); await settled();
       assert.deepEqual([a.page()!.status, a.heard()], ["rejected", ["rejected", "rejected"]], why);
@@ -602,7 +662,9 @@ function news() {
     for (const earlier of [false, true]) {
       const a = application(); ok(await a.apply()); if (earlier) { ok(await a.decide({ status: "rejected" })); await settled(); ok(await a.apply()); }
       ok(await a.underBuddies("reject")); await settled(); const heard = a.heard(); assert.deepEqual(heard, earlier ? ["rejected", "rejected"] : ["rejected"]);
-      ok(await a.decide({ status: "under_review" }), await a.decide({ status: "under_review", reviewNotes: "Once more." })); assert.equal(a.page()!.status, "rejected");
+      ok(await a.decide({ status: "under_review" }));
+      changedNote(await a.decide({ status: "under_review", reviewNotes: "Once more." }));
+      assert.equal(a.page()!.status, "rejected");
       ok(await a.underBuddies("reject"), await a.decide({ status: "rejected" }), await a.decide({ status: "rejected" }, admin2), await a.underBuddies("reject", {}, admin)); await settled();
       assert.deepEqual([a.page()!.status, a.heard()], ["rejected", heard], `rejected earlier: ${earlier}`);
     }
@@ -913,7 +975,7 @@ function news() {
 }
 
 /** With 4485: the decision, the page and the record are stored together, or not at all. */
-function oneStep() {
+function oneStep(companion: boolean) {
   const all = (a: ReturnType<typeof application>) => rows(`SELECT to_jsonb(a) AS app,(SELECT to_jsonb(p) FROM rent_buddy_profiles p WHERE p.user_id=a.user_id) AS page,
     (SELECT jsonb_agg(r ORDER BY r.id) FROM rent_buddy_admin_actions r WHERE r.target_id=a.id::text) AS records FROM rent_buddy_applications a WHERE a.id='${a.id}'`)[0];
   const records = (a: ReturnType<typeof application>) => rows(`SELECT admin_id,action,notes FROM rent_buddy_admin_actions WHERE target_id='${a.id}' ORDER BY created_at,id`);
@@ -979,7 +1041,18 @@ function oneStep() {
     const [late, quick] = await during(wrote("rent_buddy_applications"), () => only("city", admin), () => only("food", admin2));
     ok(quick); conflict(late, /other categories/); assert.deepEqual([a.page()!.categories, records(a).length], [["food"], 1]);
   });
-  it("an approval from before without its page is finished by the next press, with the words of whoever made it, once", async () => {
+  if (!companion) it("original 4485 refuses a repair that could lose its notice, with or without a note", async () => {
+    for (const page of ["missing", "pending"] as const) {
+      const a = before(page), was = all(a);
+      for (const who of [admin2, admin]) {
+        upgradeRequired(await a.decide({ status: "approved" }, who));
+        upgradeRequired(await a.decide({ status: "approved", reviewNotes: "I agree." }, who));
+      }
+      await settled();
+      assert.deepEqual([all(a), a.heard(), a.trusted()], [was, [], 0]);
+    }
+  });
+  if (companion) it("an approval from before without its page is finished by the next press, with the words of whoever made it, once", async () => {
     for (const page of ["missing", "pending"] as const) for (const seen of SEEN) for (const only of [undefined, ["food"]]) {
       const a = before(page), press = (who: string) => a.decide({ status: "approved", ...seen, ...(only ? { approvedCategories: only } : {}) }, who), why = JSON.stringify([page, seen, only]);
       ok(...await during(saved("rent_buddy_profiles"), () => press(admin), () => press(admin2)), await press(admin2)); await settled();
@@ -988,7 +1061,7 @@ function oneStep() {
     const a = before("missing"); ok(await a.decide({ status: "approved", reviewNotes: "I agree." }, admin2));
     assert.deepEqual(records(a), [first(), entry(admin2, "approved", "I agree.")], "words of their own are a decision of their own, and the first one is not lost");
   });
-  it("an approval from before that is finished now is news, also when the answer to that press was lost", async () => {
+  if (companion) it("an approval from before that is finished now is news, also when the answer to that press was lost", async () => {
     for (const page of ["missing", "pending"] as const) {
       const a = before(page), press = (who: string) => a.decide({ status: "approved" }, who); assert.equal((await losing(saved("rent_buddy_profiles"), () => press(admin))).status, 500); await settled(); assert.deepEqual(a.heard(), []);
       ok(await press(admin2), await press(admin)); await settled(); assert.deepEqual([a.page()!.status, records(a), a.heard(), a.trusted()], ["active", [first()], ["approved"], 1], page);
@@ -1025,6 +1098,12 @@ function oneStep() {
       ok(await a.decide({ status: "approved", approvedCategories: ["city"], ...seen }, admin2)); assert.deepEqual([a.page()!.status, records(a)], ["active", [first()]]);
     }
     const a = before("pending"), open = (who: string) => a.decide({ status: "approved", seenStatus: "approved" }, who); ok(await underBuddies(a, "reject"));
+    if (!companion) {
+      const was = all(a);
+      upgradeRequired(await open(admin));
+      assert.deepEqual(all(a), was);
+      return;
+    }
     ok(...await during(saved("rent_buddy_profiles"), () => open(admin), () => open(admin2)), await open(admin));
     assert.deepEqual([a.page()!.status, records(a)], ["active", [first(), entry(admin2, "approved")]], "opening a page that a colleague rejected is a decision of its own");
   });
@@ -1529,8 +1608,12 @@ function migration(withMigration: boolean) {
 
 // ── 4485 itself ──────────────────────────────────────────────────────────────
 
-function decisionUpdate() {
-  const known = "public.rab_decide_application(uuid,jsonb,jsonb)", stored = () => scalar(`SELECT md5((SELECT string_agg(a::text,'' ORDER BY id) FROM rent_buddy_applications a)||(SELECT string_agg(p::text,'' ORDER BY id) FROM rent_buddy_profiles p)||(SELECT string_agg(r::text,'' ORDER BY id) FROM rent_buddy_admin_actions r))`);
+function decisionUpdate(companion: boolean) {
+  const known = "public.rab_decide_application(uuid,jsonb,jsonb)";
+  const stored = () => scalar(`SELECT md5(jsonb_build_array(
+    (SELECT jsonb_agg(a ORDER BY id) FROM rent_buddy_applications a),
+    (SELECT jsonb_agg(p ORDER BY id) FROM rent_buddy_profiles p),
+    (SELECT jsonb_agg(r ORDER BY id) FROM rent_buddy_admin_actions r))::text)`);
   const decided = (a: ReturnType<typeof application>) => actions(a.id, "status_changed_to_approved");
   it("a suspended page inserted after the state comparison wins over an earlier approval", async () => {
     const a = application();
@@ -1538,7 +1621,7 @@ function decisionUpdate() {
     const writer = new pg.Client(db), creator = new pg.Client(db);
     // Pause the real decision in this disposable copy just after it has seen no page.
     // Waiting before the comparison would exercise only the ordinary stale-state check.
-    const text = /CREATE OR REPLACE FUNCTION[^]*?\nEND\n\$\$;/.exec(NOTICE_UPDATE)![0];
+    const text = /CREATE OR REPLACE FUNCTION[^]*?\nEND\n\$\$;/.exec(companion ? NOTICE_UPDATE : DECISION)![0];
     const compared = "IF state<>p_seen THEN RETURN jsonb_build_object('outcome','changed'); END IF;";
     assert.ok(text.includes(compared));
     await writer.connect();
@@ -1575,7 +1658,71 @@ function decisionUpdate() {
       exec(text);
     }
   });
-  it("the notice change preserves the recorded source, decisions and grants and can be reversed", () => {
+  if (companion) it("a reversal between read and write refuses the note and a retry after upgrade saves it once", async () => {
+    const b = buddy(), a = application(b.user, "approved", b.city), waits = person("decidewaits");
+    real(a.user);
+    exec(`UPDATE rent_buddy_applications SET reviewed_by='${admin}',reviewed_at=now()-interval '300 days' WHERE id='${a.id}';
+      INSERT INTO rent_buddy_waitlist(user_id,city,status) VALUES('${waits}','${a.city}','active')`);
+    const press = () => a.decide({ status: "approved", seenStatus: "approved", reviewNotes: "Add this.", approvedCategories: ["food"] }, admin2);
+    const who = () => one<Row>(`SELECT reviewed_by,reviewed_at::text FROM rent_buddy_applications WHERE id='${a.id}'`);
+    const effects = () => [a.heard(), a.trusted(), scalar(`SELECT count(*) FROM notifications WHERE user_id='${waits}'`)];
+    const reviewer = who(), was = stored();
+    try {
+      const [answer] = await during(STEP, press, async () => run(NOTICE_REVERSE));
+      upgradeRequired(answer);
+      assert.equal(bodyDigest(), originalBody);
+      upgradeRequired(await press());
+      await settled();
+      assert.equal(stored(), was);
+      assert.deepEqual(effects(), [[], 0, "0"]);
+    } finally { run(NOTICE_UPDATE); }
+    assert.equal((await losing(STEP, press)).status, 500);
+    ok(await press(), await press());
+    await settled();
+    assert.deepEqual([who(), b.categories(), effects()], [reviewer, ["food"], [[], 0, "0"]]);
+    assert.equal(scalar(`SELECT review_notes FROM rent_buddy_applications WHERE id='${a.id}'`), "Add this.");
+    assert.deepEqual(rows(`SELECT admin_id,notes FROM rent_buddy_admin_actions WHERE target_id='${a.id}' ORDER BY created_at`),
+      [{ admin_id: admin, notes: null }, { admin_id: admin2, notes: "Add this." }]);
+  });
+  if (companion) it("an incomplete approval waits for the upgrade and survives a lost reply when retried", async () => {
+    const a = application(undefined, "approved");
+    exec(`UPDATE rent_buddy_applications SET reviewed_by='${admin}',reviewed_at=now()-interval '3 days' WHERE id='${a.id}'`);
+    const press = () => a.decide({ status: "approved" }, admin2);
+    const [answer] = await during(STEP, press, async () => run(NOTICE_REVERSE));
+    try {
+      upgradeRequired(answer);
+      assert.deepEqual([a.page(), actions(a.id), a.told(), a.trusted()], [null, 0, 0, 0]);
+    } finally { run(NOTICE_UPDATE); }
+    assert.equal((await losing(STEP, press)).status, 500);
+    ok(await press(), await press());
+    await settled();
+    assert.deepEqual([a.page()!.status, actions(a.id), a.heard(), a.trusted()], ["active", 1, ["approved"], 1]);
+  });
+  if (companion) it("both directions refuse missing or incorrect 4485 receipts and catalog drift", () => {
+    const receipt = () => scalar(`SELECT row_to_json(r)::text FROM schema_migration_ledger r WHERE filename='${receipt4485}'`);
+    const initial = receipt();
+    for (const sql of [NOTICE_REVERSE, NOTICE_UPDATE]) {
+      const before = bodyDigest();
+      // Keep every deliberate fault in the same transaction as the attempted change.
+      const fault = (statement: string, why: RegExp) => {
+        refused(sql.replace("BEGIN;", `BEGIN;
+${statement};`), why);
+        assert.equal(bodyDigest(), before);
+        assert.equal(receipt(), initial);
+      };
+      fault(`DELETE FROM schema_migration_ledger WHERE filename='${receipt4485}'`, /receipt for 4485/);
+      fault(`UPDATE schema_migration_ledger SET checksum='wrong' WHERE filename='${receipt4485}'`, /receipt for 4485/);
+      fault(`ALTER FUNCTION ${known} SECURITY DEFINER`, /Unexpected Buddy/);
+      fault(`ALTER FUNCTION ${known} SET search_path=public`, /Unexpected Buddy/);
+      fault(`GRANT EXECUTE ON FUNCTION ${known} TO authenticated`, /only the server/);
+      fault(`GRANT EXECUTE ON FUNCTION ${known} TO service_role WITH GRANT OPTION`, /only the server/);
+      fault(`REVOKE EXECUTE ON FUNCTION ${known} FROM service_role`, /only the server/);
+      run(sql);
+      assert.equal(receipt(), initial);
+      assert.equal(bodyDigest(), sql === NOTICE_REVERSE ? originalBody : companionBody);
+    }
+  });
+  if (companion) it("the notice change preserves the recorded source, decisions and grants and can be reversed", () => {
     const fingerprint = () => scalar("SELECT md5(prosrc)||':'||proowner::text||':'||proacl::text FROM pg_proc WHERE oid='public.rab_decide_application(uuid,jsonb,jsonb)'::regprocedure");
     const rowsBefore = stored(), latest = fingerprint();
     run(NOTICE_UPDATE);
@@ -1591,7 +1738,9 @@ function decisionUpdate() {
     run(NOTICE_REVERSE);
     assert.equal(fingerprint(), previous);
     assert.equal(stored(), rowsBefore);
+    run(NOTICE_UPDATE);
   });
+  if (companion) return; // The remaining tests require original 4485, even when run individually.
   it("4485 applies twice, can be undone and applied again, and what was decided with it holds without it", async () => {
     const a = application(), b = application(), press = (x: typeof a) => x.decide({ status: "approved", seenStatus: "pending" });
     ok(await press(a)); await settled();
@@ -1603,6 +1752,32 @@ function decisionUpdate() {
     const page = (x: typeof a, word: string) => call(admin2, "POST", `/rent-a-buddy/admin/buddies/${x.page()!.id}/${word}`, {});
     ok(await press(a), await press(b), await page(a, "reject")); conflict(await press(a), /the page was rejected/); assert.deepEqual([decided(a), decided(b)], [1, 1], "the server without it finds the record");
     run(DECISION); ok(await press(b)); conflict(await press(a), /the page was rejected/); assert.deepEqual([inOneStep(), decided(a), decided(b)], [true, 1, 1], "and the other way round");
+  });
+  it("losing 4485 between the read and write never falls through to a partial write", async () => {
+    const a = application(), press = () => a.decide({ status: "approved", reviewNotes: "Ready." });
+    const was = stored();
+    const [answer] = await during(STEP, press, async () => run(DECISION_UNDO));
+    try {
+      upgradeRequired(answer);
+      assert.equal(stored(), was);
+      assert.deepEqual([a.heard(), a.trusted()], [[], 0]);
+      ok(await press(), await press()); // a new request reads a stable legacy schema
+      await settled();
+      assert.deepEqual([a.page()!.status, actions(a.id), a.heard(), a.trusted()], ["active", 1, ["approved"], 1]);
+    } finally { run(DECISION); }
+  });
+  it("losing 4485 after a stale write requires a new request", async () => {
+    const a = application(), press = () => a.decide({ status: "approved" });
+    try {
+      const [answer] = await during(STEP, press, async () => {
+        exec(`UPDATE rent_buddy_applications SET updated_at=updated_at+interval '1 second' WHERE id='${a.id}'`);
+        // The stale write returns changed. Remove 4485 just before the next read.
+        meeting = { at: /"rab_decide_application"\(/, go: async () => run(DECISION_UNDO) };
+      });
+      assert.equal(inOneStep(), false);
+      upgradeRequired(answer);
+      assert.deepEqual([a.stored().status, a.page(), actions(a.id), a.heard(), a.trusted()], ["pending", null, 0, [], 0]);
+    } finally { run(DECISION); }
   });
   it("4485 replaces no other text, needs its keys and columns, and only the server may run it", () => {
     const text = /CREATE OR REPLACE FUNCTION[^]*?\nEND\n\$\$;/.exec(DECISION)![0];
@@ -1623,14 +1798,15 @@ function decisionUpdate() {
   });
 }
 
-for (const withMigration of [false, true]) {
-  describe(`decisions of administrators about Rent a Buddy, ${withMigration ? "with" : "without"} 4482 and 4485`, { skip }, () => {
-    const copy = `buddy_decisions_${withMigration ? "with" : "without"}`;
-    before(() => open(copy, withMigration));
+for (const schema of Object.keys(schemas) as Schema[]) {
+  const withMigration = schema !== "legacy";
+  describe(`decisions of administrators about Rent a Buddy, ${schemas[schema]}`, { skip }, () => {
+    const copy = `buddy_decisions_${schema}`;
+    before(() => open(copy, schema));
     after(() => close(copy));
     beforeEach(() => _resetRateLimit());
     describe("applications", applications);
-    describe("who hears of it", news);
+    describe("who hears of it", () => news(schema));
     describe("the city rollout", rollouts);
     describe("reviews", reviews);
     describe("packages", packages);
@@ -1676,7 +1852,7 @@ for (const withMigration of [false, true]) {
       } finally { setFlag("rent_buddy_enabled", true); }
     });
     describe("the update", () => migration(withMigration));
-    if (withMigration) describe("an application decided in one step", oneStep);
-    if (withMigration) describe("the update to one step", decisionUpdate);
+    if (withMigration) describe("an application decided in one step", () => oneStep(schema === "companion"));
+    if (withMigration) describe("the update to one step", () => decisionUpdate(schema === "companion"));
   });
 }
