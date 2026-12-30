@@ -7244,7 +7244,7 @@
         "artifacts/api-server/src/routes/plan.ts": "0f338f809c8dc21b5fc6f9e3f97dc9e6bd03818a",
         "artifacts/api-server/src/server/trips/decisionReads.ts": "ac84ce2fe156700fc0178445a91f4557f19c94d7",
         "artifacts/api-server/src/test/db/buddyBookingDecisions.db.test.ts": "c0202db59ef5cc305271e5238387cfce3ea22877",
-        "artifacts/api-server/src/test/db/eventMeetupDecisions.db.test.ts": "7e9f2237861a7c61b0fcd49d192fc2f32b667e8d",
+        "artifacts/api-server/src/test/db/eventMeetupDecisions.db.test.ts": "66b4b42f7b763ab1b54fbce7873b2f02ae1b2c6b",
         "artifacts/api-server/src/test/db/layoverDashboardVocabularyVerification.db.test.ts": "48076d81c1d71a194f0431521f80f93d93c0d73c",
         "artifacts/api-server/src/test/db/layoverDecisions.db.test.ts": "c4db60cd58497501fc8e4c44eee5f7dd2b13dbc5",
         "artifacts/api-server/src/test/db/layoverExperienceGeometry.db.test.ts": "354a69c3319c2384dd0ab9b616c51e2da68abdb6",
@@ -7587,7 +7587,8 @@
       "reviewDec29Local160": "The date-sensitive tests move trip, booking and layover windows, ages, deadlines and the daylight saving transition into the intended run period. The trip edit checks also preserve a completed status. Rollback coverage includes recently added routines and the patched 4488 definition. These files exercise existing surfaces without adding routes or granting access.",
       "reviewDec29AdditionalInputs": "The discovery outcome window, Buddy quote deadline, private walk expiry and shared checklist fixtures use dates relative to execution. They change no live trip or permission.",
       "reviewDec30BuddyProposal": "The application decision path and its database regression now check concurrent suspended page creation, repeat decisions, notice delivery and rollback. The isolated SQL companion is outside the ordered plan.",
-      "reviewDec30SixLocal": "35f338ef93..93f2b07203. Pulse and opportunities use the shared release checks and exclude unsafe crowd suggestions. Invitation effects and background jobs have bounded shutdown. Database cleanup, authorization and claim fixtures check local behavior only. Adding TripLiveClaims brings the inventory to 114 modules with 32 kernel issuer files and 85 direct paths. No grade changes."
+      "reviewDec30SixLocal": "35f338ef93..93f2b07203. Pulse and opportunities use the shared release checks and exclude unsafe crowd suggestions. Invitation effects and background jobs have bounded shutdown. Database cleanup, authorization and claim fixtures check local behavior only. Adding TripLiveClaims brings the inventory to 114 modules with 32 kernel issuer files and 85 direct paths. No grade changes.",
+      "reviewDec30EventRollback": "The local event and meetup fixture applies 4500 on its private clone and records its SHA-256 receipt before reversing 4500 then 4480. An existing mismatched receipt still blocks rollback. No production migration, source uniqueness rule or verdict changed."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
