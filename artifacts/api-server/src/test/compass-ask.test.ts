@@ -220,13 +220,13 @@ describe("A. Conversation persistence", () => {
     _setTestOpenAI(makeOpenAIMock({
       message:      "Barcelona has great tapas bars in El Born.",
       payload:      null,
-      quickActions: [{ label: "Build itinerary", actionType: "buildItinerary" }],
+      quickActions: [{ label: "Build <portava:ugc>itinerary</portava:ugc>", actionType: "buildItinerary" }],
     }) as any);
 
     const { status, body } = await ask({ prompt: "Best food in Barcelona?" });
     assert.equal(status, 200);
     assert.ok(typeof body.conversationId === "string", "should return conversationId");
-    assert.ok(typeof body.message === "string", "should return message");
+    assert.ok(typeof body.message === "string", "should return message"); assert.equal(body.quickActions[0].label, "Build itinerary", "a person never reads the marks of somebody's text");
     assert.ok(body.promptVersion === "compass-v3.1");
   });
 

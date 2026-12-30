@@ -38,13 +38,15 @@ Reverse 4436 before 4435. The clean-clone reversal restores the prior claim body
 
 ## Local rehearsal in migration order
 
-Both receipt files below were made before the change that lets a sent request wait for its host. Their checksum for 4435 is that of the earlier text. The current text is pinned in manifest.csv. Repeat the rehearsal before relying on the receipts.
+**December 30, through 4492.** The [present receipt comparison](dec30-chain.json) has the current text of both candidates, with the checksums of manifest.csv, and the 37 files of the release from 4440 to 4492 as they are now. The two private clones, on PostgreSQL 16.15 and 17.11, agreed on all 39 receipts. The steps were those described below for December 28: 4436 and 4435 were reversed on the clone before any later file was there, then both candidates and all later files were applied, and nothing was pending on retry. No file of the release refused beside the candidates. Reversing the candidates while the later files are installed was not tried, and the clones held no bookings or payments. The candidates are still local proposals outside the release.
+
+The two receipt files of December 28 below are kept as history. They were made before the change that lets a sent request wait for its host. Their checksum for 4435 is that of the earlier text, and 4467 to 4472 have newer texts as well.
 
 The [reconciled 21-file chain](dec28-reconciled-chain.json) supersedes the earlier comparison for digests 4468–4470. The two private clones agreed on all 21 receipts. Both reversed the two recovery candidates and left zero files pending on retry. These results cover isolated qualification only. The release hold and the target and processor conditions remain open.
 
 The [December 28 receipt comparison](dec28-chain.json) covers the same 21 files on PostgreSQL 16.15 and 17.11. A fresh template ended at 4434. On a private clone, the planner applied 4435 and 4436 and found nothing pending on retry. Attempting to reverse 4435 first failed and retained both receipts. Reversing 4436 then 4435 restored the original owner. The planner then applied both candidates followed by all 19 later files through 4472. The client roles could not run the operator closure. The trial commission rule stayed off.
 
-To repeat this test, build a dedicated loopback cluster using the local database harness with `LOCAL_DB_TO=4435`. Set `cron.launch_active_jobs=off` and use `postgres` as the cron database before cloning. Supply the loopback `LOCAL_DB_URL` ending in `/portava_local` and that disposable cluster's `PORTAVA_TEST_CLUSTER_ID`. Run the following from the repository root.
+The runner expects 4492 as the newest file since December 30, and stops when a later one is there. To repeat this test, build a dedicated loopback cluster using the local database harness with `LOCAL_DB_TO=4435`. Set `cron.launch_active_jobs=off` and use `postgres` as the cron database before cloning. Supply the loopback `LOCAL_DB_URL` ending in `/portava_local` and that disposable cluster's `PORTAVA_TEST_CLUSTER_ID`. Run the following from the repository root.
 
 ```sh
 node docs/qualification/booking-recovery/candidate/rehearse.mjs

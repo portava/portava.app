@@ -114,14 +114,14 @@ export async function computeMeetingPoint(sc: any, tripId: string, userId: strin
   // census-trips §81: another member's private place is no candidate, and is never named in the result.
   const planRows = planErr ? null : withholdDecidedPlanItems((rawPlanRows ?? []) as any[], await planItemAccessFor(sc, tripId, userId));
   if (!planRows) unread.push("trip_plan_items"); const circleGems = (await closedGemCopies(sc, null, (rawPlanRows ?? []) as any[])).closed; // a meeting point is shown to the whole crew, so a gem that is not public is never one, not for its submitter either
-  // A crew is not sent to a place with a reviewed warning of a dangerous crowd. If the warnings cannot be read, that is
-  // named like the other reads: the point is still computable, and the caller sees what it does not rest on.
+  // A crew is not sent to a place with a reviewed warning of a dangerous crowd, nor to one whose warnings could not be
+  // read: that is named like the other reads, and the point is worked out from the rest. Whatever else stands at the same spot is that place too.
   const catalog = await readTripPlaceCatalogIds(sc, ((savedRows ?? []) as any[]).map((s) => s.place_id)), placeOf = (s: any) => catalog.ids.get(s.place_id) ?? "";
   const dangerous = await placesWithDangerousCrowd(sc, [...new Set(catalog.ids.values())], liveTimeFor(now));
   if (!dangerous || catalog.unread.size > 0) unread.push("intel_state_snapshots");
-  const candidates: MeetingCandidate[] = [
-    ...((savedRows ?? []) as any[]).filter((s) => typeof s.lat === "number" && typeof s.lng === "number").map((s) => ({ id: `saved:${s.id}`, name: String(s.place_name ?? ""), point: { lat: s.lat, lng: s.lng }, placeType: s.place_type ?? null, crowdLevel: dangerous?.has(placeOf(s)) ? "unsafe_density" : null })),
-    ...((planRows ?? []) as any[]).filter((p) => typeof p.lat === "number" && typeof p.lng === "number").map((p) => ({ id: `plan:${p.id}`, name: String(p.title ?? ""), point: { lat: p.lat, lng: p.lng }, placeType: p.category === "meeting_point" ? "meeting_point" : p.category ?? null, privateAnchor: p.location_is_private === true || circleGems.has(String(p.id)) })),
+  const crowdOf = (s: any) => ({ crowdLevel: dangerous?.has(placeOf(s)) ? "unsafe_density" : null, crowdUnread: catalog.unread.has(s.place_id) || (!dangerous && catalog.ids.has(s.place_id)) }), spot = (r: any) => `${r.lat},${r.lng}`; const doubted = new Map(((savedRows ?? []) as any[]).map((s) => [spot(s), crowdOf(s)] as const).filter(([, c]) => c.crowdLevel || c.crowdUnread)); const candidates: MeetingCandidate[] = [
+    ...((savedRows ?? []) as any[]).filter((s) => typeof s.lat === "number" && typeof s.lng === "number").map((s) => ({ id: `saved:${s.id}`, name: String(s.place_name ?? ""), point: { lat: s.lat, lng: s.lng }, placeType: s.place_type ?? null, ...(doubted.get(spot(s)) ?? crowdOf(s)) })),
+    ...((planRows ?? []) as any[]).filter((p) => typeof p.lat === "number" && typeof p.lng === "number").map((p) => ({ id: `plan:${p.id}`, name: String(p.title ?? ""), point: { lat: p.lat, lng: p.lng }, placeType: p.category === "meeting_point" ? "meeting_point" : p.category ?? null, privateAnchor: p.location_is_private === true || circleGems.has(String(p.id)), ...doubted.get(spot(p)) })),
   ];
   const chosen = opts.candidateIds && opts.candidateIds.length > 0 ? candidates.filter((c) => opts.candidateIds!.includes(c.id)) : candidates;
   const result = findMeetingPoint({

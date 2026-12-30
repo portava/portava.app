@@ -1248,7 +1248,7 @@ function _parseModelResponse(raw: string): {
         typeof a.label === "string" && ALLOWED_QUICK_ACTION_TYPES.has(a.actionType))
       .slice(0, 4)
       .map((a: any) => ({
-        label:      String(a.label).slice(0, 60),
+        label:      String(a.label).replace(/<\/?portava:ugc>/gi, "").slice(0, 60),
         actionType: String(a.actionType),
         ...(a.params && typeof a.params === "object"
           ? { params: a.params as Record<string, unknown> }

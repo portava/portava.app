@@ -40,7 +40,7 @@ function read<T>(call: LiveCall<any>, check: (b: any) => boolean, what: string, 
 }
 function writeFailure(call: Failure): Extract<TripWrite<never>, { ok: false }> {
   if (call.kind === 'off') return { ok: false, kind: 'off', reason: call.reason, detail: call.detail ?? '' };
-  if (call.kind === 'refused') return { ok: false, kind: 'refused', reason: call.body?.error === 'not_executable' ? 'not_executable' : call.body?.reason ?? call.reason ?? call.error, detail: call.body?.detail ?? call.detail ?? '' };
+  if (call.kind === 'refused') return { ok: false, kind: 'refused', reason: call.body?.error === 'not_executable' ? crowdUnknown(call.body) ? 'crowd_unknown' : 'not_executable' : call.body?.reason ?? call.reason ?? call.error, detail: call.body?.detail ?? call.detail ?? '' };
   return { ok: false, kind: 'unavailable', reason: /TRIP_KERNEL_UNAVAILABLE/.test(call.detail) ? 'TRIP_KERNEL_UNAVAILABLE' : 'unavailable', detail: call.detail };
 }
 
@@ -55,7 +55,7 @@ export async function fetchFreedomWindows(tripId: string): Promise<TripRead<Free
     (b) => ({ windows: b.windows, conflicts: b.conflicts, reading: String(b.reading ?? ''), timezone: typeof b.tripBounds?.timezone === 'string' ? b.tripBounds.timezone : null }));
 }
 
-export interface TripExperience { id: string; windowId: string; name: string; verdict: string; arriveAt: string | null; leaveBy: string | null; stayMinutes: number | null; explanation: string[] }
+export interface TripExperience { id: string; windowId: string; name: string; verdict: string; arriveAt: string | null; leaveBy: string | null; stayMinutes: number | null; explanation: string[]; reasonCodes?: string[] }
 export interface PortfolioView { windowId: string; executable: TripExperience[]; uncertain: TripExperience[]; notExecutable: number }
 export interface OpportunitiesView { windows: PortfolioView[]; attentionMode: string; suppressed: boolean; reading: string }
 
@@ -89,15 +89,15 @@ export function boredWindowWords(b: BoredView, now: number = Date.now()): string
   if (b.nextWindow) return `You are not free right now. Your next free time starts ${tripMoment(b.nextWindow.beginsAt, b.timezone, now)}.`;
   return 'You are not free right now, and there is no free time later in this plan.';
 }
-
+/** The server could not read whether a dangerous crowd was reported there. */ const crowdUnknown = (e: { reasonCodes?: unknown }) => Array.isArray(e?.reasonCodes) && e.reasonCodes.includes('EXPERIENCE_CROWD_UNKNOWN');
 /** The answer to "I'm bored" about what there is to do; null when the ideas themselves are listed above it. */
 export function boredIdeasWords(b: BoredView): string | null {
   const c = b.candidates;
   if (!b.window) return null;
   if (!c) return 'Ideas for this time could not be worked out. Try again in a moment.';
   if (c.suppressed) return 'Ideas are on hold until the problem on this trip is solved.';
-  const unsure = c.uncertain.map((e) => e.name).filter(Boolean).slice(0, 3);
-  const maybe = unsure.length > 0 ? `Could work too, but the opening hours or the way there are not certain: ${unsure.join(', ')}.` : null;
+  const unsure = c.uncertain.filter((e) => !crowdUnknown(e)).map((e) => e.name).filter(Boolean).slice(0, 3), held = c.uncertain.some(crowdUnknown) ? 'Some places are left out for now, because we could not check whether it is dangerously crowded there. Try again in a moment.' : null;
+  const maybe = [unsure.length > 0 ? `Could work too, but the opening hours or the way there are not certain: ${unsure.join(', ')}.` : null, held].filter(Boolean).join(' ') || null;
   if (c.executable.length > 0) return maybe;
   return maybe ?? (c.notExecutable > 0 ? 'None of the places you saved fits into this time.' : 'Save a few places to this trip to get ideas here.');
 }
@@ -256,7 +256,7 @@ export async function previewChange(tripId: string, change: Record<string, unkno
 
 export const FREE_TIME_REFUSAL_WORDS: Record<string, string> = {
   TRIP_KERNEL_UNAVAILABLE: 'Not added. Changing the plan from here is not available yet. You can add it to the plan yourself.',
-  not_executable: 'That no longer fits into this free time.',
+  not_executable: 'That no longer fits into this free time.', crowd_unknown: 'Not added. We could not check whether it is dangerously crowded there. Try again in a moment.',
   not_found: 'That idea is not in the list any more. Open the trip again for the current ones.',
   TRIP_AUTH_NOT_CREW: 'Only accepted crew can do that.',
   feature_disabled: 'This is not available yet.',

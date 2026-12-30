@@ -147,6 +147,20 @@ describe('TRIP-F19 TripRegroupCard', () => {
     expect(calls.find((c) => c.path === `/api/trips/${TRIP}/regroup`)!.body).toMatchObject({ candidateId: 'saved:9' });
   });
 
+  it('says that saved places are left out when their crowds could not be checked, with and without a meeting point', async () => {
+    const LEFT_OUT = 'Some saved places are left out, because we could not check whether it is dangerously crowded there.';
+    const plan = { candidateId: 'plan:1', name: 'Fountain', primitive: 'x', groupBurdenMinutes: 9, longestJourneyMinutes: 5, journeys: [], refusals: [], explanation: [] };
+    for (const [recommended, unread, shown] of [[plan, ['intel_state_snapshots'], true], [null, ['intel_state_snapshots'], true], [plan, ['trip_plan_items'], false], [plan, undefined, false]] as const) {
+      serve((m, p) => (m === 'GET' && p === listPath ? LIST([]) : m === 'POST' && p === `/api/trips/${TRIP}/meeting-point` ? { status: 200, body: { tripId: TRIP, unread, meetingPoint: { recommended, alternatives: [], unplaced: [], explanation: [] } } } : undefined));
+      const { findByTestId, queryByText, getByTestId, unmount } = await render(<TripRegroupCard tripId={TRIP} />);
+      fireEvent.press(await findByTestId('trip-meeting-point-ask'));
+      await findByTestId('trip-meeting-point');
+      expect(queryByText(LEFT_OUT) !== null).toBe(shown);
+      if (!recommended) expect(getByTestId('trip-meeting-point-none')).toBeTruthy();
+      await unmount();
+    }
+  });
+
   it('off in this build renders nothing', async () => {
     serve(() => ({ status: 404, body: { error: 'feature_disabled', message: 'off' } }));
     const { toJSON } = await render(<TripRegroupCard tripId={TRIP} />);

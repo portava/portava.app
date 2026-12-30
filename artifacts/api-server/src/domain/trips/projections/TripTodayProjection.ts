@@ -271,7 +271,7 @@ export async function buildTripTodayProjection(
 
   // §13: the opportunity projection composes the same health, freedom and pulse.
   let opportunities: Layer<ExecutableTripExperience>;
-  let opportunityDecisionId: string | null = null;
+  let opportunityDecisionId: string | null = null, reportsUnread = false; // the ideas are then left out, and unreadSources says why
   if (!pulseBuilt.ok) {
     opportunities = unread(`Opportunities need the Trip Pulse, which is unavailable (${pulseBuilt.reason})`);
   } else {
@@ -285,7 +285,7 @@ export async function buildTripTodayProjection(
       const od = acceptTripProjection(oppBuilt.projection, { acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, canonicalVersion, now: nowMs, metric: "TripOpportunityProjection" });
       if (!od.accepted) return { ok: false, reason: od.reason, message: `Opportunity projection refused: ${od.message}` };
       opportunities = okLayer(oppBuilt.projection.windows[0]?.executable ?? []);
-      opportunityDecisionId = oppBuilt.projection.decisionId;
+      opportunityDecisionId = oppBuilt.projection.decisionId; reportsUnread = oppBuilt.projection.sources.intelSnapshots === "unread";
     }
   }
 
@@ -537,7 +537,7 @@ export async function buildTripTodayProjection(
       pulseSignals,
       attention: health.attention,
       sensing: decideSensing({ phase: health.phase.phase, attentionMode: health.attention.mode, mustLeaveBy: nextCommitment?.mustLeaveBy ?? null, safeReturnActive: crewSummary.safeReturnActive, now: nowMs }),
-      unreadSources: [...(attendanceUnread ? ["trip_plan_participants"] : []), ...unreadPlanSources(planAccess, ofViewer)],
+      unreadSources: [...(attendanceUnread ? ["trip_plan_participants"] : []), ...(reportsUnread ? ["intel_state_snapshots"] : []), ...unreadPlanSources(planAccess, ofViewer)],
       answers: { ...TODAY_ANSWERS },
       derivedFrom: { healthSourceTripVersion: health.sourceTripVersion, freedomSourceTripVersion: freedom.sourceTripVersion },
     },

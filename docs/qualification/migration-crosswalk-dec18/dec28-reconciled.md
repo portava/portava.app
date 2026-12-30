@@ -78,4 +78,4 @@ It gives no permission to deploy and answers no question about a real target. It
 - leave 4463 to 4466 to the owners of the stamps and of Discovery;
 - have the approved payment drain, the evidence of the provider, complete green suites on one common revision, hosted CI and the owner's approval of a plan.
 
-The [earlier booking rehearsal](../booking-recovery/candidate/dec28-reconciled-chain.json) used other texts of these files. The two reserved recovery candidates stay outside the migration folder, and their history together with these files needs a test of its own.
+The [earlier booking rehearsal](../booking-recovery/candidate/dec28-reconciled-chain.json) used other texts of these files. The two reserved recovery candidates stay outside the migration folder. On December 30 they ran before the files from 4440 to 4492, with the present texts, on [clones of both versions](../booking-recovery/candidate/dec30-chain.json). That comparison starts from a database that ends at 4434 and holds no bookings or payments, so it says nothing about a target.

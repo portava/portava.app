@@ -810,6 +810,7 @@ describe("E. readSessionForViewer fuses a Circle estimate only through Circle's 
     assert.equal(circleScopeFor(BOB, ctx, bobAtVenue({ allowed: false, reason: "paused" })), null, "denied, row attached");
     assert.equal(circleScopeFor(BOB, ctx, bobAtVenue({ presenceRow: null })), null);
     assert.equal(circleScopeFor(BOB, ctx, bobAtVenue({ visibilityMode: "precise_live" })), null);
+    assert.equal(circleScopeFor(BOB, ctx, bobAtVenue({ presenceRow: { ...bobAtVenue().presenceRow, status: "paused" } })), null, "closing the app pauses the row and gives it the time of the pause");
     // A guard result that says allowed but carries a mode the ceiling table
     // does not know folds to `none` — the store refuses, so no scope.
     assert.equal(circleScopeFor(BOB, ctx, bobAtVenue({ visibilityMode: "everything" })), null);

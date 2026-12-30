@@ -43,7 +43,7 @@ export interface MeetingCandidate {
   accessibilityConstraints?: string[];
   /** Live: closed / packed venues are refused. */
   closure?: string | null;
-  crowdLevel?: string | null;
+  crowdLevel?: string | null; /** Whether a dangerous crowd was reported there could not be read: refused too. */ crowdUnread?: boolean;
 }
 
 export interface MeetingPointInputs {
@@ -58,7 +58,7 @@ export interface MeetingPointInputs {
 }
 
 export const MEETING_REFUSALS = [
-  "PRIVATE_ANCHOR", "VENUE_CLOSED", "VENUE_UNSAFE_DENSITY", "VENUE_UNSUITABLE", "PARTY_EXCEEDS_CAPACITY",
+  "PRIVATE_ANCHOR", "VENUE_CLOSED", "VENUE_UNSAFE_DENSITY", "VENUE_CROWD_UNKNOWN", "VENUE_UNSUITABLE", "PARTY_EXCEEDS_CAPACITY",
   "ACCESSIBILITY_UNMET", "NEXT_COMMITMENT_MISSED", "TRAVEL_UNKNOWN",
 ] as const;
 export type MeetingRefusal = (typeof MEETING_REFUSALS)[number];
@@ -106,7 +106,7 @@ export function findMeetingPoint(inputs: MeetingPointInputs): MeetingPointResult
     const primitive = primitiveFor(c.placeType, c.name);
     if (c.privateAnchor) refusals.push("PRIVATE_ANCHOR");
     if (c.closure && CLOSED.has(c.closure)) refusals.push("VENUE_CLOSED");
-    if (c.crowdLevel === "unsafe_density") refusals.push("VENUE_UNSAFE_DENSITY");
+    if (c.crowdLevel === "unsafe_density") refusals.push("VENUE_UNSAFE_DENSITY"); else if (c.crowdUnread) refusals.push("VENUE_CROWD_UNKNOWN");
     if (!MEETING_PRIMITIVES.includes(primitive)) { refusals.push("VENUE_UNSUITABLE"); explanation.push(`${primitive.toLowerCase()} is not a place to meet`); }
     if (c.capacity != null && party > c.capacity) { refusals.push("PARTY_EXCEEDS_CAPACITY"); explanation.push(`party of ${party} over ${c.capacity} seats`); }
     const unmet = (c.accessibilityConstraints ?? []).filter((k) => needs.has(k));

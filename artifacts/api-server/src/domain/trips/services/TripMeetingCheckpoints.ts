@@ -121,11 +121,11 @@ export type RegroupResult =
       ok: true;
       checkpoint: Record<string, unknown>;
       kernel: { version: number; eventId: string; duplicate: boolean };
-      meetingPoint: { chosen: MeetingOption | null; recommended: MeetingOption | null; alternatives: MeetingOption[]; unplaced: { userId: string; reason: string }[]; explanation: string[]; constraintsApplied: string[] };
+      meetingPoint: { chosen: MeetingOption | null; recommended: MeetingOption | null; alternatives: MeetingOption[]; unplaced: { userId: string; reason: string }[]; explanation: string[]; constraintsApplied: string[]; /** What the point does not rest on, because it could not be read. */ unread: string[] };
       /** What the regroup does to §17.2's switch, by derivation. */
       prioritySwitch: string;
     }
-  | { ok: false; reason: string; message: string; meetingPoint?: { recommended: null; alternatives: MeetingOption[]; unplaced: { userId: string; reason: string }[]; explanation: string[] }; kernel?: TripKernelResult };
+  | { ok: false; reason: string; message: string; meetingPoint?: { recommended: null; alternatives: MeetingOption[]; unplaced: { userId: string; reason: string }[]; explanation: string[]; unread: string[] }; kernel?: TripKernelResult };
 
 export const REGROUP_PRIORITY_READING =
   "while this checkpoint is open with someone still expected, trip health carries REGROUP_OPEN and the §17.2 switch is SAFETY_EVENT (location coordination); it returns to NORMAL when everyone has arrived or the checkpoint is closed";
@@ -150,7 +150,7 @@ export async function regroup(sc: SupabaseClient, tripId: string, actorUserId: s
         message: input.candidateId
           ? `candidate ${input.candidateId} is not among the recommended or alternative meeting points`
           : "§14.3 recommended no meeting point the crew could meet at; pass a point the crew agreed on, or a candidateId from the alternatives",
-        meetingPoint: { recommended: null, alternatives: result.alternatives, unplaced: result.unplaced, explanation: result.explanation },
+        meetingPoint: { recommended: null, alternatives: result.alternatives, unplaced: result.unplaced, explanation: result.explanation, unread: mp.unread },
       };
     }
     const cand = mp.candidates.find((c) => c.id === chosen!.candidateId);
@@ -167,7 +167,7 @@ export async function regroup(sc: SupabaseClient, tripId: string, actorUserId: s
     unplaced: result.unplaced,
     constraintsApplied: result.constraintsApplied,
     explanation: result.explanation,
-    candidatesConsidered: mp.candidatesConsidered,
+    candidatesConsidered: mp.candidatesConsidered, unread: mp.unread,
   };
   const kernel = await executeTripCommand(sc, {
     commandId: randomUUID(),
@@ -189,7 +189,7 @@ export async function regroup(sc: SupabaseClient, tripId: string, actorUserId: s
     ok: true,
     checkpoint: (kernel.result ?? {}) as Record<string, unknown>,
     kernel: { version: kernel.version, eventId: kernel.eventId, duplicate: kernel.duplicate },
-    meetingPoint: { chosen, recommended: result.recommended, alternatives: result.alternatives, unplaced: result.unplaced, explanation: result.explanation, constraintsApplied: result.constraintsApplied },
+    meetingPoint: { chosen, recommended: result.recommended, alternatives: result.alternatives, unplaced: result.unplaced, explanation: result.explanation, constraintsApplied: result.constraintsApplied, unread: mp.unread },
     prioritySwitch: REGROUP_PRIORITY_READING,
   };
 }

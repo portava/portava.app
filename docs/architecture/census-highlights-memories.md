@@ -8101,7 +8101,7 @@ Decision and plan: `docs/architecture/memories-graph-model-decision.md`. Branch 
    - **A split copies the WHOLE source row** (`artifacts/api-server/src/migrations/3676_memory_graph_kernel.sql:332#SELECT (jsonb_populate_record(NULL::public.memories,`). So `location_precision` can never fall to its `exact` default. No person is copied.
    - **Lineage.** The split's lineage is a `DERIVED_FROM` edge (`artifacts/api-server/src/migrations/3676_memory_graph_kernel.sql:356#'DERIVED_FROM', NULL`).
    - **The routes** run behind `memory_merge_split_enabled`: `artifacts/api-server/src/routes/memoryGraph.ts:143#router.post("/memories/merge"` and `artifacts/api-server/src/routes/memoryGraph.ts:191#router.post("/memories/:id/split"`.
-   - **Ownership** is a uniform 404 before any command (`artifacts/api-server/src/routes/memoryGraph.ts:103#if (!r || r.owner_id !== ownerId || r.state === "deleted") {`).
+   - **Ownership** is a uniform 404 before any command, except that the same request asked again gets its first answer although this command already merged the owner's Memory away (corrected 2026-12-30) (`artifacts/api-server/src/routes/memoryGraph.ts:103#if (!r || r.owner_id !== ownerId || r.state === "deleted") {`).
    - **§21's lifecycle is reused** for each absorbed Memory (`artifacts/api-server/src/routes/memoryGraph.ts:169#for (const id of absorbedIds) {`).
 6. **Stable ids.**
    - A merge writes a redirect for each absorbed id and repoints earlier redirects, so every redirect is one hop (`artifacts/api-server/src/migrations/3676_memory_graph_kernel.sql:307#UPDATE public.memory_id_redirects SET new_memory_id = v_memory_id`).

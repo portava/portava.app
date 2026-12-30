@@ -11,7 +11,7 @@ import { render, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { TripFreeTimeCard } from '../TripFreeTimeCard.tsx';
 import { TripReplanCard } from '../TripReplanCard.tsx';
-import { changeOf, entryWords, tripClock, tripZoneNote, unreadWords } from '../tripFreeTime.ts';
+import { boredIdeasWords, changeOf, entryWords, tripClock, tripZoneNote, unreadWords } from '../tripFreeTime.ts';
 import { _setLiveTestToken } from '../../../live/liveApi.ts';
 import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../../../services/discoveryViewerScope.ts';
 
@@ -100,6 +100,26 @@ describe('TRIP-F21 TripFreeTimeCard', () => {
     expect(getByTestId(`trip-bored-option-${EXP.id}`)).toBeTruthy();
     expect(getByTestId('trip-bored-window').props.children).toMatch(/^You are free until .*\d?\d:\d\d.[AP]M\. That is 2 h from now\.$/);
     expect(queryByTestId('trip-bored-reading')).toBeNull(); // the idea itself is listed; the server's count is no text for a traveler
+  });
+});
+
+describe('a place whose crowd could not be checked', () => {
+  const idea = (name: string, ...reasonCodes: string[]) => ({ ...EXP, id: name, name, reasonCodes });
+  const said = (uncertain: unknown[], executable: unknown[] = []) => boredIdeasWords({ window: { id: 'w1' }, candidates: { windowId: 'w1', executable, uncertain, notExecutable: 0, suppressed: false } } as never);
+  const LEFT_OUT = 'Some places are left out for now, because we could not check whether it is dangerously crowded there. Try again in a moment.';
+  it('is not suggested, and the reason is the true one', () => {
+    expect(said([idea('Green park', 'EXPERIENCE_CROWD_UNKNOWN')])).toBe(LEFT_OUT);
+    expect(said([idea('Green park', 'EXPERIENCE_HOURS_UNKNOWN', 'EXPERIENCE_CROWD_UNKNOWN')], [EXP])).toBe(LEFT_OUT);
+    expect(said([idea('Green park', 'EXPERIENCE_CROWD_UNKNOWN'), idea('Museum', 'EXPERIENCE_HOURS_UNKNOWN')])).toBe(`Could work too, but the opening hours or the way there are not certain: Museum. ${LEFT_OUT}`);
+    expect(said([idea('Museum', 'EXPERIENCE_HOURS_UNKNOWN')])).toBe('Could work too, but the opening hours or the way there are not certain: Museum.');
+    expect(said([{ ...EXP, name: 'Museum' }])).toBe('Could work too, but the opening hours or the way there are not certain: Museum.'); // an older server sends no reasons
+    expect(said([])).toBe('Save a few places to this trip to get ideas here.');
+  });
+  it.each([[['EXPERIENCE_CROWD_UNKNOWN'], 'Not added. We could not check whether it is dangerously crowded there. Try again in a moment.'], [['EXPERIENCE_HOURS_UNKNOWN'], 'That no longer fits into this free time.']])('"Add to plan" refused for %s says so', async (reasonCodes, words) => {
+    serve(base({ [`POST /opportunities/${encodeURIComponent(EXP.id)}/accept`]: { status: 409, body: { ok: false, error: 'not_executable', reason: 'UNCERTAIN', reasonCodes, detail: 'x' } } }));
+    const { findByTestId, getByTestId } = await render(<TripFreeTimeCard tripId={TRIP} />);
+    fireEvent.press(await findByTestId(`trip-window-option-${EXP.id}-add`));
+    await waitFor(() => expect(getByTestId(`trip-window-option-${EXP.id}-result`).props.children).toBe(words));
   });
 });
 

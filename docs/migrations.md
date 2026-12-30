@@ -3941,7 +3941,7 @@ window.
 
 **No data, no flag, no grant widened.** One `CREATE OR REPLACE`, the same revoke/grant pair `2330`
 carries, one `COMMENT`, and two `DO` postcondition blocks that only read `pg_proc` and `SELECT` through
-the function. `rent_buddy_enabled` is FALSE in production and this file does not read it.
+the function. `rent_buddy_enabled` was FALSE in production when this was written (read it again before a release), and this file does not read it.
 
 **Rollback:** re-apply `2330`'s definition of the function. There is no dependent object, so the revert
 is one statement and loses nothing.
@@ -4548,7 +4548,7 @@ every key and every other number is 3530's.
 against a database without `3601` every fee-dependent route refuses (42703 -> `read_failed`), never
 prices at a default. Apply `3601` before or with the code, `3602` after `3601`. `3603` is independent of
 both (until it is applied the RPC path rounds half-up while the fallback fold floors; both are labelled
-`isEstimated`). `rent_buddy_enabled` is FALSE; the legacy `pay-deposit` / `pay-full` are 503 stubs, and
+`isEstimated`). `rent_buddy_enabled` was FALSE when this was written (read it again before a release); the legacy `pay-deposit` / `pay-full` are 503 stubs, and
 lane B's checkout (`routes/rentABuddyPayments.ts`, #640) sits behind that flag and answers 503 while
 payments are not operational (no `PAYMENT_PROVIDER`), so no commission is charged anywhere today.
 

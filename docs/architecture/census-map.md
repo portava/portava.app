@@ -292,7 +292,7 @@ census scores 80.2 % correct rather than ~96 %:
 writer attribution **INCOMPLETE** and says it errs toward silence: a dynamic
 `.from(expr)` anywhere makes the whole map unreliable, and `checkProductionDrift.ts:162-167`
 records that the script *cannot see write-only tables at all*
-(`intel_presence_verifications` is written at `IntelCaptureService.ts:304` and
+(`intel_presence_verifications` is written at `IntelCaptureService.ts:354` and
 read by nothing, invisible to the checker). **A `from("table")` grep misses
 variable and RPC access.** Every "nothing produces X" verdict below was reached
 by reading the producer module, not by grepping a table name.
@@ -623,10 +623,10 @@ open**. These verdicts describe code that is correct and would run.
 | --- | --- | --- | --- |
 | M153 | Observation | C | `services/intel/IntelCaptureService.ts` `writeObservation`. |
 | M154 | Evidence | C | `lib/intelEvidenceCapture.ts`; `intel_evidence.observation_id NOT NULL`. |
-| M155 | Claim | C | `IntelCaptureService.proposeClaim`, `:510-523`. |
+| M155 | Claim | C | `IntelCaptureService.proposeClaim`, `:684`. |
 | M156 | Confidence | C | `lib/confidenceScore.ts`; banded by `lib/intelContracts.ts`. |
 | M157 | Freshness | C | `lib/freshnessPolicy.ts`, per claim_type TTL; consumed at `lib/mapObjects.ts:135-146`. |
-| M158 | Correction / Contradiction | C | `IntelCaptureService.ts:603-612` — a correction supersedes the prior claim and emits `intel.correction.invalidation.completed` for the keys it expired; `lib/intelConflict.ts`. |
+| M158 | Correction / Contradiction | C | `IntelCaptureService.ts:888-962` — a correction supersedes the prior claim and emits `intel.correction.invalidation.completed` for the keys it expired; `lib/intelConflict.ts`. |
 | M159 | Projected Map State | C | `lib/intelProjection.ts` → `lib/mapProjection.ts:703#applyLiveClaims`. *(Repointed 2026-09-14 from line 676; `lib/intelProjection.ts` is the Sensing lane's and is cited, not touched, here.)* |
 
 ### §22 Map Contributions (11)

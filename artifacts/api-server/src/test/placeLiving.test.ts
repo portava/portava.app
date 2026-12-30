@@ -701,6 +701,8 @@ describe("GET /places/:id/living — a withdrawn live scope", () => {
   it("a card is held to the releases of the kinds of report that it has, and to no others", async () => {
     const queue = { ...cached, payload: { ...cached.payload, crowdLevel: null, liveClaims: [{ id: "q", claimType: "queue.wait", value: { minMinutes: 5, maxMinutes: 10 }, state: "live", validUntil: hoursAgo(-1) }], timeline: { ...cached.payload.timeline, crowdLevel: null } } };
     assert.deepEqual(await get({ livingCache: queue, releasedScopes: [{ ...scope(null, "queue.wait"), promoted_at: hoursAgo(5) }] }), [null, 1, null], "crowd reports are not released any more");
+    _clearPromotedScopeCache();
+    assert.deepEqual(await get({ livingCache: queue, releasedScopes: [scope(hoursAgo(0.25), "queue.wait"), STILL_RELEASED] }), [null, 0, null], "the release of its only kind was withdrawn after it was built");
   });
 });
 

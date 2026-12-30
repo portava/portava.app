@@ -4599,7 +4599,7 @@ ratchet unchanged (864 across 116); `check:schema-references`,
 | TR208 `getLiveConditions(tripId)` | N | **C** | `get_live_conditions` → the pulse projection through the §19.1 rule; a stranger gets nothing. |
 | TR299 Trip Pulse is not a generic city feed; it projects world intelligence through the active Trip context | N | **C** | `PulseContext` carries all seven axes; every kept signal names the axes it passed on, every dropped one its reason; the projection looks up only places the trip holds. |
 | TR300 Signal: crowd rising | N | **C** | `crowd.level` / `crowd.trajectory` snapshots for saved places → `saved_idea_better_now` + `queue_risk_later`; interpretation is the spec's sentence. |
-| TR301 Signal: rain arriving | N | **C** | `weather_cache` read → `plan_invalidated` for weather-sensitive plans that day + `fallback_opportunity` naming the indoor saved ideas. |
+| TR301 Signal: rain arriving | N | **C** | `weather_cache` read → `plan_invalidated` for weather-sensitive plans that day + `fallback_opportunity` naming the indoor saved ideas (corrected 2026-12-30: not one with a reviewed warning of a dangerous crowd, nor one whose warnings could not be read). |
 | TR302 Signal: taxi demand high | N | **C** | `transit.condition` → `transport_uncertainty` on taxi-like 2782 segments and commitments within six hours. |
 | TR303 Signal: event delayed | N | **C** | `event.status` → `free_window_may_appear` + `downstream_conflict` on the later commitments. |
 | TR304 Signal: friend nearby → meetup opportunity subject to both parties' privacy/presence | W | **C** | From the crew map, so every §10 rule applies first; surfaced only when BOTH share, the one-sided case dropped with `TRIP_PRIVACY_SCOPE`. |
@@ -4695,7 +4695,7 @@ production baseline through the chain: 39 database tests, 0 skipped.
   opening intervals. A venue-bound candidate remains UNCERTAIN without coverage
   (`domain/trips/projections/TripOpportunityProjection.ts:376#trip_opportunity_place_reviews`). Compiled per
   open window, current-or-next first; the first window's portfolio is
-  ledgered as `opportunity_portfolio` and diffed against the last one
+  ledgered as `opportunity_portfolio` (since 2026-12-30 not when the reports about its places could not be read, or when `/bored` was asked about another moment: such an answer tells no change either) and diffed against the last one
   (`domain/trips/projections/TripOpportunityProjection.ts:203#async function readPreviousPortfolio`). Under
   AT_RISK / SAFETY_EVENT the executable list is served empty with the
   suppression named (`domain/trips/projections/TripOpportunityProjection.ts:426#suppressed`).
@@ -4921,7 +4921,7 @@ route writes goes through the kernel as a command that already exists
   their reasons, the participants it could not place and why, and an
   explanation — never a coordinate. Positions come only through the crew
   map, so every §10 rule runs first and a participant not sharing is
-  unplaced by name; candidates are the crew's saved ideas and the day's
+  unplaced by name; candidates are the crew's saved ideas (since 2026-12-30 a place with a reviewed warning of a dangerous crowd is refused as `VENUE_UNSAFE_DENSITY`, one whose warnings could not be read as `VENUE_CROWD_UNKNOWN`, and so is a plan or another saved place at the very same coordinates) and the day's
   plans with a public point (`domain/trips/services/TripReplanService.ts:61#computeMeetingPoint`).
   `POST /trips/:tripId/meeting-point`
   (`server/trips/readRoutes/tripProjections.ts:596#/trips/:tripId/meeting-point`); Compass
@@ -5521,7 +5521,7 @@ the mechanism; the offline path is what asks them the §18.3 questions.
   *replay* for the offline-safe list (`domain/trips/services/TripOfflineQueue.ts:63#OFFLINE_SAFE_TYPES`
   — join/leave plan, attendance, presence, start/skip a plan, a vote, each
   in the kernel's vocabulary and each issuable), with its own idempotency
-  key and expected version; *revalidate* for a sensitive or high-conflict
+  key and expected version (corrected 2026-12-30: when an earlier operation of the same person in that queue moved the trip on from it, the version it led to); *revalidate* for a sensitive or high-conflict
   type the client has not checked against the current version —
   `TRIP_OFFLINE_REVALIDATION_REQUIRED`, with the version to use — and
   replay once it has; *reject* for a type the kernel does not have or a
@@ -5849,7 +5849,7 @@ and the column §17.4 needed.
   returns the candidates it considered), takes the recommended option, or
   the alternative the caller picked, or a point the crew already agreed on,
   and issues `CREATE_MEETING_CHECKPOINT` with the whole computation —
-  chosen-by, alternatives, refusals, the unplaced and why — as the
+  chosen-by, alternatives, refusals, the unplaced and why, and since 2026-12-30 what could not be read — as the
   checkpoint's `explanation`; nothing recommendable and no point given is
   `TRIP_MEETING_NO_CANDIDATE` with the alternatives and the unplaced, and
   nothing reaches the kernel. `POST /trips/:tripId/regroup`
@@ -5953,7 +5953,7 @@ transport segment and estimated nothing (TR287).
   window — executable, uncertain, and how many were not — in one answer,
   with `nextWindow` when the moment is not free (`at` asks about a moment other than now) and a `touched: nothing` reading
   that is true: no commitment, plan or reservation is written, and the
-  only kernel traffic is the projection's own §13.3 diff record.
+  only kernel traffic is the projection's own §13.3 diff record, which an answer about another moment does not leave (since 2026-12-30).
   `test/tripBoredRoute.test.ts:51#touched` pins that no changing command is
   issued.
 - **§15.1 `reliability`, estimated (TR287)** — `domain/trips/services/tripTransportReliability.ts:52#estimateTransportReliability(`:
@@ -9037,7 +9037,7 @@ names them. A member who declined the hike is not told about rain on it.
 **The fallbacks are the careful part.** A plan with no attendance ROW falls back
 to the crew, because 2771 is written when someone answers and silence on a
 crew-wide plan is the trip's default, not a declination. An UNREADABLE 2771 falls
-back to the crew too and says so in a new `unreadSources`
+back to the crew too and says so in a new `unreadSources` (which since 2026-12-30 also names `intel_state_snapshots` when ideas are left out because the reports about them could not be read)
 (`artifacts/api-server/src/domain/trips/projections/TripTodayProjection.ts:540#unreadSources: [...(attendanceUnread`)
 rather than refusing a whole day's projection over an optional refinement or
 reporting that nobody is going.
@@ -11620,7 +11620,7 @@ The C bar applied is the lead's 2026-10-17 ruling: a table row is C only when a 
 | TR297 §15.4 booking history append-only | W | **W** | *"without 2784 — which no database has"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:403#2784_trip_reservation_history`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:451#2796_trip_reservation_history_security_definer`). **Still W, on the operational flag.** The flag-off path still hard-deletes unlinked reservations (`artifacts/api-server/src/routes/tripReservations.ts:744#.delete()`). 2784's history rows go with it by cascade (`artifacts/api-server/src/migrations/2784_trip_reservation_history.sql:65#REFERENCES public.trip_reservations(id) ON DELETE CASCADE`). Test: `artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts:316#gate off: PATCH ignores If-Match and answers no ETag; DELETE hard-deletes with 204`. |
 | TR298 §15.4 compensation as a new state/event | W | **W** | §41.3's cap is false (as TR297). **Still W:** compensation answers feature_disabled while the operational flag is off (`artifacts/api-server/src/routes/tripReservations.ts:790#Reservation history is not enabled`). TR297's test pins it. |
 | TR335 §18.1 bundle: next commitments | W | **W** | *"which only 2761 creates and no database has"* is false (as TR126). **Still W.** The bundle reads commitments only behind the operational flag (`artifacts/api-server/src/routes/tripOffline.ts:103#commitments are not in this bundle`). No product commitment carries a time to order "next" by (TR15). |
-| TR338 §18.1 bundle: meeting points | W | **W** | *"2794, which no database has"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:443#2794_trip_meeting_checkpoints`). **Still W, on both flags.** The bundle reads checkpoints only behind the operational flag (`artifacts/api-server/src/routes/tripOffline.ts:164#if (!(await tripOperationalProjectionsGate(sc)).enabled) return [];`). The only product writer, /regroup, refuses without the kernel flag (`artifacts/api-server/src/test/tripMeetingCheckpointsRoute.test.ts:94#without the kernel flag the write is refused by name (503)`). |
+| TR338 §18.1 bundle: meeting points | W | **W** | *"2794, which no database has"* is false (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:443#2794_trip_meeting_checkpoints`). **Still W, on both flags.** The bundle reads checkpoints only behind the operational flag (`artifacts/api-server/src/routes/tripOffline.ts:164#if (!(await tripOperationalProjectionsGate(sc)).enabled) return [];`). The only product writer, /regroup, refuses without the kernel flag (`artifacts/api-server/src/test/tripMeetingCheckpointsRoute.test.ts:107#without the kernel flag the write is refused by name (503)`). |
 | TR352 §18.3 optimistic concurrency on a booking | W | **W** | §41.3's cap is false (as TR297). **Still W:** If-Match is honoured only behind the operational flag (`artifacts/api-server/src/routes/tripReservations.ts:451#if (history.enabled && ifMatch !== null) {`). With the flag off, the PATCH is last-write-wins. TR297's test pins it. |
 | TR401 the TripDecision ledger contract | W | **W** | *"No database has 2781"* is false (as TR6). **Still W, as TR6:** the table is written and read only behind the operational flag, so the ledger is the per-process ring (§101 said so in prose; this is the row's restatement). |
 | TR402 explainable from stored inputs | W | **W** | §41.3's cap is false (as TR6). **Still W, as TR401:** the inputs are stored only where the operational flag is on. |
@@ -11842,7 +11842,7 @@ Trip discovery and privacy serializers now apply the shared current-status/expir
 - A landing that moves by less than ten minutes, or a departure that gets less than five minutes later, sends no notice; the layover's own page still says that the two disagree (`artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:1574#T2 a later departure is told from five minutes on`).
 - Another member can still tell a layover from another private plan by trying. A confirmed private plan whose slot the crew sees keeps their plans out of its hours and is their current plan while it runs (since 2026-12-28 one that is kept from them altogether no longer keeps their plans out, see TR54); a layover does neither, because it is one person's. Closing that would mean that a layover keeps the others' plans out again. No answer says what it is.
 - For the others the row stands on the day of the layover's own airport, not on that of the trip's clock, as before.
-- Found beside it and not changed: a plan that a proposal adds is stored without saying that its place is public (`artifacts/api-server/src/migrations/2775_trip_kernel_proposal_governance_and_apply.sql:278#coalesce(v_prop_payload->'plan'->>'status','tentative'),`), so the crew that voted for it reads "Private plan", and it belongs to whoever accepted it. The app's own composer offers no such proposal. Only a migration can correct it.
+- Found beside it and not changed: a plan that a proposal adds is stored without saying that its place is public (`artifacts/api-server/src/migrations/2775_trip_kernel_proposal_governance_and_apply.sql:278#coalesce(v_prop_payload->'plan'->>'status','tentative'),`), so the crew that voted for it reads "Private plan", and it belongs to whoever accepted it. The app's own composer offers no such proposal. Only a migration can correct it. Corrected 2026-12-30: 4417 does; where it is applied, the place of a plan voted in afterwards is not private unless the proposal asks for less, and the plan belongs to the person who proposed it while they are on the trip.
 - The switches close the layover's doors, its hand-over and its notices. They do not change how a layover's row that is already in a plan is treated: it stays one person's, also while they are off.
 - TR14's gap stands. `leg_type` is still a list of transport modes, so a layover is not a kind of leg here; it is what a leg hands over to. ADD_LEG still carries no times.
 - The catalogue still says of `trip_legs` *"No writer yet (§4 command path pending)"* (`artifacts/api-server/src/migrations/2761_trip_legs_and_commitments.sql:79#travel between two trip_stages. No writer yet`). That has been false since 2765 gave it ADD_LEG (`artifacts/api-server/src/migrations/2765_trip_kernel_leg_and_commitment_families.sql:118#INSERT INTO public.trip_legs`). Only a migration can correct a stored comment, and none is written here. Read this record, not the comment.

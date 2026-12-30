@@ -30,7 +30,7 @@ export interface MeetingCheckpoint {
   createdBy: string; participants: CheckpointParticipant[]; pendingCount: number; arrivedCount: number;
 }
 export interface MeetingOption { candidateId: string; name: string; groupBurdenMinutes: number; longestJourneyMinutes: number; explanation: string[] }
-export interface MeetingPoint { recommended: MeetingOption | null; alternatives: MeetingOption[]; unplaced: { userId: string; reason: string }[]; explanation: string[] }
+export interface MeetingPoint { recommended: MeetingOption | null; alternatives: MeetingOption[]; unplaced: { userId: string; reason: string }[]; explanation: string[]; /** Saved places are missing: whether a dangerous crowd was reported there could not be read. */ crowdUnread?: boolean }
 
 export type RegroupRead<T> = { state: 'ok'; value: T } | { state: 'off' } | { state: 'failed'; call: Failure };
 export type RegroupWrite<T> =
@@ -56,7 +56,7 @@ export async function previewMeetingPoint(tripId: string): Promise<RegroupWrite<
   if (call.kind !== 'ok') return writeFailure(call);
   const mp = call.body.meetingPoint;
   if (!mp || !Array.isArray(mp.alternatives)) return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: 'unreadable meeting point' };
-  return { ok: true, value: { recommended: mp.recommended ?? null, alternatives: mp.alternatives, unplaced: mp.unplaced ?? [], explanation: mp.explanation ?? [] } };
+  return { ok: true, value: { recommended: mp.recommended ?? null, alternatives: mp.alternatives, unplaced: mp.unplaced ?? [], explanation: mp.explanation ?? [], crowdUnread: Array.isArray(call.body.unread) && call.body.unread.includes('intel_state_snapshots') } };
 }
 
 export async function callRegroup(tripId: string, opts: { candidateId?: string | null; idempotencyKey: string }): Promise<RegroupWrite<{ checkpointId: string | null; duplicate: boolean }>> {

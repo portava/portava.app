@@ -56,8 +56,8 @@ const kernel = (calls: Row[], refuse?: Row) => async (fn: string, args: Row) => 
   if (refuse) return { data: { ok: false, ...refuse, contract_version: 2 }, error: null };
   return { data: { ok: true, duplicate: false, version: 10, event_id: "ev-1", sequence: 1, result: { id: CP_ID, label: args.p_command.payload.label, participant_ids: [OWNER_ID, MEMBER_ID], purpose: args.p_command.payload.purpose }, contract_version: 2 }, error: null };
 };
-function install(tables: Record<string, Row[]>, rpc?: (fn: string, args: Row) => Promise<{ data: any; error: any }>) {
-  const c: any = makeClient(tables); if (rpc) c.rpc = rpc;
+function install(tables: Record<string, Row[]>, rpc?: (fn: string, args: Row) => Promise<{ data: any; error: any }>, unreadable: string[] = []) {
+  const c: any = makeClient(tables, unreadable); if (rpc) c.rpc = rpc;
   _setTestClient(c, true); _setTestServiceClient(c); return c;
 }
 beforeEach(async () => { if (!server) await start(); _resetTripMetrics(); _resetTripDecisionLedger(); process.env.TRIP_OFFLINE_BUNDLE_SECRET = SECRET; });
@@ -85,6 +85,19 @@ describe("§11.3 POST /regroup (TR198)", () => {
     assert.equal(r.body.checkpoint.id, CP_ID);
     assert.match(r.body.prioritySwitch, /SAFETY_EVENT/);
     assert.match(r.body.prioritySwitch, /returns to NORMAL/);
+  });
+  it("what could not be read is in the answer, in the refusal and in the stored checkpoint", async () => {
+    const calls: Row[] = [], t = fixture(), at = (label: string) => ({ point: { lat: NEAR.lat, lng: NEAR.lng, label } });
+    t.trip_saved_places = [{ ...t.trip_saved_places![0], place_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }];
+    t.feature_flags = [...t.feature_flags!, ...["intel_live_label_crowd", "intel_claim_projection_crowd", "intel_capture_quick_signal", "intel_limited_live"].map((flag) => ({ flag, enabled: true }))];
+    install(t, kernel(calls), ["intel_state_snapshots"]);
+    assert.deepEqual((await call("POST", "regroup", {})).body.meetingPoint.unread, ["intel_state_snapshots"]);
+    const r = await call("POST", "regroup", at("Fountain"));
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.deepEqual([r.body.meetingPoint.unread, calls[0]!.payload.explanation.unread], [["intel_state_snapshots"], ["intel_state_snapshots"]]);
+    assert.deepEqual(calls[0]!.payload.explanation.refused, [{ candidateId: "saved:s1", refusals: ["VENUE_CROWD_UNKNOWN"] }]);
+    install(t, kernel(calls));
+    assert.deepEqual((await call("POST", "regroup", at("Fountain"))).body.meetingPoint.unread, []);
   });
   it("a kernel refusal is mapped: a subgroup the caller is not in is 403", async () => {
     const calls: Row[] = []; install(fixture(), kernel(calls, { reason: "TRIP_SUBGROUP_NOT_MEMBER" }));

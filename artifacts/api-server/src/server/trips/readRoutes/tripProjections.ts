@@ -375,7 +375,7 @@ router.get("/trips/:tripId/bored", asyncHandler(async (req, res) => {
   let candidates: { windowId: string; executable: unknown[]; uncertain: unknown[]; notExecutable: number; suppressed: boolean } | null = null;
   let candidatesReading = "no free window contains now; nothing was compiled";
   if (window) {
-    const opp = await buildTripOpportunityProjection(sc, tripId, user.id, { now, liveNow: liveTimeFor(now), freedom: freedom.projection });
+    const opp = await buildTripOpportunityProjection(sc, tripId, user.id, { now, liveNow: liveTimeFor(now), keep: !Number.isFinite(atRaw), freedom: freedom.projection });
     if (!opp.ok) candidatesReading = `candidates unavailable: ${opp.message}`;
     else {
       const view = opp.projection.windows.find((v) => v.windowId === window.id) ?? null;

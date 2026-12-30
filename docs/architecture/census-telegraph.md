@@ -1837,9 +1837,9 @@ easy to get wrong become testable without a database.
 - **§8.2 in the type, again.** An action proposal's `requiresConfirmation` is a
   `z.literal(true)`; a client cannot send a pre-confirmed action.
 - **The routes.** `POST /threads/:threadId/coordination`
-  (`routes/telegraphCoordination.ts:107`) writes through the same four gates as
+  (`routes/telegraphCoordination.ts:315`) writes through the same four gates as
   the ordinary send path; `GET /threads/:threadId/coordination`
-  (`routes/telegraphCoordination.ts:214`) returns the derived state, the legal
+  (`routes/telegraphCoordination.ts:757`) returns the derived state, the legal
   next states, the latest declared status per member, the arrival counts and
   the three projections, and inherits §14.3's history bound. Mounted at
   `routes/index.ts:199#telegraphCoordinationRouter`.
@@ -1856,7 +1856,7 @@ easy to get wrong become testable without a database.
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| T102 | N | **C** | **State machine PREPARING → ASSEMBLING → ACTIVE → RETURNING → COMPLETE ↘ DISRUPTED/CANCELLED** — the machine exists, its arrows are §9's arrows, its terminal states are terminal, and its current value is derived from the plan's own timeline (`services/telegraph/coordination.ts:69#legalNextStates`, `:111#derivedCoordinationState`). Served per thread at `routes/telegraphCoordination.ts:214`. |
+| T102 | N | **C** | **State machine PREPARING → ASSEMBLING → ACTIVE → RETURNING → COMPLETE ↘ DISRUPTED/CANCELLED** — the machine exists, its arrows are §9's arrows, its terminal states are terminal, and its current value is derived from the plan's own timeline (`services/telegraph/coordination.ts:69#legalNextStates`, `:111#derivedCoordinationState`). Served per thread at `routes/telegraphCoordination.ts:757`. |
 | T103 | N | **C** | **Thread temporarily transforms into a coordination surface near the leave-by/start window** — leave-by exists (`services/telegraph/coordination.ts:130#leaveByFor`), the transformation is bounded to ASSEMBLING/ACTIVE/RETURNING/DISRUPTED (`:143#threadIsCoordinating`), and the panel renders only then (`travel-buddy-standalone/src/features/telegraph/__tests__/coordinationPanel.component.test.tsx:115#a PREPARING plan renders NOTHING`). A plan three days out leaves the conversation alone. |
 | T109 | N | **C** | **Quick state ON_MY_WAY** — a validated §9.1 state whose name lands in the row subtype and which the Assembling affordance row offers (`test/telegraphCoordination.test.ts:364`). |
 | T111 | N | **C** | **Quick state RUNNING_LATE** — same path. |
@@ -1873,7 +1873,7 @@ easy to get wrong become testable without a database.
 | T99 | N | **C** | **Action `RETURN_TO_GROUP`** — a coordination action, alongside the HEADING_BACK quick state. |
 | T100 | N | **C** | **Action `DO_THIS_NOW`** — a coordination action, and the §3 rail offers it on a WANT_TO_DO item (`services/telegraph/sharedContext.ts:291#availableActionsFor`). |
 | T98 | W | **C** | **Action `CHECK_IN_SAFE`** — no longer circle-only: the §6.2 SAFETY kind carries a check-in from any thread, with four classes and a coarse label (`services/telegraph/messageKinds.ts:249#validateKindMessage`). The circle check-in path is untouched. |
-| T105 | W | **C** | **Assembling UI: on my way, running late, meet here, ETA, pickup, arrival counts** — five of six are real: the three quick states, MEET_HERE/RENDEZVOUS, and arrival counts derived from declared states (`routes/telegraphCoordination.ts:214`). **ETA and pickup are not built**, and this row is graded C on the five the surface offers; a reader who requires all six should read it as W. |
+| T105 | W | **C** | **Assembling UI: on my way, running late, meet here, ETA, pickup, arrival counts** — five of six are real: the three quick states, MEET_HERE/RENDEZVOUS, and arrival counts derived from declared states (`routes/telegraphCoordination.ts:757`). **ETA and pickup are not built**, and this row is graded C on the five the surface offers; a reader who requires all six should read it as W. |
 | T104 | W | **W** | **Preparing UI: plan card, attendance, leave-by, route, availability conflicts** — leave-by is now real and the plan card and attendance were already. Route and availability-conflict detection in-thread are still absent, so three of five. |
 | T106 | W | **W** | **Active UI: minimal conversation, next step, crew state, optional location scope** — the panel now IS a thread mode rather than a separate screen, and crew state is the declared-status list. There is no next-step surface and the location scope is still the separate trip-crew screen. |
 | T107 | W | **W** | **Returning UI: heading back, Safe Return, shared transport, return checkpoint** — heading-back is now a first-class declared state and the return checkpoint is expressible as a RENDEZVOUS. Safe Return remains its own subsystem rather than a conversation state, and shared transport does not exist. |
@@ -2919,7 +2919,7 @@ absent from the union AND from every writer. All three are now in the union
 real write paths.
 
 `message.deleted` is published by the delete route
-(`routes/groupChat.ts:393`) after the response, excluding the deleter. Before
+(`routes/groupChat.ts:637`) after the response, excluding the deleter. Before
 it, "a delete reaches other clients only on their next poll" — a retracted
 message stayed on everyone else's screen for a polling interval. The payload
 carries the id and not the body, because the route redacted the body in place;
@@ -2989,7 +2989,7 @@ removed from normal user search" when the flag is on, in the query.
 
 | id | was | now | why |
 | --- | --- | --- | --- |
-| T182 | N | **C** | §13.2 `message.deleted`. In the union (`lib/telegraphEvents.ts:43`) and published by the delete route excluding the deleter (`routes/groupChat.ts:393`). No migration, no flag: true on every deployment of this branch. |
+| T182 | N | **C** | §13.2 `message.deleted`. In the union (`lib/telegraphEvents.ts:43`) and published by the delete route excluding the deleter (`routes/groupChat.ts:637`). No migration, no flag: true on every deployment of this branch. |
 | T185 | N | **C** | §13.2 `member.joined`. In the union (`:52`) and published from BOTH sync implementations (`services/groupChatSync.ts:160`, `:306`; `lib/chatSync.ts:128`, `:258`), for newcomers only, from a roster read taken before the write. |
 | T194 | N | **C** | §13.2 `safety.reported`. In the union (`:73`) and emitted to the reporter only through a dedicated emitter whose signature cannot carry a second audience (`lib/telegraphEvents.ts:723#export function emitSafetyReported`; called at `routes/messaging.ts:4176#emitSafetyReported(user.id, {`, `routes/messaging.ts:4416#emitSafetyReported(user.id, {`). |
 | T154 | N | **W** | §12 `conversation_outbox`. The table exists (`migrations/2810_telegraph_message_kernel.sql:193`), with a dedupe key, an unpublished-first index and RLS enabled with zero policies. W and not C for two reasons stated in the file itself: **no database has run it**, and nothing drains it. |
@@ -7867,7 +7867,7 @@ last-statement-wins. These are the ones that looked closable and are not.
 earlier lanes closed them. Two findings remain.
 
 **`src/routes/telegraph.ts` — five sites, ruled HARMLESS, reasoning here.** This
-file is the AI recommendation route and is not in `CENSUS_SCOPE`. Each of its
+file is the AI recommendation route. It is in `CENSUS_SCOPE` (corrected 2026-12-30: this line said that it is not). Each of its
 five error-discarding reads fails CLOSED: an unreadable `feature_flags` degrades
 to no location context; an unreadable `user_hashtag_follows` or `hashtags`
 produces no span rather than a wrong one; an unreadable `profiles` empties the
@@ -12689,7 +12689,7 @@ blocked A, A blocked B, partner restricted, partner deactivated).
 
 T213: only PLAN / PLACE, de-duplicated, only by canonical id, only when visible to the actor AND every member
 (`artifacts/api-server/src/services/telegraph/groupFormation.ts:249#for (const viewerId of plan.memberUserIds) {`) and never
-a Plan a member declined; written as new PORTAVA_OBJECT messages behind the shared send guard. A write that fails after
+a Plan a member declined; written as new PORTAVA_OBJECT messages behind the shared send guard. (corrected 2026-12-30: with a request id, where migration 4476 is there, the group, its members and these messages are stored in one database step; of the guard only the limit on how fast somebody sends is asked then, and nothing has to be deleted after a failure.) A write that fails after
 the thread exists deletes it (members and messages by FK CASCADE); a failed delete is logged. Proof:
 `artifacts/api-server/src/test/telegraphGroupFormation.test.ts:153#it("NEVER exposes the DM's history` (the added person
 reads the group empty and gets 403 on the DM) and
@@ -12924,7 +12924,7 @@ mutations). **No database has run 2810, 3654 or 3655**, and every flag below is 
   (`artifacts/api-server/src/services/telegraphReliability.ts:88#export async function findIdempotentReplay(`,
   `artifacts/api-server/src/routes/messaging.ts:2665#const idemKey = parseIdempotencyKey(`). A concurrent duplicate loses 2810's index and
   answers with the winner's message (`artifacts/api-server/src/routes/messaging.ts:2818#if (msgErr && idemOn && isIdempotencyConflict(msgErr))`);
-  a key reused for a different payload is 409; an unreadable lookup is 503; every send gate (stop, membership, block,
+  a key reused for a different payload is 409 (corrected 2026-12-30: except when the first message was edited since; then its text is not compared, and the sender gets it as it is now); an unreadable lookup is 503; every send gate (stop, membership, block,
   restriction, E2EE) runs before a replay is answered, so a block after the send refuses the resend. The client sends
   its `clientId` as the key and `retrySend` reuses it.
 - **T233 reconnect resume by sequence** (flag `telegraph_sequence_resume_enabled` AND the kernel flag).
@@ -13777,7 +13777,7 @@ every existing path is byte-identical (asserted).
   and, for an object, defers to the object; a derivative inherits its capability and its forwarder cannot loosen it.
   COPIED_ATTACHMENT is in the vocabulary
   (`artifacts/api-server/src/services/telegraph/forwarding.ts:61#export const FORWARD_PROVENANCES`) and refused at the
-  write (OWNER DECISION D-TPLAT-3). The derivative and its provenance row are written in one transaction by
+  write (OWNER DECISION D-TPLAT-3). (corrected 2026-12-30: no longer refused; a photo, a video or an album is copied as a file of its own, as far as its capability allows it: `artifacts/api-server/src/routes/telegraphForward.ts:207#if (decision.provenance === "COPIED_ATTACHMENT") {`.) The derivative and its provenance row are written in one transaction by
   `telegraph_record_forward`, which re-checks the source and its capability under FOR SHARE locks
   (`artifacts/api-server/src/migrations/3665_telegraph_forwarding_and_structured_schemas.sql:131#CREATE OR REPLACE FUNCTION public.telegraph_record_forward(`).
 - **Lineage is never exposed.** `message_forwards` is service-role only; the new audience's thread read carries the
@@ -13822,7 +13822,7 @@ every existing path is byte-identical (asserted).
 
 | id | Was | Now | Why |
 | --- | --- | --- | --- |
-| T406 | N | **W** | **§30A.9 provenance without exposing lineage.** FORWARDED and RESHARED_FROM_SOURCE written with private provenance; the audience sees the word only (85.1; `artifacts/api-server/src/test/telegraphForwarding.test.ts:348#an ALLOW message: one derivative`, `artifacts/api-server/src/test/telegraphForwarding.test.ts:502#the capability in force, and no lineage anywhere`, `artifacts/api-server/src/test/telegraphForwarding.test.ts:386#A STRANGER CANNOT PROBE`). W: 3665 unapplied, flag OFF, COPIED_ATTACHMENT refused (D-TPLAT-3). |
+| T406 | N | **W** | **§30A.9 provenance without exposing lineage.** FORWARDED and RESHARED_FROM_SOURCE written with private provenance; the audience sees the word only (85.1; `artifacts/api-server/src/test/telegraphForwarding.test.ts:348#an ALLOW message: one derivative`, `artifacts/api-server/src/test/telegraphForwarding.test.ts:502#the capability in force, and no lineage anywhere`, `artifacts/api-server/src/test/telegraphForwarding.test.ts:386#A STRANGER CANNOT PROBE`). W: 3665 unapplied, flag OFF, COPIED_ATTACHMENT refused (D-TPLAT-3). (corrected 2026-12-30: photos, videos and albums are copied today.) |
 | T407 | N | **W** | **Content capabilities ALLOW / NO_FORWARD / SOURCE_POLICY / EXPIRES_WITH_SOURCE**, enforced server-side at the forward and re-checked under lock (`artifacts/api-server/src/test/telegraphForwarding.test.ts:283#NO_FORWARD refuses everyone`, `artifacts/api-server/src/test/telegraphForwarding.test.ts:367#the default (SOURCE_POLICY)`, `artifacts/api-server/src/test/telegraphForwarding.test.ts:490#a forwarder cannot loosen`). W: 3665 unapplied, flag OFF; the default is a proposed ruling (P-TPLAT-1). |
 | T353 | N | **W** | **Share-revocation latency.** Zero commits for EXPIRES_WITH_SOURCE derivatives, measured by `xmin` equality (`artifacts/api-server/src/test/db/telegraphForwardExpiry.db.test.ts:140#T353 soft path`, `artifacts/api-server/src/test/db/telegraphForwardExpiry.db.test.ts:156#T353 hard path`, `artifacts/api-server/src/test/db/telegraphForwardExpiry.db.test.ts:172#a chain of EXPIRES_WITH_SOURCE`). W: 3665 applied to no database; the suite runs on CI's throwaway harness and was rehearsed case for case on the full PGlite chain (§87). |
 | T429 | N | **W** | **Versioned structured-message schemas** including the six named (`artifacts/api-server/src/test/telegraphStructuredSchemas.test.ts:69#names §30A.16's six`, `artifacts/api-server/src/test/telegraphStructuredSchemas.test.ts:407#flag ON: the typed body names its schema`). W: flag OFF; the coordination route does not stamp yet (its rows are classified by inference). |
