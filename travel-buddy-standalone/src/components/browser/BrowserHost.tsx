@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  ActivityIndicator, findNodeHandle, Keyboard, Modal, Platform,
+  ActivityIndicator, findNodeHandle, Keyboard, Platform,
   Pressable, ScrollView, Share, StyleSheet, Text, View,
 } from 'react-native';
 import { FullWindowOverlay } from 'react-native-screens';
@@ -12,11 +12,13 @@ import { useSession } from '../../context/SessionContext.tsx';
 import { useCallActions, useCallState } from '../../context/CallContext.tsx';
 import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import { browserSessionStore, type BrowserSession } from '../../lib/browserSessionStore.ts';
+import { coverOpened } from '../../lib/covers.ts';
 import { browserDisplayHost, classifyBrowserLink, isBrowserDownloadUrl } from '../../lib/browserLinkPolicy.ts';
 import { openDeviceBrowser, navigateFromBrowser, openBrowserExternally } from '../../lib/inAppBrowser.ts';
 import { withLink } from '../../lib/shareLink.ts';
 import { radius, space, typography } from '../../theme/tokens.ts';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
+import { Modal } from '../ui/Modal.tsx';
 import { BrowserFrame } from './BrowserFrame.tsx';
 import { BrowserPage } from './BrowserPage';
 import type { BrowserNavigation, BrowserPageHandle } from './BrowserPage.types.ts';
@@ -105,6 +107,10 @@ export function BrowserSessionView({ request, ownerId = '', minimizedSession }: 
     && browserSessionStore.getSnapshot()?.id === request.id
     && !browserSessionStore.isBlocked(), [request.id]);
   const close = useCallback(() => { browserSessionStore.close(request.id); }, [request.id]);
+
+  // FullWindowOverlay sits outside the shared Modal on iOS. A notification
+  // can change only route parameters, leaving usePathname unchanged.
+  useEffect(() => Platform.OS === 'ios' && !minimized ? coverOpened(close) : undefined, [close, minimized]);
 
   useEffect(() => {
     mounted.current = true;
@@ -410,16 +416,19 @@ export function BrowserSessionView({ request, ownerId = '', minimizedSession }: 
 
   // No nested Modal and no delayed layer re-promotion on iOS: both can hide
   // native Share or an incoming call. All browser menus are ordinary Views.
+  const minimizedHost = minimized ? browserDisplayHost(navigation.url) : '';
   const chip = minimized ? <View style={s.chip}>
-    <Pressable style={s.resume} accessibilityRole="button" accessibilityLabel="Restore browser" onPress={() => void minimize(false)}>
-      <Globe color={c.accent} size={20} /><Text numberOfLines={1} style={s.chipText}>{browserDisplayHost(navigation.url)}</Text>
+    <Pressable style={s.resume} accessibilityRole="button" accessibilityLabel="Restore browser"
+      accessibilityValue={{ text: minimizedHost }} onPress={() => void minimize(false)}>
+      <Globe color={c.accent} size={20} /><Text numberOfLines={1} style={s.chipText}>{minimizedHost}</Text>
     </Pressable>
     <Pressable style={s.resume} accessibilityRole="button" accessibilityLabel="Close minimized browser" onPress={close}>
       <Text style={s.primaryText}>Close</Text>
     </Pressable>
   </View> : null;
   if (Platform.OS === 'ios') return <FullWindowOverlay unstable_accessibilityContainerViewIsModal={!hidden}>{content}{chip}</FullWindowOverlay>;
-  return <><Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={back}>{content}</Modal>{chip}</>;
+  return <><Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent
+    onRequestClose={back} onCloseForNavigation={minimized ? null : close}>{content}</Modal>{chip}</>;
 }
 
 function RecoveryCard({ title, detail, target, onRetry, onExternal, externalLabel = 'Open in browser', onCancel }: {

@@ -117,6 +117,8 @@ export function DraftEscapeView({ onAccessibilityEscape, ...props }: ViewProps) 
 }
 
 type DraftProps = {
+  /** Close the entire sheet for an incoming link when Back has another job. A minimized sheet no longer covers the route. */
+  onCloseForNavigation?: (() => void) | null;
   /** The sheet keeps the text for the next time, or asks itself. */
   keepsText?: boolean;
   /** The sheet knows itself whether something typed would be lost, also on a step that does not show the field. This is then the whole answer; undefined leaves it to the fields. */
@@ -128,10 +130,11 @@ type DraftProps = {
 /** A second press within this time belongs to a double tap: the question is still coming up. */
 const LOST_AFTER_MS = 1000;
 
-export function Modal({ keepsText = false, dirty, draftFor, ...props }: ModalProps & DraftProps) {
+export function Modal({ keepsText = false, dirty, draftFor, onCloseForNavigation, ...props }: ModalProps & DraftProps) {
   const shown = props.visible !== false;
-  const now = useRef({ back: props.onRequestClose, keepsText, dirty });
-  now.current = { back: props.onRequestClose, keepsText, dirty };
+  const coversRoute = shown && onCloseForNavigation !== null;
+  const now = useRef({ back: props.onRequestClose, onCloseForNavigation, keepsText, dirty });
+  now.current = { back: props.onRequestClose, onCloseForNavigation, keepsText, dirty };
   const editing = React.useMemo(() => {
     const fields = new Set<object>();
     const choices = new Set<object>();
@@ -163,14 +166,17 @@ export function Modal({ keepsText = false, dirty, draftFor, ...props }: ModalPro
         if (!changed()) { close(); return; }
         void confirm(true).then(ok => { if (ok) close(); });
       },
-      mayGo: async () => now.current.keepsText || !now.current.back || (!changed() && !unknown()) || confirm(false),
+      mayGo: async () => now.current.keepsText || (!now.current.back && !now.current.onCloseForNavigation) || (!changed() && !unknown()) || confirm(false),
     };
   }, [shown, draftFor]); // eslint-disable-line react-hooks/exhaustive-deps -- one opening, about one thing
   useLayoutEffect(() => editing.mount(), [editing]);
-  useEffect(() => shown ? coverOpened(
-    () => now.current.back?.({ nativeEvent: undefined } as NativeSyntheticEvent<unknown>),
+  useEffect(() => coversRoute ? coverOpened(
+    () => {
+      if (now.current.onCloseForNavigation) now.current.onCloseForNavigation();
+      else now.current.back?.({ nativeEvent: undefined } as NativeSyntheticEvent<unknown>);
+    },
     editing.mayGo,
-  ) : undefined, [shown, editing]);
+  ) : undefined, [coversRoute, editing]);
   return <NativeModal {...props} onRequestClose={props.onRequestClose && (event => {
     event?.persist?.();
     editing.dismiss(() => now.current.back?.(event));

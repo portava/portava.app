@@ -25,6 +25,18 @@ beforeEach(() => {
   jest.resetAllMocks();
   jest.mocked(captureMessagingOwnerRequest).mockReturnValue(owner);
 });
+it('labels untitled chat recipients without repeating handles or exposing a deleted identity', async () => {
+  const result = threads(true);
+  Object.assign(result.data!.threads[0]!, { title: null, otherMembers: [
+    { name: 'river', handle: 'river' },
+    { name: 'Ada', handle: '@ada_travels' },
+    { name: '', handle: 'deleted_0123456789abcdef0123456789abcdef' },
+  ] });
+  jest.mocked(getMyThreads).mockResolvedValue(result);
+  expect(await destinations(ctx, true)).toEqual([
+    { id: 'b', name: '@river, Ada, Traveler', detail: 'group · @ada_travels' },
+  ]);
+});
 it('only sends to the selected thread using its current encryption setting', async () => {
   jest.mocked(getMyThreads).mockResolvedValueOnce(threads(false)).mockResolvedValueOnce(threads(true));
   const [selected] = await destinations(ctx, true);

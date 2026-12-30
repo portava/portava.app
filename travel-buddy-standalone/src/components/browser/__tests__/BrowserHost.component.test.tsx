@@ -7,6 +7,7 @@ import { useSession } from '../../../context/SessionContext.tsx';
 import { useCallActions, useCallState } from '../../../context/CallContext.tsx';
 import { _resetDiscoveryViewerScopeForTests, invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { browserSessionStore, type BrowserOpenOptions } from '../../../lib/browserSessionStore.ts';
+import { closeCovers, COVER_GONE_MS } from '../../../lib/covers.ts';
 import { BrowserHost } from '../BrowserHost.tsx';
 import type { BrowserFrameProps } from '../BrowserFrame.tsx';
 import type { BrowserNavigation, BrowserPageHandle, BrowserPageProps } from '../BrowserPage.types.ts';
@@ -464,6 +465,23 @@ it('preserves the current browser and edited page when ordinary Discovery caches
   expect(mockPageRemoved).not.toHaveBeenCalled();
 });
 
+it.each(['ios', 'android'] as const)('clears the browser before a notification opens over the same route on %s', async os => {
+  jest.replaceProperty(Platform, 'OS', os);
+  await openHost();
+  await currentPage({ canGoBack: true });
+  await fireEvent.press(screen.getByTestId('browser-overflow'));
+  let dismissal: Promise<void> | null = null;
+  await act(async () => { dismissal = closeCovers(); });
+  expect(dismissal).not.toBeNull();
+  expect(browserSessionStore.getSnapshot()).toBeNull();
+  expect(mockPageHandle.goBack).not.toHaveBeenCalled();
+  expect(mockPageRemoved).toHaveBeenCalledTimes(1);
+  await act(async () => { await jest.advanceTimersByTimeAsync(COVER_GONE_MS); });
+  await dismissal;
+  expect(closeCovers()).toBeNull();
+  expect(router.back).not.toHaveBeenCalled();
+});
+
 it('closes an obsolete browser when a notification navigates the underlying route', async () => {
   const view = await openHost();
   const generation = browserSessionStore.getGeneration();
@@ -517,9 +535,12 @@ it('preserves the same form across minimize, app navigation and restore', async 
   await fireEvent.changeText(screen.getByTestId('test-website-form'), 'Window table');
   await fireEvent.press(screen.getByTestId('browser-overflow'));
   await fireEvent.press(screen.getByText('Minimize browser'));
+  expect(closeCovers()).toBeNull();
   jest.mocked(usePathname).mockReturnValue('/trips');
   await view.rerender(surface());
-  await fireEvent.press(screen.getByLabelText('Restore browser'));
+  const restore = screen.getByLabelText('Restore browser');
+  expect(restore.props.accessibilityValue.text).toBe('restaurant.example');
+  await fireEvent.press(restore);
   expect(screen.getByTestId('test-website-form').props.value).toBe('Window table');
   expect(mockPageMounted).toHaveBeenCalledTimes(1);
   expect(mockPageRemoved).not.toHaveBeenCalled();

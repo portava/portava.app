@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, type ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { browserColor as c } from './browserTheme.ts';
 import { convertPrice, visiblePrices, defaults, possibleBooking, publicLink, securePage, validDay, type Preferences } from '../../lib/browserTools.ts';
 import { updatePreferences, useBrowserPreferences } from '../../lib/browserPreferences.ts';
@@ -116,7 +117,7 @@ export function BrowserTools({ url, title, ownerId, close, open, excerpt, autofi
       <Text style={s.title} accessibilityRole="header">{titles[mode]}</Text>
       <Button label="Done" press={close} />
     </View>
-    <ScrollView ref={scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+    <FormScrollView ref={scroll} contentContainerStyle={s.content}>
       {!ownerId && <Text style={s.hint}>Sign in to save, send, use Compass or change preferences.</Text>}
       {mode === 'home' && <>
         {booking && <Text style={s.note}>Possible booking found. Check the reservation with the provider before marking it confirmed.</Text>}
@@ -202,7 +203,7 @@ export function BrowserTools({ url, title, ownerId, close, open, excerpt, autofi
       </>}
       {busy && <Text style={s.hint} accessibilityLiveRegion="polite">Working…</Text>}
       {answer ? <Text style={s.note} selectable accessibilityLiveRegion="polite">{answer}</Text> : null}
-    </ScrollView>
+    </FormScrollView>
   </View>;
 }
 

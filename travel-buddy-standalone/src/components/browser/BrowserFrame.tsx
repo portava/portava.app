@@ -245,15 +245,15 @@ export function BrowserFrame({
             </IconAction>
             {compactChrome ? expansionHandle : null}
           </View>
-          <View
-            testID="browser-loading-track"
-            accessible={loading}
-            accessibilityRole={loading ? 'progressbar' : undefined}
-            accessibilityLabel={loading ? 'Loading webpage' : undefined}
-            accessibilityValue={loading ? { min: 0, max: 100, now: Math.round(progressValue * 100) } : undefined}
-            style={s.progressTrack}
-          >
-            {loading ? <View style={[s.progress, { width: `${progressValue * 100}%` }]} /> : null}
+          <View testID="browser-loading-track" style={s.progressTrack}>
+            {loading ? <View
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLabel="Loading webpage"
+              accessibilityValue={{ min: 0, max: 100, now: Math.round(progressValue * 100) }}
+            >
+              <View style={[s.progress, { width: `${progressValue * 100}%` }]} />
+            </View> : null}
           </View>
         </View>
 
