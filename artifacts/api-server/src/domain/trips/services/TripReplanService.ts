@@ -12,7 +12,7 @@ import { buildTripPulseProjection } from "../projections/TripPulseProjection.js"
 import { buildTripOpportunityProjection, straightLineEstimator } from "../projections/TripOpportunityProjection.js";
 import { evaluateRiskTriggers } from "./TripRiskTriggers.js";
 import { looksWeatherSensitive } from "./TripSignals.js";
-import { findMeetingPoint, type MeetingPointResult, type MeetingCandidate } from "./TripMeetingPoint.js";
+import { findMeetingPoint, type MeetingPointResult, type MeetingCandidate } from "./TripMeetingPoint.js"; import { liveTimeFor, placesWithDangerousCrowd } from "./TripLiveClaims.js"; import { readTripPlaceCatalogIds } from "./TripPlaceCatalogIds.js";
 import { getCrewMap, CrewMapUnavailableError } from "./TripCrewLocationService.js";
 import { isFlagEnabled } from "../../../lib/featureFlags.js";
 import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js";
@@ -114,8 +114,13 @@ export async function computeMeetingPoint(sc: any, tripId: string, userId: strin
   // census-trips §81: another member's private place is no candidate, and is never named in the result.
   const planRows = planErr ? null : withholdDecidedPlanItems((rawPlanRows ?? []) as any[], await planItemAccessFor(sc, tripId, userId));
   if (!planRows) unread.push("trip_plan_items"); const circleGems = (await closedGemCopies(sc, null, (rawPlanRows ?? []) as any[])).closed; // a meeting point is shown to the whole crew, so a gem that is not public is never one, not for its submitter either
+  // A crew is not sent to a place with a reviewed warning of a dangerous crowd. If the warnings cannot be read, that is
+  // named like the other reads: the point is still computable, and the caller sees what it does not rest on.
+  const catalog = await readTripPlaceCatalogIds(sc, ((savedRows ?? []) as any[]).map((s) => s.place_id)), placeOf = (s: any) => catalog.ids.get(s.place_id) ?? "";
+  const dangerous = await placesWithDangerousCrowd(sc, [...new Set(catalog.ids.values())], liveTimeFor(now));
+  if (!dangerous || catalog.unread.size > 0) unread.push("intel_state_snapshots");
   const candidates: MeetingCandidate[] = [
-    ...((savedRows ?? []) as any[]).filter((s) => typeof s.lat === "number" && typeof s.lng === "number").map((s) => ({ id: `saved:${s.id}`, name: String(s.place_name ?? ""), point: { lat: s.lat, lng: s.lng }, placeType: s.place_type ?? null })),
+    ...((savedRows ?? []) as any[]).filter((s) => typeof s.lat === "number" && typeof s.lng === "number").map((s) => ({ id: `saved:${s.id}`, name: String(s.place_name ?? ""), point: { lat: s.lat, lng: s.lng }, placeType: s.place_type ?? null, crowdLevel: dangerous?.has(placeOf(s)) ? "unsafe_density" : null })),
     ...((planRows ?? []) as any[]).filter((p) => typeof p.lat === "number" && typeof p.lng === "number").map((p) => ({ id: `plan:${p.id}`, name: String(p.title ?? ""), point: { lat: p.lat, lng: p.lng }, placeType: p.category === "meeting_point" ? "meeting_point" : p.category ?? null, privateAnchor: p.location_is_private === true || circleGems.has(String(p.id)) })),
   ];
   const chosen = opts.candidateIds && opts.candidateIds.length > 0 ? candidates.filter((c) => opts.candidateIds!.includes(c.id)) : candidates;

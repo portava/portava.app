@@ -119,9 +119,9 @@ export async function buildTripPulseProjection(
   sc: any,
   tripId: string,
   viewerId: string,
-  opts: { now?: Date; health?: TripHealthProjection } = {},
+  opts: { now?: Date; /** For what is live: reports and positions (liveTimeFor). */ liveNow?: Date; health?: TripHealthProjection } = {},
 ): Promise<PulseProjectionResult> {
-  const now = opts.now ?? new Date();
+  const now = opts.now ?? new Date(), liveNow = opts.liveNow ?? now;
   const nowMs = now.getTime();
   const nowIso = now.toISOString();
 
@@ -207,7 +207,7 @@ export async function buildTripPulseProjection(
   //     own position, which is the best location band there is.
   // The crew half lives in TripPulseCrewPresence.ts (the one Pulse source
   // behind trip_crew_map_enabled); see that file's header for why it is apart.
-  const crew = await readCrewPresenceForPulse(sc, tripId, viewerId, nowMs);
+  const crew = await readCrewPresenceForPulse(sc, tripId, viewerId, liveNow.getTime());
   const viewerPoint: GeoPoint | null = crew.viewerPoint;
   const friendObs = crew.observations;
   sources.push(crew.source);
@@ -224,18 +224,20 @@ export async function buildTripPulseProjection(
     // A signal says what a claim says, and so does the reason for a dropped one.
     // Both go to the crew, to Compass and into the ledger, so only claims that
     // may be shown are read.
-    const live = await readTripLiveClaims(sc, subjectIds, PULSE_CLAIM_TYPES, now);
+    const live = await readTripLiveClaims(sc, subjectIds, PULSE_CLAIM_TYPES, liveNow);
+    // Asked for apart from the claims, and whatever became of them: the warning may be one that they leave out, or be
+    // outvoted among them. Unread, every one of these places may have one, and none is recommended.
+    const dangerous = await placesWithDangerousCrowd(sc, subjectIds, liveNow);
+    for (const idea of savedIdeas) if (idea.placeId && (dangerous ? dangerous.has(idea.placeId) : subjectIds.includes(idea.placeId))) idea.dangerousCrowd = true;
+    const noWarnings = dangerous ? null : "the warnings of a dangerous crowd could not be read; no crowd is reported";
     if (live.status === "off") {
-      sources.push({ name: "intel_state_snapshots", status: unread ? "unread" : "no_source", observations: 0, detail: unread ?? "live reports are off or stopped" });
+      sources.push({ name: "intel_state_snapshots", status: unread ?? noWarnings ? "unread" : "no_source", observations: 0, detail: unread ?? noWarnings ?? "live reports are off or stopped" });
     } else if (live.status === "unread") {
       sources.push({ name: "intel_state_snapshots", status: "unread", observations: 0, detail: "the live reports could not be read" });
     } else {
-      // Asked for apart from the claims above: the warning may be one that they leave out, or be outvoted among them.
-      const dangerous = await placesWithDangerousCrowd(sc, subjectIds, now);
       const rows = dangerous ? live.claims : live.claims.filter((r) => !r.claimType.startsWith("crowd."));
-      const missing = unread ?? (dangerous ? null : "the warnings of a dangerous crowd could not be read; no crowd is reported");
+      const missing = unread ?? noWarnings;
       sources.push({ name: "intel_state_snapshots", status: missing ? "unread" : "ok", observations: rows.length, detail: missing });
-      for (const idea of savedIdeas) if (idea.placeId && dangerous?.has(idea.placeId)) idea.dangerousCrowd = true;
       const obsOf = (r: (typeof rows)[number]) => ({
         confidence: (r.confidence ?? 0.5) * ((r.conflictState ?? "none") === "none" ? 1 : 0.5),
         sourceClass: r.sourceClass, observedAt: r.observedAt, expiresAt: r.expiresAt,

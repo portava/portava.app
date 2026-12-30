@@ -55,7 +55,7 @@ import { resolveCurrentTrip, resolveUserTrips, TOOL_TRIP_STATUSES, isWellFormedT
 import { hasCompleteRoutineCoverage } from "../domain/trips/services/TripRoutineContext.js";
 import { buildTripFreedomProjection } from "../domain/trips/projections/TripFreedomProjection.js";
 import { buildTripRouteChainProjection } from "../domain/trips/projections/TripRouteChainProjection.js";
-import { buildTripPulseProjection } from "../domain/trips/projections/TripPulseProjection.js";
+import { buildTripPulseProjection } from "../domain/trips/projections/TripPulseProjection.js"; import type { TaxiDemandValue } from "../domain/trips/services/TripSignals.js";
 import {
   applySafetyAttention,
   readSafetyAttention,
@@ -1400,7 +1400,7 @@ export async function toolGetLiveConditions(sc: SupabaseClient, userId: string, 
       attention: { mode: p.attention.mode, suppression: p.attention.suppression },
       signals: p.signals.map((sg) => ({
         kind: sg.kind, subjectId: sg.subjectId, interpretation: sg.interpretation,
-        estimate: { value: sg.estimate.value, confidence: sg.estimate.confidence, sourceClass: sg.estimate.sourceClass, observedAt: sg.estimate.observedAt, expiresAt: sg.estimate.expiresAt, fallbackUsed: sg.estimate.fallbackUsed, contradictorySources: sg.estimate.contradictorySources.length },
+        estimate: { value: sg.kind === "taxi_demand_high" ? { ...(sg.estimate.value as TaxiDemandValue), zone: wrapUgc((sg.estimate.value as TaxiDemandValue).zone) } : sg.estimate.value /* the zone is the name that a member gave the place */, confidence: sg.estimate.confidence, sourceClass: sg.estimate.sourceClass, observedAt: sg.estimate.observedAt, expiresAt: sg.estimate.expiresAt, fallbackUsed: sg.estimate.fallbackUsed, contradictorySources: sg.estimate.contradictorySources.length },
         effects: sg.effects.map((e) => ({ kind: e.kind, subjectIds: e.subjectIds, detail: wrapUgc(e.detail) })),
         relevance: sg.relevance,
       })),

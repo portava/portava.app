@@ -51,12 +51,12 @@ export const TRIP_ENGINE_VERSIONS = {
   TripHealth: "2026-12-24.1",
   TripOperationalPhase: "2026-12-24.1",
   TripTodayProjection: "2026-12-24.1",
-  TripSignals: "2026-09-12.1",
+  TripSignals: "2026-12-30.1",
   TripAttentionPolicy: "2026-09-12.1",
-  TripPulseProjection: "2026-12-24.1",
-  TripExperienceCompiler: "2026-09-12.1",
+  TripPulseProjection: "2026-12-30.1",
+  TripExperienceCompiler: "2026-12-30.1",
   TripOpportunityEngine: "2026-09-12.1",
-  TripOpportunityProjection: "2026-09-12.1",
+  TripOpportunityProjection: "2026-12-30.1",
 } as const;
 export type TripEngineName = keyof typeof TRIP_ENGINE_VERSIONS;
 

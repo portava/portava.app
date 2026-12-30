@@ -86,7 +86,7 @@ import { verifyTripReplay } from "../../../domain/trips/replay/tripReplayVerify.
 import { tripOperationalProjectionsGate, describeOperationalGate } from "../../../domain/trips/policies/tripOperationalProjections.js";
 import { TRIP_PUSH_EVENT_PROFILES } from "../../../domain/trips/policies/TripAttentionPolicy.js";
 import { buildTripTodayProjection } from "../../../domain/trips/projections/TripTodayProjection.js";
-import { explainTripDecisionFrom, DECISION_RETENTION } from "../../../domain/trips/services/TripDecisionLedger.js";
+import { explainTripDecisionFrom, DECISION_RETENTION } from "../../../domain/trips/services/TripDecisionLedger.js"; import { liveTimeFor } from "../../../domain/trips/services/TripLiveClaims.js";
 import { runTripCloseout } from "../../../domain/trips/services/TripCloseoutService.js";
 import { detectPlanOverlaps } from "../../../domain/trips/invariants/TripFreedomEngine.js";
 import { withholdDecidedPlanItems } from "../../../domain/trips/policies/privateAnchorAccess.js"; import { layoversAmong, overlapsToTell } from "../../../domain/trips/policies/layoverInPlan.js";
@@ -375,7 +375,7 @@ router.get("/trips/:tripId/bored", asyncHandler(async (req, res) => {
   let candidates: { windowId: string; executable: unknown[]; uncertain: unknown[]; notExecutable: number; suppressed: boolean } | null = null;
   let candidatesReading = "no free window contains now; nothing was compiled";
   if (window) {
-    const opp = await buildTripOpportunityProjection(sc, tripId, user.id, { now, freedom: freedom.projection });
+    const opp = await buildTripOpportunityProjection(sc, tripId, user.id, { now, liveNow: liveTimeFor(now), freedom: freedom.projection });
     if (!opp.ok) candidatesReading = `candidates unavailable: ${opp.message}`;
     else {
       const view = opp.projection.windows.find((v) => v.windowId === window.id) ?? null;
