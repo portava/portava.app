@@ -1,26 +1,39 @@
 /**
  * census-telegraph T404 — a stored link preview, drawn under its message.
  *
- * TEXT ONLY (owner question Q-LP5): the site, the title, a line of description
- * and the ORIGINAL host the server fetched (Q-LP8 — a redirect never changes
- * which host is shown). There is no image on the wire and none is drawn, so
- * drawing this makes no request to the linked site (T446). The link opens only
- * on the viewer's own tap, exactly as the same URL in the message text would.
+ * Text only (Q-LP5). Display the original host even after a redirect (Q-LP8).
+ * Rendering never contacts the site (T446). A tap requests a browser handoff.
  */
-import React from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { radius, space, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphStyles, type TelegraphPalette } from '../theme/telegraphTheme.ts';
-import type { LinkPreview } from './linkPreviewApi.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
+import type { LinkPreview } from './linkPreviewApi.ts';
+import { spokenValue } from '../../../lib/spokenValue.ts';
+import { openInAppBrowser } from '../../../lib/inAppBrowser.ts';
+import { browserSessionStore } from '../../../lib/browserSessionStore.ts';
 
 export function LinkPreviewCard({ preview, mine }: { preview: LinkPreview; mine: boolean }) {
   const styles = useTelegraphStyles(makeStyles);
   const title = preview.title.trim() || preview.host;
   const site = preview.siteName.trim() || preview.host;
+  const attempt = useRef(0);
+  const [failed, setFailed] = useState<{ url: string; generation: number }>();
+  const retry = failed?.url === preview.url && failed.generation === browserSessionStore.getGeneration();
+  const open = async () => {
+    const generation = browserSessionStore.getGeneration();
+    const id = ++attempt.current;
+    setFailed(undefined);
+    const opened = await openInAppBrowser(preview.url, { source: { title: 'Telegraph', subtitle: title } });
+    if (!opened && attempt.current === id && generation === browserSessionStore.getGeneration()) {
+      setFailed({ url: preview.url, generation });
+    }
+  };
   return (
     <Pressable
       style={[styles.card, mine && styles.cardMine]}
-      onPress={() => { Linking.openURL(preview.url).catch(() => {}); }}
+      onPress={open}
+      accessibilityHint={retry ? 'Link didn’t open. Tap to retry.' : undefined}
       accessibilityRole="link"
       accessibilityLabel={`${title}, ${preview.host}`} accessibilityValue={spokenValue([site !== preview.host && site !== title && site, preview.description.trim()].filter(Boolean).join(', '))}
       testID="telegraph-link-preview"
@@ -33,6 +46,7 @@ export function LinkPreviewCard({ preview, mine }: { preview: LinkPreview; mine:
           <Text style={[styles.description, mine && styles.descriptionMine]} numberOfLines={2}>{preview.description.trim()}</Text>
         ) : null}
         <Text style={[styles.host, mine && styles.siteMine]} numberOfLines={1} testID="telegraph-link-preview-host">{preview.host}</Text>
+        {retry && <Text accessibilityLiveRegion="polite" style={[styles.site, mine && styles.siteMine]}>Link didn’t open. Tap to retry.</Text>}
       </View>
     </Pressable>
   );
