@@ -246,7 +246,21 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
       await w.script(earlierReviews);
       await w.script(inside(migration(4472))[1]);
     }
-    for (const above of CHANGED_ABOVE[n] ?? []) await w.script(statements(above));
+    for (const above of CHANGED_ABOVE[n] ?? []) {
+      // The local bootstrap runs the SQL without the runner's receipts. Inside this
+      // rolled-back transaction only, install the exact follow-up before recording it.
+      // If a receipt exists, leave it untouched for the real rollback to validate.
+      if (above === 4499) {
+        const filename = fileOf(above);
+        const found = await w.root.all("SELECT checksum FROM public.schema_migration_ledger WHERE filename=$1", [filename]);
+        if (found.length === 0) {
+          const sql = migration(above);
+          await w.script(inside(sql)[1]);
+          await w.root.all("INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by) VALUES ($1,$2,'ci')", [filename, checksumOf(sql)]);
+        }
+      }
+      await w.script(statements(above));
+    }
     const names: string[] = [];
     for (const name of n === 4471 ? ["trip_kernel_execute"] : n === 4488 ? ["trip_place_snapshot"] : replacedBy(n)) if (await w.root.one("SELECT count(*)::int FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname=$1", [name])) names.push(name);
     assert.equal(names.length, count, names.join(", "));
