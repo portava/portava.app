@@ -85,6 +85,12 @@ type Window = Awaited<ReturnType<typeof ideasOf>>["first"];
 const verdicts = (w: Window) => [...w.executable, ...w.uncertain, ...w.notExecutable].map((e) => [e.candidateId, e.verdict, e.reasonCodes]);
 /** The words of `words` that are in the text: a failure names them, and not the whole answer. */
 const said = (text: string, words: RegExp) => [...new Set(text.match(words) ?? [])];
+/** Rain on the day of a walk: the pulse then looks for a saved place with a roof. */
+const RAINY_WALK: Record<string, Row[]> = {
+  weather_cache: [{ destination: "Paris", date_key: "2026-09-13", fetched_at: at("11:00"), forecasts_json: [{ date: "2026-09-13", precipMm: 9, weatherCode: 61, summary: "rain" }] }],
+  trip_plan_items: [{ id: "walk", trip_id: TRIP, creator_id: OWNER, title: "Walking tour", category: "tour", status: "confirmed", starts_at: at("15:00"), ends_at: at("17:00") }],
+  trip_saved_places: [{ id: "idea", trip_id: TRIP, user_id: OWNER, place_id: VENUE, place_name: "Le Musee", place_type: "museum", lat: 48.86, lng: 2.36 }],
+};
 const fresh = () => { _resetOpportunityPortfolios(); _resetTripDecisionLedger(); };
 beforeEach(fresh);
 
@@ -156,11 +162,9 @@ describe("the trip pulse shows and stores only live claims that may be shown", (
     assert.equal((await pulseOf({ claims: [danger({ privacy_eligible: false, source_count: 1 }), ...BUSY.slice(1)] })).pulse.signals.length, 1, "a warning that the privacy gate holds back changes nothing");
   });
   it("a place with such a warning is no shelter from the rain either", async () => {
-    const rain = { weather_cache: [{ destination: "Paris", date_key: "2026-09-13", fetched_at: at("11:00"), forecasts_json: [{ date: "2026-09-13", precipMm: 9, weatherCode: 61, summary: "rain" }] }] };
-    const walk = { trip_plan_items: [{ id: "walk", trip_id: TRIP, creator_id: OWNER, title: "Walking tour", category: "tour", status: "confirmed", starts_at: at("15:00"), ends_at: at("17:00") }] };
     const shelter = async (claims: Row[], over: Partial<World> = {}) => {
       fresh();
-      const { pulse } = await pulseOf({ claims, ...over, tables: { ...rain, ...walk, trip_saved_places: [{ id: "idea", trip_id: TRIP, user_id: OWNER, place_id: VENUE, place_name: "Le Musee", place_type: "museum", lat: 48.86, lng: 2.36 }] } });
+      const { pulse } = await pulseOf({ claims, ...over, tables: RAINY_WALK });
       return pulse.signals.flatMap((s) => s.effects).filter((e) => e.kind === "fallback_opportunity").map((e) => e.subjectIds);
     };
     assert.deepEqual(await shelter([]), [["idea"]]);
@@ -169,7 +173,10 @@ describe("the trip pulse shows and stores only live claims that may be shown", (
     assert.deepEqual(await shelter([], { warningsUnreadable: true }), [[]], "the warnings");
     assert.deepEqual(await shelter([claim("crowd.level", { level: "unsafe_density" })], { claimsUnreadable: true }), [[]], "the other reports");
     assert.deepEqual(await shelter([], { claimsUnreadable: true }), [["idea"]], "the other reports, and there is no warning");
-    for (const flag of LIVE_FLAGS) assert.deepEqual(await shelter([], { switchUnreadable: flag }), [[]], `the switch ${flag}`);
+    for (const flag of LIVE_FLAGS) {
+      assert.deepEqual(await shelter([], { switchUnreadable: flag }), [[]], `the switch ${flag}`);
+      assert.equal((await pulseOf({ claims: [], switchUnreadable: flag })).pulse.sources.find((s) => s.name === "intel_state_snapshots")!.status, "unread", flag);
+    }
     assert.deepEqual(await shelter([], { switchUnreadable: "disable_intel_live_labels" }), [["idea"]], "a stop that cannot be read counts as pulled, as everywhere");
     assert.deepEqual(await shelter([claim("crowd.level", { level: "unsafe_density" })], { flags: [] }), [["idea"]], "live reports are off: nothing is asked");
   });
@@ -259,6 +266,8 @@ describe("the trip's ideas follow only live claims that may be shown", () => {
     for (const flag of LIVE_FLAGS) assert.deepEqual(await offered({ switchUnreadable: flag }), [0, [true], "unread"], flag);
     assert.deepEqual(await offered({ switchUnreadable: "disable_intel_live_labels" }), [1, [], "none"], "a stop that cannot be read counts as pulled, as everywhere");
     assert.deepEqual(await offered({ warningsUnreadable: true, tables: { trip_saved_places: [{ id: "own", trip_id: TRIP, user_id: OWNER, place_id: null, place_name: "Our corner", place_type: "park", lat: 48.86, lng: 2.36 }] } }), [1, [], "none"], "nobody can report about a place that is in no catalog");
+    const own = { id: "own", trip_id: TRIP, user_id: OWNER, place_id: null, place_name: "Our corner", place_type: "park", lat: 48.86, lng: 2.36 }, listed = { ...own, id: "idea", place_id: VENUE };
+    assert.deepEqual(await offered({ warningsUnreadable: true, tables: { trip_saved_places: [own, listed] } }), [1, [true], "unread"], "and it stays one beside a place that is in the catalog");
     assert.deepEqual(await offered({ flags: [], warningsUnreadable: true }), [1, [], "none"], "live reports are off");
   });
   it("an answer with as many warnings as one answer can hold may have been cut off, so the places are asked for in small groups", async () => {
@@ -287,6 +296,7 @@ describe("the trip's ideas follow only live claims that may be shown", () => {
       assert.deepEqual(await meet({ claims: [danger], scopes: [] }), { refused: ["saved:idea"], unread: false }, "not released, as on the map");
       assert.deepEqual(await meet({ claims: [{ ...danger, privacy_eligible: false }] }), { refused: [], unread: false }, "held back by the privacy gate");
       assert.deepEqual(await meet({ claims: [danger], warningsUnreadable: true }), { refused: [], unread: true });
+      assert.deepEqual(await meet({ claims: [danger], unreadable: ["discovery_places"], tables: { trip_saved_places: [{ id: "idea", trip_id: TRIP, user_id: OWNER, place_id: `db/${VENUE}`, place_name: "Le Bar", place_type: "park", lat: 48.86, lng: 2.36 }] } }), { refused: [], unread: true }, "which place of the catalog it is could not be read");
     } finally { mock.timers.reset(); }
   });
 });
@@ -303,6 +313,17 @@ describe("the time that somebody asks about is not the time by which live report
       mock.timers.tick(31_000);
       assert.deepEqual(await readLiveClaims(world({ claims, scopes: [] }).client, VENUE, { now }), [], "withdrawn by another server meanwhile");
       mock.timers.tick(31_000);
+    }
+  });
+  it("a question about the past shows nobody whose sharing has ended since", async () => {
+    const past = new Date(at("11:45"));
+    for (const build of [buildTripPulseProjection, buildTripOpportunityProjection]) {
+      fresh();
+      const { client } = world({ claims: [], flags: flagsOn(...LIVE_FLAGS, "trip_crew_map_enabled") }), asked: string[] = [];
+      const from = client.from.bind(client);
+      client.from = (table: string) => { const t = from(table); if (table === "trip_crew_location_sessions") { const gt = t.gt.bind(t); t.gt = (column: string, value: string) => { asked.push(value); return gt(column, value); }; } return t; };
+      assert.ok((await build(client, TRIP, OWNER, { now: past, liveNow: liveTimeFor(past) })).ok);
+      assert.deepEqual([...new Set(asked)], [new Date().toISOString()], "the end of a share is compared with the present");
     }
   });
   it("a list from a time that has not come yet is not used: the clock was put back", async () => {
@@ -332,6 +353,17 @@ describe("the time that somebody asks about is not the time by which live report
       assert.ok(r.ok);
       assert.equal(r.projection.signals.length, why === "nothing" ? 1 : 0, `${why} has ended`);
     }
+    // Neither does a warning that has ended since keep a place out, in the pulse, the ideas or the meeting point.
+    const over = claim("crowd.level", { level: "unsafe_density" }, { expires_at: at("11:55") });
+    const seen = async (w: World) => {
+      fresh();
+      const opts = { now: past, liveNow: liveTimeFor(past) }, { client } = world({ ...w, tables: RAINY_WALK });
+      const pulse = await buildTripPulseProjection(client, TRIP, OWNER, opts), ideas = await buildTripOpportunityProjection(client, TRIP, OWNER, opts), meet = await computeMeetingPoint(client, TRIP, OWNER, { now: past });
+      assert.ok(pulse.ok && ideas.ok && meet.ok);
+      return [pulse.projection.signals.flatMap((s) => s.effects.filter((e) => e.kind === "fallback_opportunity").map((e) => e.subjectIds)), ideas.projection.windows[0]!.notExecutable.length, meet.result.refused.some((o) => o.refusals.includes("VENUE_UNSAFE_DENSITY"))];
+    };
+    assert.deepEqual(await seen({ claims: [over] }), [[["idea"]], 0, false]);
+    assert.deepEqual(await seen({ claims: [{ ...over, expires_at: at("13:00") }] }), [[[]], 1, true], "a warning that still holds");
     assert.equal(liveTimeFor(past).getTime(), Date.now());
     assert.equal(liveTimeFor(new Date(at("12:00", "14"))).toISOString(), at("12:00", "14"), "a later moment sees what lasts until then");
   });

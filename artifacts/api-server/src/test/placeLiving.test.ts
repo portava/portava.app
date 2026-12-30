@@ -694,6 +694,13 @@ describe("GET /places/:id/living — a withdrawn live scope", () => {
     assert.deepEqual(await shown(card(report("busy", hoursAgo(0.1)), report("quiet", hoursAgo(-1)))), ["quiet", 1, "quiet"]);
     assert.deepEqual(await shown(card(report("busy", hoursAgo(0.1)), report("quiet", hoursAgo(-1), { conflictState: "material" }))), [null, 1, null], "reports that contradict each other give no crowd");
     assert.deepEqual(await shown({ ...card(report("busy", hoursAgo(-1))), cached_at: hoursAgo(5) }), ["busy", 1, "busy"], "an old card with a report that still holds");
+    const without = card(report("busy", hoursAgo(-1)), report("quiet", hoursAgo(0.1)));
+    assert.deepEqual(await shown({ ...without, payload: { ...without.payload, crowdLevel: null, timeline: { ...without.payload.timeline, crowdLevel: null } } }), [null, 1, null], "a card that was built without a crowd gets none");
+  });
+
+  it("a card is held to the releases of the kinds of report that it has, and to no others", async () => {
+    const queue = { ...cached, payload: { ...cached.payload, crowdLevel: null, liveClaims: [{ id: "q", claimType: "queue.wait", value: { minMinutes: 5, maxMinutes: 10 }, state: "live", validUntil: hoursAgo(-1) }], timeline: { ...cached.payload.timeline, crowdLevel: null } } };
+    assert.deepEqual(await get({ livingCache: queue, releasedScopes: [{ ...scope(null, "queue.wait"), promoted_at: hoursAgo(5) }] }), [null, 1, null], "crowd reports are not released any more");
   });
 });
 
