@@ -2,7 +2,7 @@
 
 The baseline was `ed3b7b8a6c`. The checkout includes the published local booking
 rehearsal `d90422c807`, Buddy guard `ca0e6161e5` and selected browser sources.
-The census review below covers the integrated sources through `613cd78ca9`. The staging API
+The census review below covers the integrated sources through `28745099c7`. The staging API
 remains separate. No hosted target, phone, issue status, release approval or requirement verdict changed.
 
 ## Results
@@ -66,9 +66,29 @@ It replayed 948 migrations with the two documented exceptions below. The booking
 passed with the private cluster set to UTC. The event rollback fixture now records and checks the
 migration receipt on its private database. Both files passed on rerun.
 
-Across the initial run, recovery and reruns, 264 of 433 files passed with 5,641 tests.
-The run was interrupted during `rabDuplicateDecisions.db.test.ts`. The 169 unverified
-files include that partial file. Its partial results are excluded from the count.
+All **433 kernel files passed with 9,788 tests** across the initial run, recovery and
+file reruns. The first 264 files accounted for 5,641 tests. The resumed run started
+`rabDuplicateDecisions.db.test.ts` from the beginning and covered all 169 remaining
+files. The 165 files that passed on the first attempt contributed 3,877 tests. Four affected files
+passed all 270 tests on rerun, including two added regression cases. The resumed
+total of 4,147 excludes partial and superseded results. No tests were skipped or
+cancelled in the accepted runs.
+
+- Three fixtures now restore the original 4476 group host function before undoing
+  4476. They reapply 4499 on a private copy, record its SQL checksum and run the
+  original rollback. The new control confirms that a conflicting receipt stops it.
+- An API process using New York time read offset-free plan times five hours later than
+  PostgreSQL did for the March fixture. Both edit retries and confirmations now
+  use the shared stored-time reader. The regression tests reproduced a false
+  change warning and a false scheduling conflict before the fix and passed after it.
+  A real change to the time still triggers the warning.
+
+API production and test typechecking passed. The sandbox blocked the local HTTP
+listener on the first focused API run. With loopback access, all 307 plan and kernel
+tests passed. The registration and rollback documentation checks passed 140 tests.
+The local kernel logs are `logs/resume169.7ZxWbChj` and `logs/kernel169-fixed.kWOTR77P`
+under `.local/dec30/sql-full/`. Each of the 169 reports was checked against the
+manifest and the source hash recorded when the file ran.
 
 ## Census review
 
@@ -82,6 +102,8 @@ The [freshness check](../../artifacts/api-server/src/scripts/checkCensusFreshnes
 watches the shared live-claim reader for Trips, the unread-count hook for Telegraph,
 and scheduler startup and database fixture cleanup for Discovery. All 13 censuses passed
 freshness and scope coverage. Integrity parsed 3,518 verdicts. All 103 census tests passed.
+The final run also passed policy citations, row move labels and all three document
+citation checks. The ledger records the shared trip route review in six censuses.
 These checks establish source coverage and internal consistency. The scores retain their
 original measurement dates.
 
@@ -120,5 +142,5 @@ This measures concurrent readers for one login. Battery and live traffic effects
 
 Selected local logs are under `.local/dec30/` in this checkout, outside Git. The pinned
 staging source for the [timer comparison](browser-links/README.md#safe-return-comparison) is
-`.local/dec30/stage-safe-return.ts`. The local database servers were stopped. The interrupted
-kernel run's data and logs remain under `.local/dec30/sql-full/`.
+`.local/dec30/stage-safe-return.ts`. The local database servers were stopped. The kernel
+run's data and logs remain under `.local/dec30/sql-full/`.
