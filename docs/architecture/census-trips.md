@@ -10344,7 +10344,7 @@ count public rows only; each door back on its raw read) each turn the named case
 
 - **F5. The Compass trip tools are built FOR the caller, now proven at every site.** 1a0f6b721 passed the tool caller
   as the projection's viewer at four CompassTools sites and only `get_current_trip` was pinned. Now
-  `artifacts/api-server/src/test/tripPrivateAnchorReaders.test.ts:529#describe("verifier F5: get_route_chain, get_freedom_windows and simulate_plan are built FOR the caller"`
+  `artifacts/api-server/src/test/tripPrivateAnchorReaders.test.ts:531#describe("verifier F5: get_route_chain, get_freedom_windows and simulate_plan are built FOR the caller"`
   drives each tool over §81's fixture: `get_route_chain` keeps the caller's OWN private stay's name for them (built for
   nobody it is withheld from its creator, VC4 R5's over-closure) and gives another member nothing of it; the route
   chain, `get_freedom_windows` and `simulate_plan`'s freedom read run their Routes budget as the caller (§82), never as
@@ -10470,7 +10470,7 @@ Enumerated by grep over `src/` for `trip_plan_items` (non-test, non-migration): 
 
 ### §90.7 Tests and mutations
 
-- `artifacts/api-server/src/test/tripPrivateAnchorReaders.test.ts:247#(privacy_scope)` — the 21 HTTP
+- `artifacts/api-server/src/test/tripPrivateAnchorReaders.test.ts:249#(privacy_scope)` — the 21 HTTP
   paths, each in seven cases with a PUBLIC place on the plan so only the scope can withhold it: the creator sees it
   (control); a crew member, the organizer and a grantee do not; `selected_participants` — creator yes, Ben no; an
   unread scope (absent, null) withholds; a `crew` plan reaches the crew member (control). 147 cases, plus plan-map.
@@ -11133,7 +11133,7 @@ cannot leak.
   32 cases: the order over all 36 pairs, unknown scopes, who may move a scope, who a selection admits, slot inheritance
   (P); the loader (L); the write doors and the switch (W); the organizer (O); GET /plan per viewer (R). **Red on `main`:** the W/O/R
   half re-run against `2c3323167` fails 14 of 18 (the 4 that pass are controls or already held).
-- `artifacts/api-server/src/test/tripPrivateAnchorReaders.test.ts:294#§96 path ${p.name} (explicit selection)` — the
+- `artifacts/api-server/src/test/tripPrivateAnchorReaders.test.ts:296#§96 path ${p.name} (explicit selection)` — the
   21 HTTP paths, three cases each: the selected person receives the plan, unselected crew and the organizer do not,
   and nothing of it — not its id — reaches Cleo; plus the map projection's plan layer. 357 cases in the file, all green.
 - `artifacts/api-server/src/test/tripStructureRoute.test.ts:221#census-trips §96 (OD-1012-PRIV-5): a plan its scope keeps`.

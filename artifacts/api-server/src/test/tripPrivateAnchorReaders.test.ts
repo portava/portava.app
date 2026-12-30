@@ -187,6 +187,8 @@ before(async () => {
   for (const r of [tripProjectionsRouter, tripOfflineRouter, routePlanRouter, tripsRouter, tripFeasibilityRouter,
     tripPostTripRouter, dailyBriefRouter, neighborhoodsRouter, hiddenGemsRouter, telegraphSharedContextRouter, tripCommandRouter]) all.use(r);
   harness = await startRouter(all);
+  // The synchronous source scan can outlast the server's keep-alive window.
+  harness.server.maxRequestsPerSocket = 1;
 });
 after(async () => {
   _setTestClient(null, false);
