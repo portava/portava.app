@@ -4,6 +4,7 @@
  * and neither the update nor its rollback replaces a text it does not know. What the functions do for people is in
  * telegraphDecisions.db.test.ts.
  */
+import { reverseDecisionFollowup } from "./reverseDecisionFollowup.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -42,7 +43,10 @@ describe("4476 as an update", { skip: !HAVE_DB && "requires a disposable schema 
     onServer(`DROP DATABASE IF EXISTS "${copy}" WITH (FORCE)`);
     onServer(`CREATE DATABASE "${copy}" TEMPLATE "${pressedPostgresServer(LOCAL_DB_URL).pathname.slice(1)}"`);
     useDatabase(urlOf(copy));
-    if (installed()) run(DOWN);
+    if (installed()) {
+      reverseDecisionFollowup(copy, 4499);
+      run(DOWN);
+    }
     earlier = shape();
     [a, b, c] = [seedUser("host"), seedUser("host"), seedUser("host")];
     lost = chat("group", [[a, "admin", true], [b, "member", false], [c, "member", false]]);

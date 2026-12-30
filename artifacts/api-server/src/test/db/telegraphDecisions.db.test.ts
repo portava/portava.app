@@ -9,6 +9,7 @@
  * it has read. Nothing waits for a clock. Real: routes, supabase-js, triggers, functions. PostgREST is postgrestSqlBridge,
  * and stored files are a list of names here. Synthetic people; the copies are dropped afterwards.
  */
+import { reverseDecisionFollowup } from "./reverseDecisionFollowup.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -120,7 +121,7 @@ async function open(copy: string, withMigration: boolean): Promise<void> {
   onServer(`CREATE DATABASE "${copy}" TEMPLATE "${pressedPostgresServer(LOCAL_DB_URL).pathname.slice(1)}"`);
   useDatabase(urlOf(copy));
   if (!withMigration && installed()) {
-    run(file("../../../../../db/rollback/2026-12-29-4499-telegraph-host-eligibility-rollback.sql"));
+    reverseDecisionFollowup(copy, 4499);
     run(file(ROLLBACK));
   } else if (withMigration) {
     if (!installed()) run(file(MIGRATION));

@@ -10,6 +10,7 @@
  * everything it has read. Nothing waits for a clock. Real: routes, supabase-js, triggers, functions. PostgREST is
  * postgrestSqlBridge. Synthetic people; the copies are dropped afterwards.
  */
+import { reverseDecisionFollowup } from "./reverseDecisionFollowup.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -112,7 +113,7 @@ async function open(copy: string, withMigration: boolean): Promise<void> {
     if (!installed()) run(MIGRATION());
     else run(file("../../migrations/4500_private_gem_plan_items.sql"));
   } else if (installed()) {
-    run(file("../../../../../db/rollback/2026-12-29-4500-private-gem-plan-items-rollback.sql"));
+    reverseDecisionFollowup(copy, 4500);
     run(ROLLBACK());
   }
   exec(FLAGS.map((flag) => `INSERT INTO feature_flags(flag,enabled) VALUES('${flag}',true) ON CONFLICT (flag) DO UPDATE SET enabled=true;`).join("\n"));
@@ -1395,7 +1396,10 @@ describe("4480 itself", { skip }, () => {
     onServer(`DROP DATABASE IF EXISTS "${copy}" WITH (FORCE)`);
     onServer(`CREATE DATABASE "${copy}" TEMPLATE "${pressedPostgresServer(LOCAL_DB_URL).pathname.slice(1)}"`);
     useDatabase(urlOf(copy));
-    if (installed()) run(ROLLBACK());
+    if (installed()) {
+      reverseDecisionFollowup(copy, 4500);
+      run(ROLLBACK());
+    }
   });
   after(() => { try { onServer(`DROP DATABASE IF EXISTS "${copy}" WITH (FORCE)`); } finally { useDatabase(null); } });
   const index = () => scalar("SELECT replace(pg_get_indexdef('public.trip_plan_items_source_uniq'::regclass),chr(10),' ')")!;
