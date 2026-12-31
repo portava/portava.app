@@ -499,7 +499,9 @@ it('carries a Compass choice through profile, exact offer review and booking rec
     ok: true,
     data: { buddy, packages: [], addons: [], availability: [], reviews: [], savedByMe: false },
   });
-  const start = Date.parse('2030-12-10T13:00:00Z') / 1000;
+  // The connected offer's digest covers its exact start. Use that instant throughout the screen flow.
+  const start = fixture ? fixture.start : Date.UTC(new Date().getUTCFullYear() + 2, 11, 10, 13) / 1000;
+  const bookingDate = new Date(start * 1000).toISOString().slice(0, 10);
   const appointment = {
     market: buddy.city,
     service: 'city',
@@ -615,7 +617,7 @@ it('carries a Compass choice through profile, exact offer review and booking rec
   await view.unmount();
   (useLocalSearchParams as jest.Mock).mockReturnValue(routerPush.mock.lastCall![0].params);
   view = await render(<Appointments />);
-  await fireEvent.press(await screen.findByText(/2030-12-10/));
+  await fireEvent.press(await screen.findByText(bookingDate, { exact: false }));
   await fireEvent.press(await screen.findByText('Review offer'));
   const selected = routerPush.mock.lastCall![0].params;
   expect(selected).toMatchObject({
@@ -640,6 +642,8 @@ it('carries a Compass choice through profile, exact offer review and booking rec
   const payload = (createBooking as jest.Mock).mock.lastCall![0];
   expect(payload).toMatchObject({
     buddyId: buddy.id,
+    bookingDate,
+    startTime: '13:00',
     termsDigest,
     sourceVersion: 4,
     reviewedTotalMinor: 5000,

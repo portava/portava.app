@@ -115,6 +115,50 @@ to match the exact title to its file and executed count. Only completed suites
 from the accepted kernel results below count. The totals overlap the database
 runs elsewhere in this report. Census logs after this review use `excluded-final-`.
 
+### Standalone test coverage
+
+The inventory accounts for **2,480 JavaScript and TypeScript test files**. The
+main runners cover 2,474. The two Jest discovery lists matched every passing
+file in the uninterrupted run, including 1,929 native and 17 web suites.
+The Node runner has no known-broken exclusions. On rerun all 10,915 tests
+in 528 files passed, with no skips, cancellations or todos. The orphan
+allowlist is empty.
+
+Six files sit outside those discovery roots. The avatar guard passed 14 cases
+and the separate [Telegraph observer](telegraph/pair/observer.mts) passed 10.
+The native configuration command previously ran three files. It now includes
+[the Android link plugin tests](../../travel-buddy-standalone/plugins/withLatestAndroidLink.test.cjs).
+Both new cases passed, bringing the four-file check to 14 passes.
+
+Some cases register only when the server sources or local fixtures are present.
+The following results overlap the main runs. They count complete files, including
+the cases that need those fixtures.
+
+| Follow-up | Local result |
+| --- | --- |
+| Map projection and address sharing | All seven projection comparisons ran. The two map components and checkout passed 107 cases, including all 17 address checks that require the server sources. |
+| Creator earnings | Seven API cases produced synthetic responses on a private PostgreSQL 16 copy. Five screen tests passed, including the two creators’ correction histories. |
+| Pulse and Trip Plan | All 224 event API tests passed. The connected client ran three cases and the server verified eight menu responses across both surfaces. |
+| Story restart | All 54 component tests passed against the loopback API and disposable PostgreSQL 17. Uploads and stamps used fixtures. |
+| Compass booking | The connected replay failed when the screen chose December 2030 for a different offer. It now uses the API fixture’s start time and checks the requested time and stored date. All 242 booking API tests passed with the replay enabled. |
+
+The Compass replay selects one checkout case. The complete checkout file also
+passed in the 107-case run. Both packages passed test typechecking. The
+changes affect test registration and fixtures only.
+
+Separate native runs passed 16 JVM tests, seven Swift policy fixtures, 23
+AVFoundation cases and 11 Rust tests. The video core compiled against both iOS
+SDKs. A fresh Android 36 emulator passed three nearby, six upload and three
+video tests. The module harnesses repeated 13 of the JVM cases. The
+[Telegraph record](../telegraph/completion-work-20261105.md) documents the
+five Android OpenMLS checks on the unchanged vendor sources at `bfda35d22a`.
+Those five checks were not rerun here. The full installed-app and Maestro
+device flows remain outside this review. Neither phone was used.
+
+The local inventory is `.local/dec30/standalone-review/all-standalone.tsv`.
+The same folder holds the test logs and verification scripts. Census logs
+after this review use the prefix `standalone-review-final-`.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)

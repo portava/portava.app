@@ -7138,7 +7138,7 @@
         "artifacts/api-server/src/test/db/trailsAttachIntegrity.db.test.ts": "ae0ff47fdb25ea068fc3c9659b53a2e38b0fb7dc",
         "artifacts/api-server/src/test/db/tripContinuity.http.db.test.ts": "55a8affa271ea20a61f844794574ffebbe0f6895",
         "artifacts/api-server/src/test/db/visualAcceptance.db.test.ts": "c79a38e6e3e61bde3daf874f2033658207c1330d",
-        "artifacts/api-server/src/test/rentABuddy.test.ts": "ab8f019f4052d814584746330120ca8a55080e5b",
+        "artifacts/api-server/src/test/rentABuddy.test.ts": "d9b2f13d198e9507aa5e326970fa240c70f253fb",
         "artifacts/api-server/src/test/tripCompassAttention.test.ts": "bd16005288116f11b0aed936fd32a3fd0ce6c1fd",
         "artifacts/api-server/src/test/tripCompassRosterProjection.test.ts": "90b67f70479dcaccb9904827d9a13cf6f0d06669",
         "artifacts/api-server/src/test/tripCompletion.test.ts": "d29c7b8f62f15a72aed0e25623aa687962daec0b",
@@ -7593,7 +7593,8 @@
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. Pulse and opportunities use the shared release checks and exclude unsafe crowd suggestions. Invitation effects and background jobs have bounded shutdown. Database cleanup, authorization and claim fixtures check local behavior only. Adding TripLiveClaims brings the inventory to 114 modules with 32 kernel issuer files and 85 direct paths. No grade changes.",
       "reviewDec30EventRollback": "The local event and meetup fixture applies 4500 on its private clone and records its SHA-256 receipt before reversing 4500 then 4480. An existing mismatched receipt still blocks rollback. No production migration, source uniqueness rule or verdict changed.",
       "reviewDec30TelegraphRollback": "The private Telegraph fixtures restore the 4476 host function by applying 4499 with its SQL checksum and rolling it back first. Rollback order tests verify receipt removal and refusal of a conflicting checksum. Only test setup and coverage changed. Trip behavior and grades are unchanged.",
-      "reviewDec30PlanTime": "Reviews of the plan edit route and the trip decision tests cover duplicate edits and same-time confirmation when the server uses a different time zone from PostgreSQL. The route uses the shared stored-time reader. Withheld responses and the limits of the legacy audit path are unchanged."
+      "reviewDec30PlanTime": "Reviews of the plan edit route and the trip decision tests cover duplicate edits and same-time confirmation when the server uses a different time zone from PostgreSQL. The route uses the shared stored-time reader. Withheld responses and the limits of the legacy audit path are unchanged.",
+      "reviewDec30CompassCheckout": "The Compass replay passes the appointment start to the checkout fixture and checks the stored booking date. The TR133 trip window cases and the booking route are unchanged. The connected replay and all 242 tests in rentABuddy.test.ts passed."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
