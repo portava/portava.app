@@ -32,7 +32,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { requireUser, sendError, safeSecretEquals } from "../lib/http.js";
 import { getGatedUser, isAccountGateRefusal, watchAccountRestriction } from "../lib/accountStateGate.js";
-import { bearerToken } from "../lib/deviceRevocation.js"; import { registerWithSession } from "../lib/pushSessionGate.js"; import { pushRemovalKey, removeRegistrationByKey, removalAttemptAllowed } from "../lib/pushDeviceRemoval.js";
+import { bearerToken } from "../lib/deviceRevocation.js"; import { nextPushRegistrationAt, registerWithSession } from "../lib/pushSessionGate.js"; import { pushRemovalKey, removeRegistrationByKey, removalAttemptAllowed } from "../lib/pushDeviceRemoval.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { NotificationService, type NotificationCreateRefusal } from "../services/notifications/NotificationService.js";
@@ -328,7 +328,7 @@ router.post('/me/devices', async (req, res) => {
     return;
   }
 
-  const sc = getServiceClient() ?? client; const registeredAt = new Date().toISOString();
+  const sc = getServiceClient() ?? client; const registeredAt = nextPushRegistrationAt(parsed.data.pushToken, new Date().toISOString());
 
   // Bind the removal key to this registration, including its write time.
   const registration = (session: Record<string, unknown>) => sc
@@ -345,8 +345,8 @@ router.post('/me/devices', async (req, res) => {
 
   if (error) { sendError(res, 'db_error', error.message); return; }
   const settledAs = await settlePushToken(sc, user.id, parsed.data.pushToken, registeredAt, parsed.data.platform === 'expo', (req as any).log);
-  // Platform is not an installation identifier. Keep other phones registered
-  // until explicit revocation, transfer or a permanent provider rejection.
+  if (settledAs === 'unavailable') { sendError(res, 'degraded_unavailable', 'Could not confirm the registration of this phone. Please try again.'); return; }
+  // Other phones remain registered until revocation, transfer or a permanent provider rejection.
   // Claim this push token EXCLUSIVELY. An Expo/APNs token is tied to the device
   // + app install, not the account, so on a shared or re-logged-in device a
   // prior user's row for the SAME token survives — and a push aimed at that user
@@ -356,7 +356,7 @@ router.post('/me/devices', async (req, res) => {
     .from('notification_devices')
     .delete()
     .eq('push_token', parsed.data.pushToken)
-    .neq('user_id', user.id).lte('last_used_at', registeredAt) : { error: null };
+    .neq('user_id', user.id).lt('last_used_at', registeredAt) : { error: null };
   if (claimErr) {
     (req as any).log?.warn({ err: claimErr, userId: user.id }, 'devices: exclusive-token claim failed — token may deliver to the wrong user');
   }
@@ -939,7 +939,18 @@ import { invalidateFeatureFlagCache } from "../lib/hotPathCache.js";
  * Two accounts can register one phone at the same moment. The later registration keeps it (4484). `null`: this database
  * cannot decide it in one step, and the route goes on one step after another.
  */
-async function settlePushToken(sc: any, userId: string, pushToken: string, registeredAt: string, profile: boolean, log: any): Promise<'claimed' | 'newer' | null> {
+async function settlePushToken(sc: any, userId: string, pushToken: string, registeredAt: string, profile: boolean, log: any): Promise<'claimed' | 'newer' | 'unavailable' | null> {
+  // A timestamp from another worker can match ours exactly. Neither 4484 nor
+  // the legacy path can infer which request arrived later from that value.
+  // Check after the upsert so a delayed insert sees a completed registration.
+  // Never let that insert displace the incumbent, even when the read fails.
+  const { data: peers, error } = await sc.from('notification_devices').select('user_id')
+    .eq('push_token', pushToken).neq('user_id', userId).eq('last_used_at', registeredAt).limit(1);
+  if (error || !Array.isArray(peers) || peers.length) {
+    const { error: cleanupError } = await sc.from('notification_devices').delete()
+      .eq('user_id', userId).eq('push_token', pushToken).eq('last_used_at', registeredAt);
+    return error || cleanupError || !Array.isArray(peers) ? 'unavailable' : 'newer';
+  }
   const held = await callDecision(sc, 'settle_push_token', { p_user_id: userId, p_push_token: pushToken, p_registered_at: registeredAt, p_profile: profile });
   if (held?.error) log?.warn({ err: held.error, userId }, 'devices: push token not settled in one step, going on step by step');
   return held?.data === 'claimed' || held?.data === 'newer' ? held.data : null;

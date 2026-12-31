@@ -291,7 +291,9 @@ function eventShares(withMigration: boolean) {
 // ── The push address of a phone, and account notices ─────────────────────────
 
 function devices(withMigration: boolean) {
-  it("a late registration does not give the phone back to the account that left it", async () => {
+  it("a late registration does not give the phone back to the account that left it", async (t) => {
+    // Both requests and all retries see exactly the same wall time.
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
     const settles = /DELETE FROM public\."notification_devices"|public\."settle_push_token"/, stores = /INSERT INTO public\."notification_devices"/;
     for (const [at, buddy] of [[settles, false], [settles, true], [stores, false], [stores, true]] as const) {
       const [earlier, now] = [person("choicephone"), person("choicephone")], pushToken = `ExponentPushToken[${randomUUID()}]`;
@@ -310,6 +312,36 @@ function devices(withMigration: boolean) {
       answered(again, 201); answered(twice, 201);
       assert.equal(count(`notification_devices WHERE push_token='${pushToken}'`), 1);
     }
+  });
+
+  it("a tied registration from a different worker cannot evict the account already holding the phone", async (t) => {
+    const instant = Date.now();
+    t.mock.timers.enable({ apis: ["Date"], now: instant });
+    const owner = person("choicephone"), other = person("choicephone");
+    const pushToken = 'ExponentPushToken[' + randomUUID() + ']';
+    const register = () => call(other, "POST", "/me/devices", { pushToken, platform: "expo" });
+    exec("INSERT INTO notification_devices(user_id,push_token,last_used_at) VALUES(" +
+      [owner, pushToken, new Date(instant).toISOString()].map(lit).join(",") + ")");
+    exec("UPDATE profiles SET expo_push_token=" + lit(pushToken) + " WHERE id=" + lit(owner));
+    exec("INSERT INTO rent_buddy_profiles(user_id,city,expo_push_token) VALUES(" + lit(owner) + ",'Lisbon'," + lit(pushToken) + ")");
+    const holders = () => [
+      rows("SELECT user_id FROM notification_devices WHERE push_token=" + lit(pushToken)),
+      rows("SELECT id AS user_id FROM profiles WHERE expo_push_token=" + lit(pushToken)),
+      rows("SELECT user_id FROM rent_buddy_profiles WHERE expo_push_token=" + lit(pushToken)),
+    ];
+    answered(await register(), 409);
+    assert.deepEqual(holders(), Array(3).fill([{ user_id: owner }]));
+    t.mock.timers.tick(10);
+    answered(await register(), 201);
+    assert.deepEqual(holders(), [[{ user_id: other }], [{ user_id: other }], []]);
+  });
+
+  it("an unreadable timestamp check cannot claim another account's phone", async () => {
+    const who = person("choicephone"), pushToken = 'ExponentPushToken[' + randomUUID() + ']';
+    const register = () => call(who, "POST", "/me/devices", { pushToken, platform: "expo" });
+    answered(await refusing(/SELECT .*FROM public\."notification_devices"/s, register), 503);
+    assert.equal(count("notification_devices WHERE push_token=" + lit(pushToken)), 0);
+    assert.equal(count("profiles WHERE expo_push_token=" + lit(pushToken)), 0);
   });
 
   it("a registration that comes too late gives up every older copy of the address", async () => {

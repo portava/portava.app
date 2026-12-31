@@ -33,6 +33,7 @@
  * every push back while it is unreadable would hold back a help request too.
  * This is recorded as open in the README.
  */
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "./logger.js";
 import { isMissingColumnError } from "./deviceRevocation.js";
@@ -138,4 +139,23 @@ export function sessionColumnsAbsent(error: unknown): boolean {
 export async function registerWithSession<T extends { error: unknown }>(upsert: (session: Record<string, unknown>) => PromiseLike<T>, accessToken: string | null, registeredAt: string): Promise<T> {
   const first = await upsert(registeringSessionColumns(accessToken, registeredAt));
   return first.error && sessionColumnsAbsent(first.error) ? await upsert({}) : first;
+}
+
+/**
+ * The two accounts on one phone can enter registration in the same millisecond.
+ * Allocate the order synchronously, before either upsert. Keep millisecond precision
+ * for the session binding and removal key. Only a repeat of this address advances.
+ * This bounded cache retains no delivery addresses. A different worker or eviction
+ * can still produce an exact tie, which the route must reject before settlement.
+ */
+const registrationTimes = new Map<string, number>();
+export function nextPushRegistrationAt(pushToken: string, observedAt: string): string {
+  const key = createHash("sha256").update(pushToken).digest("hex");
+  const now = Date.parse(observedAt);
+  const previous = registrationTimes.get(key);
+  const next = previous === undefined ? now : Math.max(now, previous + 1);
+  registrationTimes.delete(key);
+  registrationTimes.set(key, next);
+  if (registrationTimes.size > 4096) registrationTimes.delete(registrationTimes.keys().next().value!);
+  return new Date(next).toISOString();
 }
