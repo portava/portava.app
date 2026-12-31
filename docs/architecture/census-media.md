@@ -18461,7 +18461,7 @@ Nothing was run on a device or in production for this review.
 
 After the upload parts have been removed, a repeated finish can reconstruct the answer from the stored original. The server checks the file type and reads the dimensions of a processed image. A missing original cannot support a success response. An unreadable storage listing is a retryable error. See `artifacts/api-server/src/routes/messageMediaTransport.ts:259#function earlierAnswer` and `artifacts/api-server/src/lib/mediaProcessing.ts:431#function imageDimensions`.
 
-The profile cleanup path reads the current avatar and cover before deciding whether a file can go. Memory recovery checks the owner. The postcard editor can recover an attempted note while the saved value stays the same. Each concerns the owner’s existing content and leaves the audience rules in force. See `artifacts/api-server/src/routes/profile.ts:1937#select("avatar_url, cover_photo_url")` and `artifacts/api-server/src/services/passport/PassportMemoryService.ts:130#if (earlier)`.
+The profile cleanup path reads the current avatar and cover before deciding whether a file can go. Memory recovery checks the owner. The postcard editor can recover an attempted note while the saved value stays the same. Each concerns the owner’s existing content and leaves the audience rules in force. See `artifacts/api-server/src/routes/profile.ts:1972#select("avatar_url, cover_photo_url")` and `artifacts/api-server/src/services/passport/PassportMemoryService.ts:130#if (earlier)`.
 
 ## Live claim review, 30 December 2026
 
