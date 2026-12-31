@@ -226,7 +226,12 @@ describe("migrations 4470 and 4471", { skip }, () => {
     assert.deepEqual([a.seat(), a.seat(), a.stored()], ["seated", "present", ["going", 1]]);
     exec(`DELETE FROM event_rsvps WHERE event_id='${a.event}'`); // they left, and that could not be recorded
     assert.deepEqual([a.seat(), a.stored()], ["ended", [null, 1]]);
-    assert.deepEqual([a.seat("2026-12-29T10:00:00Z"), a.stored()], ["seated", ["going", 2]], "a later approval");
+    // A new approval must follow both the prior decision and its database receipt.
+    const later = scalar(`SELECT (greatest(created_at, (metadata->>'approvedAt')::timestamptz)
+      + interval '1 millisecond')::text FROM event_activity_log
+      WHERE event_id='${a.event}' AND action='join_request_approved'`);
+    assert.ok(later);
+    assert.deepEqual([a.seat(later), a.stored()], ["seated", ["going", 2]], "a later approval");
     const maybe = approved();
     exec(maybe.answers("maybe", BEFORE));
     assert.deepEqual([maybe.seat(), maybe.stored()], ["seated", ["going", 1]]);
