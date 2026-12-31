@@ -288,6 +288,50 @@ Local logs, APKs and checksums are in `.local/dec30/android-clean/` and
 `android-clean/evidence/summary.json` under `.local/dec30/`. The census
 log prefix is `gradle-clean-final-`.
 
+### Native library comparison, 31 December
+
+Of the 37 ARM64 libraries in the two saved full-app APKs, 30 were identical.
+The other seven recorded 93 local source paths in total. Six C++ libraries
+embedded the Gradle cache path to `propsConversions.h` in logging code.
+Screens also embedded its checkout path to `RNSScreenShadowNode.cpp`.
+OpenMLS recorded 85 Cargo registry paths and one generated UniFFI path.
+The different path lengths shifted data addresses. The differing instruction
+bits were confined to immediates in ARM64 address, addition and load/store
+instructions. Shared library dependencies and exported names matched.
+
+The [Expo plugin](../../travel-buddy-standalone/plugins/withAndroidNativePaths.js)
+maps C++ macro paths in release builds. The
+[Android Rust task](../../travel-buddy-standalone/vendor/expo-openmls/android/build.gradle)
+maps the module and Cargo directories while keeping filenames for diagnostics.
+
+Two fresh Expo prebuilds used different directory lengths and Gradle home
+paths. The second used the relocated dependency cache offline. With Gradle
+8.14.3, JDK 17 and NDK 27.1.12297006, both runs executed all 93 tasks for
+`:app:buildCMakeRelWithDebInfo[arm64-v8a]` and `:expo-openmls:buildRustAndroid`.
+Both used the earlier release settings, including disabled C++ debug symbols.
+All 139 C++ compile commands in each run contained both mappings.
+
+All seven ARM64 outputs matched byte for byte before and after NDK stripping.
+They retained their exported names and dependencies and contained no local
+paths from either build. OpenMLS also matched on ARMv7 and x86-64. This
+comparison covered the native targets only. The original APKs remain intact.
+
+Run the [comparison](../../travel-buddy-standalone/scripts/check-android-native-paths.mjs)
+from the checkout root with two full APKs or two extracted ARM64 directories.
+The saved outputs can be checked with the following command.
+
+```sh
+node travel-buddy-standalone/scripts/check-android-native-paths.mjs \
+  .local/dec30/native-diff/north/stripped \
+  .local/dec30/native-diff/south-longer/stripped
+```
+
+The original and rebuilt hashes are recorded in `baseline.json` and
+`comparison.json` under `.local/dec30/native-diff/`. The Sensing and Wall
+reviews cover the added plugin registration in `app.json`. Sensing consent,
+device orientation and tablet support are unchanged. Census logs use the
+prefix `native-paths-final-`.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)

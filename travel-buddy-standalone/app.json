@@ -149,6 +149,7 @@
       "./plugins/withPortavaNSE",
       "./plugins/withPodDeploymentTargetFloor",
       "./plugins/withLatestAndroidLink",
+      "./plugins/withAndroidNativePaths",
       "./plugins/withPortavaSceneLifecycle",
       "@sentry/react-native"
     ],

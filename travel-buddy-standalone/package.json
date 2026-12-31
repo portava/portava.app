@@ -27,7 +27,7 @@
     "lint:bare-image": "node scripts/check-bare-image.mjs",
     "lint:avatar-icon-sizing": "node scripts/check-avatar-icon-sizing.mjs",
     "test:avatar-icon-sizing-guard": "node scripts/check-avatar-icon-sizing.test.mjs",
-    "test:native-config": "node --test plugins/withLatestAndroidLink.test.cjs plugins/withPortavaSceneLifecycle.test.cjs scripts/check-native-package-config.test.mjs scripts/eas-build-setup.test.mjs",
+    "test:native-config": "node --test plugins/withLatestAndroidLink.test.cjs plugins/withPortavaSceneLifecycle.test.cjs scripts/check-native-package-config.test.mjs scripts/check-android-native-paths.test.mjs scripts/eas-build-setup.test.mjs",
     "test:offline-meeting-card": "node --import tsx/esm ../docs/qualification/rab/replay_offline_card.mjs",
     "lint:ksv": "node scripts/check-ksv-inner-scroll.mjs",
     "lint:mocks": "node scripts/check-test-mocks.mjs",

@@ -92,6 +92,15 @@ task buildRustAndroid {
     ]
     def llvmAr = new File(ndkBin, 'llvm-ar')
 
+    // Panic locations can include both the generated UniFFI source under
+    // target/ and dependency sources in the local Cargo registry.
+    def remaps = [
+      '--remap-path-prefix=' + file('..').canonicalPath + '=/expo-openmls',
+      '--remap-path-prefix=' + new File(cargoHome).canonicalPath + '=/cargo'
+    ]
+    def encoded = System.getenv('CARGO_ENCODED_RUSTFLAGS')
+    def flags = System.getenv('RUSTFLAGS')
+
     targets.each { target ->
       def clang = new File(ndkBin, clangFor[target])
       if (!clang.exists()) {
@@ -107,6 +116,14 @@ task buildRustAndroid {
       exec {
         workingDir '../'
         commandLine cargoExecutable, 'build', '--release', '--target', target
+        // Follow Cargo's precedence. Keep paths containing spaces as one
+        // argument and merge with Cargo config when no env override exists.
+        if (encoded != null || flags != null) {
+          def inherited = encoded != null ? encoded : flags.tokenize(' ').join('\u001f')
+          environment 'CARGO_ENCODED_RUSTFLAGS', ([inherited] + remaps).findAll { it }.join('\u001f')
+        } else {
+          args '--config', "target.${target}.rustflags=" + groovy.json.JsonOutput.toJson(remaps)
+        }
         environment 'PATH', cargoPath
         // Cargo reads CARGO_TARGET_<TRIPLE>_LINKER with the triple uppercased
         // and hyphens replaced by underscores. CC_/AR_ are for any cc-rs

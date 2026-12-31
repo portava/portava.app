@@ -5072,7 +5072,7 @@
         "artifacts/api-server/src/lib/liveReferenceMessages.ts": "2795091ffd12698d886ef78f9501cd5078a688a6",
         "artifacts/api-server/src/routes/telegraphLiveReferences.ts": "38e675118aabfc395a7da714e6b296b2c6980afb",
         "artifacts/api-server/src/test/sensingAnonStore.test.ts": "6b0a82e813024a1a84643acce21966ee754af279",
-        "travel-buddy-standalone/app.json": "823ca27961bb88a0ed17719f8e5e3f740e9bf2c1",
+        "travel-buddy-standalone/app.json": "df012cc2671ca78c33021d4ac51430c2a49970d2",
         "artifacts/api-server/src/test/telegraphLiveReferencesRoute.test.ts": "f6963a3c0c82120efca98a81802d5de4fe3c3bdc",
         "artifacts/api-server/src/compass/CompassLiveConstraints.ts": "abe86cf84321da26edd11c0bb816d040a264ba4c",
         "artifacts/api-server/src/lib/intelCalibrationScheduler.ts": "a5585eaf84c2b64fc9cc186ca2e33a61503b2866",
@@ -5140,7 +5140,8 @@
       "reviewDec29Joined160": "A switch-off invalidates earlier requests. Sharing a reference still depends on the state found by the server.",
       "reviewDec29Integration": "The reference tests check responses to stale or malformed cards. They change no collection or storage of locations.",
       "reviewDec29Wall": "The displayed availability interval now ends with the last eligible Buddy represented by the label. Its membership still depends on the city and nightlife filters.",
-      "reviewDec30SixLocal": "35f338ef93..93f2b07203. The neighbourhood pulse now filters released scopes. Stored claims refresh releases and withdrawal tests cover the next report and share. These checks leave the gates on capture intact. Shutdown controls scheduler admission. The anonymous-store fixture needs 2481 and supplies no evidence of its deployment."
+      "reviewDec30SixLocal": "35f338ef93..93f2b07203. The neighbourhood pulse now filters released scopes. Stored claims refresh releases and withdrawal tests cover the next report and share. These checks leave the gates on capture intact. Shutdown controls scheduler admission. The anonymous-store fixture needs 2481 and supplies no evidence of its deployment.",
+      "reviewDec31NativePaths": "The only app.json change registers a release C++ compiler plugin. S29 still requires separate acoustic consent and OS microphone permission. The sensing scope, disabled default and permission declarations are unchanged."
     },
     {
       "review20261218PayoutReceipts": "Two new dispute and payout suites and five existing disposable fixture files changed at 0342ca619. The tests now check disputed payment display, refusal to roll back an unbooked loss and retention of the confirmed Trail reservation after chargeback. Proposal SQL remains outside active migrations. These additions do not establish live settlement or change the Trips census grades.",
@@ -9446,7 +9447,7 @@
         "travel-buddy-standalone/src/theme/tokens.ts": "bd185611d3c4bd05a36f3dddddec1ce00867f720",
         "artifacts/api-server/src/lib/buddyAvailableNow.ts": "89ac45b3984918a5ee1be4e8b2ed654e660b6334",
         "artifacts/api-server/src/lib/mediaProcessing.ts": "005572e63e44546d25f7df8b301353a2debdf6f1",
-        "travel-buddy-standalone/app.json": "823ca27961bb88a0ed17719f8e5e3f740e9bf2c1",
+        "travel-buddy-standalone/app.json": "df012cc2671ca78c33021d4ac51430c2a49970d2",
         "artifacts/api-server/src/lib/liveClaimRead.ts": "07c074392f824a2e4fe6b44e4c5f954c4eb55883"
       },
       "review20261217GridStamps": "Private single-image lookups share one pending turn per epoch and transform. The upload paths, revocation, fallback and cache owner remain in place.",
@@ -9474,7 +9475,8 @@
       "reviewDec29Wall": "The displayed availability interval now ends with the last eligible Buddy represented by the label. Its membership still depends on the city and nightlife filters.",
       "reviewDec30BuddyProposal": "The application and decision route changes affect private retries and notices. The public feed and audience checks stay unchanged.",
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. W12, W19 and W89 still use the shared reader. Late reads cannot refill an invalidated list but display reads may cache releases for 30 seconds. The browser host and Buddy decision guard leave feed selection and W122 availability, risk and booking checks intact.",
-      "reviewDec30WallCpu": "W146 still needs real database and production latency evidence. The first-page model now measures process CPU time plus the counted serial rounds at 4 ms each. The 500 ms target, 110-round limit, elapsed percentiles and read budgets are unchanged."
+      "reviewDec30WallCpu": "W146 still needs real database and production latency evidence. The first-page model now measures process CPU time plus the counted serial rounds at 4 ms each. The 500 ms target, 110-round limit, elapsed percentiles and read budgets are unchanged.",
+      "reviewDec31NativePaths": "The only app.json change registers a release C++ compiler plugin. Portrait orientation and supportsTablet=false are unchanged, so the device widths and image selection in section 16.3 still apply."
     },
     {
       "review20261223Chat15Circles": "Highlight reply replay distinguishes old replies from removals. It does not restore deleted text or certify delivery on another device.",
