@@ -354,7 +354,7 @@ The DEX string tables differed only in the flavor name `full` and the
 `app` and `expo` module suffixes `fullRelease` and `release`. The whole
 APK hashes therefore differ.
 
-The Galaxy A16 was absent from USB during this run. Both full APKs
+The Galaxy A16 was initially unavailable over USB. Both full APKs
 cold-started on a fresh ARM64 API 36 emulator in 476 ms and 560 ms.
 Both started JavaScript and kept the same process for 30 seconds without
 a crash. All six upload cases passed against local Storage. A further
@@ -363,8 +363,7 @@ a crash. All six upload cases passed against local Storage. A further
 Maestro initially waited for the default ADB listener before running
 any steps. After the emulator connected over loopback, Maestro 2.14.0
 passed all 28 steps of the saved places filter reset flow in 37.054 seconds.
-Hardware verification of these APKs remains pending. The temporary
-emulator, Storage service and database have been stopped.
+The temporary emulator, Storage service and database were stopped.
 
 The APKs use the QA package prefix `com.passporttravelbuddy.qual.pairb55c`
 and local service settings. In `.local/dec30/release-pair-b55c/`, the full
@@ -372,6 +371,27 @@ APKs are `apks/full-a.apk` and `apks/full-b.apk`. The `evidence/` directory
 contains `apks.sha256`, `library-comparison.json`, `zip-entries.json`,
 `dex-string-diff.json` and the `emulator/` test reports. The census log
 prefix is `release-pair-final-`.
+
+### Galaxy A16 verification of the clean APKs, 31 December
+
+After the Galaxy A16 (SM-A166U, ARM64, API 37) reconnected over USB, the
+same four APKs passed checksum, signature and alignment checks. All 37
+native libraries still matched. The phone cold-started `full-a.apk` in
+4,447 ms and `full-b.apk` in 2,650 ms. Each started JavaScript and kept
+the same process for 30 seconds without a crash.
+
+All six upload cases passed against local Storage. JavaScript cancellation
+left no stored object, and the notification's Cancel action reached
+JavaScript. Storage received 3,989,504 more bytes after Home and verified
+the complete 4 MiB object. Maestro 2.14.0 passed all 28 steps of the saved
+places flow in 53.986 seconds, including the reset from Restaurants to All.
+
+Cleanup removed the temporary apps, Maestro drivers and test port mappings.
+The original app and the pre-existing QA app retained their APK checksums,
+versions and installation timestamps. Both local services were stopped.
+The hardware reports are under
+`.local/dec30/release-pair-b55c/evidence/galaxy-20261231-1216/`.
+The census log prefix is `galaxy-pair-1216-`.
 
 ### Supplemental database tests
 
