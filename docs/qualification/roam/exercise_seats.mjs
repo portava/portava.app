@@ -105,6 +105,11 @@ const currentCheckpoint = async (outing) =>
   (await call("host", "/roam/outings/" + outing)).checkpoint;
 const log = (scenario, data) =>
   console.log(JSON.stringify({ scenario, ...data }));
+// Only with verify_seats.py --without-reference: names a comparison that is left out, and runs the harness's own calculation.
+const notRun = (comparison) =>
+  console.log(JSON.stringify({ notRun: comparison, why: "needs the reserved reference" }));
+const ownCalculation = (what, argument, input) =>
+  spawnSync("python3", ["-B", f.withoutReference.script, what, argument], { input, encoding: "utf8" });
 function sql(s) {
   const r = spawnSync("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1", "-c", s], {
     encoding: "utf8",
@@ -604,6 +609,8 @@ async function exerciseSeats() {
     src,
     client,
     log,
+    notRun,
+    ownCalculation,
   });
   // The co-host that came and went there may have raised it.
   const liveCheckpoint = await currentCheckpoint(live);
@@ -1404,6 +1411,8 @@ async function exerciseSeats() {
     dispatch: (await src("services/roam/AssistedDelivery.ts"))
       .dispatchRoamOffer,
     log,
+    notRun,
+    ownCalculation,
   });
   sql(`update posts set sharing_disabled=true where id='${post}'`);
   assert.deepEqual(

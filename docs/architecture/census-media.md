@@ -241,7 +241,7 @@ construction number. But a reader who stops at CORRECT% will be misled, so:
 | `media_request_a_view_enabled` | `false` (`2257`, same postcondition) | §19 Request-a-View. |
 | `trip_readiness_enabled`, `MEDIA_RANKING_ENABLED`, `MEDIA_*_BOOST_*` | `false` | Ranking; the live feed falls back to chronological. |
 
-And three tables the code targets are **absent from production** (`baseline/20260907_production_tables.txt`;
+And three tables the code targets are **absent from production** (corrected 2026-12-30: no longer, the committed schema snapshot of November 14 lists these three and the fourth) (`baseline/20260907_production_tables.txt`;
 `scripts/checkProductionDrift.ts:203-206` classifies each *"In portava-ci, absent from production"*):
 `media_intent_signals` (§15.1 "I Want This"), `media_view_requests` and
 `media_view_request_optins` (§19). A fourth, `hidden_gem_contributions` (§16.3), is on the
@@ -1067,7 +1067,7 @@ directions.
 | --- | --- | --- |
 | MD36, MD37, MD38, MD338, MD339 (`media_assets` / attachments) | `media_canonical_enabled` is off, so the canonical asset store has no writer; `media_assets` is in production and, so far as the tree can show, is written by nothing. | A row count, or flipping the flag. |
 | MD106 (§15.1 I Want This) | `media_intent_signals` is **absent from production** (`scripts/checkProductionDrift.ts:203`). | Applying 2256. |
-| MD154–MD158 (§19 Request-a-View) | `media_view_requests` and `media_view_request_optins` are **absent from production** (`:174-175`). | Applying 2257. |
+| MD154–MD158 (§19 Request-a-View) | `media_view_requests` and `media_view_request_optins` are **absent from production** (`:174-175`; corrected 2026-12-30: no longer, the committed schema snapshot of November 14 lists both). | Applying 2257. |
 | MD130–MD139 (§16.3 gem contributions) | `hidden_gem_contributions` is **absent from production** (`:172`), and `routes/hiddenGems.ts:80` imports the service that reads it. | Applying 2252. |
 | MD159 (§20 city visual pulse) | Every zone's state label comes from a gated live claim, and `docs/architecture/intel-spine-liveness.md` measured every `intel_*` table at `count(*) = 0` in production. The pulse is correct and can currently only ever render "no state". | Any production observation. |
 | MD265 / MD344 (§35 evidence qualification) | The qualifier is complete; its one consumer is behind `media_evidence_enabled`, seeded off with a migration postcondition that refuses an ON seed. | A deliberate flag flip after the §9 boundary review. |
@@ -18474,3 +18474,5 @@ Media can use the short display cache. The separate check for reusing a stored C
 MD95 and MD242 still concern live context around media. Feed sections carry the time of the live read. Ask refreshes the release list before it reads named claims. These changes do not alter attachment access, publication or playback.
 
 The registration checks still require the Media suites. The joined runner places two catalog comparisons before snapshot restores. A separate branch has a third comparison. The derivative queue fixture restores its own data without changing worker behavior. See `artifacts/api-server/src/routes/compass.ts:823#liveReadAt: result.liveReadAt`, `artifacts/api-server/src/routes/compass.ts:2037#forgetReleasedScopes()` and `artifacts/api-server/src/test/requiredCiTestRegistration.test.ts:477#const compare =`.
+
+**Post visibility review, 30 December 2026.** The global and following lists exclude blocks in either direction and recheck each author's current eligibility. If either check is unavailable the request returns 503. Both lists read older windows to fill a filtered page. The existing rules for hidden posts, uploads and counters still apply. See `artifacts/api-server/src/routes/posts.ts:1257#readableNow(sc, user.id` and `artifacts/api-server/src/routes/posts.ts:1447#readableNow(svc, user.id`.

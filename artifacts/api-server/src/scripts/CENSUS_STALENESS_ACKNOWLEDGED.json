@@ -1122,7 +1122,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "a9c4e31dfa00139e828c8912c6d867afbc0ef48a",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "8ca34b4c5ebb835c96ddd152c15e0b99d6c7765b",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "21e88760561dda47b7c1b5efebf1eafa0730f18e",
-        "artifacts/api-server/package.json": "386204c1e969d1dbedf1553b974ddad6f34ebf32",
+        "artifacts/api-server/package.json": "cd7094b352c5b58743d27581d9b908ded2ffe0c3",
         "travel-buddy-standalone/app/search.tsx": "9177d1e3e0dd4bdc6c5df3f8dfea06942da70e84",
         "artifacts/api-server/src/routes/compass.ts": "4479949231c14978ec88e9017c2ee56b0fa2ae80",
         "artifacts/api-server/src/routes/discovery.ts": "4d5b82a346e8abea07d659e8aa4a2ca9775be57f",
@@ -1436,7 +1436,8 @@
       "reviewDec30LiveClaimRead": "Discovery still distinguishes an unreadable subject from an empty list of released claims. The shared cache can delay recognition of a remote withdrawal. The \u00a794 assessment of A07 stands.",
       "reviewDec30JoinedSources": "Registration and cleanup changes concern the test harness. The joined trend fixture retains the measured window. Ordered traveller checks, section timestamps and a fresh read for new Layover cards leave the existing eligibility, attribution and failure rules intact.",
       "reviewDec30CompassTrips": "The Compass route removes text markers from action labels. Traveller admission, ordering and scoring are unchanged. The checker now watches the live claim regression suite in Trips only.",
-      "reviewDec30TelegraphScope": "The shared freshness checker adds the Telegraph badge hook and its test. The Discovery source list, grade rules and release gates are unchanged."
+      "reviewDec30TelegraphScope": "The shared freshness checker adds the Telegraph badge hook and its test. The Discovery source list, grade rules and release gates are unchanged.",
+      "reviewDec30RoamSeats": "The optional Roam seat harness runs without the reserved reference. It labels the comparisons it omits and uses a synthetic city model. The original command, joined test registrations, Discovery grades and release gates are unchanged."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -4373,7 +4374,7 @@
         "artifacts/api-server/src/routes/memories.ts": "2e83634c24e26699cefb1e7f29a255b67195d7f2",
         "artifacts/api-server/src/routes/passport.ts": "32fddc0d7b87d8d51855ca3d813857d773b6c2f1",
         "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
-        "artifacts/api-server/src/routes/posts.ts": "48549e5626b90e347a6cae8011ee4f153da2fefe",
+        "artifacts/api-server/src/routes/posts.ts": "5a8d12206175a5bce53af45ae583f9413fe26185",
         "artifacts/api-server/src/routes/profile.ts": "a37b8d867b93e19a8abd622aa478da7f9af71167",
         "artifacts/api-server/src/routes/reports.ts": "7361dced1ed4bc161bc7bb2951c0b2b84c4011fb",
         "artifacts/api-server/src/routes/routePlan.ts": "1edd3394b49fdcb9d976f2aba965efe8ffb25192",
@@ -4731,7 +4732,8 @@
       "reviewDec30LiveClaimRead": "Media still consumes the shared display read. Empty and failed reads leave NOW unavailable. The scalar conflict filter is separate from Media\u2019s envelope handling. Existing grades stand.",
       "reviewDec30JoinedSources": "Stored context now refreshes live evidence. Required Media suites and their admission rules are unchanged. The joined test checks two catalog comparisons and derivative queue cleanup changes only its fixture.",
       "reviewDec30CompassTrips": "Compass strips text delimiters from visible quick actions. The feed timestamp, media context, attachment visibility and playback behavior are unchanged.",
-      "reviewDec30TelegraphCounts": "Unread totals use a cancellable request. The change leaves media delivery, attachment checks and playback access unchanged."
+      "reviewDec30TelegraphCounts": "Unread totals use a cancellable request. The change leaves media delivery, attachment checks and playback access unchanged.",
+      "reviewDec30PostVisibility": "The global and following lists exclude blocks in either direction and recheck each author's current eligibility. If either check is unavailable the request returns 503. Both lists read older windows to fill a filtered page. The existing rules for hidden posts, uploads and counters still apply."
     },
     {
       "census": "census-sensing.md",
@@ -9416,7 +9418,7 @@
         "artifacts/api-server/src/lib/media/mediaProjection.ts": "edfbb170fb71fe498292dd04fa38d85b465adba7",
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
         "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
-        "artifacts/api-server/src/routes/posts.ts": "48549e5626b90e347a6cae8011ee4f153da2fefe",
+        "artifacts/api-server/src/routes/posts.ts": "5a8d12206175a5bce53af45ae583f9413fe26185",
         "artifacts/api-server/src/routes/rentABuddy.ts": "7ce83410745ac773a0cbae667e32cf9b238f80e0",
         "artifacts/api-server/src/routes/wall.ts": "13d2470945b7ed26d999370e094d6ee50df3277d",
         "artifacts/api-server/src/services/media/MediaProjectionService.ts": "15fe308905177027b8d83f9b798cc1221cca4684",
@@ -9473,7 +9475,8 @@
       "reviewDec29Wall": "The displayed availability interval now ends with the last eligible Buddy represented by the label. Its membership still depends on the city and nightlife filters.",
       "reviewDec30BuddyProposal": "The application and decision route changes affect private retries and notices. The public feed and audience checks stay unchanged.",
       "reviewDec30BuddyCompatibility": "The administrator retry guard leaves Wall eligibility unchanged. A restricted page stays closed and the loader still checks availability and booking eligibility.",
-      "reviewDec30LiveClaimRead": "Wall still requires active scope and valid evidence. An empty list suppresses place claims. Expiry checks do not establish immediate cross-process withdrawal or the current production state. W12, W19 and W89 stand."
+      "reviewDec30LiveClaimRead": "Wall still requires active scope and valid evidence. An empty list suppresses place claims. Expiry checks do not establish immediate cross-process withdrawal or the current production state. W12, W19 and W89 stand.",
+      "reviewDec30PostVisibility": "The two post lists now check blocks in both directions and the current status of each author. The change is confined to list reads. Capture time (W66), delayed publishing (W92) and the feed variant (W151) still use the same write paths."
     },
     {
       "review20261223Chat15Circles": "Highlight reply replay distinguishes old replies from removals. It does not restore deleted text or certify delivery on another device.",
@@ -9931,7 +9934,7 @@
         "artifacts/api-server/src/routes/mapProjection.ts": "fee70d1bca406db673c2c53c1d40b2fe412d9880",
         "artifacts/api-server/src/routes/memories.ts": "2e83634c24e26699cefb1e7f29a255b67195d7f2",
         "artifacts/api-server/src/routes/passportStamps.ts": "1d88283cbbb4855865df3776f646629ef0978258",
-        "artifacts/api-server/src/routes/posts.ts": "48549e5626b90e347a6cae8011ee4f153da2fefe",
+        "artifacts/api-server/src/routes/posts.ts": "5a8d12206175a5bce53af45ae583f9413fe26185",
         "artifacts/api-server/src/routes/stamps.ts": "062a92d5f8e8255a50c11faceb90f3908027aba3",
         "artifacts/api-server/src/routes/storyArchive.ts": "235462677435910a348327f55e74052f9544f2ce",
         "artifacts/api-server/src/routes/trips.ts": "223e72cd2e1a98c304cd658ba19242c2f69ec574",
@@ -9983,7 +9986,7 @@
         "artifacts/api-server/src/test/stampWritersNoPresenceClaim.test.ts": "969e8d13025efc29bdd38a1ef4d9ec531fe38653",
         "artifacts/api-server/src/test/memories.test.ts": "2ba3ee51e9a947c6e254ec96dbb6df0674e24c15",
         "artifacts/api-server/src/services/memory/MemoryDomainService.ts": "109181f528034415cc930a8e3e91c480096aeb40",
-        "artifacts/api-server/src/services/highlights/highlightRevocation.ts": "51b7a5dcfdd84eae5e807f5bedefdd873c754fbf",
+        "artifacts/api-server/src/services/highlights/highlightRevocation.ts": "9d3fb35241cd72b4617368a6e1284db1a8814f2e",
         "artifacts/api-server/src/lib/postReleaseEffects.ts": "25e2e740fc68fb3115c2d685e3b9481c14315814",
         "artifacts/api-server/src/services/safeReturn/SafeReturnStartAward.ts": "64a68460be73d985005f0a1d0ea65b28429b146d",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
@@ -10123,7 +10126,8 @@
       "reviewDec29AdditionalInputs": "The memory action fixture moves the trip to a future year. The guard test masks only quoted comparison strings in the exact reviewed 4500 source and rejects changes to the block.",
       "reviewDec30JoinedSources": "Refreshing releases for Ask and stored tool results leaves the Memory fallback, access rules and audience unchanged. Compass separately tracks the handling of user text.",
       "reviewDec30CompassTrips": "The trip and decision tools mark member text before the model sees it. The action parser and its test remove those marks for display. Memory fallback eligibility, the fact sources and the audience are unchanged.",
-      "reviewDec30CompassLabels": "The Compass request test now checks the complete visible label list. This adds no Memory data to the fixture and leaves Memory eligibility, audience and fallback rules unchanged."
+      "reviewDec30CompassLabels": "The Compass request test now checks the complete visible label list. This adds no Memory data to the fixture and leaves Memory eligibility, audience and fallback rules unchanged.",
+      "reviewDec30PostVisibility": "The post lists recheck who can be read. Uploads, capture time and stamps are unchanged. H192 still has one reachable destination, the cached narrative. Of the other seven, four do not apply and three remain unimplemented. Only the description of revocation changed."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",
