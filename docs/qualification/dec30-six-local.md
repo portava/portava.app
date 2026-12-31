@@ -433,6 +433,58 @@ python3 test_audit.py "$apks/full-a.apk" "$apks/full-b.apk"
 The saved results are `audit.json` and `tests.log`. The census log prefix
 is `dex-profile-final-`.
 
+### Byte comparison of two clean release APKs, 31 December
+
+Two independent issues affected the plain `release` variant even after
+the native paths were fixed.
+
+- React Native recorded a network address from the build host in
+  `react_native_dev_server_ip`. This was the only resource that changed
+  between the earlier plain release and a clean rebuild. The
+  [Expo plugin](../../travel-buddy-standalone/plugins/withAndroidNativePaths.js)
+  now sets that resource to `localhost` for release builds.
+- With that fix, two ordinary builds had identical ZIP contents and APK
+  v2 signatures. Only block `0x504b4453` differed. It matched Gradle's
+  `sdkDependencyData.pb` output. Android documents the
+  [optional Play dependency report](https://developer.android.com/build/dependencies).
+  For reproducibility checks, pass `-Prumazi.reproducibleApk=true`.
+  The flag omits this report from APKs only. Ordinary builds and app
+  bundles keep it.
+
+At `c217141d0b`, two fresh Expo prebuilds produced the same test-signed
+ARM64 QA app in separate directories. Both used Gradle 8.14.3, JDK 17,
+NDK 27.1.12297006 and the same key. The Gradle homes started with only
+downloaded dependencies. Each rebuilt the native code, JavaScript and
+Android resources from scratch. Both used this command in the prepared
+Android project.
+
+```sh
+gradle clean :app:assembleRelease -PreactNativeArchitectures=arm64-v8a \
+  --rerun-tasks --offline -Prumazi.reproducibleApk=true --no-daemon \
+  --max-workers=2 --no-parallel --no-build-cache --no-configuration-cache \
+  --console=plain --stacktrace
+```
+
+Run A completed in 9m 04s and run B in 8m 55s. Both executed 1,542 of
+1,576 actionable tasks. Gradle reported 34 up to date. Each APK passed
+signature verification and 16 KiB alignment checks. The two signed
+files matched byte for byte with `cmp`, including their signing blocks,
+ZIP metadata, all 37 ARM64 libraries, seven DEX files, both profile files
+and the Hermes bundle. Both were 108,986,680 bytes and had SHA-256
+`7036bbef1ddc97ad26fc8b9a55f9d69cb3d89addbbaa9b9a0c85d702a81763fc`.
+All 1,746 packaged entries also matched the ordinary-build controls.
+
+Gradle reported dependency metadata enabled for ordinary APKs and for
+bundles in both modes. Debug resource values matched with and without the
+flag and retained Metro host discovery. All 14 standalone script tests
+passed. No device tests were run for this pair.
+
+The artifacts are in `.local/dec30/release-same-variant/`. The final pair
+is `apks/release-a.apk` and `apks/release-b.apk`. The reports are
+`evidence/comparison.json`, `evidence/metadata-check.json` and
+`control/evidence/metadata-delta.json`. The census log prefix is
+`same-release-final-`.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)
