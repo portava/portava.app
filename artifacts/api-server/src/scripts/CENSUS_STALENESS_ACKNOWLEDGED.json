@@ -2472,7 +2472,7 @@
         "travel-buddy-standalone/src/features/telegraph/sharedContext/ConversationContext.tsx": "c12d35f1444a9e448e16be26aeae44db8aaae7f8",
         "travel-buddy-standalone/src/features/telegraph/__tests__/contentDrawer.component.test.tsx": "79dda35002aee9ff8ad2f12f97dd681078fad658",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestDeadline.component.test.tsx": "a790fef8fef56827f3d365324eb008f628bd6ab7",
-        "travel-buddy-standalone/src/services/messaging.ts": "890949f937054c18e907d2da1905bc3b41783c75",
+        "travel-buddy-standalone/src/services/messaging.ts": "bffb93d7d69b0ce0532d2929ec704dfa197f5e71",
         "travel-buddy-standalone/src/components/RichText.tsx": "d2d0647786608a1a3a2d5ad3dc53ad7ad777f1c9",
         "artifacts/api-server/src/lib/calls/callSignaling.ts": "520f5e9be129332cf1b93951511b1ecd03a1f87f",
         "artifacts/api-server/src/domain/telegraph/policies/travelScamSignals.ts": "a8cf76635153106f9c6bb74ae58a102048388f64",
@@ -2522,7 +2522,7 @@
         "artifacts/api-server/src/services/telegraph/voiceUploadNotes.ts": "71dbae1be7d8ac9831c28c87d94eb22f63804221",
         "travel-buddy-standalone/src/features/telegraph/__tests__/voiceUploadedAgain.component.test.tsx": "1297438281cabc76432b24ac4b98da247fdd519f",
         "travel-buddy-standalone/src/features/telegraph/kinds/unsupportedPayload.ts": "ae4d22e12208267ca07e9390b47f41707a82c486",
-        "artifacts/api-server/src/routes/messaging.ts": "f840e91394dcf75a9417bda316320e4960ea35cd",
+        "artifacts/api-server/src/routes/messaging.ts": "b91df67a42915f914b8839911b9a22867151cb6a",
         "artifacts/api-server/src/services/telegraph/onTripNow.ts": "82cd12aaa7cfa4e20f54402d8a9b92ddc3081210",
         "artifacts/api-server/src/lib/calls/eventCallDeparture.ts": "e534926b6f8d94a40078350e584e5fc54991f221",
         "artifacts/api-server/src/services/notifications/noticeAudience.ts": "ded6f8772fd7b35bba4dc9ee10e80405ff1fd6de",
@@ -2614,7 +2614,7 @@
         "artifacts/api-server/src/test/telegraphConversationCapabilities.test.ts": "08dc43a164ab58e9e9b2d23fc58d9364e50b9b49",
         "artifacts/api-server/src/test/telegraphConversationMemoryBoundary.test.ts": "a571227dcc78444c738bd2d78c14f594257f51e4",
         "artifacts/api-server/src/test/telegraphEventAttendance.test.ts": "2c723dbe667ab5c5dac6aff5ea822fa6baac4c03",
-        "artifacts/api-server/src/test/telegraphMembershipHonesty.test.ts": "b01ee90fcf8e063c8bf3bafe9825e635f787b3d7",
+        "artifacts/api-server/src/test/telegraphMembershipHonesty.test.ts": "6d75bfc2a6f7fb967f674b533f105a471564c234",
         "artifacts/api-server/src/test/telegraphMemory.test.ts": "da650dfeb10d90ec921fcc8aa7ec0a40da88ae08",
         "artifacts/api-server/src/test/telegraphNearbyObservationBudget.test.ts": "b0fe4be72efb2d08989e45f55b86615aeb141457",
         "artifacts/api-server/src/test/telegraphRlsAuthorizationMatrix.test.ts": "d41d5378e749c5352230f3b54833614581cfc716",
@@ -2749,7 +2749,8 @@
         "travel-buddy-standalone/src/features/telegraph/__tests__/linkPreviews.component.test.tsx": "fdcbcfecb0016ea8b76b3d068f88a082e89dae64",
         "artifacts/api-server/src/lib/safetySignalRedriveScheduler.ts": "a97004a91577766655a42b44775d136e2be12965",
         "travel-buddy-standalone/src/features/telegraph/__tests__/shareRevocationPoll.component.test.tsx": "fc30e6f498816c3d62b3b0e8df43a901f3432790",
-        "travel-buddy-standalone/src/features/telegraph/sharing/shareRevocationPoller.ts": "a154b1f7eda9cfdf5b9e5a299a1fb3b858438c6d"
+        "travel-buddy-standalone/src/features/telegraph/sharing/shareRevocationPoller.ts": "a154b1f7eda9cfdf5b9e5a299a1fb3b858438c6d",
+        "travel-buddy-standalone/src/hooks/useGroupChat.ts": "7e783c10471448ac8a817e6d51d08b7ff00a1ac5"
       },
       "review20261217Community": "Migration 4355 increases the migration count by one and leaves all 61 messaging references and their contents unchanged.",
       "review20261216ChatSuggestions": "T101, T252, T253 and T448. The additional reader accepts a recent, visible, self-authored text ID and rejects card envelopes. Action receipts and opt-outs apply to the current owner. No change to the shared-card reader contract, translation or communication rights. The route inventory gained one ID-only POST. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -2915,7 +2916,7 @@
       "reviewDec30SixBadgeBoundary": "The only reviewed writer of the shared poll remains useUnreadCounts. It owns last-reader disposal and publishes just four nonnegative integer counts. The browser's destination picker owns recipient details separately from Compass requests and browser settings. No new exceptions to T366 or changes to its historical grade.",
       "reviewDec30PlanTime": "Comparing the stored plan time on a retry or confirmation leaves trip chat membership, invitations and synchronization unchanged.",
       "reviewDec31JoinedSeven": "The shared reader, unread regression, scheduler and database fixture scopes remain covered. The shutdown listener tracks the stream. Registration still orders competing requests and refuses timestamp ties.",
-      "reviewDec31Access": "The administrative messaging restriction now applies to new conversations. Lifting it leaves independent trust decisions in force. The send gate covers a moderator restriction and the distinct trust decision. The timing test covers the upper jitter bound for the foreground batch poll. One active thread still batches cards. A healthy check now runs every three seconds with jitter. The error backoff remains separate. A pending send no longer defers a refusal. An earlier send cannot restore refused history. Shared badge polling is unchanged. The administrative bio action now describes the lock until a separate lift."
+      "reviewDec31Access": "The administrative messaging restriction now applies to new conversations. Lifting it leaves independent trust decisions in force. The send gate covers a moderator restriction and the distinct trust decision. The timing test covers the upper jitter bound for the foreground batch poll. One active thread still batches cards. A healthy check now runs every three seconds with jitter. The error backoff remains separate. A pending send no longer defers a refusal. An earlier send cannot restore refused history. Shared badge polling is unchanged. The administrative bio action now describes the lock until a separate lift. The foreground membership check uses the existing message read and returns only active after access checks. No messages are hydrated for that probe. The access probe tests active, closed, missing and unreadable seats and excludes a message page. Check a visible group every three seconds even if realtime appears open. Retire late replies on a session or membership change. The foreground membership check uses the existing message read and returns only active after access checks. No messages are hydrated for that probe."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -3229,7 +3230,7 @@
         "artifacts/api-server/src/routes/compassHome.ts": "d80021e3154a1eaae7f6e4810452212df90d125c",
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
         "artifacts/api-server/src/routes/memories.ts": "2e83634c24e26699cefb1e7f29a255b67195d7f2",
-        "artifacts/api-server/src/routes/messaging.ts": "f840e91394dcf75a9417bda316320e4960ea35cd",
+        "artifacts/api-server/src/routes/messaging.ts": "b91df67a42915f914b8839911b9a22867151cb6a",
         "artifacts/api-server/src/routes/trips.ts": "9c6c6ae9780c86711d1cbec345e2a2d4aca7e34d",
         "artifacts/api-server/src/scripts/checkFlagSchemaPrerequisites.ts": "3c44b48848531fe5e5b90554ff637caa1307638e",
         "artifacts/api-server/src/server/trips/privateAnchorShares.ts": "dd3bf159f750da3d6d3edd028d491f5082d5b595",
@@ -3358,7 +3359,8 @@
       "reviewDec30CompassLabels": "CR-05 and CPV2-10. The Compass request test compares every returned label with the expected one-item list. It catches retained text markers, missing actions and extra actions. Route behavior and grades are unchanged.",
       "reviewDec30IntegratedSources": "The December 30 review covers 3 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes.",
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. CX-01, CC-10 and CX-09 retain their grades. Saved pages now carry the Live read time and can be rejected on a scope change. Ask, tools and sessions refresh releases before storing claims. Unsafe crowds cannot justify trip suggestions. The new withdrawal fixtures and shutdown tracking leave proposal checks and deployment evidence unchanged.",
-      "reviewDec30PlanTime": "Trip PATCH now compares offset-free times as UTC when checking a retry or an unchanged confirmation. The command path, proposal handling and conflict checks for an actual move are unchanged."
+      "reviewDec30PlanTime": "Trip PATCH now compares offset-free times as UTC when checking a retry or an unchanged confirmation. The command path, proposal handling and conflict checks for an actual move are unchanged.",
+      "reviewDec31Access": "The foreground membership check uses the existing message read and returns only active after access checks. No messages are hydrated for that probe."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
@@ -4314,7 +4316,7 @@
         "travel-buddy-standalone/src/services/media/postcardUploadDevice.ts": "06af76a02456af9fcd7179a0c6d1aa956adcdec7",
         "travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts": "f107dc35cb90b5c3549c15e74e6aafd3a17f9aa3",
         "travel-buddy-standalone/src/services/media/resumableUpload.ts": "f7dfef404263b1fa8441c2f66b7bc4366d2280f4",
-        "travel-buddy-standalone/src/services/messaging.ts": "890949f937054c18e907d2da1905bc3b41783c75",
+        "travel-buddy-standalone/src/services/messaging.ts": "bffb93d7d69b0ce0532d2929ec704dfa197f5e71",
         "travel-buddy-standalone/src/components/media/GridTile.tsx": "a5f44b164983a9b6089736fa4d6f6574edf1048f",
         "travel-buddy-standalone/src/components/media/MasonryGrid.tsx": "19a1c9d3b29351b454e9fb5cb7902e94502ef65d",
         "travel-buddy-standalone/src/components/media/__tests__/GridTile.posterRendition.component.test.tsx": "b8b7efc2707e831d1664814d5678c35d59e387f2",
@@ -4797,7 +4799,7 @@
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. Shutdown limits jobs, new claims and publications, with a leased generation delivery kept open for acknowledgement. Database flag cleanup and CI registration supply fixture evidence. Live page validation, the root browser host and messaging changes preserve asset access, location disclosure and playback rules.",
       "reviewDec30FullSuites": "At b00c01274b the test inventory missed the authorization catalog comparison. The updated registration test checks all three catalog suites before a snapshot restore and verifies failure propagation. It changes no media jobs, access decisions or policy predicates.",
       "reviewDec30AdaptivePublication": "At 238b9a3d98 a periodic staging scan could cross the output rename. The worker now waits for the scan and checks final disk usage before the move, retaining source and lease checks on both sides. The new tests exercise the rename and short encodes. MD277 still needs rollout and playback evidence.",
-      "reviewDec31Access": "A concurrent bio lock is restored on profiles. The privacy update still lists only held settings and omits a bio-only change."
+      "reviewDec31Access": "A concurrent bio lock is restored on profiles. The privacy update still lists only held settings and omits a bio-only change. The foreground membership check uses the existing message read and returns only active after access checks. No messages are hydrated for that probe."
     },
     {
       "census": "census-sensing.md",
@@ -6819,7 +6821,7 @@
         "artifacts/api-server/src/test/db/discoveryLegacyCases.ts": "2b5e1319a57918a61eedc382d0156d1b2cde7be7",
         "artifacts/api-server/src/test/db/layoverStoredCohortDb.ts": "86c4bdb6073b0b911a28453f943f82dac4b24ddf",
         "artifacts/api-server/src/test/db/layoverStoredCohortRoundTrip.db.test.ts": "60460f8d92b36fd00a79402268abcb9d38d08d50",
-        "travel-buddy-standalone/src/services/messaging.ts": "890949f937054c18e907d2da1905bc3b41783c75",
+        "travel-buddy-standalone/src/services/messaging.ts": "bffb93d7d69b0ce0532d2929ec704dfa197f5e71",
         "artifacts/api-server/src/test/db/trailMixedNativeConfirmedGeneration.db.test.ts": "8006908cf7a32d03d279f8ad2d1f3b6fccfdabee",
         "artifacts/api-server/src/test/db/trailRetiredReplacement.db.test.ts": "e318874b112fceaccab451665b624cc68928f87c",
         "artifacts/api-server/src/test/db/trailServiceEvidence.db.test.ts": "4aa9c4efe82dca78072ec1ea5cb5459a524ec62d",
@@ -7699,7 +7701,7 @@
       "reviewDec30CompassCheckout": "The Compass replay passes the appointment start to the checkout fixture and checks the stored booking date. The TR133 trip window cases and the booking route are unchanged. The connected replay and all 242 tests in rentABuddy.test.ts passed.",
       "reviewDec31AndroidMap": "TR25 stays C. TripSavedPlacesSection opens the native map for mappable saves and scopes its filter to the trip. The Galaxy flow verified a persisted selection and its removal after the final restaurant pin disappeared. WP10-D1 merge and ownership rules are unchanged.",
       "reviewDec31JoinedSeven": "The host receipt conflict test remains alongside the guarded transaction and checksum checks. The private gem migration accessor and the disposable-copy receipt checks both remain.",
-      "reviewDec31Access": "The saved places map uses the app modal so navigation covers it like other sheets."
+      "reviewDec31Access": "The saved places map uses the app modal so navigation covers it like other sheets. The foreground membership check uses the existing message read and returns only active after access checks. No messages are hydrated for that probe."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -9131,7 +9133,7 @@
         "artifacts/api-server/src/routes/index.ts": "ce9430bf74f6860597ab53a7642f4df226ee1693",
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
         "artifacts/api-server/src/routes/meetups.ts": "3d3cd0283fcd4524ec70c5b8cce3b4bd694e38b1",
-        "artifacts/api-server/src/routes/messaging.ts": "f840e91394dcf75a9417bda316320e4960ea35cd",
+        "artifacts/api-server/src/routes/messaging.ts": "b91df67a42915f914b8839911b9a22867151cb6a",
         "artifacts/api-server/src/routes/passport.ts": "41814a995b22f297156dda0364433b714083df95",
         "artifacts/api-server/src/routes/profile.ts": "8ef283e1de388955d005b428971d516317857ffb",
         "artifacts/api-server/src/routes/rentABuddy.ts": "f6591cdbf2462a62850501dbb4dd0abf5e18b9ca",
@@ -9328,7 +9330,7 @@
       "reviewDec30TripClock": "In eventFailedReads.test.ts the native mixed-party recovery fixture uses the plan's evaluation time for dispatch and departure. The event read-fault cases cited at line 311 and the production Trust and event routes are unchanged. No grade changes.",
       "reviewDec30PlanTime": "The edit route compares plan times using the database convention after authorization. The hosting restriction, group membership and private-plan checks are unchanged.",
       "reviewDec30EventMenuClock": "The embedded database and API use the reviewed pre-departure time for receipt issuance, proposal checks and funding until the review transaction ends. The fixture checks the timestamps on both surfaces and still requires refusal at expiry. The event read-failure checks, access decisions and production deadlines are unchanged.",
-      "reviewDec31Access": "The administrative messaging restriction now applies to new conversations. Lifting it leaves independent trust decisions in force. The service distinguishes the moderation action from restrictions recorded through the trust tooling. The send gate covers a moderator restriction and the distinct trust decision. The moderation prompt distinguishes starting a conversation from receiving a message. The administrative bio action now describes the lock until a separate lift. A concurrent bio lock is restored on profiles. The privacy update still lists only held settings and omits a bio-only change. The prompt and action describe both clearing and locking the bio. The client action description records how the administrator lifts a bio lock."
+      "reviewDec31Access": "The administrative messaging restriction now applies to new conversations. Lifting it leaves independent trust decisions in force. The service distinguishes the moderation action from restrictions recorded through the trust tooling. The send gate covers a moderator restriction and the distinct trust decision. The moderation prompt distinguishes starting a conversation from receiving a message. The administrative bio action now describes the lock until a separate lift. A concurrent bio lock is restored on profiles. The privacy update still lists only held settings and omits a bio-only change. The prompt and action describe both clearing and locking the bio. The client action description records how the administrator lifts a bio lock. The foreground membership check uses the existing message read and returns only active after access checks. No messages are hydrated for that probe."
     },
     {
       "census": "census-wall.md",
@@ -10033,7 +10035,7 @@
         "artifacts/api-server/src/routes/stories.ts": "0bf0d96a4b3bc8ae2c9eff5d13ea51da8284ee2e",
         "artifacts/api-server/src/compass/ProjectedMemoryPrompt.ts": "0302ed00dc691d71d02789ee521635e52f3c03e1",
         "artifacts/api-server/src/services/highlights/highlightLifecycle.ts": "90d3163bcf4119cb702f781c11a8630cf8ac9f85",
-        "artifacts/api-server/src/routes/messaging.ts": "f840e91394dcf75a9417bda316320e4960ea35cd",
+        "artifacts/api-server/src/routes/messaging.ts": "b91df67a42915f914b8839911b9a22867151cb6a",
         "artifacts/api-server/src/services/memory/memoryAudienceRevocation.ts": "521da68fd866e9ee9995e8d42a4104c954e15f81",
         "artifacts/api-server/src/services/highlights/highlightProjectionPolicy.ts": "6b2ddeb59d103e396ffe6736142ba49b19410b97",
         "artifacts/api-server/src/services/highlights/highlightResurfacing.ts": "de5a5d1287b46fb7e8468db6bf66c6b30d3440eb",
@@ -10262,7 +10264,8 @@
       "reviewDec30IntegratedSources": "The December 30 review covers 5 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes.",
       "reviewDec30CombinedClock": "The comment now records the two changeable switches. The deletion rules are unchanged. A Buddy share checks the availability switch before resolving eligibility and keeps owner restrictions.",
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. H157 and H193 retain the same eligibility and acknowledgement rules. Shutdown limits the start of new projection, expiry, outbox, deletion, graph, reminder and collection work. Tracked invitation effects and fresh Live reads for saved Compass answers change neither the stamp criteria nor the facts used by the Memory fallback.",
-      "reviewDec30PlanTime": "Trip plan comparison now treats offset-free times as UTC. No trip completion event, presence check or stamp award call changed."
+      "reviewDec30PlanTime": "Trip plan comparison now treats offset-free times as UTC. No trip completion event, presence check or stamp award call changed.",
+      "reviewDec31Access": "The foreground membership check uses the existing message read and returns only active after access checks. No messages are hydrated for that probe."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",
@@ -15323,7 +15326,6 @@
     "travel-buddy-standalone/src/hooks/useDubbingPlayback.ts": "b06c8bc2308f1f84933a6c0129a1adbd82c1c3e4",
     "travel-buddy-standalone/src/hooks/useGlobalSearchSuggestions.ts": "39cd4159d33f740f66e657f9ef22860daabb02cc",
     "travel-buddy-standalone/src/hooks/useGooglePlacesAutocomplete.ts": "2b70fd44bf1b1ec226829adb4edaf63acf921471",
-    "travel-buddy-standalone/src/hooks/useGroupChat.ts": "7a3d22a10781dfb439194f9f1b42b127bc1d0184",
     "travel-buddy-standalone/src/hooks/useMediaAnalytics.ts": "478e91254df92aa7631d2efce714bfdc90549ffb",
     "travel-buddy-standalone/src/hooks/useMessageMediaPicker.ts": "1c29667388f5c10e56fc40f3e855656f0ca40c57",
     "travel-buddy-standalone/src/hooks/usePhotoEvidenceCoverage.ts": "7030b9100375a7bd87600d5bee7f5c724918cac7",

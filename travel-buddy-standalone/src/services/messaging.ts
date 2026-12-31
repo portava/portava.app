@@ -1263,3 +1263,10 @@ async function unsignedCall<T>(asked: MessagingOwnerRequest | null, method: 'GET
   const { errorKind, message } = await noSignIn<T>(asked, nothing, signInMissing(error));
   return { ok: false, data: null, code: errorKind, ...(message ? { message } : {}) };
 }
+
+/** An open realtime connection does not prove the viewer still has a seat. No message hydration here. */
+export async function checkThreadAccess(threadId: string): Promise<MsgResult<unknown>> {
+  const owner = captureMessagingOwnerRequest();
+  if (!owner?.isCurrent()) return noSignIn(owner, 'loaded');
+  return apiGet<unknown>(threadPath(threadId) + '/messages?accessOnly=1', owner);
+}

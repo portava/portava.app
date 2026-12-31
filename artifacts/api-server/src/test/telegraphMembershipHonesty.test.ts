@@ -728,3 +728,25 @@ describe("POST /threads/:id/leave on a database without trip_access_ended_at", (
     assert.deepEqual(changes(), []);
   });
 });
+
+describe("Foreground membership checks without a message page", () => {
+  const access = (who: string) => req(messagingHarness.base, "GET", "/threads/" + TRIP_DM + "/messages?accessOnly=1", who);
+  it("only acknowledges an active seat and never reads the messages", async () => {
+    const client = use(store());
+    const reply = await access(A);
+    assert.equal(reply.status, 200);
+    assert.deepEqual(reply.body, { active: true });
+    assert.equal(client._observed.selects.some(s => s.table === "messages"), false);
+    assert.equal((await access(C)).status, 403);
+  });
+  it("distinguishes a closed seat from a membership lookup failure", async () => {
+    const s = store();
+    const found = s.message_thread_members!.find(row => row.thread_id === TRIP_DM && row.user_id === A)!;
+    found.left_at = T0;
+    use(s);
+    assert.equal((await access(A)).status, 403);
+    use(store(), { errors: { message_thread_members: down("message_thread_members") } });
+    const failed = await access(A);
+    assert.ok(failed.status >= 500, JSON.stringify(failed.body));
+  });
+});

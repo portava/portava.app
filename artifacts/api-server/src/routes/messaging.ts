@@ -2185,7 +2185,7 @@ router.get('/threads/:threadId/messages', async (req, res) => {
   if (membershipErr) { refuseUnreadableAccess(req, res, 'message_thread_members', { err: membershipErr, threadId, userId: user.id }); return; }
   if (!membership) { if (resumeAfter !== null) { sendError(res, 'not_found', 'Conversation not found'); return; } sendError(res, 'forbidden', 'Not a member of this thread'); return; } // T233: a resume answers a foreign, unknown or left thread with ONE uniform 404
   if ((membership as any).left_at !== null) { sendError(res, 'forbidden', 'You no longer have access to this thread'); return; }
-
+  if (req.query.accessOnly === '1') { res.set('Cache-Control', 'private, no-store').json({ active: true }); return; }
   const visibleFrom = visibleFromOf(membership as any, boundOn);
   // Capture primitives before the page is read. The revision lets a mounted client
   // distinguish a changed history window from an ordinary, incomplete page.

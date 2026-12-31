@@ -19,7 +19,7 @@ import {
   sendMessage, cancelPendingMessage,
   editThreadMessage,
   deleteMessage,
-  getThreadMessages,
+  getThreadMessages, checkThreadAccess,
   type MsgResult,
   type GroupChatResult,
   type GroupThread,
@@ -275,14 +275,27 @@ export function useGroupChat(
     return unsub;
   }, [silentRefresh]);
 
-  // Reconnect notifications cannot arrive while the stream remains down.
+  const verifySeat = useCallback(async () => {
+    const tid = threadIdRef.current;
+    if (!tid || AppState.currentState !== 'active') return;
+    const scope = readScope.current;
+    const epoch = scope.epoch;
+    const request = ++scope.issued;
+    const res = await checkThreadAccess(tid);
+    if (readScope.current !== scope || scope.epoch !== epoch || threadIdRef.current !== tid || request < scope.applied) return;
+    // A positive probe must never supplant a message read or resurrect a closed interval.
+    if (isAccessLoss(res) || res.errorKind === 'unauthenticated') closeAccess('no_access');
+  }, [closeAccess]);
+
+  // A dropped removal event can leave a healthy stream open. Reserve time for the round trip.
   useEffect(() => {
     if (state !== 'active') return;
     const timer = setInterval(() => {
-      if (AppState.currentState === 'active' && telegraphRealtime.getStatus() !== 'open') void silentRefresh();
-    }, 5_000);
+      if (AppState.currentState !== 'active' || !threadIdRef.current) return;
+      if (telegraphRealtime.getStatus() === 'open') void verifySeat(); else void silentRefresh();
+    }, 3_000);
     return () => clearInterval(timer);
-  }, [state, silentRefresh]);
+  }, [state, silentRefresh, verifySeat]);
 
   const send = useCallback(async (body: string, replyToId?: string): Promise<{ ok: boolean; clientId?: string }> => {
     if (!canAct() || !thread || !body.trim() || sendingRef.current) return { ok: false };

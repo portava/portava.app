@@ -23,7 +23,7 @@ import { renderHook, act, waitFor, cleanup } from '@testing-library/react-native
 import { AppState, type AppStateStatus } from 'react-native';
 import { useGroupChat } from '../useGroupChat.ts';
 
-const mockGetTripChat = jest.fn();
+const mockGetTripChat = jest.fn(); const mockAccess = jest.fn();
 const mockGetThreadMessages = jest.fn();
 const mockEditThreadMessage = jest.fn();
 const mockEditMessage = jest.fn();
@@ -32,7 +32,7 @@ const mockSendMessage = jest.fn();
 // NOTE: intentionally exhaustive — the real module touches Supabase/network;
 // the hook only calls the functions stubbed here.
 jest.mock('../../services/messaging.ts', () => ({
-  getTripChat: (...a: unknown[]) => mockGetTripChat(...a),
+  getTripChat: (...a: unknown[]) => mockGetTripChat(...a), checkThreadAccess: (tid: string) => mockAccess(tid),
   getCircleChat: jest.fn(),
   getThreadMessages: (...a: unknown[]) => mockGetThreadMessages(...a),
   sendMessage: (...a: unknown[]) => mockSendMessage(...a),
@@ -98,7 +98,7 @@ async function openChat() {
 describe('useGroupChat — catch-up on reconnect (TEL-F10)', () => {
   beforeEach(() => {
   Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active', writable: true });
-    jest.resetAllMocks(); mockRealtimeStatus = 'connecting'; mockEvents.clear();
+    jest.resetAllMocks(); mockAccess.mockResolvedValue({ok:true}); mockRealtimeStatus = 'connecting'; mockEvents.clear();
     statusListeners.length = 0;
     appListeners.length = 0;
     jest.spyOn(AppState, 'addEventListener').mockImplementation(((_t: string, l: (s: AppStateStatus) => void) => {
@@ -264,4 +264,30 @@ describe('useGroupChat — catch-up on reconnect (TEL-F10)', () => {
     expect(result.current.messages[0].displayBody).toBe('translated correction');
   });
 
+  it.each(['polling', 'open'])('withdraws a visible chat on the next 3s check with a %s stream and no event', async status => {
+    jest.useFakeTimers();
+    const { result } = await openChat();
+    mockRealtimeStatus = status;
+    const probe = status === 'open' ? mockAccess : mockGetThreadMessages;
+    probe.mockResolvedValueOnce({ok:false,errorKind:'forbidden'});
+    await act(async () => { await jest.advanceTimersByTimeAsync(3_000); });
+    expect(result.current.state).toBe('no_access');
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.thread).toBeNull();
+    const calls = probe.mock.calls.length;
+    await act(async () => { await jest.advanceTimersByTimeAsync(6_000); });
+    expect(probe).toHaveBeenCalledTimes(calls);
+    if (status === 'open') expect(mockGetThreadMessages).toHaveBeenCalledTimes(1);
+  });
+  it('a membership check skips the background and a transient failure keeps the chat open', async () => {
+    jest.useFakeTimers();
+    const { result } = await openChat();
+    mockRealtimeStatus = 'open';
+    mockAccess.mockResolvedValueOnce({ok:false,errorKind:'db_error'});
+    await act(async () => { await jest.advanceTimersByTimeAsync(3_000); });
+    expect(mockAccess).toHaveBeenCalledWith('t-1');
+    expect(result.current.state).toBe('active');
+    await act(async () => { emitApp('background'); await jest.advanceTimersByTimeAsync(6_000); });
+    expect(mockAccess).toHaveBeenCalledTimes(1);
+  });
 });
