@@ -1899,7 +1899,7 @@ router.post("/admin/users/:userId/restrict-messaging", async (req, res) => {
 
   const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId, adminUserId); if (!link.ok) { sendError(res, link.code, link.message); return; } // audit first (fail-closed), once the report it cites is checked
   const auditR = await logModerationAction(sc, userId, adminUserId, "messaging_restricted", reason ?? "Messaging restricted by admin", link.metadata);
-  if (!auditR.ok) { sendError(res, "db_error", `Audit write failed: ${auditR.error}`, { exposeDetail: true }); return; }
+  if (!auditR.ok) { sendError(res, "db_error", `Audit write failed: ${auditR.error}`, { exposeDetail: true }); return; } if (!(await messagingStopped(req, res, sc, userId))) return; // same line: admin.ts is cited by line
 
   const now = new Date().toISOString();
   const { error } = await sc.from("profile_privacy_settings")
@@ -3949,8 +3949,9 @@ import { copyProfileVisibility } from "./profile.js"; import { RESTRICTIONS_LIFT
 
 /**
  * POST /admin/users/:userId/lift-profile-restrictions — the person decides again who sees their profile and their posts, and
- * who may write to them. The row is what lifts it, and all of it. No setting changes here: they stay as the administrator
- * left them until the person chooses. A ban or a suspension is lifted by /restore.
+ * who may write to them, and can start conversations again. The row is what lifts it, except the messaging restriction,
+ * which is a row of its own. No setting changes here: they stay as the administrator left them until the person chooses. A
+ * ban or a suspension is lifted by /restore, and a restriction that was set on the trust pages is lifted there.
  */
 router.post("/admin/users/:userId/lift-profile-restrictions", async (req, res) => {
   const admin = await requireAdmin(req, res, { withDisplayName: true });
@@ -3959,5 +3960,28 @@ router.post("/admin/users/:userId/lift-profile-restrictions", async (req, res) =
   const reason: string | null = (req.body as any)?.reason ?? null;
   const lifted = await logModerationAction(admin.sc, userId, admin.userId, RESTRICTIONS_LIFTED, reason ?? "Profile restrictions lifted by admin");
   if (!lifted.ok) { sendError(res, "db_error", `The restrictions still stand: ${lifted.error}`, { exposeDetail: true }); return; }
+  try { await liftModerationMessaging(admin.sc, userId, admin.userId); } catch (err) {
+    req.log.error({ err, userId }, "lift-profile-restrictions: the messaging restriction still stands");
+    sendError(res, "db_error", "Profile and posts are lifted, but this person still cannot start conversations. Please try again.", { exposeDetail: true });
+    return;
+  }
+  await invalidateCompassCache(admin.sc, userId, "trust_restriction_lifted");
   res.json({ ok: true, profileRestrictionsLifted: true });
 });
+
+/**
+ * For "Restrict messaging": sets the restriction that every way to write to somebody asks about, so the person starts no
+ * conversation. They still answer whoever has written to them, and can appeal. It also keeps them from proposing changes to a
+ * group trip, from submitting public content and from boosts (lead ruling D-24, services/trust/TrustPrivacyGuard.ts). Sent
+ * twice, it is stored once. False: it was not set, and that has been answered.
+ */
+async function messagingStopped(req: any, res: any, sc: any, userId: string): Promise<boolean> {
+  try { await applyRestriction(sc, { userId, restrictionType: "messaging", reason: BY_USER_MODERATION }); } catch (err) {
+    req.log.error({ err, userId }, "restrict-messaging: the restriction could not be stored");
+    sendError(res, "db_error", "Messaging could not be restricted: this person can still start conversations. Please try again.", { exposeDetail: true });
+    return false;
+  }
+  await invalidateCompassCache(sc, userId, "admin_restrict"); // boosts end with it, as in routes/trust-admin.ts
+  return true;
+}
+import { applyRestriction, BY_USER_MODERATION, liftModerationMessaging } from "../services/trust/TrustRestrictionService.js"; import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEngine.js";

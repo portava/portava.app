@@ -9,11 +9,16 @@
  * What is refused is only to set something else than the administrator did. The person changes everything else as before.
  * Lifting opens nothing: the settings stay as they are, and the person chooses again.
  *
+ * "Restrict messaging" does more than its setting, which only says who may write to the person: the restriction in
+ * services/trust/TrustRestrictionService.ts keeps them from starting conversations. When that one has ended, by an upheld
+ * appeal for instance, the setting is theirs again as well.
+ *
  * The routes write their row BEFORE the setting. So a save that asks before and after it has written cannot miss one that
  * comes in between: either the second question finds the row, or the administrator's setting is stored after the save.
  */
 import { sendError } from "./http.js";
 import { isTableAbsentError } from "./tableAbsence.js";
+import { moderationMessagingEnded } from "../services/trust/TrustRestrictionService.js";
 
 type Row = Record<string, unknown>;
 
@@ -36,7 +41,10 @@ export async function heldAgainst(sc: any, userId: string, wanted: Row, log: any
       .in("action_type", [measure, RESTRICTIONS_LIFTED]).order("created_at", { ascending: false }).limit(1);
     if (error && isTableAbsentError(error)) continue; // no restriction is set without its row
     if (error) { log.error({ err: error, userId, measure }, "profile restrictions: the record is unreadable"); return null; }
-    if (data?.[0]?.action_type === measure) Object.assign(held, set);
+    if (data?.[0]?.action_type !== measure) continue;
+    const ended = measure === "messaging_restricted" ? await moderationMessagingEnded(sc, userId) : false;
+    if (ended === null) return null;
+    if (!ended) Object.assign(held, set);
   }
   return held;
 }

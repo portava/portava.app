@@ -211,7 +211,7 @@ This is the strongest area. There are many states between active and deleted.
 | ban | `admin.ts:1279` | `account_status = 'banned'`, permanent |
 | restore | `admin.ts:1306` | back to `active`, lifts suspension/ban |
 | restrict-bio | `admin.ts:1333` | clears and locks bio |
-| restrict-messaging | `admin.ts:1350` | messaging limits |
+| restrict-messaging | `admin.ts:1350` | Trust restriction `messaging`: cannot start conversations, can still reply; also `profile_privacy_settings.allow_messages_from = 'nobody'` |
 | restrict-visibility | `admin.ts:1369` | visibility limits |
 | hide-posts | `admin.ts:1388` | `profile_privacy_settings.show_posts = false` |
 | lift-profile-restrictions | end of `admin.ts` | lifts restrict-messaging, restrict-visibility and hide-posts, which the person cannot undo until then (`src/lib/profileRestrictions.ts`) |

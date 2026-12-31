@@ -658,6 +658,18 @@ it('lifts the profile restrictions with an optional note, and believes only the 
   expect(await screen.findByText(/The change could not be confirmed/)).toBeTruthy();
 });
 
+it('says what restricting messaging stops, and what it does not, before it is sent', async () => {
+  respond = call => call.init?.method === 'POST' ? { status: 200, body: { ok: true, messagingRestricted: true } } : defaultReply(call);
+  await render(<UserModerationScreen />);
+  await searchUser('first');
+  await chooseAction('restrict-messaging');
+  expect(screen.getByText(/can still reply, but cannot start new conversations/)).toBeTruthy();
+  expect(posts()).toEqual([]);
+  await confirmReason();
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0].url.pathname).toBe(`/api/admin/users/${USER_ONE}/restrict-messaging`);
+});
+
 it('requires a fresh summary before reusing a lost response', async () => {
   respond = call => {
     if (call.init?.method === 'POST') throw Error('fixture outage');
