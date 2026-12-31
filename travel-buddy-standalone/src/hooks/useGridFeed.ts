@@ -12,6 +12,7 @@
 import { useVisibleMedia } from '../stores/mediaStore.ts';
 import { useState, useCallback, useRef, useLayoutEffect } from 'react';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
+import { newClientEventId } from '../services/clientEventId.ts';
 import { fetchOwnedApi } from '../services/ownedApiRequest.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, ANONYMOUS_VIEWER } from '../services/discoveryViewerScope.ts';
 import { clearViewerContext } from '../lib/viewerContext.ts';
@@ -50,10 +51,6 @@ function newSlot(sessionId: string): GridSlot {
   };
 }
 
-function genSessionId(): string {
-  return `gsess_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-}
-
 // ── Hook ──────────────────────────────────────────────────────────────────────
 
 export interface GridFeedState {
@@ -81,7 +78,7 @@ export function useGridFeed(): GridFeedState {
   const [filter, setFilterState] = useState<GridFilter>('all');
 
   // Single slot — filter switches reset state entirely.
-  const slotRef = useRef<GridSlot>(newSlot(genSessionId()));
+  const slotRef = useRef<GridSlot>(newSlot(newClientEventId()));
 
   // Nearby coordinates — stored so loadFeed / loadMore can re-use them.
   const nearbyCoords = useRef<NearbyCoords | undefined>(undefined);
@@ -144,7 +141,7 @@ export function useGridFeed(): GridFeedState {
         const reset = result.errorKind === 'auth' || result.errorKind === 'eligibility';
         // A tap may have queued the sibling list before this refusal arrived.
         if (reset) clearViewerContext();
-        const retained = reset ? newSlot(genSessionId()) : s;
+        const retained = reset ? newSlot(newClientEventId()) : s;
         slotRef.current = {
           ...retained,
           nextCursor: result.errorKind === 'cursor' ? null : retained.nextCursor,
@@ -165,7 +162,7 @@ export function useGridFeed(): GridFeedState {
       nearbyCoords.current = f === 'nearby' ? coords : undefined;
       setFilterState(f);
       // Reset state and immediately fetch the first page for the new filter.
-      slotRef.current = newSlot(genSessionId());
+      slotRef.current = newSlot(newClientEventId());
       rerender();
       fetchPage(f, null);
     },
@@ -174,7 +171,7 @@ export function useGridFeed(): GridFeedState {
 
   const loadFeed = useCallback(async () => {
     const currentFilter = filter;
-    slotRef.current = newSlot(genSessionId());
+    slotRef.current = newSlot(newClientEventId());
     rerender();
     await fetchPage(currentFilter, null);
   }, [filter, fetchPage, rerender]);
