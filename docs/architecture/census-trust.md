@@ -4359,7 +4359,7 @@ No database was read or written, no flag was touched, and 3705 is used as writte
   an unlabelled or `moderation_reports` id reaches the column
   (`artifacts/api-server/src/lib/moderationAudit.ts:217#export function linkableReportId(`). 3705's own back-fill
   already matched only existing `moderation_reports` ids; the runtime writer now agrees with it.
-- **Proof.** `artifacts/api-server/src/test/moderationActionReportLink.test.ts:204#with 3705, the row carries report_id as the COLUMN and in metadata`
+- **Proof.** `artifacts/api-server/src/test/moderationActionReportLink.test.ts:207#with 3705, the row carries report_id as the COLUMN and in metadata`
   runs over a store-backed fake, wrapped so the database's refusals are real: with 3705, a `report_id` that names no
   report is 23503; without 3705, naming the column at all is PGRST204. Result: 56/56. On `9e60178be`, 45 of the 51
   tests that can run there are red (the five that import the new helpers cannot run there). The 6 that are green on

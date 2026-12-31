@@ -9162,7 +9162,7 @@ Mobile suggestions and selection writes now apply request budgets and owner-awar
 
 A delayed conversation refresh now preserves the reader’s position or the message they followed. Moving elsewhere or sending a message can supersede that position. These controls govern scrolling and focus. The field policy still decides which suggestions may appear and the user still chooses whether to apply a replacement. See `travel-buddy-standalone/app/messages/[id].tsx:1251#readAgain.current =`.
 
-The other changes concern presence expiry, profile image lookup and account limits in the search fixture. They introduce no new text source for suggestions. The image check reads both current profile image fields before testing the selected one. See `artifacts/api-server/src/routes/profile.ts:1972#select("avatar_url, cover_photo_url")`.
+The other changes concern presence expiry, profile image lookup and account limits in the search fixture. They introduce no new text source for suggestions. The image check reads both current profile image fields before testing the selected one. See `artifacts/api-server/src/routes/profile.ts:1937#select("avatar_url, cover_photo_url")`.
 
 ## Live claim review, 30 December 2026
 
