@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { evidenceFile } from './evidence-rows.mjs';
 import { followupControls } from './verifier-evidence.mjs';
 import { proposePlan } from './propose-plan.mjs';
-import { approvedPlan, localCandidate, verifyLocalCandidate, with4485, before4485, combinedPlan, verifyReleasePlan, earlierQualification, qualificationPlan, reconciledPlan, through4475, through4484, recordedPlan, verifyQualificationPlan } from './verify-release-plan.mjs';
+import { through4496, approvedPlan, localCandidate, verifyLocalCandidate, with4485, before4485, combinedPlan, verifyReleasePlan, earlierQualification, qualificationPlan, reconciledPlan, through4475, through4484, recordedPlan, verifyQualificationPlan } from './verify-release-plan.mjs';
 
 const additions4501 = ['4486', '4487', '4488', '4490', '4497', '4498', '4499', '4500', '4501'];
 function fixture(server = '17.0', plan = qualificationPlan) {
@@ -120,7 +120,7 @@ test('retain the first reconciliation and refuse its receipts for the subsequent
 
 test('the qualification covers every release file from 4407 on, after the files of both earlier lists', () => {
   const later = readdirSync(new URL('../../../artifacts/api-server/src/migrations/', import.meta.url)).filter((f) => /^\d{4}_.*\.sql$/.test(f) && f >= '4407').sort();
-  const current = qualificationPlan.trimEnd().split('\n').slice(1).map(line => line.split(',')[1]);
+  const current = through4496.trimEnd().split('\n').slice(1).map(line => line.split(',')[1]);
   const candidate = localCandidate.trimEnd().split('\n').slice(1).map(line => line.split(',')[1]);
   assert.deepEqual(candidate.filter((f) => f >= '4407'), later);
   assert.deepEqual(candidate.filter(f => current.includes(f)), current);
@@ -130,7 +130,7 @@ test('the qualification covers every release file from 4407 on, after the files 
   const proposed = readFileSync(new URL('dec27-plan-proposal.csv', import.meta.url), 'utf8').trimEnd().split('\n').slice(1).map(line => line.split(',')[2]);
   assert.deepEqual(current.slice(0, proposed.length), proposed);
   assert.deepEqual(proposePlan(current).trimEnd().split('\n').map(row => row.slice(row.indexOf(',') + 1)),
-    qualificationPlan.trimEnd().split('\n'));
+    through4496.trimEnd().split('\n'));
 });
 
 test('the 130th file adds the memory guard without rewriting any earlier row', () => {
@@ -195,7 +195,7 @@ test('the seven new migrations preserve historical inputs and reverse in depende
     ]);
     assert.ok(steps.findIndex(s => s.file.startsWith('4492_')) < steps.findIndex(s => s.file.startsWith('4467_')));
     assert.throws(() => verifyQualificationPlan(...prior, through4484), /Qualification plan SHA-256/);
-    assert.throws(() => verifyReleasePlan(...run), { actual: 143, expected: 151 });
+    assert.throws(() => verifyReleasePlan(...run), { actual: 143, expected: 160 });
   }
 });
 
@@ -242,8 +242,8 @@ test('the earlier 144-file list with 4485 at position 142 preserves the 143 earl
     assert.deepEqual(steps.slice(0, 4).map(s => s.file.slice(0, 4)), ['4492', '4491', '4485', '4484']);
     assert.deepEqual(steps[2], { file, rollback: '2026-12-29-4485-rab-application-decision-rollback.sql',
       outcome: 'ran', left: 0, receiptKept: false, drops: '' });
-    assert.throws(() => verifyReleasePlan(...run), { actual: 144, expected: 151 });
-    assert.throws(() => verifyQualificationPlan(...run), { actual: 144, expected: 151 });
+    assert.throws(() => verifyReleasePlan(...run), { actual: 144, expected: 160 });
+    assert.throws(() => verifyQualificationPlan(...run), { actual: 144, expected: 160 });
     assert.throws(() => verifyQualificationPlan(...previous, before4485), /Qualification plan SHA-256/);
     assert.throws(() => verifyReleasePlan(...run, with4485), /Approved file list SHA-256/);
   }
@@ -258,7 +258,7 @@ test('the stamp and Discovery controls catch each change and return to the origi
 
 test('the 151-file qualification preserves every earlier input, reversal and position relative to its peers', () => {
   const inputs = plan => plan.trimEnd().split('\n').slice(1).map(line => line.split(',').slice(1));
-  const current = inputs(qualificationPlan);
+  const current = inputs(through4496);
   const added = file => stylesAndDiscovery.includes(file.slice(0, 4));
   assert.equal(current.length, 151);
   assert.deepEqual(current.filter(([file]) => !added(file)), inputs(with4485));
@@ -267,8 +267,12 @@ test('the 151-file qualification preserves every earlier input, reversal and pos
     const [run, report] = fixture(version);
     verifyQualificationPlan(run, report);
     verifyReleasePlan(run, report);
+    const historic = fixture(version, through4496);
+    assert.throws(() => verifyReleasePlan(...historic), { actual: 151, expected: 160 });
+    assert.throws(() => verifyQualificationPlan(...historic), { actual: 151, expected: 160 });
+    assert.deepEqual(report.steps.filter(s => !additions4501.includes(s.file.slice(0, 4))), historic[1].steps);
     const prior = fixture(version, with4485);
-    assert.deepEqual(report.steps.filter(s => !added(s.file)), prior[1].steps);
+    assert.deepEqual(historic[1].steps.filter(s => !added(s.file)), prior[1].steps);
     const changes = report.steps.filter(s => added(s.file));
     assert.deepEqual(changes.map(s => s.file.slice(0, 4)), stylesAndDiscovery.toReversed());
     assert.ok(changes.every(s => s.outcome === 'ran' && s.left === 0 && !s.receiptKept));
@@ -282,20 +286,24 @@ test('the 151-file qualification preserves every earlier input, reversal and pos
   }
 });
 
-test('all nine additional files are checked on both engines and excluded from approval', () => {
+test('all nine additional files are checked on both engines and included in the December 31 approval', () => {
   checkRehearsals('dec29-controls-4501.json', 160, followupControls.size, additions4501);
   const proposal = readFileSync(new URL('dec29-proposal-4501.csv', import.meta.url), 'utf8');
   assert.equal(proposal.trimEnd().split('\n').map(l => l.slice(l.indexOf(',') + 1)).join('\n') + '\n', localCandidate);
   for (const major of ['16.0', '17.0']) {
     const [run, rollback] = fixture(major, localCandidate);
     verifyLocalCandidate(run, rollback);
-    assert.throws(() => verifyReleasePlan(run, rollback, localCandidate), /Approved file list SHA-256/);
-    assert.throws(() => verifyLocalCandidate(run, rollback, approvedPlan), /Local candidate SHA-256/);
+    assert.equal(approvedPlan, localCandidate);
+    verifyReleasePlan(run, rollback);
+    verifyQualificationPlan(run, rollback);
+    assert.throws(() => verifyLocalCandidate(run, rollback, through4496), /Local candidate SHA-256/);
     for (const number of additions4501) {
       const step = rollback.steps.find(s => s.file.startsWith(number + '_'));
       assert.deepEqual([step.outcome, step.left, step.receiptKept], ['ran', 0, false]);
       step.receiptKept = true;
       assert.throws(() => verifyLocalCandidate(run, rollback), new RegExp(number));
+      assert.throws(() => verifyReleasePlan(run, rollback), new RegExp(number));
+      assert.throws(() => verifyQualificationPlan(run, rollback), new RegExp(number));
       step.receiptKept = false;
     }
   }

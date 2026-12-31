@@ -1,5 +1,9 @@
 # Evidence provenance
 
+## December 31 approval through 4501
+
+The [160-file decision](../dec31-through-4501.md) uses [PostgreSQL 16 results](rollback-local-160.csv) and [PostgreSQL 17 results](pg17/rollback-local-160.csv). The older records below retain their original scope.
+
 ## December 29 local reversals through 4496
 
 The [approved 151-file list](../dec29-through-4496.md) uses the shared CI order and disposable data. Its current reversal records are [rollback.csv](rollback.csv) on PostgreSQL 16 and [pg17/rollback.csv](pg17/rollback.csv) on PostgreSQL 17. The prior approvals keep their own records. Production and beta remain on hold.

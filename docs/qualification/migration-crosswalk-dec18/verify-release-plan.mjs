@@ -19,13 +19,14 @@ export const through4475 = readFileSync(new URL('dec28-through-4475.csv', here),
 export const through4484 = readFileSync(new URL('dec28-through-4484.csv', here), 'utf8');
 export const before4485 = readFileSync(new URL('dec29-through-4492.csv', here), 'utf8');
 export const with4485 = readFileSync(new URL('dec29-with-4485.csv', here), 'utf8');
-export const qualificationPlan = readFileSync(new URL('dec29-through-4496.csv', here), 'utf8');
-const pin = '6a6ca3966ef599cffe68c7371832f623dd70b194c13fa4993593105ece0f244c';
+export const through4496 = readFileSync(new URL('dec29-through-4496.csv', here), 'utf8');
+export const qualificationPlan = readFileSync(new URL('dec29-local-4501.csv', here), 'utf8');
+const pin = '4734ba059a3999302042abaa3fc3d1db4cc5e30ebea7b4409ac3dffc9f8d6034';
 
-// Owner decision of December 29 covers the ordered 151 files through 4496 only. Production and beta remain held.
+// December 31 approval covers exactly 160 files. No deployment or target permission is encoded here.
 // Keep approval pinned separately so refreshing a qualification cannot approve its successor.
-export const approvedPlan = readFileSync(new URL('dec29-through-4496.csv', here), 'utf8');
-const approvedPin = '6a6ca3966ef599cffe68c7371832f623dd70b194c13fa4993593105ece0f244c';
+export const approvedPlan = readFileSync(new URL('dec29-local-4501.csv', here), 'utf8');
+const approvedPin = '4734ba059a3999302042abaa3fc3d1db4cc5e30ebea7b4409ac3dffc9f8d6034';
 
 // The local 160-file replay is separate from file-list approval. Passing this check grants no target access.
 export const localCandidate = readFileSync(new URL('dec29-local-4501.csv', here), 'utf8');
@@ -36,13 +37,13 @@ export function verifyLocalCandidate(run, rollback, plan = localCandidate) {
 
 export function verifyReleasePlan(run, rollback, plan = approvedPlan) {
   assert.equal(createHash('sha256').update(plan).digest('hex'), approvedPin, 'Approved file list SHA-256');
-  verifyPlan(run, rollback, plan, 151);
+  verifyPlan(run, rollback, plan, 160);
 }
 
 export function verifyQualificationPlan(run, rollback, plan = qualificationPlan) {
   assert.equal(createHash('sha256').update(plan).digest('hex'), pin, 'Qualification plan SHA-256');
   for (const line of plan.trimEnd().split('\n').slice(1)) assert.equal(line.split(',')[4], 'not read', 'No live inventory in disposable qualification');
-  verifyPlan(run, rollback, plan, 151);
+  verifyPlan(run, rollback, plan, 160);
 }
 
 // Both plans start with the same two earlier replay stages. Use the pinned
@@ -52,8 +53,8 @@ const prerequisite = new Map([...readFileSync(new URL('verify-target.sql', here)
   .map(([, file, digest]) => [file, digest]));
 
 export function verifyServerRequirements(plan, contracts = migrationContracts) {
-  const name = plan === approvedPlan ? 'dec29-through-4496.csv' : plan === localCandidate ? 'dec29-local-4501.csv' : null;
-  assert.ok(name, 'Unknown database version. Select the approved 151 or the isolated 160 file list.');
+  const name = plan === through4496 ? 'dec29-through-4496.csv' : plan === localCandidate ? 'dec29-local-4501.csv' : null;
+  assert.ok(name, 'Unknown database version. Select the historical 151 or the approved 160 file list.');
   const rows = plan.trimEnd().split('\n').slice(1).map(line => line.split(','));
   const version = name + ' (' + rows.length + ' files)';
   assert.equal(prerequisite.size, 53 + 118, version + ' requires both prerequisite receipt sets in verify-target.sql');

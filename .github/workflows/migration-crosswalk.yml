@@ -231,7 +231,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # The owner approved the 151-file list only. Production and beta remain held.
+  # The owner approved the 160-file list through 4501. Production and beta remain held.
   plan:
     name: approved plan and proposal match the files
     runs-on: ubuntu-24.04
@@ -251,7 +251,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Check the approved plan and the unapproved proposal against today's files
+      - name: Check the approved plan and the recorded proposal against today's files
         run: node --test "$CROSSWALK/verify-release-plan.test.mjs" "$CROSSWALK/propose-plan.test.mjs"
 
   # Verify local replay evidence and rollback pins independently of the approved file list.

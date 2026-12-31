@@ -17,8 +17,8 @@ class PlanTests(unittest.TestCase):
     def test_baseline(self):
         result = pf.inspect()
         self.assertEqual(result["errors"], [])
-        self.assertEqual((result["forward"], result["reverse"]), (151, 150))
-        self.assertEqual(result["approved_forward"], 151)
+        self.assertEqual((result["forward"], result["reverse"]), (160, 159))
+        self.assertEqual(result["approved_forward"], 160)
         self.assertEqual(result["qualification_only"], [])
         self.assertEqual(result["paired"], ["4362", "4387"])
         self.assertEqual(result["refused"], ["4386", "4392", "4393", "4394"])
@@ -26,7 +26,7 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(result["release_hold"] and result["requires_backup"])
 
     def test_qualification_does_not_approve_an_edited_list(self):
-        name = "dec29-through-4496.csv"
+        name = "dec29-local-4501.csv"
         changed = (pf.ROOT / pf.CROSS / name).read_bytes().replace(b"4492_rab", b"4493_rab")
         self.assertNotEqual(pf.sha256(changed).hexdigest(), pf.QUALIFICATION_PIN)
 
@@ -53,7 +53,7 @@ class PlanTests(unittest.TestCase):
                     pf.inspect(read=read)
 
     def test_approval_does_not_change_the_qualification_pin(self):
-        name = "dec29-through-4496.csv"
+        name = "dec29-local-4501.csv"
         changed = (pf.ROOT / pf.CROSS / name).read_bytes().replace(b"4485_rab", b"4486_rab")
 
         def read(path):
@@ -70,16 +70,17 @@ class PlanTests(unittest.TestCase):
             def read(path):
                 return changed if path.name == name else (pf.ROOT / path).read_bytes()
             digest = pf.sha256(changed).hexdigest()
-            with patch.object(pf, "APPROVED_PIN", digest), patch.object(pf, "QUALIFICATION_PIN", digest):
+            with patch.object(pf, "PRIOR_151_PIN", digest):
                 with self.assertRaisesRegex(ValueError, "approved rows changed"):
                     pf.inspect(read=read)
 
-    def test_separate_local_candidate(self):
+    def test_approved_nine_additions_and_their_rollback_digests(self):
         result = pf.inspect()
         self.assertEqual(result["local_candidate"], 160)
-        self.assertEqual(len(result["unapproved_files"]), 9)
+        self.assertEqual(result["unapproved_files"], [])
+        self.assertEqual(len(result["added_since_151"]), 9)
         with (pf.ROOT / pf.CROSS / "dec29-local-4501.csv").open() as f:
-            rows = [r for r in csv.DictReader(f) if r["migration"] in result["unapproved_files"]]
+            rows = [r for r in csv.DictReader(f) if r["migration"] in result["added_since_151"]]
         self.assertEqual(len(rows), 9)
         for r in rows:
             for target in (pf.MIG / r["migration"], pf.UNDO / r["rollback_file"]):
@@ -133,6 +134,9 @@ class PlanTests(unittest.TestCase):
             "dec29-through-4496.csv",
             "dec29-rollback-4496.sha256",
             "dec29-through-4496-rehearsal.jsonl",
+            "dec29-local-4501.csv",
+            "dec29-controls-4501.json",
+            "dec29-rollback-4501.sha256",
             "SHARED_PREFIXES.json",
             "ORDER_OVERRIDES.json",
         ):

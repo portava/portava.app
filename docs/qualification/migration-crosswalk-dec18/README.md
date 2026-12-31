@@ -1,8 +1,8 @@
 # Migration crosswalk: PR 827 and PR 832, December 18
 
-**Production and beta held.** The owner approved the [ordered 151-file list](dec29-through-4496.csv) after [local qualification of the stamp and Discovery migrations](dec29-through-4496.md). See [the approval boundary](#approved-file-list-and-release-hold) and [rollback order](#what-stops-a-rollback-on-a-database-in-use).
+**Production and beta held.** The owner approved the [ordered 160-file list](dec29-local-4501.csv) through 4501. See [the December 31 decision](dec31-through-4501.md) and [rollback order](#what-stops-a-rollback-on-a-database-in-use).
 
-The [160-file local rehearsal](dec29-local-4501.md) adds nine files. It leaves the approved list, live inventory requirement and release hold unchanged.
+The [December 29 rehearsal](dec29-local-4501.md) records the proposal before approval. Every target still requires a fresh inventory, recovery evidence and a separate decision.
 
 Roadmap 36 and 387. This compares the 53 migrations that exist only in PR 827 (`6417cb3cc`, files 4044 to 4096) with the 189 that exist only in the release branch (`9d4f743c2`, files 4075, 4076 and 4200 to 4390). Both trees share the same 901 migrations through 4043. On December 18 the owner decided D1: PR 827's limits on four server permissions stay. `ORDER_OVERRIDES.json` therefore leaves release 4383 out, so 188 of the 189 files run.
 
@@ -68,6 +68,8 @@ Two results needed a second look, and neither came from a migration order:
 [written-orders.csv](evidence/written-orders.csv) has every step, and a test holds it to the two lists. PostgreSQL 17 and the `shared-ci` order have not run these two orders with 4471, 4473 and 4474.
 
 ### Approved file list and release hold
+
+On December 31, 2026, the [160-file decision](dec31-through-4501.md) superseded the 151-file list. The release hold remains in place.
 
 On December 29, 2026, the owner approved the [ordered 151-file list](dec29-through-4496.csv) with SHA-256 `6a6ca3966ef599cffe68c7371832f623dd70b194c13fa4993593105ece0f244c`. The [decision and rehearsals](dec29-through-4496.md) cover the earlier 144 entries, stamp migrations 4463–4465 and Discovery migrations 4493–4496. The [deployment proposal](dec29-proposal-4496.csv), production and beta remain on hold.
 
@@ -668,7 +670,7 @@ It does not compare what a trigger function in turn uses, columns, constraints a
 
 **Rollback for a fresh local replay in filename order.** Reverse 4501, 4500, 4499, 4498, 4497, 4496, 4495, 4494, 4493, 4492, 4491, 4490, 4488, 4487, 4486, 4485, 4484, 4483, 4482, 4481, 4480, 4479, 4478, 4477, 4476, 4475, 4474, 4473, 4472, 4471, 4470, 4469, 4468, 4467, 4465, 4464, 4463 and then 4462. Take off 4479 before 4469 and 4475 before 4469. Take off 4486 before 4440. For an incremental installation, follow the actual ledger order in reverse.
 
-The following nine files are local proposals outside the approved 151. For a database that has all nine, undo them in reverse installation order before reverting their prerequisites. Restore compatible application code first. Each of 4497 through 4500 requires its exact ledger checksum. Stop and inspect any different function, view, trigger or default before reversing it.
+The December 31 approval added the following nine files to the previous 151. For a database that has all nine, undo them in reverse installation order before reverting their prerequisites. Restore compatible application code first. Each of 4497 through 4500 requires its exact ledger checksum. Stop and inspect any different function, view, trigger or default before reversing it.
 
 | Proposal | Conditions for reversal |
 | --- | --- |
@@ -682,7 +684,7 @@ The following nine files are local proposals outside the approved 151. For a dat
 | 4487 | The invitation slot reconciliation function must still match. Restore it before backing out its prerequisites. |
 | 4486 | The removal function must still match. Reversing the function does not reinstate removed travellers. |
 
-For the [approved 151-file list](dec29-through-4496.md#recovery), first reverse 4496, 4495, 4494 and 4493. Insert 4465, 4464 and 4463 after 4467 in the sequence below. Pause the affected writers and check which receipts predate the change. Each reversal checks its receipt and refuses a mismatch.
+For the [earlier 151-file list](dec29-through-4496.md#recovery), first reverse 4496, 4495, 4494 and 4493. Insert 4465, 4464 and 4463 after 4467 in the sequence below. Pause the affected writers and check which receipts predate the change. Each reversal checks its receipt and refuses a mismatch.
 
 | Candidate addition | What stops reversal or survives it |
 | --- | --- |
@@ -923,8 +925,8 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | `rollback-files.mjs` | Which rollback script belongs to a migration, the settings that say its writers are paused, and the two orders that guides write down |
 | `run-again-and-return.mjs` | On a copy of a replay: run the newest files a second time, then take them back newest first, and in each order a guide writes down, and let the planner put them back. It says what each rollback leaves behind. Not part of the workflow. Start the server with `cron.database_name=postgres`, or it cannot be copied |
 | [Proposal generator](propose-plan.mjs) | Rebuild the held [deployment proposal](dec29-proposal-with-4485.csv) from a completed rehearsal |
-| [Plan verifier](verify-release-plan.mjs) | Compare the run with the approved 151-file list and the separate qualification pin |
-| [Qualification tests](verify-qualification-plan.test.mjs) | Hold the current files and both local rehearsals to the [151-file qualification](dec29-through-4496.csv) |
+| [Plan verifier](verify-release-plan.mjs) | Compare the run with the approved 160-file list and the separate qualification pin |
+| [Qualification tests](verify-qualification-plan.test.mjs) | Hold the current files and both local rehearsals to the [160-file qualification](dec29-local-4501.csv) |
 
 ## Runs
 

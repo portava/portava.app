@@ -1,8 +1,8 @@
 # December 28 reliability checks
 
-On December 29 the owner approved the [151-file list](../migration-crosswalk-dec18/dec29-through-4496.csv) after [local qualification of the stamp and Discovery migrations](../migration-crosswalk-dec18/dec29-through-4496.md). This supersedes the [144-file approval](../migration-crosswalk-dec18/dec29-with-4485.md). Approval covers the ordered files only. Production and beta remain on hold. The offline checks do not read a hosted target.
+On December 31 the [approved 160-file list](../migration-crosswalk-dec18/dec31-through-4501.md) superseded the [151-file approval](../migration-crosswalk-dec18/dec29-through-4496.md). Production and beta remain on hold.
 
-The [160-file local rehearsal](../migration-crosswalk-dec18/dec29-local-4501.md) adds nine files. It leaves the approved list, live inventory requirement and release hold unchanged.
+The [earlier rehearsal](../migration-crosswalk-dec18/dec29-local-4501.md) records the nine additions before approval. The checks pin both the historical results and the 159 reversal scripts for the current list. Every target still needs its own inventory, backup, recovery checks and authorization.
 
 ## Rollback 4440 after the December 28 merge
 

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { HEADER, proposePlan, recordedRollback, STATUS } from './propose-plan.mjs';
-import { approvedPlan, before4485, with4485, qualificationPlan, recordedPlan, through4484, verifyReleasePlan } from './verify-release-plan.mjs';
+import { through4496, approvedPlan, before4485, with4485, qualificationPlan, recordedPlan, through4484, verifyReleasePlan } from './verify-release-plan.mjs';
 
 const text = readFileSync(new URL('dec29-proposal-4496.csv', import.meta.url), 'utf8');
 const rows = text.trimEnd().split('\n').slice(1).map((l) => l.split(','));
@@ -23,7 +23,8 @@ test('the held proposal preserves the approved order and covers every release fi
   assert.equal(proposePlan(localFiles, recordedRollback('rollback-local-160.csv'), recordedRollback('pg17/rollback-local-160.csv')), localText);
   assert.ok(localText.trimEnd().split('\n').slice(1).every(row => row.startsWith(STATUS + ',')));
   assert.throws(() => verifyReleasePlan({}, {}, localText), /Approved file list SHA-256/);
-  assert.equal(text.trimEnd().split('\n').map(line => line.slice(line.indexOf(',') + 1)).join('\n') + '\n', qualificationPlan);
+  assert.equal(localText.trimEnd().split('\n').map(line => line.slice(line.indexOf(',') + 1)).join('\n') + '\n', qualificationPlan);
+  assert.equal(text.trimEnd().split('\n').map(line => line.slice(line.indexOf(',') + 1)).join('\n') + '\n', through4496);
   assert.equal(qualificationPlan, approvedPlan);
   const previous = with4485.trimEnd().split('\n').slice(1).map(line => line.split(',')[1]);
   assert.deepEqual(files.filter(file => previous.includes(file)), previous);
