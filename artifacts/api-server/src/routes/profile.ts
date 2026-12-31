@@ -1913,8 +1913,9 @@ import { isExactObjectPath } from "../lib/mediaUrl.js"; import { ensureLocationP
 /**
  * Writes profiles.is_private and user_privacy_settings from the stored setting, in one step of the database (4484). Without
  * that step: write, look at the stored setting again, and repeat until it is the one that was written.
+ * Also for the restriction that an administrator sets (routes/admin.ts).
  */
-async function copyProfileVisibility(sc: any, userId: string, chosen: string, now: string, log: any): Promise<{ error: any; visibility: string }> {
+export async function copyProfileVisibility(sc: any, userId: string, chosen: string, now: string, log: any): Promise<{ error: any; visibility: string }> {
   const held = await callDecision(sc, "copy_profile_visibility", { p_user_id: userId });
   if (typeof held?.data === "string") return { error: null, visibility: held.data };
   let visibility = chosen;

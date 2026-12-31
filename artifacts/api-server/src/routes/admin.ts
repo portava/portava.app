@@ -1923,7 +1923,7 @@ router.post("/admin/users/:userId/restrict-visibility", async (req, res) => {
   const now = new Date().toISOString();
   const { error } = await sc.from("profile_privacy_settings")
     .upsert({ user_id: userId, profile_visibility: "private", allow_profile_discovery: false, updated_at: now }, { onConflict: "user_id" });
-  if (error) { sendError(res, "db_error", error.message); return; }
+  if (error) { sendError(res, "db_error", error.message); return; } if (!(await privateEverywhere(req, res, sc, userId, now))) return; // same line: admin.ts is cited by line
   res.json({ ok: true, visibilityRestricted: true });
 });
 
@@ -3930,3 +3930,18 @@ async function answeredByRelease(res: Response, admin: { sc: any; userId: string
   if (release.kind === 'unconfirmed') sendError(res, 'upstream_error', release.message);
   return release.kind !== 'held';
 }
+
+/**
+ * Search, the map and the follow rules read copies of the setting, so a profile is private only once these say it too. The
+ * copies are written from what is stored by then: a choice that the person saves meanwhile is not written over, and the
+ * administrator is told that the profile is not private. False: it is not, and that has been answered.
+ */
+async function privateEverywhere(req: any, res: Response, sc: any, userId: string, now: string): Promise<boolean> {
+  const { error, visibility } = await copyProfileVisibility(sc, userId, "private", now, req.log);
+  if (!error && visibility === "private") return true;
+  req.log.error({ err: error, userId, visibility }, "restrict-visibility: the profile is not private everywhere");
+  if (error) sendError(res, "db_error", "The restriction is stored, but search can still show this profile. Please try again.", { exposeDetail: true });
+  else sendError(res, "conflict", "This person changed who can see their profile at the same moment, so it is not private. Please try again.");
+  return false;
+}
+import { copyProfileVisibility } from "./profile.js";

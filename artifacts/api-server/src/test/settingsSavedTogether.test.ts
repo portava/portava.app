@@ -10,7 +10,8 @@
  *
  * Who can see a profile is stored in one row and copied to `profiles.is_private`,
  * which search reads. A copy that fails, or that a newer choice overtakes, must
- * not leave a page that calls the profile more private than it is.
+ * not leave a page that calls the profile more private than it is. "Force
+ * profile private", which an administrator chooses, is copied in the same way.
  *
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/settingsSavedTogether.test.ts
@@ -25,9 +26,11 @@ import { _setTestServiceClient } from "../lib/supabase.js";
 import { makeChoicesDb, type ChoicesDb } from "./helpers/choicesDb.js";
 import { upsertAutopilotSettings } from "../compass/CompassAutopilotEngine.js";
 import { getSenseSettings, upsertSenseSettings } from "../compass/CompassSenseEngine.js";
+import adminRouter from "../routes/admin.js";
 import profileRouter from "../routes/profile.js";
 
 const ME = "bb000000-0000-4000-a000-000000000029";
+const ADMIN = "bb000000-0000-4000-a000-00000000002b";
 const TRIP = "bb000000-0000-4000-a000-00000000002a";
 const EARLIER = "2026-01-01T00:00:00.000Z";
 const SINCE = "2026-01-02T00:00:00.000Z";
@@ -38,7 +41,7 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => { (req as any).log = { info() {}, warn() {}, error() {}, debug() {} }; next(); });
-  app.use("/api", profileRouter);
+  app.use("/api", profileRouter, adminRouter);
   server = createServer(app);
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", () => done()));
   base = `http://127.0.0.1:${(server.address() as any).port}/api`;
@@ -77,15 +80,15 @@ function refusing(db: ChoicesDb, table: string, refuses: { write?: boolean; read
   return () => { db.from = from; };
 }
 function world(privacy: Row[], isPrivate = false) {
-  const db = makeChoicesDb({ profiles: [{ id: ME, account_status: "active", is_private: isPrivate }], profile_privacy_settings: privacy });
-  const client = { from: (table: string) => db.from(table), auth: { getUser: async () => ({ data: { user: { id: ME } }, error: null }) } };
+  const db = makeChoicesDb({ profiles: [{ id: ME, account_status: "active", is_private: isPrivate }, { id: ADMIN, account_status: "active", role: "admin" }], profile_privacy_settings: privacy });
+  const client = { from: (table: string) => db.from(table), auth: { getUser: async (token: string) => ({ data: { user: { id: token === "admin" ? ADMIN : ME } }, error: null }) } };
   _setTestClient(client as any, true);
   _setTestServiceClient(client as any);
   return db;
 }
-async function call(method: "GET" | "PATCH", body?: Row) {
-  const res = await fetch(`${base}/me/privacy`, {
-    method, headers: { authorization: "Bearer t", "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined,
+async function call(method: "GET" | "PATCH" | "POST", body?: Row, path = "/me/privacy", token = "me") {
+  const res = await fetch(`${base}${path}`, {
+    method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined,
   });
   const answer = await res.json() as Row;
   await new Promise((done) => setImmediate(done)); // what the route leaves running
@@ -225,6 +228,53 @@ describe("a visibility that is stored and not applied everywhere", () => {
     assert.deepEqual([status, answer.show_posts, "profile_visibility" in answer, FLAG in answer], [200, false, false, false]);
     allow();
     assert.equal((await call("GET")).answer.profile_visibility, "private");
+  });
+});
+
+describe("an administrator forces a profile private", () => {
+  const OPEN = { user_id: ME, profile_visibility: "public", allow_profile_discovery: true, show_posts: true };
+  const FLAG = "profile_visibility_not_applied_everywhere";
+  const profile = (db: ChoicesDb) => db.tables.profiles![0]!;
+  const older = (db: ChoicesDb) => db.tables.user_privacy_settings?.find((row) => row.user_id === ME);
+  const restrict = () => call("POST", { reason: "reported" }, `/admin/users/${ME}/restrict-visibility`, "admin");
+
+  it("search, the follow rules and the person's own page all follow it", async () => {
+    for (const before of ["public", "followers_only", null]) {
+      const db = world(before ? [{ ...OPEN, profile_visibility: before }] : []);
+      const { status, answer } = await restrict();
+      assert.deepEqual([status, answer], [200, { ok: true, visibilityRestricted: true }]);
+      assert.deepEqual([stored(db)[0]!.profile_visibility, stored(db)[0]!.allow_profile_discovery], ["private", false]);
+      assert.equal(profile(db).is_private, true, "search still finds a profile that was forced private");
+      assert.equal(older(db)?.profile_visibility, "private", "the follow rules read the older table first");
+      assert.equal(db.tables.profiles![1]!.is_private, undefined, "nobody else's profile is touched");
+      const page = await call("GET");
+      assert.deepEqual([page.answer.profile_visibility, page.answer[FLAG]], ["private", false]);
+    }
+  });
+
+  it("is not reported as done while search does not know it, and works when it is asked for again", async () => {
+    const db = world([{ ...OPEN }]);
+    const allow = refusing(db, "profiles", { write: true });
+    const { status, answer } = await restrict();
+    assert.deepEqual([status, answer.visibilityRestricted, profile(db).is_private], [500, undefined, false]);
+    allow();
+    assert.deepEqual([(await restrict()).status, profile(db).is_private], [200, true]);
+  });
+
+  it("a choice that the person saves right after it is not written over, and the administrator is told", async () => {
+    const db = world([{ ...OPEN }]);
+    meanwhile(db, "profiles", () => { Object.assign(stored(db)[0]!, { profile_visibility: "public" }); Object.assign(profile(db), { is_private: false }); });
+    const { status, answer } = await restrict();
+    assert.deepEqual([status, answer.visibilityRestricted], [409, undefined], "the profile is public by now");
+    assert.deepEqual([stored(db)[0]!.profile_visibility, profile(db).is_private], ["public", false], "the setting and the copy agree");
+  });
+
+  it("a late public of the person does not open it again", async () => {
+    const db = world([{ ...OPEN, profile_visibility: "followers_only" }]);
+    // The person's "public" is stored and about to be copied. The administrator's restriction is stored in between.
+    meanwhile(db, "profiles", () => Object.assign(stored(db)[0]!, { profile_visibility: "private", allow_profile_discovery: false }));
+    const { answer } = await call("PATCH", { profile_visibility: "public" });
+    assert.deepEqual([answer.profile_visibility, answer[FLAG], profile(db).is_private], ["private", false, true]);
   });
 });
 
