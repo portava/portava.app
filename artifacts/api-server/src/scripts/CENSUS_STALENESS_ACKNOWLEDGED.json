@@ -218,8 +218,8 @@
         "artifacts/api-server/src/routes/hiddenGems.ts": "e3097fb7a0c02b9f0488927c2a3ed68449cbdf12",
         "artifacts/api-server/src/routes/location.ts": "016688c6d44d0f978ca6993bbc69068873e818d6",
         "artifacts/api-server/src/routes/mapProjection.ts": "fee70d1bca406db673c2c53c1d40b2fe412d9880",
-        "artifacts/api-server/src/routes/passport.ts": "32fddc0d7b87d8d51855ca3d813857d773b6c2f1",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "7ce83410745ac773a0cbae667e32cf9b238f80e0",
+        "artifacts/api-server/src/routes/passport.ts": "41814a995b22f297156dda0364433b714083df95",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "f6591cdbf2462a62850501dbb4dd0abf5e18b9ca",
         "artifacts/api-server/src/routes/sharedMoments.ts": "ca7f9731ca254f794f8f339757a07357821cd286",
         "artifacts/api-server/src/routes/trips.ts": "223e72cd2e1a98c304cd658ba19242c2f69ec574",
         "artifacts/api-server/src/services/interactionPermissions.ts": "a919c075d14b5997d505ff39983916ed3a3884c8",
@@ -334,7 +334,8 @@
       "reviewDec30BuddyCompatibility": "Approval can change categories while preserving a self-pause. The retry guard leaves profile projection, blocks and public visibility rules unchanged.",
       "reviewDec30JoinedSources": "Eligibility still precedes the identity-only projection and results stay in candidate order. Fresh live context does not change compatibility, intent weighting or Passport visibility.",
       "reviewDec30CompassTrips": "The changes mark names for the model, clarify a meeting refusal and clean action labels for display. The Passport intent calculation, eligibility checks and ordered identity-only traveller results are unchanged.",
-      "reviewDec30IntegratedSources": "The December 30 review covers 4 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes."
+      "reviewDec30IntegratedSources": "The December 30 review covers 4 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes.",
+      "reviewDec30CombinedClock": "Buddy results require the Buddy flag and audience checks. Personal stamp visibility and ownership checks remain. The application and booking gates now check known age evidence. Staff decisions keep the existing booking and payout safeguards."
     },
     {
       "review20261222BookingFinance": "Registers accounting, refund and administrator decision tests. Discovery behavior is unchanged.",
@@ -1207,7 +1208,7 @@
         "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
         "artifacts/api-server/src/routes/trips-expansion.ts": "f098aa96e9bc33fbe730f16ad8f163d77e80ea72",
         "artifacts/api-server/src/routes/wishlist.ts": "26cc8596c3a1d4a76bdb48dab5c131782111fd9d",
-        "artifacts/api-server/src/scripts/checkCensusFreshness.ts": "a0ef2989599b9233da6b5398065dadcc3cfd8878",
+        "artifacts/api-server/src/scripts/checkCensusFreshness.ts": "345ab3e298ae210138374e101e0ebf9299ba26c4",
         "artifacts/api-server/src/scripts/checkProductionDrift.ts": "1ddbddf1a4f7e0b3b134a28ca3272bbd9d9dc2a1",
         "artifacts/api-server/src/services/airport/LayoverNotificationService.ts": "1c41781afdadb9e51cbb6007f3020600a49ada86",
         "artifacts/api-server/src/services/airport/LayoverRecommendationService.ts": "1b4ddda35ccad1c4530473ff664bc5e9e5b7c21c",
@@ -1233,7 +1234,7 @@
         "artifacts/api-server/src/test/layoverSafeReturnAbort.test.ts": "e603461fb6aca0de7e3164ef221ccc882e1d1e8c",
         "artifacts/api-server/src/test/searchPlatformGolden.test.ts": "2eb5fe6aa48d15173d718c4bc4d1f9024955a7ad",
         "artifacts/api-server/src/test/telegraphDiscoveryAction.test.ts": "38ad10b51ab71ff107bc4d8be2d48a36826f3402",
-        "docs/architecture/discovery-decision-register.md": "8aab55d0cada2b0877c1bec8deccf23c705f0c58",
+        "docs/architecture/discovery-decision-register.md": "e6d26371107563f32a61a96fa1537ad6d31c80b9",
         "travel-buddy-standalone/app/(tabs)/_layout.tsx": "0bdb02510128c6f23a558d202c15cf0282576c70",
         "travel-buddy-standalone/app/map/__tests__/projectedPlaces.component.test.tsx": "01ba0e5dfc0a297431e19f8358897bb5bc62ea2f",
         "travel-buddy-standalone/app/map/index.tsx": "fe3c20623276d003bc4b95b4fd9ac5c5ac662064",
@@ -1446,7 +1447,8 @@
       "reviewDec30CompassTrips": "The Compass route removes text markers from action labels. Traveller admission, ordering and scoring are unchanged. The checker now watches the live claim regression suite in Trips only.",
       "reviewDec30TelegraphScope": "The shared freshness checker adds the Telegraph badge hook and its test. The Discovery source list, grade rules and release gates are unchanged.",
       "reviewDec30RoamSeats": "The optional Roam seat harness runs without the reserved reference. It labels the comparisons it omits and uses a synthetic city model. The original command, joined test registrations, Discovery grades and release gates are unchanged.",
-      "reviewDec30IntegratedSources": "The December 30 review covers 12 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes."
+      "reviewDec30IntegratedSources": "The December 30 review covers 12 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes.",
+      "reviewDec30CombinedClock": "Coverage includes the Buddy launch and visibility checks alongside the previously counted sources. The route delegates to splitBookingPayment. The database column default remains a separate decision."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2537,7 +2539,7 @@
         "artifacts/api-server/src/lib/calls/callPermissionEngine.ts": "beb40bf063a1ed559b9926d5b123637549a10474",
         "artifacts/api-server/src/lib/chatSync.ts": "35e3354f291ba70a0cfb7734e471c143e80b3ac5",
         "artifacts/api-server/src/lib/circleAccessGuard.ts": "70b3448dae6ae40c3dceac886baa04e8d925e36a",
-        "artifacts/api-server/src/lib/deletionDispositions.ts": "1d6a7595b706161731a9b718ee3500471f0174e7",
+        "artifacts/api-server/src/lib/deletionDispositions.ts": "e8347f90284774eff867fe248ab8e3d3ca9d3e5e",
         "artifacts/api-server/src/lib/eventViewAccess.ts": "2f9e5c7d90cb2d04484dbc78e0c9b5dd1c3b888a",
         "artifacts/api-server/src/lib/exclusionSet.ts": "daba5db633b1e7a95718ce5f0ceb97a4a3f1f393",
         "artifacts/api-server/src/lib/invisibleMode.ts": "73a038240ffa6591ff11237cde5c843cbd9e4945",
@@ -2562,13 +2564,13 @@
         "artifacts/api-server/src/routes/meetups.ts": "3d3cd0283fcd4524ec70c5b8cce3b4bd694e38b1",
         "artifacts/api-server/src/routes/memories.ts": "2e83634c24e26699cefb1e7f29a255b67195d7f2",
         "artifacts/api-server/src/routes/nearbyReachable.ts": "fd7318a86567b71ceffd4ffb0d30ac1695c550c4",
-        "artifacts/api-server/src/routes/passport.ts": "32fddc0d7b87d8d51855ca3d813857d773b6c2f1",
+        "artifacts/api-server/src/routes/passport.ts": "41814a995b22f297156dda0364433b714083df95",
         "artifacts/api-server/src/routes/telegraphGroups.ts": "78ffe6a642334fec5888b1d5f85c78ba51c3a768",
         "artifacts/api-server/src/routes/telegraphSharedContext.ts": "5016ebf704df9be3fd968e6def8275c77804efa3",
         "artifacts/api-server/src/routes/telegraphStream.ts": "8cb4b9ac491c6663e64022cfed1d8514a086a3ab",
         "artifacts/api-server/src/routes/trips-expansion.ts": "f098aa96e9bc33fbe730f16ad8f163d77e80ea72",
         "artifacts/api-server/src/routes/trips.ts": "223e72cd2e1a98c304cd658ba19242c2f69ec574",
-        "artifacts/api-server/src/scripts/checkCensusFreshness.ts": "a0ef2989599b9233da6b5398065dadcc3cfd8878",
+        "artifacts/api-server/src/scripts/checkCensusFreshness.ts": "345ab3e298ae210138374e101e0ebf9299ba26c4",
         "artifacts/api-server/src/services/groupChatSync.ts": "a85b7c405d6d51343b3e6dcb6d483a54a8c8291e",
         "artifacts/api-server/src/services/interactionPermissions.ts": "a919c075d14b5997d505ff39983916ed3a3884c8",
         "artifacts/api-server/src/services/media/MediaActionResolver.ts": "f5765e72ce34cd007e863d6eb6a62c271d14b361",
@@ -2884,7 +2886,8 @@
       "reviewDec30BadgeBoundary": "T289 and T366. Visible readers in the same session share an unread poll. Only useUnreadCounts owns its lifecycle. A local update accepts just four nonnegative integer totals, and the last reader stops the poll. The hook and its regression test are now watched. The list of reviewed writers and the historical grades are unchanged.",
       "reviewDec30BrowserSink": "T446 now checks both Linking.openURL and the first argument of openInAppBrowser, including calls with source metadata. The same exact preview.url exemption is limited to a viewer tap in LinkPreviewCard. No new exemptions, network behavior or grade changes.",
       "reviewDec30JoinedTelegraph": "The joined LinkPreviewCard still opens the stored URL through Linking.openURL on a viewer tap. The in-app call is a test fixture here. The recipient picker, browser retry and shutdown work remain separate. No additional access to messages or external previews was introduced.",
-      "reviewDec30IntegratedSources": "The December 30 review covers 7 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes."
+      "reviewDec30IntegratedSources": "The December 30 review covers 7 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes.",
+      "reviewDec30CombinedClock": "The comment now records the two changeable switches. The deletion rules are unchanged. Buddy results require the Buddy flag and audience checks. Personal stamp visibility and ownership checks remain. Coverage includes the Buddy launch and visibility checks alongside the previously counted sources."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -4388,7 +4391,7 @@
         "artifacts/api-server/src/routes/mediaActions.ts": "d7b9f59f66b6587f41344506e5f11a06d54d340c",
         "artifacts/api-server/src/routes/mediaFile.ts": "26468197eb81fe3d44cdd0413f8d3e8e45b72a61",
         "artifacts/api-server/src/routes/memories.ts": "2e83634c24e26699cefb1e7f29a255b67195d7f2",
-        "artifacts/api-server/src/routes/passport.ts": "32fddc0d7b87d8d51855ca3d813857d773b6c2f1",
+        "artifacts/api-server/src/routes/passport.ts": "41814a995b22f297156dda0364433b714083df95",
         "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
         "artifacts/api-server/src/routes/posts.ts": "5a8d12206175a5bce53af45ae583f9413fe26185",
         "artifacts/api-server/src/routes/profile.ts": "a37b8d867b93e19a8abd622aa478da7f9af71167",
@@ -4753,7 +4756,8 @@
       "reviewDec30CompassTrips": "Compass strips text delimiters from visible quick actions. The feed timestamp, media context, attachment visibility and playback behavior are unchanged.",
       "reviewDec30TelegraphCounts": "Unread totals use a cancellable request. The change leaves media delivery, attachment checks and playback access unchanged.",
       "reviewDec30PostVisibility": "The global and following lists exclude blocks in either direction and recheck each author's current eligibility. If either check is unavailable the request returns 503. Both lists read older windows to fill a filtered page. The existing rules for hidden posts, uploads and counters still apply.",
-      "reviewDec30IntegratedSources": "The December 30 review covers 6 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes."
+      "reviewDec30IntegratedSources": "The December 30 review covers 6 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes.",
+      "reviewDec30CombinedClock": "Buddy results require the Buddy flag and audience checks. Personal stamp visibility and ownership checks remain."
     },
     {
       "census": "census-sensing.md",
@@ -7095,7 +7099,7 @@
         "artifacts/api-server/src/test/db/safeReturnWorkerRestart.db.test.ts": "1a35f6379efd266dbd77dd6b2a617e57c1bbe36d",
         "artifacts/api-server/src/test/db/signOutAcrossProcesses.db.test.ts": "bcfc3ab74877eae14afe310718eab6f046c42b5b",
         "artifacts/api-server/src/test/db/signOutApiProcess.ts": "7ab2f510afbcdb2e47c254e644d60ac007d7aa8e",
-        "artifacts/api-server/src/test/db/targetCatalogCheck.db.test.ts": "2a12826ef44f83a1d6c88e3909bdd8529bb8c3e1",
+        "artifacts/api-server/src/test/db/targetCatalogCheck.db.test.ts": "576c11804eb55d83bf5ab722d18bd7009975641a",
         "artifacts/api-server/src/test/db/trailDepartureLostDispute.db.test.ts": "bb6a87cccde97ca2da78d34def15ba5ecb37ae13",
         "artifacts/api-server/src/test/db/trailDrainRehearsal.db.test.ts": "c49c8bd4c2a6271cfebb9189e4abb5d88b27cf75",
         "artifacts/api-server/src/test/db/tripChatEveryRole.db.test.ts": "9cc2b32a3877779ced54eddd3f97f69fc7c5854c",
@@ -7130,7 +7134,7 @@
         "artifacts/api-server/src/domain/trips/services/tripReadiness.ts": "db55067528d741e0fc00de3d99bec8749ace5bff",
         "artifacts/api-server/src/index.ts": "deb36e9c35ff8549216a4ec6465e5ebb943fd4d9",
         "artifacts/api-server/src/lib/delayedPostPublisher.ts": "5dde73c773da087b3066bfd0cac885102ab1a0db",
-        "artifacts/api-server/src/lib/deletionDispositions.ts": "1d6a7595b706161731a9b718ee3500471f0174e7",
+        "artifacts/api-server/src/lib/deletionDispositions.ts": "e8347f90284774eff867fe248ab8e3d3ca9d3e5e",
         "artifacts/api-server/src/lib/inputAssistance/searchCandidates.ts": "8aeab6f1952cb9699987b1b4cb21352d2a04d47b",
         "artifacts/api-server/src/lib/placeIdBridge.ts": "0da4325b08a4d4291ee8458d09be554d3a371316",
         "artifacts/api-server/src/lib/tripTrustGate.ts": "0d2e33f3dc180eec67742fbfbb70d6d7df564414",
@@ -7138,7 +7142,7 @@
         "artifacts/api-server/src/routes/index.ts": "ce9430bf74f6860597ab53a7642f4df226ee1693",
         "artifacts/api-server/src/routes/locateFriends.ts": "b78ee07da592fd89864c58c879a26bb4029bfad4",
         "artifacts/api-server/src/routes/location.ts": "016688c6d44d0f978ca6993bbc69068873e818d6",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "7ce83410745ac773a0cbae667e32cf9b238f80e0",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "f6591cdbf2462a62850501dbb4dd0abf5e18b9ca",
         "artifacts/api-server/src/routes/routePlan.ts": "1edd3394b49fdcb9d976f2aba965efe8ffb25192",
         "artifacts/api-server/src/routes/tripReservations.ts": "e435c182be97a559b71ece1959a7a67d2d0ff199",
         "artifacts/api-server/src/routes/trips-expansion.ts": "f098aa96e9bc33fbe730f16ad8f163d77e80ea72",
@@ -7270,7 +7274,7 @@
         "artifacts/api-server/src/test/db/layoverDashboardVocabularyVerification.db.test.ts": "48076d81c1d71a194f0431521f80f93d93c0d73c",
         "artifacts/api-server/src/test/db/layoverDecisions.db.test.ts": "c4db60cd58497501fc8e4c44eee5f7dd2b13dbc5",
         "artifacts/api-server/src/test/db/layoverExperienceGeometry.db.test.ts": "354a69c3319c2384dd0ab9b616c51e2da68abdb6",
-        "artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts": "f5c900c89f91d29a7359f1258b14ec1bc33c3135",
+        "artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts": "50236e7a0f0f085b2ca7207c030917b3d8551c20",
         "artifacts/api-server/src/test/db/stampNonRepeatableOnce.db.test.ts": "040b35167e39ce2196f10dfadf86c4148ddb5b01",
         "artifacts/api-server/src/test/db/telegraphDecisions.db.test.ts": "d20b625e3224a165716dc8a42b9f7636ad41c5ba",
         "artifacts/api-server/src/test/db/telegraphDecisionsMigration.db.test.ts": "4bc4f373543a7e2aaa3eaed5f5597dad36c9a76b",
@@ -7630,7 +7634,8 @@
       "reviewDec30CompassTrips": "TR301 excludes unresolved Discovery places from rain shelters. TR212 and TR272 refuse known danger and unread crowd reports at matching coordinates. TR198 carries unread sources into the checkpoint and client. TR186 discloses missing reports. TR197 previews and failed reads leave the prior portfolio intact. Tests cover these cases, including a direct future preview. The shared Compass changes mark text and distinguish missing warnings from missing places. No new permission or trip command is introduced.",
       "reviewDec30TelegraphCounts": "The messaging service uses cancellation and denial handling for unread totals. Group formation, the request identifier and trip message access are unchanged.",
       "reviewDec30TripOpportunityClock": "TR197 compares a requested preview with the same clock reading that supplies the default projection time. A direct future preview still leaves the saved portfolio untouched. Explicit keep and liveNow settings retain their precedence.",
-      "reviewDec30IntegratedSources": "The December 30 review covers 5 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes."
+      "reviewDec30IntegratedSources": "The December 30 review covers 5 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes.",
+      "reviewDec30CombinedClock": "The integration checks the 3982 trigger against the measured optional fact, including drift and an embeddings table left without the extension. The comment now records the two changeable switches. The deletion rules are unchanged. The application and booking gates now check known age evidence. Staff decisions keep the existing booking and payout safeguards. The live admin suite covers known minors and offer visibility across the joined database versions."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -9060,9 +9065,9 @@
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
         "artifacts/api-server/src/routes/meetups.ts": "3d3cd0283fcd4524ec70c5b8cce3b4bd694e38b1",
         "artifacts/api-server/src/routes/messaging.ts": "f840e91394dcf75a9417bda316320e4960ea35cd",
-        "artifacts/api-server/src/routes/passport.ts": "32fddc0d7b87d8d51855ca3d813857d773b6c2f1",
+        "artifacts/api-server/src/routes/passport.ts": "41814a995b22f297156dda0364433b714083df95",
         "artifacts/api-server/src/routes/profile.ts": "a37b8d867b93e19a8abd622aa478da7f9af71167",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "7ce83410745ac773a0cbae667e32cf9b238f80e0",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "f6591cdbf2462a62850501dbb4dd0abf5e18b9ca",
         "artifacts/api-server/src/routes/rentABuddyMarketplace.ts": "246f41860e4379b98d69dba03d7675d15543beff",
         "artifacts/api-server/src/routes/rentABuddySpec.ts": "2f3d8baa8cd580dd9f82b1062ef6b236b7a7f461",
         "artifacts/api-server/src/routes/requests.ts": "a345fdaf84b47eccead09258eb099afb2cdefaf8",
@@ -9246,7 +9251,8 @@
       "reviewDec30BuddyCompatibility": "Original 4485 defers unsafe note edits and page repairs before any trust event. The event type, display score and booking restrictions are unchanged.",
       "reviewDec30JoinedSources": "Fresh releases govern which evidence reaches the scan or a stored reply. The scan only proposes a case for review. The proposal restriction check and enforcement authority are unchanged.",
       "reviewDec30CompassTrips": "Wrapping trip and place names, clarifying unavailable meeting evidence and cleaning labels leave the proposal restriction check, moderation process and trust event rules unchanged.",
-      "reviewDec30IntegratedSources": "The December 30 review covers 10 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes."
+      "reviewDec30IntegratedSources": "The December 30 review covers 10 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes.",
+      "reviewDec30CombinedClock": "Buddy results require the Buddy flag and audience checks. Personal stamp visibility and ownership checks remain. The application and booking gates now check known age evidence. Staff decisions keep the existing booking and payout safeguards."
     },
     {
       "census": "census-wall.md",
@@ -9449,13 +9455,13 @@
         "travel-buddy-standalone/src/features/wall/components/objects/__tests__/PostcardWallItem.decorativeText.component.test.tsx": "2199941b14d5745ee93cd9ea38bd034fe13c6d96",
         "travel-buddy-standalone/src/features/wall/hooks/__tests__/useWallFeed.offlineCache.component.test.tsx": "3e450d2ea09dd6195b90b58ea577ffbab90c9e66",
         "travel-buddy-standalone/src/features/wall/services/wallCompass.ts": "2d07d3a1a4c3059158d5dabbfa1d44b852229841",
-        "artifacts/api-server/src/lib/deletionDispositions.ts": "1d6a7595b706161731a9b718ee3500471f0174e7",
+        "artifacts/api-server/src/lib/deletionDispositions.ts": "e8347f90284774eff867fe248ab8e3d3ca9d3e5e",
         "artifacts/api-server/src/lib/inputAssistance/gateway.ts": "2e61cb2f276965ea69c2b226d536745f3fb06f3a",
         "artifacts/api-server/src/lib/media/mediaProjection.ts": "edfbb170fb71fe498292dd04fa38d85b465adba7",
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
         "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
         "artifacts/api-server/src/routes/posts.ts": "5a8d12206175a5bce53af45ae583f9413fe26185",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "7ce83410745ac773a0cbae667e32cf9b238f80e0",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "f6591cdbf2462a62850501dbb4dd0abf5e18b9ca",
         "artifacts/api-server/src/routes/wall.ts": "13d2470945b7ed26d999370e094d6ee50df3277d",
         "artifacts/api-server/src/services/media/MediaProjectionService.ts": "15fe308905177027b8d83f9b798cc1221cca4684",
         "artifacts/api-server/src/services/wall/ContextThreadService.ts": "6fb7a17dd13b7ce0dc15713c9a6a9d25fac24f89",
@@ -9512,7 +9518,8 @@
       "reviewDec30BuddyProposal": "The application and decision route changes affect private retries and notices. The public feed and audience checks stay unchanged.",
       "reviewDec30BuddyCompatibility": "The administrator retry guard leaves Wall eligibility unchanged. A restricted page stays closed and the loader still checks availability and booking eligibility.",
       "reviewDec30LiveClaimRead": "Wall still requires active scope and valid evidence. An empty list suppresses place claims. Expiry checks do not establish immediate cross-process withdrawal or the current production state. W12, W19 and W89 stand.",
-      "reviewDec30PostVisibility": "The two post lists now check blocks in both directions and the current status of each author. The change is confined to list reads. Capture time (W66), delayed publishing (W92) and the feed variant (W151) still use the same write paths."
+      "reviewDec30PostVisibility": "The two post lists now check blocks in both directions and the current status of each author. The change is confined to list reads. Capture time (W66), delayed publishing (W92) and the feed variant (W151) still use the same write paths.",
+      "reviewDec30CombinedClock": "The comment now records the two changeable switches. The deletion rules are unchanged. The application and booking gates now check known age evidence. Staff decisions keep the existing booking and payout safeguards."
     },
     {
       "review20261223Chat15Circles": "Highlight reply replay distinguishes old replies from removals. It does not restore deleted text or certify delivery on another device.",
@@ -9957,7 +9964,7 @@
         "artifacts/api-server/src/compass/TelegraphConversationTools.ts": "11628b7483fb51ad93e42e4879bf0c1601757d29",
         "artifacts/api-server/src/domain/trips/commands/tripKernel.ts": "647eba7d62335a7cfc7697f419b1c084b0ad7903",
         "artifacts/api-server/src/index.ts": "deb36e9c35ff8549216a4ec6465e5ebb943fd4d9",
-        "artifacts/api-server/src/lib/deletionDispositions.ts": "1d6a7595b706161731a9b718ee3500471f0174e7",
+        "artifacts/api-server/src/lib/deletionDispositions.ts": "e8347f90284774eff867fe248ab8e3d3ca9d3e5e",
         "artifacts/api-server/src/lib/locateFriendsSession.ts": "9c8ac95ffa01c5a452ba7f8448e223d3b401a30c",
         "artifacts/api-server/src/lib/placeIdBridge.ts": "0da4325b08a4d4291ee8458d09be554d3a371316",
         "artifacts/api-server/src/lib/places/placeCollectionsWorker.ts": "db6149f2fba89f1ad55fdec26ead1beac4b0754f",
@@ -9974,7 +9981,7 @@
         "artifacts/api-server/src/routes/stamps.ts": "062a92d5f8e8255a50c11faceb90f3908027aba3",
         "artifacts/api-server/src/routes/storyArchive.ts": "235462677435910a348327f55e74052f9544f2ce",
         "artifacts/api-server/src/routes/trips.ts": "223e72cd2e1a98c304cd658ba19242c2f69ec574",
-        "artifacts/api-server/src/routes/wellKnownShare.ts": "4c604881057bb138dd5cc63fc1c5fea5e82616b3",
+        "artifacts/api-server/src/routes/wellKnownShare.ts": "51f12a9960b142df4f83c1fdb258d929a8efc240",
         "artifacts/api-server/src/services/airport/LayoverSessionService.ts": "3688dc8b53e0616716c3e59ef801d198f53b31b5",
         "artifacts/api-server/src/services/media/MediaProjectionService.ts": "15fe308905177027b8d83f9b798cc1221cca4684",
         "artifacts/api-server/src/services/memory/episodeCandidates.ts": "91a22a4a46546e2a63af08c765b9f0329891db78",
@@ -10165,7 +10172,8 @@
       "reviewDec30CompassTrips": "The trip and decision tools mark member text before the model sees it. The action parser and its test remove those marks for display. Memory fallback eligibility, the fact sources and the audience are unchanged.",
       "reviewDec30CompassLabels": "The Compass request test now checks the complete visible label list. This adds no Memory data to the fixture and leaves Memory eligibility, audience and fallback rules unchanged.",
       "reviewDec30PostVisibility": "The post lists recheck who can be read. Uploads, capture time and stamps are unchanged. H192 still has one reachable destination, the cached narrative. Of the other seven, four do not apply and three remain unimplemented. Only the description of revocation changed.",
-      "reviewDec30IntegratedSources": "The December 30 review covers 5 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes."
+      "reviewDec30IntegratedSources": "The December 30 review covers 5 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes.",
+      "reviewDec30CombinedClock": "The comment now records the two changeable switches. The deletion rules are unchanged. A Buddy share checks the availability switch before resolving eligibility and keeps owner restrictions."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",
@@ -10820,7 +10828,7 @@
         "artifacts/api-server/src/compass/CompassTools.ts": "f242e8d62f3ca20d4f6787adb087893de833711a",
         "artifacts/api-server/src/compass/TelegraphConversationTools.ts": "11628b7483fb51ad93e42e4879bf0c1601757d29",
         "artifacts/api-server/src/index.ts": "deb36e9c35ff8549216a4ec6465e5ebb943fd4d9",
-        "artifacts/api-server/src/lib/deletionDispositions.ts": "1d6a7595b706161731a9b718ee3500471f0174e7",
+        "artifacts/api-server/src/lib/deletionDispositions.ts": "e8347f90284774eff867fe248ab8e3d3ca9d3e5e",
         "artifacts/api-server/src/lib/entryRequirements.ts": "c11e6f893547d2f9f1caacb3768d5f5ad473f7d0",
         "artifacts/api-server/src/lib/featureFlags.ts": "2734dd93bfa10913d318875044f30747d4e7edae",
         "artifacts/api-server/src/lib/push.ts": "592a7e1d22b48f915b551e8f39dcb9b2773354a7",
@@ -10830,7 +10838,7 @@
         "artifacts/api-server/src/routes/hiddenGems.ts": "e3097fb7a0c02b9f0488927c2a3ed68449cbdf12",
         "artifacts/api-server/src/routes/layoverCrewLocation.ts": "b12f4b3d8d3155225a4b8343da12e27343f5f191",
         "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "7ce83410745ac773a0cbae667e32cf9b238f80e0",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "f6591cdbf2462a62850501dbb4dd0abf5e18b9ca",
         "artifacts/api-server/src/services/airport/LayoverConnectionDetection.ts": "102c1004567d0023eab3d08405152f4b93b43251",
         "artifacts/api-server/src/services/airport/LayoverDepartureFlight.ts": "1308ec6a511ace9bce0f802a4343ac921d8cabcf",
         "artifacts/api-server/src/services/airport/LayoverExperienceService.ts": "47e773ec14b8df370e491ac4fd12ab54b79a6e3c",
@@ -11016,7 +11024,8 @@
       "reviewDec30JoinedSources": "New cards refresh their evidence. The shared compiler keeps the place types and defaults used here. Tool availability, Layover table permissions and the measured decision rules are unchanged. The fixture restores the previous switch.",
       "reviewDec30AdditionalSources": "The guard permits one earlier restrictive Buddy review policy only with its exact command, roles and expressions. The tests check both its absence and rejection of a changed rule. Layover still uses the same required policies, table grants and column checks.",
       "reviewDec30CompassTrips": "The Compass tools and action parser change trip text, meeting messages and label presentation. The same tools remain available to Layover and the same release and card rules apply.",
-      "reviewDec30IntegratedSources": "The December 30 review covers 6 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes."
+      "reviewDec30IntegratedSources": "The December 30 review covers 6 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes.",
+      "reviewDec30CombinedClock": "The comment now records the two changeable switches. The deletion rules are unchanged. The application and booking gates now check known age evidence. Staff decisions keep the existing booking and payout safeguards."
     }
   ],
   "retired": [

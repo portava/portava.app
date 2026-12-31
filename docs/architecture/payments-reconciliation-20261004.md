@@ -293,7 +293,7 @@ decision; nothing implements it.**
 - **No deposit — CONTRADICTED in code.** A booking in `deposit_plus_cash` mode still computes a
   30 % deposit from a hard-coded literal (`artifacts/api-server/src/routes/rentABuddy.ts:2311#Number(buddyProfile.hourly_rate_usd)`
   and the three lines below it), ignoring the `deposit_percent` columns that exist. Unreachable
-  today because `rent_buddy_enabled` is FALSE, but the first release would ship it. **Corrected 2026-12-30:** the literal is gone. `artifacts/api-server/src/routes/rentABuddy.ts:2344#splitBookingPayment` records 0, and the switch being off is not to be relied on.
+  today because `rent_buddy_enabled` is FALSE, but the first release would ship it. **Corrected 2026-12-30:** the literal is gone. `artifacts/api-server/src/routes/rentABuddy.ts:2323#splitBookingPayment` records 0, and the switch being off is not to be relied on.
 
 ### D4 Payouts — "monthly, after earnings are finalized, services are completed, and verification is complete; carry small balances forward to a locally appropriate minimum" → **ABSENT**
 
