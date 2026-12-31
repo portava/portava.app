@@ -58,7 +58,7 @@ const mockDeleteMessage = jest.fn();
 // NOTE: intentionally exhaustive — the real module imports the Supabase and
 // API-token stack; these hooks only call the functions listed.
 jest.mock('../../services/messaging.ts', () => ({
-  getThreadMessages: (...a: unknown[]) => mockGetThreadMessages(...a),
+  getThreadMessages: (...a: unknown[]) => mockGetThreadMessages(...a), checkThreadAccess: async () => ({ ok: true, data: { active: true } }),
   resumeThreadMessages: jest.fn(),
   getTripChat: (...a: unknown[]) => mockGetTripChat(...a),
   getCircleChat: jest.fn(),
@@ -288,13 +288,13 @@ describe('useGroupChat as a message source', () => {
     expect(mockGetThreadMessages.mock.calls.length).toBe(reads);
   });
 
-  it('a disconnected stream discovers removal at the five-second fallback and stops playback and further reads', async () => {
+  it('a disconnected stream discovers removal at the three-second fallback and stops playback and further reads', async () => {
     jest.useFakeTimers();
     const { result } = await openChat();
     await act(async () => { expect(openMessageVideo({ mediaRef: REF })).toBe(true); });
     const reads = mockGetThreadMessages.mock.calls.length;
     mockGetThreadMessages.mockResolvedValue({ ok: false, data: null, errorKind: 'forbidden' });
-    await act(async () => { await jest.advanceTimersByTimeAsync(4_999); });
+    await act(async () => { await jest.advanceTimersByTimeAsync(2_999); });
     expect(mockGetThreadMessages).toHaveBeenCalledTimes(reads);
     expect(getCompactPlayback()).not.toBeNull();
     await act(async () => { await jest.advanceTimersByTimeAsync(1); });
@@ -311,7 +311,7 @@ describe('useGroupChat as a message source', () => {
     const { result } = await openChat();
     const reads = mockGetThreadMessages.mock.calls.length;
     mockGetThreadMessages.mockResolvedValue({ok: true, data: {threadId: 't-1', messages: [TEXT('m-new', '2026-10-14T10:02:00Z'), VIDEO('m-1'), TEXT('m-0')]}});
-    await act(async () => { await jest.advanceTimersByTimeAsync(4_999); });
+    await act(async () => { await jest.advanceTimersByTimeAsync(2_999); });
     expect(mockGetThreadMessages).toHaveBeenCalledTimes(reads);
     await act(async () => { await jest.advanceTimersByTimeAsync(1); });
     expect(mockGetThreadMessages).toHaveBeenCalledTimes(reads + 1);

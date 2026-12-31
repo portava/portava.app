@@ -124,17 +124,17 @@ describe('the group chat', () => {
     expect(result.current.state).toBe('active'); expect(ids(result.current.messages)).toEqual(['m1']);
 
     hasToken = true; setDiscoveryViewerFromSession('owner-a'); rows = [row('m2'), row('m1')];
-    await pass(5_000);
+    await pass(3_000);
     expect(ids(result.current.messages).sort()).toEqual(['m1', 'm2']);
   });
 
   it('stays open when the token comes back during the very read that missed it', async () => {
     const { result } = await open();
-    discoveryLosesToken(); await pass(5_000);
-    tokenComesBackWhenAsked(); rows = [row('m2'), row('m1')];
-    await pass(5_000);
-    expect(hasToken).toBe(true); expect(result.current.state).toBe('active'); expect(ids(result.current.messages)).toEqual(['m1']);
-    await pass(5_000);
+    discoveryLosesToken(); await pass(3_000);
+    tokenComesBackWhenAsked(); fetchMock.mockClear(); rows = [row('m2'), row('m1')];
+    await pass(3_000);
+    expect(fetchMock).not.toHaveBeenCalled(); expect(hasToken).toBe(true); expect(result.current.state).toBe('active'); expect(ids(result.current.messages)).toEqual(['m1']);
+    await pass(3_000);
     expect(ids(result.current.messages).sort()).toEqual(['m1', 'm2']);
   });
 
@@ -149,7 +149,7 @@ describe('the group chat', () => {
 
   it.each([401, 403])('a %s from the server still closes it, and a missing token does not open it again', async status => {
     const { result } = await open();
-    refusal = status; await pass(5_000);
+    refusal = status; await pass(3_000);
     expect(result.current).toMatchObject({ state: 'no_access', thread: null, messages: [] });
     hasToken = false;
     await act(async () => { result.current.reload(); }); await pass(0);
@@ -162,7 +162,7 @@ describe('the group chat', () => {
     ['another account has signed in', () => { emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-b', 'session-b')); }],
   ])('is still closed when %s', async (_name, end) => {
     const { result } = await open();
-    end(); fetchMock.mockClear(); await pass(5_000);
+    end(); fetchMock.mockClear(); await pass(3_000);
     expect(result.current).toMatchObject({ state: 'no_access', thread: null, messages: [] }); expect(fetchMock).not.toHaveBeenCalled();
   });
 });
@@ -172,16 +172,16 @@ describe('the group chat, while a read is on its way', () => {
 
   it('stays open when somebody is muted meanwhile, and the next read goes on', async () => {
     const { result } = await open();
-    const read = holdNext('/messages'); await pass(5_000); expect(read.held()).toBe(1);
+    const read = holdNext('/messages'); await pass(3_000); expect(read.held()).toBe(1);
     muteSomebody(); rows = [row('m2'), row('m1')]; await read.release(PAGE());
     expect(result.current.state).toBe('active'); expect(ids(result.current.messages)).toEqual(['m1']);
-    await pass(5_000);
+    await pass(3_000);
     expect(ids(result.current.messages).sort()).toEqual(['m1', 'm2']);
   });
 
   it('stays open when the read fails only after the token was lost and came back', async () => {
     const { result } = await open();
-    const read = holdNext('/messages'); await pass(5_000); expect(read.held()).toBe(1);
+    const read = holdNext('/messages'); await pass(3_000); expect(read.held()).toBe(1);
     discoveryLosesToken(); hasToken = true; setDiscoveryViewerFromSession('owner-a');
     await read.release(reply(503, { error: 'db_error' }));
     expect(result.current.state).toBe('active'); expect(ids(result.current.messages)).toEqual(['m1']);
@@ -189,28 +189,28 @@ describe('the group chat, while a read is on its way', () => {
 
   it.each([['the token is lost', discoveryLosesToken], ['somebody is muted', muteSomebody]])('is closed by the 403 to it, also when %s meanwhile', async (_name, meanwhile) => {
     const { result } = await open();
-    const read = holdNext('/messages'); await pass(5_000); expect(read.held()).toBe(1);
+    const read = holdNext('/messages'); await pass(3_000); expect(read.held()).toBe(1);
     meanwhile(); await read.release(REMOVED);
     expect(result.current).toMatchObject({ state: 'no_access', thread: null, messages: [] });
   });
 
   it('stays open after a 401 to a token that ran out meanwhile', async () => {
     const { result } = await open();
-    const read = holdNext('/messages'); await pass(5_000);
+    const read = holdNext('/messages'); await pass(3_000);
     discoveryLosesToken(); await read.release(reply(401, { error: 'unauthenticated' }));
     expect(result.current.state).toBe('active'); expect(ids(result.current.messages)).toEqual(['m1']);
   });
 
   it('is closed when signing out has begun meanwhile', async () => {
     const { result } = await open();
-    const read = holdNext('/messages'); await pass(5_000);
+    const read = holdNext('/messages'); await pass(3_000);
     setDiscoveryViewerFromSession(null); await read.release(PAGE());
     expect(result.current).toMatchObject({ state: 'no_access', thread: null, messages: [] });
   });
 
   it('is closed when the token at hand is already somebody else\'s', async () => {
     const { result } = await open();
-    const read = holdNext('/messages'); await pass(5_000);
+    const read = holdNext('/messages'); await pass(3_000);
     const session = { access_token: observedOwnerAccessToken('owner-b', 'session-b'), expires_at: Math.floor(Date.now() / 1000) + 3600 };
     _setTestSupabase({ auth: { getSession: async () => ({ data: { session } }), refreshSession: async () => ({ data: { session } }) } });
     muteSomebody(); await read.release(PAGE());
