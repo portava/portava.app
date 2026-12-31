@@ -149,15 +149,34 @@ changes affect test registration and fixtures only.
 Separate native runs passed 16 JVM tests, seven Swift policy fixtures, 23
 AVFoundation cases and 11 Rust tests. The video core compiled against both iOS
 SDKs. A fresh Android 36 emulator passed three nearby, six upload and three
-video tests. The module harnesses repeated 13 of the JVM cases. The
-[Telegraph record](../telegraph/completion-work-20261105.md) documents the
-five Android OpenMLS checks on the unchanged vendor sources at `bfda35d22a`.
-Those five checks were not rerun here. The full installed-app and Maestro
-device flows remain outside this review. Neither phone was used.
+video tests. The module harnesses repeated 13 of the JVM cases. The full
+installed-app and Maestro device flows remain outside this review. Neither
+phone was used.
 
 The local inventory is `.local/dec30/standalone-review/all-standalone.tsv`.
 The same folder holds the test logs and verification scripts. Census logs
 after this review use the prefix `standalone-review-final-`.
+
+### Android OpenMLS follow-up, 31 December
+
+All five [OpenMLS instrumentation tests](../../travel-buddy-standalone/vendor/expo-openmls/android/src/androidTest/java/expo/modules/openmls/FfiBar2InstrumentedTest.kt)
+passed on a fresh Android 16 emulator (API 36, ARM64) at `21b4049928`.
+AndroidJUnitRunner reported a start and a pass for each method, with no skips.
+The tests verified the Android runtime, packaged native library loading, a
+UniFFI call and a two-party message round trip. After restoring the receiver's
+saved state, the final test rejected the previously read message and accepted
+the next one.
+
+The test APKs used the unchanged test class, Kotlin bindings generated from
+the checkout and a release build of its locked Rust dependencies with NDK
+27.1.12297006. The packaged OpenMLS and JNA libraries matched the build output
+and the JNA 5.14.0 Android archive byte for byte. This run covered the ARM64
+module in an isolated test app. The [earlier Android record](../telegraph/completion-work-20261105.md)
+documents the other architecture builds. The emulator and its private ADB
+server were stopped after the run.
+
+Local evidence is in `.local/dec30/openmls-review/instrumentation.log` and
+`.local/dec30/openmls-review/verified.json`. Census logs use `openmls-final-`.
 
 ### Supplemental database tests
 
