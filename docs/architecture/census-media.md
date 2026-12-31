@@ -7408,10 +7408,10 @@ own formulas, and the test then measured each chosen value independently.
 | Feed progress track: a light wash became an ink track | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:763#backgroundColor: 'rgba(17,17,15,0.80)',` | 0.80 | fill 1.00 → 3.11 |
 | Backing under the pause mark | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:795#width: 44, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.57)',` | 0.57 | 1.00 → 3.08 |
 | Swipe hint | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:827#backgroundColor: 'rgba(0,0,0,0.59)',` | 0.59 | 2.49 → 4.53 |
-| Backing under the For You / Following toggle | `travel-buddy-standalone/src/components/media/WatchFeed.tsx:131#backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 1.00 → 4.55 |
+| Backing under the For You / Following toggle | `travel-buddy-standalone/src/components/media/WatchFeed.tsx:89#backgroundColor: 'rgba(20,20,22,0.82)',` | 0.71; 0.82 since the December 2026 redesign | 1.00 → 4.55, now 5.15 |
 | Mode selector row (Watch, Gems) | `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:108#backgroundColor: 'rgba(20,20,22,0.82)',` | 0.66; 0.82 since the December 2026 redesign | inactive label 1.68 → 4.50, now 5.15 |
-| Mode selector, selected (Watch, Gems): an opaque onInk pill, ink label | `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:145#backgroundColor: color.onInk,` | opaque | fill 1.18 → 6.90; label 1.70 → 17.95 |
-| Mode selector on Grid: selected is an ink pill; idle text `mute` x 0.98 | `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:149#backgroundColor: color.ink,`, `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:163#color: '#696660',` | #696660 | fill 1.26 → 15.03; label 4.41 → 4.55 |
+| Mode selector, selected (Watch, Gems): an opaque onInk pill, ink label; since the December 2026 redesign the pill is orange (`signal`) | `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:124#backgroundColor: brand.orange,` | opaque | fill 1.18 → 6.90, now 3.21; label 1.70 → 17.95, now 5.57 |
+| Mode selector on Grid: selected is an ink pill; idle text `mute` x 0.98; since the December 2026 redesign the row is `ink`, selected is the same orange pill, idle text `brand.onInk` | `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:111#backgroundColor: brand.ink,`, `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:124#backgroundColor: brand.orange,`, `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:131#color: brand.onInk,` | #696660, now #B4B4BB | fill 1.26 → 15.03, now 5.57; label 4.41 → 4.55, now 8.92 |
 
 **Gems**
 
@@ -7463,8 +7463,8 @@ Media file, and this lane edits none of them.
 | `viewer.stampButton.count.idle.photoFloor` (World shell) | 3.12 | See below. | `travel-buddy-standalone/src/components/stamps/StampButton.tsx:302#color: brand.ink,` (`color.mute` then) |
 | `gems.rail.stampButton.count.idle` | 3.07 | As above. | as above |
 | `gridTile.stampButton.count.idle.photoFloor` | 3.04 | As above; the tile's new backing fixes its icon, not its idle count. | as above |
-| `tab.appHeaderOverlay.title.photoFloor` | 1.99 | The shared header draws `#fff` on a 0.28 black tint over the frame (`travel-buddy-standalone/src/components/ui/AppHeader.tsx:313#{centeredTitle('#fff')}`). The tab passes only `variant="overlay"` (`travel-buddy-standalone/app/(tabs)/media.tsx:159#variant="overlay"`); no prop sets the tint. | `travel-buddy-standalone/src/components/ui/AppHeader.tsx:305#const overlayBg = transparent ? 'transparent' : 'rgba(0,0,0,0.28)';` |
-| `gridFeed.emptyState.retryButton` | 3.14 | The Grid's error state shows the shared EmptyState's primary action, `onInk` on `signal` (`travel-buddy-standalone/src/components/ui/EmptyState.tsx:82#color: color.onInk,`). EmptyState takes no colour. | `travel-buddy-standalone/src/components/ui/EmptyState.tsx:75#backgroundColor: color.signal,` |
+| `tab.appHeaderOverlay.title.photoFloor` | 1.99 | The shared header drew `#fff` on a 0.28 black tint over the frame (`travel-buddy-standalone/src/components/ui/AppHeader.tsx:448#overlayTitle: { fontSize: 29, lineHeight: 34, fontWeight: '900', letterSpacing: -1.1, color: '#fff' },`). The tab passed only `variant="overlay"` (`travel-buddy-standalone/app/(tabs)/media.tsx:159#variant="overlay"`); no prop set the tint. This tint is no longer drawn there: from §31.13 the tab passed its own `overlayTint`, and since the December 2026 redesign it passes `transparent` (§31.13.2). | `travel-buddy-standalone/src/components/ui/AppHeader.tsx:309#const overlayBg = transparent ? 'transparent' : 'rgba(0,0,0,0.28)';` |
+| `gridFeed.emptyState.retryButton` | 3.14 | The Grid's error state showed the shared EmptyState's primary action, `onInk` on `signal` (`travel-buddy-standalone/src/components/ui/EmptyState.tsx:79#color: color.onInk,`). EmptyState took no colour. Since the December 2026 redesign the Grid draws `RoamMessage` instead (§31.13.2), and EmptyState itself writes `ink` on `signal` (`travel-buddy-standalone/src/components/ui/EmptyState.tsx:83#btnTextOnOrange: { color: brand.ink },`), `onInk` only on a caller's own fill. | `travel-buddy-standalone/src/components/ui/EmptyState.tsx:70#backgroundColor: brand.orange,` (`color.signal` then, the same orange) |
 
 **Why the StampButton's idle count cannot be fixed from Media's side.**
 - The count is `mute` when idle and `signal` when stamped, and StampButton
@@ -7756,14 +7756,14 @@ Twelve existing pairs changed in place, under the same ids:
 | Component | Prop | Lines | With the prop absent |
 | --- | --- | --- | --- |
 | StampButton | `tone`, `'default'` or `'onDark'` | `travel-buddy-standalone/src/components/stamps/StampButton.tsx:102#tone?: 'default'`, `travel-buddy-standalone/src/components/stamps/StampButton.tsx:264#{...(tone === 'onDark' && !visualIsStamped ? { color: color.onInk } : {})}`, `travel-buddy-standalone/src/components/stamps/StampButton.tsx:270#style={tone === 'onDark' ? [s.count, onDark.count] : [s.count, visualIsStamped && s.countActive]}`, `travel-buddy-standalone/src/components/stamps/StampButton.tsx:316#count: { color: color.onInk },` | The icon gets no `color` prop; the count's style array is the old one. |
-| AppHeader | `overlayTint?: string` | `travel-buddy-standalone/src/components/ui/AppHeader.tsx:93#overlayTint?: string;`, `travel-buddy-standalone/src/components/ui/AppHeader.tsx:309#backgroundColor: overlayTint !== undefined && !transparent ? overlayTint : overlayBg` | The overlay keeps `overlayBg`; `transparent` still wins over a tint. |
+| AppHeader | `overlayTint?: string` | `travel-buddy-standalone/src/components/ui/AppHeader.tsx:108#overlayTint?: string;`, `travel-buddy-standalone/src/components/ui/AppHeader.tsx:313#backgroundColor: overlayTint !== undefined && !transparent ? overlayTint : overlayBg` | The overlay keeps `overlayBg`; `transparent` still wins over a tint. |
 | EmptyState | `primaryAction.fill?: string` | `travel-buddy-standalone/src/components/ui/EmptyState.tsx:21#fill?: string;`, `travel-buddy-standalone/src/components/ui/EmptyState.tsx:37#primaryAction.fill === undefined ?` | The button's style array is the old one. |
 | CachedImage | `fallbackBg?: string` | `travel-buddy-standalone/src/components/CachedImage.tsx:47#fallbackBg?: string;`, `travel-buddy-standalone/src/components/CachedImage.tsx:211#{...(fallbackBg !== undefined ? { bg: fallbackBg } : {})}` | MediaFallback gets no `bg` prop. |
 
 The lines §31.12 cites in these files are unchanged:
 - `travel-buddy-standalone/src/components/stamps/StampButton.tsx:302#color: brand.ink,` (`color.mute` until the December 2026 redesign)
-- `travel-buddy-standalone/src/components/ui/AppHeader.tsx:305#const overlayBg = transparent ? 'transparent' : 'rgba(0,0,0,0.28)';`
-- `travel-buddy-standalone/src/components/ui/EmptyState.tsx:75#backgroundColor: color.signal,`
+- `travel-buddy-standalone/src/components/ui/AppHeader.tsx:309#const overlayBg = transparent ? 'transparent' : 'rgba(0,0,0,0.28)';`
+- `travel-buddy-standalone/src/components/ui/EmptyState.tsx:70#backgroundColor: brand.orange,` (`color.signal` until the December 2026 redesign, the same orange)
 
 **The proof, per component.**
 
@@ -8138,10 +8138,10 @@ No line above §31.13 was edited. Of the anchors §31.12 cites in files this
 pass changed:
 - **Resolving to unchanged code:**
   - `travel-buddy-standalone/src/components/stamps/StampButton.tsx:302#color: brand.ink,` (`color.mute` then)
-  - `travel-buddy-standalone/src/components/ui/AppHeader.tsx:305#const overlayBg = transparent ? 'transparent' : 'rgba(0,0,0,0.28)';`
-  - `travel-buddy-standalone/src/components/ui/AppHeader.tsx:313#{centeredTitle('#fff')}`
-  - `travel-buddy-standalone/src/components/ui/EmptyState.tsx:75#backgroundColor: color.signal,`
-  - `travel-buddy-standalone/src/components/ui/EmptyState.tsx:82#color: color.onInk,`
+  - `travel-buddy-standalone/src/components/ui/AppHeader.tsx:309#const overlayBg = transparent ? 'transparent' : 'rgba(0,0,0,0.28)';`
+  - `travel-buddy-standalone/src/components/ui/AppHeader.tsx:448#overlayTitle: { fontSize: 29, lineHeight: 34, fontWeight: '900', letterSpacing: -1.1, color: '#fff' },` (`{centeredTitle('#fff')}` until the December 2026 redesign)
+  - `travel-buddy-standalone/src/components/ui/EmptyState.tsx:70#backgroundColor: brand.orange,` (`color.signal` then, the same orange)
+  - `travel-buddy-standalone/src/components/ui/EmptyState.tsx:79#color: color.onInk,` (since the December 2026 redesign only on a caller's own fill)
   - the gems rail's 0.89 (the code kept it; only its comment changed)
   - `travel-buddy-standalone/app/(tabs)/media.tsx:159#variant="overlay"`
 - **Resolving to a "was" comment:** the grid tile disc's old 0.95. That
@@ -11094,22 +11094,22 @@ so H8's device review should take them in (§33.8).
 is new. It runs under node:test with the client's other suites, and it does
 four things.
 
-1. **No existing token changed value.** Every token at `e9e0b0404` is pinned,
-   and the only new keys are `signalStrong` and `muteStrong`
-   (`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:129#test('every token that existed before §33 keeps its value`).
-   So the 5,351 uses of `faint`, `signal` and `mute` keep their values, and only
-   the uses §33.5 lists moved off them.
+1. **No existing token changed value** in this pass. Every token at `e9e0b0404` was pinned,
+   and the only new keys were `signalStrong` and `muteStrong`. The redesign of December 2026 moved `ink`, `paper`, `haze`, `mute` and `muteStrong` on purpose: the test now pins every value of today, and that no token on `paper`, `paperRaised`, `haze` or `ink` fell below a bar it had cleared
+   (`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:150#test('every token has the value this table was measured with, and none that moved took a pair below a bar it cleared'`).
+   So the 5,351 uses of `faint`, `signal` and `mute` kept their values in this pass, and only
+   the uses §33.5 lists moved off them; `faint` and `signal` have the same values still.
 2. **Every consumer is found by a scan, not a list.** It scans all 1,510
    source files under `app/` and `src/`, resolving each relative or `@/` import.
    For each changed component, the files that import it and draw it must
    equal the list in the test
-   (`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:187#test('every consumer of each changed component is enumerated`).
+   (`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:221#test('every consumer of each changed component is enumerated`).
    - For Avatar, only files that pass `selected` count, since only the
      selected fill changed.
    - For LockTypeSelector, only files that draw the selector count, not the
      ones that import its `LOCK_STYLE` / `LOCK_LABEL`.
    - Every use of a new token must sit in a measured component
-     (`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:198#test('every use of a new token is in a component this guard measures'`).
+     (`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:232#test('every use of a new token is in a component this guard measures'`). Since the December 2026 redesign this holds for `color.signalStrong` and `color.muteStrong` by name; uses under the other name `brand.strong` are counted per file (`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:637#test('every use of brand.strong is counted`), and the shade itself is measured on paper, `soft` and `tint`.
 3. **Every pair is measured before and after, on each consumer's own
    ground.** It reads each sheet's 170 pairs. It re-grounds the comment rows
    on the post screen's paper, for CommentsSection. It measures MentionInput's
@@ -11117,9 +11117,9 @@ four things.
    LockTypeSelector's hint on AddToPlanSheet's paper and PlanItemSheet's
    white.
 4. **It fails on regressions and on moved counts.** It fails if any pair got
-   worse, or if an asserted pair ends below AA. It also fails if the recorded
+   worse (since the December 2026 redesign only a pair that records its former value is compared), or if an asserted pair ends below AA. It also fails if the recorded
    counts move
-   (`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:341#assert.deepEqual(counts, { changedComponents: 10`).
+   (`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:416#assert.deepEqual(counts, { changedComponents: 16`; 10 in this pass, 16 since §33.13).
 
 | Changed components | Consumer files | Pairs | Asserted | Improved | Unchanged | Worse | Failing before | Failing after |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -11522,7 +11522,7 @@ each of them paper. MediaPickerButton and AvatarImage did not change.
 Every addition is line-neutral or at the file's tail, so §33's cited lines do
 not move. A photo ground is floored over the same 16-level grid the Media
 test uses
-(`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:360#function measureRatio`).
+(`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:435#function measureRatio`).
 
 | | Changed components | Consumer files | Pairs | Asserted | Improved | Unchanged | Worse | Failing before | Failing after |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -11530,7 +11530,7 @@ test uses
 | §33.13 | 16 | 67 | 310 | 245 | 103 | 207 | **0** | 89 | **0** |
 
 `color.signalStrong` and `color.muteStrong` are still used only in measured
-components, and that is checked by scan. No existing token changed value.
+components, and that is checked by scan. No existing token changed value in this pass; the December 2026 redesign moved five (§33.6).
 
 #### 33.13.7 Mutations, each seen red and restored
 
@@ -15113,7 +15113,7 @@ kept for every mode but `hidden`, as mapPublicPost keeps them (§59).
   live-constraint subject
   (`artifacts/api-server/src/compass/CompassLiveConstraints.ts:639#if (item.type === "post" && pid) { out.set(item.id, pid); continue; }`)
   and the affinity key
-  (`artifacts/api-server/src/compass/CompassScoringEngine.ts:568#const views = context.placeAffinities[placeId] ?? 0;`).
+  (`artifacts/api-server/src/compass/CompassScoringEngine.ts:576#const views = context.placeAffinities[placeId] ?? 0;`).
   The strip runs after the pipeline, boosts, fair exposure, slot allocation,
   diversity, creator caps, category weights and the page slice, so each of those
   reads what it always read. A4 shows the affinity on the withheld place still
@@ -18451,7 +18451,7 @@ Nothing was run on a device or in production for this review.
 - Line 17952. MD284: the Android foreground-service module is now in the tree (`travel-buddy-standalone/modules/portava-background-upload`) and the upload transport uses it on Android, so it is no longer missing code. The row stays W: the resumable upload flag is still off, the module's README reports emulator tests only, and a run on real iOS and Android devices is still missing.
 - Line 18367. Mode `hidden` is no longer the only reason. A post also withholds its town and country from everybody but its author while the author's location sharing is off or paused, or when the 'Pulse posts' choice that applies to it shows no town. The Media reads and the release of a waiting post load that choice before they decide.
 - Line 443. MD51 stays C. On 27 December 2026 the third gate had fallen behind the Moment's own page: a member in a block with the Moment's owner still got its title beside a picture, while the page itself answered "not found". Both now ask the same question (`openMomentRole`), and so do the list of one's own Moments, the feed, adding, managing, what the app remembers, and the picture audience `shared_moment`. An unreadable block list names nothing. Tests: `smallListsAcrossABlock.test.ts` and `mediaCanonicalLayers.test.ts`.
-- Line 11097. One existing token did change: `mute` was `#6B6862` and is `#696660`, one shade with `muteStrong`. `faint` and `signal` keep their values.
+- Line 11097. One existing token did change: `mute` was `#6B6862` and is `#696660`, one shade with `muteStrong`; since the December 2026 redesign both are `#65656C`. `faint` and `signal` keep their values.
 - Lines 11085, 11159 and 11162. The default reason of `EntitySuggestionRow` is `mute` now, not `faint`. The flexible badge of `LockTypeSelector`, `mute` on haze, reads 4.55:1 and passes.
 - Line 11366. The guard of the shared sheets pins 16 components on 77 consumer files and 310 pairs since the December 2026 redesign: 76 improved, 234 unchanged or without a former value, none worse and none below AA (311, 108 and 203 at this review). MD403 stays W.
 - Line 13330, and lines 15531 to 15532. The setting binds now. For everybody but the author, Pulse empties the venue, the place name and the place id when the author's setting for the post is narrower than the venue, for posts without a privacy mode too. A stored word that is only the default, without a choice, still does not limit the composer.

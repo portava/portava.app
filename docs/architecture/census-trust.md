@@ -4262,7 +4262,7 @@ ban take no report id).
 - **The `VerifiedBadge` component (TV-0e)** draws teal (ID) or gold (ID + selfie) ONLY from `identityBadge`
   (`travel-buddy-standalone/src/components/trust/VerifiedBadge.tsx:63#export function VerifiedBadge(`); a tap shows
   the three criteria and the not-an-endorsement statement, word for word the server's (parity test), and nothing
-  offers to buy it. Mounted in `travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:455#<VerifiedBadge badge={(profile as PublicProfile).identityBadge}`,
+  offers to buy it. Mounted in `travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:429#<VerifiedBadge badge={(profile as PublicProfile).identityBadge}`,
   `travel-buddy-standalone/src/components/ReviewsSection.tsx:85#<VerifiedBadge badge={review.reviewer.identityBadge}`,
   `travel-buddy-standalone/src/components/BuddyCard.tsx:135#<VerifiedBadge badge={buddy.identityBadge}`,
   `travel-buddy-standalone/src/components/events/EventAttendancePanel.tsx:119#<VerifiedBadge badge={r.identityBadge}`,

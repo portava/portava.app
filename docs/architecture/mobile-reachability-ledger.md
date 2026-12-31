@@ -206,21 +206,21 @@ The list restores individual stop buttons via
 `travel-buddy-standalone/src/services/safeReturn.ts:513#getSenderShares`.
 Reopening the screen and an unconfirmed start or stop trigger a read.
 Local renderer tests simulate fresh mounts. Native process restart still needs a device.
-The Buddy screen calls them in `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:293`
-and `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:275`.
+The Buddy screen starts a share in `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:282#startLiveShare`
+and shows the same list, which stops one, in `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:594#SessionShares`.
 
 The Live Pulse card asks for confirmation and reads the current timer in
-`travel-buddy-standalone/src/components/LivePulseCard.tsx:290#reviewSafety`.
+`travel-buddy-standalone/src/components/LivePulseCard.tsx:307#reviewSafety`.
 A personal check-in or 15-minute extension uses the reviewed session, status and deadline.
 An airport return opens its Layover dashboard for the checkpoint.
 The rail supplies the refresh callback at
-`travel-buddy-standalone/src/components/LivePulseRail.tsx:176#onActionDone`.
+`travel-buddy-standalone/src/components/LivePulseRail.tsx:207#onActionDone`.
 
 ### Sign-in persistence
 
-The "Remember me" checkbox starts unchecked (`travel-buddy-standalone/app/(auth)/sign-in.tsx:218#const [rememberMe, setRememberMe]`).
+The "Remember me" checkbox starts unchecked (`travel-buddy-standalone/app/(auth)/sign-in.tsx:135#const [rememberMe, setRememberMe]`).
 The screen passes that choice to the password, Google and Apple sign-in services
-and disables the checkbox during submission (`travel-buddy-standalone/app/(auth)/sign-in.tsx:727#checked: rememberMe`).
+and disables the checkbox during submission (`travel-buddy-standalone/app/(auth)/sign-in.tsx:534#checked: rememberMe`).
 The [existing client](../../travel-buddy-standalone/src/lib/supabase.ts#L27)
 keeps a temporary login and its refreshes in the app process. A remembered login
 uses the existing platform store. Server expiry and revocation still apply.
