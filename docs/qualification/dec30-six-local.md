@@ -3,7 +3,8 @@
 The baseline was `ed3b7b8a6c`. The checkout includes the published local booking
 rehearsal `d90422c807`, Buddy guard `ca0e6161e5` and selected browser sources.
 The census review below covers the integrated sources through `bb513edb8d`. The staging API
-remains separate. No hosted target, phone, issue status, release approval or requirement verdict changed.
+remains separate. The hardware checks used temporary packages on the Galaxy A16.
+No hosted target, issue status, release approval or requirement verdict changed.
 
 ## Results
 
@@ -177,7 +178,7 @@ server were stopped after the run.
 Local evidence is in `.local/dec30/openmls-review/instrumentation.log` and
 `.local/dec30/openmls-review/verified.json`. Census logs use `openmls-final-`.
 
-### Galaxy A16 follow-up, 31 December
+### Galaxy A16 with the earlier QA runtime, 31 December
 
 The Galaxy A16 ran Android 17, API 37, on ARM64. Each test used its own
 temporary Android package. The app already installed on the phone kept its
@@ -213,6 +214,35 @@ crew sync are outside its scope.
 
 Evidence is under `.local/dec30/android-full/`. The census logs have the
 prefix `android-full-final-`.
+
+### Galaxy A16 with fresh Gradle releases, 31 December
+
+At `0612f5cf76`, a fresh Expo prebuild from the isolated checkout supplied
+three ARM64 release APKs. Gradle 8.14.3 and JDK 17 ran
+`:app:assembleRelease -PreactNativeArchitectures=arm64-v8a` for the full
+app, upload harness and Maestro entry. Each used test signing, the separate
+QA IDs above and local service settings. No previous APK supplied any code.
+
+The first attempt stopped when one module requested an unavailable NDK.
+A local Gradle init script selected Expo's NDK 27.1.12297006 for all modules
+and disabled C++ debug symbols. The next attempt built OpenMLS and then ran
+out of space while bundling JavaScript. After reclaiming space, we verified
+the checksums of the three freshly compiled Rust libraries and generated
+Kotlin bindings. Gradle resumed with `-x :expo-openmls:buildRustAndroid` to
+keep those outputs. All three APKs matched the Gradle outputs for OpenMLS,
+Expo Modules Core, React Native and Hermes. Each had a distinct JS bundle.
+
+| Galaxy A16 check | Result |
+| --- | --- |
+| Full app | The production entry cold-started in 2,849 ms. JavaScript started and the same process ran for 30 seconds without a crash. |
+| Uploads | All six tests passed together against local Storage and PostgreSQL. The three parts matched all 10,542,000 bytes. The cancelled object was absent. The server received 4,005,888 additional bytes after Home and verified the complete 4 MiB part. |
+| Maestro | The saved-places flow passed all 28 steps in 56.7 seconds. In the synthetic Paris trip, Restaurants survived reopening. Removing its last pin restored All in storage and on the reopened map. |
+
+After cleanup, no test packages or test port mappings remained. The original
+app's version and installation timestamps matched the pre-test record.
+The local APKs and checksums are in `.local/dec30/android-release/apks/`
+and `.local/dec30/android-release/evidence/summary.json`. The census log
+prefix is `gradle-release-final-`.
 
 ### Supplemental database tests
 
