@@ -2,7 +2,7 @@
 
 The baseline was `ed3b7b8a6c`. The checkout includes the published local booking
 rehearsal `d90422c807`, Buddy guard `ca0e6161e5` and selected browser sources.
-The census review below covers the integrated sources through `28745099c7`. The staging API
+The census review below covers the integrated sources through `bb513edb8d`. The staging API
 remains separate. No hosted target, phone, issue status, release approval or requirement verdict changed.
 
 ## Results
@@ -24,17 +24,24 @@ passed. The static schema check reported zero known dead references.
 
 ## Full local suites, 30 December
 
-The package runs used the isolated checkout, dummy service credentials and local fixtures.
-The table reports the full runs and the files rerun after fixes. Some of the final results
-come from separate runs. The reruns kept the original application deadlines.
+Both package commands exited successfully on `bb513edb8d` in the isolated checkout.
+Each ran from start to finish with its default test list, worker settings and timeouts.
+The runs used local fixtures and dummy service credentials. The counts below come
+from the two complete commands. Earlier attempts and focused reruns are excluded.
 
-| Suite | Full run | Verification |
-| --- | --- | --- |
-| API pretest | 3,158 passed | All 113 files ran with three workers. The two embedded SQL runners passed 18 media and 69 memory tests. |
-| API main | 56,675 passed and 6 failed in 2,564 files | All six failing files passed on rerun. One run covered 593 tests across seven files, including the push and citation checks. The security runner passed its 17 tests separately. |
-| Standalone Node | 10,915 passed | All 528 files ran. No known-broken exclusions or skips. |
-| Standalone native components | 22,087 passed and 6 failed in 1,929 files | The two affected files, offline access and modal navigation, passed all 22 cases together with the original 20-second timeout. |
-| Standalone web components | 103 passed | All 17 files ran separately because the native failure interrupted the combined command. |
+| Suite | Passed | Coverage |
+| --- | ---: | --- |
+| API pretest | 3,158 | 113 registered files |
+| API embedded SQL | 18 media and 69 memory | Six media files and three memory files |
+| API main | 56,681 | 2,564 registered files |
+| Standalone Node | 10,915 | 528 files |
+| Standalone native components | 22,093 | 1,929 suites |
+| Standalone web components | 103 | 17 suites |
+
+The API runner reports zero skipped individual tests. The detailed log also marks
+297 suites as skipped under the default package configuration, including those
+requiring native PostgreSQL or a migrated database. The separate database results
+below come from the earlier runs. No hosted target or phone was used.
 
 Both packages passed production and test typechecking. The standalone image, configuration,
 meeting card, proxy and test registration checks passed. Separate local runs passed 368 tests
@@ -49,14 +56,30 @@ numeric totals. No conversation-to-memory exception was added.
 The push deadline test waits for the logger before controlling the clock. The event
 read-failure fixture uses a fixed trip clock for dispatch and departure. The trip privacy
 fixture closes each connection so a long source scan cannot leave the next request with a
-stale socket. Three API responses returned 503 during the full run, and the security runner
-and two native component files timed out. These failures did not recur on the file reruns.
-Neither package has a single clean run of the entire suite after the fixes.
+stale socket. The earlier intermittent API and standalone failures cleared in
+the complete runs.
 
-The last full API and standalone runs are in `api-main-3.tap.log` and
-`standalone-full-2.log` under `.local/dec30/`. The corresponding reruns are
-`api-final-subset.tap.log`, `api-security-quiet.tap.log`, `standalone-last-two.log`
-and `standalone-web.log`.
+On the first run, the embedded database used the machine clock while the menu review
+used a simulated time. Aligning only the receipt and proposal exposed a later funding
+conflict. The fixture now keeps the API and embedded database at the same time through
+the review transaction and checks both issuance timestamps. The event case passed
+in 435 seconds with its expiry assertions intact. The Wall test now measures process
+CPU time directly. Adding 6.6 ms of CPU time to 98 sequential database rounds at
+4 ms each gave a modelled 399 ms against the 500 ms limit. The separate elapsed
+p50 and p95 checks also passed.
+
+The successful commands used the repository's package runner.
+
+```sh
+CI=true bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server test
+CI=true bash .github/scripts/pnpm-run.sh travel-buddy-standalone travel-buddy-standalone check:all
+```
+
+Each log directory under `.local/dec30/` contains the tested commit, start time,
+end time, exit code and full output in `run.log`. The passing directories are
+`complete-api.hOuizV8l` and `complete-standalone.VP4zHCcw`.
+The standalone command passed all 11 checks. Final census logs use the prefix
+`uninterrupted-final-`.
 
 ### Supplemental database tests
 
