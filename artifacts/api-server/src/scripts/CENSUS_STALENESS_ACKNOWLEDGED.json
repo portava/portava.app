@@ -15457,7 +15457,6 @@
     "travel-buddy-standalone/src/services/adminUsers.ts": "0629a254e2fff52c6c1196e04a8e70bfc4a2a09b",
     "travel-buddy-standalone/src/services/apiToken.ts": "30edb892230212cde2b43224853cd92f6bcf5e58",
     "travel-buddy-standalone/src/services/blocks.ts": "86dfea99d0b55e78d5f34a2e335194243ae0ca01",
-    "travel-buddy-standalone/src/services/discoveryBookmarks.ts": "59aa6ce907d10ff9f88ecd5af13f71a0c780581e",
     "travel-buddy-standalone/src/services/discoveryCardSave.ts": "d27d9da53830671240539f5b68df1993b747afe4",
     "travel-buddy-standalone/src/services/discoveryCoverageNotice.ts": "a3b4c853358692e0a07a96b525acffa72aaa4859",
     "travel-buddy-standalone/src/services/discoveryDwell.ts": "4942adcfd3430cf36b501089bd55f81243959b05",
