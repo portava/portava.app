@@ -8977,7 +8977,7 @@ pass owns them. No verdict moves on any of them.
 
 **Two citations were repointed, not moved in meaning.** census-trust and
 census-wall each cite
-`artifacts/api-server/src/scripts/checkCensusFreshness.ts:1551#ADDED 2026-09-20 by census-wall §13`.
+`artifacts/api-server/src/scripts/checkCensusFreshness.ts:1550#ADDED 2026-09-20 by census-wall §13`.
 The widened scope arrays above it moved it from line 1406.
 
 ## 38. Lane E — six stale census statements and one lagging sentence, corrected in place — 2026-09-27
@@ -18473,7 +18473,7 @@ Media can use the short display cache. The separate check for reusing a stored C
 
 MD95 and MD242 still concern live context around media. Feed sections carry the time of the live read. Ask refreshes the release list before it reads named claims. These changes do not alter attachment access, publication or playback.
 
-The registration checks still require the Media suites. The joined runner places two catalog comparisons before snapshot restores. A separate branch has a third comparison. The derivative queue fixture restores its own data without changing worker behavior. See `artifacts/api-server/src/routes/compass.ts:823#liveReadAt: result.liveReadAt`, `artifacts/api-server/src/routes/compass.ts:2037#forgetReleasedScopes()` and `artifacts/api-server/src/test/requiredCiTestRegistration.test.ts:477#const compare =`.
+The registration checks still require the Media suites. The joined runner places two catalog comparisons before snapshot restores. A separate branch has a third comparison. The derivative queue fixture restores its own data without changing worker behavior. See `artifacts/api-server/src/routes/compass.ts:823#liveReadAt: result.liveReadAt`, `artifacts/api-server/src/routes/compass.ts:2037#forgetReleasedScopes()` and `artifacts/api-server/src/test/requiredCiTestRegistration.test.ts:478#const compare =`.
 
 **Post visibility review, 30 December 2026.** The global and following lists exclude blocks in either direction and recheck each author's current eligibility. If either check is unavailable the request returns 503. Both lists read older windows to fill a filtered page. The existing rules for hidden posts, uploads and counters still apply. See `artifacts/api-server/src/routes/posts.ts:1257#readableNow(sc, user.id` and `artifacts/api-server/src/routes/posts.ts:1447#readableNow(svc, user.id`.
 
@@ -18487,4 +18487,4 @@ The derivative queue database test now preserves the feature flag through `keepF
 
 **MD277 stays W.** The staging monitor could look for the old output directory after a successful rename and report a revoked source. The adaptive worker now stops that timer, waits for any scan in progress and checks the completed files against the size and count limits. It still rechecks the lease and source before and after the move. See `artifacts/api-server/src/lib/media/adaptive/service.ts:131#if (checking) await checking` and `artifacts/api-server/src/test/mediaAdaptive.test.ts:218#the staging monitor stops before publication`. Local tests cover the rename and a short encode that finishes before the first periodic check. Rollout and playback on a device remain unverified here.
 
-**MD95 and MD242.** Compass feed sections expose `liveReadAt`. Before reusing a page carrying that time, Compass rechecks the live gates and scope releases. A failed scope read, a later promotion or a recent withdrawal can prevent reuse. Ask clears the remembered releases before reading the kernel and live evidence for a stored answer. See `artifacts/api-server/src/routes/compass.ts:823#liveReadAt: result.liveReadAt` and `artifacts/api-server/src/lib/liveClaimRead.ts:721#function livePageStillStands`. These checks govern the live context around media. The app adds a browser host beside the call and compact playback hosts, and messaging changes unread requests. Neither change adds a player or changes the audience for an attachment. No grades change in this review.
+**MD95 and MD242.** Compass feed sections expose `liveReadAt`. Before reusing a page carrying that time, Compass rechecks the live gates and scope releases. A failed scope read, a later promotion or a recent withdrawal can prevent reuse. Ask clears the remembered releases before reading the kernel and live evidence for a stored answer. See `artifacts/api-server/src/routes/compass.ts:823#liveReadAt: result.liveReadAt` and `artifacts/api-server/src/lib/liveClaimRead.ts:744#function livePageStillStands`. These checks govern the live context around media. The app adds a browser host beside the call and compact playback hosts, and messaging changes unread requests. Neither change adds a player or changes the audience for an attachment. No grades change in this review.

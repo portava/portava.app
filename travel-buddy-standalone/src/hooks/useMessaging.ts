@@ -428,7 +428,9 @@ export function useThreadMessages(threadId: string | null) {
 
   const readOlder = useCallback((from: Message) => readHeldAgain(readScope, messagesRef.current, from, (m) => getThreadMessages(threadId!, m.createdAt, 'conversation', m.sequence), denyHistory, setMessages), [threadId, denyHistory]);
   const silentPoll = useCallback(async () => {
-    if (!threadId || !userId || appStateRef.current !== 'active' || sendingRef.current) return;
+    if (!threadId || !userId || appStateRef.current !== 'active') return;
+    // A pending send must not postpone a membership refusal by another polling interval.
+    const sendingAtRead = sendingRef.current;
     const scope = readScope.current; const request = ++scope.issued; const epoch = scope.epoch; const mayKeep = savedCopyGuard(userId, threadId);
     const res = await getThreadMessages(threadId);
     if (readScope.current !== scope || scope.epoch !== epoch || request < scope.applied) return;
@@ -438,6 +440,8 @@ export function useThreadMessages(threadId: string | null) {
       if (isAccessLoss(res) || res.errorKind === 'unauthenticated') denyHistory();
       return;
     }
+    // Do not let a successful read racing a send replace its optimistic row or acknowledgement.
+    if (sendingAtRead || sendingRef.current) return;
     scope.applied = request; networkFetchedRef.current = true; setUnchecked(null);
     const incoming = [...(res.data.messages ?? [])].reverse(), renewed = accessLost || scope.historyRevision !== res.data.historyRevision;
     if (renewed || request > scope.reloaded) { setFetched(true); setLoading(false); }

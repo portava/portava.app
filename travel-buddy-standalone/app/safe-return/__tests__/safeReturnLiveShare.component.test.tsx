@@ -248,6 +248,16 @@ test.each([503,200])('an unverified stop (%i) offers retry without reporting suc
   expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({shareId:'share-1'});
 });
 
+test('an early stop removes a live area on the first foreground check without a push', async () => {
+  jest.useFakeTimers();
+  fetchMock.mockReturnValueOnce(active()).mockReturnValueOnce(reply(404, { error: 'not_found' }));
+  const view = await render(<SafeReturnLiveShareScreen />);
+  await view.findByText('Private area');
+  await act(async () => { await jest.advanceTimersByTimeAsync(3_000); });
+  expect(view.queryByText('Private area')).toBeNull();
+  expect(view.getByTestId('live-share-ended')).toBeTruthy();
+});
+
 test.each(['offline','503'])('TM-SR-03 keeps a labelled last area only for a temporary %s failure while the same grant is current', async reason => {
   jest.useFakeTimers();
   fetchMock.mockReturnValueOnce(active({expiresAt:new Date(Date.now()+3000).toISOString(),secondsRemaining:3}));

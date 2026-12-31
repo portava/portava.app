@@ -48,6 +48,7 @@ let mockSessionRevision = 1;
 const mockRetryTranslation = jest.fn();
 const mockGetLanguage = jest.fn();
 const mockGetThreadMessages = jest.fn();
+const mockPendingSend = jest.fn();
 const mockResume = jest.fn();
 const mockGetOutgoing = jest.fn();
 const mockIncoming = jest.fn();
@@ -68,7 +69,7 @@ jest.mock('../../services/messaging.ts', () => ({
   resumeThreadMessages: (...a: unknown[]) => mockResume(...a),
   getThreadMessages: (...a: unknown[]) => mockGetThreadMessages(...a),
   getOutgoingRequestStatus: (...a: unknown[]) => mockGetOutgoing(...a),
-  sendMessage: jest.fn(),
+  sendMessage: (...args: unknown[]) => mockPendingSend(...args),
   sendTyping: jest.fn(),
   markThreadRead: jest.fn(),
 }));
@@ -205,6 +206,24 @@ describe('thread visibility after a change in authority', () => {
     mockGetThreadMessages.mockResolvedValueOnce(page(M('new', 'allowed')));
     await event();
     expect(result.current.messages.map(m => m.body)).toEqual(['allowed']);
+  });
+  it('checks for removal during a stalled send and discards its late acknowledgement', async () => {
+    jest.useFakeTimers();
+    try {
+      let finish!: (v: unknown) => void;
+      mockPendingSend.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+      const { result } = await renderHook(() => useThreadMessages('t-1'));
+      await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+      expect(result.current.messages).toHaveLength(1);
+      await act(async () => { void result.current.send('sending'); });
+      expect(mockPendingSend).toHaveBeenCalledTimes(1);
+      mockGetThreadMessages.mockResolvedValue({ ok: false, errorKind: 'forbidden' });
+      await act(async () => { await jest.advanceTimersByTimeAsync(3_000); });
+      expect(result.current.messages).toEqual([]);
+      expect(mockSnapshotCache.clear).toHaveBeenCalled();
+      await act(async () => { finish({ ok: true, data: { message: M('late', 'sending') } }); });
+      expect(result.current.messages).toEqual([]);
+    } finally { jest.useRealTimers(); }
   });
   it('asks a refused thread every half minute, not every three seconds, and is quick again once let back in', async () => {
     jest.useFakeTimers();

@@ -54,7 +54,7 @@ function ended(): RecipientOutcome {
   return {kind:'ended', message:'The location is no longer available.'};
 }
 
-const REFRESH_MS = 60_000; const END_WAIT_MS = 2_000, END_QUESTIONS = 3; // our countdown ends a little before the server's, which must see the end as well
+const REFRESH_MS = 3_000; const END_WAIT_MS = 2_000, END_QUESTIONS = 3; // our countdown ends a little before the server's, which must see the end as well
 
 function clockTime(ms: number): string {
   return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });

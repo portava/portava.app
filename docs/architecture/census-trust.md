@@ -2715,7 +2715,7 @@ that may only fall permits. `check:doc-citations` returns **RESULT clean**.
 
 One unrelated pointer moved with it: adding two paths to this census's sibling
 scope block shifted `checkCensusFreshness.ts` by 29 lines, breaking a census-wall
-anchor, which is repointed to `artifacts/api-server/src/scripts/checkCensusFreshness.ts:1551#ADDED 2026-09-20 by census-wall §13`
+anchor, which is repointed to `artifacts/api-server/src/scripts/checkCensusFreshness.ts:1550#ADDED 2026-09-20 by census-wall §13`
 in the same commit.
 
 No verdict in this census changed.
@@ -2992,7 +2992,7 @@ failure — a 503 as much as a 404 — into *"unavailable or has expired"*.
   `travel-buddy-standalone/src/lib/liveShareRecipient.ts:44#export function classifyRecipientResponse(`
   keeps the server's three answers apart: 404 = ended (offer the newer link when supplied or retry if its status is unknown), 403 = not shared
   with you, 503 / network / a 200 without a share = Retry. While a share is active the area refreshes
-  every minute (`travel-buddy-standalone/src/components/safeReturn/LiveShareRecipientView.tsx:57#const REFRESH_MS = 60_000;`);
+  every three seconds (`travel-buddy-standalone/src/components/safeReturn/LiveShareRecipientView.tsx:57#const REFRESH_MS = 3_000;`);
   a temporary outage keeps the timestamped last area for the same viewer and link until the known deadline
   (`travel-buddy-standalone/src/components/safeReturn/LiveShareRecipientView.tsx:106#if (silent && result.kind === 'error' && result.temporary`).
   A refusal, changed account, background transition or different link retires the area. Reopen checks current access.

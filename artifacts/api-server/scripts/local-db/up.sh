@@ -93,6 +93,15 @@ if [ "$SERVER_NUM" -ge 170000 ]; then
   KNOWN="$WORK/known-pg17.json"
 fi
 
+# Where the vector extension is available, require the original 3982 SQL to
+# succeed in order. Only a host without the extension can use the exception.
+VECTOR_AVAILABLE=$(psql -X -v ON_ERROR_STOP=1 -tA "$URL" -c "SELECT EXISTS (SELECT 1 FROM pg_available_extensions WHERE name='vector')")
+if [ "$VECTOR_AVAILABLE" = t ]; then
+  node -e 'const known = require(process.argv[1]); delete known.files["3982_media_visual_index.sql"]; process.stdout.write(JSON.stringify(known))' \
+    "$KNOWN" > "$WORK/known-vector.json"
+  KNOWN="$WORK/known-vector.json"
+fi
+
 # ── 1. shim ───────────────────────────────────────────────────────────────────
 psql -X -q -v ON_ERROR_STOP=1 "$URL" -f "$HERE/shim.sql" >"$WORK/shim.out" 2>&1 || { cat "$WORK/shim.out"; die "shim failed"; }
 psql -X -q -v ON_ERROR_STOP=1 "$ADMIN_URL" -c "ALTER DATABASE \"$DBNAME\" SET search_path = \"\$user\", public, extensions" >/dev/null

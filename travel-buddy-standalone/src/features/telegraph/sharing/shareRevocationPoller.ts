@@ -19,9 +19,9 @@
  * hears only its own answer.
  *
  * BOUNDED.
- *   - every POLL_BASE_MS (60 s, ±10 % jitter so devices do not align);
+ *   - every POLL_BASE_MS (3 s, ±10 % jitter so devices do not align);
  *   - a failed poll, or one without a sign-in token, is not news: nothing is told to any card, and the next poll
- *     waits twice as long, up to POLL_MAX_MS (15 min); a success resets it;
+ *     waits twice as long, up to POLL_MAX_MS (45 s); a success resets it;
  *   - while the app is not in the foreground nothing is polled; coming back
  *     polls soon if the last answer is older than the base interval;
  *   - the last card leaving a thread stops that thread's timer (nothing is
@@ -37,8 +37,8 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { resolveShareProjections, type ResolvedShare, type ShareRef, type ShareResult, type ResolveResponse } from './shareApi.ts';
 import type { ShareRevocation } from './useShareRevocation.ts';
 
-export const POLL_BASE_MS = 60_000;
-export const POLL_MAX_MS = 15 * 60_000;
+export const POLL_BASE_MS = 3_000;
+export const POLL_MAX_MS = 15 * POLL_BASE_MS;
 export const POLL_JITTER = 0.1;
 /** The batch route's own cap (api-server routes/telegraphShare.ts MAX_SHARE_REFS). */
 export const POLL_BATCH_MAX = 100;

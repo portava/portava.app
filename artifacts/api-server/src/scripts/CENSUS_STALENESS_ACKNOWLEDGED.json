@@ -1201,7 +1201,7 @@
         "artifacts/api-server/src/lib/inputAssistance/zeroStatePlaces.ts": "b1b055e11ae116208e2c3f73ac5e9a8df3c6a298",
         "artifacts/api-server/src/lib/invisibleMode.ts": "73a038240ffa6591ff11237cde5c843cbd9e4945",
         "artifacts/api-server/src/lib/mediaAccess.ts": "5808b16d6399472968b5973f398f2845e497f6db",
-        "artifacts/api-server/src/routes/admin.ts": "109da268927142153900435bb6d76938f5a2cc82",
+        "artifacts/api-server/src/routes/admin.ts": "8914d74326d35f28ae5bd46ea6c9279516ccf995",
         "artifacts/api-server/src/routes/airport.ts": "7f3559c7ea2173527d7535db839b042c5601b943",
         "artifacts/api-server/src/routes/discoveryOutputKinds.ts": "ea64f80d835f3ef246be77d017aaf4340b6a2111",
         "artifacts/api-server/src/routes/hiddenGems.ts": "e3097fb7a0c02b9f0488927c2a3ed68449cbdf12",
@@ -1461,7 +1461,8 @@
       "reviewDec30IntegratedSources": "The December 30 review covers 12 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes.",
       "reviewDec30CombinedClock": "Coverage includes the Buddy launch and visibility checks alongside the previously counted sources. The route delegates to splitBookingPayment. The database column default remains a separate decision.",
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. DC-07 has a startup call. Retention and rebuild now enter shutdown tracking separately, alongside the other scheduled jobs. Stored recommendations refresh releases and Compass carries the read time. Fixture cleanup restores the initial database state, including absent flags. These changes preserve A13 eligibility and supply no new production measurements. The checker adds coverage for the Trips live reader, Telegraph badge hook, Discovery startup and database fixture cleanup. Grading rules are unchanged.",
-      "reviewDec31JoinedSeven": "The test command retains both parent inventories, including the shutdown checks. The shared reader, unread regression, scheduler and database fixture scopes remain covered."
+      "reviewDec31JoinedSeven": "The test command retains both parent inventories, including the shutdown checks. The shared reader, unread regression, scheduler and database fixture scopes remain covered.",
+      "reviewDec31Access": "The administrative messaging restriction now applies to new conversations. Lifting it leaves independent trust decisions in force."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2562,7 +2563,7 @@
         "artifacts/api-server/src/lib/messagingPermissions.ts": "b5aee9d245563ab29d4c19f1ba6b0f00cacd787b",
         "artifacts/api-server/src/lib/publicIdentity.ts": "fb63bf81e8d1999f9485e8d8a5e83f2a6dc8238a",
         "artifacts/api-server/src/lib/telegraphEvents.ts": "67a4e3d304133067687789b009903aa7d5e1321a",
-        "artifacts/api-server/src/routes/admin.ts": "109da268927142153900435bb6d76938f5a2cc82",
+        "artifacts/api-server/src/routes/admin.ts": "8914d74326d35f28ae5bd46ea6c9279516ccf995",
         "artifacts/api-server/src/routes/airport.ts": "7f3559c7ea2173527d7535db839b042c5601b943",
         "artifacts/api-server/src/routes/availability.ts": "7fab3d8be6e156d8a0db1d71ab7f78f4a6c2c8ff",
         "artifacts/api-server/src/routes/blocks.ts": "7425f2191e51b73520cc2b59916c8d495374c523",
@@ -2729,7 +2730,7 @@
         "artifacts/api-server/src/test/telegraphHistoryBound.test.ts": "44928d2b316d24ec90f1ba934c96f1e9b25388c1",
         "artifacts/api-server/src/test/telegraphInboxFailsLoud.test.ts": "d9cdac3c35be1fe395031b1019560a0be62772b9",
         "artifacts/api-server/src/test/telegraphPropertyInvariants.test.ts": "6ff80dfde51e265afe517cf020247ae3ca2bb7f8",
-        "artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts": "0fad999be08d936bf2875320d49a7b8b0551043a",
+        "artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts": "3e32188d9a4acb7775bf4f788da9d5f7ce26b70f",
         "artifacts/api-server/src/test/telegraphSafetyNotifications.test.ts": "7b93d741b18630bf09c34f2c096672ea150972ba",
         "artifacts/api-server/src/test/telegraphUnarchive.test.ts": "c974d283899faebff391f2092f9ae09f5273706f",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
@@ -2737,7 +2738,7 @@
         "travel-buddy-standalone/src/features/telegraph/__tests__/messageTargetReader.component.test.tsx": "0754178a6594d58971e3bac4bb33560daaf69286",
         "artifacts/api-server/src/test/db/tripMembershipThreadAtomic.db.test.ts": "7f7b0330187a35e5d9dcfeabd666253021783be0",
         "travel-buddy-standalone/src/features/telegraph/__tests__/messageTreeMedia.component.test.tsx": "ea85450b4dc87128d9444b40f22442d8d9ba397f",
-        "travel-buddy-standalone/src/hooks/useMessaging.ts": "204383a83fd69b459b63000ccdf0aa945240d5e8",
+        "travel-buddy-standalone/src/hooks/useMessaging.ts": "eaf782d76e18ea92a9a209ece4e1a04c1c713ca4",
         "travel-buddy-standalone/src/hooks/__tests__/useUnreadCounts.shared.component.test.ts": "f76560dd6eaa1333fcd154d89e855398859caba9",
         "travel-buddy-standalone/app/meetup/[id].tsx": "c40b80adc267bbb8a371b9adc9acfde7d5a5d6ca",
         "travel-buddy-standalone/src/components/MeetupCardMessage.tsx": "25719fccb68027c795d7b6b446439be17728f4df",
@@ -2746,7 +2747,9 @@
         "artifacts/api-server/src/lib/telegraphOutboxDrainScheduler.ts": "e1c1b2260dc5be8dc4410b112289daf168245b52",
         "artifacts/api-server/src/lib/messageMediaPartsSweep.ts": "762b54319706b46ed991cafb894551d8b29680bb",
         "travel-buddy-standalone/src/features/telegraph/__tests__/linkPreviews.component.test.tsx": "fdcbcfecb0016ea8b76b3d068f88a082e89dae64",
-        "artifacts/api-server/src/lib/safetySignalRedriveScheduler.ts": "a97004a91577766655a42b44775d136e2be12965"
+        "artifacts/api-server/src/lib/safetySignalRedriveScheduler.ts": "a97004a91577766655a42b44775d136e2be12965",
+        "travel-buddy-standalone/src/features/telegraph/__tests__/shareRevocationPoll.component.test.tsx": "fc30e6f498816c3d62b3b0e8df43a901f3432790",
+        "travel-buddy-standalone/src/features/telegraph/sharing/shareRevocationPoller.ts": "a154b1f7eda9cfdf5b9e5a299a1fb3b858438c6d"
       },
       "review20261217Community": "Migration 4355 increases the migration count by one and leaves all 61 messaging references and their contents unchanged.",
       "review20261216ChatSuggestions": "T101, T252, T253 and T448. The additional reader accepts a recent, visible, self-authored text ID and rejects card envelopes. Action receipts and opt-outs apply to the current owner. No change to the shared-card reader contract, translation or communication rights. The route inventory gained one ID-only POST. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -2911,7 +2914,8 @@
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. The hook is now watched for T289. Session-bound badge reads preserve degraded counts and cannot supply the missing nearby summary. T404 and T446 still render stored preview data, with session-aware browser retries on tap. Fresh releases for new cards, stream shutdown, tracked jobs and fixture cleanup preserve existing access and replay rules. The checker adds coverage for the Trips live reader, Telegraph badge hook, Discovery startup and database fixture cleanup. Grading rules are unchanged.",
       "reviewDec30SixBadgeBoundary": "The only reviewed writer of the shared poll remains useUnreadCounts. It owns last-reader disposal and publishes just four nonnegative integer counts. The browser's destination picker owns recipient details separately from Compass requests and browser settings. No new exceptions to T366 or changes to its historical grade.",
       "reviewDec30PlanTime": "Comparing the stored plan time on a retry or confirmation leaves trip chat membership, invitations and synchronization unchanged.",
-      "reviewDec31JoinedSeven": "The shared reader, unread regression, scheduler and database fixture scopes remain covered. The shutdown listener tracks the stream. Registration still orders competing requests and refuses timestamp ties."
+      "reviewDec31JoinedSeven": "The shared reader, unread regression, scheduler and database fixture scopes remain covered. The shutdown listener tracks the stream. Registration still orders competing requests and refuses timestamp ties.",
+      "reviewDec31Access": "The administrative messaging restriction now applies to new conversations. Lifting it leaves independent trust decisions in force. The send gate covers a moderator restriction and the distinct trust decision. The timing test covers the upper jitter bound for the foreground batch poll. One active thread still batches cards. A healthy check now runs every three seconds with jitter. The error backoff remains separate. A pending send no longer defers a refusal. An earlier send cannot restore refused history. Shared badge polling is unchanged."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -9117,7 +9121,7 @@
         "artifacts/api-server/src/lib/moderationAudit.ts": "9ed11e138e44d78de79b6b8bb8523cb3a75d70b8",
         "artifacts/api-server/src/lib/rentBuddyKycGate.ts": "35b2ac4ecd2dead44e1c6c0f54c0ea19e779ce69",
         "artifacts/api-server/src/lib/tripTrustGate.ts": "0d2e33f3dc180eec67742fbfbb70d6d7df564414",
-        "artifacts/api-server/src/routes/admin.ts": "109da268927142153900435bb6d76938f5a2cc82",
+        "artifacts/api-server/src/routes/admin.ts": "8914d74326d35f28ae5bd46ea6c9279516ccf995",
         "artifacts/api-server/src/routes/follows.ts": "6b90df689d512d4fa7039e4aff07262ef5bf74ae",
         "artifacts/api-server/src/routes/geofence.ts": "0ad9c794cd14c0a8572c42ea9d0401a50d2387b5",
         "artifacts/api-server/src/routes/hiddenGems.ts": "e3097fb7a0c02b9f0488927c2a3ed68449cbdf12",
@@ -9154,7 +9158,7 @@
         "travel-buddy-standalone/app/(rent-a-buddy)/offers.tsx": "5a0601909e957ce1f8442aaf93e57136a3ebcad4",
         "travel-buddy-standalone/app/admin/content-reports.tsx": "9cba12048e2ccc889fa612c486c542c067a28ead",
         "travel-buddy-standalone/app/admin/moderation-reports.tsx": "56a570ef29498c08c9bd3b96552cc9fee4ff8bc3",
-        "travel-buddy-standalone/app/admin/user-moderation.tsx": "f929e47f5aa0aa5df0abff6d55f0c77bb90810c9",
+        "travel-buddy-standalone/app/admin/user-moderation.tsx": "f0edc2c9ddfa5a0142a4755509a8f8fba0460f9e",
         "travel-buddy-standalone/app/appeals.tsx": "8e4119812ca829a8638d2f3a6ea486da2cbfa71a",
         "travel-buddy-standalone/app/event/[id].tsx": "2bec32755b2cd933a63a7c806ebfd0fd3a687f71",
         "travel-buddy-standalone/app/post/[id].tsx": "ca4aca50391c4747ea3c2bfb384fbee7d52acc2d",
@@ -9184,7 +9188,7 @@
         "artifacts/api-server/src/routes/roamOutings.ts": "9a80feba389c453eb768deefe39cd91e69646d3e",
         "artifacts/api-server/src/routes/wall.ts": "13d2470945b7ed26d999370e094d6ee50df3277d",
         "artifacts/api-server/src/services/appeals/adminRestoreParticipant.ts": "fd5d37fdba1a059e123257764745fa34e344541b",
-        "artifacts/api-server/src/services/trust/TrustRestrictionService.ts": "1d2013c892ef304f218a17b62b1d96a2b4b14a7e",
+        "artifacts/api-server/src/services/trust/TrustRestrictionService.ts": "4e0cd0fa6a40765d145e941e856b03ec92ada103",
         "artifacts/api-server/src/services/hiddenGems/HiddenGemModerationService.ts": "d1ae241dc6fd79ec3ff5d171f5b34f1072ca52d6",
         "artifacts/api-server/src/services/appeals/resolveAppeal.ts": "be4a8446362545e0f594b5427913486eb63e711d",
         "artifacts/api-server/src/compass/CompassSocialEngine.ts": "d5a5f1c701e1fc9c3a4a89d7d6b94dd0fce06dd2",
@@ -9195,7 +9199,7 @@
         "artifacts/api-server/src/services/hiddenGems/LocalGuideService.ts": "fb98c44ec9886971bdb915a601a6ebb32f5a32e7",
         "artifacts/api-server/src/test/eventModerationStateAuthority.test.ts": "fdbaa06ea671954b7df2f6861d51d7c52e22d5d9",
         "artifacts/api-server/src/test/sensingAnonStore.test.ts": "6b0a82e813024a1a84643acce21966ee754af279",
-        "artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts": "0fad999be08d936bf2875320d49a7b8b0551043a",
+        "artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts": "3e32188d9a4acb7775bf4f788da9d5f7ce26b70f",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
         "travel-buddy-standalone/app/settings/__tests__/privacyPolicy.component.test.tsx": "2cf78c141681eedd48370286e3a2e91833680652",
         "travel-buddy-standalone/app/settings/privacy-policy.tsx": "9ba205be88895cb1d18222244da2a2894b7df2e3",
@@ -9320,7 +9324,8 @@
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. C17 keeps the expiry sweep and failure reporting. Shutdown admission and tracked invitation effects do not add a trust decision. Compass and safety scans refresh evidence. Same-status Buddy decisions may defer on original 4485, preserving TRV2-08 restrictions and verification checks.",
       "reviewDec30TripClock": "In eventFailedReads.test.ts the native mixed-party recovery fixture uses the plan's evaluation time for dispatch and departure. The event read-fault cases cited at line 311 and the production Trust and event routes are unchanged. No grade changes.",
       "reviewDec30PlanTime": "The edit route compares plan times using the database convention after authorization. The hosting restriction, group membership and private-plan checks are unchanged.",
-      "reviewDec30EventMenuClock": "The embedded database and API use the reviewed pre-departure time for receipt issuance, proposal checks and funding until the review transaction ends. The fixture checks the timestamps on both surfaces and still requires refusal at expiry. The event read-failure checks, access decisions and production deadlines are unchanged."
+      "reviewDec30EventMenuClock": "The embedded database and API use the reviewed pre-departure time for receipt issuance, proposal checks and funding until the review transaction ends. The fixture checks the timestamps on both surfaces and still requires refusal at expiry. The event read-failure checks, access decisions and production deadlines are unchanged.",
+      "reviewDec31Access": "The administrative messaging restriction now applies to new conversations. Lifting it leaves independent trust decisions in force. The service distinguishes the moderation action from restrictions recorded through the trust tooling. The send gate covers a moderator restriction and the distinct trust decision. The moderation prompt distinguishes starting a conversation from receiving a message."
     },
     {
       "census": "census-wall.md",
@@ -15062,7 +15067,6 @@
     "travel-buddy-standalone/src/features/telegraph/__tests__/sequenceResume.test.ts": "6c00ef59c9c5e4ef11aae9fc79e13a640a9e91e1",
     "travel-buddy-standalone/src/features/telegraph/__tests__/serverTimingNetworkShare.component.test.tsx": "640a1a699bd57dfcc78a7c87d595e1cc8013e12e",
     "travel-buddy-standalone/src/features/telegraph/__tests__/shareRevocation.component.test.tsx": "372434464acc5750c7a2bb2c7d77fe5b472a2446",
-    "travel-buddy-standalone/src/features/telegraph/__tests__/shareRevocationPoll.component.test.tsx": "63635ef45229d72899b1a0d494ec4ea35ab981b1",
     "travel-buddy-standalone/src/features/telegraph/__tests__/sharedCardNotice.component.test.tsx": "acc4bf43745d7b4a7ef58327383e5d1a960ec4d3",
     "travel-buddy-standalone/src/features/telegraph/__tests__/sharedMediaInChat.component.test.tsx": "4f461f6bf871419fadf2f3c2798c2baca733f03d",
     "travel-buddy-standalone/src/features/telegraph/__tests__/sharedPostCardLayout.component.test.tsx": "a2a3f13d77244cc554aff1807e47bcb35518642c",
@@ -15161,7 +15165,6 @@
     "travel-buddy-standalone/src/features/telegraph/sharing/legacyCardView.ts": "2babbc0070b02018a6a11896d07be0a2f560e7a1",
     "travel-buddy-standalone/src/features/telegraph/sharing/placeLiveInformation.ts": "4e4206d54c3e192f1413b813a902ffe7b464e3ee",
     "travel-buddy-standalone/src/features/telegraph/sharing/shareApi.ts": "5bee438dcb1db62c9f1c3a1929737669e19b9548",
-    "travel-buddy-standalone/src/features/telegraph/sharing/shareRevocationPoller.ts": "cffb71cba700b01decf9a5f3ce2931a6b4986911",
     "travel-buddy-standalone/src/features/telegraph/sharing/sharedCardNotice.ts": "e9042df4f59b5480ce777a18f76bfdf36fe65b5a",
     "travel-buddy-standalone/src/features/telegraph/sharing/threadSharePlayback.tsx": "4886dc6b833a60e5479e804f8fce49ff66ec0bdb",
     "travel-buddy-standalone/src/features/telegraph/sharing/useShareRevocation.ts": "03ee24f82b0c83573300b7e6541e18924f5ab7cc",

@@ -28,7 +28,7 @@ jest.mock('../sharing/shareApi.ts', () => {
 
 import {
   createShareRevocationPoller,
-  POLL_BASE_MS,
+  POLL_BASE_MS, POLL_JITTER,
   POLL_MAX_MS,
   POLL_BATCH_MAX,
   type PollerDeps,
@@ -96,6 +96,9 @@ function harness() {
 }
 
 describe('T359 — the poller', () => {
+  it('leaves time for a withdrawal response within five seconds even at maximum jitter', () => {
+    expect(POLL_BASE_MS * (1 + POLL_JITTER)).toBeLessThanOrEqual(3_500);
+  });
   it('P1 one card: nothing before the interval, one request at it, and the card hears a revocation', async () => {
     const h = harness();
     const heard: string[] = [];
