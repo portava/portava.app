@@ -739,8 +739,15 @@ describe("F-12 — source object revoked while a cached share card is open (ENFO
     assert.match(src, /cancelled = true; unsubscribe\(\);/);
     assert.match(src, /if \(answer\?\.source === source\) return answer\.value;/, "a poll for an older page must never win");
     const poller = readFileSync(resolve(process.cwd(), "../../travel-buddy-standalone/src/features/telegraph/sharing/shareRevocationPoller.ts"), "utf8");
-    assert.match(poller, /export const POLL_BASE_MS = 60_000;/, "the poll is no longer bounded at 60 s");
-    assert.match(poller, /export const POLL_MAX_MS = 15 \* 60_000;/, "the back-off ceiling changed");
+    const base = poller.match(/export const POLL_BASE_MS = ([\d_]+);/);
+    const jitter = poller.match(/export const POLL_JITTER = ([\d.]+);/);
+    assert.ok(base && jitter, "the healthy poll interval and jitter must be explicit");
+    const baseMs = Number(base[1].replaceAll("_", ""));
+    const jitterRatio = Number(jitter[1]);
+    assert.equal(baseMs, 3_000);
+    assert.equal(jitterRatio, 0.1);
+    assert.ok(Math.ceil(baseMs * (1 + jitterRatio)) < 5_000, "leave time for the read within the 5 s withdrawal window");
+    assert.match(poller, /export const POLL_MAX_MS = 15 \* POLL_BASE_MS;/, "the retry ceiling changed");
     assert.match(poller, /resolve: \(threadId, refs\) => resolveShareProjections\(threadId, refs\)/, "the poll no longer asks the page's own batch route");
   });
 });
