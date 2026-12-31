@@ -7,6 +7,7 @@ export const AppState = { currentState: 'active', addEventListener: () => ({ rem
 
 const listeners = new Set();
 export const isSupabaseConfigured = true;
+export const authedClient = () => null;
 export const supabase = { auth: { listeners, onAuthStateChange(listener) {
   listeners.add(listener);
   return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } };
