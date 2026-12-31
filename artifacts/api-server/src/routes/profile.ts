@@ -638,7 +638,7 @@ router.patch("/me/profile", async (req, res) => {
         : null;
   }
   if (p.tagPermission !== undefined) row.tag_permission = p.tagPermission;
-  if (p.isPrivate !== undefined) row.is_private = p.isPrivate;
+  if (p.isPrivate !== undefined) row.is_private = p.isPrivate; if (await refusedByRestriction(res, client, user.id, row, req.log)) return; // same line: profile.ts is cited by line
 
   if (p.username !== undefined) {
     // Invariant: handle is canonical, username mirrors it; both lowercase.
@@ -932,7 +932,7 @@ router.patch("/me/profile", async (req, res) => {
     if (!updateError && unsavedFields.length > 0) {
       // Partial success: base columns saved, but some requested fields were
       // dropped by the fallback. Tell the client exactly which ones.
-      cleanupOldMedia(safeRow);
+      cleanupOldMedia(safeRow); if (await restrictionPutBack(res, client, user.id, safeRow, req.log)) return;
       invalidateCompassHomeCache(user.id);
       res.status(200).json({
         ...mapProfile(updated),
@@ -1022,7 +1022,7 @@ router.patch("/me/profile", async (req, res) => {
   }
 
   // Fire-and-forget: delete old storage files now that the profile row is confirmed saved.
-  cleanupOldMedia(row);
+  cleanupOldMedia(row); if (await restrictionPutBack(res, client, user.id, row, req.log)) return;
 
   // Profile changes (current city, visibility, interests…) shape Compass Home
   // — evict the cached payload so the next open reflects them immediately.
@@ -1747,7 +1747,7 @@ router.patch("/me/privacy", async (req, res) => {
 
   // show_profile_picture_publicly lives on `profiles`, not `profile_privacy_settings`.
   // Extract it before building the upsert row so it never reaches the wrong table.
-  const { show_profile_picture_publicly: showPicPublicly, ...privacyFields } = parsed.data;
+  const { show_profile_picture_publicly: showPicPublicly, ...privacyFields } = parsed.data; if (await refusedByRestriction(res, sc, user.id, privacyFields, req.log)) return;
 
   const patchedRow = {
     ...privacyFields,
@@ -1787,7 +1787,7 @@ router.patch("/me/privacy", async (req, res) => {
         (err: unknown) => req.log.warn({ err }, "privacy/patch: show_profile_picture_publicly sync rejected"),
       );
   }
-
+  if (await restrictionPutBack(res, sc, user.id, privacyFields, req.log)) return;
   // Keep user_privacy_settings.profile_visibility in sync
   if (parsed.data.profile_visibility !== undefined) {
     // Both copies are written from the setting that is stored by now, not from this request: a newer choice may have come
@@ -1912,8 +1912,7 @@ import { isExactObjectPath } from "../lib/mediaUrl.js"; import { ensureLocationP
 
 /**
  * Writes profiles.is_private and user_privacy_settings from the stored setting, in one step of the database (4484). Without
- * that step: write, look at the stored setting again, and repeat until it is the one that was written.
- * Also for the restriction that an administrator sets (routes/admin.ts).
+ * that step: write, look at the stored setting again, and repeat until it is the one that was written. routes/admin.ts uses it too.
  */
 export async function copyProfileVisibility(sc: any, userId: string, chosen: string, now: string, log: any): Promise<{ error: any; visibility: string }> {
   const held = await callDecision(sc, "copy_profile_visibility", { p_user_id: userId });
@@ -1931,6 +1930,34 @@ export async function copyProfileVisibility(sc: any, userId: string, chosen: str
     visibility = stored.profile_visibility;
   }
   return { error: null, visibility };
+}
+
+/** Answers, and says true, when the file is the picture the profile shows, or when that cannot be read: it is kept then. */
+async function keepsShownPicture(res: any, sc: any, userId: string, column: "avatar_url" | "cover_photo_url", path: string): Promise<boolean> {
+  const { data, error } = await sc.from("profiles").select("avatar_url, cover_photo_url").eq("id", userId).maybeSingle();
+  if (error) { sendError(res, "db_error", error.message); return true; }
+  const shown = resolveStoragePath(data?.[column], AVATAR_BUCKET);
+  if (!("path" in shown) || shown.path !== path) return false;
+  sendError(res, "conflict", "Your profile is using this picture, so it was kept.");
+  return true;
+}
+import { callDecision } from "../lib/decisionFunction.js"; import { heldAgainst, refusedByRestriction, sendRestricted } from "../lib/profileRestrictions.js";
+
+/**
+ * After a save that was allowed when it began. An administrator may have set a restriction since, and the save may have
+ * written over it: then it is put back, with its copies. True: that has been answered.
+ */
+async function restrictionPutBack(res: any, sc: any, userId: string, saved: Record<string, unknown>, log: any): Promise<boolean> {
+  const held = await heldAgainst(sc, userId, saved, log);
+  if (!held || Object.keys(held).length === 0) return false;
+  const now = new Date().toISOString(), { is_private, ...settings } = held;
+  const { error } = await sc.from("profile_privacy_settings").upsert({ user_id: userId, ...settings, updated_at: now }, { onConflict: "user_id" });
+  const failed = error ?? (is_private ? (await copyProfileVisibility(sc, userId, "private", now, log)).error : null);
+  if (failed) {
+    log.error({ err: failed, userId, columns: Object.keys(held) }, "a save undid an administrator's restriction, and it could not be put back");
+    sendError(res, "db_error", "Your change could not be saved. Please try again.");
+  } else sendRestricted(res);
+  return true;
 }
 
 /**
@@ -1967,14 +1994,3 @@ async function visibilityInForce(sc: any, userId: string, row: any, log: any): P
     return { ...row, profile_visibility: row.profile_visibility === "private" ? "public" : row.profile_visibility, profile_visibility_not_applied_everywhere: true };
   }
 }
-
-/** Answers, and says true, when the file is the picture the profile shows, or when that cannot be read: it is kept then. */
-async function keepsShownPicture(res: any, sc: any, userId: string, column: "avatar_url" | "cover_photo_url", path: string): Promise<boolean> {
-  const { data, error } = await sc.from("profiles").select("avatar_url, cover_photo_url").eq("id", userId).maybeSingle();
-  if (error) { sendError(res, "db_error", error.message); return true; }
-  const shown = resolveStoragePath(data?.[column], AVATAR_BUCKET);
-  if (!("path" in shown) || shown.path !== path) return false;
-  sendError(res, "conflict", "Your profile is using this picture, so it was kept.");
-  return true;
-}
-import { callDecision } from "../lib/decisionFunction.js";

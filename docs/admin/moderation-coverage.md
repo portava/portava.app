@@ -214,6 +214,7 @@ This is the strongest area. There are many states between active and deleted.
 | restrict-messaging | `admin.ts:1350` | messaging limits |
 | restrict-visibility | `admin.ts:1369` | visibility limits |
 | hide-posts | `admin.ts:1388` | `profile_privacy_settings.show_posts = false` |
+| lift-profile-restrictions | end of `admin.ts` | lifts restrict-messaging, restrict-visibility and hide-posts, which the person cannot undo until then (`src/lib/profileRestrictions.ts`) |
 
 Documented state vocabulary (`src/migrations/0063_interaction_foundation.sql:154`):
 

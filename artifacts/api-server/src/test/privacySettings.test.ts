@@ -74,7 +74,7 @@ function buildFakeClient(opts: {
         return b;
       },
       eq(col: string, val: any) { filters.push((r) => r[col] === val); return b; },
-      neq(col: string, val: any) { return b; },
+      neq(col: string, val: any) { return b; }, in(col: string, vals: any[]) { filters.push((r) => vals.includes(r[col])); return b; },
       order() { return b; },
       limit() { return b; },
       maybeSingle() { return resolveOne(true); },

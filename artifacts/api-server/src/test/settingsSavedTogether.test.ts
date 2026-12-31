@@ -12,6 +12,7 @@
  * which search reads. A copy that fails, or that a newer choice overtakes, must
  * not leave a page that calls the profile more private than it is. "Force
  * profile private", which an administrator chooses, is copied in the same way.
+ * What an administrator has set there holds until an administrator lifts it.
  *
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/settingsSavedTogether.test.ts
@@ -275,6 +276,112 @@ describe("an administrator forces a profile private", () => {
     meanwhile(db, "profiles", () => Object.assign(stored(db)[0]!, { profile_visibility: "private", allow_profile_discovery: false }));
     const { answer } = await call("PATCH", { profile_visibility: "public" });
     assert.deepEqual([answer.profile_visibility, answer[FLAG], profile(db).is_private], ["private", false, true]);
+  });
+});
+
+describe("what an administrator has set holds until an administrator lifts it", () => {
+  const OPEN = { user_id: ME, profile_visibility: "public", allow_profile_discovery: true, show_posts: true, show_stamps: true, allow_messages_from: "everyone" };
+  const profile = (db: ChoicesDb) => db.tables.profiles![0]!;
+  const trail = (db: ChoicesDb) => (db.tables.moderation_actions ?? []).map((row) => row.action_type);
+  /** Two decisions are never of the same moment. */
+  const decide = async (slug: string, of = ME, by = "admin") => {
+    await new Promise((done) => setTimeout(done, 3));
+    return call("POST", { reason: "reported" }, `/admin/users/${of}/${slug}`, by);
+  };
+  const LIFT = "lift-profile-restrictions";
+  const CASES: [string, Row, Row][] = [
+    ["restrict-visibility", { profile_visibility: "public" }, { profile_visibility: "private" }],
+    ["restrict-visibility", { profile_visibility: "followers_only" }, { profile_visibility: "private" }],
+    ["restrict-visibility", { allow_profile_discovery: true }, { allow_profile_discovery: false }],
+    ["restrict-messaging", { allow_messages_from: "friends" }, { allow_messages_from: "nobody" }],
+    ["hide-posts", { show_posts: true }, { show_posts: false }],
+  ];
+
+  for (const [slug, wanted, held] of CASES) {
+    it(`${slug}: ${JSON.stringify(wanted)} is refused, and accepted once it is lifted`, async () => {
+      const db = world([{ ...OPEN }]);
+      assert.equal((await decide(slug)).status, 200);
+      const before = structuredClone([stored(db), db.tables.profiles]);
+
+      const refused = await call("PATCH", { ...wanted, show_stamps: false });
+      assert.deepEqual([refused.status, refused.answer.error], [403, "forbidden"]);
+      assert.match(refused.answer.message, /administrator/);
+      assert.deepEqual([stored(db), db.tables.profiles], before, "nothing of a refused change is stored");
+
+      // Everything else is still theirs, and so is saying what is set already.
+      assert.equal((await call("PATCH", { ...held, show_stamps: false })).status, 200);
+      assert.equal(stored(db)[0]!.show_stamps, false);
+
+      const lifted = await decide(LIFT);
+      assert.deepEqual([lifted.status, lifted.answer], [200, { ok: true, profileRestrictionsLifted: true }]);
+      for (const [column, value] of Object.entries(held)) assert.equal(stored(db)[0]![column], value, "lifting opens nothing by itself");
+      const { status, answer } = await call("PATCH", wanted);
+      assert.equal(status, 200);
+      for (const [column, value] of Object.entries(wanted)) assert.deepEqual([answer[column], stored(db)[0]![column]], [value, value]);
+    });
+  }
+
+  it("the other way to open a profile is refused as well", async () => {
+    const db = world([{ ...OPEN }]);
+    await decide("restrict-visibility");
+    const refused = await call("PATCH", { isPrivate: false, bio: "hello" }, "/me/profile");
+    assert.deepEqual([refused.status, refused.answer.error, profile(db).is_private, profile(db).bio], [403, "forbidden", true, undefined]);
+    assert.equal((await call("PATCH", { isPrivate: true, bio: "hello" }, "/me/profile")).status, 200);
+    assert.equal(profile(db).bio, "hello");
+    await decide(LIFT);
+    assert.equal((await call("PATCH", { isPrivate: false }, "/me/profile")).status, 200);
+    assert.equal(profile(db).is_private, false);
+  });
+
+  it("a restriction that comes while the person saves is not undone by that save", async () => {
+    /** The administrator's record, setting and copies, all between the person's check and their write. */
+    const restricted = (db: ChoicesDb) => {
+      (db.tables.moderation_actions ??= []).push({ target_user_id: ME, action_type: "visibility_restricted", created_at: SINCE });
+      Object.assign(stored(db)[0]!, { profile_visibility: "private", allow_profile_discovery: false });
+      Object.assign(profile(db), { is_private: true });
+    };
+    for (const [table, sent, path] of [
+      ["profile_privacy_settings", { profile_visibility: "public" }, "/me/privacy"],
+      ["profile_privacy_settings", { allow_profile_discovery: true }, "/me/privacy"],
+      ["profiles", { isPrivate: false }, "/me/profile"],
+    ] as const) {
+      const db = world([{ ...OPEN, profile_visibility: "followers_only" }]);
+      meanwhile(db, table, () => restricted(db));
+      const { status, answer } = await call("PATCH", sent, path);
+      assert.deepEqual([status, answer.error], [403, "forbidden"], `${path} ${JSON.stringify(sent)}`);
+      const { profile_visibility, allow_profile_discovery } = stored(db)[0]!;
+      assert.deepEqual([profile_visibility, allow_profile_discovery, profile(db).is_private], ["private", false, true]);
+    }
+  });
+
+  it("the newest decision counts, for the person it is about", async () => {
+    const db = world([{ ...OPEN }]);
+    await decide("hide-posts"); await decide(LIFT); await decide("hide-posts");
+    assert.deepEqual(trail(db), ["posts_hidden", "profile_restrictions_lifted", "posts_hidden"]);
+    assert.equal((await call("PATCH", { show_posts: true })).status, 403);
+    // One is no reason to hold the others, and somebody else's is none at all.
+    assert.equal((await call("PATCH", { profile_visibility: "followers_only", allow_messages_from: "friends" })).status, 200);
+    const other = world([{ ...OPEN }]);
+    await decide("hide-posts", ADMIN);
+    assert.equal((await call("PATCH", { show_posts: true })).status, 200);
+    assert.equal(stored(other).find((row) => row.user_id === ME)!.show_posts, true);
+  });
+
+  it("nothing is opened when nobody can tell whether it is restricted", async () => {
+    const db = world([{ ...OPEN, show_posts: false }]);
+    db.unreadable.add("moderation_actions");
+    assert.equal((await call("PATCH", { show_posts: true })).status, 500);
+    assert.equal(stored(db)[0]!.show_posts, false);
+    assert.equal((await call("PATCH", { show_posts: false, show_stamps: false })).status, 200, "what opens nothing does not ask");
+  });
+
+  it("only an administrator lifts it, and not from their own account", async () => {
+    const db = world([{ ...OPEN }]);
+    await decide("hide-posts"); await decide("hide-posts", ADMIN);
+    assert.equal((await decide(LIFT, ME, "me")).status, 403);
+    const own = await decide(LIFT, ADMIN);
+    assert.deepEqual([own.status, own.answer.error], [403, "own_account"]);
+    assert.deepEqual(trail(db), ["posts_hidden", "posts_hidden"], "nothing was lifted");
   });
 });
 
