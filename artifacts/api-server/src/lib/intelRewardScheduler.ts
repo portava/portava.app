@@ -66,7 +66,7 @@ import {
   type OutcomeAttribution,
 } from "../services/intel/RewardOracle.js";
 import { evaluateRewardEligibility } from "./rewardEligibility.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const REWARDS_FLAG = "intel_rewards";
 // After promotion (2m) + projection (3m) so served snapshots for freshly promoted
 // claims exist before the first reward pass runs.
@@ -401,9 +401,9 @@ export function startIntelRewardScheduler(): void {
     "IntelRewardScheduler scheduled (no-op until the flag is enabled)",
   );
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runIntelRewardPass()
+    apiShutdown.job(() => runIntelRewardPass()
       .catch((err) => logger.warn({ err }, "reward pass failed"))
-      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, INTERVAL_MS); _timer.unref?.(); } });
+      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, INTERVAL_MS); _timer.unref?.(); } }));
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 

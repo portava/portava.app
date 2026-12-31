@@ -10,7 +10,7 @@
 
 import type { Logger } from "pino";
 import { refreshFxRates, loadFxTable } from "./fx.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const DAY_MS = 24 * 60 * 60 * 1000;
 let started = false;
 
@@ -50,13 +50,13 @@ export function startFxRefreshLoop(getSc: () => any, logger?: Logger): void {
   // Kick once shortly after boot, only if the table is stale (avoids a needless
   // fetch on every deploy when rates are already current).
   setTimeout(() => {
-    void (async () => {
+    apiShutdown.job(async () => {
       const sc = getSc();
-      if (sc && (await isStale(sc))) await tick("startup_stale");
-    })();
+      if (sc && (await isStale(sc)) && !apiShutdown.stopping()) await tick("startup_stale");
+    });
   }, 10_000);
 
-  setInterval(() => { void tick("interval"); }, intervalMs);
+  setInterval(() => { apiShutdown.job(() => tick("interval")); }, intervalMs);
 }
 
 /** Test hook to reset the singleton guard. */

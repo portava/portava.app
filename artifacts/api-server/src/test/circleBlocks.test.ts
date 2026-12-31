@@ -34,7 +34,12 @@ after(() => { server.close(); _clearTestClient(); _setTestServiceClient(null); }
 async function call(w: World, who: string, method: string, path: string, body?: Row) {
   w.as(who); _setTestClient(w.sc, true); _setTestServiceClient(w.sc);
   logged.length = 0; w.writes.length = 0;
-  const r = await fetch(`${base}${path}`, { method, headers: { authorization: "Bearer t", "content-type": "application/json" }, body: body && JSON.stringify(body) });
+  // The in-memory interleavings can outlast the server's keep-alive window
+  // while the event loop is busy. Give each request a fresh loopback socket.
+  const r = await fetch(`${base}${path}`, {
+    method, headers: { authorization: "Bearer t", "content-type": "application/json", connection: "close" },
+    body: body && JSON.stringify(body),
+  });
   return { status: r.status, body: await r.json() as any };
 }
 const later = (ms = 20) => new Promise((done) => setTimeout(done, ms));

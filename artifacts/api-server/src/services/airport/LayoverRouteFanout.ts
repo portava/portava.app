@@ -5,7 +5,7 @@ import { readFlagState } from '../../lib/featureFlags.js';
 import { rowToEnvelope } from '../layover/LayoverExternalEventService.js';
 import type { LayoverEventEnvelope } from './LayoverEventReplanner.js';
 import { validLayoverRouteSubject } from '../../lib/layoverRouteSubjectRef.js';
-
+import { apiShutdown } from '../../lib/apiShutdown.js';
 export interface RouteFanoutReport {
  enabled:boolean; scanned:number; leased:number; done:number; obsolete:number; retrying:number;
  lost:number; failed:number; hasMore:boolean; reasons:string[];
@@ -17,7 +17,7 @@ export async function drainDurableRouteWork(db:SupabaseClient,limit:number,prepa
  const fail=(reason:string)=>{report.failed++;if(!report.reasons.includes(reason))report.reasons.push(reason);};
  try {
   const flag=await readFlagState(db,'layover_route_fanout_enabled');
-  if(flag==='off')return report;
+  if(flag==='off'||apiShutdown.stopping())return report;
   if(flag!=='on'){fail('route_fanout_flags_unreadable');return report;}
   report.enabled=true;
   const bounded=Number.isFinite(limit)?Math.min(200,Math.max(1,Math.floor(limit))):200;

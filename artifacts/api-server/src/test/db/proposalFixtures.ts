@@ -64,5 +64,19 @@ export function bare(sql: string) {
   assert.ok(from >= 0 && to > from && sql.slice(0, from).replace(/^--.*$/gm, "").trim() === "" && sql.slice(to + 7).trim() === "", "one transaction");
   return sql.slice(from + 6, to);
 }
+/** On a private copy, restore the 4476 host rule before taking 4476 out.
+ * Local replay omits deployment receipts. Reapply 4499 and record those exact
+ * bytes, leaving a conflicting receipt in place for the rollback to reject. */
+export function restore4476Host() {
+  const filename = "4499_telegraph_host_eligibility.sql";
+  const sql = readFileSync(new URL(filename, MIGRATIONS), "utf8");
+  const checksum = createHash("sha256").update(sql).digest("hex");
+  return `BEGIN;
+${bare(sql)}
+INSERT INTO public.schema_migration_ledger(filename, checksum, applied_by)
+  VALUES ('${filename}', '${checksum}', 'ci') ON CONFLICT (filename) DO NOTHING;
+${bare(rollback(4499))}
+COMMIT;`;
+}
 /** A rollback text without the lines a proposal added between its markers, and without the proposal's header. */
 export const withoutAdded = (sql: string) => sql.slice(sql.indexOf("BEGIN;")).replace(/^[ ]*-- added \(.*\n(?:.*\n)*?[ ]*-- end added\n/gm, "");

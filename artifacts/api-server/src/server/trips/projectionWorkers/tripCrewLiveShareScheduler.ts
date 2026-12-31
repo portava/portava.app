@@ -56,7 +56,7 @@
 import { getServiceClient } from "../../../lib/supabase.js";
 import { sweepExpiredLiveShares } from "../../../domain/trips/services/TripCrewLiveShareService.js"; import { endStrandedShares } from "../../../domain/trips/services/TripCrewSharingStanding.js";
 import { logger as rootLogger } from "../../../lib/logger.js";
-
+import { apiShutdown } from "../../../lib/apiShutdown.js";
 const JOB_KEY = "crew_live_share_cleanup";
 
 const logger = rootLogger.child({ job: "tripCrewLiveShareScheduler" });
@@ -271,9 +271,9 @@ export function startTripCrewLiveShareScheduler(): void {
   // Self-rescheduling: the next tick is armed only once this one has ended, so
   // a slow sweep is never overlapped by the next.
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void tickOnce().finally(() => {
+    apiShutdown.job(() => tickOnce().finally(() => {
       if (generation === _generation) _timer = setTimeout(tick, SWEEP_INTERVAL_MS);
-    });
+    }));
   }, STARTUP_DELAY_MS);
 }
 

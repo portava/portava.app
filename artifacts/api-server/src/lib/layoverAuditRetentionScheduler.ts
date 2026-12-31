@@ -42,7 +42,7 @@ import { runLayoverPostSessionPseudonymisation, type LayoverPostSessionResult } 
 export const LAYOVER_AUDIT_RETENTION_INTERVAL_MS = 60 * 60_000;
 export const LAYOVER_AUDIT_RETENTION_BATCH_SIZE = 500;
 const STARTUP_DELAY_MS = 90_000;
-
+import { apiShutdown } from "./apiShutdown.js";
 export type LayoverAuditRetentionOutcome = "swept" | "idle" | "refused" | "failed";
 export interface LayoverAuditRetentionResult {
   outcome: LayoverAuditRetentionOutcome;
@@ -200,9 +200,9 @@ export function startLayoverAuditRetentionScheduler(): void {
     "LayoverAuditRetentionScheduler scheduled (no-op wherever migration 3621 is not applied)",
   );
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runLayoverAuditRetentionTick().finally(() => {
+    apiShutdown.job(() => runLayoverAuditRetentionTick().finally(() => {
       if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, _status.consecutiveFailures>0 ? LAYOVER_AUDIT_RETENTION_RETRY_MS : LAYOVER_AUDIT_RETENTION_INTERVAL_MS); _timer.unref?.(); }
-    });
+    }));
   }, STARTUP_DELAY_MS);
   _timer.unref?.();
 }

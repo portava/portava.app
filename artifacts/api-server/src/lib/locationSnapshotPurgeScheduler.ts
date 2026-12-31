@@ -42,7 +42,7 @@ import { getServiceClient } from "./supabase.js";
 import { logger } from "./logger.js";
 import { isFlagEnabled } from "./featureFlags.js";
 import { purgeExpiredSnapshots } from "../services/location/LocationSafetyService.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 /** Startup delay keeps boot cheap; the backlog is not urgent to the second. */
 const STARTUP_DELAY_MS = 5 * 60 * 1000;
 /** Hourly. expires_at is 24h, so hourly bounds overshoot to ~4% of the window. */
@@ -92,11 +92,11 @@ export function startLocationSnapshotPurgeScheduler(): void {
     "LocationSnapshotPurgeScheduler scheduled (no-op until the flag is enabled)",
   );
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runLocationSnapshotPurge()
+    apiShutdown.job(() => runLocationSnapshotPurge()
       .catch((err) => logger.warn({ err }, "location snapshot purge failed"))
       .finally(() => {
         if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, INTERVAL_MS); _timer.unref?.(); } // a stop() during the run must not re-arm
-      });
+      }));
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 

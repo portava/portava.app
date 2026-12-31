@@ -24,7 +24,7 @@ import { logger } from "../../lib/logger.js";
 import {
   runTripMapProjectionPass, TRIP_MAP_PROJECTION_FLAG, type TripMapProjectionPassResult,
 } from "../../lib/mapTripProjectionWorker.js";
-
+import { apiShutdown } from "../../lib/apiShutdown.js";
 export interface TripOutboxConsumer {
   id: string;
   /** The feature flag the consumer's pass checks before reading anything. */
@@ -63,9 +63,9 @@ export function startTripOutboxWorker(): void {
     "TripOutboxWorker scheduled (each consumer is a no-op until its flag is enabled)",
   );
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runTripOutboxPass()
+    apiShutdown.job(() => runTripOutboxPass()
       .catch((err) => logger.warn({ err }, "trip outbox pass failed"))
-      .finally(() => { if (generation === _generation) _timer = setTimeout(tick, TRIP_OUTBOX_INTERVAL_MS); });
+      .finally(() => { if (generation === _generation) _timer = setTimeout(tick, TRIP_OUTBOX_INTERVAL_MS); }));
   }, TRIP_OUTBOX_STARTUP_DELAY_MS);
 }
 

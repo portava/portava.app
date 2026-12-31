@@ -42,7 +42,7 @@ import { NotificationDigestService } from "../services/notifications/Notificatio
 import { RealtimeActivityService } from "../services/notifications/RealtimeActivityService.js";
 import { TEMPLATES } from "../services/notifications/NotificationTemplateService.js";
 import type { NotificationCategory } from "../services/notifications/NotificationTemplateService.js";
-
+import { apiShutdown } from "../lib/apiShutdown.js";
 import { requireAdmin } from "../lib/requireAdmin.js"; import { leaveOutOwnAlertNotices } from "../lib/adminOwnCases.js"; import { withoutClosedReminders } from "../compass/CompassEventAccess.js"; import { withClosedMoments } from "../lib/places/sharedMoments.js"; import { withEndedLiveShares } from "../services/safeReturn/SafeReturnLiveShareNotifier.js";
 
 const router = Router();
@@ -525,6 +525,7 @@ router.get('/me/notifications/stream', async (req, res) => {
     cleanup();
     stopWatch();
   });
+  apiShutdown.subscription(res);
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════

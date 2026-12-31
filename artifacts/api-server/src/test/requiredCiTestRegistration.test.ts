@@ -452,6 +452,8 @@ it("runs every assigned database file once, with snapshot leases before persiste
   const runner = await readFile(new URL("scripts/local-db/run-tests.sh", cwd), "utf8");
   const dir = await mkdtemp(join(tmpdir(), "db-discovery-"));
   const first = "postconditionAmendments.db.test.ts";
+  // These tests compare the original migrated catalog before a snapshot restore can change its printed form.
+  const catalogChecks = ["authorizationCatalog.db.test.ts", "roamRolloutWindow.db.test.ts", "targetCatalogCheck.db.test.ts"];
   const files = (await readdir(new URL("src/test/db/", cwd))).filter(name => name.endsWith(".db.test.ts") && name !== first).sort();
   // Exercise real discovery and pipelines without loading credentials or opening PostgreSQL.
   const shell = `set -euo pipefail
@@ -473,14 +475,13 @@ node() {
         line.split(" ").filter(arg => arg.startsWith("src/test/db/")).map(arg => arg.slice("src/test/db/".length)));
       assert.deepEqual(groups[0], [first]);
       assert.deepEqual(groups.slice(1).flat().sort(), files.filter((_, index) => index % 4 === i));
-      // The suites that compare the catalog as text come next, in the jobs that have one: a snapshot lease changes how it prints.
-      const compare = ["roamRolloutWindow.db.test.ts", "targetCatalogCheck.db.test.ts"].filter(file => files.indexOf(file) % 4 === i);
+      const compare = catalogChecks.filter(file => files.indexOf(file) % 4 === i);
       if (compare.length) assert.deepEqual(groups.splice(1, 1), [compare]);
       assert.equal(groups.length, 3);
       for (const file of groups[1]!) assert.match(await readFile(new URL("src/test/db/" + file, cwd), "utf8"), /openPressedLayoverDb|openForPress/);
       for (const file of groups[2]!) assert.doesNotMatch(await readFile(new URL("src/test/db/" + file, cwd), "utf8"), /openPressedLayoverDb|openForPress/);
     }
-    for (const file of [first, "targetCatalogCheck.db.test.ts", "tripsPressedProduction.db.test.ts", "rentBuddyBookingChat.db.test.ts"]) {
+    for (const file of [first, ...catalogChecks, "tripsPressedProduction.db.test.ts", "rentBuddyBookingChat.db.test.ts"]) {
       assert.equal(run("1/1", file).status, 23, file);
     }
   } finally {

@@ -26,7 +26,7 @@ import { resolvePostPlace, sweepGonePosts } from "./postPlace.js";
 import { classifyBuckets, incrementBucketCounts } from "./bucketClassifier.js";
 import { enqueueLivingCacheInvalidation } from "./placeCollections.js";
 import { ensurePlaceDay, isEligiblePlaceDayPost } from "./placeDays.js";
-
+import { apiShutdown } from "../apiShutdown.js";
 const TICK_INTERVAL_MS = 10 * 60 * 1_000; // 10 minutes
 const BATCH_SIZE = 200;
 
@@ -290,14 +290,14 @@ export function startPostPlaceBackfillWorker(): void {
   if (_timer !== null) return; // already running
 
   // Run an initial tick immediately, then every TICK_INTERVAL_MS.
-  void runBackfillTick().catch(() => {});
-  void runBucketClassificationTick().catch(() => {});
-  void runGonePostSweep();
+  apiShutdown.job(() => runBackfillTick().catch(() => {}));
+  apiShutdown.job(() => runBucketClassificationTick().catch(() => {}));
+  apiShutdown.job(runGonePostSweep);
 
   _timer = setInterval(() => {
-    void runBackfillTick().catch(() => {});
-    void runBucketClassificationTick().catch(() => {});
-    void runGonePostSweep();
+    apiShutdown.job(() => runBackfillTick().catch(() => {}));
+    apiShutdown.job(() => runBucketClassificationTick().catch(() => {}));
+    apiShutdown.job(runGonePostSweep);
   }, TICK_INTERVAL_MS);
 
   console.log(JSON.stringify({

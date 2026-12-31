@@ -1,3 +1,4 @@
+import { apiShutdown } from "./apiShutdown.js";
 import { boundedServiceFetch } from './boundedServiceFetch.js';
 import {getServiceClient} from './supabase.js';
 import {logger} from './logger.js';
@@ -19,7 +20,7 @@ export async function runOutcomeRetentionTick(sc=getServiceClient(boundedService
 }
 export function startOutcomeRetention(){
  if(timer)return;const gen=++generation;
- const tick=()=>{void runOutcomeRetentionTick().finally(()=>{if(gen===generation){timer=setTimeout(tick,60*60_000);timer.unref?.();}});};
+ const tick=()=>{apiShutdown.job(() => runOutcomeRetentionTick().finally(()=>{if(gen===generation){timer=setTimeout(tick,60*60_000);timer.unref?.();}}));};
  timer=setTimeout(tick,120_000);timer.unref?.();
 }
 export function stopOutcomeRetention(){generation++;if(timer)clearTimeout(timer);timer=null;}

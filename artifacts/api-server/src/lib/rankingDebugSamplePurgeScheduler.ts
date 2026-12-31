@@ -30,7 +30,7 @@
  */
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger } from "./logger.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 export const JOB_KEY = "rankingDebugSamplePurge";
 
 /** 3922's row. Read as a literal so check:flag-polarity sees the read. */
@@ -166,8 +166,8 @@ export function startRankingDebugSamplePurgeScheduler(): void {
   if (_timer || _startup) return;
   _startup = setTimeout(() => {
     _startup = null;
-    void runDebugSamplePurgeTick();
-    _timer = setInterval(() => void runDebugSamplePurgeTick(), PURGE_INTERVAL_MS);
+    apiShutdown.job(runDebugSamplePurgeTick);
+    _timer = setInterval(() => apiShutdown.job(runDebugSamplePurgeTick), PURGE_INTERVAL_MS);
     if (typeof _timer.unref === "function") _timer.unref();
   }, PURGE_STARTUP_DELAY_MS);
   if (typeof _startup.unref === "function") _startup.unref();

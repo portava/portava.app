@@ -28,7 +28,7 @@
 
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ service: "ZombieTokenSweeper" });
 
 // ── Configuration ─────────────────────────────────────────────────────────────
@@ -217,13 +217,13 @@ export function startZombieTokenSweeper(): void {
 
   // Initial sweep after a short startup delay so the server is fully ready
   const initialTimer = setTimeout(() => {
-    sweepZombieTokens().catch(() => {});
+    apiShutdown.job(() => sweepZombieTokens().catch(() => {}));
   }, STARTUP_DELAY_MS);
 
   if (typeof initialTimer.unref === "function") initialTimer.unref();
 
   _timer = setInterval(() => {
-    sweepZombieTokens().catch(() => {});
+    apiShutdown.job(() => sweepZombieTokens().catch(() => {}));
   }, SWEEP_INTERVAL_MS);
 
   if (typeof _timer.unref === "function") _timer.unref();

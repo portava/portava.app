@@ -29,7 +29,7 @@ import { isFlagEnabled } from "./featureFlags.js";
 import { isTableAbsentError } from "./tableAbsence.js";
 import { runMemoryDeletionLifecycle } from "../services/memory/memoryDeletionLifecycle.js";
 import { readRetryDetail } from "../services/memory/memoryDeletionDeadLetters.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 export const REDRIVE_FLAG = "memory_deletion_redrive_enabled";
 export const REDRIVE_BATCH = 25;
 const STARTUP_DELAY_MS = 7 * 60 * 1000;
@@ -166,9 +166,9 @@ export function startMemoryDeletionRedriveScheduler(
   logger.info({ startupDelayMs, intervalMs, flag: REDRIVE_FLAG }, "MemoryDeletionRedriveScheduler scheduled (no-op until the flag is enabled)");
   const generation = ++_generation;
   _timer = setTimeout(function tick() {
-    void runMemoryDeletionRedriveTick()
+    apiShutdown.job(() => runMemoryDeletionRedriveTick()
       .catch((err) => logger.warn({ err }, "memory deletion redrive pass failed"))
-      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, intervalMs); _timer.unref?.(); } });
+      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, intervalMs); _timer.unref?.(); } }));
   }, startupDelayMs); _timer.unref?.();
 }
 

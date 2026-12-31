@@ -12,7 +12,7 @@ import { pairWorld, pause } from "./trailPairWorld.ts";
 import { releaseWorld } from "./bookingOwnerReleaseWorld.ts";
 import { HAVE_DB, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
-import { ABOVE, bodyOf, fixture, migration, rollback, script } from "./proposalFixtures.ts";
+import { ABOVE, bodyOf, fixture, migration, restore4476Host, rollback, script } from "./proposalFixtures.ts";
 import { buildApplyStatement, checksumOf, classifyMigration, planApply, type LedgerRow } from "../../../../../scripts/src/apply-migrations.ts";
 
 const resumeScript = readFileSync(new URL("../../../../../db/rollback/2026-12-16-4341-event-menu-qualified-signals-resume.sql", import.meta.url), "utf8");
@@ -238,6 +238,15 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
     });
     assert.equal(ends.size, 1);
   });
+
+  it("restoring the 4476 host consumes the 4499 receipt and refuses a conflicting one", () => undone(async () => {
+    const filename = fileOf(4499);
+    const restore = inside(restore4476Host())[1];
+    await w.script(restore);
+    assert.deepEqual(await w.root.all("SELECT 1 FROM public.schema_migration_ledger WHERE filename=$1", [filename]), []);
+    await w.root.all("INSERT INTO public.schema_migration_ledger(filename, checksum, applied_by) VALUES ($1,$2,'ci')", [filename, checksumOf("changed")]);
+    await assert.rejects(w.script(restore), /Missing or changed 4499 receipt/);
+  }));
 
   // A script that puts an earlier body back must not lose what a later file made of the present one.
   for (const [n, count] of CHANGED_LATER) it(`${n} refuses when one of its functions was changed since, and goes through as it is`, () => undone(async () => {

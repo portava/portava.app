@@ -13677,3 +13677,13 @@ The guard permits one earlier restrictive Buddy review policy only with its exac
 ### Buddy eligibility and availability · December 30
 
 - Lines 5703 to 5711 (2026-12-30). The list of Buddies for a layover names one more read that can fail: when the choices, the limits or the ages of the Buddies could not be read, nobody is shown, and the answer now says `buddy_eligibility_unavailable`, so the page tells that it could not check. Before this, that empty list looked like a city without Buddies. L294 stays where it is.
+
+## Source review, 30 December 2026
+
+**Recommendations.** Before reading live claims for a set of stored cards, `readLayoverLive` clears the cached release list at `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:101#forgetReleasedScopes()`. An earlier read finishing late cannot restore that cache. Compass does the same for stored conversations and tools. An unreadable live source can still degrade a recommendation. A fresh release check supplies neither a certified deadline nor a new safety verdict.
+
+**Expiry and replanning (L159, L196, L259).** During shutdown the API stops starting audit retention, crew expiry, presence and checkpoint expiry, and event processing jobs. The event scheduler and route worker check again after reading their switches. The consumer stops between events at `artifacts/api-server/src/services/layover/layoverExternalEventConsumer.ts:149#if (apiShutdown.stopping()) break`. Pending work can wait for another run. Retention cutoffs and the rules for matching affected sessions are unchanged.
+
+**Safe Return and Buddy (L272, L255, L273).** The scheduler checks for shutdown before marking each missed session at `artifacts/api-server/src/lib/safeReturnScheduler.ts:109#if (apiShutdown.stopping()) return`. The notification stream can close for reconnection. Neither change alters the return deadline or proves alert delivery. Deferring a Buddy administrator’s note or repair during an upgrade leaves the specialist and booking checks in place.
+
+**L199.** The authorization contract accepts one exact, optional restrictive read policy on Buddy reviews. Its guard tests reject changed predicates, roles and permissions. Layover grants and required policies are unchanged. The certified-verdict database test now saves its flag for cleanup if setup fails at `artifacts/api-server/src/test/db/layoverCertifiedVerdict.db.test.ts:203#keepFlags(DECISION_PERSISTENCE_FLAG)`. No grade changes.

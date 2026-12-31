@@ -85,7 +85,7 @@
 import { getServiceClient } from "../../lib/supabase.js";
 import { logger } from "../../lib/logger.js";
 import { drainMemoryOutbox } from "./outboxConsumer.js";
-
+import { apiShutdown } from "../../lib/apiShutdown.js";
 const OUTBOX_STARTUP_DELAY_MS = 2 * 60 * 1000;  // after boot settles; the drain is cheap and safe to start early
 const OUTBOX_INTERVAL_MS = 60 * 1000;           // a minute: `projection_lag` is measured in this unit, not in hours
 const OUTBOX_BATCH_LIMIT = 100;
@@ -173,7 +173,7 @@ export function startMemoryOutboxScheduler(): void {
   );
   const generation = ++_outboxGeneration;
   _outboxTimer = setTimeout(function tick() {
-    void runMemoryOutboxDrainPass()
+    apiShutdown.job(() => runMemoryOutboxDrainPass()
       .catch((err) => logger.warn({ err }, "memory outbox drain failed"))
       // In `.finally` for the reason the projection scheduler's timing suite
       // pins on its own pass: rescheduling only on success means one transient
@@ -183,7 +183,7 @@ export function startMemoryOutboxScheduler(): void {
       .finally(() => {
         if (generation !== _outboxGeneration) return;
         _outboxTimer = setTimeout(tick, OUTBOX_INTERVAL_MS);
-      });
+      }));
   }, OUTBOX_STARTUP_DELAY_MS);
 }
 

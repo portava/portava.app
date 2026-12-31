@@ -85,7 +85,7 @@ import {
   isMediaProcessingWorkerEnabled, recordMeasuredMediaSize,
   type ProcessingClaim,
 } from "../../services/media/MediaLifecycleService.js";
-
+import { apiShutdown } from "../apiShutdown.js";
 /** After the server is up; queued work is durable, nothing is lost by waiting. */
 export const MEDIA_PROCESSING_STARTUP_DELAY_MS = 3 * 60 * 1000;
 /** Between passes, measured from the END of the previous pass. */
@@ -250,7 +250,6 @@ export async function runMediaProcessingPass(
 
     const claimable = Array.isArray(data) ? (data as Array<{ id: string; processing_next_retry_at: string | null }>) : []; const rows = [...claimable, ...(await readEntityMediaSweep(db, out, claimable, { now, limit }))]; // census-media §32: the dimension sweep's staged rows follow the claimable work
     out.scanned = rows.length;
-
     for (const row of rows) {
       // Not due yet: skipped without a claim read. The claim re-checks this
       // itself, so this only saves a round trip; it never admits a row.
@@ -258,6 +257,7 @@ export async function runMediaProcessingPass(
         out.notDue += 1;
         continue;
       }
+      if (apiShutdown.stopping()) break;
       const claim = await claimMediaProcessing(db, row.id, { now });
       if (!claim) { out.contended += 1; continue; }
       out.claimed += 1;
@@ -346,12 +346,12 @@ export function startMediaProcessingWorker(
     "MediaProcessingWorker scheduled (no-op until the flag is enabled)",
   );
   _timer = setTimeout(function tick() {
-    void Promise.resolve()
+    apiShutdown.job(() => Promise.resolve()
       .then(runPass)
       .catch((err) => logger.warn({ err }, "media processing pass failed"))
       .finally(() => {
         if (generation === _generation) _timer = setTimeout(tick, MEDIA_PROCESSING_INTERVAL_MS);
-      });
+      }));
   }, MEDIA_PROCESSING_STARTUP_DELAY_MS);
 }
 

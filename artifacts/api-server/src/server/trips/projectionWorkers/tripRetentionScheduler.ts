@@ -23,7 +23,7 @@
 import { getServiceClient } from "../../../lib/supabase.js";
 import { logger } from "../../../lib/logger.js";
 import { isFlagEnabled } from "../../../lib/featureFlags.js";
-
+import { apiShutdown } from "../../../lib/apiShutdown.js";
 export const TRIP_RETENTION_FLAG = "trip_retention_sweep_enabled";
 export const TRIP_ACTIVITY_LOG_PRUNE_RPC = "trip_activity_log_prune";
 export const TRIP_RESERVATION_FORGET_RPC = "trip_reservations_forget_raw_text";
@@ -87,9 +87,9 @@ export function startTripRetentionScheduler(): void {
     "TripRetentionScheduler scheduled (no-op until the flag is enabled)",
   );
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runTripRetentionSweep()
+    apiShutdown.job(() => runTripRetentionSweep()
       .catch((err) => logger.warn({ err }, "trip retention sweep failed"))
-      .finally(() => { if (generation === _generation) _timer = setTimeout(tick, INTERVAL_MS); });
+      .finally(() => { if (generation === _generation) _timer = setTimeout(tick, INTERVAL_MS); }));
   }, STARTUP_DELAY_MS);
 }
 

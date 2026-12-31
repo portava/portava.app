@@ -1,0 +1,461 @@
+# Rumazi local integration results · December 30, 2026
+
+The baseline was `ed3b7b8a6c`. The checkout includes the published local booking
+rehearsal `d90422c807`, Buddy guard `ca0e6161e5` and selected browser sources.
+The census review below covers the integrated sources through `bb513edb8d`. The staging API
+remains separate. The hardware checks used temporary packages on the Galaxy A16.
+No hosted target, issue status, release approval or requirement verdict changed.
+
+## Results
+
+| Area | Local commit | Evidence |
+| --- | --- | --- |
+| [Unread counts](../../travel-buddy-standalone/src/hooks/__tests__/useUnreadCounts.shared.component.test.ts) | `95141263de` | 458 tests in 20 mobile suites passed. The two badge suites also passed all 25 tests with open-handle detection and a normal Jest exit. |
+| [API shutdown](trip-invitations/README.md#shutdown-regression-on-the-december-30-integration) | `287928c087` | 783 focused API tests passed, including seven lifecycle tests. Both invitation paths preserved the reply before timeout and produced just one decision after retries. |
+| [Migration compatibility](migration-crosswalk-dec18/dec29-local-4501.md) | `2e04f2b867` | All 121 crosswalk tests passed. The original 4485 fixture refused unsafe edits with 503 before writing. The legacy and separate companion fixtures saved the change. |
+| [Offline permissions](../../artifacts/api-server/scripts/local-db/README.md#client-authorization-on-postgresql-16-and-17) | `4557b580a4` | Seven tests passed on each of PostgreSQL 16.15 and 17.11. Each catalog covered 91 relations and 277 policies. |
+| [Holiday hours](../../artifacts/api-server/src/test/venueSchedules.test.ts) | `58a40bf0e3` | 30 tests passed. All 90,720 minute comparisons matched, including the early close, full closure and return to normal hours. Withdrawal removed the executable recommendation. |
+| [Browser and Safe Return](browser-links/README.md) | `048f2ae7c6`, `2cc0118e3d`, `1679745a6a` | The handoff rerun passed 75 Node, 204 component and 68 API checks plus headless WebKit. Twelve earlier service cases compared local and staging writes on PostgreSQL. |
+
+Counts overlap and should be read separately. A focused 41-test database run covered
+permissions, the three Buddy fixtures, Safe Return recovery and invitation rehearsal consistency.
+API production typechecking, API and standalone test typechecking, test registration, scheduler
+coverage, scheduler relative windows, document citations, census integrity and schema references
+passed. The static schema check reported zero known dead references.
+
+## Full local suites, 30 December
+
+Both package commands exited successfully on `bb513edb8d` in the isolated checkout.
+Each ran from start to finish with its default test list, worker settings and timeouts.
+The runs used local fixtures and dummy service credentials. The counts below come
+from the two complete commands. Earlier attempts and focused reruns are excluded.
+
+| Suite | Passed | Coverage |
+| --- | ---: | --- |
+| API pretest | 3,158 | 113 registered files |
+| API embedded SQL | 18 media and 69 memory | Six media files and three memory files |
+| API main | 56,681 | 2,564 registered files |
+| Standalone Node | 10,915 | 528 files |
+| Standalone native components | 22,093 | 1,929 suites |
+| Standalone web components | 103 | 17 suites |
+
+The API runner reports zero skipped individual tests. The detailed log marks
+297 suites as skipped under the default package configuration. All 297 passed in
+[separate database runs](#excluded-api-suites). No hosted target or phone was used.
+
+Both packages passed production and test typechecking. The standalone image, configuration,
+meeting card, proxy and test registration checks passed. Separate local runs passed 368 tests
+on PostgreSQL 17, 57 account and memory tests on PostgreSQL 16, 15 database race tests,
+273 Telegraph integration tests and two real encoding tests with FFmpeg and FFprobe 8.0.
+
+The media worker now finishes staging checks before renaming its output directory. Browser
+navigation dismisses a covering page and preserves a minimized one. The destination picker
+owns its recipient list and delivery confirmation. Badge broadcasts accept only the four
+numeric totals. No conversation-to-memory exception was added.
+
+The push deadline test waits for the logger before controlling the clock. The event
+read-failure fixture uses a fixed trip clock for dispatch and departure. The trip privacy
+fixture closes each connection so a long source scan cannot leave the next request with a
+stale socket. The earlier intermittent API and standalone failures cleared in
+the complete runs.
+
+On the first run, the embedded database used the machine clock while the menu review
+used a simulated time. Aligning only the receipt and proposal exposed a later funding
+conflict. The fixture now keeps the API and embedded database at the same time through
+the review transaction and checks both issuance timestamps. The event case passed
+in 435 seconds with its expiry assertions intact. The Wall test now measures process
+CPU time directly. Adding 6.6 ms of CPU time to 98 sequential database rounds at
+4 ms each gave a modelled 399 ms against the 500 ms limit. The separate elapsed
+p50 and p95 checks also passed.
+
+The successful commands used the repository's package runner.
+
+```sh
+CI=true bash .github/scripts/pnpm-run.sh artifacts/api-server @workspace/api-server test
+CI=true bash .github/scripts/pnpm-run.sh travel-buddy-standalone travel-buddy-standalone check:all
+```
+
+Each log directory under `.local/dec30/` contains the tested commit, start time,
+end time, exit code and full output in `run.log`. The passing directories are
+`complete-api.hOuizV8l` and `complete-standalone.VP4zHCcw`.
+The standalone command passed all 11 checks. Census logs for these commands use
+the prefix `uninterrupted-final-`.
+
+### Excluded API suites
+
+The [suite ledger](dec30-excluded-api-suites.tsv) accounts for all 297 distinct
+suite names in the package log, seven in pretest and 290 in the main run.
+The 297 suites span 237 files. Earlier runs covered 294 suites. The three
+remaining suites passed on separate copies of the migrated PostgreSQL 16.15
+database in the isolated checkout at `280b25e4e7`.
+
+| Evidence | Suites | Tests passed within those suites |
+| --- | ---: | ---: |
+| Earlier PostgreSQL 16 kernel runs | 275 | 2,137 |
+| Earlier PostgreSQL 17 native runs | 18 | 307 |
+| Earlier PostgreSQL 16 own-media run | 1 | 17 |
+| Discovery §74 | 1 | 5 |
+| Telegraph 2812 report evidence | 1 | 2 |
+| Telegraph 2813 request origin | 1 | 4 |
+| **Total** | **297** | **2,472** |
+
+The three complete files passed 75 tests with no failures, cancellations, skips
+or todos. Only the 11 previously excluded cases count toward the table. Discovery
+checked the Unicode fold, search, duplicate detection and stored slug migration.
+Telegraph checked forced row security, policies, foreign keys, feature flags,
+column defaults and rejected inserts. A synthetic profile ensured that the
+request-origin inserts attempted to write a row. All three copies were removed
+and the private server stopped. No code or test changes were needed.
+
+Ledger line numbers start at one. Package lines refer to
+`complete-api.hOuizV8l/run.log` under `.local/dec30/`. Evidence paths use that
+same base and source paths start at `artifacts/api-server/`. Each TAP entry
+points to a passing suite with the same title. Native runner entries use the
+[manifest](../../artifacts/api-server/scripts/run-memory-native-tests.mjs)
+to match the exact title to its file and executed count. Only completed suites
+from the accepted kernel results below count. The totals overlap the database
+runs elsewhere in this report. Census logs after this review use `excluded-final-`.
+
+### Standalone test coverage
+
+The inventory accounts for **2,480 JavaScript and TypeScript test files**. The
+main runners cover 2,474. The two Jest discovery lists matched every passing
+file in the uninterrupted run, including 1,929 native and 17 web suites.
+The Node runner has no known-broken exclusions. On rerun all 10,915 tests
+in 528 files passed, with no skips, cancellations or todos. The orphan
+allowlist is empty.
+
+Six files sit outside those discovery roots. The avatar guard passed 14 cases
+and the separate [Telegraph observer](telegraph/pair/observer.mts) passed 10.
+The native configuration command previously ran three files. It now includes
+[the Android link plugin tests](../../travel-buddy-standalone/plugins/withLatestAndroidLink.test.cjs).
+Both new cases passed, bringing the four-file check to 14 passes.
+
+Some cases register only when the server sources or local fixtures are present.
+The following results overlap the main runs. They count complete files, including
+the cases that need those fixtures.
+
+| Follow-up | Local result |
+| --- | --- |
+| Map projection and address sharing | All seven projection comparisons ran. The two map components and checkout passed 107 cases, including all 17 address checks that require the server sources. |
+| Creator earnings | Seven API cases produced synthetic responses on a private PostgreSQL 16 copy. Five screen tests passed, including the two creators’ correction histories. |
+| Pulse and Trip Plan | All 224 event API tests passed. The connected client ran three cases and the server verified eight menu responses across both surfaces. |
+| Story restart | All 54 component tests passed against the loopback API and disposable PostgreSQL 17. Uploads and stamps used fixtures. |
+| Compass booking | The connected replay failed when the screen chose December 2030 for a different offer. It now uses the API fixture’s start time and checks the requested time and stored date. All 242 booking API tests passed with the replay enabled. |
+
+The Compass replay selects one checkout case. The complete checkout file also
+passed in the 107-case run. Both packages passed test typechecking. The
+changes affect test registration and fixtures only.
+
+Separate native runs passed 16 JVM tests, seven Swift policy fixtures, 23
+AVFoundation cases and 11 Rust tests. The video core compiled against both iOS
+SDKs. A fresh Android 36 emulator passed three nearby, six upload and three
+video tests. The module harnesses repeated 13 of the JVM cases. That emulator review did
+not cover the installed app or Maestro. The Android follow-up below covers both.
+
+The local inventory is `.local/dec30/standalone-review/all-standalone.tsv`.
+The same folder holds the test logs and verification scripts. Census logs
+after this review use the prefix `standalone-review-final-`.
+
+### Android OpenMLS follow-up, 31 December
+
+All five [OpenMLS instrumentation tests](../../travel-buddy-standalone/vendor/expo-openmls/android/src/androidTest/java/expo/modules/openmls/FfiBar2InstrumentedTest.kt)
+passed on a fresh Android 16 emulator (API 36, ARM64) at `21b4049928`.
+AndroidJUnitRunner reported a start and a pass for each method, with no skips.
+The tests verified the Android runtime, packaged native library loading, a
+UniFFI call and a two-party message round trip. After restoring the receiver's
+saved state, the final test rejected the previously read message and accepted
+the next one.
+
+The test APKs used the unchanged test class, Kotlin bindings generated from
+the checkout and a release build of its locked Rust dependencies with NDK
+27.1.12297006. The packaged OpenMLS and JNA libraries matched the build output
+and the JNA 5.14.0 Android archive byte for byte. This run covered the ARM64
+module in an isolated test app. The [earlier Android record](../telegraph/completion-work-20261105.md)
+documents the other architecture builds. The emulator and its private ADB
+server were stopped after the run.
+
+Local evidence is in `.local/dec30/openmls-review/instrumentation.log` and
+`.local/dec30/openmls-review/verified.json`. Census logs use `openmls-final-`.
+
+### Galaxy A16 with the earlier QA runtime, 31 December
+
+The Galaxy A16 ran Android 17, API 37, on ARM64. Each test used its own
+temporary Android package. The app already installed on the phone kept its
+package and data. The checkout supplied all three Expo entries and their
+assets. The native runtime came from the checksum-verified 29 December QA
+APK. Its Android upload sources matched the checkout. The test packages
+contained the upload service, Expo bridge, React Native and OpenMLS libraries.
+This run reused the native runtime and did not run Gradle's full release build.
+
+| Check | Result |
+| --- | --- |
+| [Production entry](../../travel-buddy-standalone/modules/portava-background-upload/tests/device/smoke-app.sh) | The full bundle started JavaScript on a cold launch. The same process survived 30 seconds with no crash. |
+| [Device harness](../../travel-buddy-standalone/modules/portava-background-upload/tests/device/DeviceHarness.tsx) | All six cases passed together against local Supabase Storage 1.84.19 and PostgreSQL 17. The tests compared all three parts, rejected a different origin, verified JavaScript and notification cancellation, replaced an upload session and checked completion after Home. |
+| [Maestro](../../travel-buddy-standalone/e2e/maestro/saved_places_filter_reset.yaml) | The real trip saved-places section and map ran inside a two-screen Expo Router fixture. The selected category survived reopening. Removing its only pin reset the selection and cleared the stored preference. The flow checked the result after another remount. |
+
+The proxy received 3,923,968 more bytes while the launcher had focus, then
+verified the stored 4 MiB part. In the cancellation check, the connection
+closed before the 21,084,000-byte body finished. The Storage listing contained
+the three control parts and no cancelled object. The larger cancellation body
+keeps a USB tunnel from buffering the entire transfer before the first progress
+callback. The harness also preserves a single run across activity remounts.
+
+For another hardware run, use separate QA application IDs under
+`com.passporttravelbuddy.qual` with the original Java namespace. The three
+suffixes are `full`, `upload` and `maestro`. Use the CI localhost settings and
+a localhost-only certificate in the upload package. The smoke script accepts
+`-` as its APK argument for an installed QA build. Set `UPLOAD_PREINSTALLED=1`
+for the upload runner and `STORAGE_DIRECT=1` when serving Storage without a
+gateway. The [Maestro entry](../../travel-buddy-standalone/e2e/maestro/SavedPlacesHarness.tsx)
+checks its native application ID before mounting the synthetic trip. This
+flow covers the trip section with local data. Account sign-in and a live
+crew sync are outside its scope.
+
+Evidence is under `.local/dec30/android-full/`. The census logs have the
+prefix `android-full-final-`.
+
+### Galaxy A16 with fresh Gradle releases, 31 December
+
+At `0612f5cf76`, a fresh Expo prebuild from the isolated checkout supplied
+three ARM64 release APKs. Gradle 8.14.3 and JDK 17 ran
+`:app:assembleRelease -PreactNativeArchitectures=arm64-v8a` for the full
+app, upload harness and Maestro entry. Each used test signing, the separate
+QA IDs above and local service settings. No previous APK supplied any code.
+
+The first attempt stopped when one module requested an unavailable NDK.
+A local Gradle init script selected Expo's NDK 27.1.12297006 for all modules
+and disabled C++ debug symbols. The next attempt built OpenMLS and then ran
+out of space while bundling JavaScript. After reclaiming space, we verified
+the checksums of the three freshly compiled Rust libraries and generated
+Kotlin bindings. Gradle resumed with `-x :expo-openmls:buildRustAndroid` to
+keep those outputs. All three APKs matched the Gradle outputs for OpenMLS,
+Expo Modules Core, React Native and Hermes. Each had a distinct JS bundle.
+
+| Galaxy A16 check | Result |
+| --- | --- |
+| Full app | The production entry cold-started in 2,849 ms. JavaScript started and the same process ran for 30 seconds without a crash. |
+| Uploads | All six tests passed together against local Storage and PostgreSQL. The three parts matched all 10,542,000 bytes. The cancelled object was absent. The server received 4,005,888 additional bytes after Home and verified the complete 4 MiB part. |
+| Maestro | The saved-places flow passed all 28 steps in 56.7 seconds. In the synthetic Paris trip, Restaurants survived reopening. Removing its last pin restored All in storage and on the reopened map. |
+
+After cleanup, no test packages or test port mappings remained. The original
+app's version and installation timestamps matched the pre-test record.
+The local APKs and checksums are in `.local/dec30/android-release/apks/`
+and `.local/dec30/android-release/evidence/summary.json`. The census log
+prefix is `gradle-release-final-`.
+
+### Uninterrupted Galaxy release builds, 31 December
+
+At `ac2dab4462`, a single Gradle 8.14.3 invocation assembled the full
+app, upload harness and Maestro flow as three test-signed ARM64 release
+variants. It ran `clean :app:assembleRelease` with `--rerun-tasks`, the
+build cache disabled and no excluded tasks. The successful run took
+19 minutes 4 seconds and executed 1,726 of 1,758 actionable tasks. Gradle
+reported 32 up to date. The log shows fresh Rust builds for all three
+architectures, binding generation, Kotlin compilation and separate Hermes
+bundles. All three APKs passed signature and alignment checks.
+
+Two setup attempts ended before packaging. The isolated build now reclaims
+temporary Cargo files only after staging the native libraries and generating
+the bindings. The NDK includes the architecture-specific linker runtimes.
+The successful invocation started without a Cargo target directory and
+ran through packaging without a restart.
+
+All six upload cases passed together against local Storage. The server
+received 3,989,504 more bytes after Home and verified the complete 4 MiB
+object. The cancelled upload stopped after 8,790,016 of 21,084,000 bytes
+and left no stored object. Maestro passed all 28 steps in 56 seconds,
+including the saved category and its reset after the last restaurant
+was removed from the synthetic trip.
+
+A different APK appeared under `com.passporttravelbuddy.qual.full` while
+Gradle ran. The install guard preserved it. A second uninterrupted clean
+build used `com.passporttravelbuddy.qual.cleana16.full` and took 29 minutes
+58 seconds. Only the package ID changed in the local copy of the smoke
+script. The 20,567,340-byte Hermes bundle matched the first full variant.
+All 37 native libraries matched this second build's Gradle outputs. Seven
+differed between builds and had identical exported symbol names. The two
+OpenMLS libraries embed different build paths.
+
+The Galaxy cold-started the second full-app APK in 2,348 ms. JavaScript
+started and the same process ran for 30 seconds without a crash. Cleanup
+removed the three installed test packages. The original app's version and
+installation timestamps and the other QA app's checksum were unchanged.
+No test drivers or tunnel mappings remained.
+
+Local logs, APKs and checksums are in `.local/dec30/android-clean/` and
+`.local/dec30/android-clean-full/`. The combined report is
+`android-clean/evidence/summary.json` under `.local/dec30/`. The census
+log prefix is `gradle-clean-final-`.
+
+### Native library comparison, 31 December
+
+Of the 37 ARM64 libraries in the two saved full-app APKs, 30 were identical.
+The other seven recorded 93 local source paths in total. Six C++ libraries
+embedded the Gradle cache path to `propsConversions.h` in logging code.
+Screens also embedded its checkout path to `RNSScreenShadowNode.cpp`.
+OpenMLS recorded 85 Cargo registry paths and one generated UniFFI path.
+The different path lengths shifted data addresses. The differing instruction
+bits were confined to immediates in ARM64 address, addition and load/store
+instructions. Shared library dependencies and exported names matched.
+
+The [Expo plugin](../../travel-buddy-standalone/plugins/withAndroidNativePaths.js)
+maps C++ macro paths in release builds. The
+[Android Rust task](../../travel-buddy-standalone/vendor/expo-openmls/android/build.gradle)
+maps the module and Cargo directories while keeping filenames for diagnostics.
+
+Two fresh Expo prebuilds used different directory lengths and Gradle home
+paths. The second used the relocated dependency cache offline. With Gradle
+8.14.3, JDK 17 and NDK 27.1.12297006, both runs executed all 93 tasks for
+`:app:buildCMakeRelWithDebInfo[arm64-v8a]` and `:expo-openmls:buildRustAndroid`.
+Both used the earlier release settings, including disabled C++ debug symbols.
+All 139 C++ compile commands in each run contained both mappings.
+
+All seven ARM64 outputs matched byte for byte before and after NDK stripping.
+They retained their exported names and dependencies and contained no local
+paths from either build. OpenMLS also matched on ARMv7 and x86-64. This
+comparison covered the native targets only. The original APKs remain intact.
+
+Run the [comparison](../../travel-buddy-standalone/scripts/check-android-native-paths.mjs)
+from the checkout root with two full APKs or two extracted ARM64 directories.
+The saved outputs can be checked with the following command.
+
+```sh
+node travel-buddy-standalone/scripts/check-android-native-paths.mjs \
+  .local/dec30/native-diff/north/stripped \
+  .local/dec30/native-diff/south-longer/stripped
+```
+
+The original and rebuilt hashes are recorded in `baseline.json` and
+`comparison.json` under `.local/dec30/native-diff/`. The Sensing and Wall
+reviews cover the added plugin registration in `app.json`. Sensing consent,
+device orientation and tablet support are unchanged. Census logs use the
+prefix `native-paths-final-`.
+
+### Clean release APK comparison, 31 December
+
+At `b55c986535`, two separate Expo prebuilds ran Gradle 8.14.3
+`clean :app:assembleRelease` with `--rerun-tasks`, no build cache and no
+excluded tasks. The first assembled the full, upload and Maestro variants
+in 18m 26s. The second built the full app alone offline in 8m 43s.
+The second run reused the Gradle dependency cache in a new directory.
+Each run compiled OpenMLS for ARM64, ARMv7 and x86-64, generated Kotlin
+bindings and built the ARM64 app. All four test-signed APKs passed
+signature verification and 16 KiB alignment checks.
+
+All 37 ARM64 shared libraries matched byte for byte across both full APKs
+and both harness APKs. Each packaged library also matched its own Gradle
+output. This includes all seven libraries that previously recorded local
+paths. The full APKs contained the same 20,567,340-byte Hermes bundle.
+
+Of the 1,746 entries in each full APK, 1,742 matched. The four differences
+were `classes4.dex`, `classes5.dex`, `classes6.dex` and the baseline profile.
+The DEX string tables differed only in the flavor name `full` and the
+`app` and `expo` module suffixes `fullRelease` and `release`. The whole
+APK hashes therefore differ.
+
+The Galaxy A16 was absent from USB during this run. Both full APKs
+cold-started on a fresh ARM64 API 36 emulator in 476 ms and 560 ms.
+Both started JavaScript and kept the same process for 30 seconds without
+a crash. All six upload cases passed against local Storage. A further
+4,055,040 bytes arrived after Home, and cancellation left no stored object.
+
+Maestro initially waited for the default ADB listener before running
+any steps. After the emulator connected over loopback, Maestro 2.14.0
+passed all 28 steps of the saved places filter reset flow in 37.054 seconds.
+Hardware verification of these APKs remains pending. The temporary
+emulator, Storage service and database have been stopped.
+
+The APKs use the QA package prefix `com.passporttravelbuddy.qual.pairb55c`
+and local service settings. In `.local/dec30/release-pair-b55c/`, the full
+APKs are `apks/full-a.apk` and `apks/full-b.apk`. The `evidence/` directory
+contains `apks.sha256`, `library-comparison.json`, `zip-entries.json`,
+`dex-string-diff.json` and the `emulator/` test reports. The census log
+prefix is `release-pair-final-`.
+
+### Supplemental database tests
+
+The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)
+ran serially on a private PostgreSQL 16.15 cluster with PostGIS 3.7.0 and PostgREST 16.6.
+It replayed 948 migrations with the two documented exceptions below. The booking fixture
+passed with the private cluster set to UTC. The event rollback fixture now records and checks the
+migration receipt on its private database. Both files passed on rerun.
+
+All **433 kernel files passed with 9,788 tests** across the initial run, recovery and
+file reruns. The first 264 files accounted for 5,641 tests. The resumed run started
+`rabDuplicateDecisions.db.test.ts` from the beginning and covered all 169 remaining
+files. The 165 files that passed on the first attempt contributed 3,877 tests. Four affected files
+passed all 270 tests on rerun, including two added regression cases. The resumed
+total of 4,147 excludes partial and superseded results. No tests were skipped or
+cancelled in the accepted runs.
+
+- Three fixtures now restore the original 4476 group host function before undoing
+  4476. They reapply 4499 on a private copy, record its SQL checksum and run the
+  original rollback. The new control confirms that a conflicting receipt stops it.
+- An API process using New York time read offset-free plan times five hours later than
+  PostgreSQL did for the March fixture. Both edit retries and confirmations now
+  use the shared stored-time reader. The regression tests reproduced a false
+  change warning and a false scheduling conflict before the fix and passed after it.
+  A real change to the time still triggers the warning.
+
+API production and test typechecking passed. The sandbox blocked the local HTTP
+listener on the first focused API run. With loopback access, all 307 plan and kernel
+tests passed. The registration and rollback documentation checks passed 140 tests.
+The local kernel logs are `logs/resume169.7ZxWbChj` and `logs/kernel169-fixed.kWOTR77P`
+under `.local/dec30/sql-full/`. Each of the 169 reports was checked against the
+manifest and the source hash recorded when the file ran.
+
+## Census review
+
+Twelve censuses were stale at the baseline. The shutdown change to the
+[map projection worker](../../artifacts/api-server/src/lib/mapTripProjectionWorker.ts)
+raised the count to 13. The initial 30 December source reviews covered 135 distinct files.
+The [review ledger](../../artifacts/api-server/src/scripts/CENSUS_STALENESS_ACKNOWLEDGED.json)
+records their versions and the reasons for retaining the historical grades.
+
+The [freshness check](../../artifacts/api-server/src/scripts/checkCensusFreshness.ts) now
+watches the shared live-claim reader for Trips, the unread-count hook for Telegraph,
+and scheduler startup and database fixture cleanup for Discovery. All 13 censuses passed
+freshness and scope coverage. Integrity parsed 3,518 verdicts. All 103 census tests passed.
+The final run also passed policy citations, row move labels and all three document
+citation checks. The ledger records the shared trip route review in six censuses.
+These checks establish source coverage and internal consistency. The scores retain their
+original measurement dates.
+
+## Unread badge measurement
+
+The original synthetic fixture and the new hook tests count requests to the unread-counts
+URL under a simulated clock. Refreshes during a pending read queue one follow-up. Losing
+visibility or the last reader retires the poll. An older response cannot overwrite a local
+read. A degraded category retains its own last value.
+
+| Readers | Mount | Next minute | One refresh | After final unmount |
+| --- | ---: | ---: | ---: | ---: |
+| One, before and after | 1 | 4 | 1 | 0 |
+| Two, before | 2 | 8 | 2 | 0 |
+| Two, after | 1 | 4 | 1 | 0 |
+
+This measures concurrent readers for one login. Battery and live traffic effects remain unmeasured.
+
+## Decisions and remaining checks
+
+- The API stops admission and scheduled claims on SIGTERM or SIGINT. The default grace period is
+  25 seconds. The live probe stays available while work drains. Counts include admitted HTTP requests,
+  scheduled jobs and explicitly tracked effects. The older control and the forced timeout both
+  demonstrated that SQL can finish after process exit. Check database activity independently before
+  migrations. Deployed builds, router configuration and second-screen evidence remain outstanding.
+- The owner pin still covers 151 files only. The 160-file list remains a proposal. The Buddy notice
+  SQL and booking recovery pair remain outside both. Both lists contain 4491.
+- The local catalog tests use the existing authorization evaluator plus relation, row security,
+  predicate and record checks. The [local harness exceptions](../../artifacts/api-server/scripts/local-db/KNOWN_UNREPLAYABLE.json)
+  cover pgvector at 3982 on both versions and MAINTAIN at 2490 on version 16.
+  The [live authorization check](../../.github/workflows/live-db.yml) stays mandatory and was not run.
+  Authorized venue publication and withdrawal also need separate evidence.
+- Keep the local Safe Return update. Staging started a timer that expired between its read and write.
+  The [handoff follow-up](browser-links/README.md) fixed lost destinations, the exact www alias and
+  competing presentations in this checkout. Live URL routing and device behavior remain unverified.
+
+Selected local logs are under `.local/dec30/` in this checkout, outside Git. The pinned
+staging source for the [timer comparison](browser-links/README.md#safe-return-comparison) is
+`.local/dec30/stage-safe-return.ts`. The local database servers were stopped. The kernel
+run's data and logs remain under `.local/dec30/sql-full/`.

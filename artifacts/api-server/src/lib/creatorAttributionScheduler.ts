@@ -19,7 +19,7 @@
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
 import { attributeCompletedTravelPartnerBookings } from "../services/creators/CreatorAttributionProducers.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ job: "CreatorAttributionScheduler" });
 
 const STARTUP_DELAY_MS = 3 * 60_000;
@@ -59,7 +59,7 @@ export async function runCreatorAttributionTick(): Promise<CreatorAttributionTic
 /** Start the periodic producer. Returns the interval handle so tests can cancel it. */
 export function startCreatorAttributionScheduler(): ReturnType<typeof setInterval> {
   const tick = () => {
-    runCreatorAttributionTick().catch((err) => logger.warn({ err }, "CreatorAttributionScheduler: tick error"));
+    apiShutdown.job(() => runCreatorAttributionTick().catch((err) => logger.warn({ err }, "CreatorAttributionScheduler: tick error")));
   };
   const startupTimer = setTimeout(tick, STARTUP_DELAY_MS);
   const interval = setInterval(tick, JOB_INTERVAL_MS);

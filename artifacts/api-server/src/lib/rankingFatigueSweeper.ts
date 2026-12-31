@@ -8,7 +8,7 @@
 
 import { getServiceClient } from "./supabase";
 import { logger } from "./logger";
-
+import { apiShutdown } from "./apiShutdown.js";
 const SWEEP_STARTUP_DELAY_MS = 5 * 60 * 1_000;       // 5 minutes
 const SWEEP_INTERVAL_MS      = 6 * 60 * 60 * 1_000;  // 6 hours
 const RETENTION_DAYS         = 30;
@@ -44,11 +44,11 @@ export function startRankingFatigueSweeper(): void {
     "RankingFatigueSweeper scheduled",
   );
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runFatigueSweep()
+    apiShutdown.job(() => runFatigueSweep()
       .catch((err) => logger.warn({ err }, "rankingFatigueSweeper: sweep failed"))
       .finally(() => {
         if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, SWEEP_INTERVAL_MS); _timer.unref?.(); } // a stop() during the run must not re-arm
-      });
+      }));
   }, SWEEP_STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 

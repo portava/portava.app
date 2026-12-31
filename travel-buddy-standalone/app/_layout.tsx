@@ -62,6 +62,7 @@ import { TrailHistoryProvider } from '../src/context/TrailHistoryContext';
 import { FeatureFlagsProvider } from '../src/context/FeatureFlagsContext';
 import { CallRealtimeBinding } from '../src/components/calls/CallRealtimeBinding';
 import { CallSurface } from '../src/components/calls/CallSurface';
+import { BrowserHost } from '../src/components/browser/BrowserHost.tsx';
 import { createLiveKitBridge } from '../src/services/livekitBridge';
 import { HiddenChoiceToast } from '../src/components/compass/HiddenChoiceToast'; import { AccountStatusGate } from '../src/components/AccountStatusGate'; import { backWhenAlone } from '../src/components/ui/RouteBackButton.tsx';
 import { AgeGate } from '../src/components/AgeGate'; import { EndedLogin } from '../src/navigation/EndedLogin.tsx';
@@ -78,7 +79,6 @@ import { installInputTelemetryTransport } from '../src/platform/input-assistance
 import { installOutcomeConsentSync } from '../src/platform/input-assistance/services/outcomeLearningTransport';
 import { registerGeographicFields } from '../src/platform/input-assistance/geographic/geoFields';
 import { installSensingCapture } from '../src/services/sensing/installSensingCapture';
-
 /**
  * Session-aware root crash boundary. Sits inside SessionProvider so it can
  * attach the current userId to crash reports without exposing any PII.
@@ -388,7 +388,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                         <Stack.Screen name="roam/recap/[id]" options={{ title: 'Outing recap', headerShown: true, headerLeft: backWhenAlone('/(tabs)/media') }} />
                       </Stack>
                       <RecoveryNavigation request={recoveryRequest} /><EndedLogin /><HiddenChoiceToast />
-                      <CallSurface /><CompactPlaybackHost />{/* §6.3 T62: the one thread-video player — after the Stack, outside every list */}
+                      <BrowserHost /><CallSurface /><CompactPlaybackHost />{/* §6.3 T62: the one thread-video player — after the Stack, outside every list */}
                       </CallProvider>
                       </AgeGate>
                     </AccountStatusGate>

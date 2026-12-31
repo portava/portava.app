@@ -22,6 +22,7 @@
 import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, viewerKeyForToken } from './discoveryViewerScope.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { categoryStorageKey, resolveCategoryStorageKey, type StorageLike } from '../components/savedPlacesMapFilterStorage.ts';
+import { filterMappable, uniqueCategories } from '../components/savedPlacesMapHelpers.ts';
 import { isAccountScopedStorageEnabled } from '../config/accountScopedStorageFlag.ts';
 import { getCurrentAccountId } from './accountId.ts';
 import { answerWithin, CHANGE_ANSWER_MS, READ_ANSWER_MS } from '../lib/answerWithin.ts';
@@ -303,6 +304,22 @@ export interface ToggleSaveResult {
   synced: boolean;
 }
 
+// A stale chip would silently become active again if a pin in the same
+// category were saved later. Only expire the removed pin's own category.
+async function expireRemovedFilter(listId: string, removed: BookmarkedPlace, remaining: BookmarkedPlace[]) {
+  const scope = currentDiscoveryScope();
+  const [category] = uniqueCategories(filterMappable([removed]));
+  if (remaining.length && (!category || uniqueCategories(filterMappable(remaining)).includes(category))) return;
+  try {
+    const key = await resolveCategoryStorageKey(_storage, listId);
+    if (!key || !isCurrentDiscoveryScope(scope)) return;
+    if (remaining.length && await _storage.getItem(key) !== category) return;
+    if (isCurrentDiscoveryScope(scope)) await _storage.removeItem(key);
+  } catch {
+    // Filter preferences are best effort. The bookmark write already succeeded.
+  }
+}
+
 /**
  * Toggle a place in/out of a specific list (trip id or 'global').
  * Existence is checked by (place.id, listId) so the same place can be saved
@@ -328,15 +345,10 @@ export function toggleSave(place: BookmarkedPlace, listId = 'global', saved?: bo
     await remember(owner, changedPlace, !removing);
     if (removing) {
       // remove just this (place, list) pair — other trips keep their copy
-      if (idx >= 0) all.splice(idx, 1);
+      const removed = idx >= 0 ? all.splice(idx, 1)[0] : undefined;
       await writeAll(all);
-      // When the last place for this list is removed, the category-filter key
-      // becomes stale. Clear it as a fire-and-forget cleanup.
-      const remaining = all.filter((b) => (b.listId ?? 'global') === listId);
-      if (remaining.length === 0) {
-        resolveCategoryStorageKey(_storage, listId)
-          .then((filterKey) => { if (filterKey) return _storage.removeItem(filterKey); })
-          .catch(() => {});
+      if (removed && isCurrentDiscoveryScope(scope)) {
+        await expireRemovedFilter(listId, removed, all.filter(b => (b.listId ?? 'global') === listId));
       }
     } else {
       // add, tagging with listId so per-trip filtering works
@@ -498,6 +510,7 @@ export async function clearAllSaved(listId = 'global'): Promise<void> {
  * (id, otherList) entries intact.
  */
 export async function removeSavedFromList(id: string, listId: string): Promise<void> {
+  const scope = currentDiscoveryScope();
   const key = await resolveKey();
   if (key === null) {
     // Matches this function's existing "propagate failures to the caller"
@@ -516,13 +529,8 @@ export async function removeSavedFromList(id: string, listId: string): Promise<v
   await _storage.setItem(key, JSON.stringify(remaining));
   badgeReads.delete(key);
 
-  // When the last place for this list is removed the category-filter key
-  // becomes stale. Clear it as a fire-and-forget cleanup.
-  const listRemaining = remaining.filter((b) => (b.listId ?? 'global') === listId);
-  if (listRemaining.length === 0) {
-    resolveCategoryStorageKey(_storage, listId)
-      .then((filterKey) => { if (filterKey) return _storage.removeItem(filterKey); })
-      .catch(() => {});
+  if (removed && isCurrentDiscoveryScope(scope)) {
+    await expireRemovedFilter(listId, removed, remaining.filter(b => (b.listId ?? 'global') === listId));
   }
 
   await deleteFromWishlist(`/${encodeURIComponent(id)}?list=${encodeURIComponent(listId)}`);

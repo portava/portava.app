@@ -50,7 +50,7 @@ import {
   setTripVersionHeader,
   isTripFull, refusedPlace, type TripKernelResult,
 } from "../domain/trips/commands/tripKernel.js"; import { EDIT_AGAIN, nothingMatched, onlyAsJudged, readEditedTrip, settleEditedStatus, statusAfterWrite, versionJudged } from "../domain/trips/commands/tripEditStatus.js"; import { closeOwnJoinRequest } from "../domain/trips/commands/tripInviteResponse.js"; import { notifyTripInviteAccepted } from "../services/notifications/socialActivityNotifier.js"; import { tripPlanningObjectiveOrder } from "../lib/discoverySurfaceObjectiveRank.js";  // census-discovery §93 (DV-09)
-
+import { apiShutdown } from "../lib/apiShutdown.js";
 const router = Router();
 const UUID_RE = /^[0-9a-f-]{36}$/i;
 
@@ -3719,8 +3719,8 @@ async function joinByOwnInvitation(req: Request, res: Response, sc: any, tripId:
     if (error || data?.ok !== true) { await refused(() => isTripFull(error) ? full() : error ? sendError(res, "db_error", "Could not confirm the invitation update.") : void res.status(409).json(INVITED_ALREADY)); return; }
   }
   await closeOwnJoinRequest(sc, tripId, userId);
-  syncTripChatMembers(tripId, sc).catch((err) => req.log?.error({ err }, "syncTripChatMembers failed"));
-  void notifyTripInviteAccepted(sc, { actorId: userId, hostId: host, tripId }); // the organizer invited them by name, and hears of it as when they accept in Requests
+  void apiShutdown.track(syncTripChatMembers(tripId, sc).catch((err) => req.log?.error({ err }, "syncTripChatMembers failed")));
+  void apiShutdown.track(notifyTripInviteAccepted(sc, { actorId: userId, hostId: host, tripId })); // the organizer invited them by name, and hears of it as when they accept in Requests
   await logActivity(sc, tripId, userId, "joined_via_invite_link", { linkId });
   res.status(201).json({ status: "joined", tripId, role: "member" });
 }

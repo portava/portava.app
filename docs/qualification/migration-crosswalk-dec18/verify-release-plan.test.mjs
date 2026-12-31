@@ -4,7 +4,34 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { evidenceFile } from './evidence-rows.mjs';
-import { approvedPlan, before4485, with4485, qualificationPlan, reconciledPlan, recordedPlan, through4484, verifyReleasePlan } from './verify-release-plan.mjs';
+import { approvedPlan, before4485, with4485, qualificationPlan, reconciledPlan, recordedPlan, through4484, verifyReleasePlan,
+  localCandidate, serverBehavior, verifyServerRequirements } from './verify-release-plan.mjs';
+
+test('both supported plans run without optional SQL and require compatible API receipts', () => {
+  assert.deepEqual(Object.keys(serverBehavior).sort(), ['companion', 'legacy', 'original']);
+  assert.deepEqual(serverBehavior.legacy, { plans: [], decisionBody: null, changeNote: 200, extraSql: [] });
+  assert.deepEqual(serverBehavior.companion.extraSql, ['buddy-decision-notices/forward.sql']);
+  assert.deepEqual(serverBehavior.companion.plans, []);
+  assert.equal(serverBehavior.companion.changeNote, 200);
+  assert.equal(serverBehavior.original.decisionBody, '5489548ec7d41522c84aa07d578a4321');
+  assert.equal(serverBehavior.companion.decisionBody, '1162a71dde8e05d0392ba27d0f5fb910');
+  for (const [plan, count] of [[approvedPlan, 151], [localCandidate, 160]]) {
+    verifyServerRequirements(plan);
+    assert.match(plan, /,4491_rab_confirmed_tax\.sql,/);
+    for (const file of ['4086_sync_discovery_osm_bookmark.sql', '4200_unknown.sql', '4435_trail_pair_recovery.sql', '4436_booking_checkout_recovery.sql',
+      'buddy-decision-notices/forward.sql', '4485_rab_application_decision.sql']) {
+      const fault = [[file, '0'.repeat(64), ['synthetic_operation()']]];
+      assert.throws(() => verifyServerRequirements(plan, fault), error =>
+        error.message.includes(count + ' files') && error.message.includes(file) &&
+        error.message.includes('synthetic_operation()') && error.message.includes('restore a compatible API'));
+    }
+  }
+  const [, file, digest] = localCandidate.trimEnd().split('\n').at(-1).split(',');
+  const added = [[file, digest, ['proposed_operation()']]];
+  verifyServerRequirements(localCandidate, added);
+  assert.throws(() => verifyServerRequirements(approvedPlan, added), /151 files.*4501_location_off_time\.sql.*outside the ordered plan/);
+  assert.throws(() => verifyServerRequirements(before4485), /Unknown database version/);
+});
 
 function fixture(server = '17.0', plan = approvedPlan) {
   const pending = plan.trim().split('\n').slice(1).map(line => line.split(',')[1]);
@@ -36,6 +63,9 @@ test('refuses a changed migration digest or transaction shape', () => {
 test('requires the complete ordered batch and the disabled trial fee rule', () => {
   const [run, report] = fixture();
   const stage = run.stages[0];
+  const drift = stage.pending.map(file => file.startsWith('4485_') ? 'buddy-decision-notices/forward.sql' : file);
+  assert.throws(() => verifyReleasePlan({ ...run, stages: [{ ...stage, pending: drift }] }, report),
+    /151 files on PG17.*4485_rab_application_decision.sql.*buddy-decision-notices\/forward.sql.*Restore the ordered files/);
   for (const change of [{ applied: 150 }, { pending: stage.pending.slice(1) },
     { pending: stage.pending.toReversed() }, { trialFeeRule: 'on' }]) {
     assert.throws(() => verifyReleasePlan({ ...run, stages: [{ ...stage, ...change }] }, report), assert.AssertionError);

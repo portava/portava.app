@@ -18,7 +18,7 @@ import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger } from "./logger.js";
 import { purgeExpiredSuggestionSeen } from "./suggestionSeenCleanup.js";
 import { onceMoreOnTransportFailure } from "./transportRetry.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 // ---------------------------------------------------------------------------
 // Test-only client injection — lets unit tests drive queryCleanupHealth with
 // a fake job_health table without needing a live Supabase connection.
@@ -281,11 +281,11 @@ export async function purgeOldBriefs(opts?: {
  */
 export function startDailyBriefCleanup(): ReturnType<typeof setInterval> {
   const initialTimer = setTimeout(() => {
-    purgeOldBriefs().catch(() => {});
+    apiShutdown.job(() => purgeOldBriefs().catch(() => {}));
   }, STARTUP_DELAY_MS);
 
   const interval = setInterval(() => {
-    purgeOldBriefs().catch(() => {});
+    apiShutdown.job(() => purgeOldBriefs().catch(() => {}));
   }, INTERVAL_MS);
 
   interval.unref();

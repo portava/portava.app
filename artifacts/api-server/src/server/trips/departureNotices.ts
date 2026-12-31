@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-
+import { apiShutdown } from "../../lib/apiShutdown.js";
 export type Departure = { trip: string; person: string; membership: string };
 type Store = (client: SupabaseClient, trip: string, person: string, membership: string) => Promise<unknown>;
 
@@ -43,7 +43,7 @@ export function departurePass(getClient: () => SupabaseClient | null, store: Sto
     try {
       const client = getClient();
       if (!client) return;
-      for (let i = 0; i < 16; ++i) {
+      for (let i = 0; i < 16 && !apiShutdown.stopping(); ++i) {
         if (!(await deliverDeparture(client, store))) break;
       }
     } catch (error) { failed(error); }

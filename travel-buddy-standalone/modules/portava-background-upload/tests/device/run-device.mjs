@@ -11,12 +11,19 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import http from 'node:http';
 import https from 'node:https';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const env = (name) => process.env[name] || (() => { throw new Error(`${name} is required`); })();
-const [SERIAL, APK, OUT, KEY] = ['SERIAL', 'APK', 'OUT', 'SERVICE_ROLE_KEY'].map(env);
+const [SERIAL, OUT, KEY] = ['SERIAL', 'OUT', 'SERVICE_ROLE_KEY'].map(env);
+// Use an already-installed QA package on shared hardware. Never replace the
+// owner's app or clear the device log. CI installs its own disposable APK.
+const preinstalled = process.env.UPLOAD_PREINSTALLED === '1';
 const STORAGE = new URL(env('STORAGE_URL'));
 if (!['127.0.0.1', 'localhost'].includes(STORAGE.hostname)) throw new Error('STORAGE_URL must be a local Storage server');
-const PKG = 'com.passporttravelbuddy.app';
+const PKG = preinstalled ? 'com.passporttravelbuddy.qual.upload' : 'com.passporttravelbuddy.app';
+const ACTIVITY = `${PKG}/com.passporttravelbuddy.app.MainActivity`;
+// A local Storage process without the Supabase gateway serves routes at /.
+const storagePath = path => process.env.STORAGE_DIRECT === '1' ? path : `/storage/v1${path}`;
 const PORT = 8443;
 const BUCKET = 'device-harness';
 const EXPECTED = 6;
@@ -26,7 +33,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const log = (line) => { console.log(line); appendFileSync(join(OUT, 'device-harness.log'), `${new Date().toISOString()} ${line}\n`); };
 const auth = { authorization: `Bearer ${KEY}`, apikey: KEY };
 const storage = async (path, init = {}) => {
-  const response = await fetch(new URL(`/storage/v1${path}`, STORAGE), { ...init, headers: { ...auth, ...init.headers } });
+  const response = await fetch(new URL(storagePath(path), STORAGE), { ...init, headers: { ...auth, ...init.headers } });
   if (!response.ok) throw new Error(`storage ${path}: ${response.status} ${await response.text()}`);
   return response;
 };
@@ -46,28 +53,30 @@ let finish;
 const finished = new Promise((resolve) => { finish = resolve; });
 
 async function tapCancel() {
+  const selector = fileURLToPath(new URL('./upload-notification.py', import.meta.url));
+  const focused = adb('shell', 'dumpsys', 'window').split('\n').some(line => line.includes('mCurrentFocus=') && line.includes(PKG));
+  if (!focused) throw new Error('upload app is not in focus');
   adb('shell', 'cmd', 'statusbar', 'expand-notifications');
-  for (let attempt = 0; attempt < 12; attempt++) {
-    await sleep(500);
-    let xml = '';
-    try { adb('shell', 'uiautomator', 'dump', '/sdcard/shade.xml'); xml = adb('shell', 'cat', '/sdcard/shade.xml'); } catch { continue; }
-    writeFileSync(join(OUT, 'shade.xml'), xml);
-    const nodes = [...xml.matchAll(/<node [^>]*>/g)].map(([node]) => ({
-      text: /text="([^"]*)"/.exec(node)?.[1], desc: /content-desc="([^"]*)"/.exec(node)?.[1],
-      box: /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node)?.slice(1).map(Number),
-    }));
-    const tap = ({ box: [a, b, c, d] }) => adb('shell', 'input', 'tap', String((a + c) >> 1), String((b + d) >> 1));
-    const button = nodes.find((n) => n.box && /^cancel$/i.test(n.text ?? ''));
-    if (button) {
-      writeFileSync(join(OUT, 'shade.png'), execFileSync('adb', ['-s', SERIAL, 'exec-out', 'screencap', '-p'], { maxBuffer: 64 * 1024 * 1024 }));
-      tap(button);
-      adb('shell', 'cmd', 'statusbar', 'collapse');
-      return;
+  try {
+    let expanded = false;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await sleep(600);
+      let action;
+      try {
+        const input = adb('shell', '-tt', 'uiautomator', 'dump', '/dev/tty');
+        action = execFileSync('python3', [selector], { input, encoding: 'utf8' }).trim();
+      } catch { continue; }
+      if (!/^(cancel|expand) [0-9]+ [0-9]+$/.test(action)) continue;
+      const [type, x, y] = action.split(' ');
+      if (type === 'expand' && expanded) continue;
+      adb('shell', 'input', 'tap', x, y);
+      if (type === 'cancel') { await sleep(300); return; }
+      expanded = true;
     }
-    const expand = nodes.find((n) => n.box && /^expand/i.test(n.desc ?? ''));
-    if (expand) tap(expand);
+    throw new Error('no Cancel action for the upload notification');
+  } finally {
+    adb('shell', 'cmd', 'statusbar', 'collapse');
   }
-  throw new Error('no Cancel action was found in the notification shade');
 }
 const harness = {
   async sign({ name }) {
@@ -116,12 +125,14 @@ const harness = {
       await sleep(500);
       adb('shell', 'input', 'keyevent', 'KEYCODE_HOME');
       try {
-        await sleep(1000);
+        // Some launchers take longer than a second to gain focus after
+        // closing the notification shade. Start counting only once Home is visible.
+        for (let i = 0; i < 20 && !launcherFocused(); i++) await sleep(250);
         if (!launcherFocused()) throw new Error('no launcher focus after Home');
         atHome.set(name, received.get(name) ?? 0);
         for (let i = 0; i < 600 && !accepted.has(name); i++) await sleep(100);
       } finally {
-        adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
+        adb('shell', 'am', 'start', '-W', '-n', ACTIVITY);
       }
     })().catch((error) => log(`home: ${error.message}`));
     return {};
@@ -144,7 +155,7 @@ const server = https.createServer({ key: readFileSync(env('TLS_KEY')), cert: rea
   if (!url.pathname.startsWith('/storage/v1/object/upload/sign/')) { res.writeHead(404).end(); return; }
   const name = url.pathname.split('/').pop();
   const { host: _host, ...headers } = req.headers;
-  const upstream = http.request(new URL(req.url, STORAGE), { method: req.method, headers }, (answer) => {
+  const upstream = http.request(new URL(storagePath(req.url.slice('/storage/v1'.length)), STORAGE), { method: req.method, headers }, (answer) => {
     let where = '';
     if (answer.statusCode === 200 && name.startsWith('slow-home-')) {
       const extra = (received.get(name) ?? 0) - (atHome.get(name) ?? Infinity);
@@ -173,23 +184,32 @@ const server = https.createServer({ key: readFileSync(env('TLS_KEY')), cert: rea
     upstream.end();
   } catch { upstream.destroy(); }
 });
-let summary;
+let summary, uid, reversed = false;
 try {
   await storage('/bucket', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: BUCKET, name: BUCKET, public: false }) })
     .catch((error) => { if (!/exists|Duplicate/i.test(error.message)) throw error; });
   await new Promise((resolve) => server.listen(PORT, '127.0.0.1', resolve));
-  adb('reverse', `tcp:${PORT}`, `tcp:${PORT}`);
+  adb('reverse', '--no-rebind', `tcp:${PORT}`, `tcp:${PORT}`);
+  reversed = true;
   log(`device ${adb('shell', 'getprop', 'ro.build.fingerprint').trim()} API ${adb('shell', 'getprop', 'ro.build.version.sdk').trim()}`);
-  adb('install', '-r', APK);
+  if (!preinstalled) {
+    if (!SERIAL.startsWith('emulator-')) throw new Error('Use UPLOAD_PREINSTALLED=1 with the separate upload QA app on hardware');
+    adb('install', '-r', env('APK'));
+  }
+  const installed = adb('shell', 'pm', 'list', 'packages', '-U', PKG).split('\n').find(line => line.startsWith(`package:${PKG} `));
+  uid = /uid:(\d+)/.exec(installed ?? '')?.[1];
+  if (!uid) throw new Error(`missing harness package ${PKG}`);
+  adb('shell', 'am', 'force-stop', PKG);
   if (Number(adb('shell', 'getprop', 'ro.build.version.sdk')) >= 33) adb('shell', 'pm', 'grant', PKG, 'android.permission.POST_NOTIFICATIONS');
-  adb('logcat', '-c');
-  adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
+  adb('shell', 'am', 'start', '-W', '-n', ACTIVITY);
   summary = await Promise.race([finished, sleep(300_000).then(() => ({ failed: -1, setup: 'timed out after 300 s' }))]);
 } finally {
-  try { writeFileSync(join(OUT, 'harness-logcat.txt'), adb('logcat', '-d')); } catch (error) { log(`logcat: ${error.message}`); }
+  if (reversed) adb('reverse', '--remove', `tcp:${PORT}`);
+  try { if (uid) writeFileSync(join(OUT, 'harness-logcat.txt'), adb('logcat', `--uid=${uid}`, '-d')); } catch (error) { log(`logcat: ${error.message}`); }
   server.closeAllConnections(); server.close();
 }
 const passed = results.filter((r) => r.ok).length;
 log(`${passed}/${EXPECTED} cases passed ${JSON.stringify(summary)}`);
 writeFileSync(join(OUT, 'device-harness.json'), `${JSON.stringify({ expected: EXPECTED, passed, summary, results }, null, 2)}\n`);
-process.exit(passed === EXPECTED && summary.failed === 0 ? 0 : 1);
+const unique = new Set(results.map(result => result.name)).size;
+process.exit(results.length === EXPECTED && unique === EXPECTED && passed === EXPECTED && summary.failed === 0 ? 0 : 1);

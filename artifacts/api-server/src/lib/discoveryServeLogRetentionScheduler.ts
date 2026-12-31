@@ -43,7 +43,7 @@
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger } from "./logger.js";
 import { getFlagRow } from "./featureFlags.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 export const JOB_KEY = "discoveryServeLogRetention";
 
 /** 3501's row. Its metadata.keep_days (30, labelled testing) is the retention value. */
@@ -242,10 +242,10 @@ export function startDiscoveryServeLogRetentionScheduler(): void {
   if (_timer || _startup) return;
   _startup = setTimeout(() => {
     _startup = null;
-    void hydrateDiscoveryServeLogRetentionStatus()
+    apiShutdown.job(() => hydrateDiscoveryServeLogRetentionStatus()
       .catch(() => undefined)
-      .then(() => runDiscoveryServeLogRetentionTick());
-    _timer = setInterval(() => void runDiscoveryServeLogRetentionTick(), RETENTION_INTERVAL_MS);
+      .then(() => apiShutdown.job(runDiscoveryServeLogRetentionTick)));
+    _timer = setInterval(() => apiShutdown.job(runDiscoveryServeLogRetentionTick), RETENTION_INTERVAL_MS);
     if (typeof _timer.unref === "function") _timer.unref();
   }, RETENTION_STARTUP_DELAY_MS);
   if (typeof _startup.unref === "function") _startup.unref();

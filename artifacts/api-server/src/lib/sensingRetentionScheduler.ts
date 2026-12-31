@@ -66,7 +66,7 @@ import { logger } from "./logger.js";
 import { getServiceClient } from "./supabase.js";
 import { purgeExpiredSensingContributions } from "./sensingAnonStore.js";
 import { sensingStorePresent } from "./sensingAnonService.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 /**
  * Later than every intel scheduler's delay (the latest is 8 minutes) so the
  * boot burst is not made worse by a probe that will usually answer "absent".
@@ -187,9 +187,9 @@ export function startSensingRetentionScheduler(): void {
     "SensingRetentionScheduler scheduled (no-op wherever migration 2315 is not applied)",
   );
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runSensingRetentionSweep().finally(() => {
+    apiShutdown.job(() => runSensingRetentionSweep().finally(() => {
       if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, SENSING_RETENTION_INTERVAL_MS); _timer.unref?.(); } // a stop() during the run must not re-arm
-    });
+    }));
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 

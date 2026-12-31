@@ -19,7 +19,7 @@ import { webhookHandler as verificationWebhookHandler, webhookRawParser as verif
 import wellKnownShareRouter from "./routes/wellKnownShare.js";
 import { telegraphObservability } from "./middlewares/telegraphObservability.js";
 import telegraphDiagnosticsRouter from "./routes/telegraphDiagnostics.js";
-
+import { apiShutdown } from "./lib/apiShutdown.js";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -36,7 +36,7 @@ if (process.env.EVENT_MENU_RANKING_MODE === "shadow") {
 // ── Security headers ──────────────────────────────────────────────────────────
 // Helmet must be the very first middleware so headers are set on every response.
 app.use(helmet()); app.use(layoverServiceAuditContext);
-
+app.use(apiShutdown.admit);
 // ── CORS allowlist ────────────────────────────────────────────────────────────
 // Reads from ALLOWED_ORIGINS (comma-separated).  Requests with no Origin header
 // (mobile apps, curl, server-to-server) are always allowed through.

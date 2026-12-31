@@ -7753,7 +7753,7 @@ The only moves since §50.10 are P7's `DV-20`, `DV-25` and `DC-02`, W → C. CON
 
 - NOT-GRADED: artifacts/api-server/scripts/check-guard-coverage.mjs — cited in §51.14 only as the file that received P7's routed exemption; no Discovery verdict rests on the guard.
 - NOT-GRADED: artifacts/api-server/src/test/helpers/postgrestOracle.ts — cited in §51.14 only as the precedent exemption the new one follows; it is test machinery for the supabase contract, not Discovery evidence.
-- NOT-GRADED: artifacts/api-server/src/test/db/localDb.ts — cited in §51.14 only as the shared psql door the Trails bridge uses; no verdict rests on it.
+- WITHDRAWN 2026-12-30. The shared helper in `artifacts/api-server/src/test/db/localDb.ts` now restores the original flag state for the Discovery fixtures. The freshness check watches that cleanup.
 
 ## §52 — Creator ledger and monetization boundary (P10/P11): the share sees the third ledger, attribution is bound to a served recommendation, holds and recomputations are audited and atomic, and nothing here is in production
 
@@ -8072,7 +8072,7 @@ no allowlist entry was added.
   reverse order is not refused by a trigger on 2901 (not this lane's table).
 - **Applying 2901 as written** (§52.2 item 3).
 
-- NOT-GRADED: artifacts/api-server/src/index.ts — cited for the one line that starts the §52 attribution scheduler; that line is pinned by creatorLedgerMigrationShape3385.test.ts M6, which this census watches, so watching the whole startup file would age this census on every unrelated scheduler.
+- WITHDRAWN 2026-12-30. The original §52 exemption covered attribution startup. DC-07 also depends on the trend scheduler call in `artifacts/api-server/src/index.ts`, so this census now watches the startup file directly.
 - NOT-GRADED: artifacts/api-server/src/routes/index.ts — cited for the two appended registrations of the §52 routers; pinned by the same M6, for the same reason.
 - NOT-GRADED: artifacts/api-server/src/lib/creatorLedgerEntries.ts — named in §52.7 only as the target of mutation pp-ledger-reads-provider; this section changed nothing in it and grades nothing on it.
 
@@ -18209,3 +18209,11 @@ The optional Roam seat command in `artifacts/api-server/package.json:7#qualify:r
 ### Buddy eligibility and availability · December 30
 
 - Lines 89, 223, 8177 and 15275. The launch leg is no longer behind `discovery_buddy_launch_gate_enabled` alone. Where Discovery offers people by itself or while somebody types, a Buddy is offered only while Rent a Buddy is switched on; a switch that cannot be read counts as off (`artifacts/api-server/src/lib/chosenVisibility.ts:52#export async function onlySuggestable`). An explicit search for Buddies still asks only the launch gate. On every one of these paths nobody who is known to be under 18 is found as a Buddy, and ages that cannot be read withhold all of them (`artifacts/api-server/src/lib/discoveryPeoplePrivacy.ts:149#knownMinorsAmong(sc, candidateIds)`). B03 stays W: the payment leg still waits behind the launch gate. The reason at line 223 that flipping it changes nothing rests on a count of September 2026 and should be counted again.
+
+## Source review, 30 December 2026
+
+**DC-07.** The earlier §95 finding that the trend scheduler never starts is historical. The startup call precedes the line comment, consistent with §131.4. Each tick now submits history retention and trend rebuilding separately. Shutdown stops new jobs and tracks work already running. This also applies to creator attribution, place co-occurrence, cache cleanup, serve-log retention, pending-upload cleanup, ranking sample purging and catalog repair. The invitation route tracks chat sync and the acceptance notice after a successful join. See `artifacts/api-server/src/index.ts:303#startDiscoveryTrendRebuildScheduler();` and `artifacts/api-server/src/lib/discoveryTrendRebuildScheduler.ts:113#runDiscoveryHistoryRetentionTick()`. The scheduling change supplies no new evidence about trend values or production settings.
+
+**A13 and §94.** Layover cards are stored, so the reader discards the remembered release list before consulting live claims. A failed read still differs from a successful read with no active releases. An older read finishing after the cache is cleared cannot repopulate it. Compass sections also carry the optional time of the Live read for later checks. Neither change alters feasibility or ranking. See `artifacts/api-server/src/services/airport/LayoverRecommendationService.ts:101#forgetReleasedScopes()` and `artifacts/api-server/src/lib/liveClaimRead.ts:684#export function forgetReleasedScopes`.
+
+**Database evidence for §§52, 84, 86 and 133.** The outcome, search protection, trend, Trail, retention and ranking verification suites preserve the original flag value and metadata, including an absent row. A seed of FALSE no longer describes the required state on exit. The creator ledger, serve log and verification fixtures register cleanup at exit, and a cleanup failure fails the suite even if the local retry succeeds. See `artifacts/api-server/src/test/db/localDb.ts:176#export function keepFlags`, `artifacts/api-server/src/test/db/trailsModeration.db.test.ts:77#keepFlags(TRAIL_EXPLORATION_FLAG)` and `artifacts/api-server/src/test/db/discoveryTrendCanonicalContext.db.test.ts:172#keepFlags(FLAG`. The API test command also includes trip Live gates and shutdown tests. This source review leaves the prior grades and database measurements in place.

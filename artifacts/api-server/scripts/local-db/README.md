@@ -17,6 +17,31 @@ The gateway uses the disposable local database and a generated test signing key.
 A missing executable fails the database job. With no local database selected,
 the general unit run still leaves this test to the dedicated database job.
 
+## Client authorization on PostgreSQL 16 and 17
+
+The local database job discovers [the catalog test](../../src/test/db/authorizationCatalog.db.test.ts)
+before suites that rebuild the schema. For a focused run, use the API directory
+and point `LOCAL_DB_URL` at a fresh loopback database built by `up.sh`. Repeat on
+each major version.
+
+```sh
+: "${LOCAL_DB_URL:?Set LOCAL_DB_URL to the disposable database}"
+node --import tsx/esm --test src/test/db/authorizationCatalog.db.test.ts
+```
+
+The test reads one catalog snapshot and passes the effective client rights and
+policies to the existing authorization evaluator. It checks every protected
+table even when it grants no rights. The [required predicates](../../src/test/db/authorizationPredicates.json)
+record each policy's `[USING, WITH CHECK]` as printed by `pg_get_expr` with
+`search_path = pg_catalog`. The PostgreSQL 16 and 17 local crosswalk replays
+through 4501 agreed on these expressions. Review changes against the intended
+migration on both versions before updating them. The contract itself specifies
+the exact optional rules.
+
+Negative controls use a transaction-local temporary table and in-memory copies
+of the snapshot. No hosted credentials are needed. The separate live database
+job still requires `check:authorization-contract` and fails without a target.
+
 ## What `up.sh` builds
 
 1. **`shim.sql`** — the Supabase surface the chain references and nothing more:

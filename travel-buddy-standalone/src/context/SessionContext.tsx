@@ -1,4 +1,5 @@
 import { clearPostAuthRedirect } from '../lib/postAuthRedirect.ts';
+import { browserSessionStore } from '../lib/browserSessionStore.ts';
 import { sweepTelegraphCache } from '../services/telegraphSuggestionCache.ts';
 import { telegraphRealtime } from '../services/telegraphRealtimeService.ts';
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
@@ -198,6 +199,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       const replaced = changed || (!!sessionId && !!lastSessionId && sessionId !== lastSessionId);
       if (changed || sessionId) lastSessionId = sessionId;
       if (replaced) {
+        browserSessionStore.invalidate();
         sessionEpoch.current += 1;
         receivedStatus.current = false;
         setRole(null);

@@ -33,8 +33,10 @@ import { pressedPostgresConnection, pressedPostgresServer } from "./pressedPostg
 process.env.SESSION_SECRET ??= "event-decisions-suite-secret"; // the server does not start without one
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
 const file = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const GEM_FILENAME = "4500_private_gem_plan_items.sql";
+const gemMigration = () => file(`../../migrations/${GEM_FILENAME}`);
 const MIGRATION = () => file("../../migrations/4480_event_and_meetup_decisions.sql")
-  + "\n" + file("../../migrations/4500_private_gem_plan_items.sql");
+  + "\n" + gemMigration();
 const ROLLBACK = () => file("../../../../../db/rollback/2026-12-28-4480-event-and-meetup-decisions-rollback.sql");
 const installed = () => scalar("SELECT to_regprocedure('public.meetup_invites_open_meetup()') IS NOT NULL") === "t";
 const run = (sql: string) => { const r = psql(sql); assert.equal(r.status, 0, r.stderr); return r.stderr; };
@@ -111,7 +113,7 @@ async function open(copy: string, withMigration: boolean): Promise<void> {
   useDatabase(urlOf(copy));
   if (withMigration) {
     if (!installed()) run(MIGRATION());
-    else run(file("../../migrations/4500_private_gem_plan_items.sql"));
+    else run(gemMigration());
   } else if (installed()) {
     reverseDecisionFollowup(copy, 4500);
     run(ROLLBACK());

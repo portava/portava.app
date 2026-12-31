@@ -33,7 +33,7 @@ import { getServiceClient } from "./supabase.js";
 import { logger } from "./logger.js";
 import { isFlagEnabled } from "./featureFlags.js";
 import { MEMORY_KERNEL_FLAG } from "./memoryCommandBus.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 export const HIGHLIGHT_EXPIRY_FLAG = "highlight_expiry_events_enabled";
 export const HIGHLIGHT_EXPIRY_FN = "highlight_expiry_emit";
 export const HIGHLIGHT_EXPIRY_JOB_KEY = "highlightExpiryEvents";
@@ -191,9 +191,9 @@ export function startHighlightExpiryEventScheduler(
   logger.info({ startupDelayMs, intervalMs, flag: HIGHLIGHT_EXPIRY_FLAG }, "HighlightExpiryEventScheduler scheduled (no-op until the flags are enabled)");
   const generation = ++_generation;
   _timer = setTimeout(function tick() {
-    void runHighlightExpiryTick()
+    apiShutdown.job(() => runHighlightExpiryTick()
       .catch((err) => logger.warn({ err }, "highlight expiry events tick failed"))
-      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, intervalMs); _timer.unref?.(); } });
+      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, intervalMs); _timer.unref?.(); } }));
   }, startupDelayMs); _timer.unref?.();
 }
 

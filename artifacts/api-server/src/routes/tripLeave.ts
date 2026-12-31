@@ -37,7 +37,7 @@ import { executeTripCommand, isTripKernelEnabled, readCommandEnvelope, sendKerne
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 import { tripMemberEventId } from "../services/notifications/causalEvents.js";
-
+import { apiShutdown } from "../lib/apiShutdown.js";
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const NOBODY = "00000000-0000-0000-0000-000000000000";
 /** The database does not have the departure, or not all it needs. Every one of these rolled the transaction back. */
@@ -151,9 +151,9 @@ export function startDepartureNotices() {
   if (!durableNotices()) return;
   const poll = departurePass(getServiceClient, storeOrganizerNotice,
     (err) => logger.warn({ err }, "departure inbox recovery will retry"));
-  const timer = setInterval(() => { void poll(); }, 30_000);
+  const timer = setInterval(() => { apiShutdown.job(poll); }, 30_000);
   timer.unref();
-  void poll();
+  apiShutdown.job(poll);
   return () => clearInterval(timer);
 }
 

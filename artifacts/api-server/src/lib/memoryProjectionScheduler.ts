@@ -50,7 +50,7 @@ import {
   sessionMemoryEligibility,
   type SessionBridgeRefusal,
 } from "../services/memoryProjections/experienceSessionBridge.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const MEMORY_FLAG = "memory_projection";
 const STARTUP_DELAY_MS = 5 * 60 * 1000;       // after intel projection (3m) so the graph it reads is fresh
 const INTERVAL_MS = 6 * 60 * 60 * 1000;       // every 6h; the projection is idempotent, so cadence only affects freshness
@@ -173,9 +173,9 @@ export function startMemoryProjectionScheduler(): void {
     "MemoryProjectionScheduler scheduled (no-op until the flag is enabled)",
   );
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runMemoryProjectionPass()
+    apiShutdown.job(() => runMemoryProjectionPass()
       .catch((err) => logger.warn({ err }, "memory projection pass failed"))
-      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, INTERVAL_MS); _timer.unref?.(); } });
+      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, INTERVAL_MS); _timer.unref?.(); } }));
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 

@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
-import { after, before, beforeEach, describe, it } from "node:test";
+import { after, before, beforeEach, describe, it, type TestContext } from "node:test";
 import express from "express";
 import pg from "pg";
 import { invalidateFlagsCache } from "../../compass/flags.js";
@@ -371,6 +371,17 @@ async function sharedPlan() {
     updatedAt: () => scalar(`SELECT to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') FROM trip_plan_items WHERE id='${item}'`) };
 }
 
+// The database reads offset-free plan times as UTC. Exercise a different API
+// time zone even on CI, where both processes usually default to UTC.
+function nonUtcServer(t: TestContext) {
+  const previous = process.env["TZ"];
+  process.env["TZ"] = "America/New_York";
+  t.after(() => {
+    if (previous === undefined) delete process.env["TZ"];
+    else process.env["TZ"] = previous;
+  });
+}
+
 function plans() {
   before(() => kernel(true));
   it("a time and 'confirmed' in one save are compared with the other confirmed plans, as the time alone is", async () => {
@@ -383,6 +394,15 @@ function plans() {
     assert.deepEqual([free.status, free.body.status, plan(walk)], [200, "confirmed", { status: "confirmed", starts: "20:00", title: "Walk" }], got(free));
     const own = await edit(a.owner, a.t, dinner, { startsAt: at(18, 30), endsAt: at(19, 30), status: "confirmed" });
     assert.deepEqual([own.status, own.body.status], [200, "confirmed"], got(own));
+  });
+  it("confirming the same written hour works when the server and database use different zones", async (t) => {
+    nonUtcServer(t);
+    const a = trip(1), dayDate = "2027-03-02";
+    await added(a.owner, a.t, "Dinner", 18, { dayDate, status: "confirmed" });
+    const walk = await added(a.owner, a.t, "Walk", 12, { dayDate });
+    exec(`UPDATE trip_plan_items SET starts_at='${at(18, 15)}',ends_at='${at(18, 45)}' WHERE id='${walk}'`);
+    const r = await edit(a.owner, a.t, walk, { dayDate, startsAt: at(18, 15), endsAt: at(18, 45), status: "confirmed" });
+    assert.deepEqual([r.status, plan(walk)], [200, { status: "confirmed", starts: "18:15", title: "Walk" }], got(r));
   });
   it("a save that sends the time as it stands beside 'confirmed' is not refused for it", async () => {
     const a = trip(1);
@@ -563,7 +583,8 @@ function plans() {
     assert.doesNotMatch(again.body.message, /try again/);
     assert.deepEqual([(await send()()).status, a.people()], [200, [a.c]], "chosen again, it is saved");
   });
-  for (const on of [true, false]) it(`an edit that arrives again after a newer change says so, and one that stands does not (kernel ${on ? "on" : "off"})`, async () => {
+  for (const on of [true, false]) it(`an edit that arrives again after a newer change says so, and one that stands does not (kernel ${on ? "on" : "off"})`, async (t) => {
+    nonUtcServer(t);
     kernel(on);
     try {
       const a = trip(1), [m] = a.m as [string], item = await added(m, a.t, "Walk", 12), headers = { "idempotency-key": randomUUID() };
@@ -575,6 +596,9 @@ function plans() {
       assert.equal((await edit(a.owner, a.t, item, { title: "Short walk" })).status, 200);
       const late = await send();
       assert.deepEqual([late.status, late.body.title, late.body.changedSince, plan(item).title], [200, "Short walk", true, "Short walk"], got(late));
+      assert.equal((await edit(a.owner, a.t, item, { title: "Long walk", startsAt: at(13, 15) })).status, 200);
+      const moved = await send();
+      assert.deepEqual([moved.status, moved.body.changedSince, plan(item).starts], [200, true, "13:15"], got(moved));
     } finally { kernel(true); }
   });
   it("somebody who arrived at a plan that was given a new time has still arrived", async () => {

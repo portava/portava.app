@@ -6091,3 +6091,15 @@ TRV2-08 retains its confirmation check. Refreshing live evidence for Ask or a st
 ### Buddy eligibility and availability · December 30
 
 - Line 1994, for TV-5b. Since 2026-12-30 Rent a Buddy asks `lib/gateAge.ts` as well, and no longer only the result of an identity check: whoever is under 18 by that result or by the date of birth on record (`artifacts/api-server/src/lib/gateAge.ts:275#export function isKnownMinor`) can neither book or post a request (`artifacts/api-server/src/routes/rentABuddy.ts:1742#export async function refuseKnownMinorTraveler`) nor apply, be approved or be reactivated as a Buddy (`artifacts/api-server/src/routes/rentABuddy.ts:10796#export async function refuseMinorAsBuddy`). An unknown date of birth refuses nobody; staff see that it is not known. No verdict moves in this review.
+
+## Source review, 30 December 2026
+
+**C17.** The API now refuses new requests during shutdown and tracks a maintenance tick already in progress. The tick still calls `expireOldRestrictions` and records sweep failures. Shutdown adds no guarantee that a sweep will finish before the deadline. See `artifacts/api-server/src/lib/trustMaintenanceScheduler.ts:919#apiShutdown.job` and `artifacts/api-server/src/lib/trustMaintenanceScheduler.ts:679#await expireOldRestrictions(db)`.
+
+**TRV2-08.** Compass Ask, its tools and the administrative safety scan now clear cached releases before reading live evidence. This changes which claims can support an answer or a report. The proposal restriction check remains at `artifacts/api-server/src/routes/compass.ts:2463#await checkCompassActionRestriction`. The Trips and Requests routes now track chat membership and host notification work after acceptance. They leave the admission checks in place.
+
+With the original 4485 procedures, a changed note on an existing decision or a page repair with a review time but no decision record can return a retryable 503 before any write. The route checks the notice capability again on retry at `artifacts/api-server/src/routes/rentABuddy.ts:10659#if (needsNoticeUpgrade(state, press, step))`. That protects the original review time. It leaves booking restrictions, verification and the Buddy’s own pause intact. No grade changes.
+
+The native trip recovery test now evaluates dispatch and departure at the reviewed plan’s time. The event read-fault cases in the same file at `artifacts/api-server/src/test/eventFailedReads.test.ts:311#describe("A. the feed, the city / nearby / search` are unchanged. This test adjustment leaves the historical Trust grades unchanged.
+
+The embedded event-menu test keeps the API and database at the same simulated pre-departure time from receipt issuance through the funding decision. It checks that both timestamps match on Pulse and Trip Plan and still rejects an expired proposal. Production expiry rules and access checks are unchanged.

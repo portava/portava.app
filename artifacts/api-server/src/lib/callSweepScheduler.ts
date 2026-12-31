@@ -15,7 +15,7 @@ import { sweepOpenSessions, type RoomAdminPort } from "./calls/callReconciler";
 import { makeCallStore } from "./calls/callStoreAdapter";
 import { livekitEnvStatus, makeRoomAdmin, readLivekitEnv } from "./calls/livekitService";
 import { emitCallAnalytics, endCallsAcrossBlocks } from "./calls/callSignaling";
-
+import { apiShutdown } from "./apiShutdown.js";
 let _timer: ReturnType<typeof setTimeout> | null = null; let _generation = 0; // which loop is current: a pass re-arms only if no stop() came after its own start(), so a stop()/start() mid-pass cannot leave two loops (schedulerRestartDuringPass.test.ts)
 
 /**
@@ -140,9 +140,9 @@ export function startCallSweepScheduler(): void {
     // runCallSweepTick never rejects — it records the failure instead — so the
     // reschedule below is unconditional by construction rather than by a
     // `.catch()` that a resolved PostgREST error would have walked straight past.
-    void runCallSweepTick().finally(() => {
+    apiShutdown.job(() => runCallSweepTick().finally(() => {
       if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, CALL_CONFIG.SWEEP_INTERVAL_MS); _timer.unref?.(); } // a stop() during the run must not re-arm
-    });
+    }));
   }, CALL_CONFIG.SWEEP_STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 

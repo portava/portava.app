@@ -9175,3 +9175,11 @@ The server clock determines how long the reader can reuse the release list. A re
 
 - Lines 506, 8664 to 8667 and 8689. The launch leg is no longer behind `discovery_buddy_launch_gate_enabled` alone. What the gateway offers while somebody types now passes the shared rule for suggestions, and that rule offers a Buddy only while Rent a Buddy is switched on; a switch that cannot be read counts as off (`artifacts/api-server/src/lib/chosenVisibility.ts:52#export async function onlySuggestable`, called at `artifacts/api-server/src/lib/inputAssistance/gateway.ts:997#onlySuggestableResults(sc, p.userId, rows)`). So "with the seed, a buddy who is not payment-ready is still suggested" holds only while Rent a Buddy is on. The payment leg is unchanged, so G71 and G127 stay W.
 - Line 8688. The eligibility read of the gateway's Buddy search also withholds whoever is known to be under 18, by an identity check or by the date of birth on record, and withholds everybody when that cannot be read. An unknown date of birth withholds nobody.
+
+## Source review, 30 December 2026
+
+**G194 and G196.** The shared reader now retains promotion times and prevents a read started before cache invalidation from restoring the old release list. Display reads can still reuse that list for 30 seconds. Live suggestions still project eligible claims, with no label invented for an unknown value. See `artifacts/api-server/src/lib/liveClaimRead.ts:232#PROMOTED_SCOPE_TTL_MS` and `artifacts/api-server/src/lib/liveClaimRead.ts:269#promoted_at: r.promoted_at`.
+
+**G263 stays W.** The browser host mounts after the navigation stack. The app still installs the telemetry sink at `travel-buddy-standalone/app/_layout.tsx:349#<InputTelemetrySetup />`. Preloading `tr46` affects the Node test runner. Neither change establishes delivery of a production event.
+
+Shutdown now stops new retention passes and tracks those already running. The input pass still deletes by server receipt time after 90 days, independent of the collection switch. See `artifacts/api-server/src/lib/intelRetentionScheduler.ts:568#.lt("received_at", cutoff)` and `artifacts/api-server/src/lib/intelRetentionScheduler.ts:613#apiShutdown.job`.

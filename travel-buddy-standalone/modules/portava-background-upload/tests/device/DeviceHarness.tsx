@@ -19,6 +19,9 @@ const PART = 4 * 1024 * 1024;
 // padding, so the file can be built by repetition and predicted by the server.
 const CYCLE_BYTES = 753;
 const SIZE = CYCLE_BYTES * 14_000;
+// A fast USB reverse tunnel can buffer the entire multipart fixture before
+// JavaScript observes progress. Keep a larger body just for the abort check.
+const CANCEL_SIZE = SIZE * 2;
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 function cycleBase64(): string {
@@ -73,7 +76,10 @@ async function transport(lifetime: UploadLifetime): Promise<FsLike> {
 async function start(fs: FsLike, name: string, length = PART) {
   const url = await sign(name);
   const uri = `${fs.cacheDirectory}${name}.bin`;
-  await fs.writeAsStringAsync(uri, await fs.readAsStringAsync(file, { encoding: 'base64', position: 0, length }), { encoding: 'base64' });
+  const body = length === CANCEL_SIZE
+    ? cycleBase64().repeat(CANCEL_SIZE / CYCLE_BYTES)
+    : await fs.readAsStringAsync(file, { encoding: 'base64', position: 0, length });
+  await fs.writeAsStringAsync(uri, body, { encoding: 'base64' });
   const state = { sent: 0 };
   const task = fs.createUploadTask(url, uri,
     { httpMethod: 'PUT', uploadType: fs.uploadBinary, sessionType: fs.sessionBackground, headers: { 'Content-Type': 'application/octet-stream' } },
@@ -115,23 +121,21 @@ const cases: Array<[string, () => Promise<unknown>]> = [
   ['cancel from JavaScript stops the transfer and is remembered', async () => {
     const { lifetime } = session('jscancel');
     const name = `slow-jscancel-${run}`;
-    // A 4 MiB part can already be buffered by the emulator before the
-    // first progress event is handled. Cancel during a larger native write.
-    const upload = await start(await transport(lifetime), name, SIZE);
+    const upload = await start(await transport(lifetime), name, CANCEL_SIZE);
     await until(() => upload.state.sent > 0, 15_000, 'no progress event reached JavaScript');
     // Native progress can precede the first byte reaching the proxy.
     const before = await host<{ bytes: number }>('started', { name });
-    check(before.bytes > 0 && before.bytes < SIZE, 'no partial request observed before cancellation');
+    check(before.bytes > 0 && before.bytes < CANCEL_SIZE, 'no partial request observed before cancellation');
     const sent = upload.state.sent;
-    check(sent < SIZE, 'native writer already finished before cancellation');
+    check(sent < CANCEL_SIZE, 'native writer already finished before cancellation');
     lifetime.cancel();
     check((await upload.done).error, 'the cancelled upload resolved');
     await until(() => native!.wasCancelledAsync(lifetime.key), 5_000, 'the cancellation was not stored');
     const after = await host<{ aborted: boolean; complete: boolean; bytes: number; absent: boolean }>('aborted', { name, run });
-    check(!after.complete && after.bytes < SIZE, 'the server saw a complete request');
+    check(!after.complete && after.bytes < CANCEL_SIZE, 'the server saw a complete request');
     check(after.aborted, 'no client disconnect observed before the deadline');
     check(after.absent, 'Storage did not confirm that the cancelled object is absent');
-    return { sent, size: SIZE, before: before.bytes, after: after.bytes, absent: after.absent };
+    return { sent, size: CANCEL_SIZE, before: before.bytes, after: after.bytes, absent: after.absent };
   }],
   ['a replaced session stops old work and the next owner still uploads', async () => {
     const old = session('old');
@@ -206,9 +210,26 @@ async function runAll(show: (line: string) => void): Promise<void> {
   await host('done', { failed });
 }
 
+// Android can recreate the activity while the same JS runtime and upload
+// job IDs survive. Reattach the view without issuing a second set of PUTs.
+let started = false;
+let progress = ['running'];
+let renderProgress: ((lines: string[]) => void) | undefined;
+
 function DeviceHarness() {
-  const [lines, setLines] = useState<string[]>(['running']);
-  useEffect(() => { void runAll((line) => setLines((all) => [...all, line])); }, []);
+  const [lines, setLines] = useState(progress);
+  useEffect(() => {
+    renderProgress = setLines;
+    setLines(progress);
+    if (!started) {
+      started = true;
+      void runAll(line => {
+        progress = [...progress, line];
+        renderProgress?.(progress);
+      });
+    }
+    return () => { if (renderProgress === setLines) renderProgress = undefined; };
+  }, []);
   return <View style={{ flex: 1, padding: 48, backgroundColor: 'white' }}>{lines.map((line) => <Text key={line}>{line}</Text>)}</View>;
 }
 registerRootComponent(DeviceHarness);

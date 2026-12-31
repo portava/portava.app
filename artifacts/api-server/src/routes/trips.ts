@@ -31,7 +31,7 @@ import {
 import { isMissingColumnError } from "../lib/capability/schemaCapability.js";
 import { isIanaTimeZoneName } from "../domain/trips/services/tripStageAnchors.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
-import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { eventsBehindPlan, movedSign, signsOfItem } from "../server/trips/planSources.js"; import { planTimesById, planTimesForChange, planTimesForCreate, readTripZones, withPlanTime, withPlanTimes } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored, daysInTheWay } from "../domain/trips/services/PlanItemTime.js"; import { layoversAmong, overlapCounts } from "../domain/trips/policies/layoverInPlan.js"; import { leaveOutLayoverFields, refuseTakingOutLayoverRow } from "../server/trips/layoverPlanRow.js"; import { possibleDays } from "../lib/dailyBriefEngine.js"; import { withholdDecidedPlanItems, unreadPlanSources, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { asGemPlanItem, closedGemPlanItems, mayCopyGem, sentCopyId } from "../services/hiddenGems/gemPlanItems.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, refusePrivateItemChange, columnsAskedBy, mayChangeOthersPlans, clearAnchorGrantsForItem, clearAnchorGrantsForMember, addedMeanwhile, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, saveChosenPeople, readPlanItemAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer, leaveOutWithheldValues, GEMS_OF_PLAN_UNREAD } from "../server/trips/planItemAudience.js"; import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
+import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { eventsBehindPlan, movedSign, signsOfItem } from "../server/trips/planSources.js"; import { planTimesById, planTimesForChange, planTimesForCreate, readTripZones, withPlanTime, withPlanTimes } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored, daysInTheWay, storedMs } from "../domain/trips/services/PlanItemTime.js"; import { layoversAmong, overlapCounts } from "../domain/trips/policies/layoverInPlan.js"; import { leaveOutLayoverFields, refuseTakingOutLayoverRow } from "../server/trips/layoverPlanRow.js"; import { possibleDays } from "../lib/dailyBriefEngine.js"; import { withholdDecidedPlanItems, unreadPlanSources, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { asGemPlanItem, closedGemPlanItems, mayCopyGem, sentCopyId } from "../services/hiddenGems/gemPlanItems.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, refusePrivateItemChange, columnsAskedBy, mayChangeOthersPlans, clearAnchorGrantsForItem, clearAnchorGrantsForMember, addedMeanwhile, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, saveChosenPeople, readPlanItemAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer, leaveOutWithheldValues, GEMS_OF_PLAN_UNREAD } from "../server/trips/planItemAudience.js"; import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
 import { logTripActivity, findTripActivityByKey } from "../domain/trips/events/tripActivityLog.js";
 import { announceClosedSeat, openTripChatSeat, syncTripChatMembers } from "../lib/chatSync.js";
 import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js";
@@ -63,7 +63,7 @@ async function tripKernel(): Promise<SupabaseClient | null> {
   if (!sc) return null;
   return (await isTripKernelEnabled(sc)) ? sc : null;
 }
-
+import { apiShutdown } from "../lib/apiShutdown.js";
 /**
  * Explicit column list for all trip selects.
  * Intentionally avoids SELECT * so new internal columns (e.g. internal_notes,
@@ -1396,11 +1396,11 @@ router.post("/trips/:tripId/accept-invite", async (req, res) => {
     if (result.duplicate) { res.status(200).json(answer); return; }
   }
 
-  // Fire-and-forget: sync group chat membership for this trip.
-  syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed"));
-
-  // Fire-and-forget: notify trip owner their invite was accepted (#129).
-  (async () => {
+  // Keep both side effects off the response path, but include them in a drain.
+  const chatSync = syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed"));
+  void apiShutdown.track(chatSync);
+  // Notify the trip owner their invite was accepted (#129).
+  void apiShutdown.track((async () => {
     try {
       const sc2 = getServiceClient();
       if (!sc2) return;
@@ -1420,7 +1420,7 @@ router.post("/trips/:tripId/accept-invite", async (req, res) => {
         data: { type: "trip_invite_accepted", tripId },
       });
     } catch { /* best-effort */ }
-  })();
+  })());
 
   res.status(200).json(answer);
 });
@@ -2781,7 +2781,7 @@ async function editedWithKey(sc: any, edit: { tripId: string; itemId: string; us
 async function versionWithSameTime(sc: any, itemId: string, patch: { status?: string; startsAt?: string | null; endsAt?: string | null }): Promise<number | undefined> {
   if (patch.status !== "confirmed" || (patch.startsAt === undefined && patch.endsAt === undefined)) return undefined;
   const { data } = await sc.from("trip_plan_items").select("version, starts_at, ends_at").eq("id", itemId).maybeSingle();
-  const minute = (value: string | null) => (value === null ? null : Math.floor(Date.parse(value) / 60_000));
+  const minute = (value: string | null) => (value === null ? null : Math.floor((storedMs(value) ?? NaN) / 60_000));
   const same = (sent: string | null | undefined, stored: string | null) => sent === undefined || minute(sent) === minute(stored);
   return data && typeof data.version === "number" && same(patch.startsAt, data.starts_at) && same(patch.endsAt, data.ends_at) ? data.version : undefined;
 }
@@ -2792,7 +2792,7 @@ async function versionWithSameTime(sc: any, itemId: string, patch: { status?: st
  */
 function changedSince(asked: Record<string, unknown>, written: Record<string, unknown> | null, current: Record<string, unknown> | null, withheld: boolean): { changedSince?: true } {
   if (!written || !current || withheld) return {};
-  const value = (row: Record<string, unknown>, key: string) => { const v = row[key] ?? null; return (key === "starts_at" || key === "ends_at") && typeof v === "string" ? Date.parse(v) : v; };
+  const value = (row: Record<string, unknown>, key: string) => { const v = row[key] ?? null; return (key === "starts_at" || key === "ends_at") && typeof v === "string" ? (storedMs(v) ?? NaN) : v; };
   return Object.keys(asked).some((key) => key !== "updated_at" && key in written && value(written, key) !== value(current, key)) ? { changedSince: true } : {};
 }
 

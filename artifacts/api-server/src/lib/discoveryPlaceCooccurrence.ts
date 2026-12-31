@@ -33,7 +33,7 @@
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
 import { isFlagEnabled } from "./featureFlags.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ job: "PlaceCooccurrenceRebuild" });
 
 /** 3496. Read with this literal at every site (check:flag-polarity). */
@@ -178,7 +178,7 @@ export async function runPlaceCooccurrenceRebuildTick(nowMs: number = Date.now()
 
 /** Start the hourly rebuild. Returns the interval handle so tests can cancel it. */
 export function startPlaceCooccurrenceRebuildScheduler(): ReturnType<typeof setInterval> {
-  const tick = () => { runPlaceCooccurrenceRebuildTick().catch((err) => logger.warn({ err }, "PlaceCooccurrenceRebuild: tick error")); };
+  const tick = () => { apiShutdown.job(() => runPlaceCooccurrenceRebuildTick().catch((err) => logger.warn({ err }, "PlaceCooccurrenceRebuild: tick error"))); };
   const startupTimer = setTimeout(tick, STARTUP_DELAY_MS);
   const interval = setInterval(tick, PLACE_COOCCURRENCE_REBUILD_INTERVAL_MS);
   interval.unref();

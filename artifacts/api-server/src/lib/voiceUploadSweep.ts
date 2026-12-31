@@ -6,7 +6,7 @@
 import { getServiceClient } from "./supabase.js";
 import { logger } from "./logger.js";
 import { removeUnsentRecordings, type VoiceUploadPass } from "../services/telegraph/voiceUploadNotes.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const INTERVAL_MS = 60 * 60_000;
 const STARTUP_DELAY_MS = 120_000;
 
@@ -44,9 +44,9 @@ export function startVoiceUploadSweep(): void {
   if (timer !== null) return;
   const own = ++generation;
   timer = setTimeout(function tick() {
-    void runVoiceUploadSweepTick().finally(() => {
+    apiShutdown.job(() => runVoiceUploadSweepTick().finally(() => {
       if (timer !== null && own === generation) { timer = setTimeout(tick, INTERVAL_MS); timer.unref?.(); }
-    });
+    }));
   }, STARTUP_DELAY_MS);
   timer.unref?.();
 }

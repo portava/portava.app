@@ -124,6 +124,12 @@ export function createSelfHostedAdaptive(sc: SupabaseClient, config: AdaptiveCon
       if (!(await current())) throw new Error("source revoked before encoding");
       const encoded = await (options.encode ?? encodeLadder)(config, original, join(workspace, "out"), signal);
       if (Buffer.byteLength(JSON.stringify(encoded)) > 58_000) throw new Error("adaptive metadata budget exceeded");
+      // Commit renames out/ before syncing its parent. A staging scan crossing
+      // that rename would treat the missing directory as a revoked source.
+      clearInterval(guard);
+      guard = undefined;
+      if (checking) await checking;
+      if (!(await artifacts.withinBudget(workspace))) throw new Error("adaptive staging budget exceeded");
       if (!(await current())) throw new Error("source revoked before publication");
       outputDirectory = await artifacts.commit(workspace, job.source, job.token);
       if (!(await current())) throw new Error("source revoked during publication");

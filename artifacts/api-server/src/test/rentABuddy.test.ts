@@ -5726,13 +5726,14 @@ describe("ordinary exact appointment checkout", () => {
     const {stderr}=await promisify(execFile)(process.execPath,["node_modules/jest/bin/jest.js","--runInBand","--watchman=false",
       "--detectOpenHandles","--testNamePattern=carries a Compass choice","--runTestsByPath",
       "app/(rent-a-buddy)/__tests__/checkout.ageRefusal.component.test.tsx"],{
-      cwd:mobile,env:{...process.env,RAB_COMPASS_FIXTURE:JSON.stringify({base,token:FAKE_TOKEN,digest,buddyId})},
+      cwd:mobile,env:{...process.env,RAB_COMPASS_FIXTURE:JSON.stringify({base,token:FAKE_TOKEN,digest,buddyId,start})},
     });
     assert.match(stderr,/1 passed/);
     const opened=Object.values(state.bookings??{}).filter(row=>row.rab_terms_digest===digest);
     assert.equal(opened.length,1);
     assert.equal(opened[0]!.traveler_id,USER_ID);
     assert.equal(opened[0]!.buddy_id,buddyId);
+    assert.equal(opened[0]!.booking_date,APPOINTMENT_DAY);
     assert.equal(opened[0]!.reviewed_total_minor,5000);
     assert.equal(opened[0]!.rab_source_version,4);
     assert.ok(opened[0]!.rab_open_key);

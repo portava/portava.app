@@ -48,7 +48,7 @@
  */
 import { logger } from "./logger.js";
 import { getServiceClient } from "./supabase.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 /** A positive finite env float, else the default (house pattern: layoverCrewExpiryScheduler). */
 function parseEnvFloat(raw: string | undefined, def: number): number {
   const v = raw !== undefined ? parseFloat(raw) : NaN;
@@ -248,9 +248,9 @@ export function startLayoverPresenceExpiryScheduler(): void {
   );
   const generation = ++_generation;
   _timer = setTimeout(function tick() {
-    void runLayoverPresenceExpiryTick().then(() => runLayoverCheckpointExpiryTick()).finally(() => { // census-layover L159: the checkpoint phase (lib/layoverCheckpointExpirySweep.ts) runs on this tick; both ticks never reject
+    apiShutdown.job(() => runLayoverPresenceExpiryTick().then(() => runLayoverCheckpointExpiryTick()).finally(() => { // census-layover L159: the checkpoint phase (lib/layoverCheckpointExpirySweep.ts) runs on this tick; both ticks never reject
       if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, LAYOVER_PRESENCE_EXPIRY_INTERVAL_MS); _timer.unref?.(); } // a stop() during the run must not re-arm
-    });
+    }));
   }, STARTUP_DELAY_MS);
   // Housekeeping must never be the reason a process refuses to exit.
   _timer.unref?.();

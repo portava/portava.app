@@ -32,9 +32,9 @@
  * database, which is what TABLE 4's 500 ms is about. A read COUNT does not
  * become milliseconds on its own: 343 reads issued concurrently cost one round
  * trip and 343 issued in single file cost 343. The last block in this file
- * measures which — the SERIALIZED round-trip depth — by giving every fake query
- * a known latency and differencing two runs. It is still not a production
- * number, and it does not claim to be; it is the number that says what
+ * counts these rounds by releasing pending queries together. It adds the
+ * modelled latency for those rounds to process CPU time. This estimates what
+ * a page costs under the stated assumptions and shows what
  * per-round-trip latency the 500 ms target implies. See the census entry for
  * W146 for what a real-Postgres benchmark would take.
  *
@@ -574,11 +574,11 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
     _clearPromotedScopeCache();
     await get("/api/wall?mode=for_you"); // warm any per-process cache first
 
-    // CPU time with a zero-latency client: the only clock left in this test,
-    // and it only feeds the modelled figure, where it is a few ms against 500.
-    const t0 = performance.now();
+    // Scheduler waits belong in the elapsed p50/p95 above. This model adds its own latency.
+    const before = process.cpuUsage();
     const cpuRes = await get("/api/wall?mode=for_you");
-    const cpuOnly = performance.now() - t0;
+    const { user, system } = process.cpuUsage(before);
+    const cpuOnly = (user + system) / 1000; // microseconds to milliseconds
     assert.equal(cpuRes.status, 200);
 
     const counted = await countRounds("/api/wall?mode=for_you");
@@ -636,8 +636,8 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
     assert.ok(
       modelledMs <= FIRST_PAGE_TARGET_MS,
       `modelled at ${MODELLED_RTT_MS}ms per round trip the first page takes ` +
-        `${modelledMs.toFixed(0)}ms, over TABLE 4's ${FIRST_PAGE_TARGET_MS}ms — the serialized ` +
-        `depth grew to ${depth}.`,
+        `${modelledMs.toFixed(0)}ms, over TABLE 4's ${FIRST_PAGE_TARGET_MS}ms ` +
+        `(${cpuOnly.toFixed(1)}ms CPU plus ${depth} rounds).`,
     );
   });
 });

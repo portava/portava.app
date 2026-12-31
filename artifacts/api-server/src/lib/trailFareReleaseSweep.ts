@@ -18,7 +18,7 @@ import { logger } from "./logger.js";
 import { getServiceClient } from "./supabase.js";
 import { tellFareNews, tellMissedPayers } from "../domain/trips/policies/trailPaymentNotice.js";
 import { askDueCredits, readWaitingPayments, releaseDueHolds, resendDueRefunds, type TrailFareOwners } from "../services/payments/trailFareAuthority.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const INTERVAL_MS = 60_000;
 const state = { lastAttemptAt: null as string | null, lastSuccessAt: null as string | null, consecutiveFailures: 0, waiting: 0, waitingSince: null as string | null };
 export function getTrailFareReleaseStatus() { return { ...state }; }
@@ -53,9 +53,9 @@ export function startTrailFareReleaseSweep(owners: () => TrailFareOwners | undef
   if (timer) return;
   const mine = ++generation;
   const tick = () => {
-    void runTrailFareReleaseTick(owners()).finally(() => {
+    apiShutdown.job(() => runTrailFareReleaseTick(owners()).finally(() => {
       if (mine === generation) { timer = setTimeout(tick, INTERVAL_MS); timer.unref?.(); }
-    });
+    }));
   };
   timer = setTimeout(tick, INTERVAL_MS);
   timer.unref?.();

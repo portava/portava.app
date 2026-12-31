@@ -15,7 +15,7 @@
 
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger } from "./logger.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 // ─── Configuration ────────────────────────────────────────────────────────────
 
 /** Parse WEATHER_CACHE_RETENTION_HOURS. Returns 48 (default) when missing/invalid. */
@@ -110,11 +110,11 @@ export async function purgeOldWeatherCache(opts?: {
  */
 export function startWeatherCacheCleanup(): ReturnType<typeof setInterval> {
   const initialTimer = setTimeout(() => {
-    purgeOldWeatherCache().catch(() => {});
+    apiShutdown.job(() => purgeOldWeatherCache().catch(() => {}));
   }, STARTUP_DELAY_MS);
 
   const interval = setInterval(() => {
-    purgeOldWeatherCache().catch(() => {});
+    apiShutdown.job(() => purgeOldWeatherCache().catch(() => {}));
   }, CLEANUP_INTERVAL_MS);
 
   interval.unref();

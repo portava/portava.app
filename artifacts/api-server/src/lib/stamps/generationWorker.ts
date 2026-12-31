@@ -41,7 +41,7 @@ import { invalidateCatalogCache } from "./StampCatalogService.js";
 import { resolveIdentity } from "./composition/identities.js";
 import { composeStamp, templateFamilyForType, normalizeRarity } from "./composition/compositor.js";
 import { rasterizeStamp, validateHeroBuffer, validateComposedPng } from "./composition/rasterize.js";
-
+import { apiShutdown } from "../apiShutdown.js";
 const WORKER_ID = `worker-${randomUUID()}`;
 const LOCK_DURATION_MS = 5 * 60 * 1_000; // 5 min pessimistic lock
 const STORAGE_BUCKET = "stamp-artwork";
@@ -950,7 +950,7 @@ export async function runGenerationCycle(): Promise<{ processed: boolean; catalo
     return { processed: false };
   }
 
-  if (!job) return { processed: false }; // Nothing to do
+  if (!job || apiShutdown.stopping()) return { processed: false };
 
   const { id: jobId, catalog_id: catalogId } = job as any;
 
@@ -1682,9 +1682,9 @@ export function startHealthMonitorLoop(
     // Resolved per tick, not once at start: a service client that only becomes
     // available after boot is still picked up, which is why this is not hoisted.
     const db = getServiceClient() as unknown as JobHealthWriter | null;
-    runHealthMonitorTick(log, queryStampWorkerHealth, Date.now, db).catch((e) =>
+    apiShutdown.job(() => runHealthMonitorTick(log, queryStampWorkerHealth, Date.now, db).catch((e) =>
       log.warn({ err: e?.message ?? String(e) }, "stamp worker health: periodic check failed"),
-    );
+    ));
   }, intervalMs);
   // Don't keep the process alive just for the monitor
   (_monitorInterval as any).unref?.();
@@ -1712,14 +1712,14 @@ export function startWorkerLoop(intervalMs = 30_000): void {
   }));
 
   // Run immediately on start, then on interval
-  runGenerationCycle().catch((e) =>
+  apiShutdown.job(() => runGenerationCycle().catch((e) =>
     console.error(JSON.stringify({ event: "stamp.worker.cycle_error", error: errorText(e) }))
-  );
+  ));
 
   _workerInterval = setInterval(() => {
-    runGenerationCycle().catch((e) =>
+    apiShutdown.job(() => runGenerationCycle().catch((e) =>
       console.error(JSON.stringify({ event: "stamp.worker.cycle_error", error: errorText(e) }))
-    );
+    ));
   }, intervalMs);
 }
 

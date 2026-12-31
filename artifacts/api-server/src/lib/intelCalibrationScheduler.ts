@@ -32,7 +32,7 @@ import {
   type OutcomeRow,
 } from "./intelFunnelReport.js";
 import { OUTCOME_VERBS } from "./intelOutcomes.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const CALIBRATION_FLAG = "intel_calibration_report";
 const STARTUP_DELAY_MS = 8 * 60 * 1000;    // after the other intel schedulers settle
 const INTERVAL_MS = 24 * 60 * 60 * 1000;   // daily
@@ -135,9 +135,9 @@ export function startIntelCalibrationScheduler(): void {
     "IntelCalibrationScheduler scheduled (no-op until the flag is enabled)",
   );
   const generation = ++_generation; _timer = setTimeout(function tick() {
-    void runCalibrationReportPass()
+    apiShutdown.job(() => runCalibrationReportPass()
       .catch((err) => logger.warn({ err }, "calibration report pass failed"))
-      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, INTERVAL_MS); _timer.unref?.(); } });
+      .finally(() => { if (_timer !== null && generation === _generation) { _timer = setTimeout(tick, INTERVAL_MS); _timer.unref?.(); } }));
   }, STARTUP_DELAY_MS); _timer.unref?.(); // never keep a process alive for a scheduler: the server does that
 }
 

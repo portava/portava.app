@@ -4,7 +4,7 @@ import {
   type RoamDeliveryProvider,
 } from "./AssistedDelivery.js";
 import { logger } from "../../lib/logger.js";
-
+import { apiShutdown } from "../../lib/apiShutdown.js";
 type Client = NonNullable<ReturnType<typeof getServiceClient>>;
 export function inboxDelivery(client: Client): RoamDeliveryProvider {
   async function receipt(op: string, offer: string, recipient: string | null) {
@@ -60,7 +60,7 @@ export function startRoamDeliveryWorker(external?: RoamDeliveryProvider) {
       }
       const provider =
         channel === "app_inbox" ? inboxDelivery(client) : (external ?? null);
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < 16 && !apiShutdown.stopping(); i++) {
         if (
           (await dispatchRoamOffer(client, provider, deliveryChannel)) ===
           "idle"
@@ -73,8 +73,8 @@ export function startRoamDeliveryWorker(external?: RoamDeliveryProvider) {
       running = false;
     }
   }
-  const timer = setInterval(() => void poll(), 5000);
+  const timer = setInterval(() => apiShutdown.job(poll), 5000);
   timer.unref();
-  void poll();
+  apiShutdown.job(poll);
   return () => clearInterval(timer);
 }

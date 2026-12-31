@@ -23,7 +23,7 @@ import {
   type GraphRebuildReport,
 } from "../compass/CompassGraphEngine.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-
+import { apiShutdown } from "./apiShutdown.js";
 const logger = rootLogger.child({ job: "IntelligenceGraphScheduler" });
 
 const STARTUP_DELAY_MS    = 60_000;                 // 1 minute
@@ -172,11 +172,11 @@ export async function runIntelligenceGraphRebuildOnce(): Promise<SchedulerRunRes
  */
 export function startIntelligenceGraphScheduler(): ReturnType<typeof setInterval> {
   const startupTimer = setTimeout(() => {
-    runIntelligenceGraphRebuildOnce().catch(() => {});
+    apiShutdown.job(() => runIntelligenceGraphRebuildOnce().catch(() => {}));
   }, STARTUP_DELAY_MS);
 
   const interval = setInterval(() => {
-    runIntelligenceGraphRebuildOnce().catch(() => {});
+    apiShutdown.job(() => runIntelligenceGraphRebuildOnce().catch(() => {}));
   }, REBUILD_INTERVAL_MS);
 
   interval.unref();

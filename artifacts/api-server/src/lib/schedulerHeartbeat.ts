@@ -59,7 +59,7 @@
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger } from "./logger.js";
 import { Sentry } from "./sentry.js";
-
+import { apiShutdown } from "./apiShutdown.js";
 /** The `public.job_health` key this file owns. */
 export const JOB_KEY = "scheduler_heartbeat";
 
@@ -263,11 +263,11 @@ export function startSchedulerHeartbeat(opts: { client?: any; intervalMs?: numbe
   _status.bootAt = new Date().toISOString();
   const intervalMs = opts.intervalMs ?? HEARTBEAT_INTERVAL_MS;
   _client = opts.client;
-  _ready = (async () => {
+  _ready = apiShutdown.track((async () => {
     await hydrateSchedulerHeartbeat(opts.client);
-    await runSchedulerHeartbeat(opts.client);
-  })();
-  _timer = setInterval(() => { void runSchedulerHeartbeat(opts.client); }, intervalMs);
+    if (!apiShutdown.stopping()) await runSchedulerHeartbeat(opts.client);
+  })());
+  _timer = setInterval(() => { apiShutdown.job(() => runSchedulerHeartbeat(opts.client)); }, intervalMs);
   if (typeof _timer.unref === "function") _timer.unref();
   logger.info({ job: JOB_KEY, intervalMs }, "schedulerHeartbeat: started");
 }
