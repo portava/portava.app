@@ -24,7 +24,7 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { toggleSave, _setTestStorage } from '../../../services/discoveryBookmarks.ts';
+import { removeSavedFromList, toggleSave, _setTestStorage } from '../../../services/discoveryBookmarks.ts';
 import {
   categoryStorageKey,
   saveCategoryFilter,
@@ -92,6 +92,24 @@ describe('mid-session removal — effectiveCategory resets to null (All)', () =>
     _setTestStorage(storage);
   });
 
+  it('the trip strip clears only the removed category after its last pin disappears', async () => {
+    const places = [
+      makePlace('a', 'Restaurants'), makePlace('b', 'Restaurants'),
+      makePlace('unmapped', 'Restaurants', false), makePlace('park', 'Parks'), makePlace('museum', 'Museums'),
+    ];
+    storage.store.set(BOOKMARKS_KEY, JSON.stringify(places));
+    storage.store.set(TRIP_FILTER_KEY, 'Restaurants');
+    storage.store.set(categoryStorageKey('other-trip'), 'Restaurants');
+    await removeSavedFromList('a', TRIP_ID);
+    assert.equal(storage.store.get(TRIP_FILTER_KEY), 'Restaurants');
+    await removeSavedFromList('b', TRIP_ID);
+    assert.equal(await readRawCategoryFilter(storage, TRIP_FILTER_KEY), null);
+    assert.equal(storage.store.get(categoryStorageKey('other-trip')), 'Restaurants');
+    storage.store.set(TRIP_FILTER_KEY, 'Parks');
+    await removeSavedFromList('museum', TRIP_ID);
+    assert.equal(storage.store.get(TRIP_FILTER_KEY), 'Parks');
+  });
+
   it('removing the last place in the active category yields effectiveCategory=null', async () => {
     // Arrange: two places — one "Restaurants", one "food"
     const restaurantPlace = makePlace('r-1', 'Restaurants');
@@ -111,6 +129,8 @@ describe('mid-session removal — effectiveCategory resets to null (All)', () =>
     // Act: user removes the last "Restaurants" place
     // (useTripSavedPlaces.toggle calls toggleSave(place, tripId))
     await toggleSave(restaurantPlace, TRIP_ID);
+
+    assert.equal(await readRawCategoryFilter(storage, TRIP_FILTER_KEY), null);
 
     // The remaining list after removal
     const remaining = [foodPlace];

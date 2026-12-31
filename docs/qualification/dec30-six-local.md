@@ -149,9 +149,8 @@ changes affect test registration and fixtures only.
 Separate native runs passed 16 JVM tests, seven Swift policy fixtures, 23
 AVFoundation cases and 11 Rust tests. The video core compiled against both iOS
 SDKs. A fresh Android 36 emulator passed three nearby, six upload and three
-video tests. The module harnesses repeated 13 of the JVM cases. The full
-installed-app and Maestro device flows remain outside this review. Neither
-phone was used.
+video tests. The module harnesses repeated 13 of the JVM cases. That emulator review did
+not cover the installed app or Maestro. The Android follow-up below covers both.
 
 The local inventory is `.local/dec30/standalone-review/all-standalone.tsv`.
 The same folder holds the test logs and verification scripts. Census logs
@@ -177,6 +176,43 @@ server were stopped after the run.
 
 Local evidence is in `.local/dec30/openmls-review/instrumentation.log` and
 `.local/dec30/openmls-review/verified.json`. Census logs use `openmls-final-`.
+
+### Galaxy A16 follow-up, 31 December
+
+The Galaxy A16 ran Android 17, API 37, on ARM64. Each test used its own
+temporary Android package. The app already installed on the phone kept its
+package and data. The checkout supplied all three Expo entries and their
+assets. The native runtime came from the checksum-verified 29 December QA
+APK. Its Android upload sources matched the checkout. The test packages
+contained the upload service, Expo bridge, React Native and OpenMLS libraries.
+This run reused the native runtime and did not run Gradle's full release build.
+
+| Check | Result |
+| --- | --- |
+| [Production entry](../../travel-buddy-standalone/modules/portava-background-upload/tests/device/smoke-app.sh) | The full bundle started JavaScript on a cold launch. The same process survived 30 seconds with no crash. |
+| [Device harness](../../travel-buddy-standalone/modules/portava-background-upload/tests/device/DeviceHarness.tsx) | All six cases passed together against local Supabase Storage 1.84.19 and PostgreSQL 17. The tests compared all three parts, rejected a different origin, verified JavaScript and notification cancellation, replaced an upload session and checked completion after Home. |
+| [Maestro](../../travel-buddy-standalone/e2e/maestro/saved_places_filter_reset.yaml) | The real trip saved-places section and map ran inside a two-screen Expo Router fixture. The selected category survived reopening. Removing its only pin reset the selection and cleared the stored preference. The flow checked the result after another remount. |
+
+The proxy received 3,923,968 more bytes while the launcher had focus, then
+verified the stored 4 MiB part. In the cancellation check, the connection
+closed before the 21,084,000-byte body finished. The Storage listing contained
+the three control parts and no cancelled object. The larger cancellation body
+keeps a USB tunnel from buffering the entire transfer before the first progress
+callback. The harness also preserves a single run across activity remounts.
+
+For another hardware run, use separate QA application IDs under
+`com.passporttravelbuddy.qual` with the original Java namespace. The three
+suffixes are `full`, `upload` and `maestro`. Use the CI localhost settings and
+a localhost-only certificate in the upload package. The smoke script accepts
+`-` as its APK argument for an installed QA build. Set `UPLOAD_PREINSTALLED=1`
+for the upload runner and `STORAGE_DIRECT=1` when serving Storage without a
+gateway. The [Maestro entry](../../travel-buddy-standalone/e2e/maestro/SavedPlacesHarness.tsx)
+checks its native application ID before mounting the synthetic trip. This
+flow covers the trip section with local data. Account sign-in and a live
+crew sync are outside its scope.
+
+Evidence is under `.local/dec30/android-full/`. The census logs have the
+prefix `android-full-final-`.
 
 ### Supplemental database tests
 

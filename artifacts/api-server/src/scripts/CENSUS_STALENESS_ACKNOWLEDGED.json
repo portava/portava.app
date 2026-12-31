@@ -6743,7 +6743,8 @@
         "travel-buddy-standalone/app/trip/[id].tsx": "866ff9294491fbab542a6ba5b3e64ddda9b770ec",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.scrollArchitecture.component.test.tsx": "09846aab7fd4430bdfacbbefe87b8da7e7845a3d",
         "artifacts/api-server/src/routes/compass.ts": "6ef197904caeabd4cbaf901312d4f456b104efbf",
-        "travel-buddy-standalone/src/components/TripPage.tsx": "5881aae316df87266f2e6bcc4765b621ec5db5b7",
+        "travel-buddy-standalone/src/components/TripPage.tsx": "0419c5f846355b76794acc1d9a402b48feb89647",
+        "travel-buddy-standalone/src/services/discoveryBookmarks.ts": "0914eb7b4d77f965d01b1d06ec22f4f684737283",
         "travel-buddy-standalone/src/services/compass.ts": "a7fb21fb054618edb5c564fd17e79b2903274da9",
         "artifacts/api-server/src/test/db/discoveryLegacyCases.ts": "2b5e1319a57918a61eedc382d0156d1b2cde7be7",
         "artifacts/api-server/src/test/db/layoverStoredCohortDb.ts": "86c4bdb6073b0b911a28453f943f82dac4b24ddf",
@@ -7594,7 +7595,8 @@
       "reviewDec30EventRollback": "The local event and meetup fixture applies 4500 on its private clone and records its SHA-256 receipt before reversing 4500 then 4480. An existing mismatched receipt still blocks rollback. No production migration, source uniqueness rule or verdict changed.",
       "reviewDec30TelegraphRollback": "The private Telegraph fixtures restore the 4476 host function by applying 4499 with its SQL checksum and rolling it back first. Rollback order tests verify receipt removal and refusal of a conflicting checksum. Only test setup and coverage changed. Trip behavior and grades are unchanged.",
       "reviewDec30PlanTime": "Reviews of the plan edit route and the trip decision tests cover duplicate edits and same-time confirmation when the server uses a different time zone from PostgreSQL. The route uses the shared stored-time reader. Withheld responses and the limits of the legacy audit path are unchanged.",
-      "reviewDec30CompassCheckout": "The Compass replay passes the appointment start to the checkout fixture and checks the stored booking date. The TR133 trip window cases and the booking route are unchanged. The connected replay and all 242 tests in rentABuddy.test.ts passed."
+      "reviewDec30CompassCheckout": "The Compass replay passes the appointment start to the checkout fixture and checks the stored booking date. The TR133 trip window cases and the booking route are unchanged. The connected replay and all 242 tests in rentABuddy.test.ts passed.",
+      "reviewDec31AndroidMap": "TR25 stays C. TripSavedPlacesSection opens the native map for mappable saves and scopes its filter to the trip. The Galaxy flow verified a persisted selection and its removal after the final restaurant pin disappeared. WP10-D1 merge and ownership rules are unchanged."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

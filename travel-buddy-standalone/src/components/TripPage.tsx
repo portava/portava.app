@@ -2,7 +2,10 @@ import { codeWords } from '../lib/codeWords.ts';
 import { ImagePressable } from './ui/ImagePressable.tsx';
 import { compassPlaceRoute } from '../hooks/compass/useCompassCards.ts'; import { showAlert } from '../lib/showAlert.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
 import React, { useState, useEffect, useCallback, useRef, Component, type ErrorInfo, type ReactNode } from 'react';
-import { View, Text, Image, Pressable, ScrollView, StyleSheet, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, Image, Pressable, ScrollView, StyleSheet, Alert, ActivityIndicator, Modal, Platform } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { SavedPlacesMapView } from './SavedPlacesMapView';
+import { openDirectionsTo } from '../lib/maps.ts';
 import { Avatar } from './ui/Avatar.tsx';
 import { CachedImage } from './CachedImage.tsx';
 import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx';
@@ -331,6 +334,10 @@ export function SavedIdeas({ ideas }: { ideas: SavedIdea[]; tripId: string }) {
 export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
   const { places, loading, error: placesError, remove, isRemoving, clearAll, syncLabel } = useTripSavedPlaces(tripId); const isOwner = useOwnsTripOfCrewSaves(tripId, places); // WP-10: syncLabel says when this is not the whole trip list
 
+  const [showMap, setShowMap] = useState(false);
+  const closeMap = () => setShowMap(false);
+  const canMap = Platform.OS !== 'web' && places.some(p => p.lat != null && p.lng != null);
+
   const handleClearAll = () => {
     Alert.alert(
       'Clear all saved places?',
@@ -357,6 +364,29 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
         onViewAll={places.length > 0 ? () => router.push('/saved') : undefined}
         onClearAll={places.length > 0 ? handleClearAll : undefined}
       />
+      {canMap && !loading && !placesError && (
+        <Pressable accessibilityRole="button" style={tsp.mapButton} onPress={() => setShowMap(true)}>
+          <MapIcon size={16} color={color.signal} />
+          <Text style={tsp.mapLabel}>Wishlist Map</Text>
+        </Pressable>
+      )}
+      {showMap && (
+        <Modal visible onRequestClose={closeMap} animationType="slide">
+          <SafeAreaView style={tsp.mapScreen}>
+            <Pressable accessibilityRole="button" style={tsp.mapButton} onPress={closeMap}>
+              <Text style={tsp.mapLabel}>Back</Text>
+            </Pressable>
+            <SavedPlacesMapView
+              key={tripId}
+              listId={tripId}
+              places={places}
+              onPlanRoute={place => {
+                if (place.lat != null && place.lng != null) openDirectionsTo(place.lat, place.lng);
+              }}
+            />
+          </SafeAreaView>
+        </Modal>
+      )}
       {loading ? (
         <View style={tsp.center}>
           <ActivityIndicator size="small" color={color.signal} />
@@ -426,6 +456,12 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
 }
 
 const tsp = StyleSheet.create({
+  mapScreen: { flex: 1, backgroundColor: color.paperRaised },
+  mapButton: {
+    flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center',
+    gap: space.sm, minHeight: 44, paddingHorizontal: space.lg,
+  },
+  mapLabel: { ...t.bodyStrong, color: color.signal },
   center: {
     height: 60,
     alignItems: 'center',

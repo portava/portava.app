@@ -123,7 +123,7 @@ function CalloutCard({ place, onPlanRoute, onDismiss }: CalloutCardProps) {
           <X size={16} color={color.mute} />
         </Pressable>
       </View>
-      <Pressable style={card.routeBtn} onPress={onPlanRoute}>
+      <Pressable accessibilityRole="link" style={card.routeBtn} onPress={onPlanRoute}>
         <Route size={13} color="#fff" />
         <Text style={card.routeBtnText}>Plan route</Text>
       </Pressable>
@@ -219,6 +219,8 @@ function CategoryChips({ categories, counts, totalCount, selected, onSelect }: C
     >
       <Pressable
         testID="map-chip-all"
+        accessibilityRole="button"
+        accessibilityState={{ selected: selected === null }}
         accessibilityLabel={`All, ${totalCount} places`}
         style={[chips.chip, selected === null && chips.active]}
         onPress={() => onSelect(null)}
@@ -234,6 +236,8 @@ function CategoryChips({ categories, counts, totalCount, selected, onSelect }: C
           <Pressable
             key={cat}
             testID={`map-chip-${cat}`}
+            accessibilityRole="button"
+            accessibilityState={{ selected: selected === cat }}
             accessibilityLabel={`${label}, ${count} places`}
             style={[chips.chip, selected === cat && chips.active]}
             onPress={() => onSelect(cat)}

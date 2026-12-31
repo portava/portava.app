@@ -629,7 +629,7 @@ ids named in that row; each id remains individually addressable.
 | TR6 | Trips owns history (immutable domain events, decisions, snapshots, replay references, durable outcomes) | **N** | No events (§4.2), no decision ledger (§21.2), no snapshots (§22.1), no replay (§22.2), no outcomes (§20.1). `trip_activity_log` (`0079_trip_sub_tables.sql:240-247`) is a best-effort audit line, not domain history — see TR58. |
 | TR7 | Trips does not become a booking engine | **C** | `0172_trip_reservations.sql:1-6` stores references and operational facts only; no payment column, no provider API, no inventory. The nearest booking system is Rent-a-Buddy and it is a separate domain. |
 | TR8 | Trips does not become a payment ledger | **C** | `trip_budget` (`0079`) holds planned amounts; `0183_budget_fx_conversion.sql` converts currency for display. No ledger, no transaction table, no settlement. |
-| TR9 | Trips does not become a generic messaging system | **C** | `app/trip/chat.tsx` routes into the existing Telegraph/messaging domain (`src/services/messaging.ts` `openTripChat`, used at `travel-buddy-standalone/src/components/TripPage.tsx:217#openTripChat`); Trips stores no messages. |
+| TR9 | Trips does not become a generic messaging system | **C** | `app/trip/chat.tsx` routes into the existing Telegraph/messaging domain (`src/services/messaging.ts` `openTripChat`, used at `travel-buddy-standalone/src/components/TripPage.tsx:220#openTripChat`); Trips stores no messages. |
 | TR10 | Trips does not become a global location tracker | **C** | `domain/trips/services/tripCrewLocation.ts:1-16` — all three live-share choices withhold exact coordinates even with hotel blur off (`:309#resolveExactCoords` `resolveExactCoords`); ghost mode is absolute (`:214-215#TRIP_PRESENCE_GHOST`); the whole surface is behind `trip_crew_map_enabled`, seeded false (`0041_trip_crew_location.sql:63`). |
 | TR11 | Specialist domains retain ownership of regulated or sensitive state | **C** | Safety lives in `services/safeReturn/` with its own tables (`0167_safety_ddl_reconcile.sql:21`), documents in `trip_documents`, identity in `services/identityVerification/`, payments outside Trips entirely. Trips references, it does not absorb. |
 
@@ -913,7 +913,7 @@ Compass programme.
 | TR219 | §12.2 …may not mutate shared commitments without the command/policy path | **C** | `CompassTools.ts:37#add_to_trip` — *"`add_to_trip` proposes only. The server holds the proposal; nothing is [written]"*; `compass/CompassTools.ts:644#add_to_trip only creates a PENDING PROPOSAL.` *"never claim the item was added."* |
 | TR220 | §12.3 Calculate value-of-information before asking the traveller | **N** | No VOI computation. `CompassTools.ts:239-243` instructs the model to call tools rather than guess; nothing scores whether a question would change feasibility, authorization, cost or recommendation quality. |
 | TR221 | §12.3 Known low-impact uncertainty remains represented as uncertainty rather than becoming questionnaire friction | **W** | The *representation* exists in one place — `trip_reservations.extraction_confidence` (`0172:24`) plus the `pending_confirm` state (`:26-27`) keep an uncertain import uncertain instead of interrogating the user. Nowhere else in the trip domain is uncertainty a value. |
-| TR222 | §12.4 Trips remains operational without Compass | **C** | Structurally: every trip route is registered independently (`routes/index.ts:148,176,255-258`) and none imports the Compass engine; `src/test/tripsHostingDegraded.test.ts` exercises the degraded path. The client's Compass brief is an optional section of `TripPage` (`travel-buddy-standalone/src/components/TripPage.tsx:833#fetchCompassTripBrief({ tripId`), not a dependency. |
+| TR222 | §12.4 Trips remains operational without Compass | **C** | Structurally: every trip route is registered independently (`routes/index.ts:148,176,255-258`) and none imports the Compass engine; `src/test/tripsHostingDegraded.test.ts` exercises the degraded path. The client's Compass brief is an optional section of `TripPage` (`travel-buddy-standalone/src/components/TripPage.tsx:869#fetchCompassTripBrief({ tripId`), not a dependency. |
 | TR223 | §12.4 Today, commitments, route chains, confirmed plans, crew state, safety state and notifications are deterministic services/projections; AI is not a safety dependency | **W** | The safety half is clean — `services/safeReturn/` has no AI dependency, and `NotificationRouter` dispatches deterministically. The rest is deterministic mostly because it does not exist (Today, commitments, route chains). And one input is not deterministic: `routes/tripDraft.ts:69` `POST /trips/draft-from-text` and `routes/tripReservations.ts:118` `POST /trips/:tripId/reservations/import` are LLM extractions — both correctly land in a `pending_confirm` state that requires an explicit human confirm (`0172:1-6`), which is why this is W and not a violation. |
 
 ### §13 Experience Compiler and Opportunity Engine
@@ -6456,7 +6456,7 @@ production flag (`0041:63`).
   (`travel-buddy-standalone/src/components/trip/TripReadinessCard.tsx:148#function ExplanationHeader(`),
   each category row carries its `because`, and the trip hero's semicircle
   ring — "Trip Progress · 70 %", fed by the same number — is the headline
-  and the seven checks (`travel-buddy-standalone/src/components/TripPage.tsx:110#testID="trip-hero-readiness"`).
+  and the seven checks (`travel-buddy-standalone/src/components/TripPage.tsx:113#testID="trip-hero-readiness"`).
   An older server that sends no explanation gets the counts and the rows;
   the client does not write a sentence the server did not.
 - **Also in this commit — §53's 2795, corrected on the chain.** CI's
@@ -6629,7 +6629,7 @@ rows stay W with the reason narrowed to the gate alone.
   therefore never withheld, and returns the reading
   (`routes/compass.ts:4791#attention: attentionOnTheWire(tripAttention, attentionWithheld)`);
   the client shows it as read — one line, even with nothing left to show
-  (`travel-buddy-standalone/src/components/TripPage.tsx:865#testID="compass-brief-attention"`).
+  (`travel-buddy-standalone/src/components/TripPage.tsx:901#testID="compass-brief-attention"`).
   Tests through `executeCompassTool` with the health fixture's open regroup
   (`test/tripCompassAttention.test.ts:102#describe("search_places under the §17.2 switch"`):
   the pharmacy offered and the bar withheld under SAFETY_EVENT, both offered
@@ -9421,7 +9421,7 @@ its foot.
 
   The device is read BEFORE `listSaved()`, because that call replaces the device
   list with /api/wishlist's
-  (`travel-buddy-standalone/src/services/discoveryBookmarks.ts:566#export async function listLocalSaved`).
+  (`travel-buddy-standalone/src/services/discoveryBookmarks.ts:574#export async function listLocalSaved`).
   No save is lost.
 - **WP10-D2 — one idempotency key per user intent.** Ballots, approvals and
   lifecycle actions each mint a key per tap or confirmation and reuse it only to
@@ -12094,3 +12094,17 @@ Pulse keeps the source class and halves the reported confidence only for a confl
 **Evidence and limits.** The four local suites for live claim gates, signals, Pulse and opportunities passed 127 tests with none skipped. The projection fixtures now explicitly release the test scopes (`artifacts/api-server/src/test/tripPulseProjection.test.ts:35#const RELEASED` and `artifacts/api-server/src/test/tripOpportunityProjection.test.ts:48#const RELEASED`). The membership and deletion suites register chat threads for removal before accounts. The shared test helper restores flags even if an earlier cleanup step fails. The offline authorization fixtures check expected policy expressions. Neither establishes deployed policy or migration state. On original 4485, Buddy administration defers a same-status change that could misdate a notice. TR133's trip window checks still pass. In a separate Compass checkout replay, the app selected a fixed date while the API offered a different day. The test now passes the offer's start to the app and checks the date on both the request and the stored booking. The booking route is unchanged. Unread counts now use a cancellable, owner-bound request and handle access denials even with an empty response body. This changes no trip permissions.
 
 The inventory now counts **114** service and library modules with the addition of `TripLiveClaims`. It still lists 32 kernel issuer files and 85 direct write paths. No grades change. The tally remains 451 = 336 C / 113 W / 2 N / 0 X.
+
+## Source review, 31 December 2026
+
+**TR25 and WP10-D1.** The native trip detail page now opens Wishlist Map from
+Saved Places when at least one place has coordinates. It passes the trip ID to
+the map. Removing the last pin in the selected category clears that trip's saved
+filter. Another pin in that category keeps it active. A place without coordinates
+does not supply a pin. See `travel-buddy-standalone/src/components/TripPage.tsx:381#listId={tripId}`
+and `travel-buddy-standalone/src/services/discoveryBookmarks.ts:309#async function expireRemovedFilter`.
+
+The Android flow verified selection, removal and persistence after reopening a
+synthetic trip. The device and server merge rules, crew permissions and stored
+saved-place records retain their existing semantics. TR25 stays C. The tally
+remains 451 = 336 C / 113 W / 2 N / 0 X.

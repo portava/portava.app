@@ -25,7 +25,6 @@ const NOT_DRAWN = [
   'src/components/PostcardTile.tsx',
   'src/components/RealPostsList.tsx',
   'src/components/ReportPostSheet.tsx',
-  'src/components/SavedPlacesMapView.tsx',
   'src/components/StoriesStrip.tsx',
   'src/components/TelegraphActivityInviteCard.tsx',
   'src/components/TravelerRow.tsx',
