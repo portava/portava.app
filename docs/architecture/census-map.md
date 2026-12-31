@@ -292,7 +292,7 @@ census scores 80.2 % correct rather than ~96 %:
 writer attribution **INCOMPLETE** and says it errs toward silence: a dynamic
 `.from(expr)` anywhere makes the whole map unreliable, and `checkProductionDrift.ts:162-167`
 records that the script *cannot see write-only tables at all*
-(`intel_presence_verifications` is written at `IntelCaptureService.ts:304` and
+(`intel_presence_verifications` is written at `IntelCaptureService.ts:354` and
 read by nothing, invisible to the checker). **A `from("table")` grep misses
 variable and RPC access.** Every "nothing produces X" verdict below was reached
 by reading the producer module, not by grepping a table name.
@@ -507,7 +507,7 @@ it can run in production: all four tables are absent** (`scripts/checkProduction
 | M93 | Group-scoped | **W** | Same migration `2219_locate_friends_sessions.sql:163#unrepresentable`; `src/stores/mapStore.tsx:101#LOCATE_FRIENDS:` refuses the mode without a scope *(repointed 2026-09-14 from lines 66-70, the prop's doc comment)*. Table absent — see M7. |
 | M94 | Temporary and auto-expiring | **W** | `2219_locate_friends_sessions.sql:83#expires_at` is NOT NULL with no default and `:105#interval` CHECK-bounds it to 12 h; expiry is re-enforced on every read so a stalled sweep cannot serve an expired session (`:118#CHECK-bounded`). `src/features/map/presence/locateFriends.ts:490#MAX_SESSION_MS`. Table absent — see M7. |
 | M95 | No public friend tracking | C ⌀ | `lib/locateFriendsSession.ts:111` — *"no `public` member, and adding one would be the §37 non-goal in a single [line]"*; migration `2219:310` "No public read path". Holds vacuously in production, where there is no path at all. |
-| M96 | UI states: Nearby ~40-80 m, Last seen 3m ago, Checkpoint: Food Court | C | `locateFriends.ts:103-116` `PROXIMITY_BUCKETS` + `PROXIMITY_BUCKET_RANGE`; `:435` `APPROXIMATE_DISTANCE_LADDER = [0,40,80,150,300,600,1200]` — the spec's own "~40-80m". Pure client formatting. |
+| M96 | UI states: Nearby ~40-80 m, Last seen 3m ago, Checkpoint: Food Court | C | `travel-buddy-standalone/src/features/map/presence/locateFriends.ts:103-116` `PROXIMITY_BUCKETS` + `PROXIMITY_BUCKET_RANGE`; `:435` `APPROXIMATE_DISTANCE_LADDER = [0,40,80,150,300,600,1200]` — the spec's own "~40-80m". Pure client formatting. |
 
 ### §13 Intent Mode (6)
 
@@ -623,10 +623,10 @@ open**. These verdicts describe code that is correct and would run.
 | --- | --- | --- | --- |
 | M153 | Observation | C | `services/intel/IntelCaptureService.ts` `writeObservation`. |
 | M154 | Evidence | C | `lib/intelEvidenceCapture.ts`; `intel_evidence.observation_id NOT NULL`. |
-| M155 | Claim | C | `IntelCaptureService.proposeClaim`, `:510-523`. |
+| M155 | Claim | C | `IntelCaptureService.proposeClaim`, `:684`. |
 | M156 | Confidence | C | `lib/confidenceScore.ts`; banded by `lib/intelContracts.ts`. |
 | M157 | Freshness | C | `lib/freshnessPolicy.ts`, per claim_type TTL; consumed at `lib/mapObjects.ts:135-146`. |
-| M158 | Correction / Contradiction | C | `IntelCaptureService.ts:603-612` — a correction supersedes the prior claim and emits `intel.correction.invalidation.completed` for the keys it expired; `lib/intelConflict.ts`. |
+| M158 | Correction / Contradiction | C | `IntelCaptureService.ts:888-962` — a correction supersedes the prior claim and emits `intel.correction.invalidation.completed` for the keys it expired; `lib/intelConflict.ts`. |
 | M159 | Projected Map State | C | `lib/intelProjection.ts` → `lib/mapProjection.ts:703#applyLiveClaims`. *(Repointed 2026-09-14 from line 676; `lib/intelProjection.ts` is the Sensing lane's and is cited, not touched, here.)* |
 
 ### §22 Map Contributions (11)

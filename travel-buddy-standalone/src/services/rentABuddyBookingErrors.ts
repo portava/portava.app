@@ -218,7 +218,7 @@ export function bookingFailureCode(body: unknown, status: number): string {
 
 // A booking that exists already has a private meeting place, and no page can change it there. The checkout, where another
 // place can be chosen, has its own words for both codes (REQUEST_REFUSED_COPY).
-const PRIVATE_PLACE_KEPT = "The meeting place of this booking isn't public, so this can't go ahead. The place can't be changed here. It takes a new request with a public place, such as a hotel lobby, an airport or a café.";
+const PRIVATE_PLACE_KEPT = "The meeting place of this booking isn't public, so this can't go ahead. The place can't be changed here. It takes a new request with a public place, such as a hotel lobby, an airport or a café."; /** To the Buddy, wherever something of theirs would become bookable. There is no page in the app for it, so none is named. */ const PAYOUTS_MISSING = "Travellers can't book you yet, because your payouts aren't set up and verified. Until they are, you can't send offers, open packages for booking or show as available now. The app has no page for setting up payouts yet, so there is nothing for you to do here at the moment.";
 
 /** The way on is a new request, with another meeting place. */
 export function needsAnotherPlace(code: string | null | undefined): boolean {
@@ -228,8 +228,8 @@ export function needsAnotherPlace(code: string | null | undefined): boolean {
 const BOOKING_FAILURE_COPY: Record<string, string> = {
   invalid_location: PRIVATE_PLACE_KEPT,
   public_meetup_required: PRIVATE_PLACE_KEPT,
-  rescue_review_required: 'Nothing was cancelled. The reported delay needs to be resolved before you can cancel.',
-  cancel_refused: 'Nothing was cancelled. Check the updated booking before trying again.',
+  rescue_review_required: 'Nothing was cancelled. The reported delay needs to be resolved before you can cancel.', payout_setup_required: PAYOUTS_MISSING, payout_status_unavailable: "We couldn't check whether your payouts are set up, so this didn't go through. Please try again in a moment.",
+  cancel_refused: 'Nothing was cancelled. Check the updated booking before trying again.', payment_verification_unavailable: "We couldn't finish the checks for this booking, so it wasn't made. Please try again in a moment.",
   no_answer: 'Rumazi did not answer, so this may or may not have gone through. Check it here before you try again.', unauthenticated: 'Could not check your sign-in, so nothing was changed. Please try again.',
   booking_start_blocked: 'Check the payment status and resolve any pending booking changes before starting.',
   booking_no_show_blocked: 'Resolve the pending booking change before reporting a no-show.',
@@ -361,7 +361,7 @@ const REQUEST_REFUSED_COPY: Record<string, string> = {
   duration_exceeded: "That's more hours than this Buddy can take in one booking for now. Choose a shorter time.",
   invalid_group_size: "That's more people than this Buddy can take. Choose a smaller group.",
   group_bookings_unavailable: "Bookings for a group aren't open yet. You can book for one person.",
-  buddy_unavailable: "This Buddy isn't taking bookings at the moment. You can choose another one.",
+  buddy_unavailable: "This Buddy can't be booked at the moment. You can choose another one.",
   category_not_approved: "This Buddy can't take bookings of this kind yet. Choose another kind of help, or another Buddy.",
   category_not_available: "Bookings of this kind aren't open yet. Choose another kind of help.",
   nightlife_disabled: "Nightlife bookings aren't open yet. Choose another kind of help.",
@@ -406,3 +406,36 @@ const REQUEST_REFUSED_COPY: Record<string, string> = {
   beta_access_required: 'Rent a Buddy is only open by invitation at the moment.',
   admin_only: "Rent a Buddy isn't open yet.",
 };
+
+/**
+ * A posted request, or a search for an appointment, names no Buddy yet. The server refuses it with the codes of a booking where
+ * no booking could follow. These are the words where those of a booking would not be true.
+ */
+const WISH_REFUSED_COPY: Record<string, string> = {
+  access_limited: 'Your account has a limit that this goes over. The limit can be about booking at all, the length of a booking or nightlife. If you think this is wrong, contact support.',
+  age_requirement: "You don't meet the age requirement for Rent a Buddy bookings here.",
+  age_verification_unavailable: "We couldn't check your age just now. Please try again in a moment.",
+  globally_paused: 'Rent a Buddy bookings are paused at the moment. Nothing is wrong with what you entered. Please check back soon.',
+  offers_unavailable: "Booking from an offer isn't open yet, so a request can't lead to a booking.",
+  restrictions_unavailable: "We couldn't check whether Rent a Buddy is open here. Please try again in a moment.",
+};
+
+/** Why a posted request or a search for an appointment was not stored: title, text and, where one helps, the page that clears it. */
+export function wishRefused(res: { error?: string; gate?: string }, fallback?: string): { title: string; body: string; action: BookingRefusalAction | null } {
+  const stopped = res.error === 'feature_disabled' && !!res.gate && res.gate !== 'rent_buddy_enabled', code = stopped ? 'globally_paused' : res.error; // an emergency stop, not "not ready yet"
+  const said = (code && (WISH_REFUSED_COPY[code] ?? REQUEST_REFUSED_COPY[code])) || bookingErrorCopy(code, fallback);
+  return { title: 'Request not posted', body: `${said} What you entered is still here.`, action: bookingRefusalAction(code) };
+}
+
+/** What an alert says when an application to become a Buddy was not taken. */
+export function applicationNotice(res: Parameters<typeof noReply>[0]): [string, string] {
+  if (res.error === 'age_requirement') return ['Only from 18', 'Only people aged 18 and over can become a Buddy, so this was not sent. If you think this is wrong, contact support.'];
+  if (res.error === 'age_verification_unavailable') return ['Could not submit', "We couldn't check your age just now, so this was not sent. Please try again in a moment."];
+  return changeNotice(res, 'Could not submit', 'Please try again.', REPEAT_IS_SAFE);
+}
+
+/** The page with all availability settings: the weekly times are saved on their own, and "available now" holds back the rest of the page. Null: something else. */
+export function notAvailableNow(code: string | null | undefined): [string, string] | null {
+  return code !== 'payout_setup_required' && code !== 'payout_status_unavailable' ? null
+    : ['Not switched on', `${bookingErrorCopy(code)} Your weekly times were saved. The other settings on this page were not: ${code === 'payout_setup_required' ? 'the switch is off again, so save once more to keep them' : 'save again to keep them'}.`];
+}

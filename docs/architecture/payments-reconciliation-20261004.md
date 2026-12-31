@@ -208,7 +208,7 @@ It imports nothing, and no ledger module imports it.
 | Switch | Kind | State | Where |
 |---|---|---|---|
 | `creator_attribution_enabled` | DB flag | **FALSE** | `2922:60` |
-| `rent_buddy_enabled` | DB flag | **FALSE** | `artifacts/api-server/src/migrations/2210_rent_buddy_default_off.sql:30#rent_buddy_enabled` |
+| `rent_buddy_enabled` | DB flag | **FALSE** as seeded (Corrected 2026-12-30: an operator can turn it on) | `artifacts/api-server/src/migrations/2210_rent_buddy_default_off.sql:30#rent_buddy_enabled` |
 | `rent_buddy_allow_bookings_without_kyc` | DB flag | **FALSE** | `2074`, `2085` |
 | `budget_fx_conversion_enabled` | DB flag | **FALSE** | `0183` |
 | `PAYMENTS_ALLOW_LIVE` | env | unset ⇒ live refused | `artifacts/api-server/src/lib/paymentsMode.ts:101#NodeJS.ProcessEnv` |
@@ -293,7 +293,7 @@ decision; nothing implements it.**
 - **No deposit — CONTRADICTED in code.** A booking in `deposit_plus_cash` mode still computes a
   30 % deposit from a hard-coded literal (`artifacts/api-server/src/routes/rentABuddy.ts:2311#Number(buddyProfile.hourly_rate_usd)`
   and the three lines below it), ignoring the `deposit_percent` columns that exist. Unreachable
-  today because `rent_buddy_enabled` is FALSE, but the first release would ship it.
+  today because `rent_buddy_enabled` is FALSE, but the first release would ship it. **Corrected 2026-12-30:** the literal is gone. `artifacts/api-server/src/routes/rentABuddy.ts:2344#splitBookingPayment` records 0, and the switch being off is not to be relied on.
 
 ### D4 Payouts — "monthly, after earnings are finalized, services are completed, and verification is complete; carry small balances forward to a locally appropriate minimum" → **ABSENT**
 

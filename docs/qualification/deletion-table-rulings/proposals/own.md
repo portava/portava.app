@@ -181,7 +181,7 @@ Would go. One of the 312 undecided tables.
   1. The rows go where `post_id` leads to a row of `posts` whose `author_id` is the person.
   2. Also right after the start of the deletion, before any content goes.
 - **Who else notices:** Visitors of the featured page: the post is no longer there.
-- **Shown by:** measured: approved_by unnamed by its key, post_id gone when the post is deleted. Not measured: when others replied to the post or reported it (src/migrations/4378_account_post_progress.sql:26), an empty remainder stays and is still featured, because tombstone_post does not touch this table (src/migrations/2141_post_tombstones.sql:88). The public page would then show the words "Post removed." (src/routes/featured.ts:116, :144). The step finds the entries through the posts of the person. So it has to run at the start of the deletion, while the posts still name their author ("first"). Written at src/routes/adminFeatured.ts:442, :771. ADM-1, POS-1, POS-17.
+- **Shown by:** measured: approved_by unnamed by its key, post_id gone when the post is deleted. Not measured: when others replied to the post or reported it (src/migrations/4378_account_post_progress.sql:26), an empty remainder stays and is still featured, because tombstone_post does not touch this table (src/migrations/2141_post_tombstones.sql:88). The public page would then show the words "Post removed." (src/routes/featured.ts:115, :144). The step finds the entries through the posts of the person. So it has to run at the start of the deletion, while the posts still name their author ("first"). Written at src/routes/adminFeatured.ts:450, :452, :856. ADM-1, POS-1, POS-17.
 
 ## `post_event_links`
 
@@ -204,7 +204,7 @@ Would go. One of the 312 undecided tables.
   1. A number that leads to nobody takes the place of the person in `source_id`, the same one as in the other tables with `stamp_source`.
   2. A number that leads to nobody takes the place of the person in `idempotency_key` where it has the person somewhere inside, the same one as in the other tables with `stamp_source`.
 - **Not certain:** The stamps and the log of awards belong together, so both should get the same answer. POS-13 forbids changing old stamp records in bulk without approval. This changes only single rows that name a person who leaves.
-- **Shown by:** measured: user_id gone, admin_id unnamed by its key. Not measured: an award for followers holds the other person in source_id and once more at the end of idempotency_key (src/routes/follows.ts:248, :252, src/services/passport/StampAwardEngine.ts:171, :431). Neither has a key to a person, and src/lib/deletion/leftoverIds.ts does not list them. The key text has to be filled and different in every row, so only the id inside it changes. The stamp itself gets the same number, because the code compares the two (src/services/passport/StampAwardEngine.ts:1188). The person's own rows go with the account: the database does it. The steps are about stamps of other people. ADM-1, POS-12, GEN-2.
+- **Shown by:** measured: user_id gone, admin_id unnamed by its key. Not measured: an award for followers holds the other person in source_id and once more at the end of idempotency_key (src/routes/follows.ts:258, :262, src/services/passport/StampAwardEngine.ts:171, :431). Neither has a key to a person, and src/lib/deletion/leftoverIds.ts does not list them. The key text has to be filled and different in every row, so only the id inside it changes. The stamp itself gets the same number, because the code compares the two (src/services/passport/StampAwardEngine.ts:1195). The person's own rows go with the account: the database does it. The steps are about stamps of other people. ADM-1, POS-12, GEN-2.
 
 ## `stories`
 
@@ -247,7 +247,7 @@ Would go. One of the 312 undecided tables.
 - **Why:** Your own stamps go. If somebody else earned a stamp through you, for example as a new follower, it stays, and a random number takes your place.
 - **What is done:** A number that leads to nobody takes the place of the person in `source_id`, the same one as in the other tables with `stamp_source`.
 - **Not certain:** The stamps and the log of awards belong together, so both should get the same answer. POS-13 forbids changing old stamp records in bulk without approval. This changes only single rows that name a person who leaves.
-- **Shown by:** measured: user_id gone, awarded_by_admin_id unnamed by its key. Not measured: a stamp for followers, or for following others, holds the other person in source_id (src/routes/follows.ts:248, :252, src/services/passport/StampAwardEngine.ts:466). source_id has no key, no trigger reacts to it, and src/lib/deletion/leftoverIds.ts does not list it. A random number and not an empty column: the table allows one valid stamp for each source (src/migrations/2076_user_stamps_unique.sql:72), and some people can have two follower stamps from before src/migrations/4381_stamp_non_repeatable_once.sql:4. Emptied one after the other, the two would collide and stop the second deletion. recalculateForUser compares the source with the log of awards (src/services/passport/StampAwardEngine.ts:1188, :1209), so both tables get the same number. The person's own rows go with the account: the database does it. The step is about stamps of other people. POS-3, POS-12, GEN-2.
+- **Shown by:** measured: user_id gone, awarded_by_admin_id unnamed by its key. Not measured: a stamp for followers, or for following others, holds the other person in source_id (src/routes/follows.ts:258, :262, src/services/passport/StampAwardEngine.ts:466). source_id has no key, no trigger reacts to it, and src/lib/deletion/leftoverIds.ts does not list it. A random number and not an empty column: the table allows one valid stamp for each source (src/migrations/2076_user_stamps_unique.sql:72), and some people can have two follower stamps from before src/migrations/4381_stamp_non_repeatable_once.sql:4. Emptied one after the other, the two would collide and stop the second deletion. recalculateForUser compares the source with the log of awards (src/services/passport/StampAwardEngine.ts:1195, :1216), so both tables get the same number. The person's own rows go with the account: the database does it. The step is about stamps of other people. POS-3, POS-12, GEN-2.
 
 ## `call_preferences`
 
@@ -271,7 +271,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** Whether they share their place with the people of one trip or event.
 - **Why:** These are your own settings for sharing your place.
-- **Shown by:** measured: user_id gone; written at src/routes/circle.ts:805, 1328, 1372, for all people of a trip or event by an administrator (circle.ts:2137), and by set_account_self_deactivation (src/migrations/4040_account_recovery_authority.sql); rule 1.
+- **Shown by:** measured: user_id gone; written at src/routes/circle.ts:805, 1311, 1355, for all people of a trip or event by an administrator (circle.ts:2082), and by set_account_self_deactivation (src/migrations/4040_account_recovery_authority.sql); rule 1.
 
 ## `circle_member_visibility_overrides`
 
@@ -328,7 +328,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** When and where a post was held back until the person had left the place.
 - **Why:** It shows your movements around a post. It goes with the account.
-- **Shown by:** measured: user_id gone, post_id gone; written at src/lib/delayedPostPublisher.ts:121 and :234, src/routes/location.ts:696 (with the exact point) and src/routes/posts.ts:1070, always with the author. POS-4.
+- **Shown by:** measured: user_id gone, post_id gone; written at src/lib/delayedPostPublisher.ts:121 and :234, src/routes/location.ts:760 (with the exact point) and src/routes/posts.ts:1070, always with the author. POS-4.
 
 ## `discovery_place_saves`
 
@@ -406,7 +406,7 @@ Goes already.
 
 - **Holds:** How exactly a highlight may show its place and the people in it.
 - **Why:** These are your choices for your own highlights. They go with them.
-- **Shown by:** measured: owner_id gone, highlight_id gone. Written at src/services/highlights/highlightControlWrites.ts:517, no text. Ruling 1.
+- **Shown by:** measured: owner_id gone, highlight_id gone. Written at src/services/highlights/highlightControlWrites.ts:510, 515, no text. Ruling 1.
 
 ## `highlight_sources`
 
@@ -465,7 +465,7 @@ Goes already.
 
 - **Holds:** Whether somebody agreed to be asked for a photo, and in which city.
 - **Why:** It is your own agreement. It ends with the account.
-- **Shown by:** measured: contributor_id gone. Written at src/services/media/MediaViewRequestService.ts:304. Ruling 1.
+- **Shown by:** measured: contributor_id gone. Written at src/services/media/MediaViewRequestService.ts:305. Ruling 1.
 
 ## `media_view_requests`
 
@@ -473,7 +473,7 @@ Goes already.
 
 - **Holds:** Questions somebody asked to get a current look at a place.
 - **Why:** The questions are yours. They go with the account.
-- **Shown by:** measured: requester_id gone. Written at src/services/media/MediaViewRequestService.ts:198. The same question is copied word for word into the list of tasks for contributors (src/services/media/MediaViewRequestService.ts:176, :182). That list has a proposal of its own, which finds the task through this table while it is still there. Ruling 1.
+- **Shown by:** measured: requester_id gone. Written at src/services/media/MediaViewRequestService.ts:187. The same question is copied word for word into the list of tasks for contributors (src/services/media/MediaViewRequestService.ts:176, :182). That list has a proposal of its own, which finds the task through this table while it is still there. Ruling 1.
 
 ## `memory_items`
 
@@ -514,7 +514,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** Good marks for the passport: a checked visit, a finished trip, a safe return.
 - **Why:** They count only for your own passport and go with it.
-- **Shown by:** measured: user_id gone. Written at src/services/passport/PassportContributionService.ts:73, called from src/routes/location.ts:566, src/routes/geofence.ts:860, src/routes/hiddenGems.ts:1017, src/routes/safeReturn.ts:679, src/routes/passportStamps.ts:346 and src/services/passport/tripEndAwards.ts:82. The details hold a city, a country and a category, and nobody else. Ruling 1, POS-17.
+- **Shown by:** measured: user_id gone. Written at src/services/passport/PassportContributionService.ts:73, called from src/routes/location.ts:630, src/routes/geofence.ts:860, src/routes/hiddenGems.ts:1017, src/routes/safeReturn.ts:679, src/routes/passportStamps.ts:347 and src/services/passport/tripEndAwards.ts:82. The details hold a city, a country and a category, and nobody else. Ruling 1, POS-17.
 
 ## `passport_memories`
 
@@ -522,7 +522,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** Memories in the passport: title, text, photo, city and date.
 - **Why:** They are your own memories. They go with the account.
-- **Shown by:** measured: user_id gone. Written at src/services/passport/PassportMemoryService.ts:63, :101 and src/routes/events.ts:4273. The photo is collected before (src/services/accountDeletion/accountFiles.ts:173). Suggested ones name a place and nobody else. A memory of an event copies the title and text the host wrote; it belongs to the guest and stays with the guest, without the host's name. POS-14. The note that this table is left on purpose (src/lib/deletion/handNotes.ts:54) is out of date.
+- **Shown by:** measured: user_id gone. Written at src/services/passport/PassportMemoryService.ts:63, :102 and src/routes/events.ts:4273. The photo is collected before (src/services/accountDeletion/accountFiles.ts:173). Suggested ones name a place and nobody else. A memory of an event copies the title and text the host wrote; it belongs to the guest and stays with the guest, without the host's name. POS-14. The note that this table is left on purpose (src/lib/deletion/handNotes.ts:54) is out of date.
 
 ## `passport_memory_sources`
 
@@ -538,7 +538,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** Which parts of the passport others may see.
 - **Why:** These are your own settings. They go with the account.
-- **Shown by:** measured: user_id gone. Written at src/routes/passportStamps.ts:661. Ruling 1, POS-17.
+- **Shown by:** measured: user_id gone. Written at src/routes/passportStamps.ts:662. Ruling 1, POS-17.
 
 ## `phone_verification_challenges`
 
@@ -708,7 +708,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** That somebody reached 100, 1,000 or 10,000 stamps, and when.
 - **Why:** It is your own milestone. It goes with the account.
-- **Shown by:** measured: user_id gone. Written at src/services/passport/StampAwardEngine.ts:742. Ruling 1, POS-17.
+- **Shown by:** measured: user_id gone. Written at src/services/passport/StampAwardEngine.ts:749. Ruling 1, POS-17.
 
 ## `stamp_progress`
 
@@ -716,7 +716,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** How far somebody is on the way to a stamp.
 - **Why:** It is your own progress. It goes with the account.
-- **Shown by:** measured: user_id gone. Written at src/services/passport/StampAwardEngine.ts:664 and by increment_stamp_progress (src/migrations/2075_stamp_progress_atomic.sql:26). Only numbers. Ruling 1, POS-17.
+- **Shown by:** measured: user_id gone. Written at src/services/passport/StampAwardEngine.ts:671 and by increment_stamp_progress (src/migrations/2075_stamp_progress_atomic.sql:26). Only numbers. Ruling 1, POS-17.
 
 ## `tags`
 
@@ -791,7 +791,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** A reminder somebody set for themselves on a trip.
 - **Why:** Only you could see it.
-- **Shown by:** measured: user_id gone. Written at src/routes/trips-expansion.ts:3106 and shown to the same person only. Ruling R1.
+- **Shown by:** measured: user_id gone. Written at src/routes/trips-expansion.ts:3109 and shown to the same person only. Ruling R1.
 
 ## `trip_reservation_links`
 
@@ -819,7 +819,7 @@ Goes already. One of the 312 undecided tables.
 - **Holds:** A place somebody saved for a trip, with coordinates and a note.
 - **Why:** Places you saved go with your account.
 - **Who else notices:** The crew no longer sees the ideas this person saved.
-- **Shown by:** measured: user_id gone. Written at src/routes/trips-expansion.ts:2729 and src/routes/tripOffline.ts:297. Ruling POS-4 (src/lib/locationPurposes.ts:207).
+- **Shown by:** measured: user_id gone. Written at src/routes/trips-expansion.ts:2732 and src/routes/tripOffline.ts:297. Ruling POS-4 (src/lib/locationPurposes.ts:207).
 
 ## `trip_traveler_passports`
 
@@ -875,7 +875,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** Older privacy settings: who may tag them, online status, sharing of their location.
 - **Why:** These are your own settings. They go with the account.
-- **Shown by:** measured: user_id gone. Written at src/routes/profile.ts:1796, only for the person. Ruling 1, NOT-3.
+- **Shown by:** measured: user_id gone. Written at src/routes/profile.ts:1925 and by copy_profile_visibility (src/migrations/4484_newer_choice_stands.sql), only for the person. Ruling 1, NOT-3.
 
 ## `user_recent_places`
 
@@ -900,4 +900,4 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** Which stamps somebody shows first in the passport.
 - **Why:** It is your own choice. It goes with your stamps.
-- **Shown by:** measured: user_id gone, user_stamp_id gone. Written at src/routes/stampShowcase.ts:159. Ruling 1, POS-17.
+- **Shown by:** measured: user_id gone, user_stamp_id gone. Written at src/routes/stampShowcase.ts:162. Ruling 1, POS-17.

@@ -513,7 +513,7 @@ const FULL_RAIL: FakeState = {
   feature_flags: [
     { flag: "safe_return_enabled",      enabled: true },
     { flag: "hidden_gems_enabled",      enabled: true },
-    { flag: "find_your_circle_enabled", enabled: true },
+    { flag: "find_your_circle_enabled", enabled: true }, { flag: "rent_buddy_enabled", enabled: true },
   ],
   safe_return_sessions: [{
     id: SAFE_RETURN_ID, user_id: ALICE_ID, status: "active",

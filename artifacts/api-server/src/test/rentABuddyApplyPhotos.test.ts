@@ -66,7 +66,7 @@ function makeFakeClient() {
     function resolveQuery(): { data: any; error: any } {
       // Auth / identity
       if (table === "profiles") {
-        return { data: { id: USER_ID, account_status: "active", role: "user" }, error: null };
+        return { data: { id: USER_ID, account_status: "active", role: "user", date_of_birth: "1990-01-01" }, error: null };
       }
 
       // Feature flag — enable rent_buddy for all flag lookups
@@ -139,7 +139,7 @@ function makeFakeClient() {
         };
       }
 
-      return { data: null, error: null };
+      return { data: table === "identity_verifications" ? [] : null, error: null }; // no identity check on file
     }
 
     return b;

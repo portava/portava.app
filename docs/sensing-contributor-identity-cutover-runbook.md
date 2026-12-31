@@ -75,7 +75,7 @@ This is the part that a "flip the sensing flag" plan gets wrong.
 |---|---|---|
 | `intel_observations` via `writeObservation` | `artifacts/api-server/src/services/intel/IntelCaptureService.ts:435#surfaceFlagEnabled(sc,` | `intel_capture_quick_signal` |
 | `intel_presence_verifications` via `recordPresenceVerification` (called inside `writeObservation`) | `artifacts/api-server/src/services/intel/IntelCaptureService.ts:352#intel_presence_verifications` | `intel_capture_quick_signal` |
-| `intel_confirmations` via `confirmClaim` | `artifacts/api-server/src/services/intel/IntelCaptureService.ts:807#captureSystemEnabled(sc)))` | **both** `intel_capture_quick_signal` **and** `intel_trail_followup` |
+| `intel_confirmations` via `confirmClaim` | `artifacts/api-server/src/services/intel/IntelCaptureService.ts:811#captureSystemEnabled(sc)))` | **both** `intel_capture_quick_signal` **and** `intel_trail_followup` |
 | `intel_evidence` via the map-contribution capture | `artifacts/api-server/src/lib/intelEvidenceCapture.ts:205#intel_capture_quick_signal` | `intel_capture_quick_signal` |
 | `intel_evidence` via the media evidence link | `artifacts/api-server/src/lib/media/mediaEvidenceLink.ts:130#MEDIA_EVIDENCE_FLAG` | `media_evidence_enabled` (`artifacts/api-server/src/lib/media/mediaEvidenceLink.ts:56#media_evidence_enabled`) |
 

@@ -42,6 +42,14 @@ Files that are covered by name only and that this branch did not change keep the
 
 A judge who had no part in the work then found six more changed files that were covered by name only, and 38 pairs that the commits giving updates their numbers had pinned without a reason. All 44 are read. Four statements of the Trips report were out of date and are corrected there.
 
+## Later readings, December 28 to 30
+
+The repairs of these days changed watched files again. Every newly recorded version was read before it was recorded, and a small program refused to record a pair whose file had changed after its reading. The table now has 1,807 lines, one for each pair, and 101 of them say that a statement was corrected.
+
+The last reading, on December 30, followed the switch of Rent a Buddy, the check of a request, the age rule for Buddies and the two lists of posts. Five reports were corrected for it: Discovery, Input intelligence, Highlights and Memories, Telegraph and Trust. Discovery and Input intelligence now also watch the shared rule for what is suggested. No verdict and no count changes.
+
+The numbers in the table of reports above are those of December 27.
+
 ## The reason for each file
 
 [The table of files](census-review-20261227-files.csv) has one line for every pair of a report and a file: what changed, which rows were read and why they hold, and whether a statement was corrected.

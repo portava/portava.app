@@ -75,8 +75,8 @@
  * records it as an ON flag whose missing schema 2219 supplied. Five HOLD states
  * there would have been a tidy, checkable, false report. Rent-a-Buddy is the
  * mirror image: `rent_buddy_enabled` is seeded FALSE by 2210 AND measured FALSE
- * in the same snapshot, so its user paths really are held. Where the two
- * disagree, the measurement wins, and the entry says which measurement.
+ * in the same snapshot, so its user paths were held then (corrected 2026-12-30:
+ * an operator can turn it on). Where the two disagree, the measurement wins, and the entry says which measurement.
  *
  * SECOND, some rows are created in a state by the SCHEMA. `createSession`
  * inserts a `safe_return_sessions` row without mentioning `status`; the row is
@@ -1089,7 +1089,7 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
     },
     note:
       "Fourteen states, and the thing that makes them classifiable is a MEASUREMENT rather than a reading " +
-      "of the code: `rent_buddy_enabled` is FALSE in production " +
+      "of the code: `rent_buddy_enabled` was FALSE in production then " +
       "(lib/capability/snapshots/20260908-production-schema.json, captured 2026-09-08, watermark " +
       "20260908073559). Migration 2210 forces it FALSE and says why — 0090 had forced it TRUE, so every " +
       "clean run and every restore left the master switch ON for a feature that is not launch-ready. So " +

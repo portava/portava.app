@@ -1,7 +1,7 @@
 # Live blocker ledger
 
 **Updated 2026-09-14.** Every row measured, not inferred. Types: `CODE` ·
-`MANUAL_SQL` · `OPS_DATA` · `OWNER` · `EXTERNAL` · `HOLD`.
+`MANUAL_SQL` · `OPS_DATA` · `OWNER` · `EXTERNAL` · `HOLD`. Bare line numbers without quoted text are those of the day they were written (note of 2026-12-30).
 
 *2026-09-14: `WALL_ACCENT_COLOUR` is **RESOLVED** — the owner ruled SPEC IS STALE.
 The entry is kept in full below, because this repository keeps the reasoning and
@@ -40,7 +40,7 @@ production SQL, and without data that does not exist.
 
 | Surface | Blocker | Type | Owner | Buildable now? | Fix / action | Production impact |
 |---|---|---|---|---|---|---|
-| Events | `events.state` includes `started`, and **nothing in the tree ever writes it** — no `/start` route, no `update({state:"started"})` anywhere | CODE + OWNER | Events lane | **In flight** | derived transition, flag-gated FALSE; the derived-vs-host-initiated choice is the owner decision `EVENT_START_TRANSITION` | **Live now**, and larger than it looks |
+| Events | `events.state` includes `started`, and **nothing in the tree ever wrote it** — no `/start` route, no `update({state:"started"})` anywhere (corrected 2026-12-30: `lib/eventLifecycle.ts` now writes it, only behind `event_start_transition_enabled`) | CODE + OWNER | Events lane | **In flight** | derived transition, flag-gated FALSE; the derived-vs-host-initiated choice is the owner decision `EVENT_START_TRANSITION` | **Live now**, and larger than it looks |
 
 Measured on production 2026-09-07:
 
@@ -51,12 +51,12 @@ Measured on production 2026-09-07:
 | `started` | **0** | — |
 
 **Eight code paths depend on the state that is never reached**, and one of them
-is a hard block: `routes/events.ts:5146-5148` refuses `POST .../complete` unless
+is a hard block: `routes/events.ts:5156-5158` refuses `POST .../complete` unless
 `state === 'started'`, so **no event can be completed through the API at all**.
 Production nonetheless holds 7 completed events, which means a second,
 undocumented path put them there — itself worth establishing.
 
-The others: two gates at `events.ts:3491,:3552` permanently closed;
+The others: two gates at `events.ts:4049,:4110` permanently closed;
 `BROWSE_STATES`; `pulse.ts:1224,1271,1757`; Passport's `LIVE_EVENT_STATES` in
 two services; and `TrustEventService.ts:632 EVENT_HOST_CANCEL_TRIGGER_STATES`.
 Downstream, the Trust type `event_attendee_no_show` has an emitter that is

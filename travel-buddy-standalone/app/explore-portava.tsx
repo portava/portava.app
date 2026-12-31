@@ -290,8 +290,8 @@ export default function ExplorePortavaScreen() {
   const { signOut } = useSession();
   const bottomInset = useBottomInset();
   const [createHubOpen, setCreateHubOpen] = useState(false);
-  // Rent a Buddy is served only while rent_buddy_enabled is on (off in
-  // production, 2026-10-22): the row opened nothing but the (rent-a-buddy)
+  // Rent a Buddy is served only while rent_buddy_enabled is on
+  // (corrected 2026-12-30): with it off, the row opened nothing but the (rent-a-buddy)
   // layout's "COMING SOON" gate, so it is not listed until the flag is on.
   const rentABuddyOn = useRentABuddyFlag().enabled;
   const localGuidesOn = useFeatureFlags().isEnabled('local_guides_enabled');

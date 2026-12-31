@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { bookingErrorCopy, changeNotice, classifyBookingRefusal } from '../rentABuddyBookingErrors.ts';
+import { applicationNotice, bookingErrorCopy, changeNotice, classifyBookingRefusal, notAvailableNow, wishRefused } from '../rentABuddyBookingErrors.ts';
 
 const server = (file: string) => readFileSync(fileURLToPath(new URL(`../../../../artifacts/api-server/src/routes/${file}`, import.meta.url).href), 'utf8');
 const between = (text: string, from: string, to: string) => {
@@ -68,4 +68,50 @@ it("a Buddy page that can't be sent for review is not answered with “try again
     assert.match(text, /Buddy page.*nothing was changed/, code);
     assert.doesNotMatch(text, /try again/i, code);
   }
+});
+
+describe('a request that names no Buddy yet', () => {
+  it('has words for every reason for which the server does not store it', () => {
+    const door = between(server('rentABuddy.ts'), 'export async function bookingCouldFollow(', '\n}\n');
+    const access = between(server('rentABuddyRollout.ts'), 'code: "globally_paused"', 'code: "beta_access_required"') + 'code: "beta_access_required"';
+    const kyc = server('../lib/rentBuddyKycGate.ts');
+    const codes = new Set([...door.matchAll(/(?:error: |refuse\(\d+, )"([a-z_]+)"/g), ...`${access}${kyc}`.matchAll(/code: ?"([a-z_]+)"/g)].map((m) => m[1]!));
+    for (const later of ['packages_unavailable', 'cash_balance_paused', 'full_payment_required', 'private_meetup_unavailable']) codes.delete(later); // about a package, the payment or the place: chosen with the booking
+    for (const more of ['age_requirement', 'age_verification_unavailable', 'restrictions_unavailable', 'verification_unavailable', 'admin_only']) codes.add(more);
+    assert.ok(codes.size > 18, `only ${codes.size} codes read: ${[...codes].join(' ')}`);
+    const without = [...codes].filter((code) => !['invalid_payload', 'unauthenticated', 'applications_paused', 'db_error'].includes(code) && wishRefused({ error: code }).body.startsWith(generic));
+    assert.deepEqual(without, []);
+    for (const code of codes) {
+      const { title, body } = wishRefused({ error: code });
+      assert.equal(title, 'Request not posted');
+      assert.doesNotMatch(body, /_|your booking|this booking|this Buddy/, code); // there is no booking and no Buddy yet
+    }
+  });
+  it('tells an emergency stop from "not ready yet"', () => {
+    assert.match(wishRefused({ error: 'feature_disabled', gate: 'disable_rab_bookings' }).body, /paused at the moment/);
+    assert.match(wishRefused({ error: 'feature_disabled', gate: 'rent_buddy_enabled' }).body, /isn't available yet/);
+  });
+});
+
+describe('payouts that are not set up', () => {
+  it('are named to the Buddy, honestly and without a page that is not there', () => {
+    const [title, text] = changeNotice({ ok: false, error: 'payout_setup_required', httpStatus: 403 }, 'Could not update');
+    assert.equal(title, 'Could not update');
+    assert.match(text, /Travellers can't book you yet, because your payouts aren't set up/);
+    assert.match(text, /no page for setting up payouts yet/);
+    assert.doesNotMatch(text, /try again|_/i);
+    assert.match(bookingErrorCopy('payout_status_unavailable'), /couldn't check.*try again/);
+    assert.equal(notAvailableNow('db_error'), null);
+  });
+  it('are not named to a traveller, who only hears that this Buddy cannot be booked', () => {
+    const { body } = classifyBookingRefusal('buddy_unavailable');
+    assert.match(body, /can't be booked at the moment.*choose another one/i);
+    assert.doesNotMatch(body, /payout|paid|account/i);
+  });
+});
+
+it('somebody under 18 who applies hears why, and an age that could not be checked is not that', () => {
+  assert.match(applicationNotice({ ok: false, error: 'age_requirement', httpStatus: 403 })[1], /aged 18 and over.*not sent/);
+  assert.match(applicationNotice({ ok: false, error: 'age_verification_unavailable', httpStatus: 503 })[1], /couldn't check your age.*try again/);
+  assert.equal(applicationNotice({ ok: false, error: 'no_answer', transportFailed: true })[0], 'No reply yet');
 });

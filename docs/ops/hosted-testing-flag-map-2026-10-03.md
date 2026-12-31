@@ -170,7 +170,7 @@ Every row here was measured 2026-10-03. Each section below carries the evidence.
 | Flag | Now | The question | Recommended | §|
 |---|---|---|---|---|
 | `ACTIVITY_DISCOVERY_BOOST_ENABLED` | false | rank the feeds, or keep input order? | **on** — nothing is ranked today, and three dependent boosts are untestable | §3 |
-| `rent_buddy_enabled` | false | accept Rent-a-Buddy reachable before 2210's readiness list? | **on** — synthetic accounts; the C-11 thread records the same decision | §3 |
+| `rent_buddy_enabled` | false (Corrected 2026-12-30: on 2026-10-03; read it again) | accept Rent-a-Buddy reachable before 2210's readiness list? | **on** — synthetic accounts; the C-11 thread records the same decision | §3 |
 | `media_canonical_enabled` | false | turn the canonical media writer back on? | **on** — the schema is ready and the tree records no reason for the 2026-09-25 flip | §1 |
 | `compass_decision_enabled` | false | show the seven-verdict decision surface? | **on** — migration applied, read-only, degrades to WAIT | §4 |
 | `opportunity_engine_enabled` | false | open `/api/intel/opportunities`? | **on** — read-only, no new tables | §4 |

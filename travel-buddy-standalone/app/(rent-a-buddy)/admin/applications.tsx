@@ -16,7 +16,7 @@ import { ArrowLeft, Check, X, Clock, Eye } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
 import {
-  listAdminApplications, reviewApplication, suspendApplication,
+  applicantAge, listAdminApplications, reviewApplication, suspendApplication,
   type AdminApplication,
 } from '../../../src/services/rentABuddyAdmin';
 import { dollarsText } from '../../../src/lib/currencyDigits.ts';
@@ -196,6 +196,10 @@ export default function AdminApplicationsScreen() {
             {actionTarget?.action === 'approved' ? 'Approve' : actionTarget?.action === 'rejected' ? 'Reject' : 'Mark Under Review'} Application
           </Text>
 
+          {actionTarget.action === 'approved' && applicantAge(actionTarget.seen)?.warn && (
+            <Text style={[modal.label, { marginBottom: space.sm, color: '#B45309' }]}>{applicantAge(actionTarget.seen)?.text}</Text>
+          )}
+
           {actionTarget?.action === 'approved' && (selected?.categories?.length ?? 0) > 0 && (
             <>
               <Text style={[modal.label, { marginBottom: 4 }]}>Approved categories (tap to toggle):</Text>
@@ -311,6 +315,10 @@ export default function AdminApplicationsScreen() {
                 <Text style={detail.value}>{formatAvailability(selected.availability)}</Text>
                 <Text style={detail.label}>MEETUP ZONES</Text>
                 <Text style={detail.value}>{(selected.zones ?? []).join(', ') || '—'}</Text>
+                {applicantAge(selected) && (<>
+                  <Text style={detail.label}>AGE</Text>
+                  <Text style={detail.value}>{applicantAge(selected)?.text}</Text>
+                </>)}
                 <Text style={detail.label}>POLICY ACCEPTED</Text>
                 <Text style={[detail.value, { color: selected.policyAccepted ? '#10B981' : '#EF4444' }]}>
                   {selected.policyAccepted ? '✓ Yes' : '✗ No'}

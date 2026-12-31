@@ -484,8 +484,8 @@ router.post("/rent-a-buddy/appointment-requests", async (req, res) => {
   if (!auth) return;
   const db = sc() ?? auth.client;
   if (!(await requireRentBuddyEnabled(db, res))) return;
-  const { bookingDate, startTime, timeZone, fold, durationSeconds, meetingPlace, appointment } =
-    req.body ?? {};
+  const { bookingDate, startTime, timeZone, fold, durationSeconds, meetingPlace, appointment } = req.body ?? {};
+  if (!await bookingCouldFollow(db, res, { userId: auth.user.id, city: appointment?.market, category: appointment?.service, groupSize: appointment?.party, durationH: storedHours(Number(durationSeconds) / 3600) || 0, by: "appointment" })) return; // as in POST /rent-a-buddy/bookings
   if (
     typeof timeZone !== "string" ||
     (fold !== undefined && fold !== 0 && fold !== 1) ||
@@ -1123,7 +1123,7 @@ router.post("/rent-a-buddy/requests", async (req, res) => {
   const { user } = auth;
   const svc = sc() ?? auth.client;
   if (!await requireRentBuddyEnabled(svc, res)) return;
-  { const limits = await getUserLimits(svc, user.id); if (limits?.rent_buddy_disabled || limits?.traveler_booking_disabled) return res.status(403).json({ error: "access_limited", message: "Rent a Buddy access is limited while your account is under review." }); } // as in POST /rent-a-buddy/bookings
+  if (!await bookingCouldFollow(svc, res, { userId: user.id, city: req.body?.city, category: req.body?.category, groupSize: req.body?.groupSize, durationH: storedHours(Number(req.body?.durationMinutes ?? 120) / 60) || 0, by: "offer" })) return; // as in POST /rent-a-buddy/bookings
   const {
     city, lat, lng, category, desiredDate, desiredTime,
     durationMinutes, groupSize, budgetMinUsd, budgetMaxUsd,
@@ -3227,7 +3227,7 @@ async function shelf(svc: Parameters<typeof onlySuggestable>[0], viewerId: strin
   return (await onlySuggestable(svc, viewerId, open, (r) => ({ type: "buddy", personId: r.user_id }))).slice(0, limit);
 }
 
-import { isLiveOffer, ofOpenAccounts, offerAudience } from "../lib/buddyOfferAudience.js"; import { recordDecision, saveCityRestriction, saveUserLimits } from "./rentABuddy.js"; import { affectedRows } from "../lib/affectedRows.js";
+import { isLiveOffer, ofOpenAccounts, offerAudience } from "../lib/buddyOfferAudience.js"; import { bookingCouldFollow, recordDecision, saveCityRestriction, saveUserLimits, storedHours } from "./rentABuddy.js"; import { affectedRows } from "../lib/affectedRows.js";
 /** One package by its id: while the offer is open to the reader and staff approved the package; the Buddy, administrators and whoever booked it always. */
 async function packageOpenTo(svc: any, pkg: any, viewerId: string): Promise<boolean> {
   const audience = await offerAudience(svc, pkg.buddy_id, viewerId);

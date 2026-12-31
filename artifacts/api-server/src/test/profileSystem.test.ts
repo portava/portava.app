@@ -55,6 +55,7 @@ type FakeState = {
   trip_members?:            any[];
   circle_memberships?:      any[];
   rent_buddy_bookings?:     any[];
+  feature_flags?:     any[];
   rent_buddy_profiles?:     any[];
   rent_buddy_availability?: any[];
   user_deletion_requests?:  any[];
@@ -426,6 +427,7 @@ describe("GET /api/users/:username/passport — viewer state", () => {
 
   it("buddy provider card present when active rent_buddy_profile exists", async () => {
     const state = baseState();
+    state.feature_flags = [...(state.feature_flags ?? []), { flag: "rent_buddy_enabled", enabled: true }];
     state.rent_buddy_profiles = [{
       id: "bp-001", user_id: EVE, status: "active", admin_status: "active",
       categories: ["city_guide"], languages: ["en"], average_rating: 4.8,

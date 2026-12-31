@@ -413,7 +413,7 @@ function makeApplyClient(
         if (table === "rent_buddy_city_rollouts")  return Promise.resolve({ data: { id: "r1", status: "public_mvp" }, error: null });
         if (table === "rent_buddy_global_controls") return Promise.resolve({ data: null, error: null });
         if (table === "rent_buddy_beta_access")    return Promise.resolve({ data: null, error: null });
-        if (table === "profiles")                  return Promise.resolve({ data: { role: "user" }, error: null });
+        if (table === "profiles")                  return Promise.resolve({ data: { role: "user", date_of_birth: "1990-01-01" }, error: null });
         if (table === "rent_buddy_applications")   return Promise.resolve({ data: stores.application, error: null });
         if (table === "rent_buddy_profiles")       return Promise.resolve({ data: stores.profile, error: null });
         return Promise.resolve({ data: null, error: null });
@@ -423,7 +423,7 @@ function makeApplyClient(
         if (table === "rent_buddy_profiles")       return Promise.resolve({ data: stores.profile, error: null });
         return Promise.resolve({ data: null, error: null });
       },
-      then: (resolve: (r: any) => any) => Promise.resolve({ data: null, error: null }).then(resolve),
+      then: (resolve: (r: any) => any) => Promise.resolve({ data: table === "identity_verifications" ? [] : null, error: null }).then(resolve),
     };
     return b;
   }

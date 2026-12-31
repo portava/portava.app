@@ -116,7 +116,7 @@ Would go. One of the 312 undecided tables.
   1. The rows go where `actor_id` is the person.
   2. The rows go where `source_id` is the person.
   3. The rows go where `metadata` has the person somewhere inside.
-- **Shown by:** measured: user_id gone; actor_id unnamed, but the kind, the source and free details stay. Written only at src/routes/notifications.ts:668. That route takes any source and any details (notifications.ts:655, 656), so both can hold the number of a person who is not named as the actor; two steps look there. Nothing calls the route (src/test/creatorActivitySafetyMultiplier.test.ts:305), and nothing reads the log any more (src/services/ranking/CreatorActivityScoreService.ts:174). Same treatment as step delete_notifications_actor (src/services/accountDeletion/AccountDeletionService.ts:1343).
+- **Shown by:** measured: user_id gone; actor_id unnamed, but the kind, the source and free details stay. Written only at src/routes/notifications.ts:669. That route takes any source and any details (notifications.ts:656, 657), so both can hold the number of a person who is not named as the actor; two steps look there. Nothing calls the route (src/test/creatorActivitySafetyMultiplier.test.ts:305), and nothing reads the log any more (src/services/ranking/CreatorActivityScoreService.ts:174). Same treatment as step delete_notifications_actor (src/services/accountDeletion/AccountDeletionService.ts:1343).
 
 ## `compass_analytics_events`
 
@@ -423,7 +423,7 @@ Would go.
 - **Why:** Records of how you used the app only concern you. Where others opened your passport, your number goes with the record.
 - **What is done:** The rows go where `payload` has the person somewhere inside.
 - **Not certain:** An app that is still open can send an event with the number after the deletion. media_events has a guard against that, this table has none.
-- **Shown by:** NOT measured, because no column names a person: payload holds actor_id, and in events from the app subject_id is the person whose passport it was. Written at src/lib/passportTelemetry.ts:223, src/routes/passport.ts:1850 and src/services/passport/StampAwardEngine.ts:804. No step of the deletion touches it. expires_at says 90 days, and no job acts on it. passport_telemetry_enabled is on in src/lib/capability/snapshots/20261114-post-4033-production-schema.json. DIS-1 asks for 30 days for raw records of use.
+- **Shown by:** NOT measured, because no column names a person: payload holds actor_id, and in events from the app subject_id is the person whose passport it was. Written at src/lib/passportTelemetry.ts:223, src/routes/passport.ts:1850 and src/services/passport/StampAwardEngine.ts:811. No step of the deletion touches it. expires_at says 90 days, and no job acts on it. passport_telemetry_enabled is on in src/lib/capability/snapshots/20261114-post-4033-production-schema.json. DIS-1 asks for 30 days for raw records of use.
 
 ## `post_bucket_ledger`
 
@@ -459,7 +459,7 @@ Would go. One of the 312 undecided tables.
   4. Also right after the start of the deletion, before any content goes.
 - **Who else notices:** Somebody who was about to be told something about this person: a push that is still waiting is not sent any more. The notice itself goes too.
 - **Not certain:** After how many days finished rows go is for the owner. Until that clean-up runs, a push keeps the name when its notice does not say whose account it is about, above all the alert that somebody missed a Safe Return check-in (src/services/safeReturn/SafeReturnNotificationService.ts:260).
-- **Shown by:** measured: user_id gone, so the person's own rows go. In the rows of others only the link to the notice is emptied (notification_id unnamed), and the text stays. It names this person, for example as the writer of a chat message or a comment, and for a comment it also holds the beginning of what they wrote (src/lib/pushRetryQueue.ts:702, src/services/notifications/NotificationRouter.ts:433, src/services/notifications/NotificationTemplateService.ts:231, :465). The deletion removes the notices about the person before the ordinary steps run (src/services/accountDeletion/AccountDeletionService.ts:1343), so these steps also run first. They find the rows by their link to such a notice, and by its number in the details, because a row can be stored before its notice (src/lib/pushRetryQueue.ts:791, :794). An administrator who wrote a notice by hand stands in the details with the number of the account (src/routes/notifications.ts:737, src/services/notifications/NotificationRouter.ts:297); the last step puts a random number there. Finished rows are never deleted, only a claim that is no longer needed (src/lib/pushRetryQueue.ts:849). No job removes them after some days, and only that would reach pushes without a stored notice, which hold names too (src/routes/trips.ts:1419, src/routes/memories.ts:428). NOT-1 names no ruling; ruling 1.
+- **Shown by:** measured: user_id gone, so the person's own rows go. In the rows of others only the link to the notice is emptied (notification_id unnamed), and the text stays. It names this person, for example as the writer of a chat message or a comment, and for a comment it also holds the beginning of what they wrote (src/lib/pushRetryQueue.ts:702, src/services/notifications/NotificationRouter.ts:433, src/services/notifications/NotificationTemplateService.ts:231, :465). The deletion removes the notices about the person before the ordinary steps run (src/services/accountDeletion/AccountDeletionService.ts:1343), so these steps also run first. They find the rows by their link to such a notice, and by its number in the details, because a row can be stored before its notice (src/lib/pushRetryQueue.ts:791, :794). An administrator who wrote a notice by hand stands in the details with the number of the account (src/routes/notifications.ts:739, src/services/notifications/NotificationRouter.ts:297); the last step puts a random number there. Finished rows are never deleted, only a claim that is no longer needed (src/lib/pushRetryQueue.ts:849). No job removes them after some days, and only that would reach pushes without a stored notice, which hold names too (src/routes/trips.ts:1419, src/routes/memories.ts:428). NOT-1 names no ruling; ruling 1.
 
 ## `rank_event_outcome_receipts`
 
@@ -645,7 +645,7 @@ Would go. One of the 312 undecided tables.
 - **Why:** Your own list goes with the account. You are taken out of the lists of others.
 - **What is done:** The person is taken out of `seen_ids`.
 - **Not certain:** A running server also keeps each list in memory and writes the whole list again with the next suggestion (src/lib/suggestionSeenCache.ts:193-211). So the id can come back after this step, until 200 newer ones push it out or the list is not used for 7 days.
-- **Shown by:** measured: user_id gone, so the own list goes; seen_ids left, so the id stays in the lists of others. Written at src/lib/suggestionSeenCache.ts:95, called from src/routes/follows.ts:1544: ids of profiles only, at most 200. A list goes by itself after 7 days without use (src/lib/suggestionSeenCleanup.ts:84). NOT-5, src/lib/deletion/leftoverIds.ts:79. The rows of the person go with the account: the database does it. The steps are about traces in the rows of others.
+- **Shown by:** measured: user_id gone, so the own list goes; seen_ids left, so the id stays in the lists of others. Written at src/lib/suggestionSeenCache.ts:95, called from src/routes/follows.ts:1554: ids of profiles only, at most 200. A list goes by itself after 7 days without use (src/lib/suggestionSeenCleanup.ts:84). NOT-5, src/lib/deletion/leftoverIds.ts:79. The rows of the person go with the account: the database does it. The steps are about traces in the rows of others.
 
 ## `discovery_admin_audit_holds`
 
@@ -730,7 +730,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** When somebody's ready-made pages were thrown away, and why.
 - **Why:** It only concerns your own pages. It goes with the account.
-- **Shown by:** measured: user_id gone. Written at src/compass/CompassCacheEngine.ts:234. The reason is a fixed word. After a block it says that somebody blocked the person, but not who (src/routes/blocks.ts:143). Read nowhere, and no job deletes by age. Ruling 1, no statement of its own (COM-9).
+- **Shown by:** measured: user_id gone. Written at src/compass/CompassCacheEngine.ts:234. The reason is a fixed word. After a block it says that somebody blocked the person, but not who (src/routes/blocks.ts:145). Read nowhere, and no job deletes by age. Ruling 1, no statement of its own (COM-9).
 
 ## `compass_category_reputation`
 
@@ -738,7 +738,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** How active the person was with each kind of thing, as a score.
 - **Why:** It only concerns you. It goes with the account.
-- **Shown by:** measured: user_id gone. Written at src/compass/CompassActiveUserRewardEngine.ts:253 from the person's own activity, read nowhere. It names nobody else. No job deletes by age. Ruling 1, no statement of its own (COM-9).
+- **Shown by:** measured: user_id gone. Written at src/compass/CompassActiveUserRewardEngine.ts:274 from the person's own activity, read nowhere. It names nobody else. No job deletes by age. Ruling 1, no statement of its own (COM-9).
 
 ## `compass_city_reputation`
 

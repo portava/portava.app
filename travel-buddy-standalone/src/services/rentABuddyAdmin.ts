@@ -43,7 +43,7 @@ export interface AdminApplication {
   hourlyRateUsd: number | null;
   availability: Array<Record<string, unknown>>;
   zones: string[];
-  socialLinks: Record<string, string>;
+  socialLinks: Record<string, string>; /** By the date of birth on record or an identity check. The date itself is never sent. */ ageOnRecord?: 'adult' | 'under_18' | 'not_known' | 'not_checked';
   policyAccepted: boolean;
   reviewNotes: string | null;
   reviewedAt: string | null;
@@ -544,4 +544,15 @@ export interface OffAppDetails {
 export async function suspendBuddy(buddyId: string, reason?: string): Promise<Saved> {
   const res = await adminPost(`/api/rent-a-buddy/admin/buddies/${buddyId}/suspend`, { reason: reason ?? null });
   return saved(res);
+}
+
+/** What staff read about the age of an applicant. `warn`: it is shown again where they approve. Null: this server does not say. */
+export function applicantAge(app: Pick<AdminApplication, 'ageOnRecord'> | null | undefined): { text: string; warn: boolean } | null {
+  switch (app?.ageOnRecord) {
+    case 'adult': return { text: '18 or over', warn: false };
+    case 'under_18': return { text: "Under 18 by what is on record. This person can't be approved.", warn: true };
+    case 'not_known': return { text: 'Date of birth not known', warn: true };
+    case 'not_checked': return { text: 'The age could not be checked just now', warn: true };
+    default: return null;
+  }
 }

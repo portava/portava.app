@@ -3667,7 +3667,7 @@ router.get("/airport/sessions/:id/buddies", async (req, res) => {
     }
 
     let rows = (buddies ?? []) as any[];
-    rows = await onlySuggestable(sc, user.id, rows.filter((b) => b.user_id !== user.id), (b) => ({ type: "buddy", personId: b.user_id })); rows = rows.slice(0, 12);
+    let unasked = false; rows = await onlySuggestable(sc, user.id, rows.filter((b) => b.user_id !== user.id), (b) => ({ type: "buddy", personId: b.user_id }), () => { unasked = true; }); rows = rows.slice(0, 12);
 
     // L294/C2, the half §21.6 of docs/architecture/census-layover.md recorded as
     // already closed on this endpoint. Two of this handler's three reads answer
@@ -3678,7 +3678,7 @@ router.get("/airport/sessions/:id/buddies", async (req, res) => {
     // every person, which is a claim about each of them. Failing closed is the
     // right SAFETY posture and it is not an answer; these reasons are what make
     // the emptiness readable as unmeasured. Same shape as `cityPresence` above.
-    const degradedReasons: string[] = [];
+    const degradedReasons: string[] = []; if (unasked) degradedReasons.push("buddy_eligibility_unavailable"); // their choices, limits or ages
 
     // Exclude blocked users in both directions — fail CLOSED. supabase-js
     // resolves `{ data: null, error }` on a failed read; `?? []` on that turned
@@ -3752,7 +3752,7 @@ router.get("/airport/sessions/:id/buddies", async (req, res) => {
     // L273 strict boundaries, then L254's requirement. Both are defined in the
     // layover domain; this handler applies them, it does not own them.
     rows = filterLayoverCompatible(rows); rows = rows.filter((b) => !buddyOffersVisaOrEntryHelp(b)); /* lead ruling D-41 (census L274): the screen is defined at the end of this file; `bio` is read for it and never served */
-    rows = applyBuddyTrustRequirement(rows, trustRequirement); const specialists=await verifiedLayoverSpecialists(sc,rows); rows=specialists.rows;if(specialists.unavailable)degradedReasons.push("buddy_eligibility_unavailable");
+    rows = applyBuddyTrustRequirement(rows, trustRequirement); const specialists=await verifiedLayoverSpecialists(sc,rows); rows=specialists.rows;if(specialists.unavailable&&!unasked)degradedReasons.push("buddy_eligibility_unavailable");
 
     const result = rows
       .map((b) => ({

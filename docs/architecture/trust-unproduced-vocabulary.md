@@ -38,7 +38,7 @@ about the code, not confirmed by data — the data cannot confirm or refute any 
 | Fact | Value |
 |---|---|
 | `trust_engine_enabled` / `plan_geofence_enabled` / `events_enabled` / `passport_stamps_enabled` | TRUE |
-| `rent_buddy_enabled` | **FALSE** — every Rent-a-Buddy signal below is on a disabled surface |
+| `rent_buddy_enabled` | **FALSE** — every Rent-a-Buddy signal below is on a disabled surface (Corrected 2026-12-30: when this was read; do not rely on it) |
 | `trust_events` | 5 rows: 4 `pulse_post_created`, 1 `first_event_joined` (neither `appeal_approved` nor `appeal_approved_reversal`; neither `event_no_show` nor `event_attendee_no_show`) |
 | `event_attendee_states`, `plan_geofences`, `plan_checkins`, `plan_attendance_events`, `circle_invites`, `circle_memberships`, `appeals`, `reviews`, `event_reviews`, `reports`, `rent_buddy_bookings`, `location_trust_events`, `trust_reviews`, `trust_caps` | 0 |
 | `user_stamps` live (not revoked) | **47** — against 0 `stamp_verified` events |

@@ -82,7 +82,7 @@ async function invoke(options: Options = {}) {
     source = replaceOnce(source, 'const systemBin = "/usr/bin";', `const systemBin = ${JSON.stringify(tools)};`);
     source = replaceOnce(source, "const unprivileged = process.getuid?.() !== 0;", `const unprivileged = ${!options.privileged};`);
     if (options.wholeDeadline) source = replaceOnce(source, "const wholeRunMs = 300_000;", "const wholeRunMs = 5_000;");
-    if (options.mode === "timeout") source = replaceOnce(source, "configure: 30_000", "configure: 600");
+    if (options.mode === "timeout") source = replaceOnce(source, "configure: 30_000", "configure: 2_000");
     if (options.mode?.startsWith("inherited-pipe-")) source = replaceOnce(source, "configure: 30_000", "configure: 2_000");
     if (options.shrinkTotalLimit) source = replaceOnce(source, "const totalOutputBytes = 32_000_000;", "const totalOutputBytes = 50_000;");
     const fixtureBytes = new Map(pins.map((pin) => [pin.name, Buffer.from(`EXPLICITLY SYNTHETIC ${pin.name} archive; not source or runtime evidence\n`)]));

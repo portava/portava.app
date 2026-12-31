@@ -435,7 +435,7 @@ export async function fetchAgeRestrictedSet(sc: any): Promise<Set<string> | null
 // suggestion must pass "service category, availability, launch/safety/payment
 // eligibility". `type=buddies` applied exactly one predicate —
 // `buddy_verified_at IS NOT NULL` — and never asked whether the Rent-a-Buddy
-// marketplace is LAUNCHED. `rent_buddy_enabled` is false in production, so a
+// marketplace is LAUNCHED. `rent_buddy_enabled` was false in production then, so a
 // verified buddy was searchable on a surface whose marketplace does not exist.
 //
 // The launch leg is closed here. It sits behind its OWN capability flag,

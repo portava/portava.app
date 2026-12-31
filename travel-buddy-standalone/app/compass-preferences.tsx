@@ -285,8 +285,8 @@ function ViewerPreferences() {
   const [subsOpen, setSubsOpen] = useState(false);
   const navBarScrollHandler = useNavBarScrollHandler();
   // The Rent a Buddy section (discoverable toggle, "Edit Buddy profile &
-  // pricing") is shown only while rent_buddy_enabled is on (off in production,
-  // 2026-10-22): its link opened the (rent-a-buddy) "COMING SOON" gate.
+  // pricing") is shown only while rent_buddy_enabled is on (corrected
+  // 2026-12-30): with it off, its link opened the (rent-a-buddy) "COMING SOON" gate.
   const rentABuddyOn = useRentABuddyFlag().enabled;
 
   const toggle = useCallback(

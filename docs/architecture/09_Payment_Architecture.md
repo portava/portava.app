@@ -157,7 +157,7 @@ shape, and each one is a reason section 5 chooses double-entry instead:
    A credit clears the estimate flag in the response (`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2602#isEstimated: credited === null ? row.is_estimated : false`). Payout requires separate evidence.
 3. **Three call sites compute net earnings three different ways, from two different fee
    constants.** `lib/rentBuddyEarningsLedger.ts:37,67` reads `rent_buddy_fee_rules` with a default
-   of **22 %**; `routes/rentABuddyMarketplace.ts:2164-2168` takes `ledger[0].platform_fee_percent`
+   of **22 %**; `routes/rentABuddyMarketplace.ts:2165-2169` takes `ledger[0].platform_fee_percent`
    — an arbitrary row's rate — and applies it to *every* completed booking, defaulting to 22 %;
    the earnings summary hard-coded **0.15**. The last of these is exactly the defect
    `docs/rent-buddy-audit.md:401-405` filed against "Task #1701 / #1703". **CLOSED, verified 2026-09-22:**
@@ -165,12 +165,12 @@ shape, and each one is a reason section 5 chooses double-entry instead:
    (`artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:292#export async function resolveFeeSchedule(`),
    with no numeric fallback arm. See `08` §2.3's 2026-09-22 correction for the measurement.
 4. **Aggregates are computed in the API process over an unbounded select.**
-   `routes/rentABuddy.ts:6310-6349` and `routes/rentABuddyMarketplace.ts:2122-2169` pull booking
+   `routes/rentABuddy.ts:6311-6350` and `routes/rentABuddyMarketplace.ts:2123-2170` pull booking
    rows and sum them in JavaScript with no pagination — PostgREST's default row cap silently
    truncates the sum for any buddy past it. That is the read-side twin of the counter problem in
    `.agents/memory/counter-update-atomicity.md`.
 
-The tip path shows the same shape at write time: `routes/rentABuddyMarketplace.ts:1864-1885`
+The tip path shows the same shape at write time: `routes/rentABuddyMarketplace.ts:1865-1886`
 performs **three unrelated writes** — an upsert into `rent_buddy_tips` keyed on `booking_id`, an
 UPDATE of the ledger's `tip_usd`, and an UPDATE of the booking's `tip_usd` — with no transaction
 and with the last two explicitly best-effort. The upsert also **replaces** rather than accumulates,
@@ -178,8 +178,8 @@ so a second tip overwrites the first.
 
 ### 1.4 `rent_buddy_payouts`: a lifecycle nothing can enter
 
-Two admin routes move a payout: hold (`routes/rentABuddySpec.ts:2117-2150`) and release
-(`:2151-2183`). **Nothing in the repository ever inserts a `rent_buddy_payouts` row** — a
+Two admin routes move a payout: hold (`routes/rentABuddySpec.ts:1994-2027`) and release
+(`:2028-2060`). **Nothing in the repository ever inserts a `rent_buddy_payouts` row** — a
 repo-wide grep for the table finds only those two UPDATEs plus manifest/hash entries. The table
 can only ever be empty, so the hold/release routes operate on rows that no code creates. This is
 the same failure shape as the serve point with no caller in `00_STATUS.md` ("implemented,
@@ -559,7 +559,7 @@ view without ever claiming the platform holds it.
 **Audit.** Every transition is already-recorded by construction — the ledger is append-only (I2),
 `buddy_booking_events` records booking transitions with an actor (`baseline:3788-3797`), and
 `rent_buddy_admin_actions` records admin acts (`baseline:8875-8884`, written at
-`routes/rentABuddySpec.ts:2142-2148`). What is missing today and must not be missing here: an admin
+`routes/rentABuddySpec.ts:2019-2025`). What is missing today and must not be missing here: an admin
 money action's audit write is currently **fire-and-forget after** the state change, so a failed
 audit insert leaves an unlogged release. Under this design the audit row is inside the same
 transaction as the entries; if it cannot be written, the money does not move.

@@ -3,7 +3,7 @@
 *Derived from the repository at `claude/portava-continuation-uqta94`, 2026-09-07. Authoritative
 for control flow only where it cites a file.*
 
-Paths are relative to `artifacts/api-server/` unless prefixed `travel-buddy-standalone/`.
+Paths are relative to `artifacts/api-server/` unless prefixed `travel-buddy-standalone/`. Bare line numbers without quoted text are those of the day they were written (note of 2026-12-30).
 
 ---
 
@@ -119,8 +119,8 @@ follow-up in this document, and it is a one-row read, not a count.
 The same H6 finding also asserts a *live caller* pressing "Approve & make it live" in
 `app/intel/moment.tsx` and generating duplicate `status='candidate'` rows. That is an assertion
 about user behaviour in production. If it was true, `intel_claims` was non-empty in August. The
-routing defect it describes is fixed (`src/routes/intel.ts:299-300` now uses slash segments, with
-the 2026-08-29 post-mortem inline at `:275-298`), but the fix does not tell us whether rows
+routing defect it describes is fixed (`src/routes/intel.ts:301-302` now uses slash segments, with
+the 2026-08-29 post-mortem inline at `:275-300`), but the fix does not tell us whether rows
 landed first. **Could not establish from code.**
 
 ---
@@ -182,7 +182,7 @@ that seeds a link in it seeds `false`:
 | `media_request_a_view_enabled` | false | `2257_media_view_requests.sql:15` | Request-a-View mission rows |
 | **`intel_rewards`** | seeded false `2170_intel_reward_ledger.sql:60-64` — **TRUE in production** (given) | — | reward ledger booking |
 
-`isFlagEnabled` is fail-closed on an absent row and on a read error; `src/routes/intel.ts:350-353`
+`isFlagEnabled` is fail-closed on an absent row and on a read error; `src/routes/intel.ts:355-358`
 records the house rule that a flag arrives with its reader and an absent row reads as off.
 
 The chain declared at `intelContracts.ts:765-770` is real, not decorative:
@@ -247,11 +247,11 @@ the finding that most changes the shape of the question, so each is cited indivi
 There are no other `src/lib/intel*` schedulers; the enumeration above is complete for that glob.
 
 **The registration is real, not nominal.** All ten sit inside the `app.listen` callback
-(`src/index.ts:98`), which is the production entrypoint: `package.json:9` runs
+(`src/index.ts:114`), which is the production entrypoint: `package.json:12` runs
 `./dist/index.mjs`, built by `build.mjs` from `src/index.ts`. Each `start…()` is a plain
 `setTimeout` self-rescheduling loop with no `NODE_ENV`, no env-var guard, and no conditional
-around the call site — compare `STAMP_WORKER_ENABLED` at `src/index.ts:184` and
-`FX_REFRESH_ENABLED` at `:199`, which *are* env-guarded. Concretely, for the projection
+around the call site — compare `STAMP_WORKER_ENABLED` at `src/index.ts:270` and
+`FX_REFRESH_ENABLED` at `:285`, which *are* env-guarded. Concretely, for the projection
 scheduler: `startIntelProjectionScheduler` at `intelProjectionScheduler.ts:216-227` logs
 "scheduled (no-op until the flag is enabled)" and arms the timer unconditionally.
 
@@ -362,7 +362,7 @@ profiles.
   (`routes/intel.ts:267`) is `requireAdmin` (`:268`); the only non-admin promotion is
   `system_promote_admissible_intel_claims`, gated on `intel_claim_projection_crowd`.
 - `reportIntelFunnel.ts` / `reportIntelLineageAudit.ts` are manual npm scripts
-  (`package.json:40,170`) with **no CI or scheduler invocation** — no workflow under
+  (`package.json:53,260`) with **no CI or scheduler invocation** — no workflow under
   `.github/workflows/` references them. The funnel instrument exists but nothing runs it on a
   cadence.
 

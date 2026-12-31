@@ -15,7 +15,7 @@ documents it is named and not restated.
 
 **Portava has one built revenue surface — the Rent-a-Buddy marketplace — it has a commission
 model expressed in three places that disagree with each other, and it collects nothing, because
-no payment path exists and the marketplace's master switch is seeded OFF.** Every other revenue
+no payment path exists and the marketplace's master switch is seeded OFF (Corrected 2026-12-30: an operator can turn it on; no charge follows from that).** Every other revenue
 line named in product discussion is unbuilt.
 
 ---
@@ -113,7 +113,7 @@ The same commission is expressed as three different constants in three files:
 |---|---|---|
 | **per-level 25/22/15/12/12** | `rent_buddy_fee_rules` seed | the ledger writer, per booking |
 | **22 %** | `DEFAULT_PLATFORM_FEE_PERCENT` (`lib/rentBuddyEarningsLedger.ts:37`) | fallback when the buddy's level has no fee row |
-| **22 %** | `defaultFeePercent` (`routes/rentABuddyMarketplace.ts:2430`) | the buddy dashboard's fee estimate when the ledger is empty |
+| **22 %** | `defaultFeePercent` (`routes/rentABuddyMarketplace.ts:2431`) | the buddy dashboard's fee estimate when the ledger is empty |
 | **15 %** | `platformFeePct = 0.15`, level-blind — **REMOVED FROM THE TREE; see the correction below** | `GET /rent-a-buddy/dashboard/earnings/summary` — **for every buddy, at every level** |
 
 So a `new` buddy is quoted **15 %** by the earnings-summary screen, has **25 %** written to their
@@ -169,7 +169,7 @@ writers:
 - `PATCH /rent-a-buddy/admin/buddies/:buddyId/level` — which validates against
   `['standard', 'pro', 'elite']` (`artifacts/api-server/src/routes/rentABuddy.ts:6583#if (!['standard', 'pro', 'elite'].includes(level))`), and
 - `POST /rent-a-buddy/admin/profiles/:id/city-ambassador` — which sets
-  `city_ambassador` or `elite` (`routes/rentABuddyMarketplace.ts:2507`).
+  `city_ambassador` or `elite` (`routes/rentABuddyMarketplace.ts:2508`).
 
 Cross-referencing against the fee schedule:
 
@@ -255,8 +255,8 @@ Both payment endpoints return **503** and refuse to mark anything paid:
 The comment above them states the reason: return 503 "so no booking is ever marked 'paid' and no
 false milestone notification is sent to the traveler" (`:1687-1688`). The buddy dashboard says the
 same to the buddy: "All figures are estimates. Cash balance is tracked but not charged. **Payout
-system not connected.**" (`routes/rentABuddyMarketplace.ts:2437`), and each ledger row carries
-"Estimated — payout not processed" (`:2265`).
+system not connected.**" (`routes/rentABuddyMarketplace.ts:2438`), and each ledger row carries
+"Estimated — payout not processed" (`:2266`).
 
 There is **no payment processor in the tree at all**. The only Stripe references are Stripe
 *Identity* (KYC) adapters, and they are stubs whose every method throws
@@ -322,7 +322,7 @@ There is no subscription in this codebase. Specifically, and verified by search 
 the Stamp Wave 1 *composition engine* foundation: destination palettes, rarity tiers, artwork QC,
 thumbnails, behind `stamp_premium_rendering_enabled`, seeded FALSE (`0177:117`). "Premium" there
 describes the artwork pipeline — AI hero art plus server-composited borders and typography — and
-the same usage runs through `lib/stamps/generationWorker.ts:963-1042`,
+the same usage runs through `lib/stamps/generationWorker.ts:937-1031`,
 `lib/visuals/promptBuilder.ts:85` and `routes/passport.ts:1032`.
 
 Nothing in the stamp system is purchasable. `edition_size` and `is_limited` (`0177:74-75`) are
@@ -339,7 +339,7 @@ pays.** It is earned standing, not purchased access. A future consumer subscript
 axis, not an extension of this one — and it must not be allowed to collapse into it, because a
 buddy who could *buy* `elite` would be buying a 12 % take rate and a search-ranking position at
 the same time (`GET /api/buddies` sorts `featured DESC, average_rating DESC, review_count DESC`,
-per `docs/rent-buddy-product.md`; `featured` is admin-only — `routes/rentABuddy.ts:6550`).
+per `docs/rent-buddy-product.md`; `featured` is admin-only — `routes/rentABuddy.ts:6551`).
 
 ### 4.4 If a tier is ever built, this is how the entitlement check must work
 

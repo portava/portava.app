@@ -664,7 +664,7 @@ describe("GET /api/compass/recommendations?surface=buddy", () => {
   let server: Server;
 
   function buddyState(overrides: Partial<FakeState> = {}): FakeState {
-    return makeState({
+    return makeState({ feature_flags: [{ flag: "COMPASS_ENABLED", enabled: true }, { flag: "rent_buddy_enabled", enabled: true }],
       rent_buddy_profiles: [
         {
           id:              BUDDY_A_ID,

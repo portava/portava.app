@@ -195,7 +195,7 @@ function tomorrowDays(): string[] {
 }
 
 function world(): Partial<KitState> {
-  return {
+  return { flags: { rent_buddy_enabled: true },
     rows: {
       profiles: [
         { ...profile(VIEWER, "viewer"), buddy_verified_at: null },
@@ -265,6 +265,29 @@ describe("B03 — GET /discovery/search?type=buddies and the suggest Buddies gro
     const s = await suggestBuddies();
     for (const id of [SUSP, HOLD, NONE, BARE]) assert.ok(!s.ids.includes(id), `suggest leaked ${NAME[id]}`);
     assert.ok(s.ids.length > 0 && s.ids.every((id) => [OK, NIGHT, BUSY].includes(id)), "control");
+  });
+
+  it("R3b nobody who is under 18 by the date of birth is found or suggested; an unknown one changes nothing; unreadable serves no Buddy", async () => {
+    const born = (years: number) => new Date(Date.now() - years * 365.25 * 86_400_000).toISOString().slice(0, 10);
+    const s = world(), person = (id: string) => s.rows!.profiles!.find((row: any) => row.id === id) as any;
+    person(NIGHT).date_of_birth = born(15); person(OK).date_of_birth = born(30);
+    install(s);
+    assert.deepEqual(buddiesOnly((await search("buddies")).ids).sort(), [OK, BUSY].sort());
+    const suggested = (await suggestBuddies()).ids;
+    assert.ok(suggested.length > 0 && suggested.every((id) => [OK, BUSY].includes(id)), `suggested: ${suggested.map((id) => NAME[id])}`);
+    assert.ok((await search("travelers")).ids.includes(NIGHT), "still a traveler");
+    install({ ...s, errorTables: { identity_verifications: { code: "57014", message: "timeout" } } });
+    const blind = await search("buddies");
+    assert.deepEqual([blind.ids, blind.body.refusal?.code !== undefined], [[], true]);
+    assert.deepEqual((await suggestBuddies()).ids, []);
+  });
+
+  it("R3c while Rent a Buddy is switched off, or its switch cannot be read, no Buddy is suggested; a search for Buddies follows its own launch switch", async () => {
+    for (const flags of [{ rent_buddy_enabled: false }, {}, { rent_buddy_enabled: "error" }] as KitState["flags"][]) {
+      install({ ...world(), flags });
+      assert.deepEqual((await suggestBuddies()).ids, [], JSON.stringify(flags));
+      assert.ok((await search("travelers")).ids.includes(OK), "travelers stay");
+    }
   });
 
   it("R4 an ASKED category (intentCategory) keeps only buddies approved for it; a non-service intent constrains nothing", async () => {

@@ -113,7 +113,7 @@ construction that is inert in production; it counts as built, consistent with ev
 | CX-06 | `:150` Home consumes a server-assembled `UserNowProjection`/equivalent | **C** | `routes/compassHome.ts:1-20` — one endpoint assembling bestNextMove, circleActivity, startingSoon, tonightVibe, weatherWindow; `routes/compassHome.ts:334#router.get("/compass/home"` the single route. Name absent, equivalent present (registry SX-24). |
 | CX-07 | `:151` Home = "what matters now"; Compass = "what should I do about it" | **C** | `routes/compassHome.ts:334#router.get("/compass/home"` vs `routes/compass.ts:1588#router.post("/compass/ask"` (`POST /compass/ask`). |
 | CX-08 | `:176` Attention Engine is mandatory before NOTIFY / WALL / SILENT / IGNORE | **N** | `compass/CompassNotificationEngine.ts:4-27` is a ten-level priority stack with quiet hours and mutes: a send/suppress filter with no relevance, novelty, half-life, interruption-cost or attention-budget term and no WALL outcome (`:83-90` — the outcome union has no `wall`). Nobody owns this engine (registry SX-45). |
-| CX-09 | `:19` Existing Compass paths keep functioning while new projections are partial or gated | **C** | Live intel enters Compass only through the fail-closed `readLiveClaimEnvelopes` seam (`CompassLiveConstraints.ts:11-18`, returns `[]` when anything is off); the stage itself is env-gated OFF (`:76-85`); a disabled `COMPASS_ENABLED` returns an honest fallback envelope (`routes/compassHome.ts:19-20`); `flags.ts:24-37` turns an unreadable `feature_flags` into "every flag off". |
+| CX-09 | `:19` Existing Compass paths keep functioning while new projections are partial or gated | **C** | Live intel enters Compass only through the fail-closed reads of `lib/liveClaimRead` (`CompassLiveConstraints.ts:11-18`, returns `[]` when anything is off); since 2026-12-30 this also holds for the trip pulse and the trip ideas that two Compass tools show, with one exception: both ask the stored snapshots themselves for a reviewed warning of a dangerous crowd, behind the same switches, and that only takes a place out; the stage itself is env-gated OFF (`:76-85`); a disabled `COMPASS_ENABLED` returns an honest fallback envelope (`routes/compassHome.ts:19-20`); `flags.ts:24-37` turns an unreadable `feature_flags` into "every flag off". |
 | CX-10 | `:118`, `:191` Context Kernel assembling nine contexts, consumed by all surfaces | **W** | `compass/CompassContextEngine.ts:6-17` is an eleven-state machine that is Compass-local; it has no World, Experience or Attention context and is consumed by no other surface (registry SX-54). |
 | CX-11 | `:118` Opportunity Engine downstream of the kernel | **N** | Each Compass surface builds candidates directly (`CompassItemHydrator.ts:7-11`, `CompassFeedBuilder.ts:4-9`); no shared opportunity object (census-sensing S46/S56). |
 | CX-12 | `:119` Feature clients must not independently calculate crowd, vibe, safety or opportunity — the Compass client | **C** | `travel-buddy-standalone/src/features/map/compass/compassMapModel.ts:8` *"Compass does not create live facts; it reasons over structured state"* (census-map M104, M288). |
@@ -236,7 +236,7 @@ construction that is inert in production; it counts as built, consistent with ev
 | CC-10 | Live-constraint stage gated OFF by an env-guarded constant (`CompassLiveConstraints.ts:36-41, 76-85`) | **C** | `test/compass-live-constraints.test.ts:179-207`; production sets no such variable. |
 | CC-11 | Truth boundary: only a Live-band, unexpired, observation-class envelope may exclude; emerging may only nudge (`:19-27`) | **C** | `test/compass-live-constraints.test.ts:267-314`; `test/compassCensusGates.test.ts` D4 re-pins it for the new safety exclusion. |
 | CC-12 | *"All Compass services call `isEnabled()`"*; flags read fail-closed (`flags.ts:5, 24-37`) | **C** | `loadFlags` returns `{}` when `data` is null (supabase-js resolves on error → `data` null → every flag false), so an unreadable `feature_flags` turns Compass OFF, not on. |
-| CC-13 | `sharesSocialContext` fail-closed (`CompassSocialEngine.ts:558-597`) | **C** | A failed circle read falls through to trips; a failed trip read returns `false` (`:519-521`). No path yields `true` on error. |
+| CC-13 | `sharesSocialContext` fail-closed (`CompassSocialEngine.ts:841#export async function sharesSocialContext(`) | **C** | Corrected 2026-12-30: since section 27.3 it asks the shared permission engine (`resolveInteractionPermissions`), and a read that fails answers `unavailable` and shares nothing. No path yields `true` on error. |
 | CC-14 | Profile trust read is honest about absence (`CompassProfileService.ts:6, 251-252`) | **C** | `trustScore: trust?.overall_score ?? null` — no `?? 50` anywhere in `compass/` or `routes/compass*.ts` (grep). |
 | CC-15 | Graph reads only PUBLISHED, non-`only_me` memories; person nodes store no profile attributes (`artifacts/api-server/src/compass/CompassGraphEngine.ts:951#"published")`, `artifacts/api-server/src/compass/CompassGraphEngine.ts:31#Person nodes store NO profile attributes.`) | **C** | **CITATION REPAIRED — §12.4.** The old cite (`:730-745`, `:728-730`, `:734`) named the CIRCLES builder and a comment about person↔person edges, and had named them since before `3ca68cb06`; repointing it by offset would have carried a wrong citation to a new number. The filter is `artifacts/api-server/src/compass/CompassGraphEngine.ts:951#"published")` + `:798`, the belt-and-braces re-check is `artifacts/api-server/src/compass/CompassGraphEngine.ts:965#!isPublicWorldMemory(r))`, and both go through one predicate, `artifacts/api-server/src/compass/CompassGraphEngine.ts:660#isPublicWorldMemory`. **The verdict is unchanged and the contract now UNDERSTATES the code**: the read is `visibility = 'public'`, not merely `<> 'only_me'` — §11.2's CH-03 note is why. |
 | CC-16 | Passport Remembers excludes deleted/removed/hidden source Memories (`PassportRemembersService.ts:393`) | **C** | `:400-402`. |
@@ -2206,7 +2206,7 @@ A verdict that is right for an expired reason decays silently, so both are recor
 
 | row | the reason as written | what the tree says now |
 |---|---|---|
-| CX-13 | §13.2's CPV2-10 argument rests on the live seam being *"imported by two modules and no others"* | **Three.** `artifacts/api-server/src/compass/CompassMediaContext.ts:58#import { readLiveClaimEnvelopes } from`, `artifacts/api-server/src/compass/CompassLiveConstraints.ts:67#} from "../lib/liveClaimRead` and `artifacts/api-server/src/lib/compassDecisionAssembly.ts:24#import { liveLabelsServable, readLiveCl`. The verdict is unaffected — the third is the same fail-closed seam through the same envelope, and `CCL-07` re-executes the claim the count was standing in for — but the number in the reason is wrong. |
+| CX-13 | §13.2's CPV2-10 argument rests on the live seam being *"imported by two modules and no others"* | **Three when this section was written, more today (see `CCL-07`, corrected 2026-12-30).** `artifacts/api-server/src/compass/CompassMediaContext.ts:58#import { readLiveClaimEnvelopes } from`, `artifacts/api-server/src/compass/CompassLiveConstraints.ts:67#} from "../lib/liveClaimRead` and `artifacts/api-server/src/lib/compassDecisionAssembly.ts:24#import { liveLabelsServable, readLiveCl`. The verdict is unaffected — the third is the same fail-closed seam through the same envelope, and `CCL-07` re-executes the claim the count was standing in for — but the number in the reason is wrong. |
 | C1-02 | the row rests on the caller deciding, which it does | The classifier's **own header previously said the opposite**: `artifacts/api-server/src/services/compass/CompassIntentClassifier.ts:9#The ask route uses this` describes shadow mode and a legacy keyword router that no longer exists, and `artifacts/api-server/src/services/compass/CompassIntentClassifier.ts:10#Classification never authorizes actions` claims a disagreement log that nothing writes. This is a source-(c)-class defect — a contract a module states about itself that is false — and it is the sole reason `CCL-03` is `?` rather than answerable. `C1-02` does not move: its verdict rests on the caller's behaviour, which is correct. | <!-- 2026-11-13 correction: the cited header now matches the active caller; the shadow-mode contradiction described here is historical. No quality/evaluation grade is inferred. -->
 
 ### 16.3 Headline — the denominator moves, and CANNOT-VERIFY stops being zero
@@ -4644,7 +4644,7 @@ These reach the same writes with no restriction read, and are Trips files (lane 
 The `replan_day` tool told the model to send the person to the second door; it no longer does
 (`artifacts/api-server/src/compass/CompassTools.ts:1607#use create_proposal for each one the user wants to put to the crew.`),
 pinned in the trip replan suite. Compass's own doors are closed; the requirement — restrictions
-enforced at the consuming actions — is not met while these four are open.
+enforced at the consuming actions — is not met while these four are open. (corrected 2026-12-30: they are closed; all four ask `refuseTripActionIfRestricted` now.)
 
 ### 38.4 Proof
 
@@ -4985,7 +4985,7 @@ Tests: `artifacts/api-server/src/test/compass-tools.test.ts:1158#describe("D-65 
 turns 2 tests red; counting no row as a duplicate turns 1 red.
 
 Lane C's `routes/plan.ts` has the same guard in its place-add and meetup-add routes, on main and on
-lane C's wave-5 branch. That file is not this lane's, so it is reported to the lead, not changed here.
+lane C's wave-5 branch. That file is not this lane's, so it is reported to the lead, not changed here. (corrected 2026-12-30: closed since; both routes count only an item that the caller may see, by `findVisibleSourcedPlanItem`.)
 
 ### 44.3 Row moves
 
@@ -5087,7 +5087,7 @@ unchanged.
 
 - F3 (lane C): `routes/trips.ts` `POST /trips/:tripId/plan/items` answers 409 "This item is already in the
   plan" for another member's private sourced item. This is the same duplicate-guard oracle §44.2 closed at
-  Compass's confirm. It sits beside the two twins in `routes/plan.ts`.
+  Compass's confirm. It sits beside the two twins in `routes/plan.ts`. (corrected 2026-12-30: all three are closed; they ask `findVisibleSourcedPlanItem`.)
 
 ### 46.4 Row moves
 

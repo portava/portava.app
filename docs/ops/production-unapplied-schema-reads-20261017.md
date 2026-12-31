@@ -15,7 +15,7 @@ D-OWNER1004-14); `excluded` = 2481. Every "main"/"addendum" row below was checke
 the file: that file declares the missing name.
 
 **Result.** 64 ungated sites remain. **61 are cleared by the press** (58 by the main packet, 3 more only once the
-addendum runs). **3 are not**: two read 3601's column (held) and now answer a stated 503 instead of a 500; one
+addendum runs). **3 are not** (Corrected 2026-12-30: this is the packet of 2026-10-17; read the ledger for what is applied now): two read 3601's column (held) and now answer a stated 503 instead of a 500; one
 names a column no pending migration declares (listed, needs a product decision).
 
 **Correction to the scan's first report.** Six sites the scan first reported (2026-10-17, commit 9894cfa75) are
@@ -97,11 +97,11 @@ job (`services/stories/storyRetention.ts`) work in production. The scan now reco
 Its migration is in the packet anyway, because the packet was built from 637c8dd01.
 
 **Not cleared by the press, and why.**
-- **U14, U25 (3601 held).** These now answer `503 degraded_unavailable` with the reason stated, not a 500. No rate is
+- **U14, U25 (3601 held; Corrected 2026-12-30: as of 2026-10-17, read the ledger).** These now answer `503 degraded_unavailable` with the reason stated, not a 500. No rate is
   invented (`lib/rentBuddyFeeSchedule.ts`, `isFeeScheduleSchemaAbsent`; proven in
   `rentBuddyFeeScheduleNotDeployed.test.ts`). They clear when 3601 (then 3602) is applied. Two other readers of the
   same column are behind `rent_buddy_enabled` = FALSE and would still answer 500 if that flag were turned on before
-  3601 (`routes/rentABuddy.ts` dashboard earnings summary, `lib/rentBuddyEarningsLedger.ts`).
+  3601 (`routes/rentABuddy.ts` dashboard earnings summary, `lib/rentBuddyEarningsLedger.ts`). Corrected 2026-12-30: do not rely on that flag being off.
 - **U24 (`post_impressions.viewed_at`).** Only `docs/migrations/0070` declares it, and that is not a migration in the
   chain. Production's `post_impressions` has `created_at`, and the table has no writer (checkWriterlessReads: dead
   lane). An honest answer is "unavailable", but the client renders the number with `toLocaleString()` and would

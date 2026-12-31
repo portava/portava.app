@@ -75,6 +75,20 @@ describe("Show my Buddy profile in recommendations", () => {
   });
   it("off: Compass suggests this Buddy nowhere", () => followsTheSwitch({ rent_buddy_discoverable: false }, { rent_buddy_discoverable: true }, seen));
 
+  it("no Buddy is suggested anywhere while Rent a Buddy is switched off, or its switch cannot be read", async () => {
+    const people = async (db: any) => Object.fromEntries(Object.entries(await seen(db)).map(([where, list]) => { const text = JSON.stringify(list ?? null); return [where, [HOST, THIRD].filter((id) => text.includes(id) || text.includes(`p-${id.slice(-2)}`)).length]; }));
+    const every = async (db: any, count: number) => { const now = await people(db); assert.deepEqual(now, Object.fromEntries(Object.keys(now).map((where) => [where, count]))); };
+    await every(world(), 2);
+    const switches = (enabled?: boolean) => ["COMPASS_ENABLED", "COMPASS_FEED_ENABLED", "rent_buddy_enabled"].flatMap((flag) => flag !== "rent_buddy_enabled" ? [{ flag, enabled: true }] : enabled === undefined ? [] : [{ flag, enabled }]);
+    await every(world({ feature_flags: switches(true) }), 2);
+    for (const enabled of [false, undefined]) await every(world({ feature_flags: switches(enabled) }), 0);
+    const db = world(), from = (db as any).from, unread = { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
+    (db as any).from = (table: string) => { const query = from(table); return table !== "feature_flags" ? query : new Proxy(query, { get: (at, key) => key !== "select" ? at[key] : (...columns: unknown[]) => {
+      const rows = at.select(...columns); return new Proxy(rows, { get: (one, name) => name !== "eq" ? one[name] : (column: string, value: unknown) => value === "rent_buddy_enabled" ? { maybeSingle: async () => unread, single: async () => unread } : one.eq(column, value) }); } }); };
+    await every(db, 0);
+    assert.deepEqual(await inPool(db, "event"), [HOST, THIRD, VIEWER].sort(), "everything else stays");
+  });
+
   it("the wall says 'Buddy around' only for one who may be recommended", async () => {
     const db = world({ rent_buddy_profiles: [buddy(HOST)] });
     const around = async () => (await buildBuddyLiveCandidates(db, [{ placeId: "x", city: "Lisbon" } as any], { rabEnabled: true })).length;

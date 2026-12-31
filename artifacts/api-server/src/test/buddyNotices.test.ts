@@ -41,7 +41,7 @@ const payable = (...users: string[]) => ({
   })),
 });
 const db = (waitlist: object[], extra: Record<string, any[]> = {}, errors: object = {}): Db => makeFakeClient({
-  rent_buddy_waitlist: waitlist, blocks: [], notifications: [], rent_buddy_city_rollouts: [{ id: "r1", city: "Lisbon", status: "public_mvp" }],
+  feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }], rent_buddy_waitlist: waitlist, blocks: [], notifications: [], rent_buddy_city_rollouts: [{ id: "r1", city: "Lisbon", status: "public_mvp" }],
   profiles: [1, 2, 3, 9].map((n) => ({ id: id(n), handle: `p${n}`, username: `p${n}`, role: "user" })), ...payable(BUDDY_USER, id(8), ME), ...extra,
 }, { errors } as any);
 const notices = (sc: Db) => sc._store.notifications as Array<Record<string, any>>;
@@ -68,6 +68,14 @@ describe("a Buddy comes to a city where people wait", () => {
       assert.deepEqual([told(sc), sc._store.rent_buddy_waitlist[0].notified_at], [[], null], why);
     }
     assert.equal(await come(db([entry(1)], chosen(true))), 1, "CONTROL: switched on");
+  });
+
+  it("N1c: while Rent a Buddy is switched off, or its switch cannot be read, nobody is told; the people go on waiting", async () => {
+    const off = [{ flag: "rent_buddy_enabled", enabled: false }];
+    for (const [why, sc] of [["off", db([entry(1)], { feature_flags: off })], ["no such row", db([entry(1)], { feature_flags: [] })], ["unreadable", db([entry(1)], {}, { feature_flags: { message: "down" } })]] as const) {
+      assert.equal(await come(sc), 0, why);
+      assert.deepEqual([told(sc), sc._store.rent_buddy_waitlist[0].notified_at], [[], null], why);
+    }
   });
 
   it("N2: leaves out everybody it does not concern", async () => {

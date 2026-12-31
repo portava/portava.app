@@ -22,6 +22,7 @@ import pg from "pg";
 import { invalidateFlagsCache } from "../../compass/flags.js";
 import { _setTestFetch } from "../../lib/push.js";
 import { _resetRateLimit } from "../../lib/rateLimit.js";
+import { invalidateGcCache } from "../../routes/rentABuddyRollout.js";
 import { _setTestServiceClient } from "../../lib/supabase.js";
 import { HAVE_DB, LOCAL_DB_URL, exec, psql, rows, scalar, seedUser, useDatabase } from "./localDb.js";
 import { lit, makeBridge, type Bridge, type BridgeEngine } from "./postgrestSqlBridge.js";
@@ -1459,6 +1460,24 @@ function people() {
     const unread = buddy();
     await refusing(/FROM public\."rent_buddy_user_limits"/, async () => assert.equal((await (await realFetch(origin.replace("/api", `/buddy/${unread.id}`))).text()).includes(unread.city), false));
   });
+  it("while Rent a Buddy is switched off, or its switch cannot be read, no Buddy is offered: Pulse, Compass, passport, public link, shared card", async () => {
+    const b = buddy(), slug = b.city.toLowerCase().replace(/ /g, "-"), handle = scalar(`SELECT handle FROM profiles WHERE id='${b.user}'`), service = randomUUID();
+    exec(`INSERT INTO buddy_services(id,buddy_id,title,category,is_active,approved) VALUES('${service}','${b.id}','Walk','local_guide',true,true)`);
+    const { resolveShareProjections } = await import("../../services/telegraph/shareables.js");
+    const card = async (who: string) => { const [one] = await resolveShareProjections(bridge.client, who, randomUUID(), [{ objectType: "BUDDY_SERVICE", objectId: service }] as any); return [one!.available, one!.status]; };
+    const offered = async () => [
+      JSON.stringify((await call(reader, "GET", `/pulse/live?city=${slug}&citySlug=${slug}`)).body).includes(b.id),
+      JSON.stringify((await call(reader, "GET", `/compass/recommendations?surface=buddy&city=${encodeURIComponent(b.city)}`)).body).includes(b.id),
+      !!(await call(reader, "GET", `/users/${handle}/passport`)).body.buddyProvider,
+      (await (await realFetch(origin.replace("/api", `/buddy/${b.id}`))).text()).includes(b.city), (await card(reader))[0],
+    ];
+    assert.deepEqual(await offered(), [true, true, true, true, true]); assert.deepEqual(await card(b.user), [true, "active"]);
+    setFlag("rent_buddy_enabled", false);
+    try { assert.deepEqual(await offered(), [false, false, false, false, false]); assert.deepEqual(await card(b.user), [true, "closed"], "their own card stays, and offers nothing"); } finally { setFlag("rent_buddy_enabled", true); }
+    await refusing(/public\."feature_flags"[^]*'rent_buddy_enabled'/, async () => assert.deepEqual(await offered(), [false, false, false, false, false]));
+    invalidateFlagsCache(); assert.deepEqual(await offered(), [true, true, true, true, true]);
+    minor(b.user); assert.deepEqual(await offered(), [false, false, false, false, false], "nor whoever is under 18");
+  });
   it("one more limit does not take another away, and a first one starts with nothing else", async () => {
     const b = buddy();
     ok(await b.risk("suspended"), await b.limits("POST", { nightlifeDisabled: true, reason: "late nights" }));
@@ -1541,6 +1560,223 @@ function people() {
     const open = await c.admin("reactivate");
     ok(open); assert.match(String(open.body.message), /Risk/);
     assert.equal((await buddy().admin("reactivate")).body.message, undefined);
+  });
+}
+
+// ── A request that names no Buddy yet ────────────────────────────────────────
+
+const minor = (id: string) => { exec(`UPDATE profiles SET date_of_birth=current_date-interval '15 years' WHERE id='${id}'`); return id; };
+const ageUnknown = (id: string) => { exec(`UPDATE profiles SET date_of_birth=NULL WHERE id='${id}'`); return id; };
+const globally = (column: string, on: boolean) => { exec(`INSERT INTO rent_buddy_global_controls(id,${column}) VALUES(1,${on}) ON CONFLICT (id) DO UPDATE SET ${column}=${on}`); invalidateGcCache(); };
+const post = (who: string, city: string, more: Row = {}) => call(who, "POST", "/rent-a-buddy/requests", { city, category: "city", desiredDate: "2027-02-01", desiredTime: "10:00", durationMinutes: 120, groupSize: 1, notes: "By the river", ...more });
+const search = (who: string, city: string, more: Row = {}) => call(who, "POST", "/rent-a-buddy/appointment-requests", { bookingDate: new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10), startTime: "10:00", timeZone: "UTC",
+  durationSeconds: 3600 * (more.durationMinutes ?? 120) / 60, meetingPlace: "Main Square", appointment: { market: city, service: more.category ?? "city", place_id: "square", party: more.groupSize ?? 1, radius_m: 500, currency: "USD" } });
+const asked = (who: string) => [Number(scalar(`SELECT count(*) FROM rent_buddy_requests WHERE traveler_id='${who}'`)), Number(scalar(`SELECT count(*) FROM rab_inventory_requests WHERE viewer_id='${who}'`))];
+const gap = (who: string, city: string, more: Row = {}) => call(who, "POST", "/rent-a-buddy/products/gaps", { enrollment: randomUUID(), startsAt: "2027-02-01T10:00:00Z", returnBy: "2027-02-01T14:00:00Z", approved: true,
+  shared: { city, service: more.category ?? "city", startArea: "Centre", finishArea: "Centre", goal: "See the old town", budgetMinor: 5000, language: "", transport: "On foot", accessibility: "", party: 1, minutes: 120, zone: "UTC", areaLat: 41.2, areaLng: -8.6 } });
+const said = (a: Answer) => [a.status, a.body.error, a.body.gate, a.body.message];
+
+function wishes() {
+  it("is stored in an open city, for an adult and for somebody whose date of birth is not known", async () => {
+    for (const traveler of [person("decidetraveler"), ageUnknown(person("decidetraveler"))]) {
+      const city = town(), one = await post(traveler, city), two = await search(traveler, city);
+      ok(one, two);
+      assert.deepEqual(asked(traveler), [1, 1]);
+      const free = await gap(traveler, city); // it gets as far as the question whose trip it is
+      assert.deepEqual([free.status, free.body.error], [409, "resource_unavailable"], got(free));
+      assert.deepEqual([one.body.request.city, one.body.request.notes, one.body.request.status], [city, "By the river", "open"]);
+    }
+  });
+
+  // Each state: what stands in the way, and what takes it away again.
+  const inTheWay: [string, (t: string, b: Buddy) => Row | void, (() => void)?][] = [
+    ["the bookings are paused", () => globally("all_bookings_paused", true), () => globally("all_bookings_paused", false)],
+    ["the first emergency switch is on", () => setFlag("disable_rent_buddy_booking", true), () => setFlag("disable_rent_buddy_booking", false)],
+    ["the other emergency switch is on", () => setFlag("disable_rab_bookings", true), () => setFlag("disable_rab_bookings", false)],
+    ["only administrators are let in", () => setFlag("RENT_BUDDY_ADMIN_ONLY_MODE", true), () => setFlag("RENT_BUDDY_ADMIN_ONLY_MODE", false)],
+    ["the city is closed", (_t, b) => exec(`UPDATE rent_buddy_city_rollouts SET status='disabled' WHERE city='${b.city}'`)],
+    ["the city has a waiting list", (_t, b) => exec(`UPDATE rent_buddy_city_rollouts SET status='waitlist_only' WHERE city='${b.city}'`)],
+    ["the city is not known", (_t, b) => exec(`DELETE FROM rent_buddy_city_rollouts WHERE city='${b.city}'`)],
+    ["nightlife is closed", () => ({ category: "nightlife" })],
+    ["no group is that size", () => ({ groupSize: 0 })],
+    ["the account may not book", (t) => exec(`INSERT INTO rent_buddy_user_limits(user_id,traveler_booking_disabled) VALUES('${t}',true)`)],
+    ["the account may not book that long", (t) => { exec(`INSERT INTO rent_buddy_user_limits(user_id,max_booking_duration_minutes) VALUES('${t}',60)`); }],
+    ["the traveller is under 18", (t) => void minor(t)],
+    ["an identity check says under 18", (t) => exec(`UPDATE identity_verifications SET is_over_18=false WHERE user_id='${t}'`)],
+    ["the place has its own waiting list", (_t, b) => exec(`INSERT INTO rent_buddy_launch_controls(city,country_code,enabled,waitlist_only) VALUES('${b.city}','PT',false,true)`)],
+    ["the place is closed", (_t, b) => exec(`INSERT INTO rent_buddy_launch_controls(city,country_code,enabled) VALUES('${b.city}','PT',false)`)],
+    ["the place is for older people", (_t, b) => exec(`INSERT INTO rent_buddy_launch_controls(city,country_code,enabled,min_age,require_id_verification,require_phone_verification) VALUES('${b.city}','PT',true,60,false,false)`)],
+  ];
+  for (const [name, set, undo] of inTheWay) it(`${name}: refused in the words of the booking, and nothing is stored`, async () => {
+    const b = buddy(), t = real(person("decidetraveler")); real(b.user);
+    ok(await book(t, b));
+    try {
+      const more = set(t, b) ?? {}, hours = name.endsWith("that long") ? 2 : undefined;
+      const no = await book(t, b, { ...more, ...(hours && { durationH: hours }) });
+      assert.ok(no.status >= 400 && no.body.error, `the booking is refused (control): ${got(no)}`);
+      const posted = await post(t, b.city, more);
+      assert.deepEqual(said(posted), said(no), "the same answer");
+      if (!("groupSize" in more)) assert.deepEqual(said(await gap(t, b.city, more)), said(no), "the same answer for a gap in a trip");
+      const elsewhere = /^the place/.test(name); // the Buddy could be from a country for which nothing stands in the way
+      const searched = await search(t, b.city, more);
+      if (elsewhere) ok(searched); else assert.deepEqual(said(searched), said(no), "the same answer for an appointment");
+      assert.deepEqual(asked(t), [0, elsewhere ? 1 : 0]);
+    } finally { undo?.(); exec(`DELETE FROM rent_buddy_launch_controls WHERE city IS NOT NULL`); }
+  });
+
+  it("a city that staff closed for every country, and a list of places that all are closed, stop a search for an appointment too", async () => {
+    const t = person("decidetraveler"), city = town();
+    exec(`INSERT INTO rent_buddy_launch_controls(city,enabled) VALUES('${city}',false)`);
+    try {
+      for (const no of [await post(t, city), await search(t, city)]) assert.deepEqual([no.status, no.body.error], [403, "location_unavailable"], got(no));
+      exec(`UPDATE rent_buddy_launch_controls SET enabled=false WHERE city IS NULL`);
+      const no = await search(t, town());
+      assert.deepEqual([no.status, no.body.error], [403, "location_unavailable"], got(no));
+    } finally { exec(`DELETE FROM rent_buddy_launch_controls WHERE city IS NOT NULL; UPDATE rent_buddy_launch_controls SET enabled=true`); }
+    ok(await post(t, city), await search(t, city));
+  });
+
+  it("two reasons at once: the one the booking names", async () => {
+    const b = buddy(), t = minor(real(person("decidetraveler"))); real(b.user);
+    exec(`UPDATE rent_buddy_city_rollouts SET status='disabled' WHERE city='${b.city}'`); globally("all_bookings_paused", true); setFlag("disable_rab_bookings", true);
+    const codes: string[] = [];
+    try {
+      for (const lift of [() => setFlag("disable_rab_bookings", false), () => globally("all_bookings_paused", false), () => exec(`UPDATE rent_buddy_city_rollouts SET status='public_mvp' WHERE city='${b.city}'`), () => {}]) {
+        const no = await book(t, b), posted = await post(t, b.city);
+        assert.deepEqual(said(posted), said(no)); codes.push(no.body.error); lift();
+      }
+    } finally { globally("all_bookings_paused", false); setFlag("disable_rab_bookings", false); }
+    assert.deepEqual(codes, ["feature_disabled", "globally_paused", "city_not_available", "age_requirement"]);
+    assert.deepEqual(asked(t), [0, 0]);
+  });
+
+  it("in the first phase: nobody is sent to verify an identity while offers are closed anyway", async () => {
+    const b = buddy(), t = person("decidetraveler"), proven = real(person("decidetraveler")); real(b.user);
+    setFlag("RENT_BUDDY_MVP_MODE", true); setFlag("RENT_BUDDY_OFFERS_ENABLED", false);
+    try {
+      for (const who of [t, proven]) { const no = await post(who, b.city); assert.deepEqual([no.status, no.body.error], [403, "offers_unavailable"], got(no)); }
+      const no = await book(t, b);
+      assert.equal(no.body.error, "verification_required", got(no));
+      assert.deepEqual(said(await search(t, b.city)), said(no), "an appointment is not booked from an offer");
+      setFlag("RENT_BUDDY_OFFERS_ENABLED", true);
+      assert.deepEqual(said(await post(t, b.city)), said(no));
+      assert.deepEqual([asked(t), asked(proven)], [[0, 0], [0, 0]]);
+      ok(await post(proven, b.city), await search(proven, b.city));
+    } finally { setFlag("RENT_BUDDY_MVP_MODE", false); setFlag("RENT_BUDDY_OFFERS_ENABLED", false); }
+  });
+
+  it("without a working identity check nothing is stored either", async () => {
+    const b = buddy(), t = real(person("decidetraveler")), kept = { env: process.env.NODE_ENV, runner: process.env.NODE_TEST_CONTEXT }; real(b.user);
+    process.env.NODE_ENV = "production"; delete process.env.NODE_TEST_CONTEXT;
+    try {
+      const no = await book(t, b);
+      assert.deepEqual([no.status, no.body.error], [503, "verification_unavailable"], got(no));
+      for (const answer of [await post(t, b.city), await search(t, b.city)]) assert.deepEqual(said(answer), said(no));
+    } finally { process.env.NODE_ENV = kept.env; if (kept.env === undefined) delete process.env.NODE_ENV; if (kept.runner !== undefined) process.env.NODE_TEST_CONTEXT = kept.runner; }
+    assert.deepEqual(asked(t), [0, 0]);
+    ok(await post(t, b.city), await search(t, b.city));
+  });
+
+  it("what cannot be read stores nothing", async () => {
+    const t = person("decidetraveler"), city = town();
+    for (const [unread, status, code] of [
+      [/FROM public\."rent_buddy_global_controls"/, 503, "globally_paused"], [/FROM public\."profiles"[^]*date_of_birth|date_of_birth[^]*FROM public\."profiles"/, 503, "age_verification_unavailable"],
+      [/FROM public\."identity_verifications"/, 503, "age_verification_unavailable"], [/FROM public\."rent_buddy_launch_controls"/, 503, "restrictions_unavailable"], [/FROM public\."rent_buddy_city_restrictions"/, 503, "restrictions_unavailable"],
+    ] as const) await refusing(unread, async () => {
+      invalidateGcCache();
+      for (const no of [await post(t, city), await search(t, city)]) assert.deepEqual([no.status, no.body.error], [status, code], `${unread}: ${got(no)}`);
+    });
+    await refusing(/FROM public\."rent_buddy_city_rollouts"/, async () => { for (const no of [await post(t, city), await search(t, city)]) assert.equal(no.status >= 400, true, got(no)); });
+    assert.deepEqual(asked(t), [0, 0]);
+    ok(await post(t, city), await search(t, city));
+  });
+}
+
+// ── People under 18 ──────────────────────────────────────────────────────────
+
+function underAge() {
+  const UNDER = [["the date of birth", minor], ["an identity check", (id: string) => { if (!Number(scalar(`SELECT count(*) FROM identity_verifications WHERE user_id='${id}'`))) real(id); exec(`UPDATE identity_verifications SET is_over_18=false WHERE user_id='${id}'`); return id; }]] as const;
+  const listed = async (a: ReturnType<typeof application>, status = "pending") => (await call(admin, "GET", `/rent-a-buddy/admin/applications?status=${status}`)).body.applications.find((r: Row) => r.id === a.id)?.ageOnRecord;
+  const NO_BUDDY = [400, "applicant_under_age"], NOT_CHECKED = [503, "degraded_unavailable"], code = (a: Answer) => [a.status, a.body.error];
+
+  for (const [how, make] of UNDER) it(`cannot apply, cannot be approved and is not listed: ${how}`, async () => {
+    const who = make(person("decideapplicant")), city = town(), no = await call(who, "POST", "/rent-a-buddy/apply", { city, country: "PT", categories: ["city"], languages: ["en"] });
+    assert.deepEqual([...code(no), no.body.message], [403, "age_requirement", "Only people aged 18 and over can become a Buddy."]);
+    assert.equal(scalar(`SELECT count(*) FROM rent_buddy_applications WHERE user_id='${who}'`), "0");
+    // One that was sent before
+    const a = application(who, "pending", city), tried = await a.decide({ status: "approved" });
+    assert.equal(await listed(a), "under_18");
+    assert.deepEqual([code(tried), a.stored().status, a.page(), actions(a.id)], [NO_BUDDY, "pending", null, 0], got(tried));
+    assert.match(tried.body.message, /under 18/); assert.equal(JSON.stringify(tried.body).includes(String(new Date().getFullYear() - 15)), false, "never the date");
+    ok(await a.decide({ status: "rejected", reviewNotes: "Under 18." }));
+    // A page that was open before
+    const b = buddy(); real(b.user); assert.deepEqual(await b.seen(), SHOWN); make(b.user);
+    assert.deepEqual(await b.seen(), HIDDEN);
+    const booked = await book(real(person("decidetraveler")), b);
+    assert.equal(booked.status, 403, got(booked));
+    assert.equal((await call(b.user, "GET", `/rent-a-buddy/buddies/${b.id}`)).body.buddy?.id, b.id, "their own page stays theirs");
+    ok(await b.admin("suspend"));
+    for (const word of ["reactivate", "unsuspend", "approve"]) { const answer = await b.admin(word); assert.deepEqual(code(answer), NO_BUDDY, `${word}: ${got(answer)}`); }
+    assert.deepEqual(b.stored(), ["suspended", "disabled", false]);
+    const c = buddy("pending", "active"); make(c.user);
+    assert.deepEqual(code(await call(c.user, "POST", "/rent-a-buddy/me/profile/submit", {})), [403, "age_requirement"]);
+  });
+
+  it("the day somebody turns 18 opens it", async () => {
+    const who = person("decideapplicant"), on = (day: string) => exec(`UPDATE profiles SET date_of_birth=((now() AT TIME ZONE 'UTC')::date-interval '18 years'${day})::date WHERE id='${who}'`), city = town();
+    on("+interval '2 days'"); assert.equal((await post(who, city)).body.error, "age_requirement");
+    on("-interval '1 day'"); ok(await post(who, city));
+    const a = application(who); assert.equal(await listed(a), "adult"); ok(await a.decide({ status: "approved" }));
+  });
+
+  it("an unknown date of birth changes nothing, and staff see that it is not known", async () => {
+    const who = ageUnknown(person("decideapplicant")), city = town();
+    ok(await call(who, "POST", "/rent-a-buddy/apply", { city, country: "PT", categories: ["city"], languages: ["en"] }));
+    const a = application(ageUnknown(person("decideapplicant")));
+    assert.equal(await listed(a), "not_known");
+    ok(await a.decide({ status: "approved" })); assert.equal(a.page()!.status, "active");
+    const b = buddy(); ageUnknown(b.user); assert.deepEqual(await b.seen(), SHOWN);
+    const own = await call(who, "GET", "/rent-a-buddy/apply");
+    assert.equal(JSON.stringify(own.body).includes("ageOnRecord"), false, "only staff are told");
+  });
+
+  it("an age that cannot be checked is not an adult: nothing is approved, sent or listed", async () => {
+    const a = application(), b = buddy("suspended", "disabled"), shown = buddy(), who = person("decideapplicant");
+    await refusing(/FROM public\."identity_verifications"/, async () => {
+      assert.equal(await listed(a), "not_checked", "the list of staff still opens");
+      assert.deepEqual(code(await a.decide({ status: "approved" })), NOT_CHECKED);
+      assert.deepEqual(code(await b.admin("reactivate")), NOT_CHECKED);
+      assert.deepEqual(code(await call(who, "POST", "/rent-a-buddy/apply", { city: a.city, country: "PT", categories: ["city"] })), [503, "age_verification_unavailable"]);
+      assert.equal((await call(reader, "POST", "/rent-a-buddy/search", { city: shown.city })).status, 503);
+    });
+    assert.deepEqual([a.stored().status, a.page(), b.stored()[0]], ["pending", null, "suspended"]);
+    assert.deepEqual(await shown.seen(), SHOWN);
+  });
+}
+
+// ── Available now ────────────────────────────────────────────────────────────
+
+function availableNow() {
+  const off = (b: Buddy) => exec(`UPDATE rent_buddy_profiles SET available_now=false,available_now_until=NULL,min_notice_hours=1 WHERE id='${b.id}'`);
+  const stored = (b: Buddy) => Object.values(one<Row>(`SELECT available_now,min_notice_hours FROM rent_buddy_profiles WHERE id='${b.id}'`));
+  const settings = (b: Buddy, body: Row) => call(b.user, "PATCH", "/rent-a-buddy/dashboard/availability/settings", body);
+  it("the settings page switches it on only for a Buddy who can be paid, like the button", async () => {
+    const b = buddy(); off(b);
+    const button = await call(b.user, "POST", "/rent-a-buddy/me/available-now", { durationMinutes: 60 }), page = await settings(b, { availableNow: true, minNoticeHours: 4 });
+    assert.equal(button.body.error, "payout_setup_required", got(button));
+    assert.deepEqual([page.status, page.body], [button.status, button.body]);
+    assert.deepEqual(stored(b), [false, 1], "nothing of the page is saved in part");
+    ok(await settings(b, { availableNow: false, minNoticeHours: 4 })); assert.deepEqual(stored(b), [false, 4], "the rest is saved without it");
+    real(b.user); ok(await settings(b, { availableNow: true, minNoticeHours: 2 })); assert.deepEqual(stored(b), [true, 2]);
+  });
+  it("a payout state that cannot be read does not switch it on", async () => {
+    const b = buddy(); off(b); real(b.user);
+    await refusing(/FROM public\."rent_buddy_payment_recipients"|FROM public\."payment_parties"/, async () => {
+      const button = await call(b.user, "POST", "/rent-a-buddy/me/available-now", { durationMinutes: 60 }), page = await settings(b, { availableNow: true });
+      assert.deepEqual([page.status, page.body.error], [button.status, button.body.error]); assert.equal(page.status, 503, got(page));
+    });
+    assert.deepEqual(stored(b), [false, 1]);
+    ok(await settings(b, { availableNow: false }));
   });
 }
 
@@ -1820,6 +2056,7 @@ for (const schema of Object.keys(schemas) as Schema[]) {
     describe("packages", packages);
     describe("controls and restrictions", places);
     describe("limits, risk and holds", people);
+    describe("a request that names no Buddy yet", wishes); describe("people under 18", underAge); describe("available now", availableNow);
     describe("support reports", support);
     it("a decision whose record could not be written gets it with the same press again, once", async () => {
       const lost = async (what: () => Promise<Answer>, target: string, action: string, whole = false) => { // whole: without its record it is not stored either, and is told so

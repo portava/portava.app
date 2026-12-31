@@ -450,10 +450,10 @@ export const AWAITING_OWNER_DECISION: ReadonlyArray<{
   // fact) and a mandatory free-text `reason` of up to 2000 characters.
   //
   // They were invisible rather than ignored: see the migration-chain note on
-  // POST_BASELINE_TABLES below. Every one of them holds zero rows on every
-  // database that exists — creator_attribution_enabled (2922) and
-  // rent_buddy_enabled (2210) are FALSE and the migrations are not applied to
-  // production — so nothing is retained in practice by recording the question.
+  // POST_BASELINE_TABLES below. Every one of them held zero rows on every
+  // database when this was written: creator_attribution_enabled (2922) and
+  // rent_buddy_enabled (2210) are seeded FALSE. An operator can turn both on, so
+  // look again before relying on "nothing is retained" (corrected 2026-12-30).
   {
     table: "rent_buddy_earnings_entries",
     decision:

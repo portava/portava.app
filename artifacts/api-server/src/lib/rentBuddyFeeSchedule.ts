@@ -444,18 +444,18 @@ export function travelerServiceFeeUsdFor(totalUsd: number, rule: FeeScheduleRule
 /**
  * Whether a traveller service fee may be recorded against a booking at all.
  *
- * Today this is the Rent-a-Buddy master switch, which is seeded FALSE and is
- * FALSE in production — so the recorded amount is 0 on every row, exactly as it
- * is today, and this change starts charging nobody. What changes is that the
+ * This is the Rent-a-Buddy master switch. It is seeded FALSE and an operator can
+ * turn it on (corrected 2026-12-30: do not rely on it being off). The amount is 0
+ * on every row as long as the schedule holds no such fee. What changes is that the
  * amount is now DERIVED rather than structurally unreachable: an operator who
  * sets `_pct` or `_usd` gets that value once the lane is live, instead of
  * silently getting 0 forever.
  *
  * ⚠ STAGE 4 / R1: this gate is the marketplace switch, not a revenue-line
  * decision. Before `rent_buddy_enabled` is ever flipped on, R1 must be ruled
- * and this predicate must be replaced by the gate that ruling names. Flipping
- * the master switch with this as written would begin recording a traveller
- * service fee on ledger rows without that ruling having been made.
+ * and this predicate must be replaced by the gate that ruling names. With the
+ * master switch on and this as written, a fee that somebody sets is recorded on
+ * ledger rows without that ruling having been made.
  */
 export async function travelerServiceFeeIsChargeable(svc: any): Promise<boolean> {
   return await isFlagEnabled(svc, "rent_buddy_enabled");
@@ -540,9 +540,9 @@ function estimateCommissionRules(): readonly CommissionRule[] {
 
 // ── A database that has not run 3601 (wave 5, 2026-10-17) ───────────────────
 //
-// 3601 is HELD for production (owner hold D-OWNER1004-14; the 2026-10-17 apply
-// packet excludes it and 3602), so production's rent_buddy_fee_rules has no
-// `platform_fee_basis_points` and every read of the schedule fails 42703. That
+// 3601 was HELD for production then (owner hold D-OWNER1004-14; the 2026-10-17 apply
+// packet excluded it and 3602), so a database can have a rent_buddy_fee_rules without
+// `platform_fee_basis_points`, where every read of the schedule fails 42703. That
 // refusal is right — the rate is unknowable there — but it reached the buddy as
 // a 500 "db_error" (GET /rent-a-buddy/me/earnings/summary, for any user with an
 // active buddy profile; no rent_buddy_enabled check) and the operator as a 500

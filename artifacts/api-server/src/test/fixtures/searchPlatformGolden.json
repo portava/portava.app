@@ -276,6 +276,8 @@
         "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
+        "profiles",
+        "identity_verifications",
         "feature_flags",
         "profiles",
         "profile_privacy_settings",
@@ -321,6 +323,14 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "profiles",
+          "cols": "id"
+        },
+        {
+          "table": "identity_verifications",
+          "cols": "user_id, is_over_18, created_at"
         },
         {
           "table": "profiles",
@@ -2897,6 +2907,8 @@
         "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
+        "profiles",
+        "identity_verifications",
         "feature_flags",
         "post_media",
         "profiles",
@@ -3066,6 +3078,14 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "profiles",
+          "cols": "id"
+        },
+        {
+          "table": "identity_verifications",
+          "cols": "user_id, is_over_18, created_at"
         },
         {
           "table": "post_media",
@@ -3402,6 +3422,8 @@
         "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
+        "profiles",
+        "identity_verifications",
         "feature_flags",
         "post_media",
         "profiles",
@@ -3570,6 +3592,14 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "profiles",
+          "cols": "id"
+        },
+        {
+          "table": "identity_verifications",
+          "cols": "user_id, is_over_18, created_at"
         },
         {
           "table": "post_media",
@@ -3820,6 +3850,8 @@
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "profiles",
+        "identity_verifications",
+        "profiles",
         "feature_flags",
         "profiles",
         "profile_privacy_settings",
@@ -3946,6 +3978,14 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "profiles",
+          "cols": "id"
+        },
+        {
+          "table": "identity_verifications",
+          "cols": "user_id, is_over_18, created_at"
         },
         {
           "table": "profiles",
@@ -4636,6 +4676,8 @@
         "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
+        "profiles",
+        "identity_verifications",
         "feature_flags",
         "post_media",
         "profiles",
@@ -4799,6 +4841,14 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "profiles",
+          "cols": "id"
+        },
+        {
+          "table": "identity_verifications",
+          "cols": "user_id, is_over_18, created_at"
         },
         {
           "table": "post_media",
@@ -5495,6 +5545,8 @@
         "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
+        "profiles",
+        "identity_verifications",
         "feature_flags",
         "post_media",
         "profiles",
@@ -5664,6 +5716,14 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "profiles",
+          "cols": "id"
+        },
+        {
+          "table": "identity_verifications",
+          "cols": "user_id, is_over_18, created_at"
         },
         {
           "table": "post_media",
@@ -6436,6 +6496,8 @@
         "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
+        "profiles",
+        "identity_verifications",
         "feature_flags",
         "post_media",
         "profiles",
@@ -6605,6 +6667,14 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "profiles",
+          "cols": "id"
+        },
+        {
+          "table": "identity_verifications",
+          "cols": "user_id, is_over_18, created_at"
         },
         {
           "table": "post_media",
@@ -7338,6 +7408,8 @@
         "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
+        "profiles",
+        "identity_verifications",
         "feature_flags",
         "post_media",
         "profiles",
@@ -7507,6 +7579,14 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "profiles",
+          "cols": "id"
+        },
+        {
+          "table": "identity_verifications",
+          "cols": "user_id, is_over_18, created_at"
         },
         {
           "table": "post_media",
@@ -8332,6 +8412,8 @@
         "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
+        "profiles",
+        "identity_verifications",
         "feature_flags",
         "profiles",
         "profiles",
@@ -8361,6 +8443,7 @@
         "compass_user_preferences",
         "profiles",
         "rent_buddy_user_limits",
+        "feature_flags",
         "feature_flags"
       ],
       "selects": [
@@ -8511,6 +8594,14 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "profiles",
+          "cols": "id"
+        },
+        {
+          "table": "identity_verifications",
+          "cols": "user_id, is_over_18, created_at"
         },
         {
           "table": "profiles",
@@ -8794,6 +8885,8 @@
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "profiles",
+        "identity_verifications",
+        "profiles",
         "feature_flags",
         "profiles",
         "profile_privacy_settings",
@@ -8809,6 +8902,7 @@
         "compass_user_preferences",
         "profiles",
         "rent_buddy_user_limits",
+        "feature_flags",
         "feature_flags"
       ],
       "selects": [
@@ -8863,6 +8957,14 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "profiles",
+          "cols": "id"
+        },
+        {
+          "table": "identity_verifications",
+          "cols": "user_id, is_over_18, created_at"
         },
         {
           "table": "profiles",
@@ -10027,6 +10129,8 @@
         "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
+        "profiles",
+        "identity_verifications",
         "feature_flags",
         "profiles",
         "profiles",
@@ -10056,6 +10160,7 @@
         "compass_user_preferences",
         "profiles",
         "rent_buddy_user_limits",
+        "feature_flags",
         "feature_flags"
       ],
       "selects": [
@@ -10202,6 +10307,14 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "profiles",
+          "cols": "id"
+        },
+        {
+          "table": "identity_verifications",
+          "cols": "user_id, is_over_18, created_at"
         },
         {
           "table": "profiles",
@@ -10922,6 +11035,8 @@
         "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
+        "profiles",
+        "identity_verifications",
         "feature_flags",
         "profiles",
         "profiles",
@@ -10951,6 +11066,7 @@
         "compass_user_preferences",
         "profiles",
         "rent_buddy_user_limits",
+        "feature_flags",
         "feature_flags"
       ],
       "selects": [
@@ -11097,6 +11213,14 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "profiles",
+          "cols": "id"
+        },
+        {
+          "table": "identity_verifications",
+          "cols": "user_id, is_over_18, created_at"
         },
         {
           "table": "profiles",
@@ -11494,6 +11618,8 @@
         "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
+        "profiles",
+        "identity_verifications",
         "feature_flags",
         "profiles",
         "compass_user_preferences",
@@ -11522,6 +11648,7 @@
         "compass_user_preferences",
         "profiles",
         "rent_buddy_user_limits",
+        "feature_flags",
         "feature_flags",
         "feature_flags",
         "profiles",
@@ -11684,6 +11811,14 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "profiles",
+          "cols": "id"
+        },
+        {
+          "table": "identity_verifications",
+          "cols": "user_id, is_over_18, created_at"
         },
         {
           "table": "profiles",

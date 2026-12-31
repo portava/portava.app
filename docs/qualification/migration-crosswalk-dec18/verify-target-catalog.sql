@@ -10,6 +10,14 @@
 -- through 4501. The comparison matched on PostgreSQL 16 and 17. This includes the
 -- 4469 interaction pause and the 4470 approval, seating, waitlist and departure functions.
 --
+-- One expected value was NOT read from such a replay. 3982_media_visual_index.sql needs the extension
+-- vector, which the local servers do not have. It adds one trigger to a table that is compared:
+-- media_visual_index_source_changed on public.media_assets. The generator made that trigger and its
+-- function from the text of 3982, in a transaction that it rolled back, and read the value there.
+-- The extension or its embeddings table requires this trigger. A target with neither has one fact
+-- less. mediaVisualGenerationSql.test.ts runs the whole of 3982 with the extension, in PGlite, and
+-- compares the value.
+--
 -- They describe a target that has all of these migrations. Run verify-target.sql first: it reads
 -- the receipts. On a target that is not that far, this check names what is missing, and for a
 -- function that still has an earlier body, which migration left that body.
@@ -33,7 +41,8 @@
 --   columns, defaults, constraints, indexes, sequences and types, and functions that only these
 --     call, except the columns, constraints and indexes that a row names
 --   the platform's schemas (auth, storage, realtime, cron and others) and extensions; the local
---     ones are stand-ins
+--     ones are stand-ins. It checks for vector and the embeddings table
+--   the tables, the view and the other functions of 3982, which none of these objects uses
 --   rights on a schema, default privileges and the attributes of a role
 --   rows, feature flags and receipts; verify-target.sql reads receipts and flags
 --   the PostgreSQL 17 privilege MAINTAIN, which PostgreSQL 16 does not have
@@ -658,6 +667,8 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','public.trip_group_plan_calendar_entries(uuid, uuid, bigint, bigint, uuid[])','98, 166, 169','used by public.trip_group_calendar_before_links'),
   ('relation','public.compass_settings','98','used by public.read_event_menu_owner_4085'),
   ('relation','public.event_menu_history_grants','98','used by public.read_event_menu_owner_4085')
+), with_extension(extension, kind, key, fact, value) AS (VALUES
+  ('vector','relation','public.media_assets','trigger media_visual_index_source_changed','CREATE TRIGGER media_visual_index_source_changed AFTER UPDATE ON public.media_assets FOR EACH ROW EXECUTE FUNCTION public.media_visual_index_source_changed() with function 95e603ebc8ccd2c6621bfce2d62899857901dc33c560f95499a4246838b4b449, enabled')
 ), expected(kind, key, fact, value) AS (VALUES
   ('column','public.compass_served_recommendations.first_visible_at','column','timestamp with time zone'),
   ('column','public.compass_served_recommendations.revoked_at','column','timestamp with time zone'),
@@ -4291,11 +4302,10 @@ END) check ()'),
   ('trigger','public.user_interaction_cooldowns.interaction_pause_kept','trigger','CREATE TRIGGER interaction_pause_kept BEFORE UPDATE OF expires_at ON public.user_interaction_cooldowns FOR EACH ROW EXECUTE FUNCTION public.interaction_pause_kept() with function 374f2b44560435bdf1ff5cec2350107887541356feaf732b84f65a0a53d284ef, enabled'),
   ('trigger','public.user_location_state.note_location_off','trigger','CREATE TRIGGER note_location_off BEFORE INSERT OR UPDATE OF permission_status, lat, location_off_at ON public.user_location_state FOR EACH ROW EXECUTE FUNCTION public.note_location_off() with function ee199564d2a6c4dccc1984692d06db246c8a4041b287d02fab36cc37619b489d, enabled'),
   ('trigger','public.user_mutes.discovery_mute_write','trigger','CREATE TRIGGER discovery_mute_write AFTER INSERT OR UPDATE OF muter_id, muted_id ON public.user_mutes FOR EACH ROW EXECUTE FUNCTION public.discovery_exclusion_write() with function 450f52d226ed615aac36e6245192deefa4279ba6aa46216510715dd78154a9f0, enabled')
-  UNION ALL SELECT 'relation', 'public.media_assets', 'trigger media_visual_index_source_changed',
-    'CREATE TRIGGER media_visual_index_source_changed AFTER UPDATE ON public.media_assets FOR EACH ROW EXECUTE FUNCTION public.media_visual_index_source_changed() with function 95e603ebc8ccd2c6621bfce2d62899857901dc33c560f95499a4246838b4b449, enabled'
-    WHERE EXISTS (SELECT FROM pg_extension WHERE extname = 'vector')
-       OR EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-                  WHERE n.nspname = 'public' AND c.relname = 'media_visual_embeddings')
+UNION ALL SELECT w.kind, w.key, w.fact, w.value FROM with_extension w
+  WHERE EXISTS (SELECT FROM pg_extension x WHERE x.extname = w.extension)
+     OR (w.extension = 'vector' AND EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                  WHERE n.nspname = 'public' AND c.relname = 'media_visual_embeddings'))
 ), earlier(key, left_by, sha256) AS (VALUES
   ('public.rab_decide_booking_change(uuid, uuid, uuid, text, text, jsonb)','4467','2cc16ca70152a4a1ac0d1651c1838b3b33281dd6feb3087c21453e6a93092bfa'),
   ('public.rab_change_refusal(public.rent_buddy_bookings, text, jsonb, timestamp with time zone)','4467','2ee3157df96ecac132faf6f474ecd4ad45fe57cd2961b4ca31135d8cfc8c146f'),

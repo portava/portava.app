@@ -115,3 +115,7 @@ Compare the three lines word for word, digests included. They explain that resul
    The stored file has no spaces at the end of a line, and `psql` prints them, so a plain `diff` reports lines that are the same. With `-b` only the line with the database name, the server version and the time differs, and sometimes the row of dashes above it, because its length follows the time. Explain every other line.
 
 Keep the three outputs with the project, environment and commit that they belong to.
+
+## Trigger from migration 3982 on the local 160-file proposal
+
+The catalog generator measures the function and trigger in a transaction using the text of 3982. The transaction rolls back. The local chain omits vector. A target with the extension or its media embeddings table must have the enabled trigger and matching function. A target with neither must have neither trigger nor extra trigger fact. Reconcile the migration ledger separately. The local full-migration exercise uses PGlite with the extension.

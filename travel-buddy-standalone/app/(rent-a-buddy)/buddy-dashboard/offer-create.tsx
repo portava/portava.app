@@ -112,7 +112,7 @@ export default function OfferCreate() {
       }, at = Date.now(), result = await submitOffer(requestId, offer);
       if (!result.ok && result.error === 'not_found') { Alert.alert('Request no longer open', 'This request was filled, cancelled or expired, so the offer was not sent.', [{ text: 'Back to Inbox', onPress: () => router.back() }]); return; }
       if (noReply(result)) { await look(() => findSentOffer(requestId, offer, at)); return; } // a second one would be a second offer
-      if (!result.ok) { Alert.alert('Error', bookingErrorCopy(result.error)); return; }
+      if (!result.ok) { Alert.alert('Offer not sent', bookingErrorCopy(result.error)); return; }
       const diary=await recordEffort('submitted');
       Alert.alert('Offer Sent!', diary&&!diary.ok?'The offer was sent. Your optional time entry could not be saved.':'Your proposal is available for the traveler to review.', [
         { text: 'Back to Inbox', onPress: () => router.back() },

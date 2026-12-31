@@ -182,7 +182,7 @@ export async function acceptSuggestedMemory(
     logger.error({ table: "passport_memories", op: "update", message: error.message }, "acceptSuggestedMemory failed");
     return false;
   }
-  return (Array.isArray(data) && data.length > 0) || await alreadyIs(db, memoryId, userId, "active");
+  return (Array.isArray(data) && data.length > 0) || await alreadyIs(db, memoryId, userId, "active", { visibility: patch.visibility, title: patch.title });
 }
 
 /**
@@ -317,10 +317,10 @@ export async function loadSuggestions(
   return data ?? [];
 }
 
-/** The same tap again, after an answer that was lost: the memory of this person already is what the tap asks for. */
-async function alreadyIs(db: SupabaseClient, memoryId: string, userId: string, status: "active" | "dismissed"): Promise<boolean> {
-  const { data, error } = await db.from("passport_memories").select("status").eq("id", memoryId).eq("user_id", userId).maybeSingle();
-  return !error && (data as any)?.status === status;
+/** The same tap again, after an answer that was lost: the memory of this person already is what the tap asks for. One that was accepted with another audience or title is not: saying yes would promise "only me" for a public memory. */
+async function alreadyIs(db: SupabaseClient, memoryId: string, userId: string, status: "active" | "dismissed", asked: { visibility?: unknown; title?: unknown } = {}): Promise<boolean> {
+  const { data, error } = await db.from("passport_memories").select("status, visibility, title").eq("id", memoryId).eq("user_id", userId).maybeSingle(), row = data as any;
+  return !error && row?.status === status && (asked.visibility === undefined || row.visibility === asked.visibility) && (asked.title === undefined || row.title === asked.title);
 }
 
 /** The id of the memory that this person saves with this key and these words, so that the same request again finds it. */

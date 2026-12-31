@@ -3941,7 +3941,7 @@ window.
 
 **No data, no flag, no grant widened.** One `CREATE OR REPLACE`, the same revoke/grant pair `2330`
 carries, one `COMMENT`, and two `DO` postcondition blocks that only read `pg_proc` and `SELECT` through
-the function. `rent_buddy_enabled` is FALSE in production and this file does not read it.
+the function. `rent_buddy_enabled` was FALSE in production when this was written (read it again before a release), and this file does not read it.
 
 **Rollback:** re-apply `2330`'s definition of the function. There is no dependent object, so the revert
 is one statement and loses nothing.
@@ -4548,7 +4548,7 @@ every key and every other number is 3530's.
 against a database without `3601` every fee-dependent route refuses (42703 -> `read_failed`), never
 prices at a default. Apply `3601` before or with the code, `3602` after `3601`. `3603` is independent of
 both (until it is applied the RPC path rounds half-up while the fallback fold floors; both are labelled
-`isEstimated`). `rent_buddy_enabled` is FALSE; the legacy `pay-deposit` / `pay-full` are 503 stubs, and
+`isEstimated`). `rent_buddy_enabled` was FALSE when this was written (read it again before a release); the legacy `pay-deposit` / `pay-full` are 503 stubs, and
 lane B's checkout (`routes/rentABuddyPayments.ts`, #640) sits behind that flag and answers 503 while
 payments are not operational (no `PAYMENT_PROVIDER`), so no commission is charged anywhere today.
 
@@ -6415,10 +6415,10 @@ and the triggers write only the new tables.
   the new tables. Only `service_role` writes the crew tables:
   - 2984 revoked every client grant on them, with RLS on and no policy
     (`artifacts/api-server/src/migrations/2984_layover_crews.sql:204#REVOKE ALL ON public.layover_crew_members FROM authenticated;`);
-  - no SQL function writes them: of the migrations, only 2984 and 3996 name them in code;
+  - no SQL function writes them: of the migrations, only 2984 and 3996 name them in code (corrected 2026-12-30: `layover_crew_create` and `layover_crew_join` of 4478 write them now, and only `service_role` may run these);
   - the writers are the crew store's leave
-    (`artifacts/api-server/src/services/layover/LayoverCrewStore.ts:557#.update({ left_at: nowIso })`) and disband
-    (`artifacts/api-server/src/services/layover/LayoverCrewStore.ts:570#.update({ status: "disbanded", updated_at: nowIso })`,
+    (`artifacts/api-server/src/services/layover/LayoverCrewStore.ts:572#.update({ left_at: nowIso })`) and disband
+    (`artifacts/api-server/src/services/layover/LayoverCrewStore.ts:560#.update({ status: "disbanded", updated_at: nowIso })`,
     and the same statement at line 379), on the service client;
   - the packet's smoke drove both triggers as `service_role`.
 - Deletes now cascade into the new tables from the crew-expiry sweep

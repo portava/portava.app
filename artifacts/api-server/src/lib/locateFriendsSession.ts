@@ -1047,7 +1047,7 @@ export function circleScopeFor(
   if (!access || !access.allowed) return null;
   // Not supported in V1; the members route skips it too, and the store's
   // ceiling table would refuse it — stated here so the two agree by reading.
-  if (access.visibilityMode === "precise_live") return null;
+  if (access.visibilityMode === "precise_live" || access.presenceRow?.status === "paused") return null; // paused: the row is from before they stopped sharing (circleResponseShaper)
   const fresh = circlePresenceEstimate(
     { userId: memberId, avatarUrl: null, displayName: "", username: "" },
     access.presenceRow ?? null,

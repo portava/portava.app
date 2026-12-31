@@ -945,3 +945,7 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | [50373281903](https://github.com/portava/portava.app/actions/runs/50373281903) | `ea0690e76`, through 4390 | Passed on PostgreSQL 16 and 17 with 4383 left out: all seven orders, the comparisons, the target check, the rollback rehearsal and the restore |
 
 The [evidence notes](evidence/README.md) say where each recorded file comes from.
+
+## Trip chat recovery and media checks
+
+If a server older than 4326 has run, use the procedure in [the earlier server recovery file](../../../db/rollback/2026-12-29-4329-chat-starts-after-previous-server.sql) in place of the ordinary 4329 departure resume script. The latter can hide messages written after a traveler returned. The rehearsed files remain unchanged. See [the catalog check](target-check-reference.md) for the extension and trigger from 3982.

@@ -411,7 +411,7 @@ function accountColumns(cols: string): string[] | null {
 /** `.select(<one of those>).in("id", ids)`, or null. */
 function accountIds([select, picked]: Call, [filter, by]: Call): { kind: "account_ids"; cols: string; ids: string[] } | null {
   const cols = picked[0], ids = by[1];
-  if (select !== "select" || picked.length !== 1 || typeof cols !== "string" || !accountColumns(cols)) return null;
+  if (select !== "select" || picked.length !== 1 || typeof cols !== "string" || (!accountColumns(cols) && cols !== "id, date_of_birth")) return null; // or their ages (resolveGateAges)
   if (filter !== "in" || by.length !== 2 || by[0] !== "id" || !Array.isArray(ids) || !ids.length || !ids.every((id) => typeof id === "string")) return null;
   return { kind: "account_ids", cols, ids: [...new Set(ids as string[])] };
 }

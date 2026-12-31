@@ -201,7 +201,7 @@ function makeFakeClient(
           );
           return builder;
         },
-        gte(col: string, val: any) {
+        gt(col: string, val: any) { filters.push((r) => r[col] != null && r[col] > val); return builder; }, gte(col: string, val: any) {
           filters.push((r) => r[col] != null && r[col] >= val);
           return builder;
         },

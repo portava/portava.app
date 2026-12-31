@@ -7,7 +7,7 @@
  *
  * Nor does a ban, a suspension or a request for deletion touch the offer: that stands on the account of the Buddy, and
  * is asked for each time, so the offer is back by itself when it ends. The same goes for somebody whom an administrator
- * closed for Rent a Buddy alone (`rent_buddy_user_limits`, set by hand or by the risk status "suspended"). */
+ * closed for Rent a Buddy alone (`rent_buddy_user_limits`, set by hand or by the risk status "suspended"), and for whoever is under 18 by what is on record. */
 import type { Response } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendError } from "./http.js";
@@ -82,23 +82,23 @@ export async function offerAudience(
   } catch { return "unavailable"; }
 }
 
-import { idParts } from "./idParts.js";
+import { idParts } from "./idParts.js"; import { isKnownMinor, resolveGateAges } from "./gateAge.js";
 import { logger } from "./logger.js";
 
-/** Which of these people an administrator closed for Rent a Buddy, altogether or as a Buddy. `null`: it could not be read. */
-async function limitedAmong(sc: SupabaseClient, people: readonly string[]): Promise<Set<string> | null> {
+/** Which of these people an administrator closed for Rent a Buddy, altogether or as a Buddy, and who is under 18 by what is on record. An unknown date of birth closes nobody. `null`: it could not be read. */
+async function limitedAmong(sc: SupabaseClient, people: readonly string[], ages = true): Promise<Set<string> | null> {
   const limited = new Set<string>();
   for (const part of idParts(people)) {
-    const { data, error } = await sc.from("rent_buddy_user_limits").select("user_id, rent_buddy_disabled, buddy_disabled").in("user_id", part);
-    if (error || !Array.isArray(data)) { logger.error({ err: error }, "the limits of Buddies could not be read, so their offers are withheld"); return null; }
+    const [{ data, error }, known] = await Promise.all([sc.from("rent_buddy_user_limits").select("user_id, rent_buddy_disabled, buddy_disabled").in("user_id", part), ages ? resolveGateAges(sc, part) : []]);
+    if (error || !Array.isArray(data)) { logger.error({ err: error }, "the limits of Buddies could not be read, so their offers are withheld"); return null; } for (const [person, age] of known) { if (age.state === "unreadable") { logger.error("the age of Buddies could not be checked, so their offers are withheld"); return null; } if (isKnownMinor(age)) limited.add(person); }
     for (const row of data as any[]) if (row.rent_buddy_disabled === true || row.buddy_disabled === true) limited.add(row.user_id);
   }
   return limited;
 }
 
-/** The rows of a list without the Buddies whom an administrator closed. `null` when that could not be read. The reader's own row stays. */
-export async function withoutLimited<T>(sc: SupabaseClient, viewerId: string | null, rows: readonly T[], personOf: (row: T) => string): Promise<T[] | null> {
-  const limited = await limitedAmong(sc, rows.map(personOf).filter((person) => person && person !== viewerId));
+/** The rows of a list without the Buddies whom an administrator closed or who are known to be under 18. `null` when that could not be read. The reader's own row stays. `ages` false: the caller asked for the ages itself. */
+export async function withoutLimited<T>(sc: SupabaseClient, viewerId: string | null, rows: readonly T[], personOf: (row: T) => string, ages = true): Promise<T[] | null> {
+  const limited = await limitedAmong(sc, rows.map(personOf).filter((person) => person && person !== viewerId), ages);
   return limited && rows.filter((row) => !limited.has(personOf(row)));
 }
 

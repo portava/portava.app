@@ -92,7 +92,7 @@ function askedDays(text: string): string[] {
 }
 
 function world(): Partial<KitState> {
-  return {
+  return { flags: { rent_buddy_enabled: true },
     rows: {
       profiles: [
         { ...profile(VIEWER, false), handle: "viewer", username: "viewer", name: "Viewer" },

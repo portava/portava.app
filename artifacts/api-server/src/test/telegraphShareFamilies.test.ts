@@ -176,7 +176,7 @@ function fixture(): Record<string, any[]> {
       { id: MEDIA_PROCESSING, owner_user_id: ALICE, caption: "Still uploading", alt_text: null, media_type: "video", thumbnail_url: null, public_url: null, visibility: "public", moderation_status: "approved", processing_status: "uploading", updated_at: "2026-05-06T00:00:00.000Z" },
       { id: MEDIA_REMOVED, owner_user_id: ALICE, caption: "Gone from storage", alt_text: null, media_type: "image", thumbnail_url: null, public_url: null, visibility: "public", moderation_status: "approved", processing_status: "removed", updated_at: "2026-05-07T00:00:00.000Z" },
     ],
-    rent_buddy_profiles: [{ id: OFFER, user_id: BOB, status: "active", admin_status: "active", risk_hold: false }], buddy_services: [
+    feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }], rent_buddy_profiles: [{ id: OFFER, user_id: BOB, status: "active", admin_status: "active", risk_hold: false }], buddy_services: [
       { id: SVC_LIVE, buddy_id: OFFER, category: "food", title: "Street-food crawl", description: null, hourly_rate_usd: 18, is_active: true, approved: true, updated_at: "2026-05-01T00:00:00.000Z" },
       { id: SVC_UNAPPROVED, buddy_id: OFFER, category: "food", title: "Not reviewed yet", description: null, hourly_rate_usd: 18, is_active: true, approved: false, updated_at: "2026-05-02T00:00:00.000Z" },
       { id: SVC_PAUSED, buddy_id: OFFER, category: "food", title: "Paused listing", description: null, hourly_rate_usd: 18, is_active: false, approved: true, updated_at: "2026-05-03T00:00:00.000Z" },

@@ -20,8 +20,8 @@ import type { Place } from '../../src/lib/location/placeTypes';
 import { ArrowLeft, Send } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { TravelChip } from '../../src/components/primitives';
-import { createRequest, bookingErrorCopy, findSentRequest } from '../../src/services/rentABuddy';
-import { noReply } from '../../src/services/rentABuddyBookingErrors';
+import { createRequest, findSentRequest } from '../../src/services/rentABuddy';
+import { noReply, wishRefused } from '../../src/services/rentABuddyBookingErrors';
 import { useOneAtATime } from '../../src/hooks/useOneAtATime';
 import { SentCheckNotice, useSentCheck } from '../../src/components/rentabuddy/SentCheck';
 
@@ -75,7 +75,11 @@ function OpenRequestForm() {
     const at = Date.now(), result = await createRequest(asked);
     setLoading(false);
     if (noReply(result)) { await look(() => findSentRequest(asked, at)); return; } // a second one would be a second request
-    if (!result.ok) { Alert.alert('Error', bookingErrorCopy(result.error)); return; }
+    if (!result.ok) {
+      const { title, body, action } = wishRefused(result); // the form stays as it is
+      Alert.alert(title, body, action ? [{ text: 'Not now', style: 'cancel' }, { text: action.label, onPress: () => router.push(action.route as any) }] : undefined);
+      return;
+    }
     Alert.alert(
       'Request Posted!',
       'Eligible Buddies in your city will see your request and can send you offers.',

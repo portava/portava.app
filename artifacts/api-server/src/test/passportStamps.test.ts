@@ -438,6 +438,16 @@ describe("Passport Memories — suggested memory lifecycle", () => {
     assert.equal(r.body.accepted, true);
   });
 
+  it("accepted before: the same tap again is a yes, one that asks for another audience or title is not", async () => {
+    _setTestClient(makeFakeClient({
+      featureFlags: { passport_memories_enabled: true }, stamps: [], contributions: [], locationPrefs: [],
+      memories: [{ id: "accepted", user_id: USER_ID, status: "active", title: "Osaka trip", visibility: "public" }],
+    }, USER_ID), true);
+    const again = async (body: object) => (await req("POST", "/api/me/passport/suggestions/accepted/accept", body)).status;
+    assert.deepEqual([await again({ visibility: "public" }), await again({ visibility: "public", title: "Osaka trip" }), await again({})], [200, 200, 200]);
+    assert.deepEqual([await again({ visibility: "private" }), await again({ visibility: "public", title: "Osaka" })], [404, 404], "it stays public, so nobody is told that it is private");
+  });
+
   it("can dismiss a suggestion", async () => {
     // Reset with a suggestion to dismiss
     const client = makeFakeClient(

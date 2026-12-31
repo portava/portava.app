@@ -1288,7 +1288,7 @@ const loadMedia: Loader = async (client, id, viewerId) => {
  * is both `approved` (an admin act) and `is_active` (the buddy's own switch) —
  * and a listing that has lost either is exactly §5.3's case: the card in the
  * thread must stop offering it. So must one whose OFFER is not open to this viewer: `buddy_id` names the offer, not the
- * person, and offerAudience answers for it, as on the Buddy's page: not live, a closed account, or a block between the two. Whoever once booked the Buddy, and staff, may open that page even then: they keep the card, which says "closed" and offers no action (actionLiveness.ts). */
+ * person, and offerAudience answers for it, as on the Buddy's page: not live, a closed account, or a block between the two. Whoever once booked the Buddy, and staff, may open that page even then: they keep the card, which says "closed" and offers no action (actionLiveness.ts). While Rent a Buddy is switched off no service is offered to anybody. */
 const loadBuddyService: Loader = async (client, id, viewerId) => {
   const { data, error } = await client
     .from("buddy_services")
@@ -1297,11 +1297,11 @@ const loadBuddyService: Loader = async (client, id, viewerId) => {
     .maybeSingle();
   if (error) return { state: UNAVAILABLE("unknown"), projection: null };
   if (!data) return { state: UNAVAILABLE("not_found"), projection: null };
-  const r = data as Row, audience = await offerAudience(client, String(r.buddy_id), viewerId); if (audience === "closed" || audience === "unavailable") return { state: UNAVAILABLE(audience === "closed" ? "not_found" : "unknown"), projection: null };
+  const r = data as Row, market = await isFlagEnabled(client, "rent_buddy_enabled"), asked = await offerAudience(client, String(r.buddy_id), viewerId), audience = asked === "anybody" && !market ? "closed" : asked; if (audience === "closed" || audience === "unavailable") return { state: UNAVAILABLE(audience === "closed" ? "not_found" : "unknown"), projection: null };
   const mine = audience === "buddy", { data: offer, error: unread } = audience === "anybody" ? { data: null, error: null } : await client.from("rent_buddy_profiles").select(`id, user_id, ${OFFER_STATE_COLUMNS}`).eq("id", String(r.buddy_id)).maybeSingle();
   if (unread) return { state: UNAVAILABLE("unknown"), projection: null };
   // The Buddy reads "closed" too when a report stopped the offer. For a guest or staff a live offer is closed by the account, unless that could not be read.
-  const live = isLiveOffer(offer as Row | null), closed = mine ? !live : audience !== "anybody";
+  const live = isLiveOffer(offer as Row | null), closed = mine ? !live || !market : audience !== "anybody";
   if (closed && live && (await refusedOwners(client, viewerId, [String((offer as unknown as Row).user_id)], undefined, "shared card")).get(String((offer as unknown as Row).user_id)) === "owner_unreadable") return { state: UNAVAILABLE("unknown"), projection: null };
   if (!mine) {
     if (r.approved !== true) return { state: UNAVAILABLE("unauthorized"), projection: null };

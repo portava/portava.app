@@ -28,7 +28,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Holds:** The budget of a trip: currency, total, spent, by category.
 - **Why:** It is about the trip and names nobody. The hosts of a shared trip keep it, and it goes when the trip goes.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Shown by:** The database does it: no column names a person, and the row goes with its trip (measured: untouched while the trip stays). Written at src/routes/trips-expansion.ts:2261; the app writes categories and amounts only (travel-buddy-standalone/src/components/trip/TripBudgetSection.tsx:367). Ruling TRI-1: a shared trip stays.
+- **Shown by:** The database does it: no column names a person, and the row goes with its trip (measured: untouched while the trip stays). Written at src/routes/trips-expansion.ts:2264; the app writes categories and amounts only (travel-buddy-standalone/src/components/trip/TripBudgetSection.tsx:367). Ruling TRI-1: a shared trip stays.
 
 ## `trip_checklist_items`
 
@@ -38,7 +38,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Why:** The entry stays on the shared list. That it was meant for you is removed.
 - **What is done:** No step is needed: the database or the deletion does it already.
 - **Not certain:** The text of an entry can contain a name. Nobody can tell.
-- **Shown by:** The database does it: assigned_to unnamed (measured). Written at src/routes/trips-expansion.ts:2950, changed at src/routes/trips-expansion.ts:3039. Ruling TRI-11. No column names an author. The entry disappears only when the list goes with its author, and the step for the lists ends that.
+- **Shown by:** The database does it: assigned_to unnamed (measured). Written at src/routes/trips-expansion.ts:2953, changed at src/routes/trips-expansion.ts:3042. Ruling TRI-11. No column names an author. The entry disappears only when the list goes with its author, and the step for the lists ends that.
 
 ## `trip_checklists`
 
@@ -48,7 +48,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Why:** The list belongs to everybody on the trip, so it stays for them. Only your name as its author goes.
 - **What is done:** `created_by` is emptied.
 - **Who else notices:** Today the whole crew loses the list with everything they wrote on it.
-- **Shown by:** measured: created_by gone, and with the row every entry of the list, also those of others (trip_checklist_items, attached gone). Written at src/routes/trips-expansion.ts:2845; everybody on the trip sees and changes it (src/routes/trips-expansion.ts:2790, 2874). The column may not be empty today; it is loosened together with this step. Ruling R3; no ruling of its own (NOT-4).
+- **Shown by:** measured: created_by gone, and with the row every entry of the list, also those of others (trip_checklist_items, attached gone). Written at src/routes/trips-expansion.ts:2848; everybody on the trip sees and changes it (src/routes/trips-expansion.ts:2793, 2877). The column may not be empty today; it is loosened together with this step. Ruling R3; no ruling of its own (NOT-4).
 
 ## `trip_commitment_recurrences`
 
@@ -85,7 +85,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Holds:** The cities of a trip, with dates and order.
 - **Why:** They are about the trip and name nobody. They go when the trip goes.
 - **What is done:** No step is needed: the database or the deletion does it already.
-- **Shown by:** The database does it: no column names a person, and the row goes with its trip (measured: untouched while the trip stays). Written at src/routes/trips-expansion.ts:1986. Ruling PLA-5.
+- **Shown by:** The database does it: no column names a person, and the row goes with its trip (measured: untouched while the trip stays). Written at src/routes/trips-expansion.ts:1989. Ruling PLA-5.
 
 ## `trip_disruptions`
 
@@ -98,7 +98,7 @@ Would stay without the person.
   2. `declared_by` is emptied, and `note` is emptied there.
 - **Who else notices:** Today a disturbance disappears for the whole crew when the person who reported it leaves.
 - **Not certain:** Whoever ends a disturbance can replace the note. Where this person ended one that somebody else had reported, their words may stay.
-- **Shown by:** measured: declared_by gone, so the report disappears for everybody, also while it is active; resolved_by left. Written by trip_kernel_execute (DECLARE_DISRUPTION, RESOLVE_DISRUPTION; src/migrations/2785_trip_disruptions_and_derived_events.sql:58), called at src/server/trips/readRoutes/tripProjections.ts:651. An active one changes the state of the trip for the whole crew (src/domain/trips/projections/TripHealthProjection.ts:134). The note can be about health or a lost passport, and no page shows it: only kind, severity and state are read. declared_by may not be empty today; it is loosened together with this step. Rulings R3, GEN-3.
+- **Shown by:** measured: declared_by gone, so the report disappears for everybody, also while it is active; resolved_by left. Written by trip_kernel_execute (DECLARE_DISRUPTION, RESOLVE_DISRUPTION; src/migrations/2785_trip_disruptions_and_derived_events.sql:58), called at src/server/trips/readRoutes/tripProjections.ts:649. An active one changes the state of the trip for the whole crew (src/domain/trips/projections/TripHealthProjection.ts:134). The note can be about health or a lost passport, and no page shows it: only kind, severity and state are read. declared_by may not be empty today; it is loosened together with this step. Rulings R3, GEN-3.
 
 ## `trip_documents`
 
@@ -111,7 +111,7 @@ Would stay without the person. One of the 312 undecided tables.
   2. `creator_id` is emptied.
 - **Who else notices:** The organizer can read private documents today and loses them.
 - **Not certain:** The owner has not decided about documents (TRI-3). Shared visa and insurance texts stay in this proposal; the owner may want them gone as well. The private mark is a yes or no column, compared as the text true.
-- **Shown by:** measured: creator_id unnamed, title and text stay. Written at src/routes/trips-expansion.ts:2340, private unless the person says otherwise. A private one is shown to its author and to the organizer (src/routes/trips-expansion.ts:2294), so without the step a visa or insurance text stays, for the organizer or for nobody. Rulings R1, R3; TRI-3 is open.
+- **Shown by:** measured: creator_id unnamed, title and text stay. Written at src/routes/trips-expansion.ts:2343, private unless the person says otherwise. A private one is shown to its author and to the organizer (src/routes/trips-expansion.ts:2297), so without the step a visa or insurance text stays, for the organizer or for nobody. Rulings R1, R3; TRI-3 is open.
 
 ## `trip_events`
 
@@ -162,7 +162,7 @@ Would stay without the person. One of the 312 undecided tables.
   2. `author_id` is emptied.
 - **Who else notices:** The organizer can read private notes today and loses them.
 - **Not certain:** The private mark is a yes or no column, compared as the text true.
-- **Shown by:** measured: author_id unnamed, title and text stay. Written at src/routes/trips-expansion.ts:2556. Private notes are shown to the author and the organizer (src/routes/trips-expansion.ts:2513) and stay today (docs/qualification/claude-erasure-reconciliation/README.md:475). Rulings TRI-1, TRI-8.
+- **Shown by:** measured: author_id unnamed, title and text stay. Written at src/routes/trips-expansion.ts:2559. Private notes are shown to the author and the organizer (src/routes/trips-expansion.ts:2516) and stay today (docs/qualification/claude-erasure-reconciliation/README.md:475). Rulings TRI-1, TRI-8.
 
 ## `trip_plan_items`
 
@@ -179,7 +179,7 @@ Would stay without the person. One of the 312 undecided tables.
   6. `added_by` is emptied.
 - **Who else notices:** The crew keeps the plan. Of a private place it sees only that the time is taken, as today. People the author chose for an entry keep it, but on a trip that loses its organizer they cannot see it at the moment.
 - **Not certain:** Entries that were already taken off the plan stay as well, without the name. A step cannot pick them out, and nothing brings them back. The private mark of a place is a yes or no column, so the step compares it as the text true. If the owner prefers, the empty time slots of private places go as well.
-- **Shown by:** measured: creator_id unnamed, added_by left, title, place and notes stay. Written at src/routes/trips.ts:1942, src/routes/compass.ts:2524, src/routes/plan.ts:120 and 223, src/routes/airport.ts:390 and 1311, src/routes/telegraphChat.ts:520, src/routes/events.ts:6828, src/routes/tripReservations.ts:616, src/routes/hiddenGems.ts:1386 and src/services/hiddenGems/HiddenGemService.ts:168; the last two also fill added_by. A private entry is shown to its author only. A plan for one person can be seen by the crew, and joining does not ask for whom it was meant (JOIN_PLAN in trip_kernel_execute), so it stays when somebody else joined it. Of an entry with a private place the crew sees 'Private plan' and the time, and no title, place or note (src/domain/trips/policies/privateAnchorAccess.ts:133), so emptying it takes nothing from them. Many entries are of this kind: what is added from a place, a meetup, a chat or a suggestion starts with a private place (src/routes/plan.ts:106, src/routes/plan.ts:209, src/routes/compass.ts:2512, src/routes/telegraphChat.ts:504). Rulings TRI-2, TRI-8.
+- **Shown by:** measured: creator_id unnamed, added_by left, title, place and notes stay. Written at src/routes/trips.ts:1942, src/routes/compass.ts:2527, src/routes/plan.ts:120 and 223, src/routes/airport.ts:390 and 1311, src/routes/telegraphChat.ts:520, src/routes/events.ts:6828, src/routes/tripReservations.ts:616, src/routes/hiddenGems.ts:1386 and src/services/hiddenGems/HiddenGemService.ts:168; the last two also fill added_by. A private entry is shown to its author only. A plan for one person can be seen by the crew, and joining does not ask for whom it was meant (JOIN_PLAN in trip_kernel_execute), so it stays when somebody else joined it. Of an entry with a private place the crew sees 'Private plan' and the time, and no title, place or note (src/domain/trips/policies/privateAnchorAccess.ts:133), so emptying it takes nothing from them. Many entries are of this kind: what is added from a place, a meetup, a chat or a suggestion starts with a private place (src/routes/plan.ts:106, src/routes/plan.ts:209, src/routes/compass.ts:2515, src/routes/telegraphChat.ts:504). Rulings TRI-2, TRI-8.
 
 ## `trip_proposals`
 
@@ -312,7 +312,7 @@ Would go. One of the 312 undecided tables.
 - **What is done:** A number that leads to nobody takes the place of the person in `metadata` where it has the person somewhere inside.
 - **Who else notices:** The hosts no longer see what this person did on the trip.
 - **Not certain:** The log is meant to end after a year (TRI-10). The owner has not confirmed that period, and the job that ends it is off.
-- **Shown by:** measured: actor_id gone. What stays today: the entry that a request to join was approved names the one who asked inside its details (src/routes/trips-expansion.ts:1146), and it belongs to the organizer. The app shows this line without reading the details (travel-buddy-standalone/src/features/trips/sharedContent/tripSharedContent.ts:223). Written at src/routes/trips-expansion.ts:150, src/routes/trips.ts:2142 and src/domain/trips/events/tripActivityLog.ts:27. Rulings TRI-10, GEN-3. The rows of the person go with the account: the database does it. The steps are about traces in the rows of others.
+- **Shown by:** measured: actor_id gone. What stays today: the entry that a request to join was approved names the one who asked inside its details (src/routes/trips-expansion.ts:1149), and it belongs to the organizer. The app shows this line without reading the details (travel-buddy-standalone/src/features/trips/sharedContent/tripSharedContent.ts:223). Written at src/routes/trips-expansion.ts:150, src/routes/trips.ts:2142 and src/domain/trips/events/tripActivityLog.ts:27. Rulings TRI-10, GEN-3. The rows of the person go with the account: the database does it. The steps are about traces in the rows of others.
 
 ## `trip_join_requests`
 
@@ -322,7 +322,7 @@ Would go. One of the 312 undecided tables.
 - **Why:** Your own requests go. Where you answered somebody else's request, only your name goes.
 - **What is done:** No step is needed: the database or the deletion does it already.
 - **Who else notices:** When a Buddy leaves, requests that travellers sent to a trip shared on the Buddy's page go too. Nobody could answer them any more.
-- **Shown by:** The database does it: user_id gone, reviewed_by unnamed (measured). Written at src/routes/trips-expansion.ts:1019, answered at src/routes/trips-expansion.ts:1139, and by request_rent_buddy_shared_trip (4046). Ruling TRI-11.
+- **Shown by:** The database does it: user_id gone, reviewed_by unnamed (measured). Written at src/routes/trips-expansion.ts:1019, answered at src/routes/trips-expansion.ts:1142, and by request_rent_buddy_shared_trip (4046). Ruling TRI-11.
 
 ## `trip_members`
 
@@ -333,7 +333,7 @@ Would go. One of the 312 undecided tables.
 - **What is done:** The rows go where `trip_id` leads to a row of `trips` whose `owner_id` is the person, only where `role` is `invited`, and no row of `trip_return_invitations` whose `trip_id` is its `trip_id` names somebody else in `traveler_id`.
 - **Who else notices:** The others on the trip see one person less. People who have not answered an invitation to a trip of this person lose the invitation. They could not accept it any more.
 - **Not certain:** On a trip to which somebody was once invited back, unanswered invitations stay, and nobody can accept them.
-- **Shown by:** measured: user_id gone; the row of somebody else only loses the link it joined with (invite_link_id unnamed). Written at src/routes/trips.ts:1298, src/routes/trips.ts:2373, src/routes/trips-expansion.ts:1128 and by trip_kernel_execute. The delete also ends the seat in the trip chat and closes open group questions (trip_members_end_thread_membership, retire_member_group_reviews). The step is for people who were invited to a trip of this person and have not answered: without an organizer nobody can accept, decline or cancel an invitation (trip_legacy_invitation_response), and one of the two lists of invitations still shows it (src/routes/trips-expansion.ts:298; the other leaves it out, src/routes/trips.ts:734). An open invitation has the role invited; its status can also be accepted, from an old default. Declining deletes the same row. Where somebody who had left was invited back, the invitations of that trip are left alone, because that row is also the record of their first time on the trip (trip_open_return_invite). The step runs before the trips, so an unanswered invitation no longer keeps a trip that nobody else was ever on. No ruling of its own (NOT-4), general rule R1.
+- **Shown by:** measured: user_id gone; the row of somebody else only loses the link it joined with (invite_link_id unnamed). Written at src/routes/trips.ts:1298, src/routes/trips.ts:2373, src/routes/trips-expansion.ts:1130 and by trip_kernel_execute. The delete also ends the seat in the trip chat and closes open group questions (trip_members_end_thread_membership, retire_member_group_reviews). The step is for people who were invited to a trip of this person and have not answered: without an organizer nobody can accept, decline or cancel an invitation (trip_legacy_invitation_response), and one of the two lists of invitations still shows it (src/routes/trips-expansion.ts:298; the other leaves it out, src/routes/trips.ts:734). An open invitation has the role invited; its status can also be accepted, from an old default. Declining deletes the same row. Where somebody who had left was invited back, the invitations of that trip are left alone, because that row is also the record of their first time on the trip (trip_open_return_invite). The step runs before the trips, so an unanswered invitation no longer keeps a trip that nobody else was ever on. No ruling of its own (NOT-4), general rule R1.
 
 ## `trip_organizer_offers`
 
@@ -423,7 +423,7 @@ Goes already. One of the 312 undecided tables.
 - **Holds:** A link that lets people join a trip, and who made it.
 - **Why:** The link lets people join because you may invite them, so it ends with your account.
 - **Who else notices:** The link stops working, also one that an earlier organizer left behind when they handed the trip over.
-- **Shown by:** measured: created_by gone. Written at src/routes/trips-expansion.ts:1339 by the organizer only; a link without its maker lets nobody in (inviteLinkCreatorMayInvite in src/domain/trips/policies/inviteLinkAuthority.ts). People who joined with it stay on the trip (trip_members.invite_link_id unnamed). Ruling R1.
+- **Shown by:** measured: created_by gone. Written at src/routes/trips-expansion.ts:1342 by the organizer only; a link without its maker lets nobody in (inviteLinkCreatorMayInvite in src/domain/trips/policies/inviteLinkAuthority.ts). People who joined with it stay on the trip (trip_members.invite_link_id unnamed). Ruling R1.
 
 ## `trip_meeting_checkpoint_participants`
 

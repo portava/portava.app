@@ -190,6 +190,7 @@ function buildQuery(rows: any[]) {
     // with what this suite is testing.
     or() { return q; },
     in(col: string, vals: any[]) { out = out.filter((r) => vals.includes(r[col])); return q; },
+    is(col: string, val: any) { out = out.filter((r) => (r[col] ?? null) === val); return q; },
     maybeSingle() { return Promise.resolve({ data: out[0] ?? null, error: null }); },
     then(resolve: (v: any) => void, reject?: (e: any) => void) {
       return Promise.resolve({ data: out, count: out.length, error: null }).then(resolve, reject);
@@ -207,7 +208,7 @@ function makeClient(profileRows: any[]) {
           : { data: { user: null }, error: { message: "Unauthorized" } },
     },
     from: (table: string) =>
-      buildQuery(table === "rent_buddy_profiles" ? profileRows : []),
+      buildQuery(table === "rent_buddy_profiles" ? profileRows : table === "feature_flags" ? [{ flag: "rent_buddy_enabled", enabled: true }] : []),
   };
 }
 
@@ -395,7 +396,7 @@ it("expands flexible starts across a repeated hour into exact scoped requests", 
   const rows: Array<{ terms: { start: number; end: number; party: number }; digest: string }> = [];
   const client = {
     ...makeClient([]),
-    from: () => buildQuery([{ flag: "rent_buddy_enabled", enabled: true }]),
+    from: (table: string) => buildQuery(table === "feature_flags" ? [{ flag: "rent_buddy_enabled", enabled: true }] : table === "rent_buddy_city_rollouts" ? [{ id: "r1", city: "fixture", country: "US", status: "public_mvp" }] : []),
     rpc: async (name: string, args: any) => {
       assert.equal(name, "rab_request_flexible_times");
       assert.equal(args.p_viewer, USER);

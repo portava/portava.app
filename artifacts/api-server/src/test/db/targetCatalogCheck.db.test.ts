@@ -80,7 +80,7 @@ it("the check only reads system catalogs, and only inside one read-only transact
   assert.doesNotMatch(query, /\b(CREATE|INSERT|UPDATE|DELETE|TRUNCATE|DROP|ALTER|GRANT|REVOKE|TEMP|TEMPORARY|COPY|CALL|EXECUTE|query_to_xml|dblink|pg_read\w*|pg_ls\w*|lo_\w*)\b/);
   assert.equal(query.match(/;$/gm)?.length, 4, "three SET LOCAL and the comparison; the psql variable has no semicolon");
   const own = new Set([...query.matchAll(/(?:^WITH |^\), |^, |\), )(\w+)(?:\([^()]*\))? AS (?:MATERIALIZED )?\(/gm)].map((m) => m[1]!));
-  assert.ok(["scope", "expected", "earlier", "role", "fn", "rel", "acl", "found", "present", "report", "lines"].every((name) => own.has(name)), [...own].join());
+  assert.ok(["scope", "with_extension", "expected", "earlier", "role", "fn", "rel", "acl", "found", "present", "report", "lines"].every((name) => own.has(name)), [...own].join());
   const read = [...query.matchAll(/(?<!DISTINCT )\b(?:FROM|JOIN)\s+(?:LATERAL\s+)?([a-z_]+)(\()?/g)].filter((m) => !m[2]).map((m) => m[1]!);
   assert.deepEqual([...new Set(read)].filter((name) => !own.has(name) && !name.startsWith("pg_")), []);
 });
@@ -232,6 +232,55 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
     /^STOP \| unexpected trigger changed_profile \| public\.profiles \(row 200\): found CREATE TRIGGER /,
   ]));
 
+  // 3982 needs an extension that the servers of these suites do not have, so no replay runs it. A target can have both.
+  describe("the trigger that 3982 adds to a compared table, where the extension vector is", () => {
+    // Only the entry in the catalog: the check asks for nothing else of an extension.
+    const vector = `SET LOCAL allow_system_table_mods = on;
+      INSERT INTO pg_catalog.pg_extension(oid, extname, extowner, extnamespace, extrelocatable, extversion)
+      SELECT (SELECT max(oid::bigint) + 1 FROM pg_catalog.pg_extension)::oid, 'vector', 10, 'extensions'::regnamespace, true, '0.8.0';`;
+    const update = migration(3982), from = "CREATE FUNCTION public.media_visual_index_source_changed()", to = "CREATE FUNCTION public.media_visual_index_consent_changed()";
+    const made = update.slice(update.indexOf(from), update.indexOf(to));
+    const line = (item: string, rest: string) => new RegExp(`^STOP \\| ${item} \\| public\\.media_assets \\(row 393\\): ${rest}$`);
+    const own = "trigger media_visual_index_source_changed", whole = "CREATE TRIGGER media_visual_index_source_changed AFTER UPDATE ON public\\.media_assets .* with function [0-9a-f]{64}, enabled";
+    const compared = (run: ReturnType<typeof report>) => Number(/; (\d+) facts of /.exec(run.result)![1]);
+
+    it("CONTROL: these servers have neither, and the text of 3982 holds both statements", () => {
+      assert.equal(psql("SELECT count(*) FROM pg_extension WHERE extname = 'vector' UNION ALL SELECT count(*) FROM pg_trigger WHERE tgname = 'media_visual_index_source_changed'").stdout.trim(), "0\n0");
+      assert.ok(made.startsWith(from) && /\nCREATE TRIGGER media_visual_index_source_changed [^;]*;\n\s*$/.test(made), made);
+    });
+
+    it("is there: no difference, and one fact more than without the extension", () => {
+      const run = inside(`${vector}\n${made}`);
+      passes(run);
+      assert.equal(compared(run), compared(report(CHECK)) + 1);
+    });
+
+    it("is still required if the embeddings table remains without the extension", () =>
+      stops(inside("CREATE TABLE public.media_visual_embeddings (id uuid);"), [line(`${own} missing`, `expected ${whole}`)]));
+
+    it("is missing", () => stops(inside(vector), [line(`${own} missing`, `expected ${whole}`)]));
+
+    it("is switched off, or fires at another time", () => {
+      stops(inside(`${vector}\n${made}\nALTER TABLE public.media_assets DISABLE TRIGGER media_visual_index_source_changed;`), [line(`${own} differs`, `expected ${whole}, found .*, disabled`)]);
+      stops(inside(`${vector}\n${made.replace("AFTER UPDATE ON", "AFTER UPDATE OF version ON")}`), [line(`${own} differs`, `expected ${whole}, found CREATE TRIGGER .* AFTER UPDATE OF version ON .*, enabled`)]);
+    });
+
+    it("has a function that lets the change through, or that runs with its owner's rights", () => {
+      for (const change of ["CREATE OR REPLACE FUNCTION public.media_visual_index_source_changed() RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS 'BEGIN RETURN NEW; END';",
+        "ALTER FUNCTION public.media_visual_index_source_changed() SECURITY DEFINER;"])
+        stops(inside(`${vector}\n${made}\n${change}`), [line(`${own} differs`, `expected ${whole}, found ${whole}`)]);
+    });
+
+    it("stands beside another trigger that no migration makes, with the extension and without it", () => {
+      const other = "CREATE TRIGGER lost_asset BEFORE DELETE ON public.media_assets FOR EACH ROW EXECUTE FUNCTION public.discovery_exclusion_write();", found = line("unexpected trigger lost_asset", "found CREATE TRIGGER lost_asset .*, enabled");
+      stops(inside(`${vector}\n${made}\n${other}`), [found]);
+      stops(inside(other), [found]);
+    });
+
+    // Its function deletes from a table of 3982. Where that is missing, no update of a photo works.
+    it("is there without the extension", () => stops(inside(made), [line(`unexpected ${own}`, `found ${whole}`)]));
+  });
+
   // A rule rewrites the statement, so the row is lost without an error.
   it("a rule that drops new trip events in silence", () => stops(inside("CREATE RULE lost AS ON INSERT TO public.trip_events DO INSTEAD NOTHING;"),
     [/^STOP \| unexpected rule lost \| public\.trip_events \(row 129\): found CREATE RULE lost AS ON INSERT TO public\.trip_events DO INSTEAD NOTHING;, enabled$/]));
@@ -309,6 +358,10 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
     // Its body names the log only as INSERT INTO feature_flag_audit_log(columns), which reads like a call.
     const writer = printed(list.replace("const SCOPE = [\n", "const SCOPE = [\n  ['function', 'public.toggle_feature_flag_with_audit(text, boolean, uuid)', '98', '0'],\n"));
     assert.ok(writer.includes("('relation','public.feature_flag_audit_log','98','used by public.toggle_feature_flag_with_audit')"), "a table that a body writes to with a column list is found");
+    // An update that no replay runs could add to a compared table unseen, so the list has to say what each of them adds.
+    const silent = list.replace("  '3982_media_visual_index.sql': [[", "  'another.sql': [[");
+    assert.notEqual(silent, list);
+    assert.throws(() => printed(silent), /3982_media_visual_index\.sql is not replayed everywhere/);
   });
 
   it("a copy of the file that lost its read-only transaction does not pass", () => stops(inside("", ""),

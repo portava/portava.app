@@ -1177,7 +1177,7 @@ than refusing.
 
 **What is known from the code, at HEAD:**
 
-`travel-buddy-standalone/src/services/fsqPhotoLookup.ts:48` calls
+`travel-buddy-standalone/src/services/fsqPhotoLookup.ts:51` calls
 `https://places-api.foursquare.com/places/search` **directly from the client**,
 authenticated with `EXPO_PUBLIC_FOURSQUARE_API_KEY`.
 
