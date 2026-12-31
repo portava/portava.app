@@ -1201,7 +1201,7 @@
         "artifacts/api-server/src/lib/inputAssistance/zeroStatePlaces.ts": "b1b055e11ae116208e2c3f73ac5e9a8df3c6a298",
         "artifacts/api-server/src/lib/invisibleMode.ts": "73a038240ffa6591ff11237cde5c843cbd9e4945",
         "artifacts/api-server/src/lib/mediaAccess.ts": "5808b16d6399472968b5973f398f2845e497f6db",
-        "artifacts/api-server/src/routes/admin.ts": "8914d74326d35f28ae5bd46ea6c9279516ccf995",
+        "artifacts/api-server/src/routes/admin.ts": "b2c31e95b29487e728e7d2793f381e0e109e6d0d",
         "artifacts/api-server/src/routes/airport.ts": "7f3559c7ea2173527d7535db839b042c5601b943",
         "artifacts/api-server/src/routes/discoveryOutputKinds.ts": "ea64f80d835f3ef246be77d017aaf4340b6a2111",
         "artifacts/api-server/src/routes/hiddenGems.ts": "e3097fb7a0c02b9f0488927c2a3ed68449cbdf12",
@@ -1462,7 +1462,7 @@
       "reviewDec30CombinedClock": "Coverage includes the Buddy launch and visibility checks alongside the previously counted sources. The route delegates to splitBookingPayment. The database column default remains a separate decision.",
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. DC-07 has a startup call. Retention and rebuild now enter shutdown tracking separately, alongside the other scheduled jobs. Stored recommendations refresh releases and Compass carries the read time. Fixture cleanup restores the initial database state, including absent flags. These changes preserve A13 eligibility and supply no new production measurements. The checker adds coverage for the Trips live reader, Telegraph badge hook, Discovery startup and database fixture cleanup. Grading rules are unchanged.",
       "reviewDec31JoinedSeven": "The test command retains both parent inventories, including the shutdown checks. The shared reader, unread regression, scheduler and database fixture scopes remain covered.",
-      "reviewDec31Access": "The administrative messaging restriction now applies to new conversations. Lifting it leaves independent trust decisions in force."
+      "reviewDec31Access": "The administrative messaging restriction now applies to new conversations. Lifting it leaves independent trust decisions in force. The administrative bio action now describes the lock until a separate lift."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2563,7 +2563,7 @@
         "artifacts/api-server/src/lib/messagingPermissions.ts": "b5aee9d245563ab29d4c19f1ba6b0f00cacd787b",
         "artifacts/api-server/src/lib/publicIdentity.ts": "fb63bf81e8d1999f9485e8d8a5e83f2a6dc8238a",
         "artifacts/api-server/src/lib/telegraphEvents.ts": "67a4e3d304133067687789b009903aa7d5e1321a",
-        "artifacts/api-server/src/routes/admin.ts": "8914d74326d35f28ae5bd46ea6c9279516ccf995",
+        "artifacts/api-server/src/routes/admin.ts": "b2c31e95b29487e728e7d2793f381e0e109e6d0d",
         "artifacts/api-server/src/routes/airport.ts": "7f3559c7ea2173527d7535db839b042c5601b943",
         "artifacts/api-server/src/routes/availability.ts": "7fab3d8be6e156d8a0db1d71ab7f78f4a6c2c8ff",
         "artifacts/api-server/src/routes/blocks.ts": "7425f2191e51b73520cc2b59916c8d495374c523",
@@ -2915,7 +2915,7 @@
       "reviewDec30SixBadgeBoundary": "The only reviewed writer of the shared poll remains useUnreadCounts. It owns last-reader disposal and publishes just four nonnegative integer counts. The browser's destination picker owns recipient details separately from Compass requests and browser settings. No new exceptions to T366 or changes to its historical grade.",
       "reviewDec30PlanTime": "Comparing the stored plan time on a retry or confirmation leaves trip chat membership, invitations and synchronization unchanged.",
       "reviewDec31JoinedSeven": "The shared reader, unread regression, scheduler and database fixture scopes remain covered. The shutdown listener tracks the stream. Registration still orders competing requests and refuses timestamp ties.",
-      "reviewDec31Access": "The administrative messaging restriction now applies to new conversations. Lifting it leaves independent trust decisions in force. The send gate covers a moderator restriction and the distinct trust decision. The timing test covers the upper jitter bound for the foreground batch poll. One active thread still batches cards. A healthy check now runs every three seconds with jitter. The error backoff remains separate. A pending send no longer defers a refusal. An earlier send cannot restore refused history. Shared badge polling is unchanged."
+      "reviewDec31Access": "The administrative messaging restriction now applies to new conversations. Lifting it leaves independent trust decisions in force. The send gate covers a moderator restriction and the distinct trust decision. The timing test covers the upper jitter bound for the foreground batch poll. One active thread still batches cards. A healthy check now runs every three seconds with jitter. The error backoff remains separate. A pending send no longer defers a refusal. An earlier send cannot restore refused history. Shared badge polling is unchanged. The administrative bio action now describes the lock until a separate lift."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -4425,7 +4425,7 @@
         "artifacts/api-server/src/routes/passport.ts": "41814a995b22f297156dda0364433b714083df95",
         "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
         "artifacts/api-server/src/routes/posts.ts": "5a8d12206175a5bce53af45ae583f9413fe26185",
-        "artifacts/api-server/src/routes/profile.ts": "5d5b8706019b3455abe4635c999e95512ff88f9a",
+        "artifacts/api-server/src/routes/profile.ts": "8ef283e1de388955d005b428971d516317857ffb",
         "artifacts/api-server/src/routes/reports.ts": "7361dced1ed4bc161bc7bb2951c0b2b84c4011fb",
         "artifacts/api-server/src/routes/routePlan.ts": "1edd3394b49fdcb9d976f2aba965efe8ffb25192",
         "artifacts/api-server/src/routes/sharedMoments.ts": "ca7f9731ca254f794f8f339757a07357821cd286",
@@ -4796,7 +4796,8 @@
       "reviewDec30CombinedClock": "Buddy results require the Buddy flag and audience checks. Personal stamp visibility and ownership checks remain.",
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. Shutdown limits jobs, new claims and publications, with a leased generation delivery kept open for acknowledgement. Database flag cleanup and CI registration supply fixture evidence. Live page validation, the root browser host and messaging changes preserve asset access, location disclosure and playback rules.",
       "reviewDec30FullSuites": "At b00c01274b the test inventory missed the authorization catalog comparison. The updated registration test checks all three catalog suites before a snapshot restore and verifies failure propagation. It changes no media jobs, access decisions or policy predicates.",
-      "reviewDec30AdaptivePublication": "At 238b9a3d98 a periodic staging scan could cross the output rename. The worker now waits for the scan and checks final disk usage before the move, retaining source and lease checks on both sides. The new tests exercise the rename and short encodes. MD277 still needs rollout and playback evidence."
+      "reviewDec30AdaptivePublication": "At 238b9a3d98 a periodic staging scan could cross the output rename. The worker now waits for the scan and checks final disk usage before the move, retaining source and lease checks on both sides. The new tests exercise the rename and short encodes. MD277 still needs rollout and playback evidence.",
+      "reviewDec31Access": "A concurrent bio lock is restored on profiles. The privacy update still lists only held settings and omits a bio-only change."
     },
     {
       "census": "census-sensing.md",
@@ -6813,7 +6814,7 @@
         "travel-buddy-standalone/app/trip/[id].tsx": "866ff9294491fbab542a6ba5b3e64ddda9b770ec",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.scrollArchitecture.component.test.tsx": "09846aab7fd4430bdfacbbefe87b8da7e7845a3d",
         "artifacts/api-server/src/routes/compass.ts": "4479949231c14978ec88e9017c2ee56b0fa2ae80",
-        "travel-buddy-standalone/src/components/TripPage.tsx": "0419c5f846355b76794acc1d9a402b48feb89647",
+        "travel-buddy-standalone/src/components/TripPage.tsx": "05fa5c030e2bdbd87b8ec62a7198d6b81cc13ee3",
         "travel-buddy-standalone/src/services/compass.ts": "a7fb21fb054618edb5c564fd17e79b2903274da9",
         "artifacts/api-server/src/test/db/discoveryLegacyCases.ts": "2b5e1319a57918a61eedc382d0156d1b2cde7be7",
         "artifacts/api-server/src/test/db/layoverStoredCohortDb.ts": "86c4bdb6073b0b911a28453f943f82dac4b24ddf",
@@ -7697,7 +7698,8 @@
       "reviewDec30PlanTime": "Reviews of the plan edit route and the trip decision tests cover duplicate edits and same-time confirmation when the server uses a different time zone from PostgreSQL. The route uses the shared stored-time reader. Withheld responses and the limits of the legacy audit path are unchanged.",
       "reviewDec30CompassCheckout": "The Compass replay passes the appointment start to the checkout fixture and checks the stored booking date. The TR133 trip window cases and the booking route are unchanged. The connected replay and all 242 tests in rentABuddy.test.ts passed.",
       "reviewDec31AndroidMap": "TR25 stays C. TripSavedPlacesSection opens the native map for mappable saves and scopes its filter to the trip. The Galaxy flow verified a persisted selection and its removal after the final restaurant pin disappeared. WP10-D1 merge and ownership rules are unchanged.",
-      "reviewDec31JoinedSeven": "The host receipt conflict test remains alongside the guarded transaction and checksum checks. The private gem migration accessor and the disposable-copy receipt checks both remain."
+      "reviewDec31JoinedSeven": "The host receipt conflict test remains alongside the guarded transaction and checksum checks. The private gem migration accessor and the disposable-copy receipt checks both remain.",
+      "reviewDec31Access": "The saved places map uses the app modal so navigation covers it like other sheets."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -8591,7 +8593,7 @@
         "artifacts/api-server/src/routes/circle.ts": "247cf6c360356c30c31e20eeab8fb11f2e4f113c",
         "artifacts/api-server/src/routes/locateFriends.ts": "b78ee07da592fd89864c58c879a26bb4029bfad4",
         "artifacts/api-server/src/routes/mapProjection.ts": "fee70d1bca406db673c2c53c1d40b2fe412d9880",
-        "artifacts/api-server/src/routes/profile.ts": "5d5b8706019b3455abe4635c999e95512ff88f9a",
+        "artifacts/api-server/src/routes/profile.ts": "8ef283e1de388955d005b428971d516317857ffb",
         "artifacts/api-server/src/services/media/MediaProjectionService.ts": "15fe308905177027b8d83f9b798cc1221cca4684",
         "artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts": "a9ff9ad2b4f652e1d757ee2b26e436f2f793c3ff",
         "artifacts/api-server/src/test/inputAssistanceSearchScope.test.ts": "0561487f2dce3f93e6a59337d7084544f59870f3",
@@ -8741,7 +8743,8 @@
       "reviewDec29Reading": "The thread restores the reader\u2019s chosen position after a delayed update. It does not change the permission to offer or accept input suggestions.",
       "reviewDec30LiveClaimRead": "Input filters the shared claims before attaching a label. A suggestion score can change without changing claim confidence. The cache lifetime follows server time. G123, G194 and G196 stand.",
       "reviewDec30IntegratedSources": "The December 30 review covers 5 additional or updated source records here. Their committed bytes match the reviewed Claude sources at cee3e1755c. The combined branch retains its own previously reviewed changes.",
-      "reviewDec30SixLocal": "35f338ef93..93f2b07203. The app still mounts the G263 sink beside the new browser host. The IDNA preload affects tests. Shutdown admission preserves the 90-day received_at cutoff. The shared cache handles invalidation without introducing a new label source for G194 or G196. No production delivery was measured."
+      "reviewDec30SixLocal": "35f338ef93..93f2b07203. The app still mounts the G263 sink beside the new browser host. The IDNA preload affects tests. Shutdown admission preserves the 90-day received_at cutoff. The shared cache handles invalidation without introducing a new label source for G194 or G196. No production delivery was measured.",
+      "reviewDec31Access": "A concurrent bio lock is restored on profiles. The privacy update still lists only held settings and omits a bio-only change."
     },
     {
       "review20261222RehearsalTests": "The event harness models a missing refund RPC and the waitlist fixture keeps the event in the future. These synthetic conditions do not verify the hosted routes or change the historical grade.",
@@ -9121,7 +9124,7 @@
         "artifacts/api-server/src/lib/moderationAudit.ts": "9ed11e138e44d78de79b6b8bb8523cb3a75d70b8",
         "artifacts/api-server/src/lib/rentBuddyKycGate.ts": "35b2ac4ecd2dead44e1c6c0f54c0ea19e779ce69",
         "artifacts/api-server/src/lib/tripTrustGate.ts": "0d2e33f3dc180eec67742fbfbb70d6d7df564414",
-        "artifacts/api-server/src/routes/admin.ts": "8914d74326d35f28ae5bd46ea6c9279516ccf995",
+        "artifacts/api-server/src/routes/admin.ts": "b2c31e95b29487e728e7d2793f381e0e109e6d0d",
         "artifacts/api-server/src/routes/follows.ts": "6b90df689d512d4fa7039e4aff07262ef5bf74ae",
         "artifacts/api-server/src/routes/geofence.ts": "0ad9c794cd14c0a8572c42ea9d0401a50d2387b5",
         "artifacts/api-server/src/routes/hiddenGems.ts": "e3097fb7a0c02b9f0488927c2a3ed68449cbdf12",
@@ -9130,7 +9133,7 @@
         "artifacts/api-server/src/routes/meetups.ts": "3d3cd0283fcd4524ec70c5b8cce3b4bd694e38b1",
         "artifacts/api-server/src/routes/messaging.ts": "f840e91394dcf75a9417bda316320e4960ea35cd",
         "artifacts/api-server/src/routes/passport.ts": "41814a995b22f297156dda0364433b714083df95",
-        "artifacts/api-server/src/routes/profile.ts": "5d5b8706019b3455abe4635c999e95512ff88f9a",
+        "artifacts/api-server/src/routes/profile.ts": "8ef283e1de388955d005b428971d516317857ffb",
         "artifacts/api-server/src/routes/rentABuddy.ts": "f6591cdbf2462a62850501dbb4dd0abf5e18b9ca",
         "artifacts/api-server/src/routes/rentABuddyMarketplace.ts": "246f41860e4379b98d69dba03d7675d15543beff",
         "artifacts/api-server/src/routes/rentABuddySpec.ts": "2f3d8baa8cd580dd9f82b1062ef6b236b7a7f461",
@@ -9158,7 +9161,7 @@
         "travel-buddy-standalone/app/(rent-a-buddy)/offers.tsx": "5a0601909e957ce1f8442aaf93e57136a3ebcad4",
         "travel-buddy-standalone/app/admin/content-reports.tsx": "9cba12048e2ccc889fa612c486c542c067a28ead",
         "travel-buddy-standalone/app/admin/moderation-reports.tsx": "56a570ef29498c08c9bd3b96552cc9fee4ff8bc3",
-        "travel-buddy-standalone/app/admin/user-moderation.tsx": "f0edc2c9ddfa5a0142a4755509a8f8fba0460f9e",
+        "travel-buddy-standalone/app/admin/user-moderation.tsx": "a7bae8dac17d69eeab1e06a0a7b4fe7df793d12c",
         "travel-buddy-standalone/app/appeals.tsx": "8e4119812ca829a8638d2f3a6ea486da2cbfa71a",
         "travel-buddy-standalone/app/event/[id].tsx": "2bec32755b2cd933a63a7c806ebfd0fd3a687f71",
         "travel-buddy-standalone/app/post/[id].tsx": "ca4aca50391c4747ea3c2bfb384fbee7d52acc2d",
@@ -9209,7 +9212,7 @@
         "artifacts/api-server/src/routes/posts.ts": "5a8d12206175a5bce53af45ae583f9413fe26185",
         "artifacts/api-server/src/lib/gateAge.ts": "1ec46240a93a23dfdb0f37ab06f7be13c089c0dc",
         "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
-        "travel-buddy-standalone/src/services/adminUsers.ts": "a325fbba101b3645968690b10f2e8c05939b72bf",
+        "travel-buddy-standalone/src/services/adminUsers.ts": "b41097b34a10aba6c41f38ad49915b595986ee8b",
         "artifacts/api-server/src/lib/trustMaintenanceScheduler.ts": "9d9a96bd42206a623bfa7e27c97489cef13a525d"
       },
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
@@ -9325,7 +9328,7 @@
       "reviewDec30TripClock": "In eventFailedReads.test.ts the native mixed-party recovery fixture uses the plan's evaluation time for dispatch and departure. The event read-fault cases cited at line 311 and the production Trust and event routes are unchanged. No grade changes.",
       "reviewDec30PlanTime": "The edit route compares plan times using the database convention after authorization. The hosting restriction, group membership and private-plan checks are unchanged.",
       "reviewDec30EventMenuClock": "The embedded database and API use the reviewed pre-departure time for receipt issuance, proposal checks and funding until the review transaction ends. The fixture checks the timestamps on both surfaces and still requires refusal at expiry. The event read-failure checks, access decisions and production deadlines are unchanged.",
-      "reviewDec31Access": "The administrative messaging restriction now applies to new conversations. Lifting it leaves independent trust decisions in force. The service distinguishes the moderation action from restrictions recorded through the trust tooling. The send gate covers a moderator restriction and the distinct trust decision. The moderation prompt distinguishes starting a conversation from receiving a message."
+      "reviewDec31Access": "The administrative messaging restriction now applies to new conversations. Lifting it leaves independent trust decisions in force. The service distinguishes the moderation action from restrictions recorded through the trust tooling. The send gate covers a moderator restriction and the distinct trust decision. The moderation prompt distinguishes starting a conversation from receiving a message. The administrative bio action now describes the lock until a separate lift. A concurrent bio lock is restored on profiles. The privacy update still lists only held settings and omits a bio-only change. The prompt and action describe both clearing and locking the bio. The client action description records how the administrator lifts a bio lock."
     },
     {
       "census": "census-wall.md",
