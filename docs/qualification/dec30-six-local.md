@@ -38,10 +38,9 @@ from the two complete commands. Earlier attempts and focused reruns are excluded
 | Standalone native components | 22,093 | 1,929 suites |
 | Standalone web components | 103 | 17 suites |
 
-The API runner reports zero skipped individual tests. The detailed log also marks
-297 suites as skipped under the default package configuration, including those
-requiring native PostgreSQL or a migrated database. The separate database results
-below come from the earlier runs. No hosted target or phone was used.
+The API runner reports zero skipped individual tests. The detailed log marks
+297 suites as skipped under the default package configuration. All 297 passed in
+[separate database runs](#excluded-api-suites). No hosted target or phone was used.
 
 Both packages passed production and test typechecking. The standalone image, configuration,
 meeting card, proxy and test registration checks passed. Separate local runs passed 368 tests
@@ -78,8 +77,43 @@ CI=true bash .github/scripts/pnpm-run.sh travel-buddy-standalone travel-buddy-st
 Each log directory under `.local/dec30/` contains the tested commit, start time,
 end time, exit code and full output in `run.log`. The passing directories are
 `complete-api.hOuizV8l` and `complete-standalone.VP4zHCcw`.
-The standalone command passed all 11 checks. Final census logs use the prefix
-`uninterrupted-final-`.
+The standalone command passed all 11 checks. Census logs for these commands use
+the prefix `uninterrupted-final-`.
+
+### Excluded API suites
+
+The [suite ledger](dec30-excluded-api-suites.tsv) accounts for all 297 distinct
+suite names in the package log, seven in pretest and 290 in the main run.
+The 297 suites span 237 files. Earlier runs covered 294 suites. The three
+remaining suites passed on separate copies of the migrated PostgreSQL 16.15
+database in the isolated checkout at `280b25e4e7`.
+
+| Evidence | Suites | Tests passed within those suites |
+| --- | ---: | ---: |
+| Earlier PostgreSQL 16 kernel runs | 275 | 2,137 |
+| Earlier PostgreSQL 17 native runs | 18 | 307 |
+| Earlier PostgreSQL 16 own-media run | 1 | 17 |
+| Discovery §74 | 1 | 5 |
+| Telegraph 2812 report evidence | 1 | 2 |
+| Telegraph 2813 request origin | 1 | 4 |
+| **Total** | **297** | **2,472** |
+
+The three complete files passed 75 tests with no failures, cancellations, skips
+or todos. Only the 11 previously excluded cases count toward the table. Discovery
+checked the Unicode fold, search, duplicate detection and stored slug migration.
+Telegraph checked forced row security, policies, foreign keys, feature flags,
+column defaults and rejected inserts. A synthetic profile ensured that the
+request-origin inserts attempted to write a row. All three copies were removed
+and the private server stopped. No code or test changes were needed.
+
+Ledger line numbers start at one. Package lines refer to
+`complete-api.hOuizV8l/run.log` under `.local/dec30/`. Evidence paths use that
+same base and source paths start at `artifacts/api-server/`. Each TAP entry
+points to a passing suite with the same title. Native runner entries use the
+[manifest](../../artifacts/api-server/scripts/run-memory-native-tests.mjs)
+to match the exact title to its file and executed count. Only completed suites
+from the accepted kernel results below count. The totals overlap the database
+runs elsewhere in this report. Census logs after this review use `excluded-final-`.
 
 ### Supplemental database tests
 

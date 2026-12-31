@@ -1,0 +1,298 @@
+entry	phase	package_log_line	suite	api_file	verification	passed_tests	evidence_log	evidence_line
+1	pretest	6	MemorySnapshot native two-session locks (fresh socket-only disposable cluster)	src/test/MemorySnapshot.postgres.test.ts	PG17 native	28	api-memory-native.log	6
+2	pretest	6834	persistent media derivative queue on real PostgreSQL	src/test/db/mediaDerivativeQueue.db.test.ts	PG16 kernel	6	sql-full/work/tests.tap	25387
+3	pretest	6835	2766 decision-task and risk families on the real chain (TR85, TR86, TR21, TR22)	src/test/db/tripDecisionTasksAndRisks.db.test.ts	PG16 kernel	8	sql-full/work/rerun.oIPtfbeP/tripDecisionTasksAndRisks.db.test.ts.tap	52
+4	pretest	8976	H37 native import/correction locks (fresh socket-only disposable cluster)	src/test/memoryImportBatches.postgres.test.ts	PG17 native	18	api-memory-native.log	8
+5	pretest	9649	3991 native PostgreSQL two-session segment races (fresh socket-only cluster)	src/test/memoryVideoSegments.postgres.test.ts	PG17 native	37	api-memory-native.log	7
+6	pretest	9917	reported-review audited removal: PostgreSQL 17	src/test/reportedReviewRemoval.native.test.ts	PG17 native	63	api-reported-review-native.log	6
+7	pretest	10111	H146 owner resurfacing policy native contract	src/test/resurfacingPolicy.native.test.ts	PG17 native	20	api-memory-native.log	9
+8	test	67226	the account-state gate's read, through each database bridge	src/test/db/accountStateGateBridges.db.test.ts	PG16 kernel	18	sql-full/work/tests.tap	1168
+9	test	67227	airport curation, maturity and entry on the real migrated schema	src/test/db/airportCurationWorkflow.db.test.ts	PG16 kernel	18	sql-full/work/tests-pressed.tap	17798
+10	test	67228	every capability's readiness probe runs cleanly on the replayed chain	src/test/db/capabilityProbeColumns.db.test.ts	PG16 kernel	3	sql-full/work/tests.tap	8971
+11	test	67229	3740: client roles hold no excess privilege on nine tables or on profiles (database privilege boundary)	src/test/db/clientGrantExcessBoundary.db.test.ts	PG16 kernel	8	sql-full/work/tests.tap	10212
+12	test	67230	3741: trip_presence_current reads trip_presence as the caller (database privilege boundary)	src/test/db/clientGrantExcessBoundary.db.test.ts	PG16 kernel	3	sql-full/work/tests.tap	10237
+13	test	67231	3503: client roles hold no sequence privilege (census: database privilege boundary)	src/test/db/clientSequencePrivileges.db.test.ts	PG16 kernel	10	sql-full/work/tests.tap	10946
+14	test	67232	3504: client roles hold no DML on 53 service-role-only tables (census: database privilege boundary)	src/test/db/clientTablePrivileges.db.test.ts	PG16 kernel	13	sql-full/work/tests.tap	11031
+15	test	67233	3561 compass_search_signal_log on a real database	src/test/db/compassSearchSignalLog.db.test.ts	PG16 kernel	5	sql-full/work/tests.tap	11137
+16	test	67234	3560 increment_creator_fatigue_batch on a real database	src/test/db/creatorFatigueIncrementRpc.db.test.ts	PG16 kernel	4	sql-full/work/tests.tap	11174
+17	test	67235	the creator ledger on synthetic accounts, and C-11 answered three ways (census-discovery §107)	src/test/db/creatorLedgerErasurePolicy.db.test.ts	PG16 kernel	32	sql-full/work/tests.tap	11394
+18	test	67236	the creator ledger, end to end (census-discovery §52)	src/test/db/creatorLedgerLifecycle.db.test.ts	PG16 kernel	17	sql-full/work/tests.tap	11503
+19	test	67237	the creator-economy routes over a real database (census-discovery §52)	src/test/db/creatorLedgerRoutes.db.test.ts	PG16 kernel	7	sql-full/work/tests.tap	11552
+20	test	67238	3926 delayed location event isolation	src/test/db/delayedLocationEventsIsolation.db.test.ts	PG16 kernel	10	sql-full/work/tests.tap	11619
+21	test	67239	§85 — migrations 3480–3484 on the harness	src/test/db/discoveryCandidatePipelineMigrations.db.test.ts	PG16 kernel	6	sql-full/work/tests.tap	11814
+22	test	67240	census-discovery DV-72 — derived Discovery stores rebuild to identical rows, idempotently	src/test/db/discoveryDerivedRebuild.db.test.ts	PG16 kernel	6	sql-full/work/tests.tap	11857
+23	test	67241	census-discovery DV-80 — the monitor reads, executed read-only	src/test/db/discoveryEcosystemReport.db.test.ts	PG16 kernel	4	sql-full/work/tests.tap	11888
+24	test	67242	Discovery daily aggregates and Trail retention	src/test/db/discoveryHistoryRetention.db.test.ts	PG16 kernel	3	sql-full/work/tests.tap	11913
+25	test	67243	4053 migration of earlier audit rows	src/test/db/discoveryHistoryRetention.db.test.ts	PG16 kernel	1	sql-full/work/tests.tap	11926
+26	test	67244	§82 — the outcome enrichment and the arming flag on a real database	src/test/db/discoveryOutcomeEnrichment.db.test.ts	PG16 kernel	4	sql-full/work/tests.tap	11957
+27	test	67245	§55 — outcome measurement on a real database	src/test/db/discoveryOutcomeMeasurement.db.test.ts	PG16 kernel	5	sql-full/work/tests.tap	11994
+28	test	67246	§78 flag migrations 3450–3454 on the harness	src/test/db/discoveryRankDesignFlags.db.test.ts	PG16 kernel	4	sql-full/work/tests.tap	12025
+29	test	67247	census-discovery DV-71 — 3390: every Discovery table defines all four client operations explicitly	src/test/db/discoveryRlsExplicitPolicies.db.test.ts	PG16 kernel	11	sql-full/work/tests.tap	12110
+30	test	67248	B01 — the stored diacritic fold on PostgreSQL 16 (2220 applied)	src/test/db/discoverySearchCanonicalFold.db.test.ts	PG16 kernel	13	sql-full/work/tests.tap	12195
+31	test	67249	B04 — the search pass over the real protected_zones, and 3366	src/test/db/discoverySearchProtection.db.test.ts	PG16 kernel	5	sql-full/work/tests.tap	12232
+32	test	67251	B04 through the flag (census-discovery §80): 3460, and the pass on the route's and the gateway's entry points	src/test/db/discoverySearchProtectionGateway.db.test.ts	PG16 kernel	4	sql-full/work/tests.tap	12264
+33	test	67252	§120 — the serve-log testing retention on a real database	src/test/db/discoveryServeLogRetention.db.test.ts	PG16 kernel	7	sql-full/work/tests.tap	12339
+34	test	67253	census-discovery DV-82 — 3391: the four database stop conditions, measured on controlled data	src/test/db/discoveryStopMeasurements.db.test.ts	PG16 kernel	10	sql-full/work/tests.tap	12428
+35	test	67254	DV-45 — every CHECK on the Discovery telemetry tables, admitted AND refused, on a real database	src/test/db/discoveryTelemetryConstraints.db.test.ts	PG16 kernel	14	sql-full/work/tests.tap	12522
+36	test	67255	DV-37 — idempotent where retried, on a real database	src/test/db/discoveryTelemetryIdempotency.db.test.ts	PG16 kernel	8	sql-full/work/tests.tap	12577
+37	test	67256	census-discovery §133 — DV-78: the trail_open row	src/test/db/discoveryTrailOpen.db.test.ts	PG16 kernel	3	sql-full/work/tests.tap	12602
+38	test	67257	4055 private intentional Trail opens	src/test/db/discoveryTrailOpen.db.test.ts	PG16 kernel	3	sql-full/work/tests.tap	12627
+39	test	67258	census-discovery §133 — 3920: the v2 trend producer keys the places Discovery serves	src/test/db/discoveryTrendCanonicalContext.db.test.ts	PG16 kernel	9	sql-full/work/tests.tap	12688
+40	test	67259	census-discovery §84 — the v2 rebuild IS lib/discoveryTrendNormalised	src/test/db/discoveryTrendNormalisedParity.db.test.ts	PG16 kernel	6	sql-full/work/tests.tap	12731
+41	test	67260	census-discovery §95.9 — the stored rebuild carries the post-after-visit leg exactly as the TS does	src/test/db/discoveryTrendPostConvergenceStored.db.test.ts	PG16 kernel	6	sql-full/work/tests.tap	12774
+42	test	67261	census-discovery §58 — the stored trend snapshot IS the product's reading	src/test/db/discoveryTrendSnapshotParity.db.test.ts	PG16 kernel	4	sql-full/work/tests.tap	12805
+43	test	67263	DC-26 — recommendation → behaviour → attribution, across lanes, on a real database (census-discovery §59)	src/test/db/discoveryVerifyChain.db.test.ts	PG16 kernel	12	sql-full/work/tests.tap	12885
+44	test	67265	DV-52 — the graph and Discovery's debug surfaces explain, and only to an admin (census-discovery §59)	src/test/db/discoveryVerifyExplain.db.test.ts	PG16 kernel	6	sql-full/work/tests.tap	12934
+45	test	67267	DV-76 — Phase 0.3 at the database, for a client that skips the route (census-discovery §59, §62)	src/test/db/discoveryVerifyPhase03.db.test.ts	PG16 kernel	9	sql-full/work/tests.tap	13003
+46	test	67268	events capacity — a cut withdraws the live offers it leaves without a seat	src/test/db/eventCapacityCutOffers.db.test.ts	PG16 kernel	16	sql-full/work/tests.tap	13255
+47	test	67269	events waitlist — 3906: the offer and the accept are decided under the event row's lock	src/test/db/eventWaitlistSeatLock.db.test.ts	PG16 kernel	10	sql-full/work/tests.tap	16676
+48	test	67270	3921 graph_behavior_observations — the view equals its TypeScript mirror	src/test/db/graphBehaviorObservations.db.test.ts	PG16 kernel	4	sql-full/work/tests.tap	17460
+49	test	67271	3502 — a PERMANENT Highlight is reachable, owner first	src/test/db/highlightsPermanentOwnerFirst.db.test.ts	PG16 kernel	11	sql-full/work/tests.tap	17621
+50	test	67273	G306: a §44 event through the installed sink lands in the serve log	src/test/db/inputAssistanceTelemetryLive.db.test.ts	PG16 kernel	6	sql-full/work/tests.tap	17678
+51	test	67274	census-map §45.11 — migrations 3360 and 3361, rehearsed on real PostgreSQL	src/test/db/intelEvidenceSealedReference.db.test.ts	PG16 kernel	7	sql-full/work/tests.tap	17727
+52	test	67275	4003 — the dormant journey-shadow programme, retired	src/test/db/journeyShadowProgrammeRetired4003.db.test.ts	PG16 kernel	4	sql-full/work/tests.tap	17871
+53	test	67276	B2-BUDDY abort route on migrated schema	src/test/db/layoverAbortRoutedReturn.db.test.ts	PG16 kernel	7	sql-full/work/tests-pressed.tap	19200
+54	test	67277	B2-BUDDY L273 verified specialist and certified booking boundary	src/test/db/layoverBuddySpecialist.db.test.ts	PG16 kernel	12	sql-full/work/tests-pressed.tap	19364
+55	test	67278	B2-RECS-A 3871/3873/3896 rollback proofs	src/test/db/layoverCanonicalMigrations.db.test.ts	PG16 kernel	7	sql-full/work/tests-pressed.tap	19413
+56	test	67279	L192 vocabulary and authorization on the real layover_sessions schema	src/test/db/layoverCanonicalMigrations.db.test.ts	PG16 kernel	2	sql-full/work/tests-pressed.tap	19432
+57	test	67280	canonical rollback preserves later durable route dependencies	src/test/db/layoverCanonicalMigrations.db.test.ts	PG16 kernel	2	sql-full/work/tests-pressed.tap	19451
+58	test	67281	3871: sorted-gap full catalog/all rows, immutable evidence and changed-object refusals	src/test/db/layoverCanonicalRollbackDrift.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	19465
+59	test	67282	3871: after-3999 full catalog/all rows, immutable evidence and changed-object refusals	src/test/db/layoverCanonicalRollbackDrift.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	19479
+60	test	67283	3873: sorted-gap full catalog/all rows, immutable evidence and changed-object refusals	src/test/db/layoverCanonicalRollbackDrift.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	19493
+61	test	67284	3873: after-3999 full catalog/all rows, immutable evidence and changed-object refusals	src/test/db/layoverCanonicalRollbackDrift.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	19507
+62	test	67285	3896: sorted-gap full catalog/all rows, immutable evidence and changed-object refusals	src/test/db/layoverCanonicalRollbackDrift.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	19521
+63	test	67286	3896: after-3999 full catalog/all rows, immutable evidence and changed-object refusals	src/test/db/layoverCanonicalRollbackDrift.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	19535
+64	test	67287	3897: sorted-gap full catalog/all rows, immutable evidence and changed-object refusals	src/test/db/layoverCanonicalRollbackDrift.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	19549
+65	test	67288	3897: after-3999 full catalog/all rows, immutable evidence and changed-object refusals	src/test/db/layoverCanonicalRollbackDrift.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	19563
+66	test	67289	B2-RECS-A canonical snapshot real-schema proof	src/test/db/layoverCanonicalSnapshot.db.test.ts	PG16 kernel	11	sql-full/work/tests-pressed.tap	19666
+67	test	67290	layover_certified_computations — persistDecision against 2700 + 2992 + 3623 + 3792	src/test/db/layoverCertifiedVerdict.db.test.ts	PG16 kernel	11	sql-full/work/tests.tap	19496
+68	test	67291	L159 checkpoint expiry on the migrated chain	src/test/db/layoverCheckpointExpiry.db.test.ts	PG16 kernel	4	sql-full/work/tests-pressed.tap	19754
+69	test	67292	census-layover L236/L295 — the layover client boundary on a real database (0127 RLS, 3620 grants, 3900 presence)	src/test/db/layoverClientBoundary.db.test.ts	PG16 kernel	8	sql-full/work/tests.tap	19558
+70	test	67294	B1-C the Layover Compass assistant, pressed on the real schema	src/test/db/layoverCompassAssistant.db.test.ts	PG16 kernel	6	sql-full/work/tests-pressed.tap	19813
+71	test	67296	L112 explicit Compass replan on the actual migrated schema and API	src/test/db/layoverCompassReplan.db.test.ts	PG16 kernel	8	sql-full/work/tests-pressed.tap	19875
+72	test	67297	L112 3897 rollback on a fresh isolated migrated schema	src/test/db/layoverCompassReplanMigration.db.test.ts	PG16 kernel	5	sql-full/work/tests-pressed.tap	19912
+73	test	67298	layover_constraints — the store against migration 2992's table	src/test/db/layoverConstraintsStore.db.test.ts	PG16 kernel	8	sql-full/work/tests.tap	19613
+74	test	67299	B2-CREW L144 the abort notice's authorization rule	src/test/db/layoverCrewAbortAuthorization.db.test.ts	PG16 kernel	13	sql-full/work/tests-pressed.tap	20037
+75	test	67300	B2-CREW L134/L135 crew split plans (3872)	src/test/db/layoverCrewSplitPlans.db.test.ts	PG16 kernel	15	sql-full/work/tests-pressed.tap	20155
+76	test	67301	L175/L192 independent acceptance and falsifying controls	src/test/db/layoverDashboardVocabularyVerification.db.test.ts	PG16 kernel	5	sql-full/work/tests-pressed.tap	20200
+77	test	67302	L39 actual unlinked session cancellation and reported boarding on migrated schema	src/test/db/layoverEngineLifecycle.db.test.ts	PG16 kernel	2	sql-full/work/tests-pressed.tap	20226
+78	test	67303	B2-RECS-B persisted executable experiences through the actual API	src/test/db/layoverExperienceContracts.db.test.ts	PG16 kernel	8	sql-full/work/tests-pressed.tap	20329
+79	test	67304	L270 exact selected-plan transient geometry through migrated API	src/test/db/layoverExperienceGeometry.db.test.ts	PG16 kernel	8	sql-full/work/tests-pressed.tap	20419
+80	test	67305	L15 persistent selected/start contracts on the real migrated API	src/test/db/layoverExperiencePlans.db.test.ts	PG16 kernel	7	sql-full/work/tests-pressed.tap	20475
+81	test	67306	L15 3898 rollback on a fresh isolated migrated schema	src/test/db/layoverExperiencePlansMigration.db.test.ts	PG16 kernel	7	sql-full/work/tests-pressed.tap	20524
+82	test	67307	3898 full catalog rollback sorted-gap	src/test/db/layoverExperiencePlansMigration.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	20552
+83	test	67308	3898 full catalog rollback after-3999	src/test/db/layoverExperiencePlansMigration.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	20580
+84	test	67309	layover_external_events — §24's dedup guarantee, on a real database	src/test/db/layoverExternalEventsDedup.db.test.ts	PG16 kernel	7	sql-full/work/tests.tap	25110
+85	test	67310	migration 2981 — the ingest flag is seeded, and seeded OFF	src/test/db/layoverExternalEventsDedup.db.test.ts	PG16 kernel	2	sql-full/work/tests.tap	25129
+86	test	67314	B1-F flight data and connections — PRESSED (3826/3827/3828 + flags ON)	src/test/db/layoverFlightConnections.db.test.ts	PG16 kernel	15	sql-full/work/tests-pressed.tap	20932
+87	test	67315	B1-F — the flags OFF: nothing new answers, nothing new is written, the old surfaces are as they were	src/test/db/layoverFlightConnections.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	20951
+88	test	67316	B1-F — the migrations ABSENT (the chain without 3826-3828): the old surfaces work unchanged	src/test/db/layoverFlightConnections.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	20970
+89	test	67317	owned connection terminal projection reaches creation and all readers; missing, unowned and unreadable stay unknown; OFF makes no flight read	src/test/db/layoverFlightTerminalContext.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	21018
+90	test	67318	terminal-only kernel observation changes immutable canonical identity and invalidates mismatched scoped timing; withdrawal is unknown	src/test/db/layoverFlightTerminalContext.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	21054
+91	test	67319	pressed handles isolate committed changes and retain explicit transaction rollback	src/test/db/layoverHarnessIsolation.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	21067
+92	test	67320	an omitted certified store removes its explicit dependency closure and preserves unrelated later features	src/test/db/layoverHarnessIsolation.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	21080
+93	test	67321	one reusable PostgreSQL fixture refuses competing whole-database replays	src/test/db/layoverHarnessIsolation.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	21093
+94	test	67322	reusable fixture failure recovery	src/test/db/layoverHarnessIsolation.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	21106
+95	test	67323	explicit recovery of an abandoned fixture	src/test/db/layoverHarnessIsolation.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	21119
+96	test	67324	§85 — the Layover lifecycle audit under production's 2026-10-23 flag state	src/test/db/layoverLifecycleAudit.db.test.ts	PG16 kernel	8	sql-full/work/tests-pressed.tap	22663
+97	test	67325	B2-LIVE — live airport intelligence on the real chain, through the real routes	src/test/db/layoverLiveSignals.db.test.ts	PG16 kernel	10	sql-full/work/tests-pressed.tap	22773
+98	test	67326	provider geometry response versus database persistence	src/test/db/layoverMapPersistence.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	22800
+99	test	67327	B2-CREW L130 mutual discovery (3875)	src/test/db/layoverMutualDiscovery.db.test.ts	PG16 kernel	17	sql-full/work/tests-pressed.tap	22942
+100	test	67329	L78 actual account tombstone source erasure	src/test/db/layoverObjectiveErasure.db.test.ts	PG16 kernel	2	sql-full/work/tests-pressed.tap	22962
+101	test	67330	L78 real authorized sources feed the objective, never eligibility	src/test/db/layoverObjectiveEvidence.db.test.ts	PG16 kernel	5	sql-full/work/tests-pressed.tap	23098
+102	test	67331	L78 3899 full-chain rollback and privacy contracts	src/test/db/layoverObjectiveEvidenceMigration.db.test.ts	PG16 kernel	7	sql-full/work/tests-pressed.tap	23147
+103	test	67332	3899 full catalog rollback sorted-gap	src/test/db/layoverObjectiveEvidenceMigration.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	23177
+104	test	67333	3899 full catalog rollback after-3999	src/test/db/layoverObjectiveEvidenceMigration.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	23207
+105	test	67335	Layover operational metrics on the real migrated schema	src/test/db/layoverOperationalMetrics.db.test.ts	PG16 kernel	7	sql-full/work/tests-pressed.tap	23562
+106	test	67336	3952 presence and crew expiry flags on the migrated chain	src/test/db/layoverPresenceCrewExpiryFlags.db.test.ts	PG16 kernel	6	sql-full/work/tests-pressed.tap	24635
+107	test	67337	B2-CREW L202 presence scope on every door	src/test/db/layoverPresenceScope.db.test.ts	PG16 kernel	10	sql-full/work/tests-pressed.tap	24723
+108	test	67338	B1-P the abort (P11 + P15)	src/test/db/layoverPressedAbort.db.test.ts	PG16 kernel	7	sql-full/work/tests-pressed.tap	24795
+109	test	67339	B1-P constraints / lifecycle / checkpoints / outcomes (P2, P3)	src/test/db/layoverPressedConstraintsLifecycle.db.test.ts	PG16 kernel	11	sql-full/work/tests-pressed.tap	24924
+110	test	67340	B1-P crew location (P6)	src/test/db/layoverPressedCrewLocation.db.test.ts	PG16 kernel	11	sql-full/work/tests-pressed.tap	25029
+111	test	67341	B1-P 3513 family	src/test/db/layoverPressedCrowdReports.db.test.ts	PG16 kernel	15	sql-full/work/tests-pressed.tap	25168
+112	test	67343	B1-P decision ledger retention (P13)	src/test/db/layoverPressedErasure.db.test.ts	PG16 kernel	8	sql-full/work/tests-pressed.tap	25272
+113	test	67344	B1-P external events (P7)	src/test/db/layoverPressedExternalEvents.db.test.ts	PG16 kernel	9	sql-full/work/tests-pressed.tap	25409
+114	test	67345	B1-P presence and indexes (P5)	src/test/db/layoverPressedPresence.db.test.ts	PG16 kernel	11	sql-full/work/tests-pressed.tap	25512
+115	test	67346	B1-P rollout switches (P10, P14, L254 test-only, P18)	src/test/db/layoverPressedRollout.db.test.ts	PG16 kernel	8	sql-full/work/tests-pressed.tap	25619
+116	test	67347	B1-P snapshot family (P1)	src/test/db/layoverPressedSnapshot.db.test.ts	PG16 kernel	16	sql-full/work/tests-pressed.tap	25751
+117	test	67348	B1-P stable recommendation ids (P4)	src/test/db/layoverPressedStableIds.db.test.ts	PG16 kernel	7	sql-full/work/tests-pressed.tap	25903
+118	test	67349	B1-P client write boundary (P12)	src/test/db/layoverPressedWriteBoundary.db.test.ts	PG16 kernel	7	sql-full/work/tests-pressed.tap	25980
+119	test	67350	§82 — production's 2026-10-23 flag state, on the migrated chain	src/test/db/layoverProductionPress20261023.db.test.ts	PG16 kernel	7	sql-full/work/tests-pressed.tap	26094
+120	test	67351	source-enumerated Layover queries against actual migrated schema	src/test/db/layoverQuerySchema.db.test.ts	PG16 kernel	5	sql-full/work/tests-pressed.tap	26131
+121	test	67352	§83 — retest rows under production's 2026-10-23 flag state	src/test/db/layoverRetestRows20261023.db.test.ts	PG16 kernel	15	sql-full/work/tests-pressed.tap	26641
+122	test	67353	3908 full catalog rollback sorted-gap	src/test/db/layoverRouteMigrations.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	26713
+123	test	67354	3908 full catalog rollback after-3999	src/test/db/layoverRouteMigrations.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	26726
+124	test	67355	3895 full catalog rollback sorted-gap	src/test/db/layoverRouteMigrations.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	26739
+125	test	67356	3895 full catalog rollback after-3999	src/test/db/layoverRouteMigrations.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	26752
+126	test	67357	L259 migrated route dependency fanout	src/test/db/layoverRouteSubjects.db.test.ts	PG16 kernel	22	sql-full/work/tests-pressed.tap	27029
+127	test	67358	B2-BUDDY L272 Safe Return product integration	src/test/db/layoverSafeReturnProduct.db.test.ts	PG16 kernel	15	sql-full/work/tests-pressed.tap	27437
+128	test	67359	atomic scoped Layover service audit	src/test/db/layoverServiceAudit.db.test.ts	PG16 kernel	10	sql-full/work/tests-pressed.tap	27542
+129	test	67361	L205 independent service role ownership and audit boundaries	src/test/db/layoverServiceAuditBoundary.db.test.ts	PG16 kernel	7	sql-full/work/tests-pressed.tap	27619
+130	test	67362	3890 whole catalog and every non-ledger row roundtrip: sorted-gap	src/test/db/layoverServiceAuditMigrations.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	27632
+131	test	67363	3890 whole catalog and every non-ledger row roundtrip: after-3999	src/test/db/layoverServiceAuditMigrations.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	27645
+132	test	67364	3890 service audit migration recovery	src/test/db/layoverServiceAuditMigrations.db.test.ts	PG16 kernel	7	sql-full/work/tests-pressed.tap	27694
+133	test	67365	all generated Layover HTTP entry points require authorization	src/test/db/layoverServiceAuthorization.db.test.ts	PG16 kernel	1	sql-full/work/tests-pressed.tap	27708
+134	test	67366	3951 safe_envelope_ref — forward and rollback on the migrated chain	src/test/db/layoverSnapshotEnvelopeRefMigration.db.test.ts	PG16 kernel	4	sql-full/work/remaining.wDSVWs6w/pressed-73.tap	35
+135	test	67367	L6/L50 migrated all-consumer consistency	src/test/db/layoverSurfaceConsistency.db.test.ts	PG16 kernel	6	sql-full/work/remaining.wDSVWs6w/pressed-75.tap	54
+136	test	67368	sourced timing and activity schemas apply in the full migrated database	src/test/db/layoverTimingEvidence.db.test.ts	PG16 kernel	1	sql-full/work/remaining.wDSVWs6w/pressed-76.tap	10
+137	test	67369	published observed timing reaches every row mapper and actual certification; direct projection forgery is refused	src/test/db/layoverTimingEvidence.db.test.ts	PG16 kernel	1	sql-full/work/remaining.wDSVWs6w/pressed-76.tap	23
+138	test	67370	actual generation and compilation require sourced activity commitment and include its minimum plus exit delay	src/test/db/layoverTimingEvidence.db.test.ts	PG16 kernel	1	sql-full/work/remaining.wDSVWs6w/pressed-76.tap	57
+139	test	67371	3881/3907 sorted-gap: entire catalog and all rows, repeat/reapply and changed-object refusals	src/test/db/layoverTimingEvidenceMigration.db.test.ts	PG16 kernel	1	sql-full/work/remaining.wDSVWs6w/pressed-77.tap	10
+140	test	67372	3881/3907 after-3999: entire catalog and all rows, repeat/reapply and changed-object refusals	src/test/db/layoverTimingEvidenceMigration.db.test.ts	PG16 kernel	1	sql-full/work/remaining.wDSVWs6w/pressed-77.tap	23
+141	test	67374	"""Make private"" keeps a waiting post to its author"	src/test/db/makePostPrivate.db.test.ts	PG16 kernel	22	sql-full/work/remaining.wDSVWs6w/pressed-81.tap	427
+142	test	67375	2964 — the collection-off counter cannot hold an identity	src/test/db/mapTelemetryDisabledDiscards.db.test.ts	PG16 kernel	10	sql-full/work/tests.tap	25245
+143	test	67376	3701: per-user map telemetry is kept 30 days	src/test/db/mapTelemetryRetention30Days.db.test.ts	PG16 kernel	3	sql-full/work/tests.tap	25270
+144	test	67377	census-media §20 — migrations 3320 and 3321, executed	src/test/db/mediaCanonicalContract.db.test.ts	PG16 kernel	7	sql-full/work/tests.tap	25344
+145	test	67378	V-716 fix 2 — 3813: public.memories refuses every client role	src/test/db/memoriesClientBoundary.db.test.ts	PG16 kernel	7	sql-full/work/tests.tap	25436
+146	test	67379	candidate origin through the existing canonical Memory kernel	src/test/db/memoryCandidateOrigin.db.test.ts	PG16 kernel	9	sql-full/work/remaining.wDSVWs6w/pressed-84.tap	99
+147	test	67380	3803/3804 on the full chain: the type and the occurrence-time place text	src/test/db/memoryCanonicalFields.db.test.ts	PG16 kernel	6	sql-full/work/tests.tap	25479
+148	test	67382	§17: a Memory's participants, type, occurrence text and source post are written by the kernel's own transaction (3911)	src/test/db/memoryKernelParticipants.db.test.ts	PG16 kernel	38	sql-full/work/tests.tap	32036
+149	test	67383	3802 memory_narrative_ai_consent — on the replayed chain	src/test/db/memoryNarrativeAiConsent.db.test.ts	PG16 kernel	6	sql-full/work/tests.tap	32184
+150	test	67384	the owner's controls over a Memory, on the full chain (3670, 3671, 3673, 2710/2711)	src/test/db/memoryOwnerControls.db.test.ts	PG16 kernel	21	sql-full/work/tests.tap	32352
+151	test	67385	M42 — the memory projector's PLACE lane, against a real database	src/test/db/memoryProjectorPlaceLane.db.test.ts	PG16 kernel	8	sql-full/work/tests.tap	32644
+152	test	67386	MEM-ACL-2 — 3814: memory_saves, memory_likes, memory_tags and memory_items refuse every client role	src/test/db/memorySocialClientBoundary.db.test.ts	PG16 kernel	10	sql-full/work/tests.tap	32711
+153	test	67387	3705: the reported content is captured for moderators only, and goes with its report	src/test/db/moderationReportCapture.db.test.ts	PG16 kernel	5	sql-full/work/tests.tap	32748
+154	test	67388	3700: a reporter never reads who reviewed their report or the moderator's note	src/test/db/moderationReportsResolverColumns.db.test.ts	PG16 kernel	5	sql-full/work/tests.tap	32785
+155	test	67389	4362 notification persistence and delivery	src/test/db/notificationDispatch.db.test.ts	PG16 kernel	8	sql-full/work/tests.tap	34872
+156	test	67390	Passport private Memory association on the canonical schema	src/test/db/passportMemorySources.db.test.ts	PG16 kernel	7	sql-full/work/remaining.wDSVWs6w/pressed-88.tap	60
+157	test	67391	the payment ledger on a real database (09 §4-§7, §10; migrations 3821-3823)	src/test/db/paymentLedger.db.test.ts	PG16 kernel	49	sql-full/work/tests.tap	36358
+158	test	67392	the payment read routes over a real database (09 §10, PAY-073)	src/test/db/paymentLedgerRoutes.db.test.ts	PG16 kernel	8	sql-full/work/tests.tap	36413
+159	test	67393	R — DV-72: place_cooccurrence is Trail-derived, derived and rebuildable	src/test/db/placeCooccurrenceRebuild.db.test.ts	PG16 kernel	6	sql-full/work/tests.tap	36469
+160	test	67394	census-media §44.11 — 3363: the place columns of pulse_geo_tags, passport_postcards and post_media	src/test/db/placeCopiesClientColumnGrants.db.test.ts	PG16 kernel	6	sql-full/work/tests.tap	36512
+161	test	67395	D — DV-25: a dismiss adds no momentum to the SQL store (3417)	src/test/db/placeMomentumDismiss.db.test.ts	PG16 kernel	3	sql-full/work/tests.tap	36537
+162	test	67396	F — DC-17: place_momentum records its feature version, and nothing else moves (3435)	src/test/db/placeMomentumFeatureVersion.db.test.ts	PG16 kernel	2	sql-full/work/tests.tap	36556
+163	test	67397	3924 — create-path uploads move from media_urls into post_media	src/test/db/postMediaBackfill3924.db.test.ts	PG16 kernel	4	sql-full/work/tests.tap	36587
+164	test	67398	census-telegraph T220 — 3903/3904/3905: the SQL layer asks authz.is_blocked	src/test/db/postMediaBlockCheckOfRecord.db.test.ts	PG16 kernel	3	sql-full/work/tests.tap	36612
+165	test	67399	3909 — production's 2098 post_media moderation design, codified	src/test/db/postMediaModerationDesign3909.db.test.ts	PG16 kernel	5	sql-full/work/tests.tap	36649
+166	test	67400	4034 cancellation serialization	src/test/db/postMediaModerationDesign3909.db.test.ts	PG16 kernel	1	sql-full/work/tests.tap	36662
+167	test	67401	census-media §44.18.3 — 3365: post_media's client writes, 2158's end state as a narrowing	src/test/db/postMediaWriteBoundary.db.test.ts	PG16 kernel	6	sql-full/work/tests.tap	36705
+168	test	67402	post_media as this database was found, with every trigger in place	src/test/db/postMediaWriteBoundary.db.test.ts	PG16 kernel	1	sql-full/work/tests.tap	36718
+169	test	67404	only a post everybody may see puts a point on the shared places list	src/test/db/postPlacePrivacy.db.test.ts	PG16 kernel	55	sql-full/work/remaining.wDSVWs6w/pressed-89.tap	930
+170	test	67405	postcard media DELETE — the route's pin is the database's pin	src/test/db/postcardMediaDeletePin.db.test.ts	PG16 kernel	2	sql-full/work/tests.tap	36737
+171	test	67406	certify:migrations stage 4 — every declared amendment, at the chain end	src/test/db/postconditionAmendments.db.test.ts	PG16 kernel	82	sql-full/work/tests-first.tap	496
+172	test	67407	committed release owners through 4391	src/test/db/postconditionAmendments.db.test.ts	PG16 kernel	57	sql-full/work/tests-first.tap	845
+173	test	67408	guards that refuse a second apply, asked the other way round once their file is installed	src/test/db/postconditionAmendments.db.test.ts	PG16 kernel	15	sql-full/work/tests-first.tap	942
+174	test	67409	the number of trip commands with and without 4440	src/test/db/postconditionAmendments.db.test.ts	PG16 kernel	1	sql-full/work/tests-first.tap	955
+175	test	67410	historical owner checks after the reissues	src/test/db/postconditionAmendments.db.test.ts	PG16 kernel	11	sql-full/work/tests-first.tap	1028
+176	test	67411	3932 against the retired booking override	src/test/db/postconditionAmendments.db.test.ts	PG16 kernel	1	sql-full/work/tests-first.tap	1041
+177	test	67412	private helper and trigger checks	src/test/db/postconditionAmendments.db.test.ts	PG16 kernel	47	sql-full/work/tests-first.tap	1330
+178	test	67413	current receipt checks retain their drift protection	src/test/db/postconditionAmendments.db.test.ts	PG16 kernel	6	sql-full/work/tests-first.tap	1373
+179	test	67414	certify:migrations stage 4 — every supersession declaration, at the chain end	src/test/db/postconditionSupersession.db.test.ts	PG16 kernel	4	sql-full/work/tests.tap	36847
+180	test	67415	census-media §44 — 3362: the columns of posts a client role may read	src/test/db/postsClientColumnGrants.db.test.ts	PG16 kernel	6	sql-full/work/tests.tap	36890
+181	test	67416	census-media §50.16 — 3801: no client role reads when a post was released	src/test/db/postsReleaseTimingColumns.db.test.ts	PG16 kernel	8	sql-full/work/tests.tap	36945
+182	test	67417	3742: profiles authority columns are server-only (database privilege boundary)	src/test/db/profileAuthorityColumns.db.test.ts	PG16 kernel	14	sql-full/work/tests.tap	37036
+183	test	67418	3942: a person's avatar is their own upload or nothing (database privilege boundary)	src/test/db/profileAvatarUrlStorageOnly.db.test.ts	PG16 kernel	9	sql-full/work/tests.tap	37097
+184	test	67419	census-media §44.18 — 3364: no client role writes pulse_geo_tags	src/test/db/pulseGeoTagsWriteBoundary.db.test.ts	PG16 kernel	6	sql-full/work/tests.tap	37140
+185	test	67420	4344 Buddy payment dispute evidence	src/test/db/rabPaymentDisputeEvidence.db.test.ts	PG16 kernel	9	sql-full/work/rerun.oIPtfbeP/rabPaymentDisputeEvidence.db.test.ts.tap	58
+186	test	67421	4344 committed rollback and forward recovery	src/test/db/rabPaymentDisputeRecovery.db.test.ts	PG16 kernel	10	sql-full/work/rerun.oIPtfbeP/rabPaymentDisputeRecovery.db.test.ts.tap	64
+187	test	67422	3820: only service_role writes a Rent-a-Buddy booking or offer (PAY-002)	src/test/db/rentBuddyBookingsWriteBoundary.db.test.ts	PG16 kernel	33	sql-full/work/remaining.wDSVWs6w/pressed-95.tap	203
+188	test	67423	3603 rb_buddy_earnings_summary floors the commission on a real database	src/test/db/rentBuddyEarningsSummaryFloor.db.test.ts	PG16 kernel	3	sql-full/work/rerun.oIPtfbeP/rentBuddyEarningsSummaryFloor.db.test.ts.tap	22
+189	test	67424	Rent-a-Buddy payment postings on the real ledger (3821-3823 via ledgerAdapter.ts)	src/test/db/rentBuddyPaymentLedger.db.test.ts	PG16 kernel	8	sql-full/work/rerun.oIPtfbeP/rentBuddyPaymentLedger.db.test.ts.tap	52
+190	test	67425	3602: the 'standard' level is priced at the approved flat rate	src/test/db/rentBuddyStandardSeed.db.test.ts	PG16 kernel	11	sql-full/work/rerun.oIPtfbeP/rentBuddyStandardSeed.db.test.ts.tap	70
+191	test	67426	3910 — production's 2096 and 2099 (compass_memories RLS, visibility-scoped review reads), codified	src/test/db/reviewsCompassMemories3910.db.test.ts	PG16 kernel	4	sql-full/work/rerun.oIPtfbeP/reviewsCompassMemories3910.db.test.ts.tap	28
+192	test	67427	3978: private plan items on a route, through route_stops / route_legs	src/test/db/routeStopsPrivatePlanItem.db.test.ts	PG16 kernel	8	sql-full/work/rerun.oIPtfbeP/routeStopsPrivatePlanItem.db.test.ts.tap	52
+193	test	67428	Safe Return interrupted timer recovery	src/test/db/safeReturnTimerRecovery.db.test.ts	PG16 kernel	19	sql-full/work/remaining.wDSVWs6w/pressed-97.tap	226
+194	test	67429	2803 / moderation_reports — a safety candidate on a real database	src/test/db/safetyCandidate.db.test.ts	PG16 kernel	5	sql-full/work/rerun.oIPtfbeP/safetyCandidate.db.test.ts.tap	34
+195	test	67430	2311 / intel_claim_reviews — a safety review on a real database	src/test/db/safetyReview.db.test.ts	PG16 kernel	8	sql-full/work/rerun.oIPtfbeP/safetyReview.db.test.ts.tap	52
+196	test	67431	3505: scheduler_watermarks is server state — no client role holds anything on it	src/test/db/schedulerWatermarksBoundary.db.test.ts	PG16 kernel	6	sql-full/work/rerun.oIPtfbeP/schedulerWatermarksBoundary.db.test.ts.tap	40
+197	test	67432	2315 / 2340 / 2480 — the anonymous sensing store on a real database	src/test/db/sensingAnonStore.db.test.ts	PG16 kernel	13	sql-full/work/rerun.oIPtfbeP/sensingAnonStore.db.test.ts.tap	82
+198	test	67433	3703: OD-MAP-6's three sensing consents are service-role records	src/test/db/sensingConsentGrants.db.test.ts	PG16 kernel	4	sql-full/work/rerun.oIPtfbeP/sensingConsentGrants.db.test.ts.tap	28
+199	test	67434	S112 memory stage — 3314 executed against a real database	src/test/db/sessionMemoryLineage.db.test.ts	PG16 kernel	5	sql-full/work/rerun.oIPtfbeP/sessionMemoryLineage.db.test.ts.tap	34
+200	test	67435	the count of existing rows, and the clean-up it proposes	src/test/db/sharedPlacePrivacyCount.db.test.ts	PG16 kernel	6	sql-full/work/remaining.wDSVWs6w/pressed-98.tap	40
+201	test	67436	P-T1 / P-T1a: PostgREST withholds availability the API withholds (3653, 3762)	src/test/db/telegraphAvailabilityClientDoor.db.test.ts	PG16 kernel	6	sql-full/work/rerun.oIPtfbeP/telegraphAvailabilityClientDoor.db.test.ts.tap	40
+202	test	67437	3665 — forwarding provenance and EXPIRES_WITH_SOURCE, on a real database	src/test/db/telegraphForwardExpiry.db.test.ts	PG16 kernel	12	sql-full/work/rerun.oIPtfbeP/telegraphForwardExpiry.db.test.ts.tap	76
+203	test	67438	3825 — link previews on a real database	src/test/db/telegraphLinkPreviews.db.test.ts	PG16 kernel	14	sql-full/work/rerun.oIPtfbeP/telegraphLinkPreviews.db.test.ts.tap	88
+204	test	67440	2802 / messages — a live reference on a real database	src/test/db/telegraphLiveReferences.db.test.ts	PG16 kernel	8	sql-full/work/rerun.oIPtfbeP/telegraphLiveReferences.db.test.ts.tap	53
+205	test	67441	3941 — a member's private state is no client role's to read, on a real database	src/test/db/telegraphMemberPrivateStateColumnPrivileges.db.test.ts	PG16 kernel	8	sql-full/work/rerun.oIPtfbeP/telegraphMemberPrivateStateColumnPrivileges.db.test.ts.tap	52
+206	test	67443	T107 / 3748 — one request identity is one ride, on a real database	src/test/db/telegraphRideProposalIdentity.db.test.ts	PG16 kernel	5	sql-full/work/rerun.oIPtfbeP/telegraphRideProposalIdentity.db.test.ts.tap	35
+207	test	67444	census-telegraph T254 — 3901: one safety notification per member per help request	src/test/db/telegraphSafetyOncePerMember.db.test.ts	PG16 kernel	3	sql-full/work/rerun.oIPtfbeP/telegraphSafetyOncePerMember.db.test.ts.tap	22
+208	test	67445	3000 / telegraph_unsend_message_before_seen — on a real database	src/test/db/telegraphUnsend.db.test.ts	PG16 kernel	13	sql-full/work/rerun.oIPtfbeP/telegraphUnsend.db.test.ts.tap	82
+209	test	67447	a phone's position never becomes the centre of a town	src/test/db/townListPrivacy.db.test.ts	PG16 kernel	7	sql-full/work/remaining.wDSVWs6w/pressed-99.tap	47
+210	test	67448	4347 lost trail fare disputes reach the journal	src/test/db/trailFareChargebackRecovery.db.test.ts	PG16 kernel	11	sql-full/work/rerun.oIPtfbeP/trailFareChargebackRecovery.db.test.ts.tap	70
+211	test	67449	4320 trail fare disputes on a real database	src/test/db/trailFareDisputes.db.test.ts	PG16 kernel	6	sql-full/work/rerun.oIPtfbeP/trailFareDisputes.db.test.ts.tap	47
+212	test	67450	H — DC-17: a Trail health snapshot keeps all four facts (3436)	src/test/db/trailHealthSnapshotProvenance.db.test.ts	PG16 kernel	3	sql-full/work/rerun.oIPtfbeP/trailHealthSnapshotProvenance.db.test.ts.tap	22
+213	test	67451	R — DV-72: trail_relations is derived and rebuildable	src/test/db/trailRelationsRebuild.db.test.ts	PG16 kernel	5	sql-full/work/rerun.oIPtfbeP/trailRelationsRebuild.db.test.ts.tap	34
+214	test	67452	3977: review before a Trail is visible	src/test/db/trailReviewBeforeVisible.db.test.ts	PG16 kernel	6	sql-full/work/rerun.oIPtfbeP/trailReviewBeforeVisible.db.test.ts.tap	40
+215	test	67453	4354 trail_service_evidence keeps the original Buddy charge	src/test/db/trailServiceEvidence.db.test.ts	PG16 kernel	10	sql-full/work/rerun.oIPtfbeP/trailServiceEvidence.db.test.ts.tap	64
+216	test	67454	4354 through the Payments funding review	src/test/db/trailServiceEvidence.db.test.ts	PG16 kernel	4	sql-full/work/rerun.oIPtfbeP/trailServiceEvidence.db.test.ts.tap	95
+217	test	67455	I — DC-20: attach and suggest name real content the actor may see	src/test/db/trailsAttachIntegrity.db.test.ts	PG16 kernel	9	sql-full/work/rerun.oIPtfbeP/trailsAttachIntegrity.db.test.ts.tap	71
+218	test	67456	DC-02 — §4's label cap holds at the database, including under concurrency	src/test/db/trailsConstraints.db.test.ts	PG16 kernel	5	sql-full/work/rerun.oIPtfbeP/trailsConstraints.db.test.ts.tap	34
+219	test	67457	DC-04 — §7's transition relation is enforced by the database	src/test/db/trailsConstraints.db.test.ts	PG16 kernel	8	sql-full/work/rerun.oIPtfbeP/trailsConstraints.db.test.ts.tap	89
+220	test	67458	TV — §64: a Trail serves events and routes only as the product would	src/test/db/trailsMemberVisibility.db.test.ts	PG16 kernel	8	sql-full/work/rerun.oIPtfbeP/trailsMemberVisibility.db.test.ts.tap	64
+221	test	67459	W1 — 3485: both Trail ranking flags ship OFF	src/test/db/trailsModeration.db.test.ts	PG16 kernel	1	sql-full/work/rerun.oIPtfbeP/trailsModeration.db.test.ts.tap	10
+222	test	67460	W2 — DC-04 / DV-74: §15's moves and `11` §8's archive, audited in the same transaction	src/test/db/trailsModeration.db.test.ts	PG16 kernel	1	sql-full/work/rerun.oIPtfbeP/trailsModeration.db.test.ts.tap	23
+223	test	67461	W3 — DV-74 / E-5: Trail merge	src/test/db/trailsModeration.db.test.ts	PG16 kernel	2	sql-full/work/rerun.oIPtfbeP/trailsModeration.db.test.ts.tap	42
+224	test	67462	W4 — the audit and the reviews are append-only and closed to clients	src/test/db/trailsModeration.db.test.ts	PG16 kernel	1	sql-full/work/rerun.oIPtfbeP/trailsModeration.db.test.ts.tap	55
+225	test	67463	W5 — DV-24: a pending declaration is not navigable; an audited acceptance is	src/test/db/trailsModeration.db.test.ts	PG16 kernel	1	sql-full/work/rerun.oIPtfbeP/trailsModeration.db.test.ts.tap	68
+226	test	67464	W6 — DV-74: a suppressing trend review reaches GET …/trending	src/test/db/trailsModeration.db.test.ts	PG16 kernel	1	sql-full/work/rerun.oIPtfbeP/trailsModeration.db.test.ts.tap	81
+227	test	67465	W7 — DV-22: the Trail's own serve count	src/test/db/trailsModeration.db.test.ts	PG16 kernel	1	sql-full/work/rerun.oIPtfbeP/trailsModeration.db.test.ts.tap	94
+228	test	67466	W8 — DC-04 / DV-21 / DV-22: the flag-on modules path, on the real schema	src/test/db/trailsModeration.db.test.ts	PG16 kernel	1	sql-full/work/rerun.oIPtfbeP/trailsModeration.db.test.ts.tap	107
+229	test	67467	W9 — DC-20: a stranger's suggestion waits for the owner and spends no §4 budget	src/test/db/trailsModeration.db.test.ts	PG16 kernel	1	sql-full/work/rerun.oIPtfbeP/trailsModeration.db.test.ts.tap	120
+230	test	67468	W10 — DV-21: Local Picks has its writer — an audited curate	src/test/db/trailsModeration.db.test.ts	PG16 kernel	1	sql-full/work/rerun.oIPtfbeP/trailsModeration.db.test.ts.tap	133
+231	test	67469	Trail audit projection through the mounted admin API	src/test/db/trailsModeration.db.test.ts	PG16 kernel	1	sql-full/work/rerun.oIPtfbeP/trailsModeration.db.test.ts.tap	146
+232	test	67470	P — DC-03: the decision is serialised	src/test/db/trailsProposalRace.db.test.ts	PG16 kernel	8	sql-full/work/rerun.oIPtfbeP/trailsProposalRace.db.test.ts.tap	52
+233	test	67471	G — golden: the SQL checks are the TypeScript checks	src/test/db/trailsProposalRace.db.test.ts	PG16 kernel	4	sql-full/work/rerun.oIPtfbeP/trailsProposalRace.db.test.ts.tap	83
+234	test	67472	S — DV-20: stroke letters fold and one destination is one destination, in the service and in the database	src/test/db/trailsProposalRace.db.test.ts	PG16 kernel	4	sql-full/work/rerun.oIPtfbeP/trailsProposalRace.db.test.ts.tap	114
+235	test	67473	H1 — the Trails reads count the `db/<uuid>` exposures GET /discovery writes	src/test/db/trailsService.db.test.ts	PG16 kernel	2	sql-full/work/rerun.oIPtfbeP/trailsService.db.test.ts.tap	16
+236	test	67474	H2 — DV-13: one creator cannot dominate any module, on any request	src/test/db/trailsService.db.test.ts	PG16 kernel	1	sql-full/work/rerun.oIPtfbeP/trailsService.db.test.ts.tap	29
+237	test	67475	H3 — DV-23: near-duplicates of one place are clustered and stay reachable	src/test/db/trailsService.db.test.ts	PG16 kernel	2	sql-full/work/rerun.oIPtfbeP/trailsService.db.test.ts.tap	48
+238	test	67476	H4 — DC-03: the four checks run over the right catalogue, and hostile input cannot rewrite it	src/test/db/trailsService.db.test.ts	PG16 kernel	4	sql-full/work/rerun.oIPtfbeP/trailsService.db.test.ts.tap	79
+239	test	67477	H5 — DC-20 over HTTP on the real schema	src/test/db/trailsService.db.test.ts	PG16 kernel	4	sql-full/work/rerun.oIPtfbeP/trailsService.db.test.ts.tap	110
+240	test	67478	H6 — DC-04: the promotion goes through the transition trigger; an archived Trail stays archived	src/test/db/trailsService.db.test.ts	PG16 kernel	1	sql-full/work/rerun.oIPtfbeP/trailsService.db.test.ts.tap	123
+241	test	67479	2789 trip_activity_log retention on a real database	src/test/db/tripActivityLogRetention.db.test.ts	PG16 kernel	2	sql-full/work/rerun.oIPtfbeP/tripActivityLogRetention.db.test.ts.tap	16
+242	test	67480	WP-10 ballots through the kernel	src/test/db/tripBallotKernel.db.test.ts	PG16 kernel	4	sql-full/work/rerun.oIPtfbeP/tripBallotKernel.db.test.ts.tap	28
+243	test	67481	§20.1 outcomes are durable, keyed and append-only	src/test/db/tripCloseoutOutcomes.db.test.ts	PG16 kernel	3	sql-full/work/rerun.oIPtfbeP/tripCloseoutOutcomes.db.test.ts.tap	22
+244	test	67482	§23 concurrent host edits on a real database	src/test/db/tripConcurrentEdits.db.test.ts	PG16 kernel	2	sql-full/work/rerun.oIPtfbeP/tripConcurrentEdits.db.test.ts.tap	16
+245	test	67483	3768: trips.current_stage_id and home_timezone on a real database	src/test/db/tripCurrentStageHomeTimezone.db.test.ts	PG16 kernel	6	sql-full/work/rerun.oIPtfbeP/tripCurrentStageHomeTimezone.db.test.ts.tap	40
+246	test	67484	3769: trip events never carry the owner's home zone	src/test/db/tripEventsHomeTimezoneMinimised.db.test.ts	PG16 kernel	3	sql-full/work/rerun.oIPtfbeP/tripEventsHomeTimezoneMinimised.db.test.ts.tap	22
+247	test	67485	3976: private plan items in trip_events and trip_snapshots	src/test/db/tripEventsPrivatePlace.db.test.ts	PG16 kernel	6	sql-full/work/rerun.oIPtfbeP/tripEventsPrivatePlace.db.test.ts.tap	40
+248	test	67486	3770 trips_refuse_delete_with_thread — on the replayed chain	src/test/db/tripHardDeleteThreadGuard.db.test.ts	PG16 kernel	6	sql-full/work/rerun.oIPtfbeP/tripHardDeleteThreadGuard.db.test.ts.tap	40
+249	test	67487	trip kernel pipeline on a real database	src/test/db/tripKernelPipeline.db.test.ts	PG16 kernel	9	sql-full/work/rerun.oIPtfbeP/tripKernelPipeline.db.test.ts.tap	58
+250	test	67488	2795 write guards	src/test/db/tripKernelWriteGuards.db.test.ts	PG16 kernel	3	sql-full/work/rerun.oIPtfbeP/tripKernelWriteGuards.db.test.ts.tap	22
+251	test	67489	2781 decisions, 2783 goal scope / permissions_version, 2784 reservation history	src/test/db/tripLedgerGoalsReservations.db.test.ts	PG16 kernel	5	sql-full/work/rerun.oIPtfbeP/tripLedgerGoalsReservations.db.test.ts.tap	34
+252	test	67490	§4.2 participant_joined and trip_completed on a real database	src/test/db/tripLifecycleEvents.db.test.ts	PG16 kernel	2	sql-full/work/rerun.oIPtfbeP/tripLifecycleEvents.db.test.ts.tap	16
+253	test	67491	§19.4 the map projection rebuild on a real database	src/test/db/tripMapProjectionRebuild.db.test.ts	PG16 kernel	2	sql-full/work/rerun.oIPtfbeP/tripMapProjectionRebuild.db.test.ts.tap	16
+254	test	67492	2794 meeting checkpoints	src/test/db/tripMeetingCheckpoints.db.test.ts	PG16 kernel	5	sql-full/work/rerun.oIPtfbeP/tripMeetingCheckpoints.db.test.ts.tap	34
+255	test	67493	3763 trip_members_end_thread_membership — on the real kernel	src/test/db/tripMembershipThreadAtomic.db.test.ts	PG16 kernel	7	sql-full/work/rerun.oIPtfbeP/tripMembershipThreadAtomic.db.test.ts.tap	46
+256	test	67494	§18 offline replay on the real kernel	src/test/db/tripOfflineReplay.db.test.ts	PG16 kernel	2	sql-full/work/rerun.oIPtfbeP/tripOfflineReplay.db.test.ts.tap	16
+257	test	67495	2786 RECORD_OPPORTUNITY_CHANGE → trip.opportunities_changed	src/test/db/tripOpportunityEvents.db.test.ts	PG16 kernel	5	sql-full/work/rerun.oIPtfbeP/tripOpportunityEvents.db.test.ts.tap	34
+258	test	67496	3727: trip_plan_item_audience, the selection arm and the client never-widen guard	src/test/db/tripPlanItemAudienceRls.db.test.ts	PG16 kernel	8	sql-full/work/rerun.oIPtfbeP/tripPlanItemAudienceRls.db.test.ts.tap	52
+259	test	67497	3972: a private plan item through plan_items_select, and the grant lifecycle	src/test/db/tripPlanItemsPrivateAnchorRls.db.test.ts	PG16 kernel	15	sql-full/work/rerun.oIPtfbeP/tripPlanItemsPrivateAnchorRls.db.test.ts.tap	94
+260	test	67498	2779 plan lifecycle, MOVED, the §7.2 write-time guard and stage lifecycle	src/test/db/tripPlanLifecycle.db.test.ts	PG16 kernel	8	sql-full/work/rerun.oIPtfbeP/tripPlanLifecycle.db.test.ts.tap	52
+261	test	67499	3720: privacy_scope through plan_items_privacy_scope_select	src/test/db/tripPlanPrivacyScopeRls.db.test.ts	PG16 kernel	6	sql-full/work/rerun.oIPtfbeP/tripPlanPrivacyScopeRls.db.test.ts.tap	40
+262	test	67500	the trip screen's structure composer on the real chain (TR78, TR79, TR81, TR84)	src/test/db/tripProductStructureLive.db.test.ts	PG16 kernel	9	sql-full/work/rerun.oIPtfbeP/tripProductStructureLive.db.test.ts.tap	58
+263	test	67501	the trip screen's stage controls, commitment fields, attendance and proposals on the real chain (TR13, TR15, TR65, TR122–TR127, TR149, TR154)	src/test/db/tripProductSurfacesTwoLive.db.test.ts	PG16 kernel	7	sql-full/work/rerun.oIPtfbeP/tripProductSurfacesTwoLive.db.test.ts.tap	46
+264	test	67502	the record of an ended trip is no place among its people, in the database's rules	src/test/db/tripRecordAudience.db.test.ts	PG16 kernel	20	sql-full/work/rerun.oIPtfbeP/tripRecordAudience.db.test.ts.tap	124
+265	test	67503	2791 trip_reservations raw_text retention on a real database	src/test/db/tripReservationRawTextRetention.db.test.ts	PG16 kernel	2	sql-full/work/rerun.oIPtfbeP/tripReservationRawTextRetention.db.test.ts.tap	16
+266	test	67504	a public trip is found until its owner switches that off	src/test/db/tripShownInDiscovery.db.test.ts	PG16 kernel	9	sql-full/work/remaining.wDSVWs6w/pressed-100.tap	77
+267	test	67505	2780 temporary subgroups	src/test/db/tripSubgroups.db.test.ts	PG16 kernel	5	sql-full/work/rerun.oIPtfbeP/tripSubgroups.db.test.ts.tap	34
+268	test	67506	2782 transport segments and 2785 disruptions / derived events	src/test/db/tripTransportAndDisruption.db.test.ts	PG16 kernel	8	sql-full/work/rerun.oIPtfbeP/tripTransportAndDisruption.db.test.ts.tap	52
+269	test	67507	2793 trip_transport_policies on a real database	src/test/db/tripTransportPolicies.db.test.ts	PG16 kernel	2	sql-full/work/rerun.oIPtfbeP/tripTransportPolicies.db.test.ts.tap	16
+270	test	67508	the Trips doors #797 opened, in production's flag state: authorization and the three follow-ups	src/test/db/tripsDoorsAuthorizationPressed.db.test.ts	PG16 kernel	12	sql-full/work/remaining.wDSVWs6w/pressed-101.tap	374
+271	test	67509	Trips in production's flag state — the 2026-10-24 hotfix [production]	src/test/db/tripsPressedProduction.db.test.ts	PG16 kernel	10	sql-full/work/remaining.wDSVWs6w/pressed-102.tap	82
+272	test	67510	census-trust §31 — TV-U8: the verification write and the trust tables, on real PostgreSQL	src/test/db/trustVerificationWrite.db.test.ts	PG16 kernel	6	sql-full/work/rerun.oIPtfbeP/trustVerificationWrite.db.test.ts.tap	40
+273	test	67511	4001 + 4002 — production's chunked-upload store and deletion execution lease, codified	src/test/db/undeclaredObjectsCodified4001And4002.db.test.ts	PG16 kernel	4	sql-full/work/rerun.oIPtfbeP/undeclaredObjectsCodified4001And4002.db.test.ts.tap	28
+274	test	67512	3925 — an unreleased post and its post_media are the author's alone on the database API	src/test/db/unreleasedPostsHiddenFromNonAuthors.db.test.ts	PG16 kernel	9	sql-full/work/rerun.oIPtfbeP/unreleasedPostsHiddenFromNonAuthors.db.test.ts.tap	58
+275	test	67513	user_account_states — the moderation state's real table contract	src/test/db/userAccountStatesContract.db.test.ts	PG16 kernel	7	sql-full/work/rerun.oIPtfbeP/userAccountStatesContract.db.test.ts.tap	46
+276	test	67514	3520: the columns of user_stamps a client role may read (census: database privilege boundary)	src/test/db/userStampsClientColumnGrants.db.test.ts	PG16 kernel	8	sql-full/work/rerun.oIPtfbeP/userStampsClientColumnGrants.db.test.ts.tap	52
+277	test	67515	a plan the group voted for is the group's	src/test/db/votedPlanVisible.db.test.ts	PG16 kernel	34	sql-full/work/remaining.wDSVWs6w/pressed-104.tap	209
+278	test	67517	the buttons of a post that is not out yet	src/test/db/waitingPostButtons.db.test.ts	PG16 kernel	24	sql-full/work/remaining.wDSVWs6w/pressed-105.tap	549
+279	test	67520	the copy of a post in the passport follows its post	src/test/db/waitingPostPassport.db.test.ts	PG16 kernel	36	sql-full/work/remaining.wDSVWs6w/pressed-107.tap	1221
+280	test	67521	3702: Wall telemetry is kept 30 days	src/test/db/wallTelemetryRetention30Days.db.test.ts	PG16 kernel	4	sql-full/work/rerun.oIPtfbeP/wallTelemetryRetention30Days.db.test.ts.tap	28
+281	test	79429	§74 on the harness (PostgreSQL 16, 3415 + 3440 + 3441 replayed)	src/test/discoveryVerifyAudit3.test.ts	PG16 follow-up	5	excluded/check.uOfQwjgW/discoveryVerifyAudit3.tap	108
+282	test	79501	Discovery underexposure classifier: real PostgreSQL 17	src/test/distributionStatsClassifier.native.test.ts	PG17 native	7	api-distribution-stats-native.log	6
+283	test	191571	4014 native PostgreSQL publication, consume and retry transactions	src/test/keyPackages.postgres.test.ts	PG17 native	7	api-key-packages-native.log	6
+284	test	206790	Maps private controls: PostgreSQL17	src/test/mapPrivateControls.native.test.ts	PG17 native	10	api-maps-privacy-native.log	6
+285	test	222664	MD385 own-media historical SQL and deployment contract	src/test/memoryFromOwnMedia.pglite.test.ts	PG16 own-media	17	sql-full/logs/memory-own-media-sql.log	6
+286	test	253204	Official post media: real PostgreSQL 17	src/test/officialPostMedia.native.test.ts	PG17 native	12	api-official-media-native.log	6
+287	test	257269	Place contributor stamp tiers: real PostgreSQL 17	src/test/placeContributorSeed.native.test.ts	PG17 native	4	api-place-contributor-seed-native.log	6
+288	test	257327	canonical place governance: real PostgreSQL17	src/test/placeGovernance.native.test.ts	PG17 native	16	api-place-governance-native.log	6
+289	test	260043	Post reference destinations: real PostgreSQL 17	src/test/postDestinations.native.test.ts	PG17 native	16	api-post-destinations-native.log	6
+290	test	278628	RAB booking terms and occupancy in PostgreSQL	src/test/rabBookingTerms.native.test.ts	PG17 native	6	api-rab-booking-native.log	6
+291	test	279314	Recording capture stamps on PostgreSQL	src/test/recordingCaptureStamps.native.test.ts	PG17 native	4	api-recording-capture-native.log	6
+292	test	284177	reported-content audited removal: PostgreSQL 17	src/test/reportedContentRemoval.native.test.ts	PG17 native	22	api-reported-content-native.log	6
+293	test	291531	Sensing atomic admission: real PostgreSQL 17	src/test/sensingAtomicAdmission.native.test.ts	PG17 native	13	api-sensing-privacy-native.log	6
+294	test	322870	Telegraph 2812 — executed against a real PostgreSQL	src/test/telegraphReportEvidence.test.ts	PG16 follow-up	2	excluded/check.uOfQwjgW/telegraphReportEvidence.tap	84
+295	test	322932	Telegraph 2813 — executed against a real PostgreSQL	src/test/telegraphRequestOrigin.test.ts	PG16 follow-up	4	excluded/check.uOfQwjgW/telegraphRequestOrigin.tap	226
+296	test	324996	Telegraph durable sequence state: real PostgreSQL 17	src/test/telegraphSequenceState.native.test.ts	PG17 native	11	api-telegraph-native.log	6
+297	test	344174	Trip nearby checkpoints: real PostgreSQL 17	src/test/tripNearby.native.test.ts	PG17 native	13	api-trip-nearby-native.log	6
