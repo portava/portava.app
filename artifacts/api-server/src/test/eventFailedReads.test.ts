@@ -1814,6 +1814,15 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     seed.external_place_references=[]; seed.content_trails=[];
     let selectedJob: TripsJob | null = null;
     let clientPhase=false;
+    let evaluation=clock+30;
+    // PGlite reads Date.now() for statement_timestamp(). Issue both the receipt
+    // and the proposal at the menu's as-of time. Otherwise a slow first surface
+    // can exhaust the second surface's five-minute window before its first write.
+    async function atMenuTime<T>(write: () => Promise<T>): Promise<T> {
+      if (native || clientPhase) return write();
+      const time = t.mock.method(Date, 'now', () => evaluation * 1000);
+      try { return await write(); } finally { time.mock.restore(); }
+    }
     let ambiguousOccurrence:boolean|null=false;
     // Evidence is stamped by PostgreSQL when the native client acts, after
     // both planning surfaces have run. Never read that receipt as of a
@@ -1863,8 +1872,8 @@ it('publishes from the four HTTP owners and reads both event menus through the s
         return {data:r.rows[0]!.v,error:null};
       }
       if (fn==='issue_event_trips_proposals') {
-        await db.query('SELECT issue_event_trips_proposals($1,$2,$3,$4,$5)',
-          [args.v,args.d,args.b,JSON.stringify(args.proposals),JSON.stringify(args.versions)]);
+        await atMenuTime(() => db.query('SELECT issue_event_trips_proposals($1,$2,$3,$4,$5)',
+          [args.v,args.d,args.b,JSON.stringify(args.proposals),JSON.stringify(args.versions)]));
         return {data:null,error:null};
       }
       if (fn==='read_event_trips_proposal') {
@@ -1886,7 +1895,8 @@ it('publishes from the four HTTP owners and reads both event menus through the s
         const list=fn==='event_menu_legacy_list';
         const keys=list?['v','d','s','tr','c','ids']:['v','d','b','i','k','target_trip','plan_item','action_at'];
         const values=keys.map(k=>args[k]);
-        const result=await db.query<{v:unknown}>(`SELECT ${fn}(${keys.map((_,i)=>'$'+(i+1)).join(',')}) v`,values);
+        const write = () => db.query<{v:unknown}>(`SELECT ${fn}(${keys.map((_,i)=>'$'+(i+1)).join(',')}) v`,values);
+        const result = await (list ? atMenuTime(write) : write());
         if (clientPhase && fn==='event_menu_legacy_action' && args.k==='visible_impression' && result.rows[0]!.v==='accepted') {
           const batch=await db.query<{surface:string;trip:string|null}>('SELECT surface,trip FROM event_menu_legacy_responses WHERE id=$1',[args.b]);
           const {surface,trip}=batch.rows[0]!;
@@ -2071,7 +2081,6 @@ it('publishes from the four HTTP owners and reads both event menus through the s
     await post(visitPath('roam',outing),'admin',{...visit,command:key(312),checkpoint:1,capacity:null,channels:['interest','emerging']});
     type Observation = Parameters<MasterRankingShadow['observe']>;
     let receive:(entry:Observation)=>void;
-    let evaluation=clock+30;
     app.locals.masterRankingShadow=createEventMenuShadow((...entry)=>receive(entry),undefined,()=>evaluation);
     for (const [i,surface] of (['pulse','trip_planning'] as const).entries()) {
       const sessionPath=i?`/trips/${TRIP}/plan/event-menu/session`:'/pulse/event-menu/session';
@@ -2366,6 +2375,12 @@ it('publishes from the four HTTP owners and reads both event menus through the s
         assert.ok('status' in result && result.status==='FEASIBLE',JSON.stringify(result));
         const job=selectedJob as TripsJob|null;
         assert.ok(job);
+        if (!native) {
+          const receipt = await db.query<{same_time: boolean}>(
+            'SELECT issued = to_timestamp($2) AS same_time FROM event_menu_legacy_responses WHERE id=$1',
+            [selection.response, job.proposal.issued_s]);
+          assert.equal(receipt.rows[0]?.same_time, true, `${surface} receipt and proposal share the review clock`);
+        }
         handoffCases.push({surface,job,result});
         assert.deepEqual(await check(selection),result);
         assert.deepEqual((await count()).rows,beforeItems);

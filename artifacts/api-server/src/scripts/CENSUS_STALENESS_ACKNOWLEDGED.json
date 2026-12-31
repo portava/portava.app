@@ -8964,7 +8964,7 @@
         "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "9495e965768ef6adbf3b613d220f78f861aa1e8c",
         "artifacts/api-server/src/routes/events.ts": "16df35d83558fe20a20287c31feb59a0eefe52cd",
         "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "3e2b396d417918dbfe67f7074d731d9f2544fd0d",
-        "artifacts/api-server/src/test/eventFailedReads.test.ts": "155ff75c65e090e32762e32c014e1cacaee87220",
+        "artifacts/api-server/src/test/eventFailedReads.test.ts": "61148ea2ed1c075777043c16c1f906c733d08743",
         "artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts": "6b1289a2ae2396e2fe09af7be50870ae1132f8ac",
         "artifacts/api-server/src/test/eventsWaitlistFreedSeatToQueue.test.ts": "7ec3265866dedc8b3203cacb3433180b2454d6cc",
         "artifacts/api-server/src/test/eventsWaitlistHeldSeatAndOfferNotice.test.ts": "6e33b4ef3ca23364a17391f6568a278eb97ff7f5",
@@ -9205,7 +9205,8 @@
       "reviewDec30BuddyProposal": "The route and its specification distinguish a previous review from a new decision and check the prior application on retry. The database companion keeps the locked state through the decision. Promotion requires compatible server and SQL together.",
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. C17 keeps the expiry sweep and failure reporting. Shutdown admission and tracked invitation effects do not add a trust decision. Compass and safety scans refresh evidence. Same-status Buddy decisions may defer on original 4485, preserving TRV2-08 restrictions and verification checks.",
       "reviewDec30TripClock": "In eventFailedReads.test.ts the native mixed-party recovery fixture uses the plan's evaluation time for dispatch and departure. The event read-fault cases cited at line 311 and the production Trust and event routes are unchanged. No grade changes.",
-      "reviewDec30PlanTime": "The edit route compares plan times using the database convention after authorization. The hosting restriction, group membership and private-plan checks are unchanged."
+      "reviewDec30PlanTime": "The edit route compares plan times using the database convention after authorization. The hosting restriction, group membership and private-plan checks are unchanged.",
+      "reviewDec30EventMenuClock": "PGlite issues the menu receipt and proposal at the same simulated review time. The fixture checks the timestamps on both surfaces and still requires refusal at expiry. The event read-failure checks, access decisions and production deadlines are unchanged."
     },
     {
       "census": "census-wall.md",
@@ -9423,7 +9424,7 @@
         "artifacts/api-server/src/test/wallCandidateLoaders.test.ts": "014d0af157d749b81b631db33509664fc0d873d7",
         "artifacts/api-server/src/test/wallLiveForYouKinds.test.ts": "d71ea49bf89f5a517014e2a040ec07c5d8fcb043",
         "artifacts/api-server/src/test/wallOpportunityLoader.test.ts": "8f4b850082ee50670aeb3df263a171a06669d32e",
-        "artifacts/api-server/src/test/wallPerformance.test.ts": "163afadd6fc812ec42d4cce402595291c3a4d3d7",
+        "artifacts/api-server/src/test/wallPerformance.test.ts": "bb421a832452c4c932ac6fd53587289e713d9929",
         "artifacts/api-server/src/test/wallQuickMedia.test.ts": "1dea2edcd0f819ae78c13ae5a9e691008dbfa3db",
         "travel-buddy-standalone/app/(tabs)/_layout.tsx": "0bdb02510128c6f23a558d202c15cf0282576c70",
         "travel-buddy-standalone/app/_layout.tsx": "ccc3dc28a09c7451e620e724b022118d612732a8",
@@ -9469,7 +9470,8 @@
       "reviewDec29Joined151": "Buddy requests and amendments now share eligibility checks. The changes cover refusal handling and booking terms. Existing payout transitions are unchanged.",
       "reviewDec29Wall": "The displayed availability interval now ends with the last eligible Buddy represented by the label. Its membership still depends on the city and nightlife filters.",
       "reviewDec30BuddyProposal": "The application and decision route changes affect private retries and notices. The public feed and audience checks stay unchanged.",
-      "reviewDec30SixLocal": "35f338ef93..93f2b07203. W12, W19 and W89 still use the shared reader. Late reads cannot refill an invalidated list but display reads may cache releases for 30 seconds. The browser host and Buddy decision guard leave feed selection and W122 availability, risk and booking checks intact."
+      "reviewDec30SixLocal": "35f338ef93..93f2b07203. W12, W19 and W89 still use the shared reader. Late reads cannot refill an invalidated list but display reads may cache releases for 30 seconds. The browser host and Buddy decision guard leave feed selection and W122 availability, risk and booking checks intact.",
+      "reviewDec30WallCpu": "W146 still needs real database and production latency evidence. The first-page model now measures process CPU time plus the counted serial rounds at 4 ms each. The 500 ms target, 110-round limit, elapsed percentiles and read budgets are unchanged."
     },
     {
       "review20261223Chat15Circles": "Highlight reply replay distinguishes old replies from removals. It does not restore deleted text or certify delivery on another device.",

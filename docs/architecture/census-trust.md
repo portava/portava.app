@@ -6086,3 +6086,5 @@ With migration 4485 the server can store the Buddy application decision, page ch
 With the original 4485 procedures, a changed note on an existing decision or a page repair with a review time but no decision record can return a retryable 503 before any write. The route checks the notice capability again on retry at `artifacts/api-server/src/routes/rentABuddy.ts:10659#if (needsNoticeUpgrade(state, press, step))`. That protects the original review time. It leaves booking restrictions, verification and the Buddy’s own pause intact. No grade changes.
 
 The native trip recovery test now evaluates dispatch and departure at the reviewed plan’s time. The event read-fault cases in the same file at `artifacts/api-server/src/test/eventFailedReads.test.ts:311#describe("A. the feed, the city / nearby / search` are unchanged. This test adjustment leaves the historical Trust grades unchanged.
+
+The embedded event-menu test now issues the menu receipt and trip proposal at the simulated review time. It checks that both timestamps match on Pulse and Trip Plan and still rejects an expired proposal. Production expiry rules and access checks are unchanged.
