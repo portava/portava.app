@@ -384,6 +384,53 @@ describe("what an administrator has set holds until an administrator lifts it", 
     assert.deepEqual([(await open()).status, stored(db)[0]!.allow_messages_from], [500, "nobody"]);
   });
 
+  describe("a bio that an administrator cleared", () => {
+    const save = (body: Row) => call("PATCH", body, "/me/profile");
+    const withBio = () => { const db = world([{ ...OPEN }]); profile(db).bio = "buy this"; return db; };
+
+    it("stays empty until it is lifted, and everything else can be saved", async () => {
+      const db = withBio();
+      assert.deepEqual([(await decide("restrict-bio")).status, profile(db).bio], [200, null]);
+
+      const before = structuredClone(profile(db));
+      const refused = await save({ bio: "buy this again", displayName: "New name" });
+      assert.deepEqual([refused.status, refused.answer.error], [403, "forbidden"]);
+      assert.match(refused.answer.message, /locked your bio.*Nothing was saved/, "it says which of the changes it is");
+      assert.deepEqual(profile(db), before);
+
+      // No text is what the administrator set: saying so is no change.
+      for (const bio of ["", "  ", null]) assert.equal((await save({ bio, displayName: "New name" })).status, 200, JSON.stringify(bio));
+      assert.equal(profile(db).display_name, "New name");
+      assert.equal((await call("PATCH", { profile_visibility: "private", show_posts: false })).status, 200);
+      assert.equal((await call("PATCH", { profile_visibility: "public", show_posts: true })).status, 200, "the bio is no reason to hold the settings");
+
+      assert.equal((await decide(LIFT)).status, 200);
+      assert.ok(!String(profile(db).bio ?? "").trim(), "lifting brings no text back");
+      assert.deepEqual([(await save({ bio: "I like trains" })).status, profile(db).bio], [200, "I like trains"]);
+    });
+
+    it("is cleared again when it is cleared while the person saves", async () => {
+      const db = withBio();
+      meanwhile(db, "profiles", () => {
+        (db.tables.moderation_actions ??= []).push({ target_user_id: ME, action_type: "bio_restricted", created_at: SINCE });
+        profile(db).bio = null;
+      });
+      const settings = structuredClone(stored(db));
+      const { status, answer } = await save({ bio: "buy this again", displayName: "New name" });
+      assert.deepEqual([status, answer.error, profile(db).bio], [403, "forbidden", null]);
+      assert.match(answer.message, /locked your bio/);
+      assert.doesNotMatch(answer.message, /Nothing was saved/, "the name was");
+      assert.deepEqual([profile(db).display_name, stored(db)], ["New name", settings]);
+    });
+
+    it("is not written when nobody can tell whether it is locked", async () => {
+      const db = withBio();
+      db.unreadable.add("moderation_actions");
+      assert.deepEqual([(await save({ bio: "another" })).status, profile(db).bio], [500, "buy this"]);
+      assert.equal((await save({ displayName: "New name" })).status, 200, "a save without a bio does not ask");
+    });
+  });
+
   it("one from before the messaging restriction was stored holds as well", async () => {
     const db = world([{ ...OPEN, allow_messages_from: "nobody" }]);
     db.tables.moderation_actions = [{ target_user_id: ME, action_type: "messaging_restricted", created_at: SINCE }];

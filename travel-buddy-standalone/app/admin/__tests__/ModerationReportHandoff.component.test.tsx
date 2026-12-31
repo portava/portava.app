@@ -670,6 +670,18 @@ it('says what restricting messaging stops, and what it does not, before it is se
   expect(posts()[0].url.pathname).toBe(`/api/admin/users/${USER_ONE}/restrict-messaging`);
 });
 
+it('says that a cleared bio is deleted and stays locked, before it is sent', async () => {
+  respond = call => call.init?.method === 'POST' ? { status: 200, body: { ok: true, bioRestricted: true } } : defaultReply(call);
+  await render(<UserModerationScreen />);
+  await searchUser('first');
+  await chooseAction('restrict-bio');
+  expect(screen.getByText(/deleted for good, and this person cannot write a new one until you lift/)).toBeTruthy();
+  expect(posts()).toEqual([]);
+  await confirmReason();
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0].url.pathname).toBe(`/api/admin/users/${USER_ONE}/restrict-bio`);
+});
+
 it('requires a fresh summary before reusing a lost response', async () => {
   respond = call => {
     if (call.init?.method === 'POST') throw Error('fixture outage');

@@ -3949,7 +3949,7 @@ import { copyProfileVisibility } from "./profile.js"; import { RESTRICTIONS_LIFT
 
 /**
  * POST /admin/users/:userId/lift-profile-restrictions — the person decides again who sees their profile and their posts, and
- * who may write to them, and can start conversations again. The row is what lifts it, except the messaging restriction,
+ * who may write to them, and can write a bio and start conversations again. The row is what lifts it, except the messaging restriction,
  * which is a row of its own. No setting changes here: they stay as the administrator left them until the person chooses. A
  * ban or a suspension is lifted by /restore, and a restriction that was set on the trust pages is lifted there.
  */

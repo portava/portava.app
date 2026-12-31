@@ -1950,13 +1950,15 @@ import { callDecision } from "../lib/decisionFunction.js"; import { heldAgainst,
 async function restrictionPutBack(res: any, sc: any, userId: string, saved: Record<string, unknown>, log: any): Promise<boolean> {
   const held = await heldAgainst(sc, userId, saved, log);
   if (!held || Object.keys(held).length === 0) return false;
-  const now = new Date().toISOString(), { is_private, ...settings } = held;
-  const { error } = await sc.from("profile_privacy_settings").upsert({ user_id: userId, ...settings, updated_at: now }, { onConflict: "user_id" });
-  const failed = error ?? (is_private ? (await copyProfileVisibility(sc, userId, "private", now, log)).error : null);
+  const now = new Date().toISOString(), { is_private, bio, ...settings } = held;
+  let failed: unknown = null;
+  if (bio !== undefined) ({ error: failed } = await sc.from("profiles").update({ bio: null, updated_at: now }).eq("id", userId));
+  if (!failed && Object.keys(settings).length > 0) ({ error: failed } = await sc.from("profile_privacy_settings").upsert({ user_id: userId, ...settings, updated_at: now }, { onConflict: "user_id" }));
+  if (!failed && is_private) ({ error: failed } = await copyProfileVisibility(sc, userId, "private", now, log));
   if (failed) {
     log.error({ err: failed, userId, columns: Object.keys(held) }, "a save undid an administrator's restriction, and it could not be put back");
     sendError(res, "db_error", "Your change could not be saved. Please try again.");
-  } else sendRestricted(res);
+  } else sendRestricted(res, held);
   return true;
 }
 
