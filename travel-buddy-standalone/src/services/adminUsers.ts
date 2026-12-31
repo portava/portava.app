@@ -247,6 +247,6 @@ function usableSummary(summary: UserSummary, userId: string): boolean {
       && optionalText(row.reason));
 }
 
-/** Lifts restrictMessaging, restrictVisibility and hidePosts together. The settings stay as they are until the person changes them. */
+/** Lifts restrictBio, restrictMessaging, restrictVisibility and hidePosts together. All stays as it is until the person changes it. */
 export const liftProfileRestrictions = (userId: string, reason: string | null, current?: Current) =>
   action<{ ok: true; profileRestrictionsLifted: true }>(userId, 'lift-profile-restrictions', reason, undefined, current);

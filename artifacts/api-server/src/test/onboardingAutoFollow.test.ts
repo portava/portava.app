@@ -104,7 +104,7 @@ function makeUserClient(state: FakeState) {
     const b: any = {
       select:      () => b,
       eq:          () => b,
-      neq:         () => b,
+      neq:         () => b, in: () => b,
       gte:         () => b,
       limit:       () => b,
       order:       () => b,

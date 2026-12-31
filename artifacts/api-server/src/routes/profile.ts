@@ -1951,21 +1951,24 @@ async function restrictionPutBack(res: any, sc: any, userId: string, saved: Reco
   const held = await heldAgainst(sc, userId, saved, log);
   if (!held || Object.keys(held).length === 0) return false;
   const now = new Date().toISOString();
-  const { is_private, profile_visibility, allow_profile_discovery, allow_messages_from, show_posts } = held;
+  const { is_private, bio, profile_visibility, allow_profile_discovery, allow_messages_from, show_posts } = held;
   // A restriction can arrive during a save. Only restore fields it actually holds.
-  const { error } = await sc.from("profile_privacy_settings").upsert({
+  let failed: unknown = null;
+  if (bio !== undefined) ({ error: failed } = await sc.from("profiles").update({ bio: null, updated_at: now }).eq("id", userId));
+  const restoreSettings = [profile_visibility, allow_profile_discovery, allow_messages_from, show_posts].some(value => value !== undefined);
+  if (!failed && restoreSettings) ({ error: failed } = await sc.from("profile_privacy_settings").upsert({
     user_id: userId,
     ...(profile_visibility !== undefined ? { profile_visibility } : {}),
     ...(allow_profile_discovery !== undefined ? { allow_profile_discovery } : {}),
     ...(allow_messages_from !== undefined ? { allow_messages_from } : {}),
     ...(show_posts !== undefined ? { show_posts } : {}),
     updated_at: now,
-  }, { onConflict: "user_id" });
-  const failed = error ?? (is_private ? (await copyProfileVisibility(sc, userId, "private", now, log)).error : null);
+  }, { onConflict: "user_id" }));
+  if (!failed && is_private) ({ error: failed } = await copyProfileVisibility(sc, userId, "private", now, log));
   if (failed) {
     log.error({ err: failed, userId, columns: Object.keys(held) }, "a save undid an administrator's restriction, and it could not be put back");
     sendError(res, "db_error", "Your change could not be saved. Please try again.");
-  } else sendRestricted(res);
+  } else sendRestricted(res, held);
   return true;
 }
 
