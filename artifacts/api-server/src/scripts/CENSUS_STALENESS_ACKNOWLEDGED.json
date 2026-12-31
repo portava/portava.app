@@ -4260,7 +4260,7 @@
         "travel-buddy-standalone/src/components/media/__tests__/WatchItemOverlay.navigation.component.test.tsx": "4fc8d4eff21765da20282fd1588e2925877bfc26",
         "travel-buddy-standalone/src/features/media/__tests__/experienceSources.accountChange.component.test.tsx": "49984e0c7405722905943c4ae6ff392396bc0a28",
         "travel-buddy-standalone/src/features/media/__tests__/mediaProjection.test.ts": "916dcda2d917ceac5f1aa6c1fc10e0cbd364d2ec",
-        "travel-buddy-standalone/src/services/media/__tests__/fixtures/uploadPhone.mjs": "a505cde480b5d1ac67a958b07b66884892442992",
+        "travel-buddy-standalone/src/services/media/__tests__/fixtures/uploadPhone.mjs": "4cd7ce1dbf97bd4219bdf13455899267b1e6ed8d",
         "travel-buddy-standalone/src/services/media/__tests__/postcardSinglePutRecovery.test.ts": "16723087c3e493ae3395bde59f474febcabaff32",
         "travel-buddy-standalone/src/services/media/__tests__/postcardUploadDevice.test.ts": "2d5c602331e6a03e05a16a43b62eb0a3de260a6d",
         "travel-buddy-standalone/src/services/media/__tests__/postcardUploadReconnect.test.ts": "580b6d45ed9b87a5659f02dc8c7a99aed4b24325",
