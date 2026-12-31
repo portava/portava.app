@@ -350,9 +350,8 @@ paths. The full APKs contained the same 20,567,340-byte Hermes bundle.
 
 Of the 1,746 entries in each full APK, 1,742 matched. The four differences
 were `classes4.dex`, `classes5.dex`, `classes6.dex` and the baseline profile.
-The DEX string tables differed only in the flavor name `full` and the
-`app` and `expo` module suffixes `fullRelease` and `release`. The whole
-APK hashes therefore differ.
+The [DEX and profile audit](#dex-and-baseline-profile-audit-31-december)
+below accounts for those differences. The whole APK hashes differ.
 
 The Galaxy A16 was initially unavailable over USB. Both full APKs
 cold-started on a fresh ARM64 API 36 emulator in 476 ms and 560 ms.
@@ -392,6 +391,47 @@ versions and installation timestamps. Both local services were stopped.
 The hardware reports are under
 `.local/dec30/release-pair-b55c/evidence/galaxy-20261231-1216/`.
 The census log prefix is `galaxy-pair-1216-`.
+
+### DEX and baseline profile audit, 31 December
+
+The two signed APKs used the same application ID and different Gradle
+variants. The build logs confirm that both the app and Expo generated
+`BuildConfig` and compiled Kotlin for `fullRelease` in `full-a.apk` and
+`release` in `full-b.apk`.
+
+| File | Difference in the flavored APK |
+| --- | --- |
+| `classes4.dex` | Expo adds `BuildConfig.FLAVOR = "full"`. Six Expo delegate and host method IDs use the `$expo_fullRelease` suffix. |
+| `classes5.dex` | The app adds `BuildConfig.FLAVOR = "full"` and uses the Kotlin module name `app_fullRelease`. |
+| `classes6.dex` | Two Expo fetch method IDs use the `$expo_fullRelease` suffix. |
+
+The audit resolved string and field references before comparing the code
+sections. Across 28,035 classes in those three files, all 158,784 code
+items matched after accounting for index and debug offset changes. All
+30 calls to the renamed methods retained their owners and prototypes.
+The generated flavor fields had no direct code references. The other
+four DEX files matched byte for byte.
+
+The decompressed `baseline.prof` files differed in exactly 12 bytes.
+Each of the three changed CRC32 values matched the corresponding DEX
+entry in its own APK. The class lists, hot methods, method flags and
+`baseline.profm` metadata matched. No app or profile change was needed.
+Use the same Gradle variant on both sides for a whole-APK reproducibility
+test.
+
+The local audit and its four negative controls are in
+`.local/dec30/dex-profile-audit/`. With Android SDK Build Tools 35.0.0
+on `PATH`, rerun them from the checkout root.
+
+```sh
+cd .local/dec30/dex-profile-audit
+apks=../release-pair-b55c/apks
+python3 audit.py "$apks/full-a.apk" "$apks/full-b.apk"
+python3 test_audit.py "$apks/full-a.apk" "$apks/full-b.apk"
+```
+
+The saved results are `audit.json` and `tests.log`. The census log prefix
+is `dex-profile-final-`.
 
 ### Supplemental database tests
 
