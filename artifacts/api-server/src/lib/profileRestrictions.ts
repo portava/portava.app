@@ -1,0 +1,55 @@
+/**
+ * What an administrator has set on a profile, and what the person cannot change back by themselves.
+ *
+ * "Force profile private", "Restrict messaging" and "Hide all posts" (routes/admin.ts) store a value in the same settings
+ * that the person has. So the setting alone does not say who chose it, and the person could simply choose again. The record
+ * says it: `moderation_actions` has a row for each of these measures, and one for lifting them. The newest one counts. A
+ * restriction from before this file is on record as well, and holds from now on.
+ *
+ * What is refused is only to set something else than the administrator did. The person changes everything else as before.
+ * Lifting opens nothing: the settings stay as they are, and the person chooses again.
+ *
+ * The routes write their row BEFORE the setting. So a save that asks before and after it has written cannot miss one that
+ * comes in between: either the second question finds the row, or the administrator's setting is stored after the save.
+ */
+import { sendError } from "./http.js";
+import { isTableAbsentError } from "./tableAbsence.js";
+
+type Row = Record<string, unknown>;
+
+/** Lifts all of them. */
+export const RESTRICTIONS_LIFTED = "profile_restrictions_lifted";
+
+/** What each measure sets: columns of profile_privacy_settings, and is_private of profiles, which is a copy. */
+const SET_BY: Record<string, Row> = {
+  visibility_restricted: { profile_visibility: "private", allow_profile_discovery: false, is_private: true },
+  messaging_restricted: { allow_messages_from: "nobody" },
+  posts_hidden: { show_posts: false },
+};
+
+/** What an administrator has set and `wanted` would change, with everything that came with it. Null: that could not be read. */
+export async function heldAgainst(sc: any, userId: string, wanted: Row, log: any): Promise<Row | null> {
+  const held: Row = {};
+  for (const [measure, set] of Object.entries(SET_BY)) {
+    if (!Object.entries(set).some(([column, value]) => wanted[column] !== undefined && wanted[column] !== value)) continue;
+    const { data, error } = await sc.from("moderation_actions").select("action_type").eq("target_user_id", userId)
+      .in("action_type", [measure, RESTRICTIONS_LIFTED]).order("created_at", { ascending: false }).limit(1);
+    if (error && isTableAbsentError(error)) continue; // no restriction is set without its row
+    if (error) { log.error({ err: error, userId, measure }, "profile restrictions: the record is unreadable"); return null; }
+    if (data?.[0]?.action_type === measure) Object.assign(held, set);
+  }
+  return held;
+}
+
+/** Before a save. True: it was refused, and that has been answered. */
+export async function refusedByRestriction(res: any, sc: any, userId: string, wanted: Row, log: any): Promise<boolean> {
+  const held = await heldAgainst(sc, userId, wanted, log);
+  if (held && Object.keys(held).length === 0) return false;
+  if (held) sendRestricted(res);
+  else sendError(res, "db_error", "Could not check whether this setting is restricted. Nothing was changed.");
+  return true;
+}
+
+export function sendRestricted(res: any): void {
+  sendError(res, "forbidden", "An administrator has set this, so you cannot change it yourself.");
+}

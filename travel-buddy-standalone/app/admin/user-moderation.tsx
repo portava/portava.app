@@ -43,6 +43,7 @@ import {
   restrictMessaging,
   restrictVisibility,
   hidePosts,
+  liftProfileRestrictions,
   readModerationReportHandoff,
   type ModerationReportHandoff,
   type UserSummary,
@@ -56,7 +57,7 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 type ActionSlug =
-  | 'warn' | 'restrict' | 'suspend' | 'ban' | 'restore' | 'reactivate-profile'
+  | 'warn' | 'restrict' | 'suspend' | 'ban' | 'restore' | 'reactivate-profile' | 'lift-profile-restrictions'
   | 'restrict-bio' | 'restrict-messaging' | 'restrict-visibility' | 'hide-posts';
 
 interface ActionDef {
@@ -84,6 +85,7 @@ const ACTIONS: ActionDef[] = [
   },
   { slug: 'restore', label: 'Lift ban or suspension', destructive: false, requireReason: false, promptMessage: 'Optional note for lifting bans and suspensions. This does not reactivate a deactivated profile; deletion requests stay in place.' },
   { slug: 'reactivate-profile', label: 'Reactivate profile', destructive: false, requireReason: true, promptMessage: 'Why should this deactivated profile be recovered? Separate bans and suspensions remain in force.' },
+  { slug: 'lift-profile-restrictions', label: 'Lift profile restrictions', destructive: false, requireReason: false, promptMessage: 'Optional note for lifting a forced private profile, restricted messaging and hidden posts together. The settings stay as they are until this person changes them.' },
   { slug: 'restrict-bio', label: 'Clear & lock bio', destructive: true, requireReason: true, promptMessage: 'Why is the bio being cleared?' },
   { slug: 'restrict-messaging', label: 'Restrict messaging', destructive: true, requireReason: true, promptMessage: 'Why is messaging being restricted?' },
   { slug: 'restrict-visibility', label: 'Force profile private', destructive: true, requireReason: true, promptMessage: 'Why is the profile being forced private?' },
@@ -99,6 +101,7 @@ function runAction(slug: ActionSlug, userId: string, reason: string, current: ()
     case 'ban':                  return banUser(userId, reason, reportId, current, offence);
     case 'restore':              return restoreUser(userId, r, current);
     case 'reactivate-profile':   return reactivateUserProfile(userId, reason, deactivationId, current);
+    case 'lift-profile-restrictions': return liftProfileRestrictions(userId, r, current);
     case 'restrict-bio':         return restrictBio(userId, reason, current);
     case 'restrict-messaging':   return restrictMessaging(userId, reason, current);
     case 'restrict-visibility':  return restrictVisibility(userId, reason, current);

@@ -3933,8 +3933,9 @@ async function answeredByRelease(res: Response, admin: { sc: any; userId: string
 
 /**
  * Search, the map and the follow rules read copies of the setting, so a profile is private only once these say it too. The
- * copies are written from what is stored by then: a choice that the person saves meanwhile is not written over, and the
- * administrator is told that the profile is not private. False: it is not, and that has been answered.
+ * copies are written from what is stored by then. A choice that the person saved in between puts the restriction back itself
+ * (lib/profileRestrictions.ts); until it has, the administrator is told that the profile is not private. False: it is not,
+ * and that has been answered.
  */
 async function privateEverywhere(req: any, res: Response, sc: any, userId: string, now: string): Promise<boolean> {
   const { error, visibility } = await copyProfileVisibility(sc, userId, "private", now, req.log);
@@ -3944,4 +3945,19 @@ async function privateEverywhere(req: any, res: Response, sc: any, userId: strin
   else sendError(res, "conflict", "This person changed who can see their profile at the same moment, so it is not private. Please try again.");
   return false;
 }
-import { copyProfileVisibility } from "./profile.js";
+import { copyProfileVisibility } from "./profile.js"; import { RESTRICTIONS_LIFTED } from "../lib/profileRestrictions.js";
+
+/**
+ * POST /admin/users/:userId/lift-profile-restrictions — the person decides again who sees their profile and their posts, and
+ * who may write to them. The row is what lifts it, and all of it. No setting changes here: they stay as the administrator
+ * left them until the person chooses. A ban or a suspension is lifted by /restore.
+ */
+router.post("/admin/users/:userId/lift-profile-restrictions", async (req, res) => {
+  const admin = await requireAdmin(req, res, { withDisplayName: true });
+  if (!admin) return;
+  const { userId } = req.params; if (refusedOwnRestore(res, admin.userId, userId)) return;
+  const reason: string | null = (req.body as any)?.reason ?? null;
+  const lifted = await logModerationAction(admin.sc, userId, admin.userId, RESTRICTIONS_LIFTED, reason ?? "Profile restrictions lifted by admin");
+  if (!lifted.ok) { sendError(res, "db_error", `The restrictions still stand: ${lifted.error}`, { exposeDetail: true }); return; }
+  res.json({ ok: true, profileRestrictionsLifted: true });
+});

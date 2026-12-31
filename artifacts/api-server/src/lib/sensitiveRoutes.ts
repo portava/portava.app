@@ -356,6 +356,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "POST /admin/deletion-requests/:id/recover",
     "POST /admin/users/:userId/ban",
     "POST /admin/users/:userId/hide-posts",
+    "POST /admin/users/:userId/lift-profile-restrictions",
     "PATCH /admin/users/:userId/moderation-action",
     "POST /admin/users/:userId/reactivate-profile",
     "POST /admin/users/:userId/restore",
