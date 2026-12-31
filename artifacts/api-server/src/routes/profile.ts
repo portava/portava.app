@@ -1566,7 +1566,7 @@ router.post("/internal/deletion-requests/execute-due", async (req, res) => {
 /* ---------------------------------------------------------------------------
  * GET /me/privacy — fetch caller's privacy settings
  * ---------------------------------------------------------------------------
- * Returns the profile_privacy_settings row, or defaults if none exists yet.
+ * Returns the profile_privacy_settings row (its visibility as it is in force: visibilityInForce), or defaults if none exists yet.
  */
 const PRIVACY_DEFAULTS = {
   profile_visibility: "public",
@@ -1662,8 +1662,8 @@ router.get("/me/privacy", async (req, res) => {
     res.status(200).json({ ...PRIVACY_DEFAULTS, user_id: user.id, show_profile_picture_publicly: showPicPublicly });
     return;
   }
-
-  res.status(200).json({ ...data, show_profile_picture_publicly: showPicPublicly });
+  const shown = await visibilityInForce(sc, user.id, data, req.log);
+  if (!shown) sendError(res, "db_error", "Could not check who can see your profile. Please try again."); else res.status(200).json({ ...shown, show_profile_picture_publicly: showPicPublicly });
 });
 
 /* ---------------------------------------------------------------------------
@@ -1813,14 +1813,14 @@ router.patch("/me/privacy", async (req, res) => {
   }
 
   invalidateCompassHomeCache(user.id);
-
+  const shown = await visibilityInForce(sc, user.id, data, req.log) ?? { ...data, profile_visibility: undefined }; // saved, but not known to be private: the answer leaves that out
   // Determine the effective show_profile_picture_publicly value for the response.
   // If the caller just changed it, use that value directly; otherwise fetch from profiles.
   const effectiveShowPicPublicly = showPicPublicly !== undefined
     ? showPicPublicly
     : await fetchShowProfilePicPublicly(sc, user.id, req.log);
 
-  res.status(200).json({ ...data, show_profile_picture_publicly: effectiveShowPicPublicly });
+  res.status(200).json({ ...shown, show_profile_picture_publicly: effectiveShowPicPublicly });
 });
 
 /**
@@ -1930,6 +1930,41 @@ async function copyProfileVisibility(sc: any, userId: string, chosen: string, no
     visibility = stored.profile_visibility;
   }
   return { error: null, visibility };
+}
+
+/**
+ * The stored settings as they may be shown to the person: never with a stricter visibility than the one in force.
+ *
+ * profiles.is_private is what search and discovery read, and it is a copy. When PATCH has stored "private" and the copy
+ * failed, the stored word alone would tell the person that they are hidden while search still finds them. The more open of
+ * the two is the answer then, and profile_visibility_not_applied_everywhere is true. "Private" that search does not follow is
+ * shown as "public": is_private says no more than "not private", and search shows such a profile to everybody.
+ *
+ * It only reads. Putting the copy right from here could undo a newer choice: PATCH /me/profile sets is_private by itself,
+ * and without 4484 a copy is several steps that another save can come between. The person sees that the choice did not reach
+ * everything, and choosing again copies it.
+ *
+ * The two are read one after the other, so a newer choice can arrive in between. When they differ the settings are read
+ * again: a setting that has changed since is compared anew, and only one that stands is called not applied.
+ * null: "private" is stored, and whether it is in force could not be read. That is not for the caller to guess.
+ */
+async function visibilityInForce(sc: any, userId: string, row: any, log: any): Promise<any> {
+  for (let round = 0; ; round += 1) {
+    const { data: profile, error } = await sc.from("profiles").select("is_private").eq("id", userId).maybeSingle();
+    if (error) {
+      log.error({ err: error, userId }, "privacy: is_private unreadable, so nobody knows whether the stored visibility is applied");
+      return row.profile_visibility === "private" ? null : row;
+    }
+    // Without a profile there is nothing that search could show.
+    if (!profile || (profile.is_private === true) === (row.profile_visibility === "private")) return { ...row, profile_visibility_not_applied_everywhere: false };
+    const { data: now, error: nowErr } = await sc.from("profile_privacy_settings").select("*").eq("user_id", userId).maybeSingle();
+    if (nowErr) log.warn({ err: nowErr, userId }, "privacy: the settings could not be read again; the first answer is used");
+    const newer = !!now && now.profile_visibility !== row.profile_visibility;
+    row = now ?? row;
+    if (newer && round < 4) continue;
+    log.warn({ userId, stored: row.profile_visibility, isPrivate: profile.is_private }, "privacy: the stored visibility is not applied everywhere");
+    return { ...row, profile_visibility: row.profile_visibility === "private" ? "public" : row.profile_visibility, profile_visibility_not_applied_everywhere: true };
+  }
 }
 
 /** Answers, and says true, when the file is the picture the profile shows, or when that cannot be read: it is kept then. */

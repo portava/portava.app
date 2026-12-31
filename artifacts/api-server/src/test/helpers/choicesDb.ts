@@ -77,7 +77,7 @@ export function makeChoicesDb(tables: Record<string, Row[]> = {}): ChoicesDb {
           const held = rowsOf(name).find((row) => row[key] === sent[key]);
           if (held && options?.ignoreDuplicates) return [];
           if (held) Object.assign(held, structuredClone(sent)); else rowsOf(name).push(structuredClone(sent));
-          return [sent];
+          return [held ?? sent]; // the whole row as it is stored, as PostgREST answers
         };
         return b;
       },
