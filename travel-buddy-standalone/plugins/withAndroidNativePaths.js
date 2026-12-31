@@ -4,6 +4,7 @@ const { withAppBuildGradle } = require('expo/config-plugins');
 // app's CMake project. LOG() expands __FILE__ even in stripped release builds.
 const marker = '// Rumazi: stable paths in native diagnostics';
 const hostMarker = '// Rumazi: stable Metro host for release builds';
+const apkMarker = '// Rumazi: reproducible APK comparisons';
 function nativePaths(source) {
   if (!source.includes(marker)) {
     source += `
@@ -20,6 +21,16 @@ android.buildTypes.getByName("release").externalNativeBuild.cmake.cppFlags.addAl
     source += `
 ${hostMarker}
 android.buildTypes.getByName("release").resValue("string", "react_native_dev_server_ip", "localhost")
+`;
+  }
+  // Play's optional encrypted SDK dependency report varies between builds.
+  // Keep it for normal APKs and all bundles, including Play submissions.
+  if (!source.includes(apkMarker)) {
+    source += `
+${apkMarker}
+if (providers.gradleProperty("rumazi.reproducibleApk").orNull == "true") {
+    android.dependenciesInfo.includeInApk = false
+}
 `;
   }
   return source;
