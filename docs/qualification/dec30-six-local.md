@@ -332,6 +332,47 @@ reviews cover the added plugin registration in `app.json`. Sensing consent,
 device orientation and tablet support are unchanged. Census logs use the
 prefix `native-paths-final-`.
 
+### Clean release APK comparison, 31 December
+
+At `b55c986535`, two separate Expo prebuilds ran Gradle 8.14.3
+`clean :app:assembleRelease` with `--rerun-tasks`, no build cache and no
+excluded tasks. The first assembled the full, upload and Maestro variants
+in 18m 26s. The second built the full app alone offline in 8m 43s.
+The second run reused the Gradle dependency cache in a new directory.
+Each run compiled OpenMLS for ARM64, ARMv7 and x86-64, generated Kotlin
+bindings and built the ARM64 app. All four test-signed APKs passed
+signature verification and 16 KiB alignment checks.
+
+All 37 ARM64 shared libraries matched byte for byte across both full APKs
+and both harness APKs. Each packaged library also matched its own Gradle
+output. This includes all seven libraries that previously recorded local
+paths. The full APKs contained the same 20,567,340-byte Hermes bundle.
+
+Of the 1,746 entries in each full APK, 1,742 matched. The four differences
+were `classes4.dex`, `classes5.dex`, `classes6.dex` and the baseline profile.
+The DEX string tables differed only in the flavor name `full` and the
+`app` and `expo` module suffixes `fullRelease` and `release`. The whole
+APK hashes therefore differ.
+
+The Galaxy A16 was absent from USB during this run. Both full APKs
+cold-started on a fresh ARM64 API 36 emulator in 476 ms and 560 ms.
+Both started JavaScript and kept the same process for 30 seconds without
+a crash. All six upload cases passed against local Storage. A further
+4,055,040 bytes arrived after Home, and cancellation left no stored object.
+
+Maestro initially waited for the default ADB listener before running
+any steps. After the emulator connected over loopback, Maestro 2.14.0
+passed all 28 steps of the saved places filter reset flow in 37.054 seconds.
+Hardware verification of these APKs remains pending. The temporary
+emulator, Storage service and database have been stopped.
+
+The APKs use the QA package prefix `com.passporttravelbuddy.qual.pairb55c`
+and local service settings. In `.local/dec30/release-pair-b55c/`, the full
+APKs are `apks/full-a.apk` and `apks/full-b.apk`. The `evidence/` directory
+contains `apks.sha256`, `library-comparison.json`, `zip-entries.json`,
+`dex-string-diff.json` and the `emulator/` test reports. The census log
+prefix is `release-pair-final-`.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)
