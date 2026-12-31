@@ -354,6 +354,22 @@ describe("what an administrator has set holds until an administrator lifts it", 
     }
   });
 
+  it("restores messaging and hidden posts together without resetting other profile choices", async () => {
+    const db = world([{ ...OPEN, profile_visibility: "followers_only", show_stamps: false }]);
+    meanwhile(db, "profile_privacy_settings", () => {
+      for (const action_type of ["messaging_restricted", "posts_hidden"]) {
+        (db.tables.moderation_actions ??= []).push({ target_user_id: ME, action_type, created_at: SINCE });
+      }
+      Object.assign(stored(db)[0]!, { allow_messages_from: "nobody", show_posts: false });
+    });
+    const { status, answer } = await call("PATCH", { allow_messages_from: "friends", show_posts: true });
+    assert.deepEqual([status, answer.error], [403, "forbidden"]);
+    const row = stored(db)[0]!;
+    assert.deepEqual([row.allow_messages_from, row.show_posts], ["nobody", false]);
+    assert.deepEqual([row.profile_visibility, row.allow_profile_discovery, row.show_stamps], ["followers_only", true, false]);
+    assert.equal(Object.hasOwn(row, "is_private"), false);
+  });
+
   it("the newest decision counts, for the person it is about", async () => {
     const db = world([{ ...OPEN }]);
     await decide("hide-posts"); await decide(LIFT); await decide("hide-posts");
