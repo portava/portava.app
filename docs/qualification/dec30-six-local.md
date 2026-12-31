@@ -244,6 +244,50 @@ The local APKs and checksums are in `.local/dec30/android-release/apks/`
 and `.local/dec30/android-release/evidence/summary.json`. The census log
 prefix is `gradle-release-final-`.
 
+### Uninterrupted Galaxy release builds, 31 December
+
+At `ac2dab4462`, a single Gradle 8.14.3 invocation assembled the full
+app, upload harness and Maestro flow as three test-signed ARM64 release
+variants. It ran `clean :app:assembleRelease` with `--rerun-tasks`, the
+build cache disabled and no excluded tasks. The successful run took
+19 minutes 4 seconds and executed 1,726 of 1,758 actionable tasks. Gradle
+reported 32 up to date. The log shows fresh Rust builds for all three
+architectures, binding generation, Kotlin compilation and separate Hermes
+bundles. All three APKs passed signature and alignment checks.
+
+Two setup attempts ended before packaging. The isolated build now reclaims
+temporary Cargo files only after staging the native libraries and generating
+the bindings. The NDK includes the architecture-specific linker runtimes.
+The successful invocation started without a Cargo target directory and
+ran through packaging without a restart.
+
+All six upload cases passed together against local Storage. The server
+received 3,989,504 more bytes after Home and verified the complete 4 MiB
+object. The cancelled upload stopped after 8,790,016 of 21,084,000 bytes
+and left no stored object. Maestro passed all 28 steps in 56 seconds,
+including the saved category and its reset after the last restaurant
+was removed from the synthetic trip.
+
+A different APK appeared under `com.passporttravelbuddy.qual.full` while
+Gradle ran. The install guard preserved it. A second uninterrupted clean
+build used `com.passporttravelbuddy.qual.cleana16.full` and took 29 minutes
+58 seconds. Only the package ID changed in the local copy of the smoke
+script. The 20,567,340-byte Hermes bundle matched the first full variant.
+All 37 native libraries matched this second build's Gradle outputs. Seven
+differed between builds and had identical exported symbol names. The two
+OpenMLS libraries embed different build paths.
+
+The Galaxy cold-started the second full-app APK in 2,348 ms. JavaScript
+started and the same process ran for 30 seconds without a crash. Cleanup
+removed the three installed test packages. The original app's version and
+installation timestamps and the other QA app's checksum were unchanged.
+No test drivers or tunnel mappings remained.
+
+Local logs, APKs and checksums are in `.local/dec30/android-clean/` and
+`.local/dec30/android-clean-full/`. The combined report is
+`android-clean/evidence/summary.json` under `.local/dec30/`. The census
+log prefix is `gradle-clean-final-`.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)
