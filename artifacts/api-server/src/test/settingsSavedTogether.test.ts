@@ -367,6 +367,29 @@ describe("what an administrator has set holds until an administrator lifts it", 
     assert.equal(stored(other).find((row) => row.user_id === ME)!.show_posts, true);
   });
 
+  it("who may write is theirs again once the messaging restriction ended elsewhere, by an appeal or a trust administrator", async () => {
+    const db = world([{ ...OPEN }]);
+    const open = () => call("PATCH", { allow_messages_from: "friends" });
+    await decide("restrict-messaging"); await decide("hide-posts");
+    assert.equal((await open()).status, 403);
+    for (const row of db.tables.trust_restrictions!) row.lifted_at = SINCE;
+    assert.equal((await open()).status, 200);
+    assert.equal(stored(db)[0]!.allow_messages_from, "friends");
+    assert.equal((await call("PATCH", { show_posts: true })).status, 403, "the others still stand");
+    await decide("restrict-messaging");
+    assert.equal((await open()).status, 403, "a new one holds again");
+
+    // Whether it ended cannot be read: nothing is opened.
+    db.unreadable.add("trust_restrictions");
+    assert.deepEqual([(await open()).status, stored(db)[0]!.allow_messages_from], [500, "nobody"]);
+  });
+
+  it("one from before the messaging restriction was stored holds as well", async () => {
+    const db = world([{ ...OPEN, allow_messages_from: "nobody" }]);
+    db.tables.moderation_actions = [{ target_user_id: ME, action_type: "messaging_restricted", created_at: SINCE }];
+    assert.equal((await call("PATCH", { allow_messages_from: "everyone" })).status, 403);
+  });
+
   it("nothing is opened when nobody can tell whether it is restricted", async () => {
     const db = world([{ ...OPEN, show_posts: false }]);
     db.unreadable.add("moderation_actions");

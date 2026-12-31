@@ -208,11 +208,11 @@ before(async () => {
   all.use(appealsRouter);
   all.use(reportsRouter);
   all.use(mutesRouter);
-  all.use(restrictRouter);
+  all.use(restrictRouter); all.use(adminRouter);
   harness = await startRouter(all);
 });
 after(async () => {
-  _setTestClient(null, false);
+  _setTestClient(null, false); _setTestServiceClient(null);
   await harness.close();
 });
 
@@ -1126,5 +1126,105 @@ describe("7. the booking read and the participant-id guard of readRestrictionSen
       assert.equal(facts.initiatesContact, null, `${senderId} -> ${counterpartId}: read as ${String(facts.initiatesContact)}`);
       assert.deepEqual(c._observed.or.filter((o) => o.table === "message_requests"), [], "a filter was built from a non-UUID id");
     }
+  });
+});
+
+// Down here because the lines above are cited.
+import adminRouter from "../routes/admin.js";
+import { _setTestServiceClient } from "../lib/supabase.js";
+import { getRestrictionState } from "../services/trust/TrustRestrictionService.js";
+
+/* 8. The user moderation page (routes/admin.ts). Until 2026-12-31 its "Restrict messaging" only stored who may write to the
+ * person, so they went on writing to strangers. */
+
+describe('8. "Restrict messaging" on the user moderation page', () => {
+  const ADMIN = "ffffffff-0000-4000-8000-000000000006";
+  /** The seed with an administrator, and with `kept` as restrictions that somebody else set. */
+  function world(kept: any[] = [], extra: FakeDbOptions = {}): FakeClient {
+    const { profiles } = seed();
+    const c = use("none", {
+      profiles: [...profiles!, { id: ADMIN, handle: "admin", role: "admin", account_status: "active" }],
+      trust_restrictions: kept, moderation_actions: [], profile_privacy_settings: [],
+    }, extra);
+    _setTestServiceClient(c as any);
+    return c;
+  }
+  const act = (slug: string, by = ADMIN) => post(`/admin/users/${A}/${slug}`, by, { reason: "writes to strangers" });
+  const active = (c: FakeClient) => c._store.trust_restrictions!.filter((r) => !r.lifted_at);
+
+  for (const door of DOORS) {
+    it(`${door.name}: a first message is refused until it is lifted, a reply never`, async () => {
+      const c = world();
+      const restricted = await act("restrict-messaging");
+      assert.deepEqual([restricted.status, restricted.body], [200, { ok: true, messagingRestricted: true }]);
+
+      const first = await attempt(door, c, DM_NEW);
+      assertRefused(door.name, first, "forbidden");
+      assert.equal(first.written, 0);
+      assert.equal((await attempt(door, c, DM_REPLY)).out.ok, true, "a reply is not a new conversation");
+
+      const lifted = await act("lift-profile-restrictions");
+      assert.deepEqual([lifted.status, lifted.body], [200, { ok: true, profileRestrictionsLifted: true }]);
+      const again = await attempt(door, c, DM_NEW);
+      assert.deepEqual([again.out.ok, again.written], [true, 1], again.out.raw);
+    });
+  }
+
+  it("a chat with a stranger cannot be opened, nor asked for", async () => {
+    for (const path of [`/users/${C}/open-thread`, `/users/${C}/message-request`]) {
+      const c = world();
+      await act("restrict-messaging");
+      const r = await post(path, A, { previewText: "hi", message: "hi" });
+      assert.equal(r.status, 403, `${path}: ${r.raw}`);
+      assert.deepEqual([c._store.message_requests!.length, c._observed.inserts.filter((i) => i.table === "message_threads").length], [1, 0]);
+    }
+  });
+
+  it("it is stored once, without the administrator's words, and can be appealed", async () => {
+    const c = world();
+    await act("restrict-messaging"); await act("restrict-messaging");
+    assert.equal(active(c).length, 1);
+    const { user_id, restriction_type, reason, expires_at } = active(c)[0]!;
+    assert.deepEqual([user_id, restriction_type, expires_at], [A, "messaging", null]);
+    assert.notEqual(reason, "writes to strangers", "the reason marks where it was set; the words are in the moderation log");
+    assert.ok(c._store.moderation_actions!.every((row) => row.reason === "writes to strangers"));
+    const own = await fetch(`${harness.base}/appeals/me/restrictions`, { headers: { authorization: `Bearer ${A}` } });
+    assert.match(await own.text(), /"messaging"/);
+  });
+
+  it("lifting ends only what was set here", async () => {
+    const other = (id: string, restriction_type: string) => ({ id, user_id: A, restriction_type, reason: "returning_after_ban", source_event_id: null, lifted_at: null, expires_at: null, created_at: "2026-09-01T00:00:00.000Z" });
+    const c = world([other("33333333-0000-4000-8000-000000000011", "messaging"), other("33333333-0000-4000-8000-000000000012", "hosting")]);
+    await act("restrict-messaging");
+    assert.equal(active(c).length, 3);
+    await act("lift-profile-restrictions");
+    assert.deepEqual(active(c).map((r) => r.reason), ["returning_after_ban", "returning_after_ban"]);
+    assert.equal(c._store.trust_restrictions!.find((r) => r.lifted_at)!.lifted_by, ADMIN);
+    assertRefused("still restricted by the other one", await attempt(DOORS[0]!, c, DM_NEW), "forbidden");
+  });
+
+  it("the administrator is told when it could not be set, or not be lifted", async () => {
+    const broken = (op: string): FakeDbOptions => ({ errors: { trust_restrictions: { message: "connection reset", ops: [op] } as any } });
+    const c = world([], broken("insert"));
+    const r = await act("restrict-messaging");
+    assert.deepEqual([r.status, r.body.error], [500, "db_error"]);
+    assert.match(r.body.message, /can still start conversations/);
+    assert.equal(c._store.profile_privacy_settings!.length, 0, "no setting without what makes it work");
+
+    const l = world([], broken("update"));
+    assert.equal((await act("restrict-messaging")).status, 200);
+    const failed = await act("lift-profile-restrictions");
+    assert.deepEqual([failed.status, failed.body.error], [500, "db_error"]);
+    assert.match(failed.body.message, /still cannot start conversations/);
+    assert.equal((await getRestrictionState(l as any, A)).canMessage, false);
+  });
+
+  it("nobody but an administrator sets or lifts it", async () => {
+    const c = world();
+    assert.equal((await act("restrict-messaging", B)).status, 403);
+    assert.equal(active(c).length, 0);
+    await act("restrict-messaging");
+    assert.equal((await act("lift-profile-restrictions", A)).status, 403);
+    assert.equal(active(c).length, 1);
   });
 });
