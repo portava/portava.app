@@ -77,10 +77,10 @@ function makeEvent(myRsvp: EventRsvpStatus | null): EventListItem {
 
 describe('EventDiscoveryCard — RSVP status label', () => {
   it.each([
-    ['going', 'Going ✅'],
-    ['maybe', 'Maybe 🤔'],
-    ['interested', 'Interested 👀'],
-    ['cant_go', "Can't go ❌"],
+    ['going', 'Going'],
+    ['maybe', 'Maybe'],
+    ['interested', 'Interested'],
+    ['cant_go', "Can't go"],
   ] as const)('shows %s as %s', async (status, label) => {
     await render(<EventDiscoveryCard event={makeEvent(status)} onPress={jest.fn()} />);
 
@@ -91,7 +91,7 @@ it.each([null, 'going'] as const)('the host is told so and is not asked to answe
   await render(<EventDiscoveryCard event={{ ...makeEvent(status), isHost: true }} onPress={jest.fn()} onRsvp={jest.fn()} />);
   expect(screen.getByText('You host this')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'RSVP to event' })).toBeNull();
-  expect(screen.queryByText('Going ✅')).toBeNull();
+  expect(screen.queryByText('Going')).toBeNull();
 });
 it('leaves room for the words of another time zone', async () => {
   await render(<EventDiscoveryCard event={{ ...makeEvent(null), timezone: 'Asia/Tokyo' }} onPress={jest.fn()} />);

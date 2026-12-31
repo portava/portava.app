@@ -42,7 +42,7 @@ export const REPORT_REASON_LABEL: Record<TrailReportReason, string> = {
 
 export function lifecycleNote(lifecycle: string): string | null {
   switch (lifecycle) {
-    case 'proposed': return 'New Trail — not yet active.';
+    case 'proposed': return 'New Trail, not yet active.';
     case 'needs_update': return 'This Trail needs an update.';
     case 'stale': return 'This Trail may be out of date.';
     default: return null;

@@ -58,7 +58,9 @@ import { groupSuggestions, SuggestionSectionHeader, type SuggestionSection } fro
 import { SuggestionRow } from './SuggestionList.tsx';
 import { ZeroStatePanel } from './ZeroStatePanel.tsx';
 import { degradedNotice } from './degradedNotice.ts';
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { rowLook } from './rowLook.ts';
+import { space } from '../../../theme/tokens.ts';
+import { brand, corner } from '../../../theme/brand.ts';
 
 /**
  * §33 "stable layout under the mobile keyboard" / §27 "safe-area behaviour".
@@ -307,8 +309,8 @@ export function SuggestionOverlay({
 
       {loading && total === 0 ? (
         <View style={styles.loadingRow}>
-          <ActivityIndicator size="small" color={color.deep} />
-          <Text style={styles.loadingText}>Finding suggestions…</Text>
+          <ActivityIndicator size="small" color={brand.ink} />
+          <Text style={rowLook.note}>Finding suggestions…</Text>
         </View>
       ) : null}
 
@@ -322,7 +324,7 @@ export function SuggestionOverlay({
           <Text style={styles.degradedTitle} accessibilityRole="header" numberOfLines={1}>
             {degraded.title}
           </Text>
-          <Text style={styles.degradedDetail}>{degraded.detail}</Text>
+          <Text style={rowLook.note}>{degraded.detail}</Text>
         </View>
       ) : null}
 
@@ -335,7 +337,7 @@ export function SuggestionOverlay({
         list
       ) : !loading && !degraded ? (
         <View style={styles.empty}>
-          {emptyState ?? <Text style={styles.emptyText}>No matches yet.</Text>}
+          {emptyState ?? <Text style={rowLook.note}>No matches yet.</Text>}
         </View>
       ) : null}
     </View>
@@ -343,13 +345,11 @@ export function SuggestionOverlay({
 }
 
 const styles = StyleSheet.create({
+  // In the flow of the page, under its field: no frame and no shadow, only the rows.
   card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.haze,
+    backgroundColor: brand.paper,
+    borderRadius: corner.tile,
     overflow: 'hidden',
-    ...shadow.card,
   },
   srStatus: {
     // Kept in the a11y tree but visually unobtrusive.
@@ -358,6 +358,7 @@ const styles = StyleSheet.create({
   },
   scroll: {
     flexGrow: 0,
+    flexShrink: 1,
   },
   scrollContent: {
     paddingTop: space.xs,
@@ -365,13 +366,9 @@ const styles = StyleSheet.create({
   loadingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
+    gap: space.md,
     paddingHorizontal: space.md,
-    paddingVertical: space.md,
-  },
-  loadingText: {
-    ...t.small,
-    color: color.mute,
+    minHeight: 64,
   },
   empty: {
     paddingHorizontal: space.md,
@@ -383,21 +380,12 @@ const styles = StyleSheet.create({
   // is nothing for the user to press and nothing for this layer to retry.
   degraded: {
     paddingHorizontal: space.md,
-    paddingTop: space.sm,
+    paddingTop: space.md,
     paddingBottom: space.sm,
     alignItems: 'flex-start',
   },
   degradedTitle: {
-    ...t.stamp,
-    color: color.mute,
-    paddingBottom: space.xs,
-  },
-  degradedDetail: {
-    ...t.small,
-    color: color.mute,
-  },
-  emptyText: {
-    ...t.small,
-    color: color.mute,
+    ...rowLook.title,
+    paddingBottom: 2,
   },
 });

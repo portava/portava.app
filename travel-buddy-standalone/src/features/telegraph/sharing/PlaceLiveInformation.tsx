@@ -22,7 +22,7 @@ export function PlaceLiveInformation({ value, textColor }: { value?: LiveInforma
   const palette = useTelegraphPalette(), claims = useCurrentPlaceClaims(value);
   if (!claims.length) return null;
   return <View testID="telegraph-place-live-information" style={{ gap: 3, paddingVertical: 6 }}>
-    <Text style={{ color: textColor ?? palette.mute, fontSize: 12, fontWeight: '600' }}>Current place information</Text>
-    {claims.map((claim, index) => <Text key={`${index}:${claim}`} style={{ color: textColor ?? palette.recvText, fontSize: 13 }}>{claim}</Text>)}
+    <Text style={{ color: textColor ?? palette.mute, fontSize: 13, lineHeight: 17, fontWeight: '600' }}>Current place information</Text>
+    {claims.map((claim, index) => <Text key={`${index}:${claim}`} style={{ color: textColor ?? palette.recvText, fontSize: 14, lineHeight: 19 }}>{claim}</Text>)}
   </View>;
 }

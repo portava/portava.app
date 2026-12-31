@@ -15,8 +15,8 @@ export const MAP_STATUS_ROOM = 60;
 /** The card's strip, and the cards below it (MapCarousel's PEEK_HEIGHT and CARD_AREA_HEIGHT). */
 export const CARD_STRIP_HEIGHT = 52;
 export const CARD_CARDS_HEIGHT = 200;
-/** MapFloatingControls: two joined buttons and a single one, 44 each, their gap and their hairlines. */
-export const ZOOM_BUTTONS_HEIGHT = 146;
+/** MapFloatingControls: three buttons of 44 and the two gaps between them. */
+export const ZOOM_BUTTONS_HEIGHT = 148;
 
 export function cardHeight(detent: PreviewDetent, windowHeight: number): number {
   if (detent === 'collapsed') return CARD_STRIP_HEIGHT;
@@ -43,7 +43,8 @@ export function mapBottomLayout({ windowHeight, safeBottom, controlsBottom, butt
   /** From the top of the screen: the end of the header with its controls, and of the lowest button at the right. */
   controlsBottom: number;
   buttonsBottom: number;
-  /** The end of the lines below those buttons that say what is missing; the same as buttonsBottom without one. */
+  /** The end of the row All / Picks / Venues below the controls, and of the lines below it that say what is missing. Both stand
+   *  beside those buttons. */
   noticesBottom: number;
   /** The measured height of the "Ask Compass" bar with the safe area below it; 0 without a bar. */
   bar: number;
@@ -55,7 +56,7 @@ export function mapBottomLayout({ windowHeight, safeBottom, controlsBottom, butt
   const cardMax = Math.max(CARD_STRIP_HEIGHT, windowHeight - controlsBottom - GAP - card);
   if (detent === 'full') return { card, cardMax, shelf: null, shelfRoom: 0, zoom: null };
   const shelf = card + Math.min(cardHeight(detent, windowHeight), cardMax) + GAP;
-  const top = detent === 'collapsed' && noticesBottom === buttonsBottom ? controlsBottom : noticesBottom;
+  const top = detent === 'collapsed' ? noticesBottom : Math.max(noticesBottom, buttonsBottom);
   const zoom = shelfHeight > 0 ? shelf + shelfHeight + GAP : shelf;
   return { card, cardMax, shelf, shelfRoom: Math.max(0, windowHeight - top - GAP - shelf), zoom: windowHeight - zoom - ZOOM_BUTTONS_HEIGHT >= buttonsBottom ? zoom : null };
 }

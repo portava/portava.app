@@ -106,7 +106,7 @@ export const PARTY_SIZE_PROMPT = 'Who are you here with?';
 export const PARTY_SIZE_LABELS: Record<PartySizeBucket, string> = {
   just_me: 'Just me',
   one_other: '1 other person',
-  two_to_four: '2–4 others',
+  two_to_four: '2 to 4 others',
   five_plus: '5+ others',
 };
 
@@ -207,7 +207,7 @@ export interface PromptQuestion {
 const Q_ARRIVAL: PromptQuestion = { id: 'arrival', topic: 'energy', prompt: QUICK_SIGNAL_PROMPTS.arrival.prompt, kind: 'context', context: 'arrival', options: QUICK_SIGNAL_PROMPTS.arrival.options, phase1: true };
 const Q_INSIDE: PromptQuestion = { id: 'inside', topic: 'trajectory', prompt: QUICK_SIGNAL_PROMPTS.inside.prompt, kind: 'context', context: 'inside', options: QUICK_SIGNAL_PROMPTS.inside.options, phase1: true };
 /** The server's answers for the line are bare minutes. */
-const LINE_LENGTHS: Record<string, string> = { none: 'No line', '<10': 'Under 10 min', '10-20': '10–20 min', '20-40': '20–40 min', '40+': 'Over 40 min' };
+const LINE_LENGTHS: Record<string, string> = { none: 'No line', '<10': 'Under 10 min', '10-20': '10 to 20 min', '20-40': '20 to 40 min', '40+': 'Over 40 min' };
 const Q_ENTRANCE: PromptQuestion = { id: 'entrance', topic: 'line', prompt: QUICK_SIGNAL_PROMPTS.entrance.prompt, kind: 'context', context: 'entrance', options: QUICK_SIGNAL_PROMPTS.entrance.options, labelFor: (o) => LINE_LENGTHS[o] ?? o, phase1: true };
 const Q_WALKIN: PromptQuestion = { id: 'walkin', topic: 'walk-in', prompt: 'Walking in without a booking?', kind: 'walkIn', options: ['accepted', 'turned away'], phase1: true };
 const Q_EXIT: PromptQuestion = { id: 'exit', topic: 'why leave', prompt: QUICK_SIGNAL_PROMPTS.exit.prompt, kind: 'context', context: 'exit', options: QUICK_SIGNAL_PROMPTS.exit.options, phase1: false };
@@ -241,14 +241,15 @@ export interface VisibilityMeta {
   description: string;
 }
 
+/** How far an answer may go. None of them keeps it out of the crowd trends: the server counts every answer there, without a name (trailServe.ts, crowdFlowProducer.ts). */
 export const VISIBILITY_META: Record<Visibility, VisibilityMeta> = {
-  public: { label: 'Public', description: 'Anyone can see this movement.' },
+  public: { label: 'Public', description: 'Anyone may see where you go next.' },
   followers: { label: 'Followers', description: 'Only people who follow you.' },
   crew: { label: 'Crew', description: 'Only your current trip crew.' },
-  invite_only: { label: 'Invite only', description: 'Only people you invite to this trail.' },
-  delayed: { label: 'Delayed', description: 'Shared publicly, but only after a delay.' },
-  aggregate_only: { label: 'Aggregate only', description: 'Counted toward crowd trends, never shown as you.' },
-  private: { label: 'Private', description: 'Kept to yourself — the default. Nothing is shared.' },
+  invite_only: { label: 'Invite only', description: 'Only people you invite.' },
+  delayed: { label: 'Delayed', description: 'Anyone may see it, but only after a delay.' },
+  aggregate_only: { label: 'Crowd trends only', description: 'Counted toward crowd trends, never shown as you.' },
+  private: { label: 'Private', description: 'Never shown to anyone. Like every answer, it counts toward crowd trends.' },
 };
 
 /** The order the Trail visibility picker lists options (private first / safest). */

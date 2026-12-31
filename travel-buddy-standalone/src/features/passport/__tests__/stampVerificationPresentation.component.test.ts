@@ -59,7 +59,8 @@ describe('§12 — every provenance has a word and a glyph, and only one wears t
 });
 
 describe('§12 — the detail view derives nothing of its own', () => {
-  const modal = readFileSync(join(SRC, 'components/stamps/StampDetailModal.tsx'), 'utf8');
+  // The sheet, and the ticket that it draws a stamp's facts on.
+  const modal = ['StampDetailModal.tsx', 'StampPage.tsx'].map(file => readFileSync(join(SRC, 'components/stamps', file), 'utf8')).join('\n');
   const strip = readFileSync(join(SRC, 'components/passport/PassportStampCollection.tsx'), 'utf8');
 
   it('the detail view renders a verification treatment at all (the P68 gap)', () => {

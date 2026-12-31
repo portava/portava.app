@@ -35,7 +35,7 @@ const click = (scope: ParentNode, text: string) => act(async () => {
 it('an ordinary refusal is told in the words of the server', async () => {
   jest.mocked(rsvpMeetup).mockResolvedValue({ ok: false, data: null, message: 'This meetup was cancelled' });
   await click(container, 'Going');
-  expect(question()!.textContent).toBe('ErrorThis meetup was cancelledOK');
+  expect(question()!.textContent).toBe('There was a problemThis meetup was cancelledOK');
   await click(question()!, 'OK');
 });
 

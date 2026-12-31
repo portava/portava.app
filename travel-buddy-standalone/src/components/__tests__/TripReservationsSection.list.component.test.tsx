@@ -150,7 +150,9 @@ describe('TripReservationsSection — list display', () => {
     getService().mockResolvedValue([PENDING_RES, { ...CONFIRMED_RES, confirmationRef: null }]);
     const view = await render(<TripReservationsSection tripId="trip-abc" />);
     await view.findByText('Hotel Grand');
-    expect(view.getAllByTestId('booking-code').map((node) => node.props.children.join(''))).toEqual(['Confirmation AA-XXXXXX · only you see this']);
+    const codes = view.getAllByTestId('booking-code');
+    expect(codes).toHaveLength(1);
+    expect(codes[0]).toHaveTextContent('ConfirmationAA-XXXXXXOnly you see this');
   });
 
   it.each([

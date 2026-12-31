@@ -236,7 +236,7 @@ it('names the place where the two meet, and the city only when no place is known
   expect(screen.getByText('Rossio, by the fountain')).toBeTruthy();
   await screen.unmount();
   stored({});
-  expect((await mountSession()).getAllByText('Lisbon').length).toBeGreaterThan(1); // the Buddy's card and the place
+  expect((await mountSession()).getByText('Lisbon')).toBeTruthy(); // only the place says it now
 });
 
 describe('Buddy live location', () => {
@@ -261,7 +261,7 @@ describe('Buddy live location', () => {
   it('a contact saved under their @handle has the letter of the handle in the circle, not "@" (291)', async () => {
     mockLee = '@lab_ana';
     try {
-      const row = within((await openPicker()).parent!);
+      const row = within((await openPicker()).parent!.parent!); // the name stands beside the circle, in a column of its own
       expect(row.getByText('L')).toBeTruthy();
       expect(row.queryByText('@')).toBeNull();
     } finally { mockLee = 'Lee'; }

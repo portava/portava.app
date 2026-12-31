@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
+import { brand } from '../../theme/brand.ts';
 import { icon } from '../../theme/tokens.ts';
 
 interface Props {
@@ -9,8 +9,7 @@ interface Props {
 
 /**
  * Numbered circle used in passport reorder rows.
- * Renders a 24px circle with `PP.paperDeep` background containing
- * a small monospace index number (1-based).
+ * Renders a 24px ink circle with the place in the order (1-based).
  */
 export function PassportReorderRowIndex({ index }: Props) {
   return (
@@ -25,9 +24,9 @@ const styles = StyleSheet.create({
     width: icon.s24,
     height: icon.s24,
     borderRadius: icon.s24 / 2,
-    backgroundColor: PP.paperDeep,
+    backgroundColor: brand.ink,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  text: { ...PP_LABEL, fontSize: 11, color: PP.inkMuted },
+  text: { fontSize: 12, lineHeight: 16, fontWeight: '800', color: brand.paper },
 });

@@ -64,8 +64,8 @@ it('the history of trips names their days, and lists a trip once its last day is
     { title: 'Until yesterday', endDate: daysFromNow(-1) }, { title: 'Until today', endDate: daysFromNow(0) },
   );
   await render(<TravelHistoryScreen />);
-  expect(await screen.findByText('Mar 1, 2027 – Mar 5, 2027')).toBeTruthy();
-  expect(screen.getByText('Dec 30, 2026 – Jan 1, 2027')).toBeTruthy();
+  expect(await screen.findByText('Mar 1, 2027 to Mar 5, 2027')).toBeTruthy();
+  expect(screen.getByText('Dec 30, 2026 to Jan 1, 2027')).toBeTruthy();
   expect(screen.getByText('Jun 1, 2027')).toBeTruthy();
   expect(screen.getByText('Until yesterday')).toBeTruthy();
   expect(screen.queryByText('Until today')).toBeNull();
@@ -80,14 +80,23 @@ it('the page of a destination names the month in which a trip there begins', asy
 
 it('the head of a trip names the year in which it ends', async () => {
   await render(<TripHero trip={{ ...mockTripDetail, startDate: '2026-12-30', endDate: '2027-01-01' }} />);
-  expect(screen.getByText(/Dec 30 – Jan 1, 2027/)).toBeTruthy();
+  // Both days stand on the pass, one at each end, and are read out as one range.
+  expect(screen.getByLabelText(/^Dec 30 to Jan 1, 2027/)).toBeTruthy();
+  expect(screen.getByText('Dec 30')).toBeTruthy();
+  expect(screen.getByText('Jan 1')).toBeTruthy();
+  expect(screen.getByText('Fri, 2027')).toBeTruthy(); // in short, because the letters are large here
 });
 
 it('an invitation names the days of its trip', async () => {
   setDiscoveryViewerFromSession('me');
   (previewInviteLink as jest.Mock).mockResolvedValue({ data: { tripId: 't1', tripTitle: 'Cebu', startDate: '2027-03-01', endDate: '2027-03-05' } });
   await render(<InviteLinkScreen />);
-  expect(await screen.findByText('Mar 1, 2027 – Mar 5, 2027')).toBeTruthy();
+  // The two days stand on the pass one beside the other, each with its weekday and year, and are read out as one range.
+  expect(await screen.findByLabelText('Mar 1, 2027 to Mar 5, 2027')).toBeTruthy();
+  expect(screen.getByText('Mar 1')).toBeTruthy();
+  expect(screen.getByText('Monday, 2027')).toBeTruthy();
+  expect(screen.getByText('Mar 5')).toBeTruthy();
+  expect(screen.getByText('Friday, 2027')).toBeTruthy();
 });
 
 it('a profile names the days of a trip, and the day a post was written here', async () => {
@@ -97,14 +106,14 @@ it('a profile names the days of a trip, and the day a post was written here', as
   await render(<ProfileActivityTab username="ann" />);
   expect(await screen.findByText(/Feb 28, 2027/)).toBeTruthy();
   await fireEvent.press(screen.getByText('Trips'));
-  expect(await screen.findByText(/Mar 1, 2027 – Mar 5, 2027/)).toBeTruthy();
+  expect(await screen.findByText(/Mar 1, 2027 to Mar 5, 2027/)).toBeTruthy();
   expect(screen.getByText(/Jun 1, 2027/)).toBeTruthy();
 });
 
 it.each(['card', 'preview'])('a trip on the map names its days: %s', async (which) => {
   const entity = tripEntity({ startDate: '2027-03-01', endDate: '2027-03-05' });
   await render(<MapStoreProvider>{which === 'card' ? <MapEntityCard entity={entity} index={0} scrollX={{ value: 0 } as never} onPress={jest.fn()} /> : <MapEntityPreviewCard entity={entity} onClose={jest.fn()} />}</MapStoreProvider>);
-  expect(screen.getByText(/Mar 1 – Mar 5/)).toBeTruthy();
+  expect(screen.getByText(/Mar 1 to Mar 5/)).toBeTruthy();
 });
 
 describe('from the first minute of a trip here to the last', () => {

@@ -24,8 +24,11 @@ import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { Users } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../../../theme/tokens.ts';
+import { ChevronRight } from 'lucide-react-native';
+import { brand } from '../../../theme/brand.ts';
+import { avatar } from '../../../theme/tokens.ts';
+import { initialsFor } from '../../../components/ui/Avatar.tsx';
+import { album } from '../albumLook.ts';
 import { getMemoryTags, respondToMemoryTag, type MemoryParticipant } from '../../../services/memorySocial.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 function displayName(p: MemoryParticipant): string {
@@ -64,23 +67,23 @@ function ConsentControls({ memoryId, me, onDone, access }: { memoryId: string; m
     { text: 'Remove', style: 'destructive', onPress: () => { void decide(me.userId, 'remove'); } },
   ]);
   return (
-    <View style={s.consent} testID="memory-tag-consent">
-      <Text style={s.bodyStrong}>{me.status === 'pending' ? 'You were tagged in this memory' : 'You are tagged in this memory'}</Text>
-      <Text style={s.caption}>{me.status === 'pending' ? 'Approve to be shown in it, or remove the tag. Only you can approve it.' : 'You can remove your tag at any time.'}</Text>
-      <View style={s.buttons}>
+    <View style={album.ask} testID="memory-tag-consent">
+      <Text style={album.strong}>{me.status === 'pending' ? 'You were tagged in this memory' : 'You are tagged in this memory'}</Text>
+      <Text style={album.text}>{me.status === 'pending' ? 'Approve to be shown in it, or remove the tag. Only you can approve it.' : 'You can remove your tag at any time.'}</Text>
+      <View style={[album.buttons, s.answers]}>
         {me.status === 'pending' ? (
           <Pressable
             accessibilityLabel="Approve"
             accessibilityState={{ busy: Boolean(busy === `${me.userId}:approve`) }}
-            testID="memory-tag-approve" onPress={() => decide(me.userId, 'approve')} disabled={busy !== null} style={[s.primary, busy !== null && s.dim]} accessibilityRole="button">
-            {busy === `${me.userId}:approve` ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={s.primaryText}>Approve</Text>}
+            testID="memory-tag-approve" onPress={() => decide(me.userId, 'approve')} disabled={busy !== null} style={({ pressed }) => [album.button, album.main, busy !== null && album.off, pressed && album.pressed]} accessibilityRole="button">
+            {busy === `${me.userId}:approve` ? <ActivityIndicator size="small" color={brand.ink} /> : <Text style={album.buttonText}>Approve</Text>}
           </Pressable>
         ) : null}
         <Pressable
           accessibilityLabel="Remove my tag"
           accessibilityState={{ busy: Boolean(busy === `${me.userId}:remove`) }}
-          testID="memory-tag-remove-self" onPress={confirmRemove} disabled={busy !== null} style={[s.secondary, busy !== null && s.dim]} accessibilityRole="button">
-          {busy === `${me.userId}:remove` ? <ActivityIndicator size="small" color={color.ink} /> : <Text style={s.secondaryText}>Remove my tag</Text>}
+          testID="memory-tag-remove-self" onPress={confirmRemove} disabled={busy !== null} style={({ pressed }) => [album.button, album.paper, busy !== null && album.off, pressed && album.pressed]} accessibilityRole="button">
+          {busy === `${me.userId}:remove` ? <ActivityIndicator size="small" color={brand.ink} /> : <Text style={album.buttonText}>Remove my tag</Text>}
         </Pressable>
       </View>
     </View>
@@ -110,32 +113,36 @@ export function MemoryParticipantsSection({
 
   return (
     <View style={s.wrap} testID="memory-participants">
-      <View style={s.headRow}>
-        <Users size={14} color={color.mute} />
-        <Text style={s.head}>People in this memory</Text>
-      </View>
+      <Text accessibilityRole="header" style={[album.title, s.head]}>People in this memory</Text>
       {me ? <ConsentControls memoryId={memoryId} me={me} onDone={onChanged} access={access} /> : null}
       {shown.filter((p) => p.userId !== viewerId).map((p) => (
         <View key={p.userId} style={s.row} testID={`memory-participant-${p.userId}`}>
           <Pressable
-            style={s.nameCol}
+            style={({ pressed }) => [s.person, pressed && album.pressed]}
             disabled={!(isOwner && p.status === 'approved')}
             onPress={() => router.push({ pathname: '/memory/people-history' as never, params: { personId: p.userId, name: displayName(p) } } as never)}
             accessibilityRole={isOwner && p.status === 'approved' ? 'button' : undefined}
             accessibilityLabel={isOwner && p.status === 'approved' ? `Your memories with ${displayName(p)}` : undefined} accessibilityValue={spokenValue(isOwner && p.status === 'approved' && statusLabel(p.status))}
           >
-            <Text style={[s.bodyStrong, isOwner && p.status === 'approved' && s.link]} numberOfLines={1}>{displayName(p)}</Text>
-            <Text style={s.caption}>{statusLabel(p.status)}</Text>
+            {/* Their photo is not part of what the server tells about a tag, so the letters of the name stand for them. */}
+            <View style={[s.letter, p.status !== 'approved' && s.letterWaiting]} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Text style={[s.letterText, p.status !== 'approved' && s.letterTextWaiting]} maxFontSizeMultiplier={1.2}>{initialsFor(displayName(p))}</Text>
+            </View>
+            <View style={album.grow}>
+              <Text style={album.strong} numberOfLines={1}>{displayName(p)}</Text>
+              {statusLabel(p.status) ? <Text style={album.quiet}>{statusLabel(p.status)}</Text> : null}
+            </View>
+            {isOwner && p.status === 'approved' ? <ChevronRight size={22} color={brand.secondary} strokeWidth={2.2} /> : null}
           </Pressable>
           {isOwner ? (
-            <Pressable testID={`memory-participant-remove-${p.userId}`} onPress={() => confirmOwnerRemove(p)} disabled={busy !== null} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Remove ${displayName(p)}`} accessibilityState={{ busy: busy === `${p.userId}:remove` }}>
-              {busy === `${p.userId}:remove` ? <ActivityIndicator size="small" color={color.mute} /> : <Text style={s.remove}>Remove</Text>}
+            <Pressable testID={`memory-participant-remove-${p.userId}`} onPress={() => confirmOwnerRemove(p)} disabled={busy !== null} hitSlop={6} style={({ pressed }) => [album.button, album.small, album.soft, pressed && album.pressed]} accessibilityRole="button" accessibilityLabel={`Remove ${displayName(p)}`} accessibilityState={{ busy: busy === `${p.userId}:remove` }}>
+              {busy === `${p.userId}:remove` ? <ActivityIndicator size="small" color={brand.ink} /> : <Text style={[album.buttonText, s.remove]}>Remove</Text>}
             </Pressable>
           ) : null}
         </View>
       ))}
       {anonymousCount > 0 ? (
-        <Text style={s.caption}>{anonymousCount === 1 ? '1 more person' : `${anonymousCount} more people`}</Text>
+        <Text style={album.quiet}>{anonymousCount === 1 ? '1 more person' : `${anonymousCount} more people`}</Text>
       ) : null}
     </View>
   );
@@ -157,11 +164,11 @@ export function MemoryTagConsentFallback({ memoryId, viewerId, access }: { memor
 
   useEffect(() => { void load(); }, [load]);
 
-  if (done) return <Text style={[s.caption, s.center]} testID="memory-tag-consent-done">{done}</Text>;
+  if (done) return <Text style={[album.quiet, s.center]} testID="memory-tag-consent-done">{done}</Text>;
   if (!me) return null;
   return (
     <View style={s.fallback}>
-      <Text style={[s.caption, s.center]}>You cannot view this memory, but you were tagged in it.</Text>
+      <Text style={[album.text, s.center]}>You cannot view this memory, but you were tagged in it.</Text>
       <ConsentControls
         memoryId={memoryId}
         me={me}
@@ -173,22 +180,16 @@ export function MemoryTagConsentFallback({ memoryId, viewerId, access }: { memor
 }
 
 const s = StyleSheet.create({
-  wrap: { marginTop: space.md, gap: space.sm },
-  headRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  head: { ...(t.small as object), color: color.mute, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, paddingVertical: space.xs },
-  nameCol: { flex: 1 },
-  bodyStrong: { ...(t.bodyStrong as object), color: color.ink },
-  link: { color: color.deep },
-  caption: { ...(t.small as object), color: color.mute },
-  remove: { ...(t.small as object), color: color.deep, fontWeight: '700' },
-  consent: { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, gap: space.xs },
-  buttons: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
-  primary: { backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.sm, paddingHorizontal: space.lg, alignItems: 'center' },
-  primaryText: { ...(t.bodyStrong as object), color: color.onInk },
-  secondary: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.sm, paddingHorizontal: space.lg, alignItems: 'center' },
-  secondaryText: { ...(t.bodyStrong as object), color: color.ink },
-  dim: { opacity: 0.5 },
-  fallback: { marginHorizontal: space.xl, gap: space.sm },
+  wrap: { gap: 8 },
+  head: { marginBottom: 2 },
+  answers: { marginTop: 6 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 68 },
+  person: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60 },
+  letter: { width: avatar.s52, height: avatar.s52, borderRadius: avatar.s52 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.ink },
+  letterWaiting: { backgroundColor: brand.soft },
+  letterText: { fontSize: 19, lineHeight: 24, fontWeight: '900', letterSpacing: -0.6, color: brand.accent },
+  letterTextWaiting: { color: brand.secondary },
+  remove: { fontSize: 15, lineHeight: 20 },
+  fallback: { alignSelf: 'stretch', gap: 14 },
   center: { textAlign: 'center' },
 });

@@ -33,7 +33,7 @@ jest.mock('expo-sharing', () => ({ isAvailableAsync: async () => false, shareAsy
 // NOTE: intentionally exhaustive — pictures and signed addresses come over the network.
 jest.mock('../../services/mediaUrl.ts', () => ({ useHydratedMedia: () => ({ resolved: {}, sources: {}, loading: false }), hydrateMediaUrl: async (u: string) => u }));
 // NOTE: intentionally exhaustive — as above.
-jest.mock('../ui/DisplayMediaImage.tsx', () => ({ DisplayMediaImage: () => null, AvatarImage: () => null }));
+jest.mock('../ui/DisplayMediaImage.tsx', () => ({ DisplayMediaImage: ({ onLoad }: { onLoad?: () => void }) => { require('react').useEffect(() => { onLoad?.(); }, []); return null; }, AvatarImage: () => null }));
 // NOTE: intentionally exhaustive — has its own suite.
 jest.mock('../SaveButton.tsx', () => ({ SaveButton: () => null }));
 // NOTE: intentionally exhaustive — has its own suite.

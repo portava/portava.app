@@ -1,20 +1,20 @@
 /**
  * Events list screen — /events/list
  *
- * Shows upcoming public events filterable by city/status.
- * Each card has inline RSVP action.
+ * Shows upcoming public events filterable by city/status, as rows with the
+ * photo and the day. Each row has an inline RSVP action.
  * Distinct from the tab discovery screen (/(tabs)/events) which shows
  * horizontal sections, date presets, and category rows.
  */
 import { fromEvent, isHiddenCard, useHiddenChoices } from '../../src/services/hiddenChoices';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, ScrollView, Pressable, ActivityIndicator,
+  View, Text, ScrollView, Pressable,
   StyleSheet, RefreshControl, TextInput, Alert,
 } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Plus, Search, CalendarX, X } from 'lucide-react-native';
+import { Plus, Search, CalendarX, X } from 'lucide-react-native';
 import {
   listEvents, rsvpEvent, saveEvent, unsaveEvent,
   type EventListItem, type EventState,
@@ -24,11 +24,16 @@ import {
 } from '../../src/lib/eventDateTime';
 import { EventDiscoveryCard } from '../../src/components/EventDiscoveryCard';
 import { EventComposerSheet } from '../../src/components/EventComposerSheet';
+import { PAGE_EDGE, PillButton } from '../../src/components/events/EventKit';
+import { ListFault, ListPage, ListWaiting } from '../../src/components/events/ListKit';
+import { EmptyState } from '../../src/components/ui/EmptyState';
 import { useSession } from '../../src/context/SessionContext';
 import { useOneAtATime } from '../../src/hooks/useOneAtATime';
 import { notDone } from '../../src/lib/notDone';
-import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
+import { brand } from '../../src/theme/brand';
+import { color } from '../../src/theme/tokens';
 import { usePlainBottomInset } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy';
+import { webState } from '../../src/lib/spokenOnWeb';
 
 type DatePreset = 'all' | 'today' | 'tomorrow' | 'weekend' | 'next7';
 
@@ -137,127 +142,103 @@ export default function EventsScreen() {
   });
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8}>
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Events</Text>
-        <Pressable accessibilityRole="button" style={styles.createBtn} onPress={() => setShowCreate(true)}>
-          <Plus size={16} color={color.onInk} />
-          <Text style={styles.createBtnText}>Create</Text>
-        </Pressable>
-      </View>
-
-      {/* Filters */}
-      <View style={styles.filterRow}>
-        <View style={styles.searchBox}>
-          <Search size={14} color={color.mute} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="City…" accessibilityLabel="City"
-            placeholderTextColor={color.muteStrong}
-            value={cityInput}
-            onChangeText={setCityInput}
-            onSubmitEditing={() => setCityFilter(cityInput.trim())}
-            returnKeyType="search"
-          />
-        </View>
-      </View>
-
-      {/* Date preset chips */}
-      <ScrollView keyboardShouldPersistTaps="handled"
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.chips}
-        contentContainerStyle={styles.chipsContent}
+    <>
+      <ListPage
+        top={insets.top}
+        bottom={plainInset}
+        onBack={() => returnToPreviousScreen('/(tabs)/events')}
+        lead={cityFilter ? 'Events in' : 'Upcoming'}
+        accent={cityFilter || 'events'}
+        actions={<PillButton small tone="ink" icon={Plus} label="Create" onPress={() => setShowCreate(true)} />}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={brand.orange} />}
       >
-        {(Object.keys(DATE_PRESET_LABELS) as DatePreset[]).map((preset) => {
-          const active = datePreset === preset;
-          return (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: Boolean(active) }}
-              key={preset}
-              style={[styles.chip, active && styles.chipActive]}
-              onPress={() => setDatePreset(active && preset !== 'all' ? 'all' : preset)}
-            >
-              {active && preset !== 'all' && (
-                <X size={11} color={color.onInk} style={styles.chipIcon} />
-              )}
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                {DATE_PRESET_LABELS[preset]}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-
-      {/* Status pills */}
-      <ScrollView keyboardShouldPersistTaps="handled"
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.pills}
-        contentContainerStyle={styles.pillsContent}
-      >
-        {STATES.map((s) => (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ selected: Boolean(stateFilter === s.key) }}
-            key={s.key}
-            style={[styles.pill, stateFilter === s.key && styles.pillActive]}
-            onPress={() => setStateFilter(s.key)}
-          >
-            <Text style={[styles.pillText, stateFilter === s.key && styles.pillTextActive]}>
-              {s.label}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-
-      {/* Content */}
-      {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={color.signal} />
-        </View>
-      ) : error ? (
-        <View style={styles.center}>
-          <Text style={styles.errorText}>{error}</Text>
-          <Pressable accessibilityRole="button" onPress={load} style={styles.retryBtn}>
-            <Text style={styles.retryText}>Retry</Text>
-          </Pressable>
-        </View>
-      ) : events.length === 0 ? (
-        <View style={styles.emptyState}>
-          <CalendarX size={40} color={color.mute} />
-          <Text style={styles.emptyTitle}>No events found</Text>
-          <Text style={styles.emptySub}>
-            Try a different city or filter, or create your own event.
-          </Text>
-          <Pressable accessibilityRole="button" style={styles.emptyBtn} onPress={() => setShowCreate(true)}>
-            <Plus size={16} color={color.onInk} />
-            <Text style={styles.emptyBtnText}>Create an event</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <ScrollView keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[styles.list, { paddingBottom: plainInset }]}
-          refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={color.signal} />}
-        >
-          {events.map((ev) => (
-            <EventDiscoveryCard
-              key={ev.id}
-              event={ev}
-              onRsvp={(status) => handleRsvp(ev.id, status)}
-              onPress={() => router.push(`/event/${ev.id}` as any)}
-              onHostPress={(hostId) => router.push(`/u/${encodeURIComponent(ev.hostHandle || hostId)}` as any)}
-              isSaved={ev.isSaved === true}
-              onToggleSave={typeof ev.isSaved === 'boolean' ? () => toggleSave(ev) : undefined}
+        {/* Filters */}
+        <View style={styles.filters}>
+          <View style={styles.searchBox}>
+            <Search size={20} color={brand.ink} strokeWidth={2.3} />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="City…" accessibilityLabel="City"
+              placeholderTextColor={color.muteStrong}
+              value={cityInput}
+              onChangeText={setCityInput}
+              onSubmitEditing={() => setCityFilter(cityInput.trim())}
+              returnKeyType="search"
             />
-          ))}
-        </ScrollView>
-      )}
+          </View>
+
+          {/* Date preset chips */}
+          <ScrollView keyboardShouldPersistTaps="handled"
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.chips}
+            contentContainerStyle={styles.chipsContent}
+          >
+            {(Object.keys(DATE_PRESET_LABELS) as DatePreset[]).map((preset) => {
+              const active = datePreset === preset;
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: Boolean(active) }} {...webState({ selected: Boolean(active) })}
+                  key={preset}
+                  style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && styles.pressed]}
+                  onPress={() => setDatePreset(active && preset !== 'all' ? 'all' : preset)}
+                >
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                    {DATE_PRESET_LABELS[preset]}
+                  </Text>
+                  {active && preset !== 'all' && <X size={16} color={brand.paper} strokeWidth={2.5} />}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          {/* Status: words, the chosen one underlined in orange */}
+          <View style={styles.states}>
+            {STATES.map((s) => (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(stateFilter === s.key) }} {...webState({ selected: stateFilter === s.key })}
+                key={s.key}
+                style={({ pressed }) => [styles.state, pressed && styles.pressed]}
+                onPress={() => setStateFilter(s.key)}
+              >
+                <Text style={[styles.stateText, stateFilter === s.key && styles.stateTextActive]}>
+                  {s.label}
+                </Text>
+                <View style={[styles.stateLine, stateFilter === s.key && styles.stateLineActive]} />
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
+        {/* Content */}
+        {loading ? (
+          <ListWaiting />
+        ) : error ? (
+          <ListFault onRetry={load}>{error}</ListFault>
+        ) : events.length === 0 ? (
+          <View style={styles.empty}>
+            <EmptyState
+              icon={CalendarX}
+              title="No events found"
+              description="Try a different city or filter, or create your own event."
+              primaryAction={{ label: 'Create an event', onPress: () => setShowCreate(true) }}
+            />
+          </View>
+        ) : events.map((ev) => (
+          <EventDiscoveryCard
+            key={ev.id}
+            event={ev}
+            onRsvp={(status) => handleRsvp(ev.id, status)}
+            onPress={() => router.push(`/event/${ev.id}` as any)}
+            onHostPress={(hostId) => router.push(`/u/${encodeURIComponent(ev.hostHandle || hostId)}` as any)}
+            isSaved={ev.isSaved === true}
+            onToggleSave={typeof ev.isSaved === 'boolean' ? () => toggleSave(ev) : undefined}
+          />
+        ))}
+      </ListPage>
 
       {showCreate && (
         <EventComposerSheet
@@ -268,41 +249,27 @@ export default function EventsScreen() {
           }}
         />
       )}
-    </View>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  container:    { flex: 1, backgroundColor: color.paper },
-  header:       { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze, backgroundColor: color.paperRaised, gap: space.md },
-  backBtn:      { padding: 4 },
-  headerTitle:  { ...t.title, color: color.ink, fontWeight: '800', flex: 1 },
-  createBtn:    { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: color.ink, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill },
-  createBtnText:{ ...t.small, color: color.onInk, fontWeight: '700' },
-  filterRow:    { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm },
-  searchBox:    { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, height: 38 },
-  searchInput:  { flex: 1, ...t.body, lineHeight: undefined, minHeight: 22, color: color.ink },
-  pills:        { maxHeight: 48, flexShrink: 0, marginTop: space.xs, marginBottom: space.sm },
-  pillsContent: { paddingHorizontal: space.lg, gap: space.sm, alignItems: 'center' },
-  pill:         { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.haze },
-  pillActive:   { backgroundColor: color.ink },
-  pillText:     { ...t.small, color: color.mute, fontWeight: '600' },
-  pillTextActive:{ ...t.small, color: color.onInk, fontWeight: '700' },
-  center:       { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xxl, gap: space.md },
-  errorText:    { ...t.body, color: color.mute, textAlign: 'center' },
-  retryBtn:     { paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: color.signal, borderRadius: radius.pill },
-  retryText:    { ...t.small, color: color.onInk, fontWeight: '700' },
-  emptyState:   { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xxl, gap: space.md },
-  emptyTitle:   { ...t.title, color: color.ink, fontSize: 20, fontWeight: '800' },
-  emptySub:     { ...t.body, color: color.mute, textAlign: 'center', maxWidth: 280 },
-  emptyBtn:     { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: color.signal, paddingHorizontal: space.lg, paddingVertical: space.md, borderRadius: radius.pill, marginTop: space.sm, ...shadow.card },
-  emptyBtnText: { ...t.body, color: color.onInk, fontWeight: '700' },
-  list:         { padding: space.lg, gap: space.md },
-  chips:        { maxHeight: 44, flexShrink: 0 },
-  chipsContent: { paddingHorizontal: space.lg, gap: space.sm, alignItems: 'center' },
-  chip:         { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.haze },
-  chipActive:   { backgroundColor: color.signal },
-  chipIcon:     { marginRight: 2 },
-  chipText:     { ...t.small, color: color.mute, fontWeight: '600' },
-  chipTextActive:{ ...t.small, color: color.onInk, fontWeight: '700' },
+  pressed:      { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  filters:      { gap: 12, marginTop: -6 },
+  searchBox:    { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: color.haze, borderRadius: 28, paddingHorizontal: 20, minHeight: 56 },
+  searchInput:  { flex: 1, minWidth: 0, minHeight: 56, fontSize: 18, fontWeight: '600', letterSpacing: -0.35, color: brand.ink },
+  // The chips run to the edge of the screen
+  chips:        { flexGrow: 0, marginHorizontal: -PAGE_EDGE },
+  chipsContent: { paddingHorizontal: PAGE_EDGE, gap: 8, alignItems: 'center' },
+  chip:         { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 17, borderRadius: 22, backgroundColor: brand.soft },
+  chipActive:   { backgroundColor: brand.ink },
+  chipText:     { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  chipTextActive:{ color: brand.paper },
+  states:       { flexDirection: 'row', flexWrap: 'wrap', columnGap: 22 },
+  state:        { minHeight: 44, justifyContent: 'center', gap: 4 },
+  stateText:    { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.secondary },
+  stateTextActive:{ color: brand.ink, fontWeight: '800' },
+  stateLine:    { height: 4, borderRadius: 2 },
+  stateLineActive:{ backgroundColor: brand.orange },
+  empty:        { marginHorizontal: -PAGE_EDGE },
 });

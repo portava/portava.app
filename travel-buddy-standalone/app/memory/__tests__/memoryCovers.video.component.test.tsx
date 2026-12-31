@@ -243,7 +243,10 @@ async function openPostcard(card: Record<string, unknown>) {
   await render(<DestinationDetailScreen />);
 }
 
-const drawn = () => screen.queryAllByTestId('drawn-image').map((node) => (node.props as { source?: { uri?: string } }).source?.uri);
+/** The pictures of people. The photograph across the top of a hashtag is the app's own (cityPhotos.ts), not a cover. */
+const covers = () => screen.queryAllByTestId('drawn-image').filter((node) => !uriOf(node)?.startsWith('https://images.unsplash.com/'));
+const uriOf = (node: { props: unknown }) => (node.props as { source?: { uri?: string } }).source?.uri;
+const drawn = () => covers().map(uriOf);
 const signed = (ref: string) => `https://signed.test/${ref}?token=t`;
 const videoMarks = () => screen.queryAllByTestId('icon-Play').length;
 const settle = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
@@ -282,7 +285,7 @@ describe.each([...memoryLists, ...otherLists])('%s', (_name, open) => {
   it('shows the marked video tile when the poster cannot be loaded', async () => {
     await open(video);
     await waitFor(() => expect(drawn()).toEqual([signed(POSTER)]));
-    await act(async () => { fireEvent(screen.getByTestId('drawn-image'), 'error'); });
+    await act(async () => { fireEvent(covers()[0]!, 'error'); });
     expect(drawn()).toEqual([]);
     expect(videoMarks()).toBe(1);
   });

@@ -51,7 +51,7 @@ it('returns to the requested invite after sign-in without accepting it', async (
   request.mockResolvedValueOnce(preview('Alex trip'));
   await act(async () => { session('alex'); });
   await ui.rerender(<InviteLinkScreen />);
-  expect(await ui.findByText('Alex trip')).toBeTruthy();
+  expect(await ui.findByRole('header', { name: 'Alex trip' })).toBeTruthy(); // the last word of a trip's name hangs in a text of its own
   expect(postAuthDestination()).toBe('/(tabs)');
   expect(request).toHaveBeenCalledTimes(1);
 });
@@ -65,7 +65,8 @@ it('does not revive an older preview after a different invite opens', async () =
   await ui.rerender(<InviteLinkScreen />);
   await act(async () => { release(preview('Previous')); });
   expect(ui.queryByText('Previous')).toBeNull();
-  expect(ui.getByText('Current')).toBeTruthy();
+  expect(ui.queryByRole('header', { name: 'Previous' })).toBeNull();
+  expect(ui.getByRole('header', { name: 'Current' })).toBeTruthy();
 });
 
 it('rejects a late acknowledgement and requires a fresh invitation after switching viewers', async () => {
@@ -84,7 +85,7 @@ it('rejects a late acknowledgement and requires a fresh invitation after switchi
   expect(request).toHaveBeenCalledTimes(2);
   mockInvite = 'link-b';
   await ui.rerender(<InviteLinkScreen />);
-  expect(ui.getByText('Sam trip')).toBeTruthy();
+  expect(ui.getByRole('header', { name: 'Sam trip' })).toBeTruthy();
 });
 
 it('stops before dispatch if access changes while the token is refreshing', async () => {
@@ -118,7 +119,7 @@ it('offers retry after an interrupted preview and handles an expired invite with
   request.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(preview('Current'))
     .mockResolvedValueOnce(answer({ error: 'gone', reason: 'revoked' }, 410));
   const ui = await render(<InviteLinkScreen />);
-  await fireEvent.press(await ui.findByRole('button', { name: 'Retry' }));
+  await fireEvent.press(await ui.findByRole('button', { name: 'Try again' }));
   await fireEvent.press(await ui.findByRole('button', { name: 'Accept Invite' }));
   expect(ui.getByText('Link unavailable')).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(3);

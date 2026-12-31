@@ -11,15 +11,20 @@
  * to load says so and retries on tap, and a post that is gone says that.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, FlatList, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, FlatList, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
 import { useFocusEffect, router } from 'expo-router';
-import { BookmarkX, ChevronLeft, ChevronRight, FolderPlus, Image as ImageIcon } from 'lucide-react-native';
+import { BookmarkX, EyeOff, FolderPlus, Play, RotateCcw } from 'lucide-react-native';
 import { EmptyState } from './ui/EmptyState.tsx';
 import { ErrorState } from './ui/ErrorState.tsx';
 import { getMySavedPostIds } from '../services/collections.ts';
 import { getPostById, type PostRow } from '../services/posts.ts';
 import { useNavBarScrollHandler, NavBarFiller } from '../hooks/useNavBarCollapse.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { avatar, layout, space } from '../theme/tokens.ts';
+import { brand, corner, voice } from '../theme/brand.ts';
+import { postTileStill } from '../lib/media/videoPosterRef.ts';
+import { ShimmerBox } from './ui/ShimmerBox.tsx';
+import { GLASS, MediaTile } from './photoPage.tsx';
+import { SavedListHead } from './SavedListHead.tsx';
 
 type RowState =
   | { state: 'loading' }
@@ -27,7 +32,8 @@ type RowState =
   | { state: 'gone' }
   | { state: 'error' };
 
-function SavedPostRow({ postId, onOrganize }: { postId: string; onOrganize?: (postId: string) => void }) {
+function SavedPostRow({ postId, onOrganize, wide }: { postId: string; onOrganize?: (postId: string) => void; /** The only one in its line. */ wide: boolean }) {
+  const cell = wide ? s.whole : s.cell;
   const [row, setRow] = useState<RowState>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
@@ -49,50 +55,52 @@ function SavedPostRow({ postId, onOrganize }: { postId: string; onOrganize?: (po
   if (row.state === 'ok') {
     const firstLine = row.post.content.trim().split('\n')[0] ?? '';
     const handle = row.post.author?.handle;
+    const { uri, isVideo } = postTileStill(row.post);
     return (
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      <View style={cell}>
         <Pressable
           onPress={() => router.push(`/post/${postId}` as any)}
-          style={({ pressed }) => [s.row, { flex: 1 }, pressed && { opacity: 0.7 }]}
+          style={({ pressed }) => pressed && s.pressed}
           accessibilityRole="button"
           testID={`saved-post-${postId}`}
         >
-          <View style={s.icon}><ImageIcon size={15} color={color.mute} /></View>
-          <View style={s.body}>
-            <Text style={s.title} numberOfLines={1}>{firstLine || 'Post'}</Text>
-            <Text style={s.meta} numberOfLines={1}>{handle ? `@${handle}` : 'Post'}</Text>
-          </View>
-          <ChevronRight size={14} color={color.mute} />
+          <MediaTile uri={uri} bare={!!firstLine} orange={onOrange(postId)} filterId={row.post.filterId} filterIntensity={row.post.filterIntensity} style={s.tile}>
+            {isVideo && uri ? <View style={s.play}><Play size={15} strokeWidth={2.4} color={brand.paper} fill={brand.paper} /></View> : null}
+            {/* Without a picture the words are the picture: they stand at the top, in the size of a headline. */}
+            <View style={[s.words, !uri && s.wordsAlone]}>
+              <Text style={[uri ? s.title : s.titleAlone, !uri && onOrange(postId) && s.onOrange]} numberOfLines={uri ? 2 : 5}>{firstLine || 'Post'}</Text>
+              <Text style={[s.meta, !uri && onOrange(postId) && s.onOrange]} numberOfLines={1}>{handle ? `@${handle}` : 'Post'}</Text>
+            </View>
+          </MediaTile>
         </Pressable>
         {onOrganize ? (
-          <Pressable onPress={() => onOrganize(postId)} style={{ padding: space.sm }} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Add ${firstLine || 'post'} to collection`}>
-            <FolderPlus size={20} color={color.deep} />
+          <Pressable onPress={() => onOrganize(postId)} style={({ pressed }) => [s.organize, pressed && s.pressed]} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Add ${firstLine || 'post'} to collection`}>
+            <FolderPlus size={20} strokeWidth={2.2} color={brand.paper} />
           </Pressable>
         ) : null}
       </View>
     );
   }
 
-  const title = row.state === 'loading' ? 'Loading…'
-    : row.state === 'gone' ? 'Post unavailable'
-    : 'Couldn’t load this post';
-  const meta = row.state === 'gone' ? 'Deleted or no longer visible to you'
-    : row.state === 'error' ? 'Tap to try again'
-    : '';
+  if (row.state === 'loading') return <View accessible accessibilityLabel="Loading…" accessibilityState={{ busy: true }} style={cell}><ShimmerBox height={TILE} borderRadius={corner.tile} /></View>;
+
+  const title = row.state === 'gone' ? 'Post unavailable' : 'Couldn’t load this post';
+  const meta = row.state === 'gone' ? 'Deleted or no longer visible to you' : 'Tap to try again';
+  const Icon = row.state === 'gone' ? EyeOff : RotateCcw;
   const content = (
     <>
-      <View style={s.icon}><ImageIcon size={15} color={color.mute} /></View>
-      <View style={s.body}>
-        <Text style={s.title} numberOfLines={1}>{title}</Text>
-        {meta ? <Text style={s.meta} numberOfLines={1}>{meta}</Text> : null}
+      <Icon size={24} strokeWidth={2.2} color={brand.ink} />
+      <View>
+        <Text style={s.lostTitle}>{title}</Text>
+        <Text style={s.lostMeta}>{meta}</Text>
       </View>
     </>
   );
-  if (row.state !== 'error') return <View style={s.row}>{content}{row.state === 'loading' ? <ActivityIndicator size="small" color={color.mute} /> : null}</View>;
+  if (row.state === 'gone') return <View style={[cell, s.lost]}>{content}</View>;
 
   return (
     <Pressable
-      style={s.row}
+      style={({ pressed }) => [cell, s.lost, pressed && s.pressed]}
       onPress={() => setAttempt((n) => n + 1)}
       accessibilityRole="button"
       testID={`saved-post-retry-${postId}`}
@@ -102,13 +110,16 @@ function SavedPostRow({ postId, onOrganize }: { postId: string; onOrganize?: (po
   );
 }
 
+/** Of the posts without a picture every other one lies on orange. */
+const onOrange = (id: string) => (id.charCodeAt(id.length - 1) || 0) % 3 === 0;
+
 type ListState =
   | { state: 'loading' }
   | { state: 'error' }
   | { state: 'ok'; postIds: string[] };
 
 export function SavedPostsList({ onBack, onOrganize, revision = 0 }: { onBack: () => void; onOrganize?: (postId: string) => void; revision?: number }) {
-  'use no memo'; const navBarScrollHandler = useNavBarScrollHandler();
+  'use no memo'; const navBarScrollHandler = useNavBarScrollHandler(), oneByOne = useWindowDimensions().fontScale > 1.3; // with large letters half a line holds no words
   const [list, setList] = useState<ListState>({ state: 'loading' });
   const generation = useRef(0);
 
@@ -128,24 +139,16 @@ export function SavedPostsList({ onBack, onOrganize, revision = 0 }: { onBack: (
   }, [fetchIds]));
 
   const count = list.state === 'ok' ? list.postIds.length : null;
-  const header = (
-    <View style={s.header}>
-      <Pressable accessibilityRole="button" onPress={onBack} style={s.backBtn} hitSlop={8} accessibilityLabel="Back">
-        <ChevronLeft size={22} color={color.ink} />
-      </Pressable>
-      <Text style={s.headerTitle} numberOfLines={1}>Saved posts</Text>
-      {count !== null ? (
-        <Text style={s.headerMeta}>{count} {count === 1 ? 'post' : 'posts'}</Text>
-      ) : null}
-    </View>
-  );
+  const header = <SavedListHead name="Saved posts" backLabel="Back" onBack={onBack} count={count !== null ? `${count} ${count === 1 ? 'post' : 'posts'}` : null} />;
 
   if (list.state !== 'ok' || list.postIds.length === 0) {
     return (
       <View style={{ flex: 1 }}>
-        {header}
+        <View style={s.headAlone}>{header}</View>
         {list.state === 'loading' ? (
-          <View style={s.center} testID="saved-posts-loading"><ActivityIndicator color={color.signal} /></View>
+          <View style={s.waiting} testID="saved-posts-loading" accessible accessibilityLabel="Loading your saved posts" accessibilityState={{ busy: true }}>
+            {[0, 1].map(row => <View key={row} style={s.waitingPair}>{[0, 1].map(n => <View key={n} style={s.cell}><ShimmerBox height={TILE} borderRadius={corner.tile} /></View>)}</View>)}
+          </View>
         ) : list.state === 'error' ? (
           <ErrorState message="We couldn't load your saved posts." onRetry={() => { void fetchIds(); }} />
         ) : (
@@ -161,10 +164,13 @@ export function SavedPostsList({ onBack, onOrganize, revision = 0 }: { onBack: (
 
   return (
     <FlatList
+      key={oneByOne ? 'one' : 'two'}
       data={list.postIds}
       keyExtractor={(id) => id}
-      contentContainerStyle={{ padding: space.lg, gap: space.sm }}
-      renderItem={({ item }) => <SavedPostRow postId={item} onOrganize={onOrganize} />}
+      numColumns={oneByOne ? 1 : 2}
+      columnWrapperStyle={oneByOne ? undefined : s.pair}
+      contentContainerStyle={s.list}
+      renderItem={({ item }) => <SavedPostRow postId={item} onOrganize={onOrganize} wide={oneByOne} />}
       onScroll={navBarScrollHandler}
       scrollEventThrottle={16}
       ListHeaderComponent={header}
@@ -173,27 +179,28 @@ export function SavedPostsList({ onBack, onOrganize, revision = 0 }: { onBack: (
   );
 }
 
+const TILE = 226;
+
 const s = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md },
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    paddingHorizontal: space.lg, paddingVertical: space.md,
-    borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  backBtn: { padding: 4 },
-  headerTitle: { ...t.heading, color: color.ink, flex: 1, fontSize: 15 },
-  headerMeta: { ...t.small, color: color.mute, fontSize: 12 },
-  row: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingVertical: space.sm,
-    borderBottomWidth: 1, borderBottomColor: `${color.haze}60`,
-  },
-  icon: {
-    width: 32, height: 32, borderRadius: radius.sm,
-    backgroundColor: color.haze,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  body: { flex: 1, gap: 2 },
-  title: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  meta: { ...t.small, color: color.mute, fontSize: 11 },
+  list: { width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: space.xl, gap: 10 },
+  headAlone: { paddingHorizontal: 20 },
+  pair: { gap: 10 },
+  // Two in a row, and the last one alone keeps its half.
+  cell: { flexGrow: 1, flexShrink: 1, flexBasis: 0, maxWidth: '49%' },
+  whole: { width: '100%' },
+  waiting: { width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', gap: 10, paddingHorizontal: 20 },
+  waitingPair: { flexDirection: 'row', gap: 10 },
+  tile: { minHeight: TILE },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.975 }] },
+  play: { position: 'absolute', top: 12, left: 12, width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2, backgroundColor: GLASS, alignItems: 'center', justifyContent: 'center' },
+  words: { flex: 1, justifyContent: 'flex-end', padding: 14, gap: 3 },
+  wordsAlone: { justifyContent: 'space-between', paddingTop: 16, paddingRight: 54 },
+  title: { fontSize: 17, lineHeight: 21, fontWeight: '800', letterSpacing: -0.45, color: brand.paper },
+  titleAlone: { ...voice.card, fontSize: 20, lineHeight: 24, color: brand.paper },
+  meta: { fontSize: 14, lineHeight: 18, fontWeight: '600', letterSpacing: -0.15, color: brand.paper },
+  onOrange: { color: brand.ink },
+  organize: { position: 'absolute', top: 8, right: 8, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: GLASS, alignItems: 'center', justifyContent: 'center' },
+  lost: { minHeight: TILE, borderRadius: corner.tile, backgroundColor: brand.soft, padding: 16, justifyContent: 'space-between' },
+  lostTitle: { fontSize: 17, lineHeight: 21, fontWeight: '800', letterSpacing: -0.45, color: brand.ink },
+  lostMeta: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: brand.secondary, marginTop: 3 },
 });

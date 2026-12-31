@@ -21,14 +21,13 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { MapPin } from 'lucide-react-native';
 
-import { color, radius, space, typography, avatar, icon } from '../../theme/tokens.ts';
+import { color, radius, space, avatar } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { mapChrome } from '../../theme/mapChrome.ts';
+import { mapInk } from './mapLook.ts';
 import { AvatarImage } from '../ui/DisplayMediaImage.tsx';
 import { mayRenderIdentity, type PrivacyClass } from '../../types/mapObjects.ts';
 import type { LocateMemberState } from '../../features/map/presence/locateFriends.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
-
-/** §4: the map chrome is near-black/navy so Portava overlays read above it. */
-const CHROME = '#0B1017';
-const CHROME_EDGE = 'rgba(250,249,246,0.16)';
 
 // ── Checkpoint pin (§6 "Checkpoint pin → Meeting point") ──────────────────────
 
@@ -57,11 +56,7 @@ export function CheckpointPin({
   const body = (
     <View style={s.checkpointWrap} testID={testID}>
       <View style={[s.checkpointHead, active && s.checkpointHeadActive]}>
-        <MapPin
-          size={icon.s16}
-          color={active ? color.ink : color.onInk}
-          strokeWidth={2.4}
-        />
+        <View><MapPin size={18} color={active ? brand.ink : mapInk.words} strokeWidth={2.4} /></View>
       </View>
       <View style={[s.checkpointStem, active && s.checkpointStemActive]} />
       {!compact && (
@@ -210,41 +205,35 @@ const s = StyleSheet.create({
   // Checkpoint
   checkpointWrap: { alignItems: 'center' },
   checkpointHead: {
-    width: icon.s26,
-    height: icon.s26,
-    borderRadius: radius.pill,
+    width: avatar.s36,
+    height: avatar.s36,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: CHROME,
-    borderWidth: 1.5,
-    borderColor: color.onInkMute,
+    backgroundColor: mapChrome.surfaceDeep,
+    borderWidth: 2.5,
+    borderColor: mapInk.words,
   },
-  checkpointHeadActive: {
-    backgroundColor: color.signal,
-    borderColor: color.signal,
-  },
-  checkpointStem: {
-    width: 2,
-    height: space.sm,
-    backgroundColor: color.onInkMute,
-  },
-  checkpointStemActive: { backgroundColor: color.signal },
+  /** Where the group is heading now. */
+  checkpointHeadActive: { backgroundColor: brand.orange },
+  checkpointStem: { width: 3, height: 8, borderBottomLeftRadius: 2, borderBottomRightRadius: 2, backgroundColor: mapInk.words },
+  checkpointStemActive: { backgroundColor: mapInk.words },
   checkpointLabelWrap: {
-    marginTop: space.xs,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
+    marginTop: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: radius.pill,
-    backgroundColor: 'rgba(11,16,23,0.86)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: CHROME_EDGE,
-    maxWidth: 140,
+    backgroundColor: mapChrome.surface,
+    borderWidth: 1,
+    borderColor: mapChrome.hairlineStrong,
+    maxWidth: 160,
   },
-  checkpointLabel: { ...typography.metadata, color: color.onInk },
+  checkpointLabel: { fontSize: 13, lineHeight: 17, fontWeight: '700', letterSpacing: -0.2, color: mapInk.words },
 
   // Ring
   ring: {
     borderRadius: radius.pill,
-    borderWidth: 2,
+    borderWidth: 2.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -253,12 +242,12 @@ const s = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     borderRadius: radius.pill,
   },
-  ringInitial: { ...typography.label, color: color.onInk },
+  ringInitial: { fontSize: 17, lineHeight: 21, fontWeight: '800', letterSpacing: -0.4, color: mapInk.words },
 
   // Avatar
   avatarWrap: {
     borderRadius: radius.pill,
-    borderWidth: 2,
+    borderWidth: 3,
     borderColor: color.signal,
     padding: 1,
   },

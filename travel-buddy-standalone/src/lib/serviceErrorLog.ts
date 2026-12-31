@@ -39,7 +39,7 @@ const HTTP_TEXTS = new Set([
   'Conflict', 'Gone', 'Unprocessable Entity', 'Too Many Requests', 'Internal Server Error',
   'Not Implemented', 'Bad Gateway', 'Service Unavailable', 'Gateway Timeout',
 ]);
-const ERROR_CLASSES = new Set(['Error', 'TypeError', 'SyntaxError', 'RangeError', 'AbortError', 'TimeoutError']);
+const ERROR_CLASSES = new Set(['There was a problem', 'TypeError', 'SyntaxError', 'RangeError', 'AbortError', 'TimeoutError']);
 
 function describeText(text: string): string {
   const trimmed = text.trim();
@@ -50,7 +50,7 @@ function describe(raw: unknown): string | undefined {
   if (raw == null) return undefined;
   if (typeof raw === 'string') return describeText(raw);
   if (raw instanceof Error) {
-    const name = ERROR_CLASSES.has(raw.name) ? raw.name : 'Error';
+    const name = ERROR_CLASSES.has(raw.name) ? raw.name : 'There was a problem';
     return typeof raw.message === 'string' ? `${name}: ${describeText(raw.message)}` : name;
   }
   return Array.isArray(raw) ? `[array, ${raw.length} items]` : `[${typeof raw}]`;

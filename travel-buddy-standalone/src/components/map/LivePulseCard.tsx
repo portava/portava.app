@@ -19,7 +19,10 @@
 import React, { useMemo } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { HideCardMenu } from '../compass/HideCardMenu.tsx'; import { fromFeedback } from '../../services/hiddenChoices.ts'; import { Activity, ChevronRight, ShieldCheck, X } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { space, radius, avatar } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
+import { mapChrome } from '../../theme/mapChrome.ts';
+import { MAP_EDGE, mapInk, mapLook } from './mapLook.ts';
 import {
   pulseItemToMapState,
   selectHeadlinePulseItem,
@@ -35,11 +38,6 @@ import {
   isLivePulseDismissible,
 } from '../../services/livePulse.ts';
 import type { LivePulseItem } from '../../services/livePulse.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
-
-// Matches AskCompassBar's chrome so the two floating surfaces read as one system.
-const BRAND_BG = '#0A3D4A';
-const HAIRLINE = 'rgba(255,255,255,0.14)';
-const CHIP_BG = 'rgba(255,255,255,0.13)';
 
 export interface LivePulseCardProps {
   /** Candidate Pulse items; the card picks the single most important one. */
@@ -94,7 +92,7 @@ export function LivePulseCard({
       <View style={[s.card, isSafety && s.cardSafety]}>
         {/* Keep the menu and dismiss target outside the map button's accessibility group. */}
         <Pressable
-          style={s.row}
+          style={({ pressed }) => [s.row, pressed && mapLook.pressed]}
           onPress={handlePress}
           accessibilityRole="button"
           accessibilityLabel={`${item.status_label}: ${item.title}. Show on map`} accessibilityValue={spokenValue([!!item.people_count && item.people_count > 0 && `${item.people_count} here`, item.subtitle, ...reasons].filter(Boolean).join(', '))}
@@ -103,18 +101,18 @@ export function LivePulseCard({
             if (dismissible && nativeEvent.actionName === 'dismiss') handleDismiss();
           }}
         >
-          <View style={[s.iconWrap, isSafety && s.iconWrapSafety]}>
+          <View style={s.iconWrap}>
             {isSafety ? (
-              <ShieldCheck size={16} color="#fff" />
+              <ShieldCheck size={22} color={brand.ink} strokeWidth={2.4} />
             ) : (
-              <Activity size={16} color={color.signal} />
+              <Activity size={22} color={brand.ink} strokeWidth={2.4} />
             )}
           </View>
 
           <View style={s.body}>
             <View style={s.statusRow}>
               <Text style={[s.status, isSafety && s.statusSafety]} numberOfLines={1}>
-                {item.status_label.toUpperCase()}
+                {item.status_label.charAt(0).toUpperCase() + item.status_label.slice(1)}
               </Text>
               {item.people_count != null && item.people_count > 0 && (
                 <Text style={s.people} numberOfLines={1}>
@@ -123,7 +121,7 @@ export function LivePulseCard({
               )}
             </View>
 
-            <Text style={s.title} numberOfLines={1}>
+            <Text style={s.title} numberOfLines={2}>
               {item.title}
             </Text>
 
@@ -147,11 +145,11 @@ export function LivePulseCard({
           </View>
 
           <View style={s.chevron} pointerEvents="none">
-            <ChevronRight size={18} color={color.onInkMute} />
+            <ChevronRight size={20} color={mapInk.quiet} strokeWidth={2.4} />
           </View>
         </Pressable>
         <View style={s.tail}>
-          <HideCardMenu card={fromFeedback(item.feedback)} label={`Hide or mute from ${item.title}`} style={s.tailBtn} tint={color.onInkMute} />
+          <HideCardMenu card={fromFeedback(item.feedback)} label={`Hide or mute from ${item.title}`} style={s.tailBtn} tint={mapInk.quiet} />
           {dismissible && (
             <Pressable
               onPress={handleDismiss}
@@ -159,7 +157,7 @@ export function LivePulseCard({
               accessibilityRole="button"
               accessibilityLabel="Dismiss this update"
             >
-              <X size={15} color={color.onInkMute} />
+              <X size={18} color={mapInk.quiet} strokeWidth={2.4} />
             </Pressable>
           )}
         </View>
@@ -169,107 +167,32 @@ export function LivePulseCard({
 }
 
 const s = StyleSheet.create({
-  wrap: {
-    paddingHorizontal: space.md,
-  },
+  wrap: { paddingHorizontal: MAP_EDGE },
   card: {
-    backgroundColor: BRAND_BG,
-    borderRadius: radius.lg,
+    backgroundColor: mapChrome.surface,
+    borderRadius: corner.card,
     borderWidth: 1,
-    borderColor: HAIRLINE,
+    borderColor: mapChrome.hairlineStrong,
     flexDirection: 'row',
     alignItems: 'flex-start',
-    paddingRight: space.sm,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
-    elevation: 10,
+    paddingRight: 6,
+    ...mapChrome.float,
   },
   // §5: safety takes visual precedence over popularity or activity.
-  cardSafety: {
-    borderColor: color.signal,
-    borderWidth: 1.5,
-  },
-  row: {
-    flex: 1,
-    paddingVertical: space.md,
-    paddingLeft: space.md,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.md,
-  },
-  iconWrap: {
-    width: avatar.s36,
-    height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconWrapSafety: {
-    backgroundColor: color.signal,
-  },
-  body: {
-    flex: 1,
-    gap: 2,
-  },
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  status: {
-    ...t.stamp,
-    color: color.signal,
-  },
-  statusSafety: {
-    color: '#fff',
-  },
-  people: {
-    ...t.stamp,
-    color: color.onInkMute,
-  },
-  title: {
-    ...t.bodyStrong,
-    color: color.onInk,
-    fontSize: 15,
-  },
-  subtitle: {
-    ...t.small,
-    color: color.onInkMute,
-    fontSize: 12,
-  },
-  reasonRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.xs,
-    marginTop: space.xs,
-  },
-  reasonChip: {
-    backgroundColor: CHIP_BG,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-  },
-  reasonText: {
-    ...t.stamp,
-    color: color.onInkMute,
-    letterSpacing: 0.2,
-  },
-  chevron: {
-    minHeight: 44,
-    justifyContent: 'center',
-  },
-  tail: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: space.md,
-  },
-  tailBtn: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  cardSafety: { borderColor: brand.orange, borderWidth: 2.5 },
+  row: { flex: 1, paddingVertical: 12, paddingLeft: 12, flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  iconWrap: { width: avatar.s46, height: avatar.s46, borderRadius: avatar.s46 / 2, backgroundColor: brand.orange, alignItems: 'center', justifyContent: 'center' },
+  body: { flex: 1 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  status: { flexShrink: 1, fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.2, color: mapInk.accent },
+  statusSafety: { color: mapInk.words },
+  people: { fontSize: 14, lineHeight: 18, fontWeight: '600', letterSpacing: -0.2, color: mapInk.quiet },
+  title: { fontSize: 18, lineHeight: 22, fontWeight: '800', letterSpacing: -0.5, color: mapInk.words },
+  subtitle: { fontSize: 14, lineHeight: 18, letterSpacing: -0.1, color: mapInk.quiet },
+  reasonRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 7 },
+  reasonChip: { backgroundColor: mapChrome.surfaceInset, borderRadius: radius.pill, paddingHorizontal: 11, paddingVertical: 4 },
+  reasonText: { fontSize: 13, lineHeight: 17, fontWeight: '600', letterSpacing: -0.1, color: mapInk.words },
+  chevron: { minHeight: 44, justifyContent: 'center' },
+  tail: { flexDirection: 'row', alignItems: 'center', marginTop: 12 },
+  tailBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
 });

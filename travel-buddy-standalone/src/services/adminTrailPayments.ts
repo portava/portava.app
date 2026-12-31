@@ -1,7 +1,7 @@
 /** Trail payments that somebody has to settle. The server decides what is listed, and what may be done with each. */
 import { z } from 'zod';
 import { adminGet, adminPost, type AdminApiResult } from './adminApi.ts';
-import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { dayTime } from '../lib/dateTime/dayTime.ts';
 
 type Session = { owner: MessagingOwnerRequest; isCurrent: () => boolean };
 const id = z.string().uuid(), when = z.string().nullable(), minor = z.number().int().nonnegative().safe();
@@ -102,7 +102,7 @@ export function askedAbout(row: OpenTrailPayment, one: TrailRefund): string[] {
     ...(one.asks && !stuck && !(byHand && one.asks === 'new') ? [ASKS[one.asks]] : []),
     ...(stuck ? ['This was to go back by itself, and was still here a week later. The carrier or the card processor could not be read, or it cannot go back by itself any more. Find out why, and ask the carrier whether it still stands, before anybody sends anything',
       'If it still stands, send it by hand and record it below. Or say that it is money of its own. Then the payer can take it again, and it goes back by itself once nothing else is open'] : []),
-    ...(byHand ? [`${by.case ? `Case ${by.case}` : 'Somebody'} took this over${by.since ? ` on ${new Date(by.since).toLocaleString()}` : ''}, so neither the payer nor the app sends it. If that was not you, ask before you send anything. After it was sent by hand, record it below`] : []),
+    ...(byHand ? [`${by.case ? `Case ${by.case}` : 'Somebody'} took this over${by.since ? ` on ${dayTime(by.since)}` : ''}, so neither the payer nor the app sends it. If that was not you, ask before you send anything. After it was sent by hand, record it below`] : []),
     ...(byHand && one.asks ? ['If it was not sent and nobody will send it, say under the same case that it is money of its own. Then the payer can take it again'] : []),
   ];
 }

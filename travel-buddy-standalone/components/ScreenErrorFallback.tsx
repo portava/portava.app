@@ -1,287 +1,68 @@
-import { Feather } from "@expo/vector-icons";
 import { router } from "expo-router";
-import React, { useState } from "react";
-import {
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { AlertTriangle } from "lucide-react-native";
+import React from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useColors } from "@/hooks/useColors";
+import { ErrorDetails } from "@/components/ErrorDetails";
 import type { ErrorFallbackProps } from "@/components/ErrorFallback";
+import { TicketShape } from "@/src/components/ui/Ticket";
+import { brand, displayText, voice } from "@/src/theme/brand";
 
 /**
  * Per-screen error fallback — shown when a single screen's ErrorBoundary
  * catches a crash. Unlike the root ErrorFallback, this does NOT reload the
  * whole app. The tab bar and navigation remain functional; the user can tap
- * "Try Again" to remount only this screen or "Go back" to navigate away.
+ * "Try again" to remount only this screen or "Go back" to navigate away.
+ * It looks like ErrorState, which says the same of a list.
  */
 export function ScreenErrorFallback({ error, resetError }: ErrorFallbackProps) {
-  const colors = useColors();
   const insets = useSafeAreaInsets();
-  const [isModalVisible, setIsModalVisible] = useState(false);
-
-  const monoFont = Platform.select({
-    ios: "Menlo",
-    android: "monospace",
-    default: "monospace",
-  });
-
-  const formatErrorDetails = (): string => {
-    let details = `Error: ${error.message}\n\n`;
-    if (error.stack) {
-      details += `Stack Trace:\n${error.stack}`;
-    }
-    return details;
-  };
-
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {__DEV__ ? (
-        <Pressable
-          onPress={() => setIsModalVisible(true)}
-          accessibilityLabel="View error details"
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.topButton,
-            {
-              top: insets.top + 16,
-              backgroundColor: colors.card,
-              opacity: pressed ? 0.8 : 1,
-            },
-          ]}
-        >
-          <Feather name="alert-circle" size={20} color={colors.foreground} />
-        </Pressable>
-      ) : null}
-
-      <View style={styles.content}>
-        <Feather name="alert-triangle" size={40} color={colors.mutedForeground} />
-
-        <Text style={[styles.title, { color: colors.foreground }]}>
-          This screen ran into a problem
-        </Text>
-
-        <Text style={[styles.message, { color: colors.mutedForeground }]}>
-          You can try again or go back. The rest of the app is still working.
-        </Text>
-
-        <Pressable
-          onPress={resetError}
-          style={({ pressed }) => [
-            styles.button,
-            {
-              backgroundColor: colors.primary,
-              opacity: pressed ? 0.9 : 1,
-              transform: [{ scale: pressed ? 0.98 : 1 }],
-            },
-          ]}
-        >
-          <Text style={[styles.buttonText, { color: colors.primaryForeground }]}>
-            Try Again
-          </Text>
-        </Pressable>
-
-        <Pressable
-          onPress={() => router.back()}
-          style={({ pressed }) => [
-            styles.buttonSecondary,
-            {
-              borderColor: colors.border,
-              opacity: pressed ? 0.7 : 1,
-            },
-          ]}
-        >
-          <Text style={[styles.buttonSecondaryText, { color: colors.foreground }]}>
-            Go Back
-          </Text>
-        </Pressable>
+    <ScrollView
+      style={styles.page}
+      contentContainerStyle={[styles.column, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 120 }]}
+    >
+      <View style={styles.top}>
+        <View style={styles.mark}>
+          <View style={StyleSheet.absoluteFill}><TicketShape width={78} height={56} fill={brand.ink} tilted /></View>
+          <View><AlertTriangle size={28} color={brand.accent} strokeWidth={2.1} /></View>
+        </View>
+        <ErrorDetails error={error} />
       </View>
 
-      {__DEV__ ? (
-        <Modal
-          visible={isModalVisible}
-          animationType="slide"
-          transparent={true}
-          onRequestClose={() => setIsModalVisible(false)}
-        >
-          <View style={styles.modalOverlay}>
-            <View
-              style={[
-                styles.modalContainer,
-                { backgroundColor: colors.background },
-              ]}
-            >
-              <View
-                style={[
-                  styles.modalHeader,
-                  { borderBottomColor: colors.border },
-                ]}
-              >
-                <Text style={[styles.modalTitle, { color: colors.foreground }]}>
-                  Error Details
-                </Text>
-                <Pressable
-                  onPress={() => setIsModalVisible(false)}
-                  accessibilityLabel="Close error details"
-                  accessibilityRole="button"
-                  style={({ pressed }) => [
-                    styles.closeButton,
-                    { opacity: pressed ? 0.6 : 1 },
-                  ]}
-                >
-                  <Feather name="x" size={24} color={colors.foreground} />
-                </Pressable>
-              </View>
-              <ScrollView
-                style={styles.modalScrollView}
-                contentContainerStyle={[
-                  styles.modalScrollContent,
-                  { paddingBottom: insets.bottom + 16 },
-                ]}
-                showsVerticalScrollIndicator
-              >
-                <View
-                  style={[
-                    styles.errorContainer,
-                    { backgroundColor: colors.card },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.errorText,
-                      { color: colors.foreground, fontFamily: monoFont },
-                    ]}
-                    selectable
-                  >
-                    {formatErrorDetails()}
-                  </Text>
-                </View>
-              </ScrollView>
-            </View>
-          </View>
-        </Modal>
-      ) : null}
-    </View>
+      <Text accessibilityRole="header" style={styles.title}>This screen ran into a problem</Text>
+      <Text style={styles.message}>You can try again or go back. The rest of the app is still working.</Text>
+
+      <Pressable
+        accessibilityRole="button"
+        onPress={resetError}
+        style={({ pressed }) => [styles.button, styles.main, pressed && styles.pressed]}
+      >
+        <Text style={[styles.buttonText, styles.mainText]}>Try again</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} // a page that a link or a refresh opened has none below it
+        style={({ pressed }) => [styles.button, styles.back, pressed && styles.pressed]}
+      >
+        <Text style={styles.buttonText}>Go back</Text>
+      </Pressable>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    width: "100%",
-    height: "100%",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 24,
-  },
-  content: {
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 16,
-    width: "100%",
-    maxWidth: 400,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: "700",
-    textAlign: "center",
-    lineHeight: 32,
-  },
-  message: {
-    fontSize: 15,
-    textAlign: "center",
-    lineHeight: 22,
-  },
-  topButton: {
-    position: "absolute",
-    right: 16,
-    width: 44,
-    height: 44,
-    borderRadius: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    zIndex: 10,
-  },
-  button: {
-    paddingVertical: 14,
-    borderRadius: 8,
-    paddingHorizontal: 24,
-    minWidth: 200,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  buttonText: {
-    fontWeight: "600",
-    textAlign: "center",
-    fontSize: 16,
-  },
-  buttonSecondary: {
-    paddingVertical: 12,
-    borderRadius: 8,
-    paddingHorizontal: 24,
-    minWidth: 200,
-    borderWidth: 1,
-  },
-  buttonSecondaryText: {
-    fontWeight: "500",
-    textAlign: "center",
-    fontSize: 15,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
-    justifyContent: "flex-end",
-  },
-  modalContainer: {
-    width: "100%",
-    height: "90%",
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-  },
-  modalHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-  },
-  modalTitle: {
-    fontSize: 20,
-    fontWeight: "600",
-  },
-  closeButton: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  modalScrollView: {
-    flex: 1,
-  },
-  modalScrollContent: {
-    padding: 16,
-  },
-  errorContainer: {
-    width: "100%",
-    borderRadius: 8,
-    overflow: "hidden",
-    padding: 16,
-  },
-  errorText: {
-    fontSize: 12,
-    lineHeight: 18,
-    width: "100%",
-  },
+  page: { flex: 1, width: "100%", backgroundColor: brand.paper },
+  column: { flexGrow: 1, justifyContent: "center", width: "100%", maxWidth: 480, alignSelf: "center", paddingHorizontal: 24, gap: 10 },
+  top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 16 },
+  mark: { width: 78, height: 56, alignItems: "center", justifyContent: "center" },
+  title: { ...displayText(40), lineHeight: 42, color: brand.ink },
+  message: { fontSize: 18, lineHeight: 26, letterSpacing: -0.3, color: brand.secondary, marginBottom: 14 },
+  button: { minHeight: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, paddingVertical: 14 },
+  main: { backgroundColor: brand.ink },
+  back: { backgroundColor: brand.soft },
+  buttonText: { ...voice.button, color: brand.ink, textAlign: "center" },
+  mainText: { color: brand.paper },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.975 }] },
 });

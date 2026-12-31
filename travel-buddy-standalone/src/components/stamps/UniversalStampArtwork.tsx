@@ -80,7 +80,7 @@ export function UniversalStampArtwork({
 
   // Build accessibility label from resolved artwork descriptor.
   const art = resolveArtwork(stamp);
-  const artLabel = `${stamp.label ?? art.categoryLabel} — ${art.rarity} stamp${stamp.locked ? ', locked' : ''}`;
+  const artLabel = `${stamp.label ?? art.categoryLabel}, ${art.rarity} stamp${stamp.locked ? ', locked' : ''}`;
 
   if (hasArtwork && !stamp.personalStyle && !cityDesign(stamp)?.scene) {
     return (

@@ -77,9 +77,13 @@ import {
   DoorOpen,
   Sparkles,
   Users,
-  X,
+  Check, ChevronDown, ChevronUp, CircleAlert, type LucideIcon,
 } from 'lucide-react-native';
-import { color, icon, radius, space, typography } from '../../theme/tokens.ts';
+import { avatar, space } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { mapChrome } from '../../theme/mapChrome.ts';
+import { mapInk, mapLook } from './mapLook.ts';
+import { MAP_SHEET_PAD, MapChoice, MapSheetButton, MapSheetGrip, MapSheetHeader, MapSheetMessage, mapSheet } from './MapSheetParts.tsx';
 import {
   CONTRIBUTION_FRAMING,
   CONTRIBUTION_OPTIONS,
@@ -106,15 +110,9 @@ import {
 import { submitMapObservation } from '../../services/mapObservations.ts';
 import { uploadMedia } from '../../services/media.ts';
 import type { MapObject } from '../../types/mapObjects.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
-const SHEET = '#141412';
-const HAIRLINE = 'rgba(250,249,246,0.12)';
-const ROW_BG = 'rgba(250,249,246,0.05)';
-const ROW_BG_ACTIVE = 'rgba(250,249,246,0.09)';
-
-type IconComponent = React.ComponentType<{ size?: number; color?: string }>;
-
-const PROMPT_ICONS: Record<MapContributionKind, IconComponent> = {
+const PROMPT_ICONS: Record<MapContributionKind, LucideIcon> = {
   crowd_level: Users,
   queue: Clock,
   entry_access: DoorOpen,
@@ -341,32 +339,16 @@ export function MapContributionSheet({
       statusBarTranslucent
     >
       <Pressable
-        style={s.backdrop}
+        style={mapSheet.scrim}
         onPress={onClose}
         accessibilityLabel="Dismiss"
         accessibilityRole="button"
       />
 
-      <View style={[s.sheet, { paddingBottom: insets.bottom + space.md }]}>
-        <View style={s.handle} />
-
-        <View style={s.header}>
-          <View style={s.headerText}>
-            <Text style={s.eyebrow}>REPORT WHAT YOU SEE</Text>
-            {object?.title ? (
-              <Text style={s.subject} numberOfLines={1}>{object.title}</Text>
-            ) : null}
-          </View>
-          <Pressable
-            onPress={onClose}
-            hitSlop={{ top: 12, bottom: 6, left: 9, right: 9 }}
-            style={s.closeBtn}
-            accessibilityLabel="Close"
-            accessibilityRole="button"
-          >
-            <X size={icon.s16} color={color.onInkMute} />
-          </Pressable>
-        </View>
+      <View style={s.foot} pointerEvents="box-none">
+      <View style={[mapSheet.page, s.sheet, { paddingBottom: insets.bottom + space.md }]}>
+        <MapSheetGrip />
+        <MapSheetHeader title="Report what you see" subtitle={object?.title} onClose={onClose} />
 
         {/* §22 framing — an observation, not a rating. Never conditional. */}
         <Text style={s.framing}>{CONTRIBUTION_FRAMING}</Text>
@@ -385,22 +367,28 @@ export function MapContributionSheet({
              stated plainly, including the half-landed one: an observation that
              was recorded with a photo that was not. */
           <View style={s.act} testID="map-contribution-act">
-            <View style={s.answerCard}>
-              <Text style={s.answerEyebrow}>YOU REPORTED</Text>
+            <View style={[mapSheet.group, s.answerCard]}>
+              <Text style={mapSheet.text}>You reported</Text>
               <Text style={s.answerText}>{flow.answer}</Text>
             </View>
 
             <View style={s.statusRow}>
-              {flow.busy ? <ActivityIndicator size="small" color={color.onInkMute} /> : null}
-              <Text style={s.statusText} testID="map-contribution-status">
-                {flow.status}
-              </Text>
+              <View style={[s.statusSign, !flow.busy && !flow.retry && s.statusSignDone]}>
+                {flow.busy ? <ActivityIndicator size="small" color={mapInk.words} />
+                  : flow.retry ? <CircleAlert size={20} color={mapInk.accent} strokeWidth={2.4} />
+                    : <Check size={20} color={brand.ink} strokeWidth={3} />}
+              </View>
+              <View style={s.statusWords}>
+                <Text style={s.statusText} testID="map-contribution-status">
+                  {flow.status}
+                </Text>
+                {flow.detail ? (
+                  <Text style={mapSheet.text} testID="map-contribution-detail">
+                    {flow.detail}
+                  </Text>
+                ) : null}
+              </View>
             </View>
-            {flow.detail ? (
-              <Text style={s.detailText} testID="map-contribution-detail">
-                {flow.detail}
-              </Text>
-            ) : null}
 
             {/* §21's eighth prompt, at the only point it is legal: the
                 observation it would support now exists. */}
@@ -409,54 +397,44 @@ export function MapContributionSheet({
                 {CONTRIBUTION_OPTIONS.media.map((option) => {
                   const noun = MEDIA_LABELS[option.value as MediaKind].toLowerCase();
                   return (
-                    <Pressable
+                    <MapSheetButton
                       key={option.value}
-                      style={({ pressed }) => [s.mediaBtn, pressed && s.optionPressed]}
+                      tone="light"
+                      style={s.actBtn}
+                      icon={Camera}
+                      label={`Add a ${noun}`}
                       onPress={() => void runMedia(option.value as MediaKind)}
-                      accessibilityRole="button"
                       accessibilityLabel={`Add a ${noun} to this report`}
-                    >
-                      <Camera size={icon.s16} color={color.onInk} />
-                      <Text style={s.optionText}>{`Add a ${noun}`}</Text>
-                    </Pressable>
+                    />
                   );
                 })}
               </View>
             ) : null}
 
-            <View style={s.actActions}>
+            <View style={s.mediaRow}>
               {flow.retry && !flow.busy ? (
-                <Pressable
-                  style={({ pressed }) => [s.actionBtn, pressed && s.optionPressed]}
+                <MapSheetButton
+                  style={s.actBtn}
                   onPress={handleRetry}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    flow.retry === 'media' ? 'Try attaching it again' : 'Try again'
-                  }
-                >
-                  <Text style={s.optionText}>
-                    {flow.retry === 'media' ? 'Try attaching it again' : 'Try again'}
-                  </Text>
-                </Pressable>
+                  label={flow.retry === 'media' ? 'Try attaching it again' : 'Try again'}
+                />
               ) : null}
-              <Pressable
-                style={({ pressed }) => [s.actionBtn, pressed && s.optionPressed]}
+              <MapSheetButton
+                style={s.actBtn}
+                tone={flow.retry ? 'quiet' : 'main'}
+                label="Done"
                 onPress={onClose}
                 disabled={flow.busy}
-                accessibilityRole="button"
                 accessibilityState={{ disabled: flow.busy }}
-                accessibilityLabel="Done"
-              >
-                <Text style={[s.optionText, flow.busy && s.optionTextDim]}>Done</Text>
-              </Pressable>
+              />
             </View>
           </View>
         ) : prompts.length === 0 ? (
-          <View style={s.empty}>
-            <Text style={s.emptyText}>
-              There is nothing to report about this on the map.
-            </Text>
-          </View>
+          <MapSheetMessage
+            style={s.empty}
+            icon={Sparkles}
+            title="There is nothing to report about this on the map."
+          />
         ) : (
           <ScrollView
             style={s.list}
@@ -466,33 +444,35 @@ export function MapContributionSheet({
             {prompts.map((kind) => {
               const Icon = PROMPT_ICONS[kind];
               const open = expanded === kind;
+              const Chevron = open ? ChevronUp : ChevronDown;
               return (
-                <View key={kind} style={[s.promptCard, open && s.promptCardOpen]}>
+                <View key={kind} style={mapSheet.group}>
                   <Pressable
-                    style={s.promptHeader}
+                    style={({ pressed }) => [s.promptHeader, pressed && mapLook.pressed]}
                     onPress={() => setExpanded(open ? null : kind)}
                     accessibilityRole="button"
-                    accessibilityState={{ expanded: open }}
+                    accessibilityState={{ expanded: open }} {...webState({ expanded: open })}
                     accessibilityLabel={CONTRIBUTION_PROMPT_LABELS[kind]}
                   >
-                    <Icon size={icon.s16} color={open ? color.signal : color.onInkMute} />
-                    <Text style={[s.promptLabel, open && s.promptLabelOpen]}>
+                    <View style={s.promptSign}><Icon size={19} color={mapInk.words} strokeWidth={2.3} /></View>
+                    <Text style={s.promptLabel}>
                       {CONTRIBUTION_PROMPT_LABELS[kind]}
                     </Text>
+                    <Chevron size={20} color={mapInk.quiet} strokeWidth={2.4} />
                   </Pressable>
 
                   {open && (
                     <View style={s.optionWrap}>
                       {CONTRIBUTION_OPTIONS[kind].map((option) => (
-                        <Pressable
+                        <MapChoice
                           key={option.value}
-                          style={({ pressed }) => [s.option, pressed && s.optionPressed]}
+                          label={option.label}
+                          chosen={false}
                           onPress={() => handleOption(kind, option.value)}
-                          accessibilityRole="button"
                           accessibilityLabel={`${CONTRIBUTION_PROMPT_LABELS[kind]} ${option.label}`}
-                        >
-                          <Text style={s.optionText}>{option.label}</Text>
-                        </Pressable>
+                          accessibilityState={{}}
+                          style={s.option}
+                        />
                       ))}
                     </View>
                   )}
@@ -505,231 +485,40 @@ export function MapContributionSheet({
         {/* §22 / §37 — participation is rewarded; certainty is not for sale. */}
         <Text style={s.rewardNotice}>{CONTRIBUTION_REWARD_NOTICE}</Text>
       </View>
+      </View>
     </Modal>
   );
 }
 
 const s = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-  },
-  sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    maxHeight: '90%',
-    backgroundColor: SHEET,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderTopWidth: 1,
-    borderColor: HAIRLINE,
-  },
-  handle: {
-    alignSelf: 'center',
-    marginTop: 10,
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(250,249,246,0.22)',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    gap: space.md,
-  },
-  headerText: {
-    flex: 1,
-    minWidth: 0,
-  },
-  eyebrow: {
-    ...typography.metadata,
-    color: color.onInkMute,
-    letterSpacing: 1.1,
-  },
-  subject: {
-    ...typography.sectionTitle,
-    color: color.onInk,
-    marginTop: 3,
-  },
-  closeBtn: {
-    width: icon.s26,
-    height: icon.s26,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(250,249,246,0.10)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  framing: {
-    ...typography.caption,
-    fontSize: 12,
-    color: color.onInkMute,
-    paddingHorizontal: space.lg,
-    paddingTop: space.sm,
-  },
-  list: {
-    flexGrow: 0,
-    marginTop: space.md,
-  },
-  listContent: {
-    paddingHorizontal: space.lg,
-    gap: space.sm,
-    paddingBottom: space.md,
-  },
-  promptCard: {
-    backgroundColor: ROW_BG,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    overflow: 'hidden',
-  },
-  promptCardOpen: {
-    backgroundColor: ROW_BG_ACTIVE,
-    borderColor: HAIRLINE,
-  },
-  promptHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    minHeight: 46,
-    paddingHorizontal: space.md,
-  },
-  promptLabel: {
-    ...typography.cardTitle,
-    fontSize: 14,
-    color: color.onInkMute,
-    flex: 1,
-  },
-  promptLabelOpen: {
-    color: color.onInk,
-  },
-  optionWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.sm,
-    paddingHorizontal: space.md,
-    paddingBottom: space.md,
-    paddingTop: 2,
-  },
-  option: {
-    minHeight: 40,
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: 'rgba(250,249,246,0.20)',
-    backgroundColor: 'rgba(250,249,246,0.06)',
-  },
-  optionPressed: {
-    backgroundColor: 'rgba(255,77,46,0.22)',
-    borderColor: color.signal,
-  },
-  optionText: {
-    ...typography.button,
-    fontSize: 13,
-    color: color.onInk,
-  },
-  optionTextDim: {
-    color: color.onInkMute,
-  },
+  foot: { flex: 1, justifyContent: 'flex-end' },
+  sheet: { maxHeight: '90%' },
+  framing: { ...mapSheet.text, paddingHorizontal: MAP_SHEET_PAD, paddingBottom: 6 },
+  list: { flexGrow: 0, marginTop: 8 },
+  listContent: { paddingHorizontal: MAP_SHEET_PAD, gap: 8, paddingBottom: 16 },
+  promptHeader: { flexDirection: 'row', alignItems: 'center', gap: 13, minHeight: 64, paddingHorizontal: 14, paddingVertical: 10 },
+  promptSign: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, backgroundColor: mapChrome.surfaceInset, alignItems: 'center', justifyContent: 'center' },
+  promptLabel: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: mapInk.words, flex: 1 },
+  optionWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 14, paddingBottom: 16, paddingTop: 2 },
+  option: { backgroundColor: mapChrome.surfaceInset, borderWidth: 1, borderColor: '#5F6872' },
 
   // ── The act (post-answer) ───────────────────────────────────────────────────
-  act: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    gap: space.md,
-  },
-  answerCard: {
-    backgroundColor: ROW_BG_ACTIVE,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: HAIRLINE,
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-  },
-  answerEyebrow: {
-    ...typography.metadata,
-    color: color.onInkMute,
-    letterSpacing: 1.1,
-  },
-  answerText: {
-    ...typography.cardTitle,
-    fontSize: 14,
-    color: color.onInk,
-    marginTop: 3,
-  },
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  statusText: {
-    ...typography.body,
-    fontSize: 14,
-    color: color.onInk,
-    flex: 1,
-  },
-  detailText: {
-    ...typography.caption,
-    fontSize: 12,
-    lineHeight: 17,
-    color: color.onInkMute,
-    marginTop: -space.sm,
-  },
-  mediaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.sm,
-  },
-  mediaBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: 'rgba(250,249,246,0.20)',
-    backgroundColor: 'rgba(250,249,246,0.06)',
-  },
-  actActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: space.sm,
-  },
-  actionBtn: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: 'rgba(250,249,246,0.20)',
-    backgroundColor: 'rgba(250,249,246,0.06)',
-  },
-  empty: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.xl,
-  },
-  emptyText: {
-    ...typography.body,
-    fontSize: 14,
-    color: color.onInkMute,
-    textAlign: 'center',
-  },
+  act: { paddingHorizontal: MAP_SHEET_PAD, paddingTop: 8, paddingBottom: 18, gap: 18 },
+  answerCard: { paddingHorizontal: 18, paddingVertical: 15 },
+  answerText: { fontSize: 21, lineHeight: 26, fontWeight: '800', letterSpacing: -0.7, color: mapInk.words, marginTop: 1 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 13 },
+  statusSign: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, backgroundColor: mapChrome.surfaceInset, alignItems: 'center', justifyContent: 'center' },
+  statusSignDone: { backgroundColor: mapInk.words },
+  statusWords: { flex: 1, gap: 2 },
+  statusText: { ...mapSheet.strong, fontSize: 17, lineHeight: 22 },
+  mediaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  actBtn: { flexGrow: 1, flexBasis: 130 },
+  empty: { paddingHorizontal: MAP_SHEET_PAD, paddingTop: 12, paddingBottom: 24 },
   rewardNotice: {
-    ...typography.caption,
-    fontSize: 11,
-    lineHeight: 15,
-    color: 'rgba(250,249,246,0.48)',
-    paddingHorizontal: space.lg,
-    paddingTop: space.sm,
+    ...mapSheet.small,
+    marginHorizontal: MAP_SHEET_PAD,
+    paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: HAIRLINE,
-    marginTop: space.xs,
+    borderTopColor: mapChrome.hairlineStrong,
   },
 });

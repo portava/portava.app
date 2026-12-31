@@ -31,7 +31,7 @@
 
 import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react-native';
-import { CanILeaveCard } from '../CanILeaveCard.tsx';
+import { CanILeaveCard } from '../CanILeaveCard.tsx'; import { inSentences } from '../layoverFormat.ts';
 import type {
   LayoverAirportIntelligence,
   LayoverWindow,
@@ -206,7 +206,7 @@ describe('CanILeaveCard — §2.1 "degrade visibly" (census L9, L250)', () => {
       />,
     );
     const text = bodyText();
-    expect(text).toContain('A current airport observation is folded into these minutes.');
+    expect(text).toContain('They count with the current conditions at this airport.');
     expect(text).not.toContain('No live airport conditions');
   });
 });
@@ -230,7 +230,7 @@ describe('CanILeaveCard — the entry verdict (census-layover L48)', () => {
       reasonCodes: ['ENTRY_NOT_CONFIRMED'],
     } as unknown as LeaveAdvice;
     await render(<CanILeaveCard advice={advice} window={WINDOW} airport={AIRPORT} airportIntelligence={intel({})} />);
-    expect(screen.getByText('Time is fine — entry unconfirmed')).toBeTruthy();
+    expect(screen.getByText(/^Time is fine\s+Entry unconfirmed$/)).toBeTruthy();
     expect(screen.getByText(/Nobody has verified the entry rules/)).toBeTruthy();
   });
 
@@ -240,7 +240,42 @@ describe('CanILeaveCard — the entry verdict (census-layover L48)', () => {
     // not check the border".
     const refused = { ...ADVICE, verdict: 'no' } as unknown as LeaveAdvice;
     await render(<CanILeaveCard advice={refused} window={WINDOW} airport={AIRPORT} airportIntelligence={intel({})} />);
-    expect(screen.getByText('No — stay airside')).toBeTruthy();
-    expect(screen.queryByText('Time is fine — entry unconfirmed')).toBeNull();
+    expect(screen.getByText(/^No\s+Stay in the airport$/)).toBeTruthy();
+    expect(screen.queryByText(/Time is fine/)).toBeNull();
+  });
+});
+
+describe('CanILeaveCard — once leaving is no question any more', () => {
+  const { fireEvent } = require('@testing-library/react-native');
+
+  it('draws no yes: it says why, and keeps the answer of the clock behind a button that names it', async () => {
+    await render(<CanILeaveCard advice={ADVICE} window={WINDOW} airport={AIRPORT} airportIntelligence={intel({})} closed="returning" />);
+    expect(screen.getByText('Can I leave the airport?')).toBeTruthy();
+    expect(screen.getByTestId('layover-verdict-closed')).toHaveTextContent(/^You are on your way back\. .*the clock alone/);
+    expect(screen.queryByText(/^Yes/)).toBeNull();
+    expect(screen.queryByText(/three hours outside/)).toBeNull();
+    // What cannot be known, where the minutes come from and the standing disclaimer are never folded away with it.
+    expect(screen.getByText("What we can't know")).toBeTruthy();
+    for (const unknown of ADVICE.unknowns) expect(screen.getByText(inSentences(unknown))).toBeTruthy();
+    expect(screen.getByTestId('layover-airport-intelligence')).toBeTruthy();
+    expect(screen.getByText(ADVICE.disclaimer)).toBeTruthy();
+    expect(screen.queryByText('How we got these numbers')).toBeNull();
+    const fold = screen.getByRole('button', { name: 'What the clock alone says' });
+    expect(fold.props.accessibilityState).toMatchObject({ expanded: false });
+    await fireEvent.press(fold);
+    expect(screen.getByRole('button', { name: 'What the clock alone says' }).props.accessibilityState).toMatchObject({ expanded: true });
+    expect(screen.getByText(/three hours outside/)).toBeTruthy();
+    expect(screen.getByTestId('layover-airport-intelligence')).toBeTruthy(); // the whole card is kept, not a part of it
+  });
+
+  it('a no is said without opening anything', async () => {
+    await render(<CanILeaveCard advice={{ ...ADVICE, verdict: 'no' } as LeaveAdvice} window={WINDOW} airport={AIRPORT} closed="back" />);
+    expect(screen.getByTestId('layover-verdict-closed')).toHaveTextContent(/^You are back at the airport\. Do not go out again: the answer is no\.$/);
+  });
+
+  it('while the plan is open nothing is folded', async () => {
+    await render(<CanILeaveCard advice={ADVICE} window={WINDOW} airport={AIRPORT} closed={null} />);
+    expect(screen.queryByTestId('layover-verdict-clock-only')).toBeNull();
+    expect(screen.getByText(/three hours outside/)).toBeTruthy();
   });
 });

@@ -1,8 +1,15 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import type { FlatList, NativeScrollEvent, NativeSyntheticEvent, ViewToken } from 'react-native';
+import { Platform, type FlatList, type NativeScrollEvent, type NativeSyntheticEvent, type ViewToken } from 'react-native';
 import type { ReadStateMessage } from './useThreadReadState.ts';
 
 export const CONVERSATION_VIEWABILITY = { itemVisiblePercentThreshold: 65, minimumViewTime: 200 };
+/**
+ * The list works its end out from rows it has not measured, so its own jump can land short of it. A browser stops at the
+ * real end by itself when asked for a place below it; a phone would show the empty room there, so there the list decides
+ * and `onScroll` puts it right.
+ */
+const toTheEnd = (list: Pick<FlatList, 'scrollToEnd' | 'scrollToOffset'> | null, animated: boolean) =>
+  Platform.OS === 'web' ? list?.scrollToOffset({ offset: 1e7, animated }) : list?.scrollToEnd({ animated });
 /**
  * Loaded rows are not seen rows. Keep the reader's position when new rows arrive.
  * Who reads the newest message keeps it (`follow`), also when a row grows or a bar takes some of the list's height.
@@ -57,7 +64,7 @@ export function useConversationViewport(threadId: string | null, viewerId: strin
   const holdTheEnd = useCallback(() => {
     if (!scope.current.follow || !currentMessages.current.length) return;
     scope.current.jumped = true;
-    list.current?.scrollToEnd({ animated: false });
+    toTheEnd(list.current, false);
   }, [list]);
   /** Until `release` nothing but the caller moves the list. */
   const holdPosition = useCallback(() => {
@@ -70,7 +77,7 @@ export function useConversationViewport(threadId: string | null, viewerId: strin
     Object.assign(scope.current, { held: false, follow: below <= 40, away: below > 120 });
     setView(previous => ({ ...previous, away: below > 120 }));
   }, []);
-  const jumpToLatest = useCallback(() => { scope.current.held = false; scope.current.follow = true; list.current?.scrollToEnd({ animated: true }); }, [list]);
+  const jumpToLatest = useCallback(() => { scope.current.held = false; scope.current.follow = true; toTheEnd(list.current, true); }, [list]);
   const visibleMessageIds = view.identity === identity ? view.visible : [];
   return { holdPosition, release, visibleMessageIds, newMessageCount: view.identity === identity ? view.pending.length : 0, away: view.identity === identity && view.away, onViewableItemsChanged, onScroll, onContentSizeChange: holdTheEnd, onLayout: holdTheEnd, jumpToLatest };
 }

@@ -1690,7 +1690,7 @@ export async function submitAirportObservation(
       body: JSON.stringify(input),
     });
   } catch {
-    return { ok: false, message: 'Your report could not be sent. Please try again.', rateLimited: false };
+    return { ok: false, message: 'We got no answer, so we do not know whether your report arrived. Please try again: it counts only once.', rateLimited: false };
   }
 
   let body: Record<string, unknown> = {};
@@ -1859,7 +1859,7 @@ async function crewAction(url: string, body?: unknown): Promise<CrewActionOutcom
   try {
     res = await authedFetch(url, { method: 'POST', ...(body ? { body: JSON.stringify(body) } : {}) });
   } catch {
-    return { ok: false, message: 'That could not be sent. Please try again.' };
+    return { ok: false, message: 'We got no answer, so we do not know whether this was saved. Look at the crew here before you try again.' };
   }
   let parsed: Record<string, unknown> = {};
   try { parsed = await res.json(); } catch { /* falls through to the status check */ }
@@ -2179,14 +2179,14 @@ export async function reportLayoverCheckpoint(
       body: JSON.stringify({ type, operationId }),
     });
   } catch {
-    return { ok: false, reason: 'unreachable', message: 'Could not reach Rumazi. Your check-in was not saved — try again.' };
+    return { ok: false, reason: 'unreachable', message: 'We could not reach Rumazi, so we do not know whether this was saved. Please try again.' };
   }
   const json = await readJsonRecord(res);
   const message = stringField(json, 'message') ?? 'Your check-in was not saved.';
   if (res.ok && json?.ok === true) {
     return { ok: true, duplicate: json.duplicate === true, airportPresence: presenceOf(json.airportPresence), ...(json.safeReturn && typeof json.safeReturn==='object' ? {safeReturn:{ok:(json.safeReturn as Record<string,unknown>).ok===true,closed:(json.safeReturn as Record<string,unknown>).closed===true}} : {}) };
   }
-  if (stringField(json, 'error') === 'feature_disabled') return { ok: false, reason: 'off', message };
+  if ((res.ok || res.status >= 500) && !stringField(json, 'message') && !stringField(json, 'error')) return { ok: false, reason: 'unreachable', message: 'Rumazi gave no clear answer, so we do not know whether this was saved. Please try again.' }; if (stringField(json, 'error') === 'feature_disabled') return { ok: false, reason: 'off', message };
   if (res.status === 409) return { ok: false, reason: 'ended', message };
   if (res.status === 503) return { ok: false, reason: 'unavailable', message };
   return { ok: false, reason: 'refused', message };
@@ -2580,7 +2580,7 @@ async function writeIntents(sessionId: string, init: RequestInit): Promise<Prese
   try {
     res = await authedFetch(airportUrl('sessions', sessionId, 'presence', 'intents'), init);
   } catch {
-    return { ok: false, reason: 'unreachable', message: 'Could not reach Rumazi. Nothing was changed — try again.' };
+    return { ok: false, reason: 'unreachable', message: 'We could not reach Rumazi, so we do not know whether this was saved. Please try again.' };
   }
   const json = await readJsonRecord(res);
   const message = stringField(json, 'message') ?? 'That did not save.';
@@ -2689,14 +2689,14 @@ export type MapBudgetSimulationRead =
   | { ok: true; budgetMinutes: number; certifiedUsableMinutes: number; statement: string; stops: PlanStop[]; planFit: PlanFit }
   | { ok: false; reason: 'off' | 'refused' | 'invalid' | 'unavailable' | 'unreachable'; message: string };
 
-const SIMULATION_UNREADABLE = 'That budget could not be simulated, so your certified time is shown.';
+const SIMULATION_UNREADABLE = 'We could not work out what fits into that time, so your full time is shown.';
 
 export async function simulateMapBudget(sessionId: string, budgetMinutes: number): Promise<MapBudgetSimulationRead> {
   let res: Response;
   try {
     res = await authedFetch(airportUrl('sessions', sessionId, 'simulate'), { method: 'POST', body: JSON.stringify({ budgetMinutes }) });
   } catch {
-    return { ok: false, reason: 'unreachable', message: 'Could not reach Rumazi to simulate that budget, so your certified time is shown.' };
+    return { ok: false, reason: 'unreachable', message: 'We could not reach Rumazi to work out what fits into that time, so your full time is shown.' };
   }
   const json = await readJsonRecord(res);
   const message = stringField(json, 'message') ?? SIMULATION_UNREADABLE;
@@ -2808,7 +2808,7 @@ export async function addStopFromRecommendationOutcome(
       body: JSON.stringify(snapshotId === null ? { recommendationId } : { recommendationId, snapshotId }),
     });
   } catch {
-    return { ok: false, reason: 'unavailable', message: ADD_UNREACHABLE };
+    return { ok: false, reason: 'unavailable', message: 'We got no answer, so we do not know whether this was added. Look at your plan before you try again.' };
   }
   let json: Record<string, unknown> = {};
   try { json = await res.json(); } catch { /* the status decides */ }

@@ -122,7 +122,7 @@ export default function AboutScreen() {
     return (
       <SettingsScreen title="About Me">
         <View style={st.loadingWrap}>
-          <ActivityIndicator color={PP.ink} size="large" />
+          <ActivityIndicator accessible color={PP.ink} size="large" accessibilityLabel="Loading" />
         </View>
       </SettingsScreen>
     );
@@ -183,5 +183,5 @@ export default function AboutScreen() {
 
 const st = StyleSheet.create({
   loadingWrap: { paddingVertical: space.xxxl, alignItems: 'center' },
-  field: { padding: space.md },
+  field: { padding: space.lg, gap: space.sm },
 });

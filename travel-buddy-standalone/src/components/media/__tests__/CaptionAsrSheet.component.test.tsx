@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react-
 import { CaptionAsrSheet } from '../CaptionAsrSheet.tsx';
 import * as captions from '../../../services/media/captions.ts';
 
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }) }));
 jest.mock('../../../services/media/captions.ts', () => ({ ...jest.requireActual('../../../services/media/captions.ts'), getCaptionAsrStatus: jest.fn(), requestCaptionAsr: jest.fn(), revokeCaptionAsr: jest.fn() }));
 const source = { assetId: 'asset', version: 2, revisionKey: '0'.repeat(64), durationMs: 3000, canEdit: true };
 const available = { enabled: true, languages: ['en', 'fr'], sourceVersion: 2, revisionKey: source.revisionKey, consentEpoch: 'a'.repeat(64), state: 'not_requested', canRevoke: false, current: true };

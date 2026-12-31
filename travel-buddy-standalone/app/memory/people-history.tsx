@@ -28,6 +28,7 @@ export default function MemoryPeopleHistoryRoute() {
         title: r.title || 'Untitled memory',
         subtitle: placeLine(r.location_city, r.location_country),
         meta: formatMemoryDate(r.occurred_at),
+        date: r.occurred_at,
       })),
     };
   }, [personId]);
@@ -35,10 +36,12 @@ export default function MemoryPeopleHistoryRoute() {
     <MemoryRowsScreen key={personId}
       testID="memory-people-history-screen"
       title={`You and ${name}`}
+      statement={['Better', 'together']}
       intro="Your memories where they approved being tagged. Only you can see this."
       load={load}
       emptyTitle="No shared memories yet"
       emptyBody="When someone approves a tag on one of your memories, it shows up here."
+      emptyScene="friends"
     />
   );
 }

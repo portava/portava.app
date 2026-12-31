@@ -52,8 +52,8 @@ describe.each([
     mockAnswer = async () => ({ ok: false, data: null, errorKind: 'network', message: 'x' });
     await render(screenOf());
     await open();
-    await screen.findByText(FAILED);
-    expect(screen.queryByText(nothingYet)).toBeNull();
+    await screen.findByLabelText(FAILED);
+    expect(screen.queryByLabelText(nothingYet)).toBeNull();
     const before = mockRead.mock.calls.length;
     await fireEvent.press(screen.getByText('Try again'));
     await waitFor(() => expect(mockRead.mock.calls.length).toBeGreaterThan(before));
@@ -64,8 +64,8 @@ describe.each([
     await render(screenOf());
     await open();
     await waitFor(() => expect(mockRead).toHaveBeenCalled());
-    if (name !== 'Timeline') await screen.findByText(nothingYet); // an empty timeline draws its three bands
-    expect(screen.queryByText(FAILED)).toBeNull();
+    if (name !== 'Timeline') await screen.findByLabelText(nothingYet); // an empty timeline draws its three bands
+    expect(screen.queryByLabelText(FAILED)).toBeNull();
   });
 });
 
@@ -79,16 +79,16 @@ describe('Experiences without an id to resolve', () => {
     const again = jest.fn();
     const view = await render(lens('loading'));
     await waitFor(() => expect(mockRead).toHaveBeenCalled());
-    expect(screen.queryByText('No live experiences yet')).toBeNull();
-    expect(screen.queryByText(FAILED)).toBeNull();
+    expect(screen.queryByLabelText('No live experiences yet')).toBeNull();
+    expect(screen.queryByLabelText(FAILED)).toBeNull();
 
     await view.rerender(lens('unread', again));
-    await screen.findByText(FAILED);
+    await screen.findByLabelText(FAILED);
     await fireEvent.press(screen.getByText('Try again'));
     expect(again).toHaveBeenCalledTimes(1);
 
     await view.rerender(lens('read'));
-    await screen.findByText('No live experiences yet');
+    await screen.findByLabelText('No live experiences yet');
   });
 });
 
@@ -100,15 +100,15 @@ describe('Places without a zone', () => {
   it('says that nothing is near only once the World was read', async () => {
     const again = jest.fn();
     const view = await render(places('loading'));
-    expect(screen.queryByText('No places around you yet')).toBeNull();
-    expect(screen.queryByText(FAILED)).toBeNull();
+    expect(screen.queryByLabelText('No places around you yet')).toBeNull();
+    expect(screen.queryByLabelText(FAILED)).toBeNull();
 
     await view.rerender(places('unread', again));
-    expect(screen.getByText(FAILED)).toBeTruthy();
+    expect(screen.getByLabelText(FAILED)).toBeTruthy();
     await fireEvent.press(screen.getByText('Try again'));
     expect(again).toHaveBeenCalledTimes(1);
 
     await view.rerender(places('read'));
-    expect(screen.getByText('No places around you yet')).toBeTruthy();
+    expect(screen.getByLabelText('No places around you yet')).toBeTruthy();
   });
 });

@@ -33,6 +33,7 @@ it('the same picture is reported once, also after the sheet was closed and opene
   expect(screen.getByTestId('image-report-confirmation')).toBeTruthy();
   await again('a.jpg');
   expect(screen.getByTestId('image-report-reason-btn')).toBeDisabled();
+  expect(screen.getByText('You already reported this picture. Thank you.')).toBeTruthy();
   await report();
   expect(sent).toEqual(['a.jpg']);
 });
@@ -44,6 +45,7 @@ it('does not tell the next account on this phone what was reported before, and l
   await act(async () => { setDiscoveryViewerFromSession('ben'); });
   await again('d.jpg');
   expect(screen.getByTestId('image-report-reason-btn')).toBeEnabled();
+  expect(screen.queryByText('You already reported this picture. Thank you.')).toBeNull();
   await report();
   expect(sent).toEqual(['d.jpg', 'd.jpg']);
   setDiscoveryViewerFromSession(null);

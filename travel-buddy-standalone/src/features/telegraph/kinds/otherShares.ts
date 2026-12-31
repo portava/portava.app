@@ -3,7 +3,7 @@ import { deleteMessage } from '../../../services/messaging.ts';
 import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
 import type { RunningShare, SendableKind } from './kindsApi.ts';
 
-const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 /** A sentence about when a timed location ends, with a space before it; empty for everything else. */
 export function untilWhen(payload: unknown, before: string, after = ''): string {
   const end = Date.parse(String((payload as { expiresAt?: unknown } | null)?.expiresAt));

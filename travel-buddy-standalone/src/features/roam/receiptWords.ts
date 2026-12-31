@@ -2,7 +2,7 @@
 export const receiptMessage: Record<string, string> = {
   moved: "The meeting was updated.",
   ended: "The outing has ended.",
-  invalid_meeting_time: "Choose a future meeting deadline within the outing.",
+  invalid_meeting_time: "Set \"Meet by\" to a time that is still ahead and before the outing ends.",
   checked_in: "Your party checked in.",
   started: "The outing started.",
   paused: "Admissions are paused.",
@@ -19,14 +19,14 @@ export const receiptMessage: Record<string, string> = {
   request: "Places are available. You can request them now.",
   full: "There are too few places for the whole party.",
   party_mismatch: "The party size changed. Review the current request.",
-  request_changed: "This request changed. Review its current state.",
+  request_changed: "This request changed. Look at it again before you go on.",
   refresh_checkpoint: "The meeting changed. Review the new meeting point.",
   traveler_must_confirm_change:
     "The traveler must accept the changed meeting first.",
   approval_closed: "Approval is closed for this request.",
   joining_closed: "The outing is closed to new requests.",
-  no_active_change: "The meeting confirmation window has closed.",
-  active_parties: "This outing still has active parties.",
+  no_active_change: "The time to confirm the changed meeting is over.",
+  active_parties: "Some parties still have a request or places in this outing.",
   unpublished: "The outing was removed from public Live Plans.",
-  cohost_removed: "Cohost approval access has been removed.",
+  cohost_removed: "The cohost can no longer approve guests.",
 };

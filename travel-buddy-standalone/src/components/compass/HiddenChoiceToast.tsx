@@ -2,7 +2,8 @@
 import React, { useEffect } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, radius, shadow, space, type as t } from '../../theme/tokens.ts';
+import { shadow, space } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
 import { dismissHiddenNotice, useHiddenChoices } from '../../services/hiddenChoices.ts';
 
 export const HIDDEN_NOTICE_MS = 6000;
@@ -28,7 +29,7 @@ export function HiddenChoiceToast() {
     <View style={[s.toast, { bottom: insets.bottom + 72 }]} testID="hidden-choice-toast">
       <Text style={s.text} accessibilityLiveRegion="polite">{notice.text}</Text>
       {notice.undo ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={`Undo. ${notice.text}`} onPress={notice.undo} hitSlop={12}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Undo. ${notice.text}`} onPress={notice.undo} hitSlop={8} style={({ pressed }) => [s.undoBtn, pressed && s.pressed]}>
           <Text style={s.undo}>Undo</Text>
         </Pressable>
       ) : null}
@@ -39,10 +40,13 @@ export function HiddenChoiceToast() {
 const s = StyleSheet.create({
   toast: {
     position: 'absolute', left: space.lg, right: space.lg, zIndex: 9999, ...shadow.float, elevation: 20,
+    maxWidth: 560, marginHorizontal: 'auto',
     flexDirection: 'row', alignItems: 'center', gap: space.md,
-    backgroundColor: color.ink, borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)', borderRadius: radius.md, // the line is for Watch and Gems, which are black as well
-    paddingVertical: space.md, paddingHorizontal: space.lg,
+    backgroundColor: brand.ink, borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)', borderRadius: 30, // the line is for Watch and Gems, which are black as well
+    minHeight: 60, paddingVertical: space.sm, paddingLeft: 20, paddingRight: space.sm,
   },
-  text: { ...t.small, color: color.onInk, flex: 1 },
-  undo: { ...t.small, color: color.onInk, fontWeight: '700', textDecorationLine: 'underline' },
+  text: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.2, color: brand.paper, flex: 1 },
+  undoBtn: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 22, paddingHorizontal: 18, backgroundColor: brand.paper },
+  undo: { ...voice.button, color: brand.ink },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
 });

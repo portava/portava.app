@@ -4,10 +4,15 @@ import {
 } from 'react-native';
 import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Clock, Users, DollarSign, MapPin } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../../src/theme/tokens';
-import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
-import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../../src/components/primitives';
+import { ArrowRight, Clock3, Languages, UserSearch, Wallet } from 'lucide-react-native';
+import { brand, corner, voice } from '../../../src/theme/brand.ts';
+import { showClock } from '../../../src/lib/meetupTime.ts';
+import { TravelErrorState } from '../../../src/components/primitives';
+import { EmptyState } from '../../../src/components/ui/EmptyState.tsx';
+import { Line, column } from '../../../src/components/rentabuddy/BookingKit.tsx';
+import { BuddyPageHeader } from '../../../src/components/rentabuddy/BuddyPageHeader';
+import { PassHead, QUIET, WorkLoading, answerTime, pictureFor } from '../../../src/components/buddyWork/WorkKit.tsx';
+import { countOf } from '../../../src/features/trips/shared/tripWords.ts';
 import { bookingErrorCopy, getMatchingRequests, type BuddyRequest } from '../../../src/services/rentABuddy';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
@@ -15,59 +20,21 @@ import { deadlinePassed, useDeadlineClock } from '../../../src/hooks/useDeadline
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey';
 import { dollarsText } from '../../../src/lib/currencyDigits.ts';
 
-function RequestCard({ item, onPress }: { item: BuddyRequest; onPress: () => void }) {
-  'use no memo'; const timeLeft = item.expiresAt
-    ? Math.max(0, Math.round((new Date(item.expiresAt).getTime() - Date.now()) / 60000))
-    : null;
-  const hoursLeft = timeLeft != null ? Math.floor(timeLeft / 60) : null;
-  const minsLeft = timeLeft != null ? timeLeft % 60 : null;
-  const expiringSoon = timeLeft != null && timeLeft < 60;
-
+function RequestCard({ item, photo, first, onPress }: { item: BuddyRequest; photo?: 'city' | 'service'; first: boolean; onPress: () => void }) {
+  'use no memo';
+  const facts = [item.desiredTime && showClock(item.desiredTime, 'numeric'), `${item.durationMinutes / 60}h`, item.groupSize > 1 ? countOf(item.groupSize, 'person', 'people') : null];
   return (
-    <Pressable accessibilityRole="button" style={c.card} onPress={onPress}>
-      <View style={c.header}>
-        <View style={c.categoryBadge}>
-          <Text style={c.categoryText}>{buddyServiceName(item.category)}</Text>
+    <Pressable accessibilityRole="button" style={({ pressed }) => [c.card, pressed && c.pressed]} onPress={onPress}>
+      <PassHead service={item.category} city={item.city} date={item.desiredDate} photo={photo} left={answerTime(item.expiresAt, Date.now())} line={item.city} />
+      <View style={c.words}>
+        <Line icon={Clock3} on={brand.paper}>{facts.filter(Boolean).join(' · ')}</Line>
+        {item.budgetMaxUsd != null ? <Line icon={Wallet} on={brand.paper}>{`Up to ${dollarsText(item.budgetMaxUsd)}/hr`}</Line> : null}
+        {item.languageNeeded ? <Line icon={Languages} on={brand.paper}>{item.languageNeeded}</Line> : null}
+        {item.notes ? <Text style={c.notes} numberOfLines={2}>{item.notes}</Text> : null}
+        <View style={[c.offerBtn, first && { backgroundColor: brand.orange }]}>
+          <Text style={c.offerBtnLabel}>Send Offer</Text>
+          <ArrowRight size={20} strokeWidth={2.4} color={brand.ink} />
         </View>
-        {timeLeft != null ? (
-          <View style={[c.timeBadge, expiringSoon && c.timeBadgeUrgent]}>
-            <Clock size={11} color={expiringSoon ? color.signal : color.mute} />
-            <Text style={[c.timeText, expiringSoon && c.timeTextUrgent]}>
-              {hoursLeft != null && hoursLeft > 0 ? `${hoursLeft}h ` : ''}{minsLeft}m left
-            </Text>
-          </View>
-        ) : null}
-      </View>
-
-      <View style={c.row}>
-        <MapPin size={14} color={color.mute} />
-        <Text style={c.city}>{item.city}</Text>
-        {item.languageNeeded ? <Text style={c.lang}>· {item.languageNeeded}</Text> : null}
-      </View>
-
-      <View style={c.statsRow}>
-        <View style={c.stat}>
-          <Clock size={13} color={color.mute} />
-          <Text style={c.statLabel}>{item.durationMinutes / 60}h</Text>
-        </View>
-        {item.groupSize > 1 ? (
-          <View style={c.stat}>
-            <Users size={13} color={color.mute} />
-            <Text style={c.statLabel}>{item.groupSize} people</Text>
-          </View>
-        ) : null}
-        {item.budgetMaxUsd != null ? (
-          <View style={c.stat}>
-            <DollarSign size={13} color={color.mute} />
-            <Text style={c.statLabel}>Up to {dollarsText(item.budgetMaxUsd)}/hr</Text>
-          </View>
-        ) : null}
-      </View>
-
-      {item.notes ? <Text style={c.notes} numberOfLines={2}>{item.notes}</Text> : null}
-
-      <View style={c.offerBtn}>
-        <Text style={c.offerBtnLabel}>Send Offer</Text>
       </View>
     </Pressable>
   );
@@ -113,36 +80,31 @@ function OpenRequests() {
   }, [load]));
 
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} style={s.backBtn} hitSlop={8}>
-          <ArrowLeft size={20} color={color.ink} />
-        </Pressable>
-        <View>
-          <Text style={s.title}>Traveler Requests</Text>
-          <Text style={s.sub}>{loading || error ? ' ' : `${open.length} open in your city`}</Text>
-        </View>
-      </View>
-      {loading ? <TravelLoadingState label="Loading requests…" />
-        : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title="Failed to load" sub={error} onRetry={() => load()} /></View>
+    <View style={s.root}>
+      <BuddyPageHeader inColumn title="Traveler Requests" onBack={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} />
+      {loading ? <WorkLoading label="Loading requests…" tall={330} rows={1} />
+        : error ? <View style={[column, { paddingTop: 16 }]}><TravelErrorState title="Failed to load" sub={error} onRetry={() => load()} /></View>
         : <>
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
       <FlatList
         data={open}
         keyExtractor={(r) => r.id}
-        contentContainerStyle={[s.list, { paddingBottom: insets.bottom + space.xxxl }]}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(true); }} />}
-        renderItem={({ item }) => (
+        contentContainerStyle={[column, s.list, { paddingBottom: insets.bottom + 48 }]}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} tintColor={brand.orange} onRefresh={() => { setRefreshing(true); load(true); }} />}
+        ListHeaderComponent={<Text style={s.sub}>{`${open.length} open in your city`}</Text>}
+        renderItem={({ item, index }) => (
           <RequestCard
-            item={item}
+            item={item} photo={pictureFor(open, index)} first={index === 0}
             onPress={() => router.push({ pathname: '/(rent-a-buddy)/buddy-dashboard/offer-create', params: { requestId: item.id } } as any)}
           />
         )}
         ListEmptyComponent={
-          <TravelEmptyState
+          <EmptyState
+            icon={UserSearch}
             title="No matching requests"
-            sub="When travelers post requests in your city and category, they'll appear here."
+            description="When travelers post requests in your city and category, they'll appear here."
           />
         }
       /></>}
@@ -151,30 +113,16 @@ function OpenRequests() {
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  header: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn: { padding: space.xs },
-  title: { ...t.heading, color: color.ink },
-  sub: { ...t.small, color: color.mute },
-  list: { padding: space.lg, gap: space.md },
+  root: { flex: 1, backgroundColor: brand.paper },
+  list: { flexGrow: 1, paddingHorizontal: 12, paddingTop: 2, gap: 14 },
+  sub: { paddingHorizontal: 8, fontSize: 17, lineHeight: 23, fontWeight: '600', letterSpacing: -0.3, fontVariant: ['tabular-nums'], color: QUIET },
 });
 
 const c = StyleSheet.create({
-  card: { backgroundColor: color.paper, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.lg, marginBottom: space.md },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
-  categoryBadge: { backgroundColor: `${color.deep}15`, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
-  categoryText: { ...t.small, color: color.deep, fontWeight: '700' },
-  timeBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: color.haze, borderRadius: 20, paddingHorizontal: 8, paddingVertical: 3 },
-  timeBadgeUrgent: { backgroundColor: `${color.signal}15` },
-  timeText: { ...t.small, color: color.mute },
-  timeTextUrgent: { color: color.signal, fontWeight: '600' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
-  city: { ...t.body, color: color.ink, fontWeight: '600' },
-  lang: { ...t.small, color: color.mute },
-  statsRow: { flexDirection: 'row', gap: space.lg, marginBottom: space.sm },
-  stat: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  statLabel: { ...t.small, color: color.mute },
-  notes: { ...t.small, color: color.mute, fontStyle: 'italic', marginBottom: space.md },
-  offerBtn: { backgroundColor: color.deep, borderRadius: radius.md, paddingVertical: space.md, alignItems: 'center' },
-  offerBtnLabel: { ...t.body, color: '#fff', fontWeight: '700' },
+  card: { borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.ink },
+  pressed: { transform: [{ scale: 0.98 }], opacity: 0.9 },
+  words: { gap: 11, padding: 18, paddingTop: 16 },
+  notes: { fontSize: 16, lineHeight: 22, fontWeight: '500', letterSpacing: -0.25, color: brand.paper },
+  offerBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 56, borderRadius: 28, paddingHorizontal: 20, paddingVertical: 12, marginTop: 8, backgroundColor: brand.paper },
+  offerBtnLabel: { ...voice.button, fontSize: 17, color: brand.ink },
 });

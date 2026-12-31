@@ -21,7 +21,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Navigation } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { lay, press } from './layoverKit.tsx';
 import { USER_PRESS_LIVE_RETURN, requestLocationForUserAction } from '../../lib/location/locationRequestDoor.ts';
 import { sampleLiveReturnFix } from '../../lib/location/layoverLiveReturnSampler.ts';
 import { LAYOVER_STATIONARY_METERS, layoverLiveSensing, metresBetween, type LiveSensingInput } from '../../lib/layoverSensingCadence.ts';
@@ -90,13 +91,14 @@ export function LayoverLiveReturnCard({ sessionStatus, returnState, airport, pow
 
   if (!live) return null;
 
+  const reason = decision.reason.replaceAll(' — ', ', ');
   const hasAirportPoint = typeof airport.lat === 'number' && typeof airport.lng === 'number';
   const toAirport = last && hasAirportPoint ? metresBetween(last, { lat: airport.lat as number, lng: airport.lng as number }) : null;
 
   return (
     <View style={styles.card} testID="layover-live-return">
       <View style={styles.headerRow}>
-        <Navigation size={14} color={color.deep} />
+        <Navigation size={24} strokeWidth={2.2} color={brand.ink} />
         <Text style={styles.heading}>Live return assistance</Text>
       </View>
       {!enabled ? (
@@ -104,8 +106,8 @@ export function LayoverLiveReturnCard({ sessionStatus, returnState, airport, pow
           <Text style={styles.note}>
             Uses your location to show how far you are from {airport.name}, more often as your return gets closer. Off until you turn it on; your position stays on this phone.
           </Text>
-          <Pressable testID="layover-live-return-enable" onPress={turnOnLiveReturn} accessibilityRole="button" accessibilityLabel="Turn on live return assistance" style={styles.btn}>
-            <Text style={styles.btnText}>Turn on live return assistance</Text>
+          <Pressable testID="layover-live-return-enable" onPress={turnOnLiveReturn} accessibilityRole="button" accessibilityLabel="Turn on live return assistance" style={press(lay.button)}>
+            <Text style={lay.buttonText}>Turn on live return assistance</Text>
           </Pressable>
         </>
       ) : (
@@ -113,15 +115,15 @@ export function LayoverLiveReturnCard({ sessionStatus, returnState, airport, pow
           {toAirport !== null ? (
             toAirport <= LIVE_RETURN_AT_AIRPORT_METERS
               ? <Text style={styles.body} testID="layover-live-return-at-airport">You are at {airport.name}.</Text>
-              : <Text style={styles.body} testID="layover-live-return-distance">About {(toAirport / 1000).toFixed(1)} km from {airport.name}, in a straight line — not a route or a travel time.</Text>
+              : <Text style={styles.body} testID="layover-live-return-distance">About {(toAirport / 1000).toFixed(1)} km from {airport.name}, in a straight line. This is not a route or a travel time.</Text>
           ) : (
             <Text style={styles.note}>{hasAirportPoint ? 'Waiting for your first position.' : 'This airport has no position on file, so distance cannot be shown.'}</Text>
           )}
           <Text style={styles.note} testID="layover-live-return-cadence">
-            {decision.intervalMs === null ? `Paused: ${decision.reason}.` : `Checking every ${decision.intervalMs >= 60_000 ? `${Math.round(decision.intervalMs / 60_000)} min` : `${Math.round(decision.intervalMs / 1000)} s`} — ${decision.reason}.`}
+            {decision.intervalMs === null ? `Paused: ${reason}.` : `Checking every ${decision.intervalMs >= 60_000 ? `${Math.round(decision.intervalMs / 60_000)} min` : `${Math.round(decision.intervalMs / 1000)} s`}: ${reason}.`}
           </Text>
-          <Pressable testID="layover-live-return-disable" onPress={() => { setEnabled(false); setFixes([]); }} accessibilityRole="button" accessibilityLabel="Turn off live return assistance" style={styles.btnSecondary}>
-            <Text style={styles.btnSecondaryText}>Turn off</Text>
+          <Pressable testID="layover-live-return-disable" onPress={() => { setEnabled(false); setFixes([]); }} accessibilityRole="button" accessibilityLabel="Turn off live return assistance" style={press(lay.second)}>
+            <Text style={lay.secondText}>Turn off</Text>
           </Pressable>
         </>
       )}
@@ -131,13 +133,9 @@ export function LayoverLiveReturnCard({ sessionStatus, returnState, airport, pow
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.sm },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  heading: { ...t.heading, color: color.ink },
-  body: { ...t.small, color: color.ink },
-  note: { ...t.small, color: color.mute, fontSize: 12 },
-  btn: { backgroundColor: color.deep, borderRadius: radius.pill, paddingVertical: space.sm, paddingHorizontal: space.lg, minHeight: 36, alignSelf: 'flex-start', justifyContent: 'center' },
-  btnText: { ...t.small, color: color.onInk, fontWeight: '700' },
-  btnSecondary: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingVertical: space.sm, paddingHorizontal: space.lg, minHeight: 36, alignSelf: 'flex-start', justifyContent: 'center' },
-  btnSecondaryText: { ...t.small, color: color.deep, fontWeight: '600' },
+  card: { ...lay.panel, gap: 14 },
+  headerRow: lay.head,
+  heading: lay.title,
+  body: lay.lead,
+  note: lay.quiet,
 });

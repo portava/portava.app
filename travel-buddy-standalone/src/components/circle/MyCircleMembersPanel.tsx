@@ -18,7 +18,7 @@
 import React, { useCallback, useEffect, useState } from 'react'; import { showAlert } from '../../lib/showAlert.ts';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator, Alert } from 'react-native';
 import { router } from 'expo-router';
-import { UserMinus, UserPlus, Users, Check } from 'lucide-react-native';
+import { UserMinus, UserPlus, Check } from 'lucide-react-native';
 import {
   getCircleMembers, removeCircleMember, getMyFriends, sendCircleInvite,
   type FriendUser, type FriendRow,
@@ -26,7 +26,7 @@ import {
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
 import { Avatar } from '../ui/Avatar.tsx';
 import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
+import { brand } from '../../theme/brand.ts'; import { circle, EDGE } from './circleLook.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 type Load<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ok'; data: T };
 
@@ -35,17 +35,17 @@ function Row({
 }: { user: FriendUser; action: React.ReactNode }) {
   const label = primaryIdentityText({ name: user.name, handle: user.handle });
   return (
-    <View style={s.row}>
+    <View style={circle.person}>
       <Pressable
-        style={s.who}
+        style={({ pressed }) => [circle.who, pressed && circle.pressed]}
         onPress={() => router.push(`/u/${encodeURIComponent(user.handle || user.id)}` as never)}
         accessibilityRole="button"
         accessibilityLabel={`Open ${label}'s profile`} accessibilityValue={spokenValue(user.handle && label !== `@${user.handle}` && `@${user.handle}`)}
       >
-        <Avatar uri={user.avatarUrl} name={label.replace(/^@/, '')} size={36} />
+        <Avatar uri={user.avatarUrl} name={label.replace(/^@/, '')} size={48} />
         <View style={{ flex: 1 }}>
-          <Text style={s.name} numberOfLines={1}>{label}</Text>
-          {user.handle && label !== `@${user.handle}` ? <Text style={s.handle}>@{user.handle}</Text> : null}
+          <Text style={circle.name} numberOfLines={1}>{label}</Text>
+          {user.handle && label !== `@${user.handle}` ? <Text style={circle.handle}>@{user.handle}</Text> : null}
         </View>
       </Pressable>
       {action}
@@ -136,32 +136,30 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
   return (
     <View style={s.card} testID="my-circle-members">
       <View style={s.head}>
-        <Users size={14} color={color.deep} />
-        <Text style={s.title}>Trusted circle members</Text>
-        <View style={{ flex: 1 }} />
+        <Text style={s.title} accessibilityRole="header">Trusted circle members</Text>
         <Pressable
-          style={s.inviteBtn}
+          style={({ pressed }) => [pickerOpen ? circle.quietAct : circle.act, pressed && circle.pressed]}
           onPress={() => setPickerOpen((v) => !v)}
           accessibilityRole="button"
           accessibilityLabel={pickerOpen ? 'Close invite list' : 'Invite a friend to your circle'}
           testID="circle-invite-toggle"
         >
-          <UserPlus size={13} color={color.onInk} />
-          <Text style={s.inviteBtnText}>{pickerOpen ? 'Done' : 'Invite'}</Text>
+          {pickerOpen ? null : <UserPlus size={18} strokeWidth={2.3} color={brand.paper} />}
+          <Text style={pickerOpen ? circle.quietActText : circle.actText}>{pickerOpen ? 'Done' : 'Invite'}</Text>
         </Pressable>
       </View>
 
       {members.state === 'loading' ? (
-        <ActivityIndicator color={color.signal} style={{ marginVertical: space.md }} />
+        <ActivityIndicator color={brand.ink} style={{ marginVertical: 20 }} />
       ) : members.state === 'error' ? (
         <View style={s.stateBox}>
-          <Text style={s.stateText}>Couldn't load your circle members.</Text>
-          <Pressable onPress={() => { void loadMembers(); }} accessibilityRole="button" testID="circle-members-retry">
-            <Text style={s.link}>Try again</Text>
+          <Text style={circle.small}>Couldn't load your circle members.</Text>
+          <Pressable onPress={() => { void loadMembers(); }} accessibilityRole="button" testID="circle-members-retry" style={({ pressed }) => [circle.quietAct, pressed && circle.pressed]}>
+            <Text style={circle.quietActText}>Try again</Text>
           </Pressable>
         </View>
       ) : members.data.filter((m) => !hidden(m.id)).length === 0 ? (
-        <Text style={s.stateText}>No one is in your trusted circle yet. Invite a friend — they join when they accept.</Text>
+        <Text style={circle.small}>No one is in your trusted circle yet. Invite a friend: they join when they accept.</Text>
       ) : (
         members.data.filter((m) => !hidden(m.id)).map((m) => (
           <Row
@@ -169,7 +167,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
             user={m}
             action={
               <Pressable
-                style={s.removeBtn} hitSlop={6}
+                style={({ pressed }) => [circle.round, pressed && circle.pressed]}
                 onPress={() => confirmRemove(m)}
                 disabled={removingId !== null}
                 accessibilityRole="button"
@@ -177,8 +175,8 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
                 testID={`circle-remove-${m.id}`}
               >
                 {removingId === m.id
-                  ? <ActivityIndicator size="small" color={color.signal} />
-                  : <UserMinus size={14} color={color.signal} />}
+                  ? <ActivityIndicator size="small" color={brand.ink} />
+                  : <UserMinus size={20} strokeWidth={2.2} color={brand.ink} />}
               </Pressable>
             }
           />
@@ -187,20 +185,20 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
 
       {pickerOpen && (
         <View style={s.picker}>
-          <Text style={s.pickerLabel}>Invite a friend</Text>
+          <Text style={s.pickerLabel} accessibilityRole="header">Invite a friend</Text>
           {friends.state === 'loading' ? (
-            <ActivityIndicator color={color.signal} style={{ marginVertical: space.sm }} />
+            <ActivityIndicator color={brand.ink} style={{ marginVertical: 16 }} />
           ) : friends.state === 'error' ? (
             <View style={s.stateBox}>
-              <Text style={s.stateText}>Couldn't load your friends.</Text>
-              <Pressable onPress={() => { void loadFriends(); }} accessibilityRole="button">
-                <Text style={s.link}>Try again</Text>
+              <Text style={circle.small}>Couldn't load your friends.</Text>
+              <Pressable onPress={() => { void loadFriends(); }} accessibilityRole="button" style={({ pressed }) => [circle.quietAct, circle.onSoft, pressed && circle.pressed]}>
+                <Text style={circle.quietActText}>Try again</Text>
               </Pressable>
             </View>
           ) : (() => {
             const candidates = friends.data.filter((f) => !memberIds.has(f.id) && !hidden(f.id));
             if (candidates.length === 0) {
-              return <Text style={s.stateText}>Every friend you have is already in your circle — or you have no friends on Rumazi yet.</Text>;
+              return <Text style={circle.small}>Every friend you have is already in your circle, or you have no friends on Rumazi yet.</Text>;
             }
             return candidates.map((f) => (
               <Row
@@ -208,12 +206,12 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
                 user={f}
                 action={invited.has(f.id) ? (
                   <View style={s.invitedPill}>
-                    <Check size={12} color={color.deep} />
-                    <Text style={s.invitedText}>Invited</Text>
+                    <Check size={18} strokeWidth={2.6} color={brand.ink} />
+                    <Text style={circle.quietActText}>Invited</Text>
                   </View>
                 ) : (
                   <Pressable
-                    style={s.inviteSmall}
+                    style={({ pressed }) => [circle.act, pressed && circle.pressed]}
                     onPress={() => { void invite(f); }}
                     disabled={invitingId !== null}
                     accessibilityRole="button"
@@ -221,8 +219,8 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
                     testID={`circle-invite-${f.id}`}
                   >
                     {invitingId === f.id
-                      ? <ActivityIndicator size="small" color={color.onInk} />
-                      : <Text style={s.inviteBtnText}>Invite</Text>}
+                      ? <ActivityIndicator size="small" color={brand.paper} />
+                      : <Text style={circle.actText}>Invite</Text>}
                   </Pressable>
                 )}
               />
@@ -235,33 +233,11 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
 }
 
 const s = StyleSheet.create({
-  card: {
-    marginHorizontal: space.lg, marginTop: space.md, padding: space.md, gap: space.sm,
-    backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
-  },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  title: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 4 },
-  who: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  name: { ...t.body, color: color.ink, fontWeight: '600' },
-  handle: { ...t.small, color: color.mute },
-  stateBox: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
-  stateText: { ...t.small, color: color.mute },
-  link: { ...t.small, color: color.signal, fontWeight: '700' },
-  removeBtn: {
-    padding: 8, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper,
-  },
-  inviteBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: color.ink,
-  },
-  inviteSmall: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.ink },
-  inviteBtnText: { ...t.small, color: color.onInk, fontWeight: '700' },
-  invitedPill: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze,
-  },
-  invitedText: { ...t.small, color: color.deep, fontWeight: '600' },
-  picker: { borderTopWidth: 1, borderTopColor: color.haze, paddingTop: space.sm, gap: space.xs },
-  pickerLabel: { ...t.small, color: color.mute, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
+  card: { marginHorizontal: EDGE, marginTop: 28, gap: 2 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 6 },
+  title: { ...circle.title, flex: 1 },
+  stateBox: { alignItems: 'flex-start', gap: 10 },
+  invitedPill: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 6 },
+  picker: { ...circle.panel, marginHorizontal: 0, marginTop: 10, gap: 2 },
+  pickerLabel: { ...circle.title, fontSize: 17, lineHeight: 22, marginBottom: 4 },
 });

@@ -78,9 +78,9 @@ describe.each([
   ['media: processing', AdminMedia, null, 'failures', 'The processing failures could not be loaded.', 'No processing failures', page([])],
   ['media: under review', AdminMedia, 'Under review', 'inReview', 'The posts under review could not be loaded.', 'No posts under review', page([])],
   ['media: reported', AdminMedia, 'Reported', 'reported', 'The reported items could not be loaded.', 'No reported items', page([])],
-  ['media: wrong place', AdminMedia, 'Wrong Place', 'wrongPlace', 'The wrong-place reports could not be loaded.', 'No wrong-place reports', page([])],
+  ['media: wrong place', AdminMedia, 'Wrong place', 'wrongPlace', 'The wrong-place reports could not be loaded.', 'No wrong-place reports', page([])],
   ['media: gems', AdminMedia, 'Gems', 'gems', 'The pending Gems submissions could not be loaded.', 'No pending Gems submissions', page([])],
-  ['media: AI labels', AdminMedia, 'AI Labels', 'aiLabels', 'The AI-provenance items could not be loaded.', 'No AI-provenance flagged items', page([])],
+  ['media: AI labels', AdminMedia, 'AI labels', 'aiLabels', 'The AI-provenance items could not be loaded.', 'No AI-provenance flagged items', page([])],
   ['place images: queue', AdminPlaceImages, null, 'imageQueue', 'The image queue could not be loaded.', 'No images pending review', page([])],
   ['place images: reports', AdminPlaceImages, 'Reports', 'imageReports', 'The image reports could not be loaded.', 'No unresolved reports', page([])],
   ['visuals: pending', AdminVisuals, 'Pending review', 'visualsPending', 'The visuals awaiting review could not be loaded.', 'No visuals awaiting review', visuals([])],
@@ -139,7 +139,7 @@ describe('the two overviews', () => {
     await render(<StampStudio />);
     await screen.findByText('The catalog could not be loaded, so its numbers are missing.');
     expect(screen.queryByText('0')).toBeNull();
-    expect(screen.getAllByText('—').length).toBeGreaterThan(3);
+    expect(screen.getAllByText('?').length).toBeGreaterThan(3);
     expect(screen.getByText('Review pending artwork')).toBeTruthy();
     expect(screen.getByText('Failed generation jobs')).toBeTruthy();
 
@@ -169,10 +169,10 @@ const STALE = 'The last request failed. These rows were read before it.';
 describe.each([
   ['media: processing', AdminMedia, null, 'failures', 'post-77', page([{ id: 'f1', post_id: 'post-77', media_type: 'image', processing_status: 'failed', created_at: AT }])],
   ['media: under review', AdminMedia, 'Under review', 'inReview', 'paper lantern', page([{ id: 'p1', content: 'paper lantern', heldBy: 'server', reason: null, primaryMedia: null, created_at: AT }])],
-  ['media: reported', AdminMedia, 'Reported', 'reported', 'spam', page([{ id: 'r1', reason_code: 'spam', status: 'open', created_at: AT }])],
-  ['media: wrong place', AdminMedia, 'Wrong Place', 'wrongPlace', 'gem-77', page([{ id: 'w1', target_id: 'gem-77', reason_code: 'wrong', status: 'open', created_at: AT }])],
+  ['media: reported', AdminMedia, 'Reported', 'reported', 'Spam', page([{ id: 'r1', reason_code: 'spam', status: 'open', created_at: AT }])],
+  ['media: wrong place', AdminMedia, 'Wrong place', 'wrongPlace', 'gem-77', page([{ id: 'w1', target_id: 'gem-77', reason_code: 'wrong', status: 'open', created_at: AT }])],
   ['media: gems', AdminMedia, 'Gems', 'gems', 'Quiet Pier', page([{ id: 'g1', name: 'Quiet Pier', city: 'Da Nang', category: 'view', status: 'pending', created_at: AT }])],
-  ['media: AI labels', AdminMedia, 'AI Labels', 'aiLabels', /event-77/, page([{ id: 'l1', entity_type: 'event', entity_id: 'event-77', created_at: AT }])],
+  ['media: AI labels', AdminMedia, 'AI labels', 'aiLabels', /Event · event-77/, page([{ id: 'l1', entity_type: 'event', entity_id: 'event-77', created_at: AT }])],
   ['place images: queue', AdminPlaceImages, null, 'imageQueue', 'p-1', page([IMAGE])],
   ['place images: reports', AdminPlaceImages, 'Reports', 'imageReports', 'place-77', page([{ id: 'p1', place_id: 'place-77', report_reason: 'wrong photo', created_at: AT }])],
   ['visuals: pending', AdminVisuals, 'Pending review', 'visualsPending', 'Marble Hill', visuals([{ id: 'v1', placeName: 'Marble Hill', entity_id: 'e1', created_at: AT }])],
@@ -192,7 +192,7 @@ describe.each([
     expect(screen.getByText(row)).toBeTruthy();
 
     gives(read, filled);
-    await fireEvent.press(screen.getByLabelText('Retry'));
+    await fireEvent.press(screen.getByLabelText('Try again'));
     await waitFor(() => expect(screen.queryByText(STALE)).toBeNull());
     expect(screen.getByText(row)).toBeTruthy();
   });
@@ -203,21 +203,21 @@ describe('rows that were already read', () => {
     mockAnswers.set('imageQueue', async (filters) => ((filters as { has_reports?: boolean }).has_reports
       ? { ok: false, status: 503, error: 'db_error' } : { ok: true, data: page([IMAGE]) }));
     await render(<AdminPlaceImages />);
-    await screen.findByText('Review Queue (1)');
-    await fireEvent.press(screen.getByText('Has Reports'));
+    await screen.findByText('Review queue (1)');
+    await fireEvent.press(screen.getByText('Has reports'));
     await screen.findByText('The image queue could not be loaded.');
-    expect(screen.queryByText('Review Queue (1)')).toBeNull();
+    expect(screen.queryByText('Review queue (1)')).toBeNull();
     expect(screen.queryByText('No images pending review')).toBeNull();
   });
 
   it('A5 a refresh that failed keeps the rows', async () => {
     gives('imageQueue', page([IMAGE]));
     await render(<AdminPlaceImages />);
-    await screen.findByText('Review Queue (1)');
+    await screen.findByText('Review queue (1)');
     fails('imageQueue');
     await pull();
     await waitFor(() => expect(mockCalls.filter((c) => c === 'imageQueue')).toHaveLength(2));
-    expect(screen.getByText('Review Queue (1)')).toBeTruthy();
+    expect(screen.getByText('Review queue (1)')).toBeTruthy();
     expect(screen.queryByText('The image queue could not be loaded.')).toBeNull();
   });
 });

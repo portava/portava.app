@@ -1,7 +1,7 @@
 import React from 'react';
 import { Text, StyleSheet } from 'react-native';
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
-import { color, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
 import { primaryIdentityText } from '../../lib/displayIdentity.ts';
 import { UserIdentityLink } from './UserIdentityLink.tsx';
 import { VerifiedStamp } from '../ui/VerifiedStamp.tsx';
@@ -51,13 +51,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   name: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 14,
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    color: brand.ink,
     flexShrink: 1,
   },
   blockedName: {
-    color: color.mute,
-    fontStyle: 'italic',
+    color: brand.secondary,
   },
 });

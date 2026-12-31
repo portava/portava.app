@@ -18,8 +18,10 @@ import {
   View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator,
 } from 'react-native';
 import { router } from 'expo-router';
-import { Sparkles, UserPlus, UserCheck, MapPin, Calendar } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { ArrowRight, CalendarDays, Compass, MapPin, RotateCcw, UserCheck, UserPlus, UserRound, type LucideIcon } from 'lucide-react-native';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { TicketShape } from '../ui/Ticket.tsx';
+import { ShimmerBox } from '../ui/ShimmerBox.tsx';
 import { fetchCompassRecommendations, type CompassRecommendation } from '../../services/compass.ts';
 import { useSession } from '../../context/SessionContext.tsx';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
@@ -33,36 +35,38 @@ type FollowState = 'none' | 'following' | 'requested' | 'friends' | 'loading' | 
 
 // ── Action label + icon per type (base — follow state overrides for travelers) ─
 
-const EVENT_META  = { label: 'View',    icon: <Calendar size={10} color={color.onInk} />,   bg: color.signal };
-const PLACE_META  = { label: 'Explore', icon: <MapPin size={10} color={color.onInk} />,     bg: color.deep };
-const DEFAULT_META = { label: 'View',   icon: <Sparkles size={10} color={color.onInk} />,   bg: color.signal };
+interface Meta { label: string; Icon: LucideIcon | null; quiet?: boolean }
+const EVENT_META: Meta   = { label: 'View',    Icon: ArrowRight };
+const PLACE_META: Meta   = { label: 'Explore', Icon: ArrowRight };
+const DEFAULT_META: Meta = { label: 'View',    Icon: ArrowRight };
 
-function getMeta(type: string) {
+function getMeta(type: string): Meta {
   if (type === 'event')                     return EVENT_META;
   if (type === 'place')                     return PLACE_META;
   return DEFAULT_META;
 }
 
-function travelerMeta(state: FollowState): { label: string; icon: React.ReactNode; bg: string } {
-  if (state === 'readFailed' || state === 'writeFailed') return { label: 'Retry', icon: null, bg: color.ink };
-  if (state === 'friends') return { label: 'Friends', icon: <UserCheck size={10} color={color.onInk} />, bg: color.success };
-  if (state === 'following') return { label: 'Following', icon: <UserCheck size={10} color={color.onInk} />, bg: color.success };
-  if (state === 'requested') return { label: 'Requested', icon: <UserCheck size={10} color={color.onInk} />, bg: color.mute };
-  if (state === 'loading')   return { label: '…',         icon: <ActivityIndicator size="small" color={color.onInk} />, bg: color.ink };
-  return { label: 'Follow', icon: <UserPlus size={10} color={color.onInk} />, bg: color.ink };
+/** What it is, on the ticket in the corner. */
+function kindIcon(type: string): LucideIcon {
+  if (type === 'event') return CalendarDays;
+  if (type === 'place') return MapPin;
+  if (type === 'traveler' || type === 'user') return UserRound;
+  return Compass;
+}
+
+function travelerMeta(state: FollowState): Meta {
+  if (state === 'readFailed' || state === 'writeFailed') return { label: 'Retry', Icon: RotateCcw };
+  if (state === 'friends') return { label: 'Friends', Icon: UserCheck, quiet: true };
+  if (state === 'following') return { label: 'Following', Icon: UserCheck, quiet: true };
+  if (state === 'requested') return { label: 'Requested', Icon: UserCheck, quiet: true };
+  if (state === 'loading')   return { label: '…', Icon: null, quiet: true };
+  return { label: 'Follow', Icon: UserPlus };
 }
 
 // ── Loading skeleton ──────────────────────────────────────────────────────────
 
 function Skeleton() {
-  return (
-    <View style={[s.card, s.skeletonCard]}>
-      <View style={[s.skel, { width: 44, height: 8, marginBottom: 8 }]} />
-      <View style={[s.skel, { width: 100, height: 12, marginBottom: 6 }]} />
-      <View style={[s.skel, { width: 80, height: 9, marginBottom: 10 }]} />
-      <View style={[s.skel, { width: 64, height: 26, borderRadius: radius.sm }]} />
-    </View>
-  );
+  return <ShimmerBox width={CARD} height={270} borderRadius={corner.card} />;
 }
 
 // ── Individual suggestion card ────────────────────────────────────────────────
@@ -125,31 +129,24 @@ function SuggestionCard({ item, request }: { item: CompassRecommendation; reques
     }
   }
 
+  const subtitle = formatCompassSubtitle(item);
+  const Kind = kindIcon(item.type);
   return (
     <View style={s.card}>
       <View style={s.typeRow}>
-        <View style={[s.typeChip, { backgroundColor: meta.bg + '20' }]}>
-          <Text style={[s.typeText, { color: meta.bg }]}>{item.type.replace('_', ' ')}</Text>
+        <View style={s.mark}>
+          <View style={StyleSheet.absoluteFill}><TicketShape width={56} height={40} tilted /></View>
+          <View style={s.over}><Kind size={21} strokeWidth={2.2} color={brand.ink} /></View>
         </View>
-        <View style={{ flex: 1 }} />
-        <HideCardMenu card={fromCompass(item)} label={`Hide or mute from ${title}`} />
+        <Text style={s.kind} numberOfLines={1}>{item.type.replace('_', ' ')}</Text>
+        <HideCardMenu card={fromCompass(item)} label={`Hide or mute from ${title}`} tint={brand.paper} />
       </View>
-      <Text style={s.cardTitle} numberOfLines={2}>{title}</Text>
-      {(() => {
-        const subtitle = formatCompassSubtitle(item);
-        return subtitle ? (
-          <View style={s.cityRow}>
-            <MapPin size={9} color={color.mute} />
-            <Text style={s.cityText} numberOfLines={1}>{subtitle}</Text>
-          </View>
-        ) : null;
-      })()}
-      <View style={s.reasonPill}>
-        <Sparkles size={8} color={color.signal} />
-        <Text style={s.reasonText} numberOfLines={2}>{item.reason}</Text>
-      </View>
+      <Text style={s.cardTitle} numberOfLines={3}>{title}</Text>
+      {subtitle ? <Text style={s.cityText} numberOfLines={2}>{subtitle}</Text> : null}
+      {item.reason ? <Text style={s.reasonText} numberOfLines={3}>{item.reason}</Text> : null}
+      <View style={s.fill} />
       {(followState === 'readFailed' || followState === 'writeFailed') && (
-        <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.cityText}>
+        <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.failed}>
           {followState === 'readFailed' ? 'Couldn’t load follow status.' : 'Couldn’t confirm follow.'}
         </Text>
       )}
@@ -157,12 +154,12 @@ function SuggestionCard({ item, request }: { item: CompassRecommendation; reques
         accessibilityRole="button"
         accessibilityLabel={`${followState === 'loading' ? 'Checking' : meta.label} ${title}`}
         accessibilityState={{ disabled: followState === 'loading', busy: followState === 'loading' }}
-        style={[s.actionBtn, { backgroundColor: meta.bg }]}
+        style={({ pressed }) => [s.actionBtn, meta.quiet && s.actionQuiet, pressed && s.pressed]}
         onPress={handlePress}
         disabled={followState === 'loading'}
       >
-        {meta.icon}
-        <Text style={s.actionText}>{meta.label}</Text>
+        {meta.Icon ? <meta.Icon size={18} strokeWidth={2.4} color={meta.quiet ? brand.paper : brand.ink} /> : <ActivityIndicator size="small" color={brand.paper} />}
+        <Text style={[s.actionText, meta.quiet && s.actionTextQuiet]}>{meta.label}</Text>
       </Pressable>
     </View>
   );
@@ -173,9 +170,8 @@ function SuggestionCard({ item, request }: { item: CompassRecommendation; reques
 function Header({ current }: { current: () => boolean }) {
   return (
     <View style={s.header}>
-      <Sparkles size={12} color={color.signal} />
-      <Text style={s.sectionTitle}>Suggested for You</Text>
-      <Pressable style={s.allBtn} accessibilityRole="button" onPress={() => { if (current()) router.push('/(tabs)/ai'); }} hitSlop={6}>
+      <Text style={s.sectionTitle} accessibilityRole="header">Suggested for You</Text>
+      <Pressable style={({ pressed }) => [s.allBtn, pressed && s.pressed]} accessibilityRole="button" onPress={() => { if (current()) router.push('/(tabs)/ai'); }} hitSlop={6}>
         <Text style={s.allBtnText}>Ask Compass</Text>
       </Pressable>
     </View>
@@ -259,121 +255,29 @@ function OwnerSuggestions({ ownerId, isActive }: { ownerId: string; isActive: ()
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
+const CARD = 244;
+
 const s = StyleSheet.create({
-  container: {
-    marginTop: space.xl,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.lg,
-    paddingBottom: space.sm,
-  },
-  sectionTitle: {
-    ...t.stamp,
-    color: color.ink,
-    fontSize: 12,
-    fontWeight: '700' as const,
-    letterSpacing: 0.3,
-    textTransform: 'uppercase' as const,
-    flex: 1,
-  },
-  allBtn: {
-    backgroundColor: color.signal + '15',
-    borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-  },
-  allBtnText: {
-    ...t.small,
-    color: color.signal,
-    fontSize: 10,
-    fontWeight: '600' as const,
-  },
-  row: {
-    paddingHorizontal: space.lg,
-    gap: space.sm,
-    paddingRight: space.xl,
-  },
-  card: {
-    width: 160,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: space.xs,
-  },
-  skeletonCard: {
-    opacity: 0.5,
-  },
-  skel: {
-    backgroundColor: color.haze,
-    borderRadius: 4,
-  },
-  typeRow: {
-    flexDirection: 'row',
-  },
-  typeChip: {
-    borderRadius: radius.pill,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  typeText: {
-    ...t.small,
-    fontSize: 9,
-    fontWeight: '700' as const,
-    textTransform: 'uppercase' as const,
-    letterSpacing: 0.4,
-  },
-  cardTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 13,
-    lineHeight: 17,
-  },
-  cityRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  cityText: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 10,
-    flex: 1,
-  },
-  reasonPill: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 3,
-    backgroundColor: color.signal + '08',
-    borderRadius: radius.sm,
-    paddingHorizontal: 5,
-    paddingVertical: 4,
-  },
-  reasonText: {
-    ...t.small,
-    color: color.signal,
-    fontSize: 10,
-    fontStyle: 'italic' as const,
-    lineHeight: 13,
-    flex: 1,
-  },
-  actionBtn: {
-    marginTop: 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    borderRadius: radius.sm,
-    paddingVertical: 7,
-  },
-  actionText: {
-    ...t.small,
-    color: color.onInk,
-    fontWeight: '700' as const,
-    fontSize: 11,
-  },
+  pressed: { opacity: 0.92, transform: [{ scale: 0.975 }] },
+  container: { marginTop: 36 },
+  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 20, paddingBottom: 14 },
+  sectionTitle: { ...voice.section, color: brand.ink, flexShrink: 1 },
+  allBtn: { minHeight: 44, justifyContent: 'center', borderRadius: 22, paddingHorizontal: 18, backgroundColor: brand.soft },
+  allBtnText: { ...voice.button, fontSize: 15, color: brand.ink },
+  row: { paddingHorizontal: 16, gap: 12 },
+  card: { width: CARD, minHeight: 270, padding: 18, borderRadius: corner.card, backgroundColor: brand.ink },
+  typeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
+  /** An icon alone does not say whether this is a place or an event. */
+  kind: { flex: 1, minWidth: 0, fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.15, color: brand.onInk, textTransform: 'capitalize' },
+  mark: { width: 56, height: 40, alignItems: 'center', justifyContent: 'center' },
+  over: { zIndex: 1 },
+  cardTitle: { ...voice.card, color: brand.paper },
+  cityText: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.25, color: brand.paper, marginTop: 4 },
+  reasonText: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.onInk, marginTop: 6 },
+  failed: { fontSize: 14.5, lineHeight: 19, fontWeight: '600', letterSpacing: -0.2, color: brand.accent, marginTop: 8 },
+  fill: { flex: 1, minHeight: 14 },
+  actionBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 50, marginTop: 10, borderRadius: 25, paddingHorizontal: 18, backgroundColor: brand.orange },
+  actionQuiet: { backgroundColor: brand.inkLine },
+  actionText: { ...voice.button, color: brand.ink },
+  actionTextQuiet: { color: brand.paper },
 });

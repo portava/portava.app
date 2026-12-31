@@ -14,7 +14,7 @@
  * refusal. This pins what the list does now:
  *
  *   1. `available: false` → no "Add to plan", and the server's own sentence,
- *      "Unavailable — …", under the card;
+ *      "Unavailable. …", under the card;
  *   2. ELIGIBLE / TIGHT (`available: true`) and a card from a server with the
  *      flag OFF (no status keys at all) still offer "Add to plan" — nothing
  *      that was addable stops being addable;
@@ -88,28 +88,28 @@ describe('the served RecommendationStatus reaches the list', () => {
     for (const title of ['Night market', 'Garden walk', 'Museum']) {
       expect(screen.queryByLabelText(`Add ${title} to plan`)).toBeNull();
     }
-    expect(screen.getByText(`Unavailable — ${BLOCKED.statusExplanation}`)).toBeTruthy();
-    expect(screen.getByText(`Unavailable — ${STALE.statusExplanation}`)).toBeTruthy();
-    expect(screen.getByText(`Unavailable — ${EXPIRED.statusExplanation}`)).toBeTruthy();
+    expect(screen.getByText(`Unavailable. ${BLOCKED.statusExplanation}`)).toBeTruthy();
+    expect(screen.getByText(`Unavailable. ${STALE.statusExplanation}`)).toBeTruthy();
+    expect(screen.getByText(`Unavailable. ${EXPIRED.statusExplanation}`)).toBeTruthy();
   });
 
   it('an available card (ELIGIBLE, TIGHT) is still addable', async () => {
     await mount(await served([card('r-ok', 'Lounge', ELIGIBLE), card('r-tight', 'Spa', TIGHT)]));
     expect(screen.getByLabelText('Add Lounge to plan')).toBeTruthy();
     expect(screen.getByLabelText('Add Spa to plan')).toBeTruthy();
-    expect(screen.queryByText(/^Unavailable — /)).toBeNull();
+    expect(screen.queryByText(/^Unavailable\b/)).toBeNull();
   });
 
   it('a card from a server with the status flag OFF (no status keys) is exactly as addable as before', async () => {
     await mount(await served([card('r-legacy', 'Rest area')]));
     expect(screen.getByLabelText('Add Rest area to plan')).toBeTruthy();
-    expect(screen.queryByText(/^Unavailable — /)).toBeNull();
+    expect(screen.queryByText(/^Unavailable\b/)).toBeNull();
   });
 
   it('an unavailable card with no sentence still says it is unavailable, and invents no reason', async () => {
     await mount(await served([card('r-x', 'Rooftop', { status: 'SUPERSEDED', available: false, statusReason: null, statusExplanation: null })]));
     expect(screen.queryByLabelText('Add Rooftop to plan')).toBeNull();
-    expect(screen.getByText('Unavailable — This idea is not available right now.')).toBeTruthy();
+    expect(screen.getByText('Unavailable. This idea is not available right now.')).toBeTruthy();
   });
 
   it('a card already in the plan keeps its "added" mark when it goes unavailable', async () => {

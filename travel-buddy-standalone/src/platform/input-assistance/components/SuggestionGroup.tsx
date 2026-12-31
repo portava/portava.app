@@ -9,7 +9,8 @@ import { View, Text, StyleSheet } from 'react-native';
 import type { InputSuggestion } from '../types/inputSuggestion.ts';
 import { SuggestionList } from './SuggestionList.tsx';
 import type { SuggestionSection } from './suggestionGrouping.ts';
-import { color, space, type as t } from '../../../theme/tokens.ts';
+import { rowLook } from './rowLook.ts';
+import { space } from '../../../theme/tokens.ts';
 
 // Re-export the pure grouping logic (moved to suggestionGrouping.ts so it is
 // node:test-safe) so every existing import site — the barrel, SuggestionOverlay —
@@ -31,8 +32,8 @@ export interface SuggestionGroupProps {
  */
 export function SuggestionSectionHeader({ label }: { label: string }) {
   return (
-    <Text style={styles.header} accessibilityRole="header" numberOfLines={1}>
-      {label.toUpperCase()}
+    <Text style={rowLook.section} accessibilityRole="header" numberOfLines={1}>
+      {label}
     </Text>
   );
 }
@@ -52,15 +53,4 @@ export function SuggestionGroup({ section, onSelect, activeId, renderLeading }: 
   );
 }
 
-const styles = StyleSheet.create({
-  group: {
-    marginBottom: space.sm,
-  },
-  header: {
-    ...t.stamp,
-    color: color.mute,
-    paddingHorizontal: space.md,
-    paddingTop: space.sm,
-    paddingBottom: space.xs,
-  },
-});
+const styles = StyleSheet.create({ group: { marginBottom: space.sm } });

@@ -73,8 +73,6 @@ jest.mock('../../../src/context/FeatureFlagsContext', () => ({ useFeatureFlags: 
 jest.mock('../../../src/hooks/useRentABuddyFlag', () => ({ useRentABuddyFlag: () => ({ enabled: false }) }));
 // NOTE: intentionally exhaustive — isolate unrelated native input.
 jest.mock('../../../src/platform/input-assistance/components/InputAssistanceSettings', () => ({ InputAssistanceSettings: () => null }));
-// NOTE: intentionally exhaustive — isolate the navigation header.
-jest.mock('../../../src/components/ScreenHeader', () => ({ ScreenHeader: () => null }));
 // NOTE: intentionally exhaustive — the language store has its own suite.
 jest.mock('../../../src/context/LanguagePreferenceContext', () => ({ useLanguagePreference: () => mockLanguage }));
 
@@ -207,7 +205,9 @@ it('Connected Features: the language row says its language, and that a new one i
   mockLanguage.updateLanguage.mockReturnValue(new Promise((resolve) => { saved = resolve; }));
   await render(<Connected />);
   await fireEvent.press(await screen.findByRole('button', { name: 'Preferred language', value: { text: 'Same as message settings' }, busy: false }));
-  const french = await screen.findByRole('button', { name: 'French' });
+  // One of several languages, of which one is chosen: said as that, not as a plain button.
+  const french = await screen.findByRole('radio', { name: 'French', checked: false });
+  expect(screen.getByRole('radio', { name: 'Same as message settings', checked: true })).toBeTruthy();
   await act(async () => { void french.props.onClick({ nativeEvent: {}, persist() {}, stopPropagation() {} }); }); // not awaited: the answer is still out
   expect(screen.getByRole('button', { name: 'Preferred language', busy: true })).toBeTruthy();
   await act(async () => { saved({ ok: true }); });

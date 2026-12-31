@@ -19,7 +19,7 @@
 import { fetchOwnedApi } from './ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { validOverlap, type SharedContextProjection } from './passportSharedContext.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { nobodyAnswered, noInCard, noInStatus, type PassportNo } from './passportProjectionAsk.ts';
 
 // ── Shared scaffold ──────────────────────────────────────────────────────────
 
@@ -795,25 +795,33 @@ export function mapProjection(raw: any): PassportProjectionView {
 /** One §29 read. Keep the complete pair-specific seed outside the cacheable view. */
 type ProjectionResult =
   | { ok: true; data: PassportProjectionView; overlap: SharedContextProjection | null }
-  | { ok: false; message: string };
+  | { ok: false; message: string; /** No answer came, so nobody said no. */ unanswered?: true; /** The server said no to this login or for this Passport, and why. */ refused?: PassportNo };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const unverified = { ok: false, message: 'Could not verify this Passport. Try again.' } as const;
+const unanswered = { ...unverified, unanswered: true } as const, refused = (no: PassportNo) => ({ ...unverified, refused: no });
 
 // Resolve the viewer and target once for both Passport Home and Trust.
 // The selector keeps the full wire payload out of the preview cache.
 export async function readPassportProjection<T>(
   userId: string,
   select: (raw: any, overlap: SharedContextProjection | null) => T,
-): Promise<ApiResult<T>> {
+  timeoutMs?: number,
+): Promise<ApiResult<T> | typeof unanswered | ReturnType<typeof refused>> {
   const owner = captureMessagingOwnerRequest();
   const target = userId.trim().toLowerCase();
   if (!owner || !/^@?[a-z0-9_]+$/.test(target) && !uuid.test(target)) return unverified;
+  let json: any;
   try {
-    const res = await fetchOwnedApi(`/api/passport/${encodeURIComponent(target)}/projection`, { owner });
-    if (!res.ok) return unverified;
-    const json = await res.json();
-    const raw = json?.projection;
+    const res = await fetchOwnedApi(`/api/passport/${encodeURIComponent(target)}/projection`, { owner, timeoutMs });
+    // Any answer that is not the Passport is a no, a 503 as well: the account gate gives it when it cannot check.
+    if (!res.ok) { const no = noInStatus(res.status); return no && owner.isCurrent() ? refused(no) : unverified; }
+    json = await res.json();
+  } catch (error) {
+    return owner.isCurrent() && nobodyAnswered(error) ? unanswered : unverified;
+  }
+  try {
+    const raw = json?.projection; if (owner.isCurrent() && raw?.restricted) return refused(noInCard(raw.restricted)); // the closed card: blocked, private or gone
     if (!owner.isCurrent() || typeof raw?.userId !== 'string' || !uuid.test(raw.userId)
       || raw.identity?.userId !== raw.userId || raw.restricted
       || (uuid.test(target) ? target !== raw.userId.toLowerCase() : target.replace(/^@/, '') !== raw.identity.handle?.toLowerCase())
@@ -826,7 +834,7 @@ export async function readPassportProjection<T>(
   }
 }
 
-export async function getPassportProjection(userId: string): Promise<ProjectionResult> {
-  const result = await readPassportProjection(userId, (raw, overlap) => ({ data: mapProjection(raw), overlap }));
+export async function getPassportProjection(userId: string, timeoutMs?: number): Promise<ProjectionResult> {
+  const result = await readPassportProjection(userId, (raw, overlap) => ({ data: mapProjection(raw), overlap }), timeoutMs);
   return result.ok ? { ok: true, ...result.data } : result;
 }

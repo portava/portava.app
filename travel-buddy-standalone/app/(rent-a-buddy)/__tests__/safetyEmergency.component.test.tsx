@@ -133,7 +133,7 @@ it.each([['Flag unpaid cash balance', 'Flagging the unpaid balance…'], ['Flag 
   const dialog = alerts().at(-1)!;
   await choose('Flag it');
   expect(screen.getByText(text)).toBeTruthy();
-  for (const name of ['End booking early', 'Report traveller', 'Flag unpaid cash balance', 'Flag unapproved extra guest']) expect(screen.getByLabelText(name)).toBeDisabled();
+  for (const name of ['End booking early', 'Report traveler', 'Flag unpaid cash balance', 'Flag unapproved extra guest']) expect(screen.getByLabelText(name)).toBeDisabled();
   expect(screen.getByLabelText('Emergency button')).toBeEnabled();
   await choose('Flag it', dialog);
   await pass(15_000);
@@ -143,7 +143,7 @@ it.each([['Flag unpaid cash balance', 'Flagging the unpaid balance…'], ['Flag 
   expect(screen.getByLabelText(label)).toBeEnabled();
 });
 
-it.each([['Report traveller', 'Submit report', 'Sending your report…'], ['End booking early', 'End booking now', 'Ending the booking…']])('%s shows that it is working', async (label, confirm, text) => {
+it.each([['Report traveler', 'Submit report', 'Sending your report…'], ['End booking early', 'End booking now', 'Ending the booking…']])('%s shows that it is working', async (label, confirm, text) => {
   await render(<Safety />); await pass(0);
   await fireEvent.press(screen.getByLabelText(label));
   await fireEvent.press(screen.getAllByText(/unsafe|safety|behaviou?r/i).at(-1)!);

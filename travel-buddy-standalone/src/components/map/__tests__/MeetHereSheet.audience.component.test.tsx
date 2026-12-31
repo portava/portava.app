@@ -127,6 +127,16 @@ describe('what is sent', () => {
 });
 
 describe('what the person is told', () => {
+  // It stood in the empty field, on one line, and the name of the place was cut off at 320.
+  it('the name the meetup gets when none is written stands whole below the field', async () => {
+    await render(<MeetHereSheet target={on('event')} onClose={jest.fn()} />);
+    expect(screen.getByLabelText('Meeting title').props.placeholder).toBe('What’s the plan?');
+    const line = screen.getByText('If you leave this empty, the meeting point is called “Harbour steps”.');
+    expect(line.props.numberOfLines).toBeUndefined();
+    await create();
+    expect(mockCreate.mock.calls[0]![0]).toMatchObject({ title: 'Harbour steps' });
+  });
+
   it.each([
     [{ ok: true, data: { id: 'm1' } }, '/meetup/m1'],
     [{ ok: true, data: null }, '/meetups'],
@@ -279,7 +289,7 @@ describe('an answer that comes when the person is no longer there', () => {
     const view = await render(onMap(PIN));
     await create();
     await answer(LOST);
-    expect(screen.getByText('We don\u2019t know whether it was created. Look under Meetups before you try again.')).toBeTruthy();
+    expect(screen.getByText('We don\u2019t know whether it was created. Look under Meetups before you try again.')).toBeTruthy(); expect(screen.getByRole('alert')).toBeTruthy(); // also for somebody who only hears the sheet
     await create();
     await act(async () => { view.unmount(); });
     await answer(LOST, 1);

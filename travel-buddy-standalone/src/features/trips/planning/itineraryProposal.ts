@@ -209,7 +209,7 @@ export function blockWords(state: Extract<StopState, { kind: 'blocked' }>, zoneH
     case 'no_time': return 'No time in this line. This adds timed stops only.';
     case 'unreadable_time': return 'That time couldn’t be read.';
     case 'skipped_time': return `The clocks skip that time on that day${zoneHint ? ` in ${zoneHint}` : ''}.`;
-    case 'bad_zone': return 'This phone can’t work out times in that place’s time zone.';
+    case 'bad_zone': return 'This device can’t work out times in that place’s time zone.';
     case 'no_days': return state.detail === 'unreadable' ? 'Which day? This trip’s dates couldn’t be read.' : 'Which day? This trip has no dates to choose from.';
   }
 }

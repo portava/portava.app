@@ -169,7 +169,7 @@ jest.mock('../../../src/hooks/useVisualStatusChannel.ts', () => ({
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/lib/visuals/resolveHeaderImage', () => ({
-  resolveHeaderImage: jest.fn().mockReturnValue(null),
+  resolveHeaderImage: jest.fn().mockReturnValue(null), fallbackSlug: () => 'generic-event',
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/lib/visuals/fallbackAssets', () => ({
@@ -228,6 +228,13 @@ function collectAllText(node: any): string[] {
   return (node.children ?? []).flatMap((c: any) => collectAllText(c));
 }
 
+/** The name of the event: a header whose last word is a text of its own, so its label is the whole name. */
+function hasHeader(node: any, name: string): boolean {
+  if (!node || typeof node !== 'object') return false;
+  if (node.props?.accessibilityRole === 'header' && node.props?.accessibilityLabel === name) return true;
+  return (node.children ?? []).some((c: any) => hasHeader(c, name));
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('Event Detail — location dedup fix', () => {
@@ -238,8 +245,7 @@ describe('Event Detail — location dedup fix', () => {
     let tree: any;
     await waitFor(() => {
       tree = toJSON();
-      const texts = collectAllText(tree);
-      expect(texts.some((t) => t.includes('BGC Night Run'))).toBe(true);
+      expect(hasHeader(tree, 'BGC Night Run')).toBe(true);
     }, { timeout: 4000 });
 
     const allTexts = collectAllText(tree);
@@ -298,8 +304,7 @@ describe('Event Detail — location dedup fix', () => {
     let tree: any;
     await waitFor(() => {
       tree = toJSON();
-      const texts = collectAllText(tree);
-      expect(texts.some((t) => t.includes('BGC Night Run'))).toBe(true);
+      expect(hasHeader(tree, 'BGC Night Run')).toBe(true);
     }, { timeout: 4000 });
 
     const allTexts = collectAllText(tree);

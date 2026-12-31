@@ -230,7 +230,7 @@ describe('a trip draft that is still on the phone', () => {
     it('says it in the one notice of a post that waits', async () => {
       const notices = await answered('trip-waits', { visibility: 'public', postStatus: 'pending_location_exit' });
       expect(notices).toHaveLength(1);
-      expect(notices[0]![0]).toBe('Posted — not live yet');
+      expect(notices[0]![0]).toBe('Posted, not live yet');
       expect(notices[0]![1]).toContain('It was already sent as Public, not as Trip only.');
     });
 

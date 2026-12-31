@@ -25,10 +25,12 @@
  *   attending, which is how transport gets booked for six people who are four.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
-import { MapPin, ArrowRight, CloudOff, AlertTriangle } from 'lucide-react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import { ArrowDown, CloudOff, AlertTriangle } from 'lucide-react-native';
+import { formatISODay } from '../../lib/dateTime/formatters.ts';
 
-import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
+import { brand, displayText, voice } from '../../theme/brand.ts';
+import { CardWaiting, tripCard } from '../../features/trips/shared/tripLook.tsx';
 import { fetchTripStructure, type StructureRead, type TripStructure } from '../../features/trips/planning/tripDecisions.ts';
 
 interface Props {
@@ -40,12 +42,14 @@ interface Props {
  *  range — "no dates yet" and "starts and ends at the same unknown instant"
  *  are different, and only the first is true. */
 export function stageDates(startsAt: string | null, endsAt: string | null): string {
-  const d = (iso: string) => iso.slice(0, 10);
-  if (startsAt && endsAt) return `${d(startsAt)} → ${d(endsAt)}`;
+  const d = (iso: string) => formatISODay(iso, undefined, { month: 'short', day: 'numeric' });
+  if (startsAt && endsAt) return `${d(startsAt)} to ${d(endsAt)}`;
   if (startsAt) return `from ${d(startsAt)}`;
   if (endsAt) return `until ${d(endsAt)}`;
   return 'no dates yet';
 }
+
+const firstLarge = (word: string) => word.charAt(0).toUpperCase() + word.slice(1).replace(/_/g, ' ');
 
 function StageRow({ stage, structure }: { stage: TripStructure['stages'][number]; structure: TripStructure }) {
   const outbound = stage.legsFrom
@@ -53,22 +57,22 @@ function StageRow({ stage, structure }: { stage: TripStructure['stages'][number]
     .filter(Boolean);
   return (
     <View style={s.row} testID={`stage-${stage.id}`}>
-      <MapPin size={14} color={color.signal} />
+      <Text style={s.number}>{stage.sequence}</Text>
       <View style={{ flex: 1 }}>
         <Text style={s.title}>
-          {stage.sequence}. {stage.stageType}
-          {stage.state !== 'planned' ? ` · ${stage.state}` : ''}
+          {firstLarge(stage.stageType)}
+          {stage.state !== 'planned' ? `, ${stage.state}` : ''}
         </Text>
         <Text style={s.detail}>
           {stageDates(stage.startsAt, stage.endsAt)}
           {stage.commitmentIds.length > 0
-            ? ` · ${stage.commitmentIds.length} commitment${stage.commitmentIds.length === 1 ? '' : 's'}`
+            ? `. ${stage.commitmentIds.length} commitment${stage.commitmentIds.length === 1 ? '' : 's'}`
             : ''}
         </Text>
         {outbound.map((l) => (
           <View key={l!.id} style={s.legRow}>
-            <ArrowRight size={12} color={color.mute} />
-            <Text style={s.detail}>{l!.legType}</Text>
+            <ArrowDown size={16} strokeWidth={2.4} color={brand.strong} />
+            <Text style={[s.detail, { marginTop: 0 }]}>{firstLarge(l!.legType)}</Text>
           </View>
         ))}
       </View>
@@ -92,9 +96,7 @@ export function TripStageSpineCard({ tripId, load = fetchTripStructure }: Props)
 
   if (read === undefined) {
     return (
-      <View style={s.wrap} testID="trip-spine-loading">
-        <ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} />
-      </View>
+      <CardWaiting testID="trip-spine-loading" />
     );
   }
 
@@ -104,7 +106,7 @@ export function TripStageSpineCard({ tripId, load = fetchTripStructure }: Props)
     return (
       <View style={s.wrap} testID="trip-spine-unavailable">
         <View style={s.row}>
-          <CloudOff size={14} color={color.mute} />
+          <CloudOff size={24} strokeWidth={2.1} color={brand.ink} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>Trip structure unavailable</Text>
             <Text style={s.detail}>
@@ -126,7 +128,7 @@ export function TripStageSpineCard({ tripId, load = fetchTripStructure }: Props)
 
   return (
     <View style={s.wrap} testID="trip-spine-card">
-      <Text style={s.heading}>Stages</Text>
+      <Text accessibilityRole="header" style={s.heading}>Stages</Text>
 
       {st.stages.map((stage) => <StageRow key={stage.id} stage={stage} structure={st} />)}
 
@@ -149,11 +151,11 @@ export function TripStageSpineCard({ tripId, load = fetchTripStructure }: Props)
       {orphanCount > 0 && (
         // Should be impossible; shown BECAUSE it should be impossible.
         <View style={s.row} testID="trip-spine-orphans">
-          <AlertTriangle size={14} color={color.signal} />
+          <AlertTriangle size={24} strokeWidth={2.1} color={brand.strong} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>{orphanCount} item{orphanCount === 1 ? '' : 's'} point somewhere missing</Text>
             <Text style={s.detail}>
-              This should not be possible. Nothing has been hidden — the affected items are still counted above.
+              This should not be possible. Nothing has been hidden. The affected items are still counted above.
             </Text>
           </View>
         </View>
@@ -163,22 +165,12 @@ export function TripStageSpineCard({ tripId, load = fetchTripStructure }: Props)
 }
 
 const s = StyleSheet.create({
-  wrap: {
-    marginHorizontal: space.lg, marginTop: space.md,
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, ...shadow.card,
-    overflow: 'hidden', paddingVertical: space.sm,
-  },
-  heading: {
-    ...t.small, fontWeight: '700', color: color.ink,
-    paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: 2,
-  },
-  row: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: space.sm,
-    paddingHorizontal: space.lg, paddingVertical: space.sm,
-  },
-  legRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
-  detail2: { ...t.stamp, color: color.mute, paddingHorizontal: space.lg, paddingBottom: space.sm },
+  wrap: { ...tripCard.wrap, paddingVertical: 14 },
+  heading: { ...tripCard.heading, ...voice.section },
+  row: tripCard.row,
+  number: { ...displayText(34), color: brand.strong, minWidth: 34, fontVariant: ['tabular-nums'] },
+  legRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
+  title: tripCard.title,
+  detail: tripCard.detail,
+  detail2: { ...tripCard.detail, paddingHorizontal: 20, paddingBottom: 8 },
 });

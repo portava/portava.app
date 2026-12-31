@@ -15,6 +15,8 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockTarget,
   useFocusEffect: (callback: () => unknown) => require('react').useEffect(callback, [callback]),
 }));
+// NOTE: intentionally exhaustive; insets are not under test.
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 // NOTE: the screen's actual role check is exercised against a controlled resolved guard.
 jest.mock('../../../src/hooks/useRequireAdmin', () => ({ useRequireAdmin: () => false }));
 // NOTE: the current session is controlled without creating an auth client.
@@ -30,13 +32,6 @@ jest.mock('../../../src/services/reportedContentRemoval', () => ({
   getContentRemovalContext: jest.fn(), pendingContentRemoval: () => mockPending,
   confirmContentRemoval: jest.fn(), submitContentRemoval: jest.fn(),
 }));
-// NOTE: layout is outside the admin confirmation/recovery state machine being exercised.
-jest.mock('../../../src/components/settings/SettingsUI', () => {
-  const R = require('react'); const { Text, View, Pressable } = require('react-native');
-  return { SettingsScreen: ({ children }: any) => R.createElement(View, null, children),
-    SettingsSection: ({ children }: any) => R.createElement(View, null, children),
-    SettingsRow: ({ title, onPress }: any) => R.createElement(Pressable, { onPress }, R.createElement(Text, null, title)) };
-});
 // NOTE: the destructive prompt's callbacks are exercised explicitly; native Modal timing is independent.
 jest.mock('../../../src/components/ReasonPromptModal', () => ({ ReasonPromptModal: (props: unknown) => { mockPrompt = props; return null; } }));
 

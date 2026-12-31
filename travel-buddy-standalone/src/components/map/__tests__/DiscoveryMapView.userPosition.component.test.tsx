@@ -145,6 +145,16 @@ describe('§6 blue dot — the real map canvas', () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
+  it('has one or two words for it where there is little room, reads them out in full, and says nothing about places that were not asked for', async () => {
+    const map = (over: object) => <DiscoveryMapView fallbackLat={LAT} fallbackLng={LNG} places={[]} onSelectPlace={() => {}} narrow {...over} />;
+    const view = await render(map({ placesError: 'Offline' }));
+    expect(screen.getByText('Not loaded').props.accessibilityLabel).toBe('Places did not load');
+    await view.rerender(map({ placesLoading: true }));
+    expect(screen.getByText('Loading…').props.accessibilityLabel).toBe('Loading places…');
+    await view.rerender(map({ placesAsked: false }));
+    expect(screen.queryByText(/place|load/i)).toBeNull();
+  });
+
   it('draws the viewer with no entities and no places on the map at all', async () => {
     // The whole point of the row: where the viewer is does not depend on how
     // many other objects the projection returned.

@@ -17,21 +17,22 @@
 import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { Sparkles, Check, Pencil, AlertCircle, CircleCheck } from 'lucide-react-native';
-import { color, space, radius, typography } from '../../src/theme/tokens';
+import { Sparkles, Check, CircleCheck } from 'lucide-react-native';
+import { avatar, space, radius } from '../../src/theme/tokens';
+import { brand, voice } from '../../src/theme/brand';
 import { IntelModalScaffold } from '../../src/components/intel/IntelModalScaffold';
-import { SuppressedNotice } from '../../src/components/intel/IntelBits';
+import { IntelTrouble, SuppressedNotice } from '../../src/components/intel/IntelBits';
 import { ClaimConfirmBar } from '../../src/components/intel/ClaimConfirmBar';
 import { OptionPills } from '../../src/components/intel/OptionPills';
-import { TravelButton } from '../../src/components/primitives';
+import { SettingsButton, SettingsNote } from '../../src/components/settings/SettingsUI';
 import { useIntelPrompts } from '../../src/hooks/useIntelPrompts';
 import { proposeClaim, approveClaim, confirmClaim, correctClaim } from '../../src/services/intelCapture';
 import {
   correctionOptionsFor,
   optionToClaimValue,
+  VENUE_QUESTION_SETS,
   type ConfirmStance,
 } from '../../src/lib/intel/contracts';
-import { claimTypeLabel, formatClaimValue } from '../../src/lib/intel/display';
 import { intelWriteErrorCopy } from '../../src/lib/intel/captureErrors';
 
 export default function MomentScreen() {
@@ -78,7 +79,7 @@ export default function MomentScreen() {
       setClaimId(res.claim.id);
       setCanApprove(res.canApprove === true);
       if (res.canApprove !== true) setInReview(true);
-    } else setAuthorError(intelWriteErrorCopy(res, 'propose').message);
+    } else setAuthorError(intelWriteErrorCopy(res, 'send').message);
   }, [observationId]);
 
   const approve = useCallback(async () => {
@@ -104,55 +105,46 @@ export default function MomentScreen() {
       <>
         {observationId ? (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Publish this Moment</Text>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>Show it to other travelers</Text>
             <Text style={styles.sectionBody}>
-              Turn your report{subjectName ? ` at ${subjectName}` : ''} into a structured Moment others can rely on.
-              Propose it, and Rumazi checks it before it goes live.
+              Send in what you reported{subjectName ? ` at ${subjectName}` : ''}.
+              Rumazi checks it before other travelers can see it.
             </Text>
 
             <StepRow
               index={1}
-              title="Propose as a claim"
+              title="Send it to be checked"
               state={claimId ? 'done' : busy === 'propose' ? 'busy' : 'todo'}
             />
             {!claimId ? (
-              <TravelButton
-                label="Propose Moment"
-                variant="primary"
-                icon={<Sparkles size={16} color={color.onInk} />}
+              <SettingsButton
+                label="Send to Rumazi"
+                tone="main"
+                icon={Sparkles} busy={busy === 'propose'} disabled={busy !== null}
                 onPress={propose}
               />
             ) : null}
 
             <StepRow
               index={2}
-              title={inReview ? 'Waiting for a reviewer' : canApprove ? 'Approve & make it live' : 'Rumazi makes it live'}
+              title={inReview ? 'Waiting to be checked' : canApprove ? 'Check it and publish it' : 'Rumazi checks it'}
               state={approved ? 'done' : inReview ? 'blocked' : busy === 'approve' ? 'busy' : claimId ? 'todo' : 'blocked'}
             />
             {inReview ? (
-              <View style={styles.reviewBanner} testID="intel-moment-in-review">
-                <Text style={styles.reviewBannerText}>
-                  Proposed. A Rumazi reviewer makes Moments live — you don’t need to do anything else. Your report
-                  already counts toward this place’s live picture.
-                </Text>
-              </View>
+              <SettingsNote tone="on" testID="intel-moment-in-review">
+                Sent. Other travelers only see it if Rumazi approves it. You don’t need to do anything else. Your report already counts toward what Rumazi says about this place right now.
+              </SettingsNote>
             ) : null}
             {claimId && canApprove && !approved && !inReview ? (
-              <TravelButton label="Approve & publish" variant="primary" icon={<Check size={16} color={color.onInk} />} onPress={approve} />
+              <SettingsButton label="Approve and publish" tone="main" icon={Check} busy={busy === 'approve'} disabled={busy !== null} onPress={approve} />
             ) : null}
 
             {approved ? (
-              <View style={styles.doneBanner}>
-                <CircleCheck size={16} color={color.success} />
-                <Text style={styles.doneBannerText}>Moment is live. Others can now confirm or correct it.</Text>
-              </View>
+              <SettingsNote tone="on" icon={CircleCheck}>Published. Other travelers can now see it, and say if it is still true or correct it.</SettingsNote>
             ) : null}
 
             {authorError ? (
-              <View style={styles.errorRow}>
-                <AlertCircle size={13} color={color.signal} />
-                <Text style={styles.errorText}>{authorError}</Text>
-              </View>
+              <IntelTrouble>{authorError}</IntelTrouble>
             ) : null}
           </View>
         ) : null}
@@ -168,7 +160,7 @@ export default function MomentScreen() {
   }
 
   return (
-    <IntelModalScaffold title="Structured Moment" subtitle={subjectName ?? undefined}>
+    <IntelModalScaffold big title="Share what you saw" subtitle={subjectName ?? undefined}>
       {body}
     </IntelModalScaffold>
   );
@@ -176,13 +168,12 @@ export default function MomentScreen() {
 
 // ── Steps ─────────────────────────────────────────────────────────────────────
 function StepRow({ index, title, state }: { index: number; title: string; state: 'todo' | 'busy' | 'done' | 'blocked' }) {
-  const tint = state === 'done' ? color.success : state === 'blocked' ? color.mute : color.ink;
   return (
     <View style={styles.stepRow}>
-      <View style={[styles.stepBadge, { borderColor: tint }]}>
-        {state === 'done' ? <Check size={13} color={color.success} /> : <Text style={[styles.stepIndex, { color: tint }]}>{index}</Text>}
+      <View style={[styles.stepBadge, state === 'done' ? styles.stepDone : state === 'blocked' && styles.stepBlocked]}>
+        {state === 'done' ? <Check size={20} strokeWidth={2.8} color={brand.paper} /> : <Text style={[styles.stepIndex, state === 'blocked' && styles.stepQuiet]}>{index}</Text>}
       </View>
-      <Text style={[styles.stepTitle, state === 'blocked' && { color: color.mute }]}>{title}</Text>
+      <Text style={[styles.stepTitle, state === 'blocked' && styles.stepQuiet]}>{title}</Text>
     </View>
   );
 }
@@ -200,30 +191,27 @@ function ConfirmSection({ claimId }: { claimId: string }) {
       const res = await confirmClaim(claimId, stance);
       setBusy(null);
       if (res.ok || res.stance) setSelected(res.stance ?? stance); // a first answer that stands stays marked
-      if (!res.ok) setError(intelWriteErrorCopy(res, 'record').message);
+      if (!res.ok) setError(intelWriteErrorCopy(res, 'send').message);
     },
     [claimId],
   );
 
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Is this still true?</Text>
-      <Text style={styles.sectionBody}>Your independent take helps confirm — or contest — what others reported.</Text>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>Is this still true?</Text>
+      <Text style={styles.sectionBody}>Say what you see yourself. It shows if what others reported still holds.</Text>
       <ClaimConfirmBar onConfirm={onConfirm} busy={busy} selected={selected} />
-      {selected && !error ? <Text style={styles.confirmedNote}>Recorded. Thanks for keeping it honest.</Text> : null}
+      {selected && !error ? <Text style={styles.confirmedNote}>Your answer is in. Thank you.</Text> : null}
       {error ? (
-        <View style={styles.errorRow}>
-          <AlertCircle size={13} color={color.signal} />
-          <Text style={styles.errorText}>{error}</Text>
-        </View>
+        <IntelTrouble>{error}</IntelTrouble>
       ) : null}
     </View>
   );
 }
 
-// ── Correction ────────────────────────────────────────────────────────────────
+const ASKED: Record<string, [id: string, question: string]> = { 'crowd.level': ['arrival', 'How busy is it now?'], 'crowd.trajectory': ['inside', 'Is it getting busier or quieter?'], 'queue.wait': ['entrance', 'How long is the line now?'], 'access.walk_in': ['walkin', 'What happens if you walk in without a booking?'], 'music.current': ['music', 'What is playing now?'] }; // ── Correction ── (the answers are named as they were when the question was first asked)
 function CorrectionSection({ claimId, subjectId, claimType }: { claimId: string; subjectId?: string; claimType?: string }) {
-  const options = claimType ? correctionOptionsFor(claimType) : null;
+  const options = claimType ? correctionOptionsFor(claimType) : null, [askedAs, question] = (options && ASKED[claimType!]) || ['', 'What is it like now?'], nameOf = VENUE_QUESTION_SETS.nightlife.arrival.find((q) => q.id === askedAs)?.labelFor ?? ((o: string) => o.charAt(0).toUpperCase() + o.slice(1));
   const [busyOption, setBusyOption] = useState<string | null>(null);
   const [corrected, setCorrected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -233,7 +221,7 @@ function CorrectionSection({ claimId, subjectId, claimType }: { claimId: string;
       if (!subjectId || !claimType) return;
       const value = optionToClaimValue(claimType, option);
       if (!value) {
-        setError('That option can’t be applied here.');
+        setError('That answer doesn’t fit here. Choose another one.');
         return;
       }
       setError(null);
@@ -249,78 +237,44 @@ function CorrectionSection({ claimId, subjectId, claimType }: { claimId: string;
   if (!claimType || !options) {
     return (
       <View style={styles.section}>
-        <View style={styles.sectionTitleRow}>
-          <Pencil size={16} color={color.mute} />
-          <Text style={styles.sectionTitle}>Suggest a correction</Text>
-        </View>
-        <Text style={styles.sectionBody}>Corrections for this kind of claim aren’t available yet.</Text>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>Suggest a correction</Text>
+        <Text style={styles.sectionBody}>A report like this can’t be corrected here yet.</Text>
       </View>
     );
   }
 
   return (
     <View style={styles.section}>
-      <View style={styles.sectionTitleRow}>
-        <Pencil size={16} color={color.mute} />
-        <Text style={styles.sectionTitle}>Suggest a correction</Text>
-      </View>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>Suggest a correction</Text>
       <Text style={styles.sectionBody}>
-        What’s the {claimTypeLabel(claimType).toLowerCase()} actually like now? Your report supersedes the old one.
+        {question} Your answer replaces the old report.
       </Text>
       {!subjectId ? (
-        <Text style={styles.plannedNote}>Open from a place to submit a correction.</Text>
+        <Text style={styles.plannedNote}>Open this from the page of the place to correct it.</Text>
       ) : (
-        <OptionPills options={options} onSelect={onCorrect} busyOption={busyOption} selectedOption={corrected} testIDPrefix="intel-correct" />
+        <OptionPills options={options} onSelect={onCorrect} busyOption={busyOption} selectedOption={corrected} labelFor={nameOf} testIDPrefix="intel-correct" />
       )}
       {corrected ? (
-        <Text style={styles.confirmedNote}>Correction sent: {formatClaimValue(claimType, optionToClaimValue(claimType, corrected) ?? {})}.</Text>
+        <Text style={styles.confirmedNote}>Correction sent: {nameOf(corrected)}.</Text>
       ) : null}
       {error ? (
-        <View style={styles.errorRow}>
-          <AlertCircle size={13} color={color.signal} />
-          <Text style={styles.errorText}>{error}</Text>
-        </View>
+        <IntelTrouble>{error}</IntelTrouble>
       ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  section: {
-    gap: space.md,
-    padding: space.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  sectionTitle: { ...typography.sectionTitle, color: color.ink },
-  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  sectionBody: { ...typography.caption, color: color.mute, lineHeight: 19 },
-  stepRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  stepBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 999,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepIndex: { ...typography.button },
-  stepTitle: { ...typography.body, color: color.ink },
-  doneBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: space.md,
-    borderRadius: radius.sm,
-    backgroundColor: color.success + '14',
-  },
-  doneBannerText: { ...typography.caption, color: color.success, flexShrink: 1 },
-  reviewBanner: { padding: space.md, borderRadius: radius.sm, backgroundColor: color.haze },
-  reviewBannerText: { ...typography.caption, color: color.ink, lineHeight: 19 },
-  confirmedNote: { ...typography.caption, color: color.success },
-  plannedNote: { ...typography.caption, color: color.mute, fontStyle: 'italic' },
-  errorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  errorText: { ...typography.caption, color: color.signal },
+  section: { gap: space.lg, marginBottom: space.lg },
+  sectionTitle: { ...voice.section, color: brand.ink },
+  sectionBody: { fontSize: 17, lineHeight: 25, letterSpacing: -0.2, color: brand.secondary, marginTop: -space.sm },
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
+  stepBadge: { width: avatar.s40, height: avatar.s40, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.orange },
+  stepDone: { backgroundColor: brand.ink },
+  stepBlocked: { backgroundColor: brand.soft },
+  stepIndex: { fontSize: 19, lineHeight: 24, fontWeight: '900', letterSpacing: -0.4, fontVariant: ['tabular-nums'], color: brand.ink },
+  stepTitle: { flex: 1, fontSize: 20, lineHeight: 26, fontWeight: '700', letterSpacing: -0.5, color: brand.ink },
+  stepQuiet: { color: brand.secondary },
+  confirmedNote: { fontSize: 17, lineHeight: 24, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  plannedNote: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.secondary },
 });

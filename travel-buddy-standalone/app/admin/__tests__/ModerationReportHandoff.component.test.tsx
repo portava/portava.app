@@ -459,9 +459,10 @@ describe('TV-4a report handoff — queue, real wrappers and mocked HTTP', () => 
     mockParams = { reportId: REPORT_ONE, userId: USER_ONE };
     await render(<UserModerationScreen />);
     await screen.findByText('Access unknown');
-    expect(screen.getByText('test warning')).toBeTruthy();
-    expect(screen.getByText('test report · open')).toBeTruthy();
-    expect(screen.getByText('restricted_activity')).toBeTruthy();
+    expect(screen.getByText('Test warning')).toBeTruthy();
+    expect(screen.getByText('Test report')).toBeTruthy();
+    expect(screen.getByText('Open')).toBeTruthy();
+    expect(screen.getByText('Restricted activity')).toBeTruthy();
   });
 
   it.each([
@@ -709,7 +710,7 @@ describe('the administrator reads their own account', () => {
     expect(screen.getByText('No measures on this account.')).toBeTruthy();
     respond = own([action]);
     await searchUser('first');
-    expect(await screen.findByText('message limit')).toBeTruthy();
+    expect(await screen.findByText('Message limit')).toBeTruthy();
     expect(screen.queryByText('No measures on this account.')).toBeNull();
   });
 });

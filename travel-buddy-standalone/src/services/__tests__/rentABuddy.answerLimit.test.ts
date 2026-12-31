@@ -81,7 +81,7 @@ const changes: Array<[string, number, () => Promise<{ ok: boolean }>]> = [
 for (const [name, ms, run] of changes) it(`a change ends after ${ms / 1000} seconds as "may have been made": ${name}`, async () => {
   const r = await endsAt(ms, run) as { ok: boolean; error?: string };
   assert.deepEqual([r.ok, r.error, noReply(r as never)], [false, 'no_answer', true]);
-  assert.match(changeNotice(r as never, 'Error').join(': '), /^No reply yet: .*may or may not/);
+  assert.match(changeNotice(r as never, 'There was a problem').join(': '), /^No reply yet: .*may or may not/);
 });
 
 it('ending a session early for safety does not wait half a minute', async () => {

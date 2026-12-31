@@ -13,13 +13,13 @@
  *
  * Nothing here is computed: every value is the server's, and every "we don't
  * know" is said. A re-entry report never relaxes the deadline — the countdown
- * above stays the certified one. Text colours: `ink` / `mute` / `warn` on
- * `paperRaised`.
+ * above stays the certified one.
  */
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Plane } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { lay } from './layoverKit.tsx';
 import { fmtClock } from './layoverFormat.ts';
 import { describeRecordedFlight } from './layoverRecordedFlight.ts';
 import type { LayoverReentryContext, LayoverDepartureFlightRead, LayoverReentrySecurity } from '../../services/layover.ts';
@@ -70,8 +70,8 @@ export function LayoverReentryCard({ reentry, timezone, nowMs }: {
   return (
     <View style={styles.card} testID="layover-reentry-card">
       <View style={styles.head}>
-        <Plane size={16} color={color.ink} />
-        <Text style={styles.title}>Back at the airport — your gate</Text>
+        <Plane size={26} strokeWidth={2.2} color={brand.ink} />
+        <Text style={styles.title}>Back at the airport: your gate</Text>
       </View>
       <Text style={styles.mute} testID="layover-reentry-reported">
         You checked in at {fmtClock(reentry.reportedAt, timezone)}. City suggestions are paused; this was refreshed at {fmtClock(reentry.refreshedAt, timezone)}.
@@ -84,10 +84,10 @@ export function LayoverReentryCard({ reentry, timezone, nowMs }: {
 }
 
 const styles = StyleSheet.create({
-  card:  { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.sm },
-  head:  { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title: { ...t.bodyStrong, color: color.ink, flex: 1 },
-  line:  { ...t.small, color: color.ink },
-  mute:  { ...t.small, color: color.mute },
-  stale: { ...t.small, color: color.warn, fontWeight: '700' },
+  card:  { ...lay.tint, marginBottom: 14 }, // the question "Can I leave?" follows on the same ink
+  head:  lay.head,
+  title: lay.title,
+  line:  lay.lead,
+  mute:  lay.quiet,
+  stale: lay.warn,
 });

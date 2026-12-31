@@ -8,6 +8,7 @@ import { Alert } from 'react-native';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import MemoryDetailScreen from '../[id].tsx';
 import { router } from 'expo-router';
+import { clearPostAuthRedirect, getPostAuthRedirect } from '../../../src/lib/postAuthRedirect.ts';
 import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 import { seedObservedOwnerSession, disposeObservedOwnerSession, observedOwnerAccessToken } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
 
@@ -136,6 +137,15 @@ describe.each(opened)('opened %s', (how) => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Go back' }));
     expect(mockStack).toEqual(after);
+  });
+
+  it('a signed-out visitor can sign in, and comes back to this Memory', async () => {
+    mockUser = '';
+    await render(<MemoryDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Sign in' }));
+    expect(jest.mocked(router.replace).mock.calls).toEqual([['/(auth)/sign-in']]);
+    expect(getPostAuthRedirect()).toBe(HERE);
+    clearPostAuthRedirect();
   });
 
   it.each([['missing or withdrawn', 404], ['temporarily unreadable', 503]])('a %s Memory can be left', async (_name, status) => {

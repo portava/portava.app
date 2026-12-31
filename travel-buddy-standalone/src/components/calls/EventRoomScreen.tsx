@@ -13,11 +13,12 @@ import {
   Pressable, Alert,
 } from 'react-native';
 import { AboveSheets } from '../AboveSheets.tsx';
-import { CallAvatar } from './CallAvatar.tsx';
+import { CallAvatar } from './CallAvatar.tsx'; import { FrontStatusBar } from '../ui/FrontStatusBar.tsx';
 import { Hand, MicOff } from 'lucide-react-native';
+import { brand } from '../../theme/brand.ts'; import { avatar } from '../../theme/tokens.ts';
 import type { CallPhase } from '../../context/CallContext.tsx';
 import type { CallParticipantDto } from '../../services/calls.ts';
-import { CallControls } from './CallControls.tsx';
+import { CallControls } from './CallControls.tsx'; import { CALL, call } from './callLook.ts';
 
 function fmtElapsed(sec: number): string {
   const m = Math.floor(sec / 60), s = sec % 60;
@@ -98,65 +99,65 @@ export function EventRoomScreen({
 
   return (
     <AboveSheets visible={visible} animationType="slide" onRequestClose={onMinimize}>
-      <View style={s.root}>
-        <View style={s.top}>
-          <Text style={s.title}>Live Voice Room</Text>
-          <Text style={s.count}>{listenerCount} listening</Text>
-          <View style={s.statusRow}>
+      <View style={call.root}><FrontStatusBar style="light" />
+        <View style={[call.column, s.top]}>
+          <Text style={call.room} accessibilityRole="header">Live Voice Room</Text>
+          <Text style={call.quiet}>{listenerCount} listening</Text>
+          <View style={call.statusRow}>
             {(phase === 'connecting' || phase === 'reconnecting') ? (
-              <ActivityIndicator size="small" color="#D1D5DB" />
+              <ActivityIndicator size="small" color={CALL.words} />
             ) : null}
-            <Text style={s.status} accessibilityLiveRegion="polite">{roomPending ? 'Confirming room change…' : statusLine}</Text>
+            <Text style={call.status} accessibilityLiveRegion="polite">{roomPending ? 'Confirming room change…' : statusLine}</Text>
           </View>
         </View>
 
         <SectionList
           sections={sections}
           keyExtractor={(p) => p.userId}
-          style={s.list}
-          contentContainerStyle={s.listContent}
+          style={call.list}
+          contentContainerStyle={[call.column, call.listContent]}
           renderSectionHeader={({ section }) => (
-            <Text style={s.sectionHeader}>{section.title}</Text>
+            <Text style={s.sectionHeader} accessibilityRole="header">{section.title}</Text>
           )}
           renderItem={({ item }) => {
             const isSpeaking = speaking.has(item.userId);
             const hasHand = !!item.handRaisedAt;
             return (
               <Pressable
-                style={s.row}
+                style={({ pressed }) => [call.person, pressed && call.pressed]}
                 disabled={!canModerate || waiting || item.userId === myUserId}
                 onLongPress={() => openModeration(item)}
                 onPress={() => openModeration(item)}
                 accessibilityRole={canModerate ? 'button' : undefined}
                 accessibilityLabel={`${participantLabel(item)}${hasHand ? ', hand raised' : ''}${isSpeaking ? ', speaking' : ''}`}
               >
-                <View style={[s.avatarWrap, isSpeaking && s.avatarSpeaking]}>
-                  <CallAvatar uri={item.avatarUrl} name={participantLabel(item)} size={46} initialsSize={16} />
+                <View style={[call.ring, isSpeaking && call.ringOn]}>
+                  <CallAvatar uri={item.avatarUrl} name={participantLabel(item)} size={52} initialsSize={18} />
                 </View>
-                <Text style={s.rowName} numberOfLines={1}>{participantLabel(item)}</Text>
-                {hasHand ? <Hand size={16} color="#FBBF24" /> : null}
-                {isSpeaking ? <Text style={s.speakingTag}>Speaking</Text> : null}
+                <Text style={call.personName} numberOfLines={1}>{participantLabel(item)}</Text>
+                {hasHand ? <View style={s.hand}><Hand size={18} strokeWidth={2.3} color={brand.ink} /></View> : null}
+                {isSpeaking ? <Text style={call.speaking}>Speaking</Text> : null}
               </Pressable>
             );
           }}
-          ListEmptyComponent={<Text style={s.empty}>Connecting to the room…</Text>}
+          ListEmptyComponent={<Text style={call.empty}>Connecting to the room…</Text>}
         />
 
         {isListener ? (
           <View style={s.listenerBar}>
             <View style={s.listenerNote}>
-              <MicOff size={14} color="#9CA3AF" />
+              <MicOff size={18} strokeWidth={2.2} color={CALL.quiet} />
               <Text style={s.listenerNoteText}>You're listening</Text>
             </View>
             <Pressable
-              style={[s.handBtn, handRaised && s.handBtnActive]}
+              style={({ pressed }) => [s.handBtn, handRaised && s.handBtnActive, pressed && call.pressed]}
               onPress={onToggleHand}
               disabled={waiting}
               accessibilityState={{ busy: roomPending, disabled: waiting }}
               accessibilityRole="button"
               accessibilityLabel={handRaised ? 'Lower hand' : 'Raise hand'}
             >
-              <Hand size={17} color={handRaised ? '#101828' : '#FBBF24'} />
+              <Hand size={19} strokeWidth={2.3} color={handRaised ? brand.ink : CALL.words} />
               <Text style={[s.handText, handRaised && s.handTextActive]}>
                 {handRaised ? 'Lower hand' : 'Raise hand'}
               </Text>
@@ -170,7 +171,7 @@ export function EventRoomScreen({
         ))}
         {canModerate ? (
           <Pressable
-            style={s.endRoomBtn}
+            style={({ pressed }) => [s.endRoomBtn, pressed && call.pressed]}
             disabled={waiting}
             accessibilityState={{ busy: roomPending, disabled: waiting }}
             onPress={() => {
@@ -205,49 +206,24 @@ export function EventRoomScreen({
 }
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1, backgroundColor: '#101828',
-    justifyContent: 'space-between', paddingTop: 84, paddingBottom: 46,
-  },
-  top: { alignItems: 'center', gap: 4 },
-  title: { fontSize: 24, fontWeight: '800', color: '#fff' },
-  count: { fontSize: 14.5, color: '#9CA3AF', fontWeight: '600' },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 24 },
-  status: { fontSize: 15, color: '#D1D5DB', fontVariant: ['tabular-nums'] },
-  list: { flex: 1, marginTop: 18 },
-  listContent: { paddingHorizontal: 24, gap: 14 },
-  sectionHeader: {
-    fontSize: 12.5, fontWeight: '800', color: '#6B7280',
-    textTransform: 'uppercase', letterSpacing: 0.6, marginTop: 10,
-  },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatarWrap: { borderRadius: 27, borderWidth: 2, borderColor: 'transparent', padding: 2 },
-  avatarSpeaking: { borderColor: '#34D399' },
-  rowName: { flex: 1, fontSize: 16, fontWeight: '600', color: '#F3F4F6' },
-  speakingTag: { fontSize: 12, fontWeight: '700', color: '#34D399' },
-  empty: { textAlign: 'center', color: '#6B7280', fontSize: 14, marginTop: 30 },
-  listenerBar: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 24, marginBottom: 10,
-  },
-  listenerNote: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  listenerNoteText: { fontSize: 13, color: '#9CA3AF', fontWeight: '600' },
-  handBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    borderWidth: 1.5, borderColor: '#FBBF24', borderRadius: 22,
-    paddingHorizontal: 16, paddingVertical: 9,
-  },
-  handBtnActive: { backgroundColor: '#FBBF24' },
-  handText: { fontSize: 14.5, fontWeight: '700', color: '#FBBF24' },
-  handTextActive: { color: '#101828' },
-  endRoomBtn: { alignSelf: 'center', marginBottom: 8, paddingVertical: 8, paddingHorizontal: 16 },
-  endRoomText: { fontSize: 14, fontWeight: '700', color: '#F87171' },
+  top: { gap: 4, paddingHorizontal: 24 },
+  sectionHeader: { fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.45, color: CALL.quiet, marginTop: 14, marginBottom: 2 },
+  hand: { width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: CALL.words },
+  listenerBar: { ...StyleSheet.flatten(call.column), flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 24, marginBottom: 6 },
+  listenerNote: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  listenerNoteText: { ...StyleSheet.flatten(call.quiet), fontSize: 16, lineHeight: 21, flexShrink: 1 },
+  handBtn: { minHeight: 48, borderRadius: 24, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, backgroundColor: CALL.step },
+  handBtnActive: { backgroundColor: CALL.words },
+  handText: { fontSize: 16, lineHeight: 20, fontWeight: '700', letterSpacing: -0.3, color: CALL.words },
+  handTextActive: { color: brand.ink },
+  endRoomBtn: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 20 },
+  endRoomText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: CALL.warn, textAlign: 'center' },
 });
 
 /** The server refuses the removed person already. This repeats only the disconnection it could not confirm. */
 function RetryRemoval({ person, busy, disabled, onPress }: { person: string; busy: boolean; disabled: boolean; onPress: () => void }) {
   return (
-    <Pressable style={s.endRoomBtn} disabled={disabled} accessibilityState={{ busy, disabled }} onPress={onPress}
+    <Pressable style={({ pressed }) => [s.endRoomBtn, pressed && call.pressed]} disabled={disabled} accessibilityState={{ busy, disabled }} onPress={onPress}
       accessibilityRole="button" accessibilityLabel={`Disconnect ${person} again`}>
       <Text style={s.endRoomText}>{`${person} may still be connected. Disconnect again`}</Text>
     </Pressable>

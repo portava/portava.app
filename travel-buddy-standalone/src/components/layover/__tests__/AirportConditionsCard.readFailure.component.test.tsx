@@ -66,7 +66,7 @@ function expectUnavailable() {
 }
 
 function expectAirport(airportRef = 'AIRPORT-A') {
-  expect(screen.getByText(`What other travellers are reporting at ${airportRef}, and your chance to add to it.`)).toBeTruthy();
+  expect(screen.getByText(`What other travelers are reporting at ${airportRef}, and your chance to add to it.`)).toBeTruthy();
   expect(screen.queryByText(unavailable)).toBeNull();
 }
 
@@ -137,9 +137,9 @@ describe('AirportConditionsCard real-service read failures', () => {
     fetchMock.mockResolvedValueOnce(response(data));
     await render(<AirportConditionsCard sessionId="session-a" />);
     expect(screen.getByText('37 min')).toBeTruthy();
-    expect(screen.getByText('2 travellers · low confidence')).toBeTruthy();
-    expect(screen.getByText('Reports disagree — the more cautious one is shown.')).toBeTruthy();
-    expect(screen.getByText(/1 traveller has reported/)).toBeTruthy();
+    expect(screen.getByText('2 travelers · low confidence')).toBeTruthy();
+    expect(screen.getByText('Reports disagree. The more cautious one is shown.')).toBeTruthy();
+    expect(screen.getByText(/1 traveler has reported/)).toBeTruthy();
     expect(screen.getAllByText('No reading yet.')).toHaveLength(1);
   });
 
@@ -149,7 +149,7 @@ describe('AirportConditionsCard real-service read failures', () => {
     const view = await render(<AirportConditionsCard sessionId="session-a" />);
     expectAirport();
     await view.rerender(<AirportConditionsCard sessionId="session-a" refreshKey={1} />);
-    const oldAirport = Boolean(screen.queryByText(/What other travellers are reporting at AIRPORT-A/));
+    const oldAirport = Boolean(screen.queryByText(/What other travelers are reporting at AIRPORT-A/));
     await act(async () => pending.reject(new Error('offline refresh')));
     expect(oldAirport).toBe(false);
     expectUnavailable();
@@ -297,7 +297,7 @@ describe('AirportConditionsCard accepted reports and submission tokens', () => {
     fetchMock.mockResolvedValueOnce(response());
     await fireEvent.press(screen.getByLabelText(retry));
     expectAirport();
-    expect(screen.getByText(duplicate ? 'Already recorded — thank you.' : 'Thank you — your report is in.')).toBeTruthy();
+    expect(screen.getByText(duplicate ? 'Already recorded. Thank you.' : 'Thank you. Your report is in.')).toBeTruthy();
     expect(screen.getByLabelText(reportChoice)).toBeEnabled();
     expect(postedReports()).toHaveLength(1);
     fetchMock.mockResolvedValueOnce(response({ duplicate: false })).mockResolvedValueOnce(response());
@@ -313,7 +313,7 @@ describe('AirportConditionsCard accepted reports and submission tokens', () => {
     else fetchMock.mockResolvedValueOnce(response({ message: 'Report refused.' }, 429));
     const view = await render(<AirportConditionsCard sessionId="session-a" />);
     await fireEvent.press(screen.getByLabelText(reportChoice));
-    expect(screen.getByText(failure === 'offline' ? 'Your report could not be sent. Please try again.' : 'Report refused.')).toBeTruthy();
+    expect(screen.getByText(failure === 'offline' ? 'We got no answer, so we do not know whether your report arrived. Please try again: it counts only once.' : 'Report refused.')).toBeTruthy();
     expect(screen.getByLabelText(reportChoice)).toBeEnabled();
     const firstToken = postedReports()[0].body.submissionToken;
     fetchMock.mockResolvedValueOnce(response({}, 503));
@@ -325,7 +325,7 @@ describe('AirportConditionsCard accepted reports and submission tokens', () => {
     fetchMock.mockResolvedValueOnce(response({ duplicate: true })).mockResolvedValueOnce(response());
     await fireEvent.press(screen.getByLabelText(reportChoice));
     expect(postedReports()[1].body.submissionToken).toBe(firstToken);
-    expect(screen.getByText('Already recorded — thank you.')).toBeTruthy();
+    expect(screen.getByText('Already recorded. Thank you.')).toBeTruthy();
   });
 
   it('different report choices do not share a refused-intent token', async () => {

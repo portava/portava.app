@@ -16,9 +16,10 @@
  * suggestions is an error with a retry, never "no suggestions".
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../ui/Modal.tsx';
-import { Play, CheckCircle, MapPin, ThumbsUp, Clock, Calendar, UserX, MessageSquare } from 'lucide-react-native';
-import { color, space, radius, type as t, layout } from '../../theme/tokens.ts';
+import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator, useWindowDimensions } from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../ui/Modal.tsx';
+import { Play, CheckCircle, MapPin, ThumbsUp, Clock, Calendar, UserX, MessageSquare, type LucideIcon } from 'lucide-react-native';
+import { color } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
 import {
   startBooking,
   completeBooking,
@@ -41,6 +42,9 @@ import { RabGateRefusalState } from './RabGateRefusalState.tsx';
 import { GlobalCalendarPicker } from '../selectors/GlobalCalendarPicker.tsx';
 import { GlobalTimePicker } from '../selectors/GlobalTimePicker.tsx';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
+import { SheetButton, SheetEnd, SheetHandle, SheetHeader, sheetLook } from '../ui/SheetParts.tsx';
+import { SettingsButton, fieldBox } from '../settings/SettingsUI.tsx';
+import { PAD, Section, Words } from './BookingKit.tsx';
 
 type Failure = { ok: false; error: string; gate?: string; transportFailed?: boolean; httpStatus?: number };
 
@@ -57,18 +61,22 @@ function SuggestTimeModal({ visible, onClose, onSend }: {
   const ready = date.length > 0 || time.length > 0;
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={m.overlay}>
-        <View style={m.sheet}>
-          <Text style={m.title}>Suggest another time</Text>
-          <Text style={m.sub}>The other side sees your suggestion on this booking and can accept or decline it. Nothing changes until they accept.</Text>
-          <Pressable accessibilityRole="button" style={m.field} onPress={() => setShowDate(true)} testID="suggest-date">
-            <Calendar size={14} color={date ? color.ink : color.mute} />
-            <Text style={{ color: date ? color.ink : color.mute }}>{date || 'New date (optional)'}</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" style={m.field} onPress={() => setShowTime(true)} testID="suggest-time">
-            <Clock size={14} color={time ? color.ink : color.mute} />
-            <Text style={{ color: time ? color.ink : color.mute }}>{time || 'New start time (optional)'}</Text>
-          </Pressable>
+      <View style={sheetLook.scrimAround}>
+        <View style={sheetLook.page}>
+          <SheetHandle />
+          <SheetHeader title="Suggest another time" />
+          <View style={m.body}>
+          <Words>The other side sees your suggestion on this booking and can accept or decline it. Nothing changes until they accept.</Words>
+          <View style={m.pair}>
+            <Pressable accessibilityRole="button" style={({ pressed }) => [m.pick, pressed && p.pressed]} onPress={() => setShowDate(true)} testID="suggest-date">
+              <Calendar size={22} strokeWidth={2.3} color={brand.ink} />
+              <Text style={[m.pickText, !date && m.pickOpen]}>{date || 'New date (optional)'}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" style={({ pressed }) => [m.pick, pressed && p.pressed]} onPress={() => setShowTime(true)} testID="suggest-time">
+              <Clock size={22} strokeWidth={2.3} color={brand.ink} />
+              <Text style={[m.pickText, !time && m.pickOpen]}>{time || 'New start time (optional)'}</Text>
+            </Pressable>
+          </View>
           <GlobalCalendarPicker
             visible={showDate}
             mode="single"
@@ -86,16 +94,12 @@ function SuggestTimeModal({ visible, onClose, onSend }: {
             onClose={() => setShowTime(false)}
           />
           <View style={m.actions}>
-            <Pressable accessibilityRole="button" style={m.cancel} onPress={onClose}><Text style={m.cancelText}>Never mind</Text></Pressable>
-            <Pressable accessibilityRole="button"
-              style={[m.send, !ready && { opacity: 0.4 }]}
-              disabled={!ready}
-              onPress={() => onSend({ ...(date ? { proposedDate: date } : {}), ...(time ? { proposedTime: time } : {}) })}
-              testID="suggest-send"
-            >
-              <Text style={m.sendText}>Send suggestion</Text>
-            </Pressable>
+            <SheetButton label="Send suggestion" disabled={!ready} testID="suggest-send"
+              onPress={() => onSend({ ...(date ? { proposedDate: date } : {}), ...(time ? { proposedTime: time } : {}) })} />
+            <SheetButton tone="quiet" label="Never mind" onPress={onClose} />
           </View>
+          </View>
+          <SheetEnd />
         </View>
       </View>
     </Modal>
@@ -113,24 +117,23 @@ function NoShowAccountModal({ visible, busy, sent, onClose, onSend }: {
   return (
     <Modal visible={visible} dirty={busy ? false : undefined} transparent animationType="slide" onRequestClose={close}>
       <KeyboardSafeScrollView>
-        <View style={m.overlay}>
-          <View style={m.sheet}>
-            <Text style={m.title}>What happened?</Text>
-            <Text style={m.sub}>Our support team reads this together with the report. The other side does not see it.</Text>
-            <DraftInput saved="" editable={!busy}
-              style={[m.field, m.account]} value={account} onChangeText={setAccount} multiline maxLength={1000}
-              placeholder="Where were you, when, and how did you try to reach each other?" placeholderTextColor={color.mute}
-              accessibilityLabel="What happened" testID="no-show-account"
-            />
-            <View style={m.actions}>
-              <DraftDismiss style={m.cancel} onPress={close} accessibilityRole="button"><Text style={m.cancelText}>Never mind</Text></DraftDismiss>
-              <Pressable
-                style={[m.send, !ready && { opacity: 0.4 }]} disabled={!ready} accessibilityRole="button"
-                onPress={() => onSend(account.trim())} testID="no-show-account-send"
-              >
-                <Text style={m.sendText}>{busy ? 'Sending…' : 'Send'}</Text>
-              </Pressable>
+        <View style={sheetLook.scrimAround}>
+          <View style={sheetLook.page}>
+            <SheetHandle />
+            <SheetHeader title="What happened?" />
+            <View style={m.body}>
+              <Words>Our support team reads this together with the report. The other side does not see it.</Words>
+              <DraftInput saved="" editable={!busy}
+                style={[fieldBox, m.account]} value={account} onChangeText={setAccount} multiline maxLength={1000}
+                placeholder="Where were you, when, and how did you try to reach each other?" placeholderTextColor={color.mute}
+                accessibilityLabel="What happened" testID="no-show-account"
+              />
+              <View style={m.actions}>
+                <SheetButton label={busy ? 'Sending…' : 'Send'} disabled={!ready} onPress={() => onSend(account.trim())} testID="no-show-account-send" />
+                <DraftDismiss style={({ pressed }) => [m.never, pressed && p.pressed]} onPress={close} accessibilityRole="button"><Text style={m.neverText}>Never mind</Text></DraftDismiss>
+              </View>
             </View>
+            <SheetEnd />
           </View>
         </View>
       </KeyboardSafeScrollView>
@@ -211,7 +214,7 @@ export function BookingLifecyclePanel({
   const checkIn = (type: CheckInStatus, label: string) => run(
     `checkin-${type}`,
     () => submitCheckIn(booking.id, type, booking.city),
-    { title: 'Check-in recorded', body: `${label} — saved to this booking's safety log.` },
+    { title: 'Check-in recorded', body: `${label}. Saved to this booking's safety log.` },
     'Could not record your check-in.',
   );
 
@@ -220,49 +223,43 @@ export function BookingLifecyclePanel({
   const awaitingTraveler = booking.status === 'completed_pending_traveler_confirmation' && party === 'buddy';
   const noShowReported = booking.status === 'no_show_pending' && party !== null;
   const canReportNoShow = actions.reportNoShow && bookingTimeCame(booking);
-  const theirName = party === 'traveler' ? 'your Buddy' : 'the traveller';
+  const theirName = party === 'traveler' ? 'your Buddy' : 'the traveler';
   const anything = noShowReported || actions.start || actions.complete || actions.confirmCompletion || actions.checkIn || showChanges || awaitingTraveler;
   if (!anything && !gate) return null;
 
   return (
-    <View style={p.wrap} testID="booking-lifecycle-panel">
-      <Text style={p.heading}>Session</Text>
+    <Section title="Session" testID="booking-lifecycle-panel">
 
       {gate ? <RabGateRefusalState refusal={gate} compact onRetry={() => { setGate(null); onChanged(); void loadChanges(); }} testID="lifecycle-gate" /> : null}
 
       {actions.start ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="Start session" accessibilityState={{ busy: busy === 'start' }}
-          style={({ pressed }) => [p.btn, p.primary, pressed && { opacity: layout.pressedOpacity }]}
+        <SettingsButton tone="main" icon={Play} label="Start session" busy={busy === 'start'}
           disabled={busy !== null}
           testID="lifecycle-start"
           onPress={() => Alert.alert(
             'Start the session?',
-            'Start only once you and the traveller have met at the public meetup point.',
+            'Start only once you and the traveler have met at the public meetup point.',
             [
               { text: 'Not yet', style: 'cancel' },
               {
                 text: 'Start session',
                 onPress: () => run('start', () => startBooking(booking.id),
-                  { title: 'Session started', body: 'The traveller can see the session is live.' },
+                  { title: 'Session started', body: 'The traveler can see the session is live.' },
                   'Could not start the session.'),
               },
             ],
           )}
-        >
-          {busy === 'start' ? <ActivityIndicator color={color.onInk} /> : <Play size={16} color={color.onInk} />}
-          <Text style={p.primaryText}>Start session</Text>
-        </Pressable>
+        />
       ) : null}
 
       {actions.complete ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="Complete session" accessibilityState={{ busy: busy === 'complete' }}
-          style={({ pressed }) => [p.btn, p.primary, pressed && { opacity: layout.pressedOpacity }]}
+        <SettingsButton tone={party === 'buddy' ? 'main' : 'quiet'} icon={CheckCircle} label="Complete session" busy={busy === 'complete'}
           disabled={busy !== null}
           testID="lifecycle-complete"
           onPress={() => Alert.alert(
             'Mark the session complete?',
             party === 'buddy'
-              ? 'The traveller then confirms it went ahead (they have 24 hours to confirm or raise a problem).'
+              ? 'The traveler then confirms it went ahead (they have 24 hours to confirm or raise a problem).'
               : 'This ends the session and marks it complete. Settle any cash balance with your Buddy first.',
             [
               { text: 'Keep going', style: 'cancel' },
@@ -270,74 +267,43 @@ export function BookingLifecyclePanel({
                 text: 'Complete',
                 onPress: () => run('complete', () => completeBooking(booking.id),
                   party === 'buddy'
-                    ? { title: 'Marked complete', body: 'Waiting for the traveller to confirm.' }
+                    ? { title: 'Marked complete', body: 'Waiting for the traveler to confirm.' }
                     : { title: 'Session complete', body: `Thanks. ${REVIEW_IS_HERE}` },
                   'Could not complete the session.'),
               },
             ],
           )}
-        >
-          {busy === 'complete' ? <ActivityIndicator color={color.onInk} /> : <CheckCircle size={16} color={color.onInk} />}
-          <Text style={p.primaryText}>Complete session</Text>
-        </Pressable>
+        />
       ) : null}
 
       {awaitingTraveler ? (
-        <Text style={p.note} testID="lifecycle-awaiting-traveler">You marked this session complete. Waiting for the traveller to confirm.</Text>
+        <Text style={p.said} testID="lifecycle-awaiting-traveler">You marked this session complete. Waiting for the traveler to confirm.</Text>
       ) : null}
 
       {actions.confirmCompletion ? (
-        <View style={p.confirmBox} testID="lifecycle-confirm-box">
-          <Text style={p.note}>Your Buddy marked this session complete. Confirm it went ahead — or, if something was wrong, open a dispute instead.</Text>
-          <View style={p.row}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Confirm" accessibilityState={{ busy: busy === 'confirm' }}
-              style={({ pressed }) => [p.btn, p.primary, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
-              disabled={busy !== null}
-              testID="lifecycle-confirm"
-              onPress={() => run('confirm', () => travelerConfirmComplete(booking.id),
-                { title: 'Confirmed', body: `The booking is complete. ${REVIEW_IS_HERE}` },
-                'Could not confirm the booking.')}
-            >
-              {busy === 'confirm' ? <ActivityIndicator color={color.onInk} /> : <ThumbsUp size={16} color={color.onInk} />}
-              <Text style={p.primaryText}>Confirm</Text>
-            </Pressable>
-            {onOpenDispute ? (
-              <Pressable accessibilityRole="button" style={({ pressed }) => [p.btn, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]} onPress={onOpenDispute}>
-                <Text style={p.btnText}>Open a dispute</Text>
-              </Pressable>
-            ) : null}
-          </View>
+        <View style={p.stack} testID="lifecycle-confirm-box">
+          <Text style={p.said}>Your Buddy marked this session complete. Confirm it went ahead or, if something was wrong, open a dispute instead.</Text>
+          <SettingsButton tone="main" icon={ThumbsUp} label="Confirm" busy={busy === 'confirm'}
+            disabled={busy !== null}
+            testID="lifecycle-confirm"
+            onPress={() => run('confirm', () => travelerConfirmComplete(booking.id),
+              { title: 'Confirmed', body: `The booking is complete. ${REVIEW_IS_HERE}` },
+              'Could not confirm the booking.')}
+          />
+          {onOpenDispute ? <SettingsButton tone="quiet" label="Open a dispute" onPress={onOpenDispute} /> : null}
         </View>
       ) : null}
 
       {actions.checkIn ? (
-        <View style={p.row}>
-          <Pressable accessibilityRole="button"
-            style={({ pressed }) => [p.btn, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
-            disabled={busy !== null}
-            testID="lifecycle-checkin-arrival"
-            onPress={() => checkIn('arrival', "You've arrived")}
-          >
-            <MapPin size={15} color={color.deep} />
-            <Text style={p.btnText}>I've arrived</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button"
-            style={({ pressed }) => [p.btn, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
-            disabled={busy !== null}
-            testID="lifecycle-checkin-ok"
-            onPress={() => checkIn('check_ok', 'All good')}
-          >
-            <ThumbsUp size={15} color={color.deep} />
-            <Text style={p.btnText}>All good</Text>
-          </Pressable>
+        <View style={p.tiles}>
+          <Tile icon={MapPin} label="I've arrived" disabled={busy !== null} testID="lifecycle-checkin-arrival" onPress={() => checkIn('arrival', "You've arrived")} />
+          <Tile icon={ThumbsUp} label="All good" disabled={busy !== null} testID="lifecycle-checkin-ok" onPress={() => checkIn('check_ok', 'All good')} />
         </View>
       ) : null}
 
       {canReportNoShow ? (
-        <Pressable
-          style={({ pressed }) => [p.btn, pressed && { opacity: layout.pressedOpacity }]}
+        <SettingsButton tone="danger" icon={UserX} label={party === 'traveler' ? 'My Buddy did not come' : 'The traveler did not come'} busy={busy === 'no-show'}
           disabled={busy !== null}
-          accessibilityRole="button" accessibilityLabel={party === 'traveler' ? 'My Buddy did not come' : 'The traveller did not come'} accessibilityState={{ busy: busy === 'no-show' }}
           testID="lifecycle-no-show"
           onPress={() => Alert.alert(
             `Did ${theirName} not come?`,
@@ -353,73 +319,57 @@ export function BookingLifecyclePanel({
               },
             ],
           )}
-        >
-          {busy === 'no-show' ? <ActivityIndicator color={color.signal} /> : <UserX size={15} color={color.signal} />}
-          <Text style={[p.btnText, { color: color.signal }]}>{party === 'traveler' ? 'My Buddy did not come' : 'The traveller did not come'}</Text>
-        </Pressable>
+        />
       ) : null}
 
       {noShowReported ? (
-        <View style={p.confirmBox} testID="lifecycle-no-show-reported">
-          <Text style={p.note}>A no-show was reported for this booking. Both sides have two hours to say what happened. After that it becomes a dispute, and our support team decides.</Text>
-          <Pressable
-            style={({ pressed }) => [p.btn, pressed && { opacity: layout.pressedOpacity }]}
-            disabled={busy !== null} accessibilityRole="button" onPress={() => setAccountOpen(true)}
-          >
-            <MessageSquare size={15} color={color.deep} />
-            <Text style={p.btnText}>Say what happened</Text>
-          </Pressable>
+        <View style={p.stack} testID="lifecycle-no-show-reported">
+          <Text style={p.said}>A no-show was reported for this booking. Both sides have two hours to say what happened. After that it becomes a dispute, and our support team decides.</Text>
+          <SettingsButton tone="main" icon={MessageSquare} label="Say what happened" disabled={busy !== null} onPress={() => setAccountOpen(true)} />
         </View>
       ) : null}
 
       {showChanges ? (
         <View style={p.changes} testID="lifecycle-changes">
           <View style={p.changesHead}>
-            <Text style={p.subheading}>Suggested changes</Text>
+            <Text accessibilityRole="header" style={p.subheading}>Suggested changes</Text>
             {actions.suggestChange ? (
-              <Pressable accessibilityRole="button" onPress={() => setSuggestOpen(true)} disabled={unsure} accessibilityState={{ disabled: unsure }} testID="lifecycle-suggest" hitSlop={8}>
-                <Text style={p.link}>Suggest another time</Text>
+              <Pressable accessibilityRole="button" onPress={() => setSuggestOpen(true)} disabled={unsure} accessibilityState={{ disabled: unsure }} testID="lifecycle-suggest"
+                style={({ pressed }) => [p.suggest, unsure && { opacity: 0.45 }, pressed && p.pressed]}>
+                <Text style={p.suggestText}>Suggest another time</Text>
               </Pressable>
             ) : null}
           </View>
-          {changesLoading ? <ActivityIndicator color={color.deep} /> : null}
+          {changesLoading ? <ActivityIndicator color={brand.ink} style={{ alignSelf: 'flex-start' }} /> : null}
           {changesError ? (
-            <View style={p.row} testID="lifecycle-changes-error">
-              <Text style={[p.note, { flex: 1 }]}>{changesError}</Text>
-              <Pressable accessibilityRole="button" onPress={() => void loadChanges()} hitSlop={8}><Text style={p.link}>Try again</Text></Pressable>
+            <View style={p.stack} testID="lifecycle-changes-error">
+              <Words>{changesError}</Words>
+              <SettingsButton small tone="ink" label="Try again" onPress={() => void loadChanges()} />
             </View>
           ) : null}
           {!changesLoading && !changesError && changes !== null && pending.length === 0 ? (
-            <Text style={p.note} testID="lifecycle-changes-empty">No pending suggestions on this booking.</Text>
+            <Text style={p.none} testID="lifecycle-changes-empty">No pending suggestions on this booking.</Text>
           ) : null}
           {pending.map((cr) => (
-            <View key={cr.id} style={p.changeRow} testID={`change-${cr.id}`}>
+            <View key={cr.id} style={p.change} testID={`change-${cr.id}`}>
               <Text style={p.changeText}>{describeChangeRequest(cr)}</Text>
-              {cr.reason ? <Text style={p.note}>“{cr.reason}”</Text> : null}
+              {cr.reason ? <Words>“{cr.reason}”</Words> : null}
               {cr.requestedByMe ? (
-                <Text style={p.note}>You suggested this — waiting for the other side.</Text>
+                <Words>You suggested this and are waiting for the other side.</Words>
               ) : actions.respondToChange ? (
-                <View style={p.row}>
-                  <Pressable accessibilityRole="button"
-                    style={({ pressed }) => [p.btn, p.primary, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
-                    disabled={busy !== null}
+                <View style={p.answers}>
+                  <SettingsButton tone="ink" label="Accept" disabled={busy !== null} busy={busy === `accept-${cr.id}`} style={p.answer}
                     testID={`change-accept-${cr.id}`}
                     onPress={() => run(`accept-${cr.id}`, () => respondToChangeRequest(booking.id, cr.id, 'accept'),
                       { title: 'Change accepted', body: 'The booking has been updated.' },
                       'Could not accept the change.')}
-                  >
-                    <Text style={p.primaryText}>Accept</Text>
-                  </Pressable>
-                  <Pressable accessibilityRole="button"
-                    style={({ pressed }) => [p.btn, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
-                    disabled={busy !== null}
+                  />
+                  <SettingsButton tone="paper" label="Decline" disabled={busy !== null} busy={busy === `decline-${cr.id}`} style={p.answer}
                     testID={`change-decline-${cr.id}`}
                     onPress={() => run(`decline-${cr.id}`, () => respondToChangeRequest(booking.id, cr.id, 'decline'),
                       { title: 'Change declined', body: 'The booking stays as it was.' },
                       'Could not decline the change.')}
-                  >
-                    <Text style={p.btnText}>Decline</Text>
-                  </Pressable>
+                  />
                 </View>
               ) : null}
             </View>
@@ -451,44 +401,50 @@ export function BookingLifecyclePanel({
             'Could not send your suggestion.');
         }}
       />
-    </View>
+    </Section>
+  );
+}
+
+/** One tap that says how it goes. */
+function Tile({ icon: Icon, label, onPress, disabled, testID }: { icon: LucideIcon; label: string; onPress: () => void; disabled: boolean; testID: string }) {
+  const large = useWindowDimensions().fontScale > 1.6; // then one below the other: beside each other their words break
+  return (
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} testID={testID} onPress={onPress} style={({ pressed }) => [p.tile, large && { flexBasis: '100%' }, disabled && { opacity: 0.45 }, pressed && p.pressed]}>
+      <Icon size={26} strokeWidth={2.3} color={brand.ink} />
+      <Text style={p.tileText}>{label}</Text>
+    </Pressable>
   );
 }
 
 const p = StyleSheet.create({
-  wrap: { paddingHorizontal: space.lg, marginTop: space.lg, gap: space.sm },
-  heading: { ...t.bodyStrong, color: color.ink, fontSize: 16 },
-  subheading: { ...t.bodyStrong, color: color.ink },
-  row: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
-  btn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs,
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    paddingVertical: space.sm, paddingHorizontal: space.md, backgroundColor: color.paperRaised,
-  },
-  primary: { backgroundColor: color.ink, borderColor: color.ink },
-  primaryText: { ...t.bodyStrong, color: color.onInk },
-  btnText: { ...t.bodyStrong, color: color.ink },
-  note: { ...t.small, color: color.mute, lineHeight: 18 },
-  link: { ...t.small, color: color.signal, fontWeight: '700' },
-  confirmBox: { gap: space.sm, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  changes: { gap: space.sm, marginTop: space.sm },
-  changesHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  changeRow: { gap: space.xs, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  changeText: { ...t.body, color: color.ink },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  stack: { gap: 12 },
+  said: { fontSize: 18, lineHeight: 26, fontWeight: '600', letterSpacing: -0.35, color: brand.ink },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  tile: { flexGrow: 1, flexBasis: 130, minHeight: 104, borderRadius: corner.tile, padding: 16, justifyContent: 'space-between', gap: 12, backgroundColor: brand.soft },
+  tileText: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.5, color: brand.ink },
+  changes: { gap: 12, marginTop: 14 },
+  changesHead: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 12, rowGap: 8 },
+  subheading: { ...voice.card, color: brand.ink, flexShrink: 1 },
+  suggest: { minHeight: 44, justifyContent: 'center', borderRadius: 22, paddingHorizontal: 18, paddingVertical: 8, backgroundColor: brand.soft },
+  suggestText: { ...voice.button, fontSize: 15, color: brand.ink },
+  none: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: '#5E5E65' },
+  change: { gap: 10, borderRadius: corner.card, padding: PAD, backgroundColor: brand.tint },
+  changeText: { ...voice.card, color: brand.ink },
+  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 4 },
+  answer: { flexGrow: 1, flexBasis: 120 },
 });
 
 const m = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
-  account: { ...t.body, color: color.ink, minHeight: 110, textAlignVertical: 'top' },
-  sheet: { backgroundColor: color.paper, padding: space.lg, gap: space.md, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
-  title: { ...t.title, color: color.ink },
-  sub: { ...t.small, color: color.mute },
-  field: { flexDirection: 'row', alignItems: 'center', gap: space.sm, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md },
-  actions: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
-  cancel: { flex: 1, alignItems: 'center', padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze },
-  cancelText: { ...t.bodyStrong, color: color.ink },
-  send: { flex: 1, alignItems: 'center', padding: space.md, borderRadius: radius.md, backgroundColor: color.ink },
-  sendText: { ...t.bodyStrong, color: color.onInk },
+  body: { paddingHorizontal: PAD, gap: 16 },
+  pair: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  pick: { flexGrow: 1, flexBasis: 140, minHeight: 104, borderRadius: corner.tile, padding: 16, justifyContent: 'space-between', gap: 12, backgroundColor: brand.soft },
+  pickText: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.5, color: brand.ink },
+  pickOpen: { color: brand.strong },
+  account: { minHeight: 130, textAlignVertical: 'top' },
+  actions: { gap: 10, marginTop: 6 },
+  never: { minHeight: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 12, backgroundColor: brand.soft },
+  neverText: { ...voice.button, color: brand.ink, textAlign: 'center' },
 });
 
 /** Whether there is a review only the server knows. The booking page asks it and shows the button (ServiceReceiptPanel). */

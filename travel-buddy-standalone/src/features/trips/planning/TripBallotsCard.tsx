@@ -12,10 +12,11 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLatestRead } from '../shared/latestRead.ts';
-import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
-import { Vote, CloudOff, CheckCircle2 } from 'lucide-react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { Check } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { brand, voice } from '../../../theme/brand.ts';
+import { CardWaiting } from '../shared/tripLook.tsx'; import { Outcome, PlanButton, PlanOutage, planCard } from './planKit.tsx';
 import { fetchTripDecisions, myVoteLabel, type DecisionRead } from './tripDecisions.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import {
   castBallot, decideProposal, ballotKey, openBallots, canOfferDecision, proposalTitle, tallyLine, BALLOTS,
@@ -64,121 +65,121 @@ export function TripBallotsCard({ tripId, isOwner, load = fetchTripDecisions, ca
     }
   }, [tripId, cast, decide, load, begin]); const rereadAfterProposal = useCallback(async () => { const current = begin(); try { const next = await load(tripId); if (current() && next.state === 'ok') setRead(next); } catch { /* the proposal line stays */ } }, [tripId, load, begin]);
 
-  if (read === undefined) {
-    return <View style={s.wrap} testID="trip-ballots-loading"><ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} /></View>;
-  }
+  if (read === undefined) return <CardWaiting testID="trip-ballots-loading" />;
   if (read.state === 'off') return null;
   if (read.state === 'unavailable') {
     return (
-      <View style={s.wrap} testID="trip-ballots-unavailable">
-        <View style={s.row}>
-          <CloudOff size={14} color={color.mute} />
-          <View style={{ flex: 1 }}>
-            <Text style={s.title}>Votes unavailable</Text>
-            <Text style={s.detail}>We couldn&apos;t read this trip&apos;s open votes. That isn&apos;t the same as there being none.</Text>
-            <Pressable onPress={() => void run()} style={s.button} testID="trip-ballots-retry" accessibilityRole="button">
-              <Text style={s.buttonText}>Try again</Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
+      <PlanOutage testID="trip-ballots-unavailable" title="Votes unavailable" onRetry={() => void run()} retryTestID="trip-ballots-retry"
+        detail="We couldn't read this trip's open votes. That isn't the same as there being none." />
     );
   }
 
+  const composer = <TripProposalComposer key="proposal-composer" tripId={tripId} propose={propose} onProposed={() => void rereadAfterProposal()} />;
   const open = openBallots(read.board);
   if (open.length === 0) {
     return (
-      <View style={s.wrap} testID="trip-ballots-empty">
-        <View style={s.row}>
-          <Vote size={14} color={color.mute} />
-          <Text style={[s.detail, { flex: 1, marginTop: 0 }]}>No open votes on this trip.</Text>
-        </View><TripProposalComposer key="proposal-composer" tripId={tripId} propose={propose} onProposed={() => void rereadAfterProposal()} />
+      <View style={s.group} testID="trip-ballots-empty">
+        <Text style={s.none}>No open votes on this trip.</Text>
+        {composer}
       </View>
     );
   }
 
   return (
-    <View style={s.wrap} testID="trip-ballots-card">
-      <Text style={s.heading}>Open votes</Text>
+    <View style={s.group} testID="trip-ballots-card">
+      <Text accessibilityRole="header" style={planCard.group}>Open votes</Text>
       {open.map((p) => {
         const o = outcomes[p.id];
         const busy = o?.result === 'pending';
         const res = o && o.result !== 'pending' ? o.result : null;
+        // Counts stand beside an answer only where the server counted them. "Could not count" is said in the line below.
+        const tally = p.tally?.found === true ? p.tally : null;
+        const room = Math.max(1, tally?.electorate ?? tally?.cast ?? 1);
         return (
-          <View key={p.id} style={s.row} testID={`ballot-${p.id}`}>
-            <Vote size={14} color={color.deep} />
-            <View style={{ flex: 1 }}>
-              <Text style={s.title}>{proposalTitle(p)}</Text>
-              {/* §9.3 (census-trips TR153): why it was proposed and what it changes, as the server states them. */}
-              {p.rationale && p.rationale.trim() && p.rationale.trim() !== proposalTitle(p) ? <Text style={s.detail} testID={`ballot-why-${p.id}`}>Why: {p.rationale.trim()}</Text> : null}
-              {p.impactSummary && p.impactSummary.trim() ? <Text style={s.detail} testID={`ballot-impact-${p.id}`}>Impact: {p.impactSummary.trim()}</Text> : null}
-              <Text style={s.detail}>Rule: {RULE_LABEL[p.decisionRule] ?? p.decisionRule}</Text>
-              <Text style={s.detail} testID={`ballot-tally-${p.id}`}>{tallyLine(p)}</Text>
-              <Text style={s.detail} testID={`ballot-myvote-${p.id}`}>{myVoteLabel(p.myVote)}</Text>
-              <View style={s.buttons}>
-                {BALLOTS.map((b) => (
+          <View key={p.id} style={planCard.panel} testID={`ballot-${p.id}`}>
+            <Text accessibilityRole="header" style={planCard.lead}>{proposalTitle(p)}</Text>
+            {/* §9.3 (census-trips TR153): why it was proposed and what it changes, as the server states them. */}
+            {p.rationale && p.rationale.trim() && p.rationale.trim() !== proposalTitle(p) ? <Text style={s.reason} testID={`ballot-why-${p.id}`}>Why: {p.rationale.trim()}</Text> : null}
+            {p.impactSummary && p.impactSummary.trim() ? <Text style={s.reason} testID={`ballot-impact-${p.id}`}>Impact: {p.impactSummary.trim()}</Text> : null}
+            <Text style={s.rule}>Rule: {RULE_LABEL[p.decisionRule] ?? p.decisionRule}</Text>
+            <View style={s.ballots}>
+              {BALLOTS.map((b) => {
+                const mine = p.myVote === b, count = tally ? tally[b] ?? 0 : null;
+                return (
                   <Pressable
                     key={b}
                     disabled={busy}
                     onPress={() => void send(p, { kind: b, key: ballotKey(p.id, b) })}
-                    style={[s.button, p.myVote === b && s.buttonOn, busy && { opacity: 0.5 }]}
+                    style={({ pressed }) => [s.ballot, mine && s.ballotOn, busy && s.busy, pressed && s.pressed]}
                     testID={`ballot-${p.id}-${b}`}
                     accessibilityRole="button"
-                    accessibilityState={{ selected: p.myVote === b }}
+                    accessibilityLabel={count === null ? BALLOT_LABEL[b] : `${BALLOT_LABEL[b]}, ${count}`}
+                    accessibilityState={{ selected: mine }} aria-pressed={mine}
                   >
-                    <Text style={[s.buttonText, p.myVote === b && s.buttonTextOn]}>{BALLOT_LABEL[b]}</Text>
+                    {count ? <View aria-hidden style={[s.share, mine && s.shareOn, { width: `${Math.min(100, (count / room) * 100)}%` }]} /> : null}
+                    <Text style={[s.ballotText, mine && s.onInk]}>{BALLOT_LABEL[b]}</Text>
+                    {mine ? <Check size={22} strokeWidth={2.8} color={brand.accent} /> : null}
+                    {count === null ? null : <Text style={[s.count, mine && s.onInk]}>{count}</Text>}
                   </Pressable>
-                ))}
-                {canOfferDecision(p, isOwner) && (['accept', 'reject'] as const).map((d) => (
-                  <Pressable
+                );
+              })}
+            </View>
+            <Text style={s.tally} testID={`ballot-tally-${p.id}`}>{tallyLine(p)}</Text>
+            <Text style={planCard.detail} testID={`ballot-myvote-${p.id}`}>{myVoteLabel(p.myVote)}</Text>
+            {canOfferDecision(p, isOwner) ? (
+              <View style={s.decide}>
+                {(['accept', 'reject'] as const).map((d) => (
+                  <PlanButton
                     key={d}
+                    label={d === 'accept' ? 'Accept' : 'Reject'}
+                    tone={d === 'accept' ? 'ink' : 'paper'}
                     disabled={busy}
                     onPress={() => void send(p, { kind: d, key: ballotKey(p.id, d) })}
-                    style={[s.button, busy && { opacity: 0.5 }]}
                     testID={`ballot-${p.id}-${d}`}
-                    accessibilityRole="button"
-                  >
-                    <Text style={s.buttonText}>{d === 'accept' ? 'Accept' : 'Reject'}</Text>
-                  </Pressable>
+                    style={s.decision}
+                  />
                 ))}
               </View>
-              {busy ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} /> : null}
-              {res?.state === 'recorded' ? (
-                <View style={s.inline} testID={`ballot-recorded-${p.id}`}>
-                  <CheckCircle2 size={12} color={color.success} />
-                  <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>
-                    {o!.intent.kind === 'accept' ? 'Accepted' : o!.intent.kind === 'reject' ? 'Rejected' : 'Vote recorded'}{res.duplicate ? ' (already was)' : ''}
-                  </Text>
-                </View>
-              ) : res?.state === 'refused' ? (
-                <Text style={[s.detail, { color: color.signalStrong }]} testID={`ballot-refused-${p.id}`}>Not recorded — {res.detail}</Text>
-              ) : res?.state === 'unavailable' ? (
-                <View testID={`ballot-unavailable-${p.id}`}>
-                  <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip. Nothing was counted. {errorCopy(res.detail, '')}</Text>
-                  <Pressable onPress={() => void send(p, o!.intent)} style={s.button} testID={`ballot-retry-${p.id}`} accessibilityRole="button">
-                    <Text style={s.buttonText}>Try again</Text>
-                  </Pressable>
-                </View>
-              ) : null}
-            </View>
+            ) : null}
+            {busy ? <Text accessibilityRole="alert" style={planCard.detail}>Sending…</Text> : null}
+            {res?.state === 'recorded' ? (
+              <View testID={`ballot-recorded-${p.id}`}>
+                <Outcome kept>{o!.intent.kind === 'accept' ? 'Accepted' : o!.intent.kind === 'reject' ? 'Rejected' : 'Vote recorded'}{res.duplicate ? ' (already was)' : ''}</Outcome>
+              </View>
+            ) : res?.state === 'refused' ? (
+              <Outcome alert testID={`ballot-refused-${p.id}`}>Not recorded: {res.detail}</Outcome>
+            ) : res?.state === 'unavailable' ? (
+              <View testID={`ballot-unavailable-${p.id}`}>
+                <Outcome alert>We could not confirm your vote. Trying again is safe: it is never counted twice. {errorCopy(res.detail, '')}</Outcome>
+                <PlanButton label="Try again" onPress={() => void send(p, o!.intent)} testID={`ballot-retry-${p.id}`} style={s.again} />
+              </View>
+            ) : null}
           </View>
         );
       })}
-      <TripProposalComposer key="proposal-composer" tripId={tripId} propose={propose} onProposed={() => void rereadAfterProposal()} />
+      {composer}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden', paddingVertical: space.xs },
-  heading: { ...t.small, fontWeight: '700', color: color.ink, paddingHorizontal: space.lg, paddingTop: space.sm },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs },
-  button: { alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
-  buttonOn: { backgroundColor: color.deep, borderColor: color.deep },
-  buttonText: { ...t.small, color: color.ink },
-  buttonTextOn: { color: '#fff' },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
+  group: { marginTop: 32 },
+  none: { ...planCard.body, color: brand.secondary, paddingHorizontal: 20 },
+  reason: { ...planCard.body, marginTop: 8 },
+  rule: { ...planCard.detail, marginTop: 8 },
+  ballots: { gap: 8, marginTop: 16 },
+  ballot: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 60, borderRadius: 20, paddingHorizontal: 18, paddingVertical: 12, overflow: 'hidden', backgroundColor: brand.paper },
+  ballotOn: { backgroundColor: brand.ink },
+  // How much of the crew stands behind this answer.
+  share: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: brand.line },
+  shareOn: { backgroundColor: brand.inkLine },
+  ballotText: { ...voice.card, flex: 1, color: brand.ink },
+  count: { ...voice.card, fontWeight: '900', color: brand.ink, fontVariant: ['tabular-nums'] },
+  onInk: { color: brand.paper },
+  busy: { opacity: 0.5 },
+  pressed: { opacity: 0.8, transform: [{ scale: 0.985 }] },
+  tally: { ...planCard.detail, marginTop: 14, color: brand.ink },
+  decide: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 16 },
+  decision: { flexGrow: 1 },
+  again: { marginTop: 12 },
 });

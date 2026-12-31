@@ -9,7 +9,7 @@ import { router, useLocalSearchParams } from 'expo-router'; import { returnToPre
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { firstParam } from '../../src/lib/routeParams.ts';
 import { TrailsBrowser } from '../../src/features/discovery/trails/TrailsBrowser.tsx';
-import { color } from '../../src/theme/tokens';
+import { brand } from '../../src/theme/brand.ts';
 import { useSession } from '../../src/context/SessionContext.tsx';
 
 export default function TrailsScreen() {
@@ -30,4 +30,4 @@ export default function TrailsScreen() {
   );
 }
 
-const s = StyleSheet.create({ root: { flex: 1, backgroundColor: color.paper } });
+const s = StyleSheet.create({ root: { flex: 1, backgroundColor: brand.paper } });

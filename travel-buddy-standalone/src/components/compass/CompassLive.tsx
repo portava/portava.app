@@ -19,18 +19,23 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
-import { Radio, Square, MapPin, Clock, Sparkles } from 'lucide-react-native';
+import { ChevronRight, Radio, Square, MapPin, Clock, X } from 'lucide-react-native';
 import { useFocusEffect } from 'expo-router';
 import {
   fetchCompassLiveSession, startCompassLive, stopCompassLive, checkCompassLive,
 } from '../../services/compass.ts';
 import type { CompassLiveSession, CompassLiveNudge, CompassLiveSummary } from '../../services/compass.ts';
 import { subscribeNotificationEvents } from '../../services/notificationEvents.ts';
-import { sourceNames } from '../../features/live/senseNudges.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
-import { color, space, radius, type as t, shadow, dot} from '../../theme/tokens.ts';
+import { sourceNames } from '../../features/live/senseNudges.ts'; import { spokenValue } from '../../lib/spokenValue.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { avatar, dot } from '../../theme/tokens.ts';
+import { webName } from '../../lib/spokenOnWeb.ts';
+import { Pill } from './compassLook.tsx';
 
 const CHECK_INTERVAL_MS = 60_000;
 const LIVE_EVENT_PREFIX = 'compass.live.';
+/** What a session does, before it is started. */
+const GO_LIVE = "Timely nudges while you're out, only while a session is on.";
 
 /** What the last live check could not do: read some sources, or run at all. */
 type LiveCheckIssue = { kind: 'partial'; failedSources: string[] } | { kind: 'failed'; error: string };
@@ -39,7 +44,7 @@ function checkIssueLine(issue: LiveCheckIssue): string {
   if (issue.kind === 'partial') {
     return `The last live check couldn't read: ${sourceNames(issue.failedSources)}. Nothing was sent from those, so this may not be everything.`;
   }
-  return `Couldn't run the live check (${issue.error}). Nothing was checked — this is not "nothing happening".`;
+  return `The live check did not work. That does not mean nothing is happening. ${errorCopy(issue.error, '')}`.trim(); // the server's own sentence, never its code
 }
 
 /** Append nudges, deduping on type+title so an SSE-driven insert and the same
@@ -53,7 +58,10 @@ function appendNudges(prev: CompassLiveNudge[], incoming: CompassLiveNudge[]): C
 export function CompassLive({
   refreshNonce = 0,
   onRefreshed,
+  raised = false,
 }: {
+  /** It lies over the lower edge of a photograph: white, with a shadow. */
+  raised?: boolean;
   /** Increment to force a re-fetch of live-session state (pull-to-refresh). */
   refreshNonce?: number;
   /** Called when a nonce-triggered refresh settles (success or failure). */
@@ -201,17 +209,16 @@ export function CompassLive({
   // ── End-of-session summary ─────────────────────────────────────────────────
   if (!session && summary) {
     return (
-      <View style={styles.card} testID="live-summary">
+      <View style={[styles.quiet, raised && styles.raised]} testID="live-summary">
         <View style={styles.head}>
-          <Sparkles size={15} color={color.signal} />
-          <Text style={styles.headText}>LIVE SESSION ENDED</Text>
+          <Text style={styles.title}>Live session ended</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" style={({ pressed }) => [styles.round, pressed && styles.pressed]} onPress={() => setSummary(null)}>
+            <X size={20} strokeWidth={2.3} color={brand.ink} />
+          </Pressable>
         </View>
         <Text style={styles.summaryLine}>
           {summary.durationMinutes} min{summary.city ? ` in ${summary.city}` : ''} · {summary.stopsReached} stop{summary.stopsReached === 1 ? '' : 's'} reached · {summary.nudgesDelivered} nudge{summary.nudgesDelivered === 1 ? '' : 's'}
         </Text>
-        <Pressable accessibilityRole="button" style={styles.dismissBtn} onPress={() => setSummary(null)}>
-          <Text style={styles.dismissText}>Dismiss</Text>
-        </Pressable>
       </View>
     );
   }
@@ -219,14 +226,14 @@ export function CompassLive({
   // ── Inactive → explicit start control ──────────────────────────────────────
   if (!session) {
     return (
-      <Pressable style={styles.goLiveRow} onPress={onStart} disabled={busy} testID="live-start" accessibilityRole="button" accessibilityLabel="Go Live with Compass" accessibilityValue={spokenValue(refused)} accessibilityHint="Timely nudges while you're out — only while a session is on." accessibilityState={{ busy }}>
-        <Radio size={16} color={color.signal} />
+      <Pressable style={({ pressed }) => [styles.quiet, styles.goLiveRow, raised && styles.raised, pressed && styles.pressed]} onPress={onStart} disabled={busy} testID="live-start" accessibilityRole="button" accessibilityLabel="Go Live with Compass" accessibilityValue={spokenValue(refused)} accessibilityHint={GO_LIVE} {...webName('Go Live with Compass', [refused, GO_LIVE].filter(Boolean).join(' '))} accessibilityState={{ busy }}>
+        <View style={styles.goLiveMark}><Radio size={22} strokeWidth={2.3} color={brand.ink} /></View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.goLiveTitle}>Go Live with Compass</Text>
-          <Text style={styles.goLiveSub}>Timely nudges while you're out — only while a session is on.</Text>
-          {refused ? <Text style={styles.issueText} accessibilityLiveRegion="polite" testID="live-refused">{refused}</Text> : null}
+          <Text style={styles.title}>Go Live with Compass</Text>
+          <Text style={styles.goLiveSub}>{GO_LIVE}</Text>
+          {refused ? <Text style={styles.refused} accessibilityLiveRegion="polite" testID="live-refused">{refused}</Text> : null}
         </View>
-        {busy ? <ActivityIndicator size="small" color={color.signal} /> : null}
+        {busy ? <ActivityIndicator size="small" color={brand.ink} /> : <ChevronRight size={20} strokeWidth={2.2} color={brand.secondary} />}
       </Pressable>
     );
   }
@@ -234,21 +241,21 @@ export function CompassLive({
   // ── Active session ─────────────────────────────────────────────────────────
   const ctx = session.context;
   return (
-    <View style={styles.card} testID="live-active">
+    <View style={styles.live} testID="live-active">
       <View style={styles.head}>
         <View style={styles.liveDot} />
-        <Text style={styles.headText}>LIVE{ctx.city ? ` · ${ctx.city.toUpperCase()}` : ''}</Text>
+        <Text style={[styles.title, styles.onInk, { flex: 1 }]}>{ctx.city ? `Live in ${ctx.city}` : 'Live'}</Text>
       </View>
 
       {ctx.currentStop ? (
         <View style={styles.row}>
-          <MapPin size={13} color={color.mute} />
+          <MapPin size={18} strokeWidth={2.2} color={brand.onInk} />
           <Text style={styles.rowText}>Now: {ctx.currentStop.title}</Text>
         </View>
       ) : null}
       {ctx.nextItem ? (
         <View style={styles.row}>
-          <Clock size={13} color={color.mute} />
+          <Clock size={18} strokeWidth={2.2} color={brand.onInk} />
           <Text style={styles.rowText}>
             Next: {ctx.nextItem.title}
             {ctx.minutesToNext != null ? ` · in ~${ctx.minutesToNext} min` : ''}
@@ -256,7 +263,7 @@ export function CompassLive({
         </View>
       ) : null}
       {!ctx.currentStop && !ctx.nextItem ? (
-        <Text style={styles.rowText}>No timed plan items right now — ask Compass for ideas below.</Text>
+        <Text style={[styles.rowText, styles.rowAlone]}>No timed plan items right now. Ask Compass for ideas below.</Text>
       ) : null}
 
       {nudges.map((n, i) => (
@@ -269,15 +276,13 @@ export function CompassLive({
       {checkIssue ? (
         <View style={styles.issue} testID="live-check-issue">
           <Text style={styles.issueText} testID="live-check-issue-text">{checkIssueLine(checkIssue)}</Text>
-          <Pressable onPress={() => { runCheck().catch(() => {}); }} testID="live-check-retry" accessibilityRole="button">
-            <Text style={styles.issueRetry}>Try again</Text>
-          </Pressable>
+          <Pill label="Try again" tone="onInk" style={styles.issueRetry} onPress={() => { runCheck().catch(() => {}); }} testID="live-check-retry" />
         </View>
       ) : null}
 
       {refused ? <Text style={styles.issueText} accessibilityLiveRegion="polite" testID="live-refused">{refused}</Text> : null}
-      <Pressable style={styles.stopBtn} onPress={onStop} disabled={busy} testID="live-stop" accessibilityRole="button">
-        <Square size={13} color="#fff" fill="#fff" />
+      <Pressable style={({ pressed }) => [styles.stopBtn, pressed && styles.pressed]} onPress={onStop} disabled={busy} testID="live-stop" accessibilityRole="button" accessibilityLabel="End live session" accessibilityState={{ disabled: busy, busy }} aria-busy={busy}>
+        {busy ? <ActivityIndicator size="small" color={brand.ink} /> : <Square size={14} color={brand.ink} fill={brand.ink} />}
         <Text style={styles.stopText}>End live session</Text>
       </Pressable>
     </View>
@@ -285,24 +290,30 @@ export function CompassLive({
 }
 
 const styles = StyleSheet.create({
-  card:        { backgroundColor: color.paperRaised, padding: space.lg, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, ...shadow.card, gap: space.sm },
-  head:        { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  headText:    { ...t.stamp, fontFamily: 'Courier', color: color.signal },
-  liveDot:     { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, backgroundColor: '#E53935' },
-  row:         { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  rowText:     { ...t.small, color: color.ink, flex: 1 },
-  nudge:       { backgroundColor: color.paper, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, gap: 2 },
-  nudgeTitle:  { ...t.small, fontWeight: '700', color: color.ink },
-  nudgeBody:   { ...t.small, color: color.mute },
-  stopBtn:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#C62828', borderRadius: radius.pill, paddingVertical: space.md, marginTop: space.xs },
-  stopText:    { ...t.small, fontWeight: '700', color: '#fff' },
-  goLiveRow:   { flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.lg, padding: space.md },
-  goLiveTitle: { ...t.small, fontWeight: '700', color: color.ink },
-  goLiveSub:   { ...t.small, color: color.mute },
-  summaryLine: { ...t.small, color: color.ink },
-  dismissBtn:  { alignSelf: 'flex-start', paddingVertical: space.xs },
-  dismissText: { ...t.small, fontWeight: '700', color: color.mute },
-  issue:       { gap: 2 },
-  issueText:   { ...t.small, color: color.warn },
-  issueRetry:  { ...t.small, fontWeight: '700', color: color.signal },
+  quiet:       { backgroundColor: brand.soft, borderRadius: corner.tile, paddingVertical: 16, paddingHorizontal: 18, gap: 6 },
+  raised:      { backgroundColor: brand.paper, shadowColor: brand.ink, shadowOpacity: 0.16, shadowRadius: 22, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
+  live:        { backgroundColor: brand.ink, borderRadius: corner.tile, padding: 20, gap: 12 },
+  pressed:     { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  head:        { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  title:       { ...voice.button, fontSize: 18, lineHeight: 23, fontWeight: '800', color: brand.ink, flexShrink: 1 },
+  onInk:       { fontSize: 21, lineHeight: 26, color: brand.paper },
+  round:       { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, marginLeft: 'auto', marginVertical: -8, marginRight: -10, alignItems: 'center', justifyContent: 'center' },
+  liveDot:     { width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2, backgroundColor: brand.orange },
+  row:         { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  rowText:     { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.2, color: brand.paper, flex: 1 },
+  rowAlone:    { flex: 0, fontWeight: '500', color: brand.onInk },
+  nudge:       { backgroundColor: brand.inkLine, borderRadius: 18, paddingVertical: 14, paddingHorizontal: 16, gap: 3 },
+  nudgeTitle:  { ...voice.button, color: brand.paper },
+  nudgeBody:   { fontSize: 15, lineHeight: 21, color: brand.onInk },
+  stopBtn:     { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, backgroundColor: brand.paper, borderRadius: 25, paddingVertical: 12, paddingHorizontal: 20, marginTop: 4 },
+  stopText:    { ...voice.button, color: brand.ink },
+  goLiveRow:   { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  goLiveMark:  { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, backgroundColor: brand.orange, alignItems: 'center', justifyContent: 'center' },
+  goLiveSub:   { fontSize: 15, lineHeight: 20, letterSpacing: -0.15, color: brand.secondary, marginTop: 2 },
+  summaryLine: { fontSize: 16, lineHeight: 22, letterSpacing: -0.2, color: brand.secondary },
+  issue:       { gap: 10 },
+  issueText:   { fontSize: 15, lineHeight: 21, fontWeight: '600', color: brand.accent },
+  /** On white: the darker orange. */
+  refused:     { fontSize: 15, lineHeight: 20, fontWeight: '600', color: brand.strong, marginTop: 6 },
+  issueRetry:  { alignSelf: 'flex-start' },
 });

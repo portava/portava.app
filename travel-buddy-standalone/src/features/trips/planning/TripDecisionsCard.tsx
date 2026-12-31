@@ -16,10 +16,12 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLatestRead } from '../shared/latestRead.ts';
-import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
-import { CheckCircle2, XCircle, HelpCircle, CloudOff, AlertTriangle } from 'lucide-react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import { CheckCircle2, XCircle, HelpCircle, CloudOff, AlertTriangle, Flag } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
+import { color } from '../../../theme/tokens.ts';
+import { CardWaiting } from '../shared/tripLook.tsx'; import { PanelLead, PlanButton, PlanOutage, planCard } from './planKit.tsx';
 import {
   fetchTripDecisions, recommendationHeadline, reasonText, acceptanceMet, myVoteLabel,
   type DecisionRead, type Recommendation, type DecisionBoard,
@@ -31,10 +33,12 @@ interface Props {
 }
 
 function KindIcon({ kind }: { kind: Recommendation['kind'] }) {
-  if (kind === 'RECOMMEND') return <CheckCircle2 size={15} color={color.success} />;
-  if (kind === 'DO_NOT_RECOMMEND') return <XCircle size={15} color={color.signal} />;
-  return <HelpCircle size={15} color={color.mute} />;
+  if (kind === 'RECOMMEND') return <CheckCircle2 size={24} strokeWidth={2.2} color={color.success} />;
+  if (kind === 'DO_NOT_RECOMMEND') return <XCircle size={24} strokeWidth={2.2} color={brand.strong} />;
+  return <HelpCircle size={24} strokeWidth={2.2} color={brand.ink} />;
 }
+
+const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
 function RecommendationRow({ rec, board }: { rec: Recommendation; board: DecisionBoard }) {
   const task = board.decisionTasks.find((d) => d.id === rec.decisionTaskId);
@@ -42,40 +46,40 @@ function RecommendationRow({ rec, board }: { rec: Recommendation; board: Decisio
   const met = chosen ? acceptanceMet(chosen) : null;
 
   return (
-    <View style={s.row} testID={`decision-${rec.decisionTaskId}`}>
-      <KindIcon kind={rec.kind} />
-      <View style={{ flex: 1 }}>
-        <Text style={s.title}>
-          {task ? task.type : 'Decision'} — {recommendationHeadline(rec)}
-        </Text>
-        {/* The reasons, not a summary of them. A recommendation whose grounds
-            are hidden is an instruction, not advice. */}
-        <Text style={s.detail}>
-          {rec.reasons.map(reasonText).join('; ')}
-        </Text>
-        {chosen && (
-          <Text style={s.detail}>
-            Under its {chosen.decisionRule} rule:{' '}
-            {met === true ? 'ready to accept'
-              : met === false ? 'not yet agreed'
-              // NULL is not `false`. "We could not work out whether it can be
-              // accepted" is a different thing to tell someone holding a
-              // decision, and the tally being unreadable is why.
-              : chosen.tally === null ? "we couldn't check the vote"
-              : 'decided by the host'}
-          </Text>
-        )}
-        {chosen && (
-          // The viewer's own ballot. "Not voted" and "abstained" are shown as
-          // different sentences because they ARE different — an abstention
-          // counts toward a unanimous rule being satisfied and a silence does
-          // not.
-          <Text style={s.detail} testID={`myvote-${chosen.id}`}>{myVoteLabel(chosen.myVote)}</Text>
-        )}
-        {task?.consequence && (
-          <Text style={s.detail}>If nothing is decided: {task.consequence}</Text>
-        )}
+    <View style={planCard.panel} testID={`decision-${rec.decisionTaskId}`}>
+      {/* What it is about, then the verdict in words beside its sign: neither a colour nor a missing row may stand for it. */}
+      <Text style={planCard.lead}>{task ? sentence(task.type) : 'Decision'}</Text>
+      <View style={s.verdict}>
+        <KindIcon kind={rec.kind} />
+        <Text style={s.verdictText}>{recommendationHeadline(rec)}</Text>
       </View>
+      {/* The reasons, not a summary of them. A recommendation whose grounds
+          are hidden is an instruction, not advice. */}
+      <Text style={s.detail}>
+        {sentence(rec.reasons.map(reasonText).join('; '))}
+      </Text>
+      {chosen && (
+        <Text style={s.detail}>
+          Under its {chosen.decisionRule} rule:{' '}
+          {met === true ? 'ready to accept'
+            : met === false ? 'not yet agreed'
+            // NULL is not `false`. "We could not work out whether it can be
+            // accepted" is a different thing to tell someone holding a
+            // decision, and the tally being unreadable is why.
+            : chosen.tally === null ? "we couldn't check the vote"
+            : 'decided by the host'}
+        </Text>
+      )}
+      {chosen && (
+        // The viewer's own ballot. "Not voted" and "abstained" are shown as
+        // different sentences because they ARE different — an abstention
+        // counts toward a unanimous rule being satisfied and a silence does
+        // not.
+        <Text style={s.detail} testID={`myvote-${chosen.id}`}>{myVoteLabel(chosen.myVote)}</Text>
+      )}
+      {task?.consequence && (
+        <Text style={s.detail}>If nothing is decided: {task.consequence}</Text>
+      )}
     </View>
   );
 }
@@ -98,36 +102,14 @@ export function TripDecisionsCard({ tripId, load = fetchTripDecisions }: Props) 
 
   useEffect(() => { void run(); }, [run]);
 
-  if (read === undefined) {
-    return (
-      <View style={s.wrap} testID="trip-decisions-loading">
-        <ActivityIndicator accessible accessibilityLabel="Checking trip decisions" size="small" color={color.signal} style={{ margin: space.lg }} />
-      </View>
-    );
-  }
+  if (read === undefined) return <CardWaiting testID="trip-decisions-loading" label="Checking trip decisions" />;
 
   if (read.state === 'off') return null;
 
-  const retry = (
-    <Pressable accessibilityRole="button" onPress={() => void run()} style={s.retry}>
-      <Text style={s.title}>Retry trip decisions</Text>
-    </Pressable>
-  );
-
   if (read.state === 'unavailable') {
     return (
-      <View style={s.wrap} testID="trip-decisions-unavailable">
-        <View style={s.row}>
-          <CloudOff size={14} color={color.mute} />
-          <View style={{ flex: 1 }}>
-            <Text accessibilityRole="alert" style={s.title}>Decisions unavailable</Text>
-            <Text style={s.detail}>
-              We couldn&apos;t work out what this trip is waiting on. That isn&apos;t the same as nothing.
-            </Text>
-          </View>
-        </View>
-        {retry}
-      </View>
+      <PlanOutage alert testID="trip-decisions-unavailable" title="Decisions unavailable" onRetry={() => void run()} retryLabel="Retry trip decisions"
+        detail="We couldn't work out what this trip is waiting on. That isn't the same as nothing." />
     );
   }
 
@@ -145,28 +127,23 @@ export function TripDecisionsCard({ tripId, load = fetchTripDecisions }: Props) 
   if (!pending && !incomplete && goals.state === 'none') return null;
 
   return (
-    <View style={s.wrap} testID="trip-decisions-card">
-      {pending ? <Text style={s.heading}>What this trip is waiting on</Text> : null}
+    <View style={s.group} testID="trip-decisions-card">
+      {pending ? <Text accessibilityRole="header" style={planCard.group}>What this trip is waiting on</Text> : null}
 
       {board.recommendations.map((rec) => (
         <RecommendationRow key={rec.decisionTaskId} rec={rec} board={board} />
       ))}
 
       {openRisks.length > 0 && (
-        <View style={s.row} testID="trip-decisions-risks">
-          <AlertTriangle size={14} color={openRisks.some((r) => r.impact === 'high') ? color.signal : color.warn} />
-          <View style={{ flex: 1 }}>
-            <Text style={s.title}>
-              {openRisks.length} open risk{openRisks.length === 1 ? '' : 's'}
-            </Text>
-            {/* §8.4: which plan elements inherit them. A register nothing
-                propagates from is a list, and this is the propagation. */}
-            <Text style={s.detail}>
-              {board.elementRisks.length === 0
-                ? 'None of them names a plan element yet.'
-                : `${board.elementRisks.length} plan element${board.elementRisks.length === 1 ? '' : 's'} affected.`}
-            </Text>
-          </View>
+        <View style={[planCard.panel, openRisks.some((r) => r.impact === 'high') && planCard.wrapAlarm]} testID="trip-decisions-risks">
+          <PanelLead icon={AlertTriangle} title={`${openRisks.length} open risk${openRisks.length === 1 ? '' : 's'}`} />
+          {/* §8.4: which plan elements inherit them. A register nothing
+              propagates from is a list, and this is the propagation. */}
+          <Text style={s.detail}>
+            {board.elementRisks.length === 0
+              ? 'None of them names a plan element yet.'
+              : `${board.elementRisks.length} plan element${board.elementRisks.length === 1 ? '' : 's'} affected.`}
+          </Text>
         </View>
       )}
 
@@ -175,12 +152,12 @@ export function TripDecisionsCard({ tripId, load = fetchTripDecisions }: Props) 
       {board.tallyFailures > 0 && (
         // Visible rather than inferred from a null: a reader has to know that
         // some governance state on this card is missing, not zero.
-        <Text accessibilityRole="alert" style={[s.detail, { paddingHorizontal: space.lg, paddingBottom: space.sm }]}>
+        <Text accessibilityRole="alert" style={[s.detail, s.aside]}>
           {board.tallyFailures} proposal{board.tallyFailures === 1 ? "'s" : "s'"} vote count
           {board.tallyFailures === 1 ? '' : 's'} could not be read.
         </Text>
       )}
-      {incomplete && retry}
+      {incomplete && <PlanButton tone="soft" label="Retry trip decisions" onPress={() => void run()} style={s.retry} />}
     </View>
   );
 }
@@ -194,24 +171,21 @@ export function TripDecisionsCard({ tripId, load = fetchTripDecisions }: Props) 
 function GoalsSection({ goals }: { goals: GoalsRead }) {
   if (goals.state === 'unreadable') {
     return (
-      <View style={s.row} testID="trip-goals-unreadable">
-        <CloudOff size={14} color={color.mute} />
-        <View style={{ flex: 1 }}>
-          <Text style={s.title}>Goals</Text>
-          <Text accessibilityRole="alert" style={s.detail}>This trip&apos;s goals couldn&apos;t be read. That isn&apos;t the same as having none.</Text>
-        </View>
+      <View style={planCard.panel} testID="trip-goals-unreadable">
+        <PanelLead icon={CloudOff} title="Goals" />
+        <Text accessibilityRole="alert" style={s.detail}>This trip&apos;s goals couldn&apos;t be read. That isn&apos;t the same as having none.</Text>
       </View>
     );
   }
   return (
-    <View style={s.goals} testID="trip-goals">
-      <Text style={s.title}>Goals</Text>
+    <View style={planCard.panel} testID="trip-goals">
+      <PanelLead icon={Flag} title="Goals" />
       {goals.state === 'none' ? (
         <Text style={s.detail} testID="trip-goals-none">No goals set yet.</Text>
       ) : (
         <>
           {goals.goals.map((g) => (
-            <Text key={g.id} style={s.detail} testID={`trip-goal-${g.id}`}>{goalLine(g)}</Text>
+            <Text key={g.id} style={s.goal} testID={`trip-goal-${g.id}`}>{goalLine(g)}</Text>
           ))}
           {goals.unreadable > 0 && (
             <Text accessibilityRole="alert" style={s.detail} testID="trip-goals-partly-unreadable">
@@ -225,22 +199,11 @@ function GoalsSection({ goals }: { goals: GoalsRead }) {
 }
 
 const s = StyleSheet.create({
-  goals: { paddingHorizontal: space.lg, paddingVertical: space.sm },
-  wrap: {
-    marginHorizontal: space.lg, marginTop: space.md,
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, ...shadow.card,
-    overflow: 'hidden', paddingVertical: space.sm,
-  },
-  heading: {
-    ...t.small, fontWeight: '700', color: color.ink,
-    paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: 2,
-  },
-  retry: { minHeight: 44, paddingHorizontal: space.lg, justifyContent: 'center', alignSelf: 'flex-start' },
-  row: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: space.sm,
-    paddingHorizontal: space.lg, paddingVertical: space.sm,
-  },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
+  group: { marginTop: 32 },
+  verdict: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
+  verdictText: { ...planCard.title, flex: 1 },
+  detail: { ...planCard.detail, marginTop: 8 },
+  goal: { ...planCard.body, fontWeight: '600', marginTop: 10 },
+  aside: { paddingHorizontal: 20 },
+  retry: { marginTop: 12, marginHorizontal: 20 },
 });

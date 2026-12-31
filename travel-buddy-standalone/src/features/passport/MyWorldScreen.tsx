@@ -12,31 +12,24 @@
  * city/zone-level by server invariant, exact coordinates are never available
  * here and are never rendered (§23 / TABLE 25: coarse place only).
  */
-import React, { useEffect, useRef } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  Pressable,
-  ActivityIndicator,
-  StyleSheet,
-} from 'react-native';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../components/ui/RouteBackButton.tsx';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { trackMyWorldOpened } from './passportTelemetry.ts';
-import {
-  ArrowLeft,
-  Globe2,
-  MapPin,
-  ChevronRight,
-  Map as MapIcon,
-  ShieldCheck,
-  Stamp,
-  Route as RouteIcon,
-  Images,
-} from 'lucide-react-native';
-import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
+import { ArrowRight, Globe2, Images, Map as MapIcon, MapPin, RotateCcw, ShieldCheck, Stamp, TriangleAlert } from 'lucide-react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { brand, corner, displayText, voice } from '../../theme/brand.ts';
+import { useWordGrowth } from '../../theme/textRoom.ts';
+import { avatar, color } from '../../theme/tokens.ts';
 import { countWord } from '../../lib/countWord.ts';
+import { COUNTRY_CENTROIDS, getCityCentroid } from '../../lib/cityCentroids.ts';
+import { cityCode, cityPhotoUri } from '../../lib/visuals/cityPhotos.ts';
+import { CityPhoto } from '../../components/ui/CityPhoto.tsx';
+import { DrawnMap } from '../../components/passport/DrawnMap.tsx';
+import { PassportEmpty } from '../../components/passport/PassportEmpty.tsx';
+import { sceneFor } from '../../components/trips/TripPass.tsx';
+import { SettingsButton } from '../../components/settings/SettingsUI.tsx';
+import { BOOK_PAD, BookFacts, BookPage, BookWaiting } from './book.tsx';
 import {
   usePassportWorld,
   type PassportWorld,
@@ -65,13 +58,32 @@ function isVerified(level: string): boolean {
   return level.length > 0 && level !== 'unverified' && level !== 'none';
 }
 
-// ── Stat tile ──────────────────────────────────────────────────────────────────
+const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-function StatTile({ value, label }: { value: number; label: string }) {
+// ── The world, drawn ───────────────────────────────────────────────────────────
+
+/**
+ * The cities as lights on ink. A drawing, not the live Map (§26): each one stands at the middle of its city, or of its
+ * country when the city is in no table of the app, so it says no more than the names below it do.
+ */
+function WorldDrawing({ world }: { world: PassportWorld }) {
+  const { pins, codes } = useMemo(() => {
+    const codes = new Map<string, string>();
+    const pins = world.countries.flatMap(country => country.cities.flatMap(city => {
+      const at = getCityCentroid(city.city) ?? COUNTRY_CENTROIDS[city.country];
+      if (!at) return [];
+      codes.set(city.key, cityCode(city.city));
+      return [{ key: city.key, lat: at[0], lng: at[1] }];
+    }));
+    return { pins, codes };
+  }, [world]);
+  if (!pins.length) return null;
+  // The names stand in the list below, so a screen reader is not read them twice.
   return (
-    <View style={s.statTile}>
-      <Text style={s.statValue}>{value}</Text>
-      <Text style={s.statLabel}>{countWord(value, label)}</Text>
+    <View style={s.map} aria-hidden importantForAccessibility="no-hide-descendants">
+      {/* The rings of the cover fade out before the map, which has a ground of its own. */}
+      <LinearGradient colors={['rgba(20,20,22,0)', brand.ink]} style={s.fade} />
+      <DrawnMap pins={pins} apart={58} renderPin={key => <View style={s.pin}><Text style={s.pinText} maxFontSizeMultiplier={1.2}>{codes.get(key)}</Text></View>} />
     </View>
   );
 }
@@ -88,43 +100,30 @@ function TripBlock({ trip }: { trip: WorldTrip }) {
   const label = trip.title ?? (trip.tripId ? 'Trip' : 'Not on a trip');
   const dates = trip.startDate ? monthYear(trip.startDate) : null;
   return (
-    <View style={s.tripBlock} testID={`my-world-trip-${trip.tripId ?? 'untripped'}`}>
-      <View style={s.tripHead}>
-        <RouteIcon size={icon.s14} color={color.mute} />
-        <Text style={s.tripTitle} numberOfLines={1}>
-          {label}
-        </Text>
-        <Text style={s.tripMeta}>
-          {dates ? `${dates} · ` : ''}
-          {trip.stampCount} {trip.stampCount === 1 ? 'stamp' : 'stamps'}
-        </Text>
-      </View>
+    <View style={s.trip} testID={`my-world-trip-${trip.tripId ?? 'untripped'}`}>
+      <Text style={s.tripTitle}>{label}</Text>
+      <Text style={s.tripMeta}>
+        {dates ? `${dates} · ` : ''}
+        {trip.stampCount} {trip.stampCount === 1 ? 'stamp' : 'stamps'}
+      </Text>
 
       {trip.places.length > 0 ? (
-        <View style={s.placeWrap}>
+        <View style={s.places}>
           {trip.places.map((p) => (
-            <View key={p.key} style={s.placeChip}>
-              <MapPin size={icon.s14} color={color.deep} />
-              <Text style={s.placeChipText} numberOfLines={1}>
-                {p.name}
-              </Text>
+            <View key={p.key} style={s.place}>
+              <MapPin size={15} color={brand.ink} strokeWidth={2.3} />
+              <Text style={s.placeText}>{p.name}</Text>
             </View>
           ))}
         </View>
       ) : null}
 
-      {trip.memories.length > 0 ? (
-        <View style={s.memoryList}>
-          {trip.memories.slice(0, 5).map((m) => (
-            <View key={m.id} style={s.memoryRow}>
-              <Images size={icon.s14} color={color.mute} />
-              <Text style={s.memoryText} numberOfLines={1}>
-                {m.title ?? 'Memory'}
-              </Text>
-            </View>
-          ))}
+      {trip.memories.slice(0, 5).map((m) => (
+        <View key={m.id} style={s.memory}>
+          <Images size={18} color={brand.strong} strokeWidth={2.2} />
+          <Text style={s.memoryText}>{m.title ?? 'Memory'}</Text>
         </View>
-      ) : null}
+      ))}
     </View>
   );
 }
@@ -149,73 +148,69 @@ function CityRow({ city, onPress }: { city: WorldCity; onPress?: () => void }) {
   const verified = isVerified(city.verificationLevel);
   return (
     <Pressable
-      style={s.cityRow}
+      style={({ pressed }) => [s.city, pressed && s.pressed]}
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : 'text'}
-      accessibilityLabel={`${city.city}${city.country ? `, ${city.country}` : ''} — ${city.stampCount} ${city.stampCount === 1 ? 'stamp' : 'stamps'}`} accessibilityValue={spokenValue([city.neighborhood, verified && 'Verified'].filter(Boolean).join(', '))}
+      accessibilityLabel={`${city.city}${city.country ? `, ${city.country}` : ''}, ${counted(city.stampCount, 'stamp', 'stamps')}`} accessibilityValue={spokenValue([city.neighborhood, verified && 'Verified'].filter(Boolean).join(', '))}
     >
-      <MapPin size={icon.s16} color={color.deep} />
-      <View style={s.cityText}>
-        <Text style={s.cityName} numberOfLines={1}>
-          {city.city}
-        </Text>
-        {city.neighborhood ? (
-          <Text style={s.cityNeighborhood} numberOfLines={1}>
-            {city.neighborhood}
-          </Text>
+      <Text style={s.code} aria-hidden maxFontSizeMultiplier={1.2}>{cityCode(city.city)}</Text>
+      <View style={s.cityWords}>
+        <Text style={s.cityName}>{city.city}</Text>
+        {city.neighborhood ? <Text style={s.cityZone}>{city.neighborhood}</Text> : null}
+        {verified ? (
+          <View style={s.verified} accessibilityLabel="Verified place">
+            <ShieldCheck size={16} color={color.success} strokeWidth={2.3} />
+            <Text style={s.verifiedText}>Verified</Text>
+          </View>
         ) : null}
       </View>
-      {verified ? (
-        <View style={s.verifiedPill} accessibilityLabel="Verified place">
-          <ShieldCheck size={icon.s14} color={color.success} />
-          <Text style={s.verifiedText}>Verified</Text>
-        </View>
-      ) : null}
       <View style={s.cityStamps}>
-        <Stamp size={icon.s14} color={color.mute} />
-        <Text style={s.cityStampCount}>{city.stampCount}</Text>
+        <Text style={s.cityCount}>{city.stampCount}</Text>
+        <Stamp size={18} color={brand.ink} strokeWidth={2.2} />
       </View>
     </Pressable>
   );
 }
 
-// ── Country section ─────────────────────────────────────────────────────────────
+// ── Country: a chapter ──────────────────────────────────────────────────────────
 
 function CountrySection({ country }: { country: WorldCountry }) {
   const open = country.isNamed ? () => openCountry(country.country) : undefined;
+  // The first of its cities that has a photograph of its own stands for the country.
+  const pictured = country.cities.find(c => cityPhotoUri(c.city)), growth = useWordGrowth();
   return (
-    <View style={s.countryCard}>
+    <View style={s.country}>
       <Pressable
-        style={s.countryHeader}
+        style={({ pressed }) => [s.cover, pressed && s.pressed]}
         onPress={open}
         disabled={!open}
         accessibilityRole={open ? 'button' : 'text'}
-        accessibilityLabel={`${country.country} — ${country.cityCount} ${country.cityCount === 1 ? 'city' : 'cities'}, ${country.stampCount} ${country.stampCount === 1 ? 'stamp' : 'stamps'}`} accessibilityValue={spokenValue(country.tripCount > 0 && `${country.tripCount} ${country.tripCount === 1 ? 'trip' : 'trips'}`)}
+        accessibilityLabel={`${country.country}, ${counted(country.cityCount, 'city', 'cities')}, ${counted(country.stampCount, 'stamp', 'stamps')}`} accessibilityValue={spokenValue(country.tripCount > 0 && counted(country.tripCount, 'trip', 'trips'))}
       >
-        <View style={s.countryTitleWrap}>
-          <Text style={s.countryName} numberOfLines={1}>
-            {country.country}
-          </Text>
-          <Text style={s.countryMeta}>
-            {country.cityCount} {country.cityCount === 1 ? 'city' : 'cities'} ·{' '}
-            {country.tripCount > 0
-              ? `${country.tripCount} ${country.tripCount === 1 ? 'trip' : 'trips'} · `
-              : ''}
-            {country.stampCount} {country.stampCount === 1 ? 'stamp' : 'stamps'}
-          </Text>
-        </View>
-        {open ? <ChevronRight size={icon.s18} color={color.mute} /> : null}
+        <CityPhoto {...(pictured ? { city: pictured.city } : { scene: sceneFor(country.key) })} width={1100} height={760} style={s.photo}>
+          <Text maxFontSizeMultiplier={growth(country.country, 46, 72)} style={s.countryName}>{country.country}</Text>
+          <View style={s.countryFoot}>
+            <Text style={s.countryMeta}>
+              {country.cityCount} {country.cityCount === 1 ? 'city' : 'cities'} ·{' '}
+              {country.tripCount > 0
+                ? `${country.tripCount} ${country.tripCount === 1 ? 'trip' : 'trips'} · `
+                : ''}
+              {country.stampCount} {country.stampCount === 1 ? 'stamp' : 'stamps'}
+            </Text>
+            {open ? <View style={s.go}><ArrowRight size={21} color={brand.ink} strokeWidth={2.4} /></View> : null}
+          </View>
+        </CityPhoto>
       </Pressable>
 
-      <View style={s.cityList}>
+      <View style={s.cities}>
         {country.cities.map((c) => (
           <View key={c.key}>
             <CityRow city={c} onPress={open} />
             {/* §26 levels 4-6. Absent when the server sent none — the hierarchy
                 then stops at City exactly as it did before. */}
             {c.trips.length > 0 ? (
-              <View style={s.tripList} testID={`my-world-trips-${c.key}`}>
+              <View style={s.trips} testID={`my-world-trips-${c.key}`}>
                 {c.trips.map((tr) => (
                   <TripBlock key={tr.tripId ?? 'untripped'} trip={tr} />
                 ))}
@@ -230,41 +225,22 @@ function CountrySection({ country }: { country: WorldCountry }) {
 
 // ── State views ──────────────────────────────────────────────────────────────
 
-function LoadingView() {
-  return (
-    <View style={s.center}>
-      <ActivityIndicator color={color.signal} />
-      <Text style={s.centerText}>Mapping your world…</Text>
-    </View>
-  );
-}
-
 function ErrorView({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <View style={s.center}>
-      <Globe2 size={icon.s26} color={color.mute} />
-      <Text style={s.centerTitle}>Couldn&apos;t load your world</Text>
-      <Text style={s.centerText}>{message}</Text>
-      <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
-        <Text style={s.retryText}>Tap to retry</Text>
-      </Pressable>
+    <View style={s.state}>
+      <PassportEmpty icon={TriangleAlert} title="Couldn't load your world" body={message} action={{ label: 'Tap to retry', onPress: onRetry, icon: RotateCcw }} />
     </View>
   );
 }
 
 function EmptyView() {
   return (
-    <View style={s.center}>
-      <Globe2 size={icon.s26} color={color.mute} />
-      <Text style={s.centerTitle}>Your world map is empty</Text>
-      <Text style={s.centerText}>
-        As you earn stamps and log memories rooted to a place, the countries and
-        cities of your story appear here.
-      </Text>
-      <Pressable style={s.mapBtn} onPress={openMap} accessibilityRole="button" accessibilityLabel="View on Map">
-        <MapIcon size={icon.s16} color={color.paper} />
-        <Text style={s.mapBtnText}>Explore the Map</Text>
-      </Pressable>
+    <View style={s.state}>
+      <PassportEmpty
+        icon={Globe2} scene="wing" title="Your world map is empty"
+        body="As you earn stamps and log memories rooted to a place, the countries and cities of your story appear here."
+        action={{ label: 'Explore the Map', onPress: openMap, icon: MapIcon }}
+      />
     </View>
   );
 }
@@ -277,7 +253,6 @@ export interface MyWorldScreenProps {
 }
 
 export default function MyWorldScreen({ worldOverride }: MyWorldScreenProps = {}) {
-  const insets = useSafeAreaInsets();
   const hook = usePassportWorld();
 
   const world = worldOverride ?? hook.world;
@@ -297,364 +272,97 @@ export default function MyWorldScreen({ worldOverride }: MyWorldScreenProps = {}
     });
   }, [world]);
 
+  const shown = !loading && !error && world && !world.isEmpty ? world : null;
+  // Stamps of a place without a country still make a world: then its cities say how wide it is.
+  const width = shown && (shown.totalCountries > 0 ? counted(shown.totalCountries, 'country', 'countries') : counted(shown.totalCities, 'city', 'cities'));
+
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={s.header}>
-        <Pressable style={s.backBtn} onPress={() => returnToPreviousScreen('/(tabs)/passport')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
-          <ArrowLeft size={icon.s20} color={color.ink} />
-        </Pressable>
-        <View style={s.titleRow}>
-          <Globe2 size={icon.s16} color={color.deep} />
-          <Text style={s.title} numberOfLines={1}>
-            My World
+    <BookPage
+      name="My World"
+      lead={width || 'Your whole'} accent={width ? 'wide' : 'world'}
+      note="Where your story has happened"
+      onBack={() => returnToPreviousScreen('/(tabs)/passport')}
+      cover={shown ? (
+        <>
+          <WorldDrawing world={shown} />
+          {/* World stats */}
+          <BookFacts onInk style={s.facts} facts={[
+            { value: shown.totalCountries, label: countWord(shown.totalCountries, 'Countries') },
+            { value: shown.totalCities, label: countWord(shown.totalCities, 'Cities') },
+            { value: shown.totalTrips, label: countWord(shown.totalTrips, 'Trips') },
+            { value: shown.totalStamps, label: countWord(shown.totalStamps, 'Stamps') },
+          ]} />
+          {/* Deep-link to the main Map (never embedded here) */}
+          <View style={s.mapButton}><SettingsButton label="View on Map" icon={MapIcon} onPress={openMap} /></View>
+        </>
+      ) : null}
+    >
+      {loading ? (
+        <BookWaiting label="Mapping your world" tall={240} />
+      ) : error ? (
+        <ErrorView message={error} onRetry={hook.reload} />
+      ) : !shown ? (
+        <EmptyView />
+      ) : (
+        <>
+          {/* Country → City hierarchy */}
+          {shown.countries.map((c) => (
+            <CountrySection key={c.key} country={c} />
+          ))}
+
+          {/* Coarse-location assurance (§23 / TABLE 25) */}
+          <Text style={s.privacy}>
+            Cities and regions only. Your exact locations are never shown.
           </Text>
-        </View>
-        <View style={s.backBtn} />
-      </View>
-
-      <ScrollView
-        style={s.scroll}
-        contentContainerStyle={[s.scrollContent, { paddingBottom: insets.bottom + space.xxl }]}
-        showsVerticalScrollIndicator={false}
-      >
-        <Text style={s.subtitle}>Where your story has happened</Text>
-
-        {loading ? (
-          <LoadingView />
-        ) : error ? (
-          <ErrorView message={error} onRetry={hook.reload} />
-        ) : !world || world.isEmpty ? (
-          <EmptyView />
-        ) : (
-          <>
-            {/* World stats */}
-            <View style={s.statsRow}>
-              <StatTile value={world.totalCountries} label="Countries" />
-              <StatTile value={world.totalCities} label="Cities" />
-              <StatTile value={world.totalTrips} label="Trips" />
-              <StatTile value={world.totalStamps} label="Stamps" />
-            </View>
-
-            {/* Deep-link to the main Map (never embedded here) */}
-            <Pressable
-              style={s.mapBtn}
-              onPress={openMap}
-              accessibilityRole="button"
-              accessibilityLabel="View on Map"
-            >
-              <MapIcon size={icon.s16} color={color.paper} />
-              <Text style={s.mapBtnText}>View on Map</Text>
-            </Pressable>
-
-            {/* Coarse-location assurance (§23 / TABLE 25) */}
-            <View style={s.privacyNote}>
-              <MapPin size={icon.s14} color={color.mute} />
-              <Text style={s.privacyText}>
-                Cities and regions only — your exact locations are never shown.
-              </Text>
-            </View>
-
-            {/* Country → City hierarchy */}
-            <View style={s.countries}>
-              {world.countries.map((c) => (
-                <CountrySection key={c.key} country={c} />
-              ))}
-            </View>
-          </>
-        )}
-      </ScrollView>
-    </View>
+        </>
+      )}
+    </BookPage>
   );
 }
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 
+const CODE = 66;
+
 const s = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    gap: space.sm,
-  },
-  backBtn: {
-    width: avatar.s36,
-    height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  titleRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-  },
-  title: {
-    ...t.title,
-    fontSize: 17,
-    color: color.ink,
-  },
-  subtitle: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-    paddingVertical: space.xs,
-    paddingHorizontal: space.lg,
-  },
-  scroll: { flex: 1 },
-  scrollContent: { paddingTop: space.sm },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.975 }] },
+  state: { paddingTop: 22 },
 
-  // Stats
-  statsRow: {
-    flexDirection: 'row',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    marginTop: space.sm,
-  },
-  statTile: {
-    flex: 1,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingVertical: space.md,
-    alignItems: 'center',
-    gap: 2,
-  },
-  statValue: {
-    ...t.title,
-    color: color.deep,
-  },
-  statLabel: {
-    ...t.small,
-    color: color.mute,
-    fontFamily: 'Courier',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    fontSize: 11,
-  },
+  map: { marginTop: 34, marginBottom: -26 },
+  fade: { position: 'absolute', top: -26, left: 0, right: 0, height: 28 },
+  pin: { borderRadius: 9, paddingHorizontal: 9, paddingVertical: 4, backgroundColor: brand.orange, borderWidth: 2, borderColor: brand.ink },
+  pinText: { fontSize: 14, lineHeight: 18, fontWeight: '900', letterSpacing: -0.3, color: brand.ink },
+  facts: { paddingHorizontal: 24, marginTop: 14 },
+  mapButton: { paddingHorizontal: 20, marginTop: 22 },
 
-  // Map deep-link button
-  mapBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-    marginHorizontal: space.lg,
-    marginTop: space.md,
-    paddingVertical: space.md,
-    borderRadius: radius.pill,
-    backgroundColor: color.signal,
-  },
-  mapBtnText: {
-    ...t.bodyStrong,
-    color: color.paper,
-    fontSize: 14,
-  },
+  country: { marginTop: 22 },
+  cover: { marginHorizontal: 12, borderRadius: corner.card, overflow: 'hidden' },
+  photo: { minHeight: 236, justifyContent: 'flex-end', padding: 20, paddingTop: 80 },
+  countryName: { ...displayText(46), color: brand.paper },
+  countryFoot: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 6 },
+  countryMeta: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.3, color: brand.paper },
+  go: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.orange },
 
-  // Privacy note
-  privacyNote: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-    marginTop: space.sm,
-    paddingHorizontal: space.lg,
-  },
-  privacyText: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 12,
-    flexShrink: 1,
-  },
+  cities: { paddingHorizontal: BOOK_PAD, paddingTop: 10 },
+  city: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 64, paddingVertical: 10 },
+  code: { ...voice.code, fontSize: 29, lineHeight: 33, letterSpacing: -1.1, minWidth: CODE, color: brand.strong },
+  cityWords: { flex: 1, gap: 1 },
+  cityName: { ...voice.card, color: brand.ink },
+  cityZone: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary },
+  verified: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  verifiedText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: color.success },
+  cityStamps: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  cityCount: { ...voice.card, color: brand.ink, fontVariant: ['tabular-nums'] },
 
-  // Country / city hierarchy
-  countries: {
-    marginTop: space.lg,
-    paddingHorizontal: space.lg,
-    gap: space.md,
-  },
-  countryCard: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    overflow: 'hidden',
-  },
-  countryHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-    gap: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  countryTitleWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  countryName: {
-    ...t.heading,
-    color: color.ink,
-    fontSize: 17,
-  },
-  countryMeta: {
-    ...t.small,
-    color: color.mute,
-    fontFamily: 'Courier',
-  },
-  cityList: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-  },
-  cityRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.sm,
-  },
-  cityText: {
-    flex: 1,
-    gap: 1,
-  },
-  cityName: {
-    ...t.body,
-    color: color.ink,
-    fontSize: 15,
-  },
-  cityNeighborhood: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 12,
-  },
-  verifiedPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(46,125,91,0.10)',
-  },
-  verifiedText: {
-    ...t.small,
-    color: color.success,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  cityStamps: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  cityStampCount: {
-    ...t.small,
-    color: color.mute,
-    fontFamily: 'Courier',
-    fontSize: 13,
-  },
+  trips: { marginLeft: CODE + 14, paddingBottom: 12, gap: 18 },
+  trip: { borderLeftWidth: 4, borderLeftColor: brand.orange, paddingLeft: 14, gap: 2 },
+  tripTitle: { fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
+  tripMeta: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary, fontVariant: ['tabular-nums'] },
+  places: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 7 },
+  place: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: brand.soft, maxWidth: '100%' },
+  placeText: { fontSize: 14.5, lineHeight: 19, fontWeight: '600', letterSpacing: -0.2, color: brand.ink, flexShrink: 1 },
+  memory: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 7 },
+  memoryText: { flex: 1, fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
 
-  // ── §26 levels 4-6: Trip → Places → Memories ──────────────────────────────
-  tripList: {
-    paddingLeft: space.lg,
-    paddingBottom: space.sm,
-    gap: space.xs,
-  },
-  tripBlock: {
-    borderLeftWidth: 2,
-    borderLeftColor: color.haze,
-    paddingLeft: space.sm,
-    paddingVertical: space.xs,
-    gap: space.xs,
-  },
-  tripHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-  },
-  tripTitle: {
-    ...t.small,
-    color: color.ink,
-    fontWeight: '600',
-    flexShrink: 1,
-  },
-  tripMeta: {
-    ...t.small,
-    color: color.mute,
-    marginLeft: 'auto',
-  },
-  placeWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.xs,
-  },
-  placeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: space.sm,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    backgroundColor: color.haze,
-  },
-  placeChipText: {
-    ...t.small,
-    color: color.deep,
-    maxWidth: 160,
-  },
-  memoryList: {
-    gap: 2,
-  },
-  memoryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-  },
-  memoryText: {
-    ...t.small,
-    color: color.mute,
-    flexShrink: 1,
-  },
-
-  // States
-  center: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingTop: space.xxxl,
-    paddingHorizontal: space.xl,
-    gap: space.sm,
-  },
-  centerTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    marginTop: space.xs,
-  },
-  centerText: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-  },
-  retryBtn: {
-    marginTop: space.md,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  retryText: {
-    ...t.bodyStrong,
-    color: color.signal,
-    fontSize: 14,
-  },
+  privacy: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary, paddingHorizontal: BOOK_PAD, marginTop: 30 },
 });

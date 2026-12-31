@@ -58,10 +58,10 @@ it('says so when no time was set', async () => {
 
 it('speaks to the Buddy as the Buddy', async () => {
   await open({ travelerId: 'somebody', viewerIsTraveler: false, cashBalanceUsd: 60, meetingPlace: 'Museum gate' });
-  expect(await screen.findByText('Your traveller')).toBeTruthy();
-  expect(screen.getByText('Agreed with your traveller')).toBeTruthy();
-  expect(screen.getByText('$60.00 is due in cash to you from your traveller at the end of the meetup.')).toBeTruthy();
-  expect(screen.getByText('Message your traveller')).toBeTruthy();
+  expect(await screen.findByText('Your traveler')).toBeTruthy();
+  expect(screen.getByText('Agreed with your traveler')).toBeTruthy();
+  expect(screen.getByText('$60.00 is due in cash to you from your traveler at the end of the meetup.')).toBeTruthy();
+  expect(screen.getByText('Message your traveler')).toBeTruthy();
   expect(screen.queryAllByText(/your Buddy/i)).toEqual([]);
 });
 

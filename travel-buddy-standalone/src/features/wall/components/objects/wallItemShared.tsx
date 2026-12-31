@@ -26,7 +26,7 @@ import {
   EyeOff,
   Compass as CompassIcon,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar, icon, aspect } from '../../../../theme/tokens.ts';
+import { color, space, radius, avatar, icon, aspect } from '../../../../theme/tokens.ts';
 import {
   recordRealWorldOutcome,
   trackAction,
@@ -335,6 +335,12 @@ export async function runWallAction(action: WallAction, projection: WallProjecti
 
 // ── Media (single-image frame with a processing placeholder, spec §34) ───────
 
+/** The shape a picture has in the feed: its own, between upright 4:5 and wide 16:9, and a square where nobody measured it. */
+export function wallImageRatio(media?: DisplayMedia): number {
+  const own = media?.width && media?.height ? media.width / media.height : aspect.square;
+  return Math.max(aspect.portrait, Math.min(aspect.wide, own));
+}
+
 export function WallImage({
   media, postId,
   ratio = aspect.card,
@@ -399,11 +405,14 @@ export function ActorByline({
   publishedAt,
   experienceAt,
   accent = false,
+  onDark = false,
 }: {
   actor?: PublicActorRef;
   publishedAt: string;
   experienceAt?: string;
   accent?: boolean;
+  /** On the ink of a film. */
+  onDark?: boolean;
 }) {
   'use no memo'; const name = wallActorText(actor) ?? 'Someone';
   const showExperience = !!experienceAt && experienceAt !== publishedAt;
@@ -425,7 +434,7 @@ export function ActorByline({
       </View>
       <View style={s.bylineText}>
         <View style={s.nameRow}>
-          <Text style={[s.name, accent && s.nameAccent]} numberOfLines={1}>
+          <Text style={[s.name, accent && s.nameAccent, onDark && s.onDark]} numberOfLines={1}>
             {name}
           </Text>
           {actor?.isBuddy && (
@@ -434,7 +443,7 @@ export function ActorByline({
             </View>
           )}
         </View>
-        <Text style={s.meta} numberOfLines={1}>
+        <Text style={[s.meta, onDark && s.metaOnDark]} numberOfLines={1}>
           {meta}{happened ? `  ·  ${happened}` : ''}
         </Text>
       </View>
@@ -455,8 +464,8 @@ export function PlaceLine({ projection, onDark = false }: { projection: WallProj
   const label = [p.name, p.city].filter(Boolean).join(' · ');
   return (
     <View style={s.placeRow}>
-      <MapPin size={icon.s14} color={onDark ? color.onInk : color.deep} />
-      <Text style={[s.placeText, onDark && { color: color.onInk }]} numberOfLines={1}>
+      <MapPin size={icon.s18} strokeWidth={2.2} color={onDark ? color.onInk : color.deep} style={s.pin} />
+      <Text style={[s.placeText, onDark && s.onDark]} numberOfLines={2}>
         {label}
       </Text>
       {/* Ask Compass from a place-linked post (spec §21) — an ACTION, not a
@@ -479,14 +488,13 @@ export function PlaceLine({ projection, onDark = false }: { projection: WallProj
 export function AskCompassChip({ projection }: { projection: WallProjection }) {
   return (
     <Pressable
-      style={s.compassChip}
+      style={({ pressed }) => [s.compassChip, pressed && s.pressed]}
       onPress={() => askCompassFromWall(projection)}
       accessibilityRole="button"
       accessibilityLabel="Ask Compass"
-      hitSlop={6}
       testID={`wall-ask-compass-${projection.projectionId}`}
     >
-      <CompassIcon size={icon.s14} color={color.deep} />
+      <CompassIcon size={icon.s16} strokeWidth={2.2} color={color.deep} />
       <Text style={s.compassChipText} numberOfLines={1}>
         Ask Compass
       </Text>
@@ -496,12 +504,12 @@ export function AskCompassChip({ projection }: { projection: WallProjection }) {
 
 // ── Contextual action chips (optional / additive, spec §7) ───────────────────
 
-export function ContextualActionChips({ projection }: { projection: WallProjection }) {
+export function ContextualActionChips({ projection, onDark = false }: { projection: WallProjection; onDark?: boolean }) {
   const epoch = useInputAccountEpoch();
-  return <ContextualActionChipsForObject key={`${epoch}:${projection.projectionId}`} projection={projection} />;
+  return <ContextualActionChipsForObject key={`${epoch}:${projection.projectionId}`} projection={projection} onDark={onDark} />;
 }
 
-function ContextualActionChipsForObject({ projection }: { projection: WallProjection }) {
+function ContextualActionChipsForObject({ projection, onDark }: { projection: WallProjection; onDark: boolean }) {
   const options = useWallActionOptions();
   const [pending, setPending] = React.useState<string | null>(null);
   const [followed, setFollowed] = React.useState(false);
@@ -523,7 +531,7 @@ function ContextualActionChipsForObject({ projection }: { projection: WallProjec
       {actions.slice(0, 3).map((action, idx) => (
         <Pressable
           key={`${action.type}-${idx}`}
-          style={s.chip}
+          style={({ pressed }) => [s.chip, onDark ? s.chipOnDark : idx === 0 && s.chipFirst, pressed && s.pressed]}
           disabled={pending !== null || (action.type === 'follow' && followed)}
           onPress={async () => {
             if (busy.current || (action.type === 'follow' && followed)) return;
@@ -540,7 +548,7 @@ function ContextualActionChipsForObject({ projection }: { projection: WallProjec
           accessibilityLabel={action.type === 'follow' && followed ? 'Following' : action.label}
           accessibilityState={{ disabled: pending !== null || (action.type === 'follow' && followed), busy: pending === action.type }}
         >
-          <Text style={s.chipText} numberOfLines={1}>
+          <Text style={[s.chipText, !onDark && idx === 0 && s.onDark]} numberOfLines={1}>
             {action.type === 'follow' && followed ? 'Following' : pending === action.type ? 'Please wait…' : action.label}
           </Text>
         </Pressable>
@@ -557,7 +565,7 @@ export function SocialActionRow({ projection, onDark = false, onOpenPost }: { pr
 }
 
 function SocialActionRowForObject({ projection, onDark, onOpenPost }: { projection: WallProjection; onDark: boolean; onOpenPost?: () => void }) {
-  const actionTint = onDark ? color.onInk : color.mute;
+  const actionTint = onDark ? color.onInk : color.ink;
   const [shareOpen, setShareOpen] = React.useState(false);
   const [shareMounted, setShareMounted] = React.useState(false);
   const postLike = POST_SAVEABLE_TYPES.has(projection.objectType);
@@ -585,17 +593,17 @@ function SocialActionRowForObject({ projection, onDark, onOpenPost }: { projecti
   };
   return (
     <View style={s.actionRow}>
-      <Pressable hitSlop={8} style={s.action} onPress={stamp} accessibilityRole="button" accessibilityLabel="Stamp">
-        <Sparkles size={icon.s20} color={actionTint} />
+      <Pressable style={({ pressed }) => [s.action, pressed && s.pressed]} onPress={stamp} accessibilityRole="button" accessibilityLabel="Stamp">
+        <Sparkles size={icon.s24} strokeWidth={2.1} color={actionTint} />
       </Pressable>
-      <Pressable hitSlop={8} style={s.action} onPress={comment} accessibilityRole="button" accessibilityLabel="Comment">
-        <MessageCircle size={icon.s20} color={actionTint} />
+      <Pressable style={({ pressed }) => [s.action, pressed && s.pressed]} onPress={comment} accessibilityRole="button" accessibilityLabel="Comment">
+        <MessageCircle size={icon.s24} strokeWidth={2.1} color={actionTint} />
       </Pressable>
-      <Pressable hitSlop={8} style={s.action} onPress={share} accessibilityRole="button" accessibilityLabel="Share">
-        <Share2 size={icon.s20} color={actionTint} />
+      <Pressable style={({ pressed }) => [s.action, pressed && s.pressed]} onPress={share} accessibilityRole="button" accessibilityLabel="Share">
+        <Share2 size={icon.s24} strokeWidth={2.1} color={actionTint} />
       </Pressable>
       <View style={{ flex: 1 }} /><HideCardMenu card={fromFeedback(projection.feedback)} style={s.hideMenu} tint={actionTint} />
-      {postLike ? <SaveButton entityType="post" entityId={projection.canonicalObjectId} initialSaved={projection.viewerSaved === true} size={icon.s20} tint={onDark ? color.onInk : undefined} recordRankOutcome={false} onSavedChange={(saved) => {
+      {postLike ? <SaveButton entityType="post" entityId={projection.canonicalObjectId} initialSaved={projection.viewerSaved === true} size={icon.s24} tint={onDark ? color.onInk : undefined} recordRankOutcome={false} onSavedChange={(saved) => {
         if (saved) { trackEngagement(projection, 'save'); trackAction(projection, 'save'); }
       }} /> : null}
       {postOpen && <PostTakeover postId={projection.canonicalObjectId} onClose={() => setPostOpen(false)} />}
@@ -623,6 +631,9 @@ export function NotInterestedControl({
   onHide?: (projectionId: string) => void;
 }) {
   const busy = React.useRef(false);
+  // These two start with their picture, whose own button stands at the right.
+  const onPicture = projection.objectType === 'postcard' || (projection.objectType === 'shared_moment' && !!projection.media?.length);
+  const onFilm = projection.objectType === 'video' || (projection.objectType === 'shared_moment' && !onPicture);
   const onPress = async () => {
     if (busy.current) return;
     busy.current = true;
@@ -642,27 +653,28 @@ export function NotInterestedControl({
   };
   return (
     <Pressable
-      style={[s.notInterested, projection.objectType === 'postcard' && s.notInterestedOnPicture]}
+      style={({ pressed }) => [s.notInterested, onPicture ? s.notInterestedOnPicture : projection.objectType === 'discovery' || projection.objectType === 'contextual_opportunity' || onFilm ? s.notInterestedInPanel : null, pressed && s.pressed]}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel="Not interested"
-      hitSlop={10}
       testID={`wall-not-interested-${projection.projectionId}`}
     >
       {/* §36 / WCAG 1.4.11: this icon is the ENTIRE visual of a control — there is
           no adjacent text — so it has to clear the 3:1 non-text floor. `faint` is
           2.73:1 on paper; `mute` is 5.27:1 and still reads as understated. */}
-      <EyeOff size={icon.s16} color={color.mute} />
+      <EyeOff size={icon.s18} strokeWidth={2.2} color={onFilm ? color.onInk : onPicture ? color.ink : color.mute} />
     </Pressable>
   );
 }
 
 const s = StyleSheet.create({
+  pressed: { transform: [{ scale: 0.96 }], opacity: 0.85 },
+  onDark: { color: color.onInk },
   // The room at the right is for the "Not interested" control, which lies over the card.
-  byline: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingRight: space.xl },
+  byline: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 48, paddingRight: space.xxxl },
   avatar: {
-    width: avatar.s40,
-    height: avatar.s40,
+    width: avatar.s48,
+    height: avatar.s48,
     borderRadius: radius.pill,
     backgroundColor: color.haze,
     alignItems: 'center',
@@ -670,68 +682,77 @@ const s = StyleSheet.create({
     overflow: 'hidden',
   },
   avatarImg: { width: '100%', height: '100%' },
-  avatarInitials: { ...t.small, color: color.mute, fontWeight: '700' },
+  avatarInitials: { fontSize: 17, lineHeight: 21, color: color.ink, fontWeight: '800', letterSpacing: -0.3 },
   bylineText: { flex: 1, minWidth: 0 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  name: { ...t.bodyStrong, color: color.ink, fontWeight: '700', flexShrink: 1 },
+  nameRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.sm, rowGap: 2 }, // a long name keeps its line, and the tag goes under it
+  name: { fontSize: 18, lineHeight: 23, letterSpacing: -0.4, color: color.ink, fontWeight: '800', maxWidth: '100%' },
   nameAccent: { color: color.deep },
   buddyTag: {
     backgroundColor: color.deep,
-    borderRadius: radius.sm,
+    borderRadius: radius.pill,
     paddingHorizontal: space.sm,
-    paddingVertical: 1,
+    paddingVertical: 3,
   },
-  buddyTagText: { ...t.stamp, color: color.onInk },
+  buddyTagText: { fontSize: 13, lineHeight: 16, fontWeight: '700', letterSpacing: -0.1, color: color.onInk },
   // §36 contrast: `faint` fails WCAG AA on every Wall surface (2.73:1 on
   // paper, 2.88:1 on paperRaised). `mute` clears it at 5.27 / 5.55.
-  meta: { ...t.small, color: color.mute },
-  placeRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
-  placeText: { ...t.small, color: color.deep, flexShrink: 1 },
+  meta: { fontSize: 15, lineHeight: 20, letterSpacing: -0.15, color: color.mute },
+  metaOnDark: { color: color.onInkMute },
+  pin: { flexShrink: 0 },
+  placeRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44, marginTop: space.xs },
+  placeText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.25, color: color.deep, flexShrink: 1 },
   compassChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.xs,
+    gap: space.sm,
     marginLeft: 'auto',
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
+    minHeight: 44,
+    paddingHorizontal: space.lg,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
+    backgroundColor: color.haze,
   },
-  compassChipText: { ...t.small, color: color.deep, fontWeight: '600' },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md },
+  compassChipText: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: color.deep, fontWeight: '700' },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
   chip: {
-    borderWidth: 1,
-    borderColor: color.haze,
+    minHeight: 44,
+    justifyContent: 'center',
     borderRadius: radius.pill,
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    backgroundColor: color.paper,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    backgroundColor: color.haze,
   },
-  chipText: { ...t.small, color: color.ink, fontWeight: '600' },
+  chipFirst: { backgroundColor: color.ink },
+  chipOnDark: { backgroundColor: color.paper },
+  chipText: { fontSize: 16, lineHeight: 20, letterSpacing: -0.25, color: color.ink, fontWeight: '700' },
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.lg,
-    marginTop: space.md,
+    gap: space.xs,
+    marginTop: space.sm,
+    marginLeft: -10, marginRight: -3, // the icons stand on the edge of the words, their room to tap goes past it
   },
-  action: { padding: space.xs }, hideMenu: { marginVertical: -8, marginHorizontal: -10 }, // 44 to tap in a row of 28
+  action: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }, hideMenu: {},
   notInterested: {
     position: 'absolute',
-    top: space.sm,
-    right: space.lg + space.sm, // inside the card, which stands space.lg from the edge of the list
-    padding: space.xs,
+    top: 2,
+    right: space.lg, // the edge of the words, which stand space.lg from the edge of the list
+    width: avatar.s44,
+    height: avatar.s44,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
     zIndex: 2,
-  }, notInterestedOnPicture: { top: 20, right: 78, backgroundColor: color.paperRaised, borderRadius: radius.pill }, // a postcard starts with its picture: beside the button that opens it in full
+  },
+  notInterestedInPanel: { top: space.lg, right: space.lg + space.sm },
+  notInterestedOnPicture: { top: 10, right: 80, backgroundColor: color.paperRaised }, // beside the button that opens the picture in full
   mediaFrame: {
     width: '100%',
     backgroundColor: color.haze,
     overflow: 'hidden',
   },
-  mediaRounded: { borderRadius: radius.md },
+  mediaRounded: { borderRadius: space.xl },
   mediaPlaceholder: { alignItems: 'center', justifyContent: 'center' },
-  mediaPlaceholderText: { ...t.small, color: color.mute, fontWeight: '600' },
+  mediaPlaceholderText: { fontSize: 17, lineHeight: 22, letterSpacing: -0.3, color: color.mute, fontWeight: '700' },
 });
 
 // Imported at the TAIL so no cited line above moves; ESM hoists it.

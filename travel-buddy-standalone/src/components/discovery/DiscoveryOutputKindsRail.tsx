@@ -25,14 +25,13 @@ import {VisibleRecommendation} from './VisibleRecommendation.tsx';
 import {EventMenuScrollView} from '../../features/eventMenu/EventMenuScrollView.tsx';
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Sparkles } from 'lucide-react-native';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
 import {
   getOutputKindRecommendations, outputKindItemLabel, outputKindItemId,
   type OutputKind, type OutputKindItem,
 } from '../../services/discoveryRecommendations.ts';
 import { listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { useReturns } from '../../hooks/useRefreshOnReturn.ts'; import { CardsInViewContext } from '../../hooks/useCardRecheck.ts'; import { useServedItemsRecheck } from '../../hooks/useServedItemsRecheck.ts'; import { outputKindsStillShown } from '../../services/cardRecheck.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
 
 /** The server's flag, read by name (api-server migration 3483). */
 export const DISCOVERY_OUTPUT_KINDS_FLAG = 'discovery_output_kinds_enabled';
@@ -46,6 +45,13 @@ const NOUN: Record<OutputKind, string> = {
   trails: 'trails',
   shared_moments: 'shared moments',
   emerging_discoveries: 'emerging places',
+};
+
+/** Each rail has its own ground, so that two of them under each other are not one. */
+const LOOK: Record<OutputKind, { ground: string; words: string }> = {
+  trails: { ground: brand.ink, words: brand.paper },
+  shared_moments: { ground: brand.orange, words: brand.ink },
+  emerging_discoveries: { ground: brand.tint, words: brand.ink },
 };
 
 interface Props {
@@ -95,10 +101,7 @@ function RecommendationPage({ kind, destination }: Pick<Props, 'kind' | 'destina
   if (failed) {
     return (
       <View style={styles.section} testID={`discovery-output-kind-${kind}-unavailable`}>
-        <View style={styles.header}>
-          <Sparkles size={14} color={color.mute} />
-          <Text style={styles.title}>{TITLE[kind]}</Text>
-        </View>
+        <Text accessibilityRole="header" style={styles.title}>{TITLE[kind]}</Text>
         <Text style={styles.noticeText}>{listPartialEmptyTitle(NOUN[kind])}</Text>
         <Text style={styles.noticeText}>{LIST_PARTIAL_EMPTY_BODY}</Text>
       </View>
@@ -109,16 +112,13 @@ function RecommendationPage({ kind, destination }: Pick<Props, 'kind' | 'destina
 
   return (
     <View style={styles.section} testID={`discovery-output-kind-${kind}`}>
-      <View style={styles.header}>
-        <Sparkles size={14} color={color.signal} />
-        <Text style={styles.title}>{TITLE[kind]}</Text>
-      </View>
+      <Text accessibilityRole="header" style={styles.title}>{TITLE[kind]}</Text>
       <CardsInViewContext.Provider value={cards}><EventMenuScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
         {items.map((item) => {
           const id = outputKindItemId(kind, item);
           return (
-            <VisibleRecommendation key={id} item={servedItem(kind, item)} token={item.recommendationId} style={styles.card} testID={`discovery-output-kind-item-${id}`}>
-              <Text style={styles.cardTitle} numberOfLines={2}>{outputKindItemLabel(kind, item) ?? ''}</Text>
+            <VisibleRecommendation key={id} item={servedItem(kind, item)} token={item.recommendationId} style={[styles.card, { backgroundColor: LOOK[kind].ground }]} testID={`discovery-output-kind-item-${id}`}>
+              <Text style={[styles.cardTitle, { color: LOOK[kind].words }]} numberOfLines={3}>{outputKindItemLabel(kind, item) ?? ''}</Text>
             </VisibleRecommendation>
           );
         })}
@@ -128,13 +128,12 @@ function RecommendationPage({ kind, destination }: Pick<Props, 'kind' | 'destina
 }
 
 const styles = StyleSheet.create({
-  section: { marginTop: space.xl },
-  header: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.lg, marginBottom: space.sm },
-  title: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
-  rail: { paddingHorizontal: space.lg, paddingRight: space.md, gap: space.sm },
-  card: { width: 160, padding: space.md, borderRadius: radius.md, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze },
-  cardTitle: { ...t.small, color: color.ink },
-  noticeText: { ...t.small, color: color.mute, paddingHorizontal: space.lg, lineHeight: 19 },
+  section: { marginTop: 34 },
+  title: { ...voice.section, color: brand.ink, paddingHorizontal: 20, marginBottom: 14 },
+  rail: { paddingHorizontal: 16, gap: 10 },
+  card: { width: 204, minHeight: 138, justifyContent: 'flex-end', padding: 18, borderRadius: corner.tile },
+  cardTitle: { ...voice.card },
+  noticeText: { fontSize: 16, lineHeight: 23, letterSpacing: -0.25, color: brand.secondary, paddingHorizontal: 20 },
 });
 
 export default DiscoveryOutputKindsRail;

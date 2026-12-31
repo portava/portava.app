@@ -5,7 +5,7 @@
 import React from 'react';
 import { Dimensions, StyleSheet } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { LivePlaceSheet } from '../LivePlaceSheet.tsx';
+import { LivePlaceSheet } from '../LivePlaceSheet.tsx'; import { MAP_SHEET_WIDTH, mapSheet } from '../MapSheetParts.tsx';
 import { point, type MapObject } from '../../../types/mapObjects.ts';
 
 beforeAll(() => { jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 375, height: 667, scale: 2, fontScale: 1 }); });
@@ -64,6 +64,12 @@ test('a screen reader can go both ways from the middle, and only where there is 
   expect(onSnapChange.mock.calls.flat()).toEqual(['half', 'peek', 'half', 'full']);
 });
 
+test('in a wide window it is a column in the middle, as wide as the other sheets of the map, and its photo no wider', async () => {
+  await open('half');
+  expect(StyleSheet.flatten(screen.getByTestId('live-place-sheet').props.style)).toMatchObject({ width: '100%', maxWidth: MAP_SHEET_WIDTH, alignSelf: 'center' });
+  expect(MAP_SHEET_WIDTH).toBe(StyleSheet.flatten(mapSheet.page).maxWidth);
+});
+
 test('the escape gesture closes the sheet at every size', async () => {
   for (const snap of ['peek', 'half', 'full'] as const) {
     onClose.mockClear();
@@ -72,6 +78,33 @@ test('the escape gesture closes the sheet at every size', async () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     await view.unmount();
   }
+});
+
+test('a thing given as an area says so beside its distance, at every size, and one at its place does not', async () => {
+  const at = (privacyClass: MapObject['privacyClass'], snap: 'peek' | 'half', kind: MapObject['kind'] = 'hidden_gem') =>
+    render(<LivePlaceSheet object={{ ...PLACE, kind, privacyClass, distanceKm: 1.9 }} onClose={onClose} initialSnap={snap} />);
+  for (const snap of ['peek', 'half'] as const) {
+    let view = await at('approximate', snap);
+    expect(screen.getByText(/Approximate area/)).toBeTruthy();
+    await view.unmount();
+    view = await at('place_level', snap);
+    expect(screen.getByText(/1\.9 km away/)).toBeTruthy();
+    expect(screen.queryByText(/Approximate area/)).toBeNull();
+    await view.unmount();
+    view = await at('aggregate_only', snap, 'activity_zone'); // an area by its nature
+    expect(screen.queryByText(/Approximate area/)).toBeNull();
+    await view.unmount();
+  }
+});
+
+test('what is seen there is announced as the live state, and its age and certainty stay words of their own', async () => {
+  const seen: MapObject = { ...PLACE, freshness: 'live', observedAt: new Date(Date.now() - 180_000).toISOString(), confidence: 'strong', activity: 'busy', sourceClass: 'verified_firsthand', truthClass: 'observed' } as MapObject;
+  await render(<LivePlaceSheet object={seen} onClose={onClose} initialSnap="half" />);
+  const headline = screen.getByLabelText(/^Live state: Busy/);
+  expect(headline.props.children).toMatch(/^Busy/);
+  // A name on a box around them would be read in place of what is in it on Android.
+  expect(screen.queryByLabelText('Live state')).toBeNull();
+  expect(screen.getByText(/^Updated/)).toBeTruthy();
 });
 
 test('the handle has room for a finger, and a drag on it still belongs to the sheet', async () => {

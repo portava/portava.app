@@ -1,6 +1,8 @@
 import { meetingChanged } from "../../lib/meetingChanged.ts";
 import React, { useCallback, useState } from "react";
-import { Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { CalendarClock } from "lucide-react-native";
+import { brand, corner, voice } from "../../theme/brand.ts";
 import { useFocusEffect } from "expo-router";
 import { useSession } from "../../context/SessionContext.tsx";
 import { useFeatureFlags } from "../../context/FeatureFlagsContext.tsx";
@@ -40,15 +42,27 @@ function Current() {
       };
     }, []),
   );
+  if (!rows.length) return null;
   return (
-    <View>
+    <View style={s.list}>
       {rows.map((r) => (
-        <Text key={r.id}>
-          {r.meeting} · {dayTime(r.startsAt)} ·{" "}
-          {r.state === "checked_in" ? "Checked in" : "Approved"}.{" "}
-          {meetingChanged(r.checkpoint, r.acceptedCheckpoint)}
-        </Text>
+        <View key={r.id} style={s.row}>
+          <CalendarClock size={26} strokeWidth={2.2} color={brand.accent} />
+          <Text style={s.words}>
+            <Text style={s.place}>{r.meeting}</Text>{"\n"}
+            {dayTime(r.startsAt)} ·{" "}
+            {r.state === "checked_in" ? "Checked in" : "Approved"}.{" "}
+            {meetingChanged(r.checkpoint, r.acceptedCheckpoint)}
+          </Text>
+        </View>
       ))}
     </View>
   );
 }
+
+const s = StyleSheet.create({
+  list: { gap: 8 },
+  row: { flexDirection: "row", alignItems: "flex-start", gap: 14, borderRadius: corner.ticket, backgroundColor: brand.ink, paddingHorizontal: 18, paddingVertical: 16 },
+  words: { flex: 1, fontSize: 15, lineHeight: 22, fontWeight: "600", letterSpacing: -0.2, color: brand.onInk },
+  place: { ...voice.card, color: brand.paper },
+});

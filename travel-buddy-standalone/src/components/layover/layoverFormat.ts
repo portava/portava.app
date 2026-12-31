@@ -1,8 +1,8 @@
 /**
  * Shared formatting helpers for Layover Mode UI.
  */
+import { brand } from '../../theme/brand.ts';
 import { color } from '../../theme/tokens.ts';
-import type { LayoverTier } from '../../services/layover.ts';
 import { showClock } from '../../lib/meetupTime.ts';
 
 /** An instant on the airport's clock, written the phone's way: "5:20 PM" or "17:20" (falls back to UTC). */
@@ -19,6 +19,11 @@ export function fmtClock(iso: string | Date | null | undefined, tz?: string | nu
   } catch {
     return `${d.toISOString().slice(11, 16)} UTC`;
   }
+}
+
+/** The same hour, kept in one piece at the end of a line: never "5:20" above "PM". */
+export function inOnePiece(clock: string): string {
+  return clock.replace(/\s/g, '\u00A0');
 }
 
 /** An hour at the airport as the server sends it ("17:20"), written like every other hour on this phone. */
@@ -46,6 +51,17 @@ export function travelModeWords(mode: string | null | undefined): string {
 /** "135" → "2h 15m", "45" → "45m". Lives in the pure `layoverDuration.ts` (see there); re-exported so no caller changes. */
 export { fmtDur } from './layoverDuration.ts';
 
+/**
+ * The server's and the tables' words as a person reads them: they begin with a capital, and what stands behind a long
+ * dash is a sentence of its own, both with their full stop. A thought between a PAIR of dashes stays inside its sentence,
+ * in brackets: cut in three it would say things nobody said. No word is added, left out or changed; a bare code stays as it is.
+ */
+export function inSentences(words: string): string {
+  const said = words.replace(/ — ([^—.!?]+) — /g, ' ($1) ').replace(/ — (\S)/g, (_, first: string) => `. ${first.toUpperCase()}`);
+  if (!said.includes(' ')) return words;
+  return said.charAt(0).toUpperCase() + said.slice(1) + (said === words || /[.!?…]$/.test(said) ? '' : '.');
+}
+
 /** Remaining time until an instant, clamped at zero. */
 export function remainingMin(targetIso: string | null | undefined, nowMs: number): number {
   if (!targetIso) return 0;
@@ -54,29 +70,14 @@ export function remainingMin(targetIso: string | null | undefined, nowMs: number
   return Math.max(0, Math.round((target - nowMs) / 60_000));
 }
 
-export function tierDotColor(tier: LayoverTier): string {
-  switch (tier) {
-    case 'too_short':    return color.signal;
-    case 'airport_only': return color.warn;
-    case 'quick_city':   return '#5AA9C4';
-    case 'half_day':     return color.success;
-    case 'overnight':    return '#9B7BD4';
-    default:             return color.faint;
-  }
-}
-
-export const REC_EMOJI: Record<string, string> = {
-  food: '🍜', activity: '🎯', rest: '😴', meetup: '🤝',
-  nightlife: '🌙', shopping: '🛍', culture: '🏛',
-};
-
+/** The words of an idea's safety and the pill they stand on. Green only for what the server calls safe, the full orange for what it advises against. */
 export function safetyColors(rating: string): { bg: string; fg: string } {
   switch (rating) {
-    case 'safe':               return { bg: 'rgba(46,125,91,0.12)',  fg: color.success };
-    case 'possible_but_risky': return { bg: 'rgba(200,133,26,0.14)', fg: color.warn };
-    case 'not_recommended':    return { bg: 'rgba(255,77,46,0.12)',  fg: color.signalDim };
-    case 'airport_only':       return { bg: 'rgba(10,61,74,0.10)',   fg: color.deep };
-    default:                   return { bg: color.haze, fg: color.mute };
+    case 'safe':               return { bg: brand.paper,  fg: color.success };
+    case 'possible_but_risky': return { bg: brand.tint,   fg: brand.strong };
+    case 'not_recommended':    return { bg: brand.orange, fg: brand.ink };
+    case 'airport_only':       return { bg: brand.paper,  fg: brand.ink };
+    default:                   return { bg: brand.paper,  fg: brand.secondary };
   }
 }
 

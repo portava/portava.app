@@ -29,10 +29,12 @@
  * not rendered — the same rule `SmartInput` applies (`no_assistance` → plain).
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'; import { Modal, DraftDismiss } from '../../../components/ui/Modal.tsx'; import { ClockRoom } from '../../../components/ui/ClockRoom.tsx';
-import { AlertTriangle, CalendarClock, CheckCircle2 } from 'lucide-react-native'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { Modal, DraftDismiss } from '../../../components/ui/Modal.tsx'; import { ClockRoom } from '../../../components/ui/ClockRoom.tsx';
+import { CalendarClock, Check, X } from 'lucide-react-native'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
 
-import { color, radius, space, type as t } from '../../../theme/tokens.ts';
+import { brand, corner, voice } from '../../../theme/brand.ts';
+import { avatar } from '../../../theme/tokens.ts';
+import { Choice, Outcome, PlanButton, PlanField, planCard } from './planKit.tsx';
 import { GEO_FIELD_IDS } from '../../../platform/input-assistance/geographic/geoFields.ts';
 import { resolveFieldPolicy } from '../../../platform/input-assistance/contexts/fieldRegistry.ts';
 import { policyEpoch } from '../../../platform/input-assistance/services/policyStore.ts';
@@ -93,14 +95,7 @@ type TripRead = { window: TripWindow | null; unreadable: boolean };
 const settled = (s: Send | undefined) => !!s && s.result !== 'pending' && (s.result.state === 'recorded' || s.result.state === 'refused');
 
 function Chip({ label, on, onPress, testID, a11y, disabled }: { label: string; on: boolean; onPress: () => void; testID: string; a11y?: string; disabled?: boolean }) {
-  return (
-    <Pressable
-      onPress={onPress} disabled={disabled} style={[s.chip, on && s.chipOn, disabled && !on && { opacity: 0.5 }]} testID={testID}
-      accessibilityRole="button" accessibilityLabel={a11y ?? label} accessibilityState={{ selected: on, disabled: !!disabled }}
-    >
-      <Text style={[s.chipText, on && s.chipTextOn]}>{label}</Text>
-    </Pressable>
-  );
+  return <Choice label={label} on={on} onPress={onPress} disabled={!!disabled} testID={testID} accessibilityLabel={a11y ?? label} />;
 }
 
 export function TripItineraryPaste({
@@ -217,64 +212,55 @@ export function TripItineraryPaste({
 
   return (
     <View testID="itinerary-paste">
-      <Pressable onPress={() => setOpen(true)} style={s.entry} testID="itinerary-paste-open" accessibilityRole="button" accessibilityLabel="Paste an itinerary with times">
-        <CalendarClock size={14} color={color.deep} />
-        <Text style={s.entryText}>Paste an itinerary with times</Text>
-      </Pressable>
+      <PlanButton icon={CalendarClock} label="Paste an itinerary with times" onPress={() => setOpen(true)} testID="itinerary-paste-open" accessibilityLabel="Paste an itinerary with times" style={s.entry} />
 
       <Modal visible={open} dirty={text.length > 0 && !selectionSaved} animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={close} statusBarTranslucent testID="itinerary-paste-modal">
         <ClockRoom /><View style={s.screen} accessibilityViewIsModal testID="itinerary-paste-sheet">
           <View style={s.header}>
             <Text style={s.title} accessibilityRole="header">{phase === 'review' ? 'Review before adding' : 'Paste an itinerary'}</Text>
-            <DraftDismiss onPress={close} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} testID="itinerary-paste-close">
-              <Text style={s.link}>Close</Text>
+            <DraftDismiss onPress={close} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} style={s.close} testID="itinerary-paste-close">
+              <X size={21} strokeWidth={2.3} color={brand.ink} />
             </DraftDismiss>
           </View>
 
           {phase === 'compose' || phase === 'error' ? (
-            <KeyboardSafeView contentContainerStyle={{ gap: space.md, paddingBottom: space.lg }}>
+            <KeyboardSafeView contentContainerStyle={s.compose}>
               <Text style={s.help}>
                 A plan with times, e.g. “Friday: Sky36 at 9pm”. Each line is matched to a known place; a line that matches none is not shown or kept. Nothing is added until you review it and confirm.
               </Text>
-              <TextInput
+              <PlanField
                 value={text} onChangeText={setText} multiline autoCorrect={false}
-                placeholder={'Friday:\nMadame Lan at 7pm\nSky36 at 9pm'} placeholderTextColor={color.mute}
+                placeholder={'Friday:\nMadame Lan at 7pm\nSky36 at 9pm'}
                 style={s.input} accessibilityLabel="Pasted itinerary" testID="itinerary-paste-input"
               />
               {phase === 'error' && error ? (
-                <View style={s.inline} accessibilityRole="alert" testID="itinerary-paste-error">
-                  <AlertTriangle size={14} color={color.signal} />
-                  <Text style={s.body}>{error.message}</Text>
-                </View>
+                <View testID="itinerary-paste-error"><Outcome alert>{error.message}</Outcome></View>
               ) : null}
-              <Pressable
-                onPress={() => void read()} disabled={!text.trim()}
-                style={[s.primary, !text.trim() && s.disabled]} testID="itinerary-paste-read"
-                accessibilityRole="button" accessibilityState={{ disabled: !text.trim() }}
-              >
-                <Text style={s.primaryText}>{phase === 'error' && error?.retryable ? 'Try again' : 'Read times'}</Text>
-              </Pressable>
+              <PlanButton
+                tone="ink" wide label={phase === 'error' && error?.retryable ? 'Try again' : 'Read times'}
+                onPress={() => void read()} disabled={!text.trim()} testID="itinerary-paste-read"
+              />
             </KeyboardSafeView>
           ) : null}
 
           {phase === 'reading' ? (
             <View style={s.center} testID="itinerary-paste-reading">
-              <ActivityIndicator color={color.signal} />
+              <ActivityIndicator size="large" color={brand.ink} />
               <Text style={s.help}>Reading your itinerary…</Text>
             </View>
           ) : null}
 
           {phase === 'review' ? (
             <>
-              <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: space.sm, paddingBottom: space.lg }}>
+              <ScrollView style={{ flex: 1 }} contentContainerStyle={s.review}>
                 <Text style={s.help} testID="itinerary-unmatched-note">Lines that matched no place aren’t shown and aren’t kept.</Text>
                 {truncated ? <Text style={s.help} testID="itinerary-truncated">Only the first {stops.length} lines were read.</Text> : null}
                 {stops.length === 0 ? (
                   <Text style={s.body} testID="itinerary-empty">No line matched a known place, so there is nothing to add.</Text>
                 ) : null}
                 {anySent ? (
-                  <Text style={[s.bodyStrong, addedCount < results.length && { color: color.signalStrong }]} accessibilityRole="alert" testID="itinerary-outcome">
-                    {addedCount} of {results.length} added.{addedCount < results.length ? ` ${results.length - addedCount} not added — see below.` : ''}
+                  <Text style={[s.bodyStrong, addedCount < results.length && { color: brand.strong }]} accessibilityRole="alert" testID="itinerary-outcome">
+                    {addedCount} of {results.length} added.{addedCount < results.length ? ` ${results.length - addedCount} not added, see below.` : ''}
                   </Text>
                 ) : null}
 
@@ -315,22 +301,12 @@ export function TripItineraryPaste({
               </ScrollView>
 
               <View style={s.footer}>
-                <Pressable onPress={() => { reset(); }} disabled={busy} accessibilityRole="button" style={s.secondary} testID="itinerary-paste-edit">
-                  <Text style={s.link}>Edit paste</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityLabel={busy ? 'Adding stops' : confirmLabel}
-                  onPress={() => void confirm()} disabled={!batch.type || queue.length === 0 || busy}
-                  style={[s.primary, { flex: 1 }, (!batch.type || queue.length === 0 || busy) && s.disabled]}
-                  testID="itinerary-paste-confirm" accessibilityRole="button"
-                  accessibilityState={{ busy: Boolean(busy), disabled: !batch.type || queue.length === 0 || busy }}
-                >
-                  {busy ? <ActivityIndicator color={color.onInk} /> : (
-                    <Text style={s.primaryText}>
-                      {confirmLabel}
-                    </Text>
-                  )}
-                </Pressable>
+                <PlanButton tone="soft" label="Edit paste" onPress={() => { reset(); }} disabled={busy} testID="itinerary-paste-edit" style={s.edit} />
+                <PlanButton
+                  tone="ink" label={confirmLabel} accessibilityLabel={busy ? 'Adding stops' : confirmLabel}
+                  onPress={() => void confirm()} disabled={!batch.type || queue.length === 0 || busy} busy={busy}
+                  testID="itinerary-paste-confirm" style={s.confirm}
+                />
               </View>
             </>
           ) : null}
@@ -341,7 +317,7 @@ export function TripItineraryPaste({
 }
 
 function zoneSuffix(from: 'place' | 'trip' | 'device'): string {
-  return from === 'trip' ? " (the trip's)" : from === 'device' ? " (this phone's)" : '';
+  return from === 'trip' ? " (the trip's)" : from === 'device' ? " (this device's)" : '';
 }
 
 function StopRow({ stop, send, ticked, busy, onTick, onFix }: {
@@ -361,18 +337,18 @@ function StopRow({ stop, send, ticked, busy, onTick, onFix }: {
 
       {st.kind === 'ready' ? (
         <Pressable
-          onPress={onTick} disabled={locked} style={s.inline} testID={`itinerary-stop-tick-${i}`}
-          accessibilityRole="checkbox" accessibilityState={{ checked: ticked, disabled: locked }}
+          onPress={onTick} disabled={locked} style={({ pressed }) => [s.tick, locked && s.off, pressed && s.pressed]} testID={`itinerary-stop-tick-${i}`}
+          accessibilityRole="checkbox" accessibilityState={{ checked: ticked, disabled: locked }} aria-checked={ticked}
           accessibilityLabel={`${stop.title}, ${dayWords(st.date)} at ${clockWords(st.time)}`} accessibilityValue={{ text: `${st.zone}${zoneSuffix(st.zoneFrom)}` }}
         >
-          <View style={[s.box, ticked && s.boxOn]} />
+          <View style={[s.box, ticked && s.boxOn]}>{ticked ? <Check size={18} strokeWidth={3} color={brand.paper} /> : null}</View>
           <Text style={s.body} testID={`itinerary-stop-when-${i}`}>
             {dayWords(st.date)} · {clockWords(st.time)} · {st.zone}{zoneSuffix(st.zoneFrom)}
           </Text>
         </Pressable>
       ) : null}
       {st.kind === 'ready' && stop.partial ? (
-        <Text style={s.help}>Some sources couldn’t be checked — confirm this is the right place.</Text>
+        <Text style={s.help}>Some sources couldn’t be checked. Confirm this is the right place.</Text>
       ) : null}
 
       {st.kind === 'hold' && st.need === 'meridiem' ? (
@@ -388,7 +364,7 @@ function StopRow({ stop, send, ticked, busy, onTick, onFix }: {
         <View testID={`itinerary-hold-${i}`}>
           <Text style={s.body}>No time zone is known for this place or this trip.</Text>
           {st.deviceZone ? (
-            <Chip label={`Use this phone's: ${st.deviceZone}`} on={false} onPress={() => onFix({ deviceZone: st.deviceZone! })} testID={`itinerary-fix-zone-${i}`} a11y={`Use this phone's time zone, ${st.deviceZone}`} />
+            <Chip label={`Use this device's: ${st.deviceZone}`} on={false} onPress={() => onFix({ deviceZone: st.deviceZone! })} testID={`itinerary-fix-zone-${i}`} a11y={`Use this device's time zone, ${st.deviceZone}`} />
           ) : null}
         </View>
       ) : null}
@@ -412,53 +388,47 @@ function StopRow({ stop, send, ticked, busy, onTick, onFix }: {
         </View>
       ) : null}
       {st.kind === 'blocked' ? (
-        <Text style={[s.body, { color: color.signalStrong }]} testID={`itinerary-stop-blocked-${i}`}>{blockWords(st)}</Text>
+        <Outcome testID={`itinerary-stop-blocked-${i}`}>{blockWords(st)}</Outcome>
       ) : null}
 
       {send?.result === 'pending' ? (
-        <ActivityIndicator accessible size="small" color={color.signal} style={{ alignSelf: 'flex-start' }} testID={`itinerary-stop-sending-${i}`} accessibilityLabel="Adding" />
+        <ActivityIndicator accessible size="small" color={brand.ink} style={{ alignSelf: 'flex-start' }} testID={`itinerary-stop-sending-${i}`} accessibilityLabel="Adding" />
       ) : send?.result.state === 'recorded' ? (
-        <View style={s.inline} testID={`itinerary-stop-added-${i}`}>
-          <CheckCircle2 size={12} color={color.success} />
-          <Text style={[s.help, { color: color.success, marginTop: 0 }]}>Added{send.result.duplicate ? ' (already was)' : ''}</Text>
-        </View>
+        <View testID={`itinerary-stop-added-${i}`}><Outcome kept>Added{send.result.duplicate ? ' (already was)' : ''}</Outcome></View>
       ) : send?.result.state === 'refused' ? (
-        <Text style={[s.body, { color: color.signalStrong }]} testID={`itinerary-stop-refused-${i}`}>Not added — {send.result.detail}</Text>
+        <Outcome testID={`itinerary-stop-refused-${i}`}>Not added: {send.result.detail}</Outcome>
       ) : send?.result.state === 'unavailable' ? (
-        <Text style={[s.body, { color: color.signalStrong }]} testID={`itinerary-stop-unavailable-${i}`}>
-          Couldn’t reach the trip. Nothing was added for this one; “Try again” sends the same stop once more. {errorCopy(send.result.detail, '')}
-        </Text>
+        <Outcome testID={`itinerary-stop-unavailable-${i}`}>
+          We could not confirm this one. Trying again is safe: no stop is added twice. {errorCopy(send.result.detail, '')}
+        </Outcome>
       ) : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  entry: { flexDirection: 'row', alignItems: 'center', gap: space.xs, alignSelf: 'flex-start', marginTop: space.sm, paddingVertical: space.xs },
-  entryText: { ...t.small, color: color.deep, fontWeight: '600' },
-  screen: { flex: 1, backgroundColor: color.paper, paddingTop: space.md, paddingHorizontal: space.md },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: space.md },
-  title: { ...t.heading, color: color.ink, flex: 1 },
-  link: { ...t.bodyStrong, color: color.deep },
-  help: { ...t.small, color: color.mute },
-  body: { ...t.small, color: color.ink, flexShrink: 1 },
-  bodyStrong: { ...t.bodyStrong, color: color.ink },
-  label: { ...t.small, color: color.ink, fontWeight: '600', marginTop: space.xs },
-  input: { minHeight: 140, ...t.body, color: color.ink, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, textAlignVertical: 'top' },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
-  primary: { backgroundColor: color.signalStrong, borderRadius: radius.md, paddingVertical: space.md, paddingHorizontal: space.lg, alignItems: 'center' },
-  primaryText: { ...t.bodyStrong, color: color.onInk },
-  disabled: { opacity: 0.45 },
-  secondary: { paddingVertical: space.md, paddingHorizontal: space.md },
-  center: { alignItems: 'center', gap: space.sm, paddingTop: space.xl },
-  item: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: space.xs },
-  itemHead: { flexDirection: 'row', justifyContent: 'space-between', gap: space.sm },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs },
-  chip: { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  chipOn: { backgroundColor: color.deep, borderColor: color.deep },
-  chipText: { ...t.small, color: color.ink },
-  chipTextOn: { color: '#fff' },
-  box: { width: 18, height: 18, borderRadius: radius.sm, borderWidth: 1.5, borderColor: color.mute },
-  boxOn: { backgroundColor: color.signalStrong, borderColor: color.signalStrong },
-  footer: { flexDirection: 'row', gap: space.sm, paddingVertical: space.md, alignItems: 'center' },
+  entry: { marginTop: 10 },
+  screen: { flex: 1, backgroundColor: brand.paper, paddingTop: 12, paddingHorizontal: 20, width: '100%', maxWidth: 720, alignSelf: 'center' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingBottom: 16 },
+  title: { ...voice.section, color: brand.ink, flex: 1 },
+  close: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  compose: { gap: 16, paddingBottom: 24 },
+  review: { gap: 12, paddingBottom: 24 },
+  help: { ...planCard.detail, marginTop: 0 },
+  body: { ...planCard.body, flexShrink: 1 },
+  bodyStrong: { ...planCard.title, fontWeight: '800' },
+  label: planCard.question,
+  input: { minHeight: 180, marginTop: 0, borderRadius: 24, textAlignVertical: 'top' },
+  center: { alignItems: 'center', gap: 14, paddingTop: 80 },
+  item: { backgroundColor: brand.soft, borderRadius: corner.tile, padding: 18, gap: 6 },
+  itemHead: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  chips: planCard.choices,
+  tick: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingVertical: 6 },
+  box: { width: 28, height: 28, borderRadius: 10, borderWidth: 2, borderColor: '#85858D', backgroundColor: brand.paper, alignItems: 'center', justifyContent: 'center' },
+  boxOn: { backgroundColor: brand.ink, borderColor: brand.ink },
+  off: { opacity: 0.6 },
+  pressed: { opacity: 0.8 },
+  footer: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingTop: 12, paddingBottom: 16, alignItems: 'center' },
+  edit: { minHeight: 54, borderRadius: 27 },
+  confirm: { flexGrow: 1, minHeight: 54, borderRadius: 27 },
 });

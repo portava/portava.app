@@ -73,7 +73,7 @@ const s = StyleSheet.create({
   avatarEmpty: { alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1, gap: 2 },
   name: { ...t.bodyStrong, fontSize: 14, color: color.ink },
-  handle: { fontSize: 12, color: color.mute, fontFamily: 'Courier' },
+  handle: { fontSize: 12, color: color.mute, fontVariant: ['tabular-nums'] },
   preview: { fontSize: 13, color: color.mute, lineHeight: 18, marginTop: 2 },
   actions: { flexDirection: 'row', gap: space.sm },
   btn: { flex: 1, alignItems: 'center', padding: space.sm, borderRadius: radius.md },

@@ -57,13 +57,13 @@ describe('LocationPermissionPrompt — closes on a fix, explains a failure', () 
   it('1. the sheet closes once location arrives', async () => {
     const view = await render(tree());
     await act(async () => { ctx.requireLocation?.('home'); });
-    expect(screen.getByText('Turn on location')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Turn on location' })).toBeTruthy();
 
     // requestLocation succeeded: the hook now reports a fix.
     mockState.locationState = { ...mockState.locationState, ok: true, coords: { lat: 25.76, lng: -80.19, accuracyMeters: 20 } };
     await view.rerender(tree());
     await act(async () => {});
-    expect(screen.queryByText('Turn on location')).toBeNull();
+    expect(screen.queryByRole('header', { name: 'Turn on location' })).toBeNull();
   });
 
   it('2. a failed attempt says why instead of silently resetting to the button', async () => {
@@ -74,7 +74,7 @@ describe('LocationPermissionPrompt — closes on a fix, explains a failure', () 
     mockState.locationState = { ...mockState.locationState, userMessage: 'Location timed out. Try again outside or choose a city.' };
     await view.rerender(tree());
     await act(async () => {});
-    expect(screen.getByText('Turn on location')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Turn on location' })).toBeTruthy();
     expect(screen.getByText('Location timed out. Try again outside or choose a city.')).toBeTruthy();
   });
 });

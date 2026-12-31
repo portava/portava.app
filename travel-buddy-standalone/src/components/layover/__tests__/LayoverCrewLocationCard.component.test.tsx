@@ -1666,7 +1666,7 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
       await render(<LayoverCrewLocationCard sessionId="sess-1" timezone="Asia/Taipei" />);
       await later(0);
       await press('layover-crew-location-share-open');
-      expect(screen.getByText(`Only your crew sees a share, and only until it ends — at most 4 hours${last ?? ''}.`)).toBeTruthy();
+      expect(screen.getByText(`Only your crew sees a share, and only until it ends, at most 4 hours${last ?? ''}.`)).toBeTruthy();
       expect(screen.getByText(`Ends by itself after 1 hour${last ?? ' at the latest'}.${back ? ' If you report that you left the airport, it also ends when you report that you are back.' : ''}`)).toBeTruthy();
       expect(screen.queryByText(/when you board/)).toBeNull();
     });

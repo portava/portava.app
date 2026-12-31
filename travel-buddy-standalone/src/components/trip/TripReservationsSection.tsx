@@ -12,28 +12,24 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
+    StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../ui/Modal.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+import { Modal, DraftChoices } from '../ui/Modal.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { useFocusEffect } from 'expo-router';
 import {
   Plane,
   BedDouble,
-  Star,
+  CalendarCheck,
   Car,
   Tag,
   ClipboardPaste,
-  X,
   Check,
-  AlertTriangle,
   Clock,
+  type LucideIcon,
 } from 'lucide-react-native';
 import {
   listReservations,
@@ -48,7 +44,9 @@ import {ReservationLinks} from './ReservationLinks.tsx';
 import {ReservationCalendar} from './ReservationCalendar.tsx';
 import { useOneAtATime } from '../../hooks/useOneAtATime.ts';
 import { notDone } from '../../lib/notDone.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts'; import { CardWaiting } from '../../features/trips/shared/tripLook.tsx';
+import { Choice, Outcome, PlanButton } from '../../features/trips/planning/planKit.tsx'; import { FieldInput } from '../ui/formKit.tsx'; import { SettingsSwitch } from '../settings/SettingsUI.tsx';
+import { SheetButton, SheetEnd, SheetHandle, SheetHeader, sheetLook } from '../ui/SheetParts.tsx'; import { TicketShape, TicketTear } from '../ui/Ticket.tsx';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import { bookingDraft, bookingDraftNote, bookingTimeText, bookingZone, bookingZoneNote, reviewedTimes, showsDeadline } from '../../lib/bookingTime.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
@@ -64,56 +62,87 @@ const RESERVATION_TYPES = [
 
 type ReservationType = (typeof RESERVATION_TYPES)[number];
 
-function TypeIcon({ type, size = 16, on }: { type: string; size?: number; on?: string }) {
-  switch (type as ReservationType) {
-    case 'flight':    return <Plane    size={size} color={on ?? color.deep}   />;
-    case 'stay':      return <BedDouble size={size} color={on ?? color.deep}  />;
-    case 'activity':  return <Star     size={size} color={on ?? color.warn}   />;
-    case 'transport': return <Car      size={size} color={on ?? color.mute}   />;
-    default:          return <Tag      size={size} color={on ?? color.mute}  />;
-  }
-}
+/** The icon of a kind of booking, its name, and what its two times are called. */
+const KINDS: Record<ReservationType, { icon: LucideIcon; name: string; starts: string; ends: string }> = {
+  flight: { icon: Plane, name: 'Flight', starts: 'Departs', ends: 'Arrives' },
+  stay: { icon: BedDouble, name: 'Stay', starts: 'From', ends: 'Until' },
+  activity: { icon: CalendarCheck, name: 'Activity', starts: 'Starts', ends: 'Ends' },
+  transport: { icon: Car, name: 'Transport', starts: 'Departs', ends: 'Arrives' },
+  other: { icon: Tag, name: 'Booking', starts: 'Starts', ends: 'Ends' },
+};
 
 // ── Reservation card ──────────────────────────────────────────────────────────
 
-function ReservationCard({ item, zone: tripZone, onRemove }: { item: TripReservation; zone?: string | null; onRemove?: () => void }) {
+/** A booking as the ticket it is. `children` is what else can be done with it, under the stub. */
+function ReservationCard({ item, zone: tripZone, onRemove, children }: { item: TripReservation; zone?: string | null; onRemove?: () => void; children?: React.ReactNode }) {
   'use no memo'; const zone = bookingZone(item, tripZone);
   const soon = showsDeadline(item, zone, Date.now());
   const note = bookingZoneNote(item, zone);
+  const waits = item.status === 'pending_confirm';
+  const kind = KINDS[item.type as ReservationType] ?? KINDS.other, Icon = kind.icon;
+  const both = !!item.startsAt && !!item.endsAt, ground = waits ? brand.tint : brand.soft;
+  const foot = !!item.confirmationRef || !!onRemove || !!children;
   return (
-    <View style={s.card}>
-      <View style={s.cardRow}>
-        <View style={s.cardIcon}>
-          <TypeIcon type={item.type} size={18} />
+    <View style={[s.ticket, { backgroundColor: ground }]}>
+      <View style={s.body}>
+        <View style={s.top}>
+          <View style={s.mark} aria-hidden>
+            <View style={StyleSheet.absoluteFill}><TicketShape width={56} height={40} fill={waits ? brand.orange : brand.ink} tilted /></View>
+            <View><Icon size={21} strokeWidth={2.2} color={waits ? brand.ink : brand.paper} /></View>
+          </View>
+          <Text style={s.kind}>{kind.name}</Text>
+          <View style={s.state}>
+            {waits ? <Clock size={16} strokeWidth={2.4} color={brand.ink} /> : <Check size={16} strokeWidth={2.8} color={brand.ink} />}
+            <Text style={s.stateText}>{waits ? 'Awaiting confirmation' : 'Confirmed'}</Text>
+          </View>
         </View>
-        <View style={{ flex: 1 }}>
-          <Text style={s.cardTitle} numberOfLines={2}>{item.title}</Text>
-          {(item.startsAt || item.endsAt) ? (
-            <Text style={s.cardTime}>
-              {bookingTimeText(item, 'startsAt', zone)}
-              {item.startsAt && item.endsAt ? ' → ' : ''}
-              {bookingTimeText(item, 'endsAt', zone)}
-              {note ? ` · ${note}` : ''}
-            </Text>
-          ) : null}
-          {item.locationName ? (
-            <Text style={s.cardLocation} numberOfLines={1}>{item.locationName}</Text>
-          ) : null}
-          {item.confirmationRef ? <Text style={s.cardLocation} selectable testID="booking-code">Confirmation {item.confirmationRef} · only you see this</Text> : null}
-        </View>
+        <Text style={s.name}>{item.title}</Text>
+        {item.locationName ? <Text style={s.place}>{item.locationName}</Text> : null}
+        {(item.startsAt || item.endsAt) ? (
+          <View style={s.times}>
+            {item.startsAt ? (
+              <View style={s.time}>
+                <Text style={s.timeName}>{kind.starts}</Text>
+                <Text style={s.timeText}>{bookingTimeText(item, 'startsAt', zone)}{note && !both ? ` · ${note}` : ''}</Text>
+              </View>
+            ) : null}
+            {item.endsAt ? (
+              <View style={s.time}>
+                <Text style={s.timeName}>{kind.ends}</Text>
+                <Text style={s.timeText}>{bookingTimeText(item, 'endsAt', zone)}{note && !both ? ` · ${note}` : ''}</Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+        {note && both ? <Text style={s.place}>{note}</Text> : null}
+        {soon ? (
+          <View style={s.deadline}>
+            <Clock size={18} strokeWidth={2.4} color={brand.ink} />
+            <Text style={s.deadlineText}>Cancel by {bookingTimeText(item, 'cancellationDeadlineAt', zone)}</Text>
+          </View>
+        ) : null}
       </View>
-      {soon && (
-        <View style={s.deadlineChip}>
-          <Clock size={11} color={color.warn} />
-          <Text style={s.deadlineText}>
-            Cancel by {bookingTimeText(item, 'cancellationDeadlineAt', zone)}
-          </Text>
-        </View>
-      )}
-      {onRemove ? (
-        <Pressable style={s.removeBtn} onPress={onRemove} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Remove ${item.title} from the trip`}>
-          <Text style={s.dismissText}>Remove</Text>
-        </Pressable>
+      {foot ? (
+        <>
+          <TicketTear ground={brand.paper} line="#A9AAB3" />
+          <View style={s.stub}>
+            <View style={s.stubRow}>
+              {item.confirmationRef ? (
+                <View style={s.code} testID="booking-code">
+                  <Text style={s.timeName}>Confirmation</Text>
+                  <Text style={s.codeText} selectable>{item.confirmationRef}</Text>
+                  <Text style={s.codeNote}>Only you see this</Text>
+                </View>
+              ) : null}
+              {onRemove ? (
+                <Pressable style={({ pressed }) => [s.remove, pressed && s.pressed]} onPress={onRemove} accessibilityRole="button" accessibilityLabel={`Remove ${item.title} from the trip`}>
+                  <Text style={s.removeText}>Remove</Text>
+                </Pressable>
+              ) : null}
+            </View>
+            {children}
+          </View>
+        </>
       ) : null}
     </View>
   );
@@ -163,65 +192,49 @@ function ReviewRow({
   if (row.dismissed) return null;
   if (row.confirmed) {
     return (
-      <View style={s.reviewRowDone}>
-        <Check size={14} color={color.success} />
-        <Text style={[s.reviewRowDoneText, { color: color.success }]}>Added</Text>
-      </View>
+      <View style={s.reviewDone}><Outcome kept>Added</Outcome></View>
     );
   }
 
   return (
     <View style={s.reviewRow}>
       {/* Type picker */}
-      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.sm }}>
-        <View style={{ flexDirection: 'row', gap: space.sm }}>
-          {RESERVATION_TYPES.map((tp) => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: Boolean(row.type === tp) }}
-              key={tp}
-              style={[s.typeChip, row.type === tp && s.typeChipActive]}
-              onPress={() => onChange(row.id, { type: tp })}
-            >
-              <TypeIcon type={tp} size={12} on={row.type === tp ? color.onInk : undefined} />
-              <Text style={[s.typeChipText, row.type === tp && s.typeChipTextActive]}>
-                {tp.charAt(0).toUpperCase() + tp.slice(1)}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      </ScrollView>
+      <View style={s.kinds}>
+        {RESERVATION_TYPES.map((tp) => (
+          <Choice key={tp} label={tp.charAt(0).toUpperCase() + tp.slice(1)} on={row.type === tp} onPress={() => onChange(row.id, { type: tp })} />
+        ))}
+      </View>
 
       {/* Title */}
-      <DraftInput
-        style={s.reviewInput}
+      <FieldInput draft
+        style={s.titleField}
         value={row.title}
         onChangeText={(v) => onChange(row.id, { title: v })}
         placeholder="Title" accessibilityLabel="Title" maxLength={300}
-        placeholderTextColor={color.mute}
+        placeholderTextColor={brand.secondary}
       />
 
       {/* Times, one under the other: beside each other the hour was cut off */}
       <View style={s.timeRow}>
-        <Text style={s.timeLabel}>Starts</Text>
-        <DraftInput
+        <Text style={s.fieldName}>Starts</Text>
+        <FieldInput draft
           accessibilityLabel="Starts"
-          style={[s.reviewInput, { flex: 1, marginBottom: 0 }]}
+          style={s.timeField}
           value={row.startsAt}
           onChangeText={(v) => onChange(row.id, { startsAt: v })}
           placeholder="Start (e.g. 2026-08-01 10:00)"
-          placeholderTextColor={color.mute}
+          placeholderTextColor={brand.secondary}
         />
       </View>
       <View style={s.timeRow}>
-        <Text style={s.timeLabel}>Ends</Text>
-        <DraftInput
+        <Text style={s.fieldName}>Ends</Text>
+        <FieldInput draft
           accessibilityLabel="Ends"
-          style={[s.reviewInput, { flex: 1, marginBottom: 0 }]}
+          style={s.timeField}
           value={row.endsAt}
           onChangeText={(v) => onChange(row.id, { endsAt: v })}
           placeholder="End"
-          placeholderTextColor={color.mute}
+          placeholderTextColor={brand.secondary}
         />
       </View>
 
@@ -230,42 +243,15 @@ function ReviewRow({
       {/* Add to plan toggle */}
       <View style={s.toggleRow}>
         <Text style={s.toggleLabel}>Add to plan</Text>
-        <Switch
-          accessibilityLabel="Add to plan"
-          value={addToPlan}
-          onValueChange={setAddToPlan}
-          trackColor={{ true: color.signal, false: color.haze }}
-          thumbColor={color.paperRaised}
-        />
+        <SettingsSwitch accessibilityLabel="Add to plan" value={addToPlan} onValueChange={setAddToPlan} />
       </View>
 
       {/* Actions */}
       <View style={s.reviewActions}>
-        <Pressable
-          accessibilityRole="button" style={s.dismissBtn}
-          onPress={() => onDismiss(row.id)}
-          disabled={row.confirming}
-        >
-          <X size={14} color={color.mute} />
-          <Text style={s.dismissText}>Dismiss</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button" accessibilityLabel="Confirm" accessibilityState={{ busy: row.confirming }} style={[s.confirmBtn, row.confirming && { opacity: 0.6 }]}
-          onPress={() => onConfirm(row.id, addToPlan)}
-          disabled={row.confirming}
-        >
-          {row.confirming
-            ? <ActivityIndicator size="small" color={color.onInk} />
-            : <Check size={14} color={color.onInk} />}
-          <Text style={s.confirmText}>Confirm</Text>
-        </Pressable>
+        <PlanButton label="Confirm" icon={Check} tone="ink" busy={row.confirming} disabled={row.confirming} accessibilityLabel="Confirm" onPress={() => onConfirm(row.id, addToPlan)} style={s.confirm} />
+        <PlanButton label="Dismiss" disabled={row.confirming} onPress={() => onDismiss(row.id)} style={s.dismiss} />
       </View>
-      {row.error ? (
-        <View style={s.rowErrorBox}>
-          <AlertTriangle size={12} color={color.warn} />
-          <Text style={s.rowErrorText}>{row.error}</Text>
-        </View>
-      ) : null}
+      {row.error ? <Outcome alert>{row.error}</Outcome> : null}
     </View>
   );
 }
@@ -373,7 +359,7 @@ export function ImportSheet({
       setRows((prev) => prev.map((r) => (r.id === id ? { ...r, confirming: false, confirmed: true } : r)));
       onImported();
     } else {
-      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, confirming: false, error: ok || 'Failed to confirm — try again' } : r)));
+      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, confirming: false, error: ok || 'Failed to confirm. Try again.' } : r)));
     }
   }
 
@@ -382,7 +368,7 @@ export function ImportSheet({
     const ok = await dismissReservation(tripId, id);
     if (ok !== true) {
       // Undo optimistic dismiss and surface the error
-      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, dismissed: false, error: ok || 'Failed to dismiss — try again' } : r)));
+      setRows((prev) => prev.map((r) => (r.id === id ? { ...r, dismissed: false, error: ok || 'Failed to dismiss. Try again.' } : r)));
     } else {
       onImported();
     }
@@ -395,79 +381,56 @@ export function ImportSheet({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onDismiss}>
       <DraftChoices now={open.map(reviewed)} saved={open.map((r) => reviewed(draftRow(r.source, zone)))} />
-      <KeyboardSafeScrollView style={sh.overlay /* the keyboard rose over this bottom sheet and hid "Extract reservations"; a multiline box has no return key to dismiss it. The sheet keeps its own paste ScrollView, so this is the bare wrapper. */}>
-        <View style={sh.sheet}>
-          {/* Header */}
-          <View style={sh.header}>
-            <Text style={sh.title}>
-              {step === 'paste' ? 'Paste a confirmation' : waiting ? 'Bookings to confirm' : 'Review extracted reservations'}
-            </Text>
-            <DraftDismiss accessibilityRole="button" accessibilityLabel="Close reservation import" onPress={onDismiss} hitSlop={12}>
-              <X size={20} color={color.ink} />
-            </DraftDismiss>
-          </View>
+      <KeyboardSafeScrollView style={sheetLook.scrimAround /* the keyboard rose over this bottom sheet and hid "Extract reservations"; a multiline box has no return key to dismiss it. The sheet keeps its own paste ScrollView, so this is the bare wrapper. */}>
+        <View style={[sheetLook.page, sh.sheet]}>
+          <SheetHandle />
+          <SheetHeader
+            title={step === 'paste' ? 'Paste a confirmation' : waiting ? 'Bookings to confirm' : 'Review extracted reservations'}
+            closeLabel="Close reservation import" onClose={onDismiss}
+          />
 
           {/* Both bodies are content-sized (the review list shrinking only past the sheet's 85% cap). `flex: 1` (basis 0)
               inside this content-sized sheet laid out to 0pt on iOS: "Paste a confirmation" opened as a bare title with
               no text box and no Extract button, and the review step showed no reservations to confirm. */}
           {step === 'paste' ? (
-            <FormScrollView style={sh.pasteBody} keyboardShouldPersistTaps="handled">
+            <FormScrollView style={sh.pasteBody} contentContainerStyle={sh.pad} keyboardShouldPersistTaps="handled">
               <Text style={sh.hint}>
                 Paste a confirmation email, booking summary, or text message below. We'll extract the reservation details for you to review.
               </Text>
-              <DraftInput
+              <FieldInput draft
                 style={sh.textArea}
                 value={text}
                 onChangeText={setText}
                 multiline
                 placeholder="Paste confirmation text here…" accessibilityLabel="Confirmation text"
-                placeholderTextColor={color.mute}
+                placeholderTextColor={brand.secondary}
                 textAlignVertical="top"
                 testID="confirmation-text-input"
               />
-              {extractionError ? (
-                <View style={sh.errorBox}>
-                  <AlertTriangle size={14} color={color.warn} />
-                  <Text style={sh.errorText}>{extractionError}</Text>
-                </View>
-              ) : null}
+              {extractionError ? <Outcome alert>{extractionError}</Outcome> : null}
               {loading ? (
-                <View style={sh.extractingRow}>
-                  <View style={[sh.submitBtn, sh.extractingBtn]}>
-                    <ActivityIndicator size="small" color={color.onInk} />
-                    <Text style={sh.submitText}>Extracting…</Text>
+                <View style={sh.extracting}>
+                  <View style={sh.working}>
+                    <CardWaiting label="Extracting" style={sh.waiting} />
+                    <Text style={sh.workingText}>Extracting…</Text>
                   </View>
-                  <Pressable
-                    accessibilityRole="button" style={sh.cancelBtn}
-                    onPress={handleCancel}
-                    testID="cancel-extract-button"
-                  >
-                    <X size={14} color={color.mute} />
-                    <Text style={sh.cancelBtnText}>Cancel</Text>
-                  </Pressable>
+                  <SheetButton label="Cancel" tone="quiet" onPress={handleCancel} testID="cancel-extract-button" />
                 </View>
               ) : (
-                <Pressable
-                  accessibilityRole="button" style={[sh.submitBtn, !text.trim() && { opacity: 0.5 }]}
-                  onPress={handleImport}
-                  disabled={!text.trim()}
-                  testID="extract-button"
-                >
-                  <ClipboardPaste size={16} color={color.onInk} />
-                  <Text style={sh.submitText}>Extract reservations</Text>
-                </Pressable>
+                <SheetButton icon={ClipboardPaste} label="Extract reservations" disabled={!text.trim()} onPress={handleImport} testID="extract-button" style={sh.submit} />
               )}
             </FormScrollView>
           ) : (
-            <ScrollView keyboardShouldPersistTaps="handled" style={sh.reviewList} contentContainerStyle={{ paddingBottom: space.xl }}>
-              {ambiguous>0 && <Text style={sh.errorText}>{ambiguous} entries share a booking reference. Check each occurrence before confirming.</Text>}
+            <FormScrollView keyboardShouldPersistTaps="handled" style={sh.reviewList} contentContainerStyle={sh.pad}>
+              {ambiguous>0 && <Outcome>{ambiguous} entries share a booking reference. Check each occurrence before confirming.</Outcome>}
               {allDone ? (
-                <View style={sh.allDoneBox}>
-                  <Check size={22} color={color.success} />
+                <View style={sh.allDone}>
+                  <View style={s.mark} aria-hidden>
+                    <View style={StyleSheet.absoluteFill}><TicketShape width={56} height={40} tilted /></View>
+                    <View><Check size={22} strokeWidth={2.8} color={brand.ink} /></View>
+                  </View>
                   <Text style={sh.allDoneText}>All done! Your reservations have been processed.</Text>
-                  <DraftDismiss accessibilityRole="button" style={[sh.submitBtn, { alignSelf: 'stretch' }]} onPress={onDismiss}>
-                    <Text style={sh.submitText}>Close</Text>
-                  </DraftDismiss>
+                  <SheetButton label="Close" onPress={onDismiss} />
                 </View>
               ) : (
                 rows.map((row) => (
@@ -481,8 +444,9 @@ export function ImportSheet({
                   />
                 ))
               )}
-            </ScrollView>
+            </FormScrollView>
           )}
+          <SheetEnd />
         </View>
       </KeyboardSafeScrollView>
     </Modal>
@@ -540,53 +504,43 @@ export function TripReservationsSection({ tripId, zone, isOwner = false }: { tri
 
   return (
     <View style={s.wrap}>
-      {/* Section header */}
-      <View style={s.head}>
-        <Text style={s.headTitle}>Reservations</Text>
-        <Pressable
-          accessibilityRole="button" style={s.pasteBtn}
-          onPress={() => setSheet('paste')}
-          testID="paste-confirmation-btn"
-        >
-          <ClipboardPaste size={14} color={color.signal} />
-          <Text style={s.pasteBtnText}>Paste a confirmation</Text>
-        </Pressable>
-      </View>
+      <Text accessibilityRole="header" style={s.headTitle}>Reservations</Text>
 
-      <ReservationLinks trip={tripId} zone={zone}/>
       {loading && !hasAny ? (
-        <View style={s.loadingRow}>
-          <ActivityIndicator size="small" color={color.signal} />
-        </View>
+        <CardWaiting style={s.waiting} />
       ) : !hasAny ? (
         <View style={s.empty}>
-          <Text style={s.emptyText}>{notShown ? NOT_SHOWN[notShown] : 'No reservations yet. Paste a confirmation to get started.'}</Text>
+          {notShown ? null : <Text style={s.emptyTitle}>No reservations yet</Text>}
+          <Text style={s.emptyText}>{notShown ? NOT_SHOWN[notShown] : 'Paste a confirmation to get started.'}</Text>
         </View>
       ) : (
         <>
+          {pending.map((r) => <ReservationCard key={r.id} item={r} zone={zone} />)}
           {pending.length > 0 && (
-            <View>
-              <Text style={s.groupLabel}>Awaiting confirmation</Text>
-              {pending.map((r) => <ReservationCard key={r.id} item={r} zone={zone} />)}
-              <Pressable style={s.reviewBtn} onPress={() => setSheet('review')} accessibilityRole="button" testID="review-waiting-btn">
-                <Check size={14} color={color.onInk} />
-                <Text style={s.confirmText}>{pending.length === 1 ? 'Check and confirm it' : `Check and confirm these ${pending.length}`}</Text>
-              </Pressable>
-            </View>
+            <PlanButton
+              wide tone="ink" icon={Check} testID="review-waiting-btn" onPress={() => setSheet('review')}
+              label={pending.length === 1 ? 'Check and confirm it' : `Check and confirm these ${pending.length}`}
+            />
           )}
-          {confirmed.length > 0 && (
-            <View>
-              <Text style={s.groupLabel}>Confirmed</Text>
-              {confirmed.map((r) => <View key={r.id}><ReservationCard item={r} zone={zone} onRemove={isOwner || r.canReviewCalendar ? () => askRemove(r) : undefined}/>
-                {r.canReviewCalendar && r.version != null && <ReservationLinks trip={tripId} reservation={{id:r.id,version:r.version}}/>}
-                {r.canReviewCalendar && <ReservationCalendar key={r.id+'/'+r.version} trip={tripId} reservation={r}/>}
-              </View>)}
-            </View>
-          )}
+          {confirmed.map((r) => (
+            <ReservationCard key={r.id} item={r} zone={zone} onRemove={isOwner || r.canReviewCalendar ? () => askRemove(r) : undefined}>
+              {r.canReviewCalendar ? (
+                <>
+                  {r.version != null && <ReservationLinks trip={tripId} reservation={{id:r.id,version:r.version}}/>}
+                  <ReservationCalendar key={r.id+'/'+r.version} trip={tripId} reservation={r}/>
+                </>
+              ) : null}
+            </ReservationCard>
+          ))}
         </>
       )}
 
-      {hasAny && notShown ? <Text style={[s.emptyText, { marginTop: space.sm }]}>{NOT_SHOWN[notShown]}</Text> : null}
+      {hasAny && notShown ? <Text style={s.emptyText}>{NOT_SHOWN[notShown]}</Text> : null}
+      <PlanButton
+        wide tone={hasAny ? 'soft' : 'ink'} icon={ClipboardPaste} label="Paste a confirmation"
+        onPress={() => setSheet('paste')} testID="paste-confirmation-btn"
+      />
+      <ReservationLinks trip={tripId} zone={zone}/>
 
       <ImportSheet
         tripId={tripId}
@@ -603,257 +557,68 @@ export function TripReservationsSection({ tripId, zone, isOwner = false }: { tri
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  wrap: { marginTop: space.xl },
-  head: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    marginBottom: space.md,
-  },
-  headTitle: { ...t.title, color: color.ink, fontSize: 20, flex: 1 },
-  pasteBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.signal,
-  },
-  pasteBtnText: { ...t.small, color: color.signal, fontWeight: '700' },
+  wrap: { marginTop: 32, marginHorizontal: 20, gap: 12 },
+  headTitle: { ...voice.section, color: brand.ink, marginBottom: 2 },
+  waiting: { marginHorizontal: 0, marginTop: 0 },
+  pressed: { opacity: 0.7 },
 
-  loadingRow: { alignItems: 'center', paddingVertical: space.xl },
+  empty: { borderRadius: corner.tile, padding: 20, gap: 4, backgroundColor: brand.soft },
+  emptyTitle: { ...voice.card, color: brand.ink },
+  emptyText: { fontSize: 16, lineHeight: 22, letterSpacing: -0.2, color: brand.secondary },
 
-  empty: {
-    marginHorizontal: space.lg,
-    padding: space.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: color.haze,
-    alignItems: 'center',
+  ticket: { borderRadius: corner.tile, overflow: 'hidden' },
+  body: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 12 },
+  top: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginBottom: 14 },
+  mark: { width: 56, height: 40, alignItems: 'center', justifyContent: 'center' },
+  kind: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink, flexGrow: 1 },
+  state: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  stateText: { fontSize: 14.5, lineHeight: 20, fontWeight: '600', letterSpacing: -0.15, color: brand.ink },
+  name: { fontSize: 24, lineHeight: 27, fontWeight: '800', letterSpacing: -0.9, color: brand.ink },
+  place: { fontSize: 15.5, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary, marginTop: 5 },
+  times: { gap: 5, marginTop: 14 },
+  time: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12 },
+  timeName: { fontSize: 15, lineHeight: 23, fontWeight: '600', letterSpacing: -0.2, color: brand.secondary, minWidth: 62 },
+  timeText: { fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.55, color: brand.ink, fontVariant: ['tabular-nums'], flexShrink: 1 },
+  deadline: {
+    flexDirection: 'row', alignItems: 'center', gap: 9, alignSelf: 'flex-start', marginTop: 16,
+    paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, backgroundColor: brand.tint,
   },
-  emptyText: { ...t.small, color: color.mute, textAlign: 'center' },
-
-  groupLabel: {
-    ...t.stamp,
-    color: color.mute,
-    paddingHorizontal: space.lg,
-    marginBottom: space.sm,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-  },
-
-  removeBtn: { alignSelf: 'flex-end', minHeight: 32, justifyContent: 'center' },
-  reviewBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44,
-    marginHorizontal: space.lg, marginBottom: space.md, borderRadius: radius.pill, backgroundColor: color.ink,
-  },
-
-  card: {
-    marginHorizontal: space.lg,
-    marginBottom: space.sm,
-    padding: space.md,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  cardRow: { flexDirection: 'row', gap: space.sm },
-  cardIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: color.paper,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  cardTitle: { ...t.bodyStrong, color: color.ink },
-  cardTime: { ...t.small, color: color.mute, marginTop: 2 },
-  timesNote: { ...t.small, color: color.mute, marginBottom: space.sm },
-  cardLocation: { ...t.stamp, color: color.mute, marginTop: 2 },
-
-  deadlineChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: space.sm,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    backgroundColor: '#FEF3C7',
-    borderRadius: radius.pill,
-    alignSelf: 'flex-start',
-  },
-  deadlineText: { ...t.stamp, color: color.warn, fontSize: 11 },
+  deadlineText: { fontSize: 15.5, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, flexShrink: 1 },
+  stub: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 14 },
+  stubRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 },
+  code: { flexShrink: 1 },
+  codeText: { fontSize: 30, lineHeight: 34, fontWeight: '900', letterSpacing: -0.6, color: brand.ink, marginTop: 1 },
+  codeNote: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: brand.secondary },
+  remove: { minHeight: 44, justifyContent: 'center', marginLeft: 'auto', paddingLeft: 12 },
+  removeText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, textDecorationLine: 'underline' },
 
   // Review row
-  reviewRow: {
-    marginHorizontal: space.lg,
-    marginBottom: space.md,
-    padding: space.md,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  reviewInput: {
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    ...t.body, lineHeight: undefined, minHeight: 44,
-    color: color.ink,
-    marginBottom: space.sm,
-  },
-  timeRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
-  timeLabel: { ...t.small, color: color.mute, width: 44 },
-  typeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: space.sm,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  typeChipActive: {
-    borderColor: color.deep,
-    backgroundColor: color.deep,
-  },
-  typeChipText: { ...t.stamp, color: color.mute, fontSize: 11 },
-  typeChipTextActive: { color: color.onInk },
-
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: space.md,
-  },
-  toggleLabel: { ...t.small, color: color.ink, fontWeight: '600' },
-
-  reviewActions: { flexDirection: 'row', gap: space.sm },
-  rowErrorBox: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
-  rowErrorText: { ...t.small, color: color.warn, flex: 1 },
-  dismissBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingVertical: space.sm,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  dismissText: { ...t.small, color: color.mute, fontWeight: '600' },
-  confirmBtn: {
-    flex: 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingVertical: space.sm,
-    borderRadius: radius.md,
-    backgroundColor: color.signal,
-  },
-  confirmText: { ...t.small, color: color.onInk, fontWeight: '700' },
-
-  reviewRowDone: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginHorizontal: space.lg,
-    marginBottom: space.sm,
-    padding: space.md,
-    backgroundColor: '#F0FDF4',
-    borderRadius: radius.md,
-  },
-  reviewRowDoneText: { ...t.small },
+  reviewRow: { marginBottom: 12, padding: 18, borderRadius: corner.tile, backgroundColor: brand.soft },
+  reviewDone: { marginBottom: 12, paddingHorizontal: 18, paddingBottom: 14, borderRadius: corner.tile, backgroundColor: brand.soft },
+  kinds: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
+  titleField: { fontSize: 18, fontWeight: '700', marginBottom: 12, backgroundColor: brand.paper },
+  timeRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
+  fieldName: { fontSize: 15.5, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, minWidth: 50 },
+  timeField: { flex: 1, backgroundColor: brand.paper },
+  timesNote: { fontSize: 14.5, lineHeight: 20, letterSpacing: -0.1, color: brand.secondary, marginBottom: 8 },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 52, marginBottom: 8 },
+  toggleLabel: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink, flexShrink: 1 },
+  reviewActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  confirm: { flexGrow: 2 },
+  dismiss: { flexGrow: 1 },
 });
 
 const sh = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(17,17,15,0.4)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: color.paper,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    maxHeight: '85%',
-    paddingHorizontal: space.lg,
-    paddingBottom: space.xxxl,
-    paddingTop: space.lg,
-  },
+  sheet: { maxHeight: '88%' },
   reviewList: { flexGrow: 0, flexShrink: 1 }, pasteBody: { flexGrow: 0, flexShrink: 1 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: space.md,
-  },
-  title: { ...t.heading, color: color.ink },
-  hint: { ...t.small, color: color.mute, marginBottom: space.md, lineHeight: 20 },
-  textArea: {
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    padding: space.md,
-    minHeight: 160,
-    ...t.body,
-    color: color.ink,
-    marginBottom: space.md,
-    backgroundColor: color.paperRaised,
-  },
-  errorBox: {
-    flexDirection: 'row',
-    gap: 6,
-    alignItems: 'flex-start',
-    backgroundColor: '#FEF3C7',
-    borderRadius: radius.sm,
-    padding: space.md,
-    marginBottom: space.md,
-  },
-  errorText: { ...t.small, color: color.warn, flex: 1, lineHeight: 18 },
-  submitBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-    paddingVertical: space.md,
-  },
-  submitText: { ...t.bodyStrong, color: color.onInk },
-  extractingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  extractingBtn: {
-    flex: 1,
-  },
-  cancelBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: space.md,
-    paddingHorizontal: space.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  cancelBtnText: { ...t.body, color: color.mute },
-  allDoneBox: {
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: space.xl,
-  },
-  allDoneText: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
+  pad: { paddingHorizontal: 20, paddingBottom: 8 },
+  hint: { fontSize: 16, lineHeight: 22, letterSpacing: -0.2, color: brand.secondary, marginBottom: 16 },
+  textArea: { minHeight: 180, lineHeight: 22 },
+  submit: { marginTop: 16 },
+  extracting: { marginTop: 16, gap: 10 },
+  working: { gap: 8 },
+  waiting: { marginHorizontal: 0, marginTop: 0 },
+  workingText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  allDone: { gap: 14, paddingVertical: 8 },
+  allDoneText: { ...voice.card, color: brand.ink },
 });

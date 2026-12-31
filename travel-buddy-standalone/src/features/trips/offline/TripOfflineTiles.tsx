@@ -11,7 +11,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Text, StyleSheet } from 'react-native';
 
-import { color, type as t } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
+import { tripCard } from '../shared/tripLook.tsx';
 import { mayLoad, readDataSaverSetting } from '../../telegraph/hooks/useDataSaver.ts';
 import type { StoredBundle } from './tripOffline.ts';
 import {
@@ -73,9 +74,9 @@ export function TripOfflineTiles({
   const line = describeTripTiles(outcome, status);
   if (!line) return null;
   const warn = outcome?.state === 'failed' || outcome?.state === 'not_permitted';
-  return <Text style={[s.detail, warn && { color: color.warn }]} testID="trip-offline-tiles">{line}</Text>;
+  return <Text style={[s.detail, warn && { color: brand.strong }]} testID="trip-offline-tiles">{line}</Text>;
 }
 
 const s = StyleSheet.create({
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
+  detail: { ...tripCard.detail, marginTop: 5 },
 });

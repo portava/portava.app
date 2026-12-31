@@ -5,11 +5,12 @@
  */
 import React, { useState, useEffect, useCallback } from 'react'; import { showAlert } from '../../lib/showAlert.ts';
 import {
-  View, Text, Pressable, ScrollView, Switch,
-  Alert, StyleSheet,
-} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../ui/Modal.tsx';
-import { X, MapPin, Clock, Users, Eye, Shield } from 'lucide-react-native';
-import { color, space, radius, type as t, icon, dot} from '../../theme/tokens.ts';
+  View, Text, Pressable,   Alert, StyleSheet,
+} from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx'; import { Modal, DraftChoices, DraftDismiss } from '../ui/Modal.tsx';
+import { CheckCircle2, Lock, Search } from 'lucide-react-native';
+import { brand } from '../../theme/brand.ts'; import { color } from '../../theme/tokens.ts';
+import { FieldInput, choice, field, people } from '../ui/formKit.tsx'; import { SheetButton, SheetEnd, SheetFoot, SheetHandle, SheetHeader, sheetLook } from '../ui/SheetParts.tsx';
+import { FormLabel, OptionRow, SwitchRow } from './planForm.tsx'; import { Outcome, PlanButton } from '../../features/trips/planning/planKit.tsx';
 import { GpsLocationCapture } from '../location/GpsLocationCapture.tsx';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { resolvePickedPlace } from '../../lib/location/applyPickedPlace.ts';
@@ -162,7 +163,7 @@ export function GeofenceSettingsSheet({
               showAlert('Location revealed', 'Accepted members can now see the exact meetup details.');
               onSaved();
             } catch (e: any) {
-              showAlert('Error', errorCopy(e, 'Could not reveal location'));
+              showAlert('There was a problem', errorCopy(e, 'Could not reveal location'));
             } finally {
               setRevealing(false);
             }
@@ -176,36 +177,28 @@ export function GeofenceSettingsSheet({
     <Modal visible dirty={typed || undefined} animationType="slide" transparent onRequestClose={onClose}>
       <DraftChoices now={[chosen, publicPreviewLevel, exactVisibility, checkInRequired, radiusM, arrivalStatusVisible, noShowAffectsReliability, hostEnabled]} />
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-        <DraftDismiss accessible={false} style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={s.sheet}>
-          <View style={s.handle} />
+        <DraftDismiss accessible={false} tabIndex={-1} style={sheetLook.scrim} onPress={onClose} />
+        <View style={[sheetLook.page, s.sheet]}>
+          <SheetHandle />
+          <SheetHeader title="Meeting place and check-in" onClose={onClose} />
 
-          <View style={s.header}>
-            <Shield size={18} color={color.deep} />
-            <Text style={s.headerTitle}>Meeting place and check-in</Text>
-            <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12} style={{ marginLeft: 'auto' }}>
-              <X size={20} color={color.mute} />
-            </DraftDismiss>
-          </View>
-
-          <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          <FormScrollView style={s.scroll} contentContainerStyle={s.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
 
             {/* Enable/disable toggle */}
-            <View style={s.row}>
-              <Text style={s.label}>Check-in at the meeting place</Text>
-              <Switch accessibilityLabel="Check-in at the meeting place" value={hostEnabled} onValueChange={setHostEnabled} trackColor={{ true: color.deep }} />
-            </View>
+            <SwitchRow label="Check-in at the meeting place" value={hostEnabled} onChange={setHostEnabled} />
 
             {hostEnabled && (
               <>
                 {/* The exact meeting place (private — never shown to guests) */}
                 <View style={s.section}>
-                  <View style={s.sectionHeader}>
-                    <MapPin size={14} color={color.deep} />
-                    <Text style={s.sectionTitle}>Meeting place</Text>
-                    <Text style={s.badge}>Private</Text>
+                  <View style={s.head}>
+                    <Text accessibilityRole="header" style={[people.section, s.sectionTitle]}>Meeting place</Text>
+                    <View style={people.tag}>
+                      <Lock size={15} strokeWidth={2.4} color={brand.ink} />
+                      <Text style={people.tagText}>Private</Text>
+                    </View>
                   </View>
-                  <Text style={s.sectionDesc}>
+                  <Text style={field.hint}>
                     Guests never see the coordinates.{stored && !chosen ? ' The saved place stays until you choose another.' : ''}
                   </Text>
 
@@ -219,162 +212,102 @@ export function GeofenceSettingsSheet({
                       onCapture={(result) => setChosen(result && result.lat != null && result.lng != null ? { lat: result.lat, lng: result.lng, name: result.displayName } : null)}
                     />
                   </View>
-                  <Pressable
-                    accessibilityRole="button"
-                    testID="geofence-pick-place"
-                    style={s.pickPlaceBtn}
-                    onPress={() => setPlacePickerOpen(true)}
-                    disabled={saving || revealing}
-                  >
-                    <MapPin size={13} color={color.signal} />
-                    <Text style={s.pickPlaceText}>Search for a place</Text>
-                  </Pressable>
+                  <PlanButton
+                    testID="geofence-pick-place" icon={Search} tone="soft" label="Search for a place"
+                    onPress={() => setPlacePickerOpen(true)} disabled={saving || revealing}
+                  />
 
-                  <Text style={s.fieldLabel}>Name <Text style={s.opt}>(shown to accepted members)</Text></Text>
-                  <DraftInput
-                    style={s.input}
+                  <Text style={[field.label, s.fieldLabel]}>Name <Text style={s.opt}>(shown to accepted members)</Text></Text>
+                  <FieldInput
+                    draft
                     value={locationName}
                     onChangeText={setLocationName}
                     placeholder="e.g. Le Labo Rooftop" accessibilityLabel="Name (shown to accepted members)"
-                    placeholderTextColor={color.mute}
                   />
                 </View>
 
                 {/* Public location labels */}
                 <View style={s.section}>
-                  <View style={s.sectionHeader}>
-                    <Eye size={14} color={color.deep} />
-                    <Text style={s.sectionTitle}>What others see before they are accepted</Text>
-                  </View>
-                  <Text style={s.fieldLabel}>City</Text>
-                  <DraftInput style={s.input} value={city} onChangeText={setCity} accessibilityLabel="City" placeholder="e.g. Paris" placeholderTextColor={color.mute} />
-                  <Text style={s.fieldLabel}>Neighborhood <Text style={s.opt}>(optional)</Text></Text>
-                  <DraftInput style={s.input} value={neighborhood} onChangeText={setNeighborhood} accessibilityLabel="Neighborhood (optional)" placeholder="e.g. Le Marais" placeholderTextColor={color.mute} />
-                  <Text style={s.fieldLabel}>Venue name <Text style={s.opt}>(optional)</Text></Text>
-                  <DraftInput style={s.input} value={venueName} onChangeText={setVenueName} accessibilityLabel="Venue name (optional)" placeholder="e.g. Rooftop bar" placeholderTextColor={color.mute} />
+                  <Text accessibilityRole="header" style={people.section}>What others see before they are accepted</Text>
+                  <FormLabel>City</FormLabel>
+                  <FieldInput draft value={city} onChangeText={setCity} accessibilityLabel="City" placeholder="e.g. Paris" />
+                  <FormLabel optional>Neighborhood</FormLabel>
+                  <FieldInput draft value={neighborhood} onChangeText={setNeighborhood} accessibilityLabel="Neighborhood (optional)" placeholder="e.g. Le Marais" />
+                  <FormLabel optional>Venue name</FormLabel>
+                  <FieldInput draft value={venueName} onChangeText={setVenueName} accessibilityLabel="Venue name (optional)" placeholder="e.g. Rooftop bar" />
 
-                  <Text style={[s.fieldLabel, { marginTop: space.md }]}>How much they see</Text>
-                  {PREVIEW_OPTIONS.map((opt) => (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: Boolean(publicPreviewLevel === opt.value) }}
-                      key={opt.value}
-                      style={[s.optionRow, publicPreviewLevel === opt.value && s.optionRowActive]}
-                      onPress={() => setPublicPreviewLevel(opt.value)}
-                    >
-                      <View style={s.radioOuter}>
-                        {publicPreviewLevel === opt.value && <View style={s.radioInner} />}
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[s.optionLabel, publicPreviewLevel === opt.value && s.optionLabelActive]}>{opt.label}</Text>
-                        <Text style={s.optionDesc}>{opt.desc}</Text>
-                      </View>
-                    </Pressable>
-                  ))}
+                  <FormLabel>How much they see</FormLabel>
+                  <View style={s.options}>
+                    {PREVIEW_OPTIONS.map((opt) => (
+                      <OptionRow key={opt.value} label={opt.label} detail={opt.desc} on={publicPreviewLevel === opt.value} onPress={() => setPublicPreviewLevel(opt.value)} />
+                    ))}
+                  </View>
                 </View>
 
                 {/* Exact location visibility */}
                 <View style={s.section}>
-                  <View style={s.sectionHeader}>
-                    <Eye size={14} color={color.deep} />
-                    <Text style={s.sectionTitle}>When accepted guests see the exact place</Text>
+                  <Text accessibilityRole="header" style={people.section}>When accepted guests see the exact place</Text>
+                  <View style={s.options}>
+                    {EXACT_VIS_OPTIONS.map((opt) => (
+                      <OptionRow key={opt.value} label={opt.label} detail={opt.desc} on={exactVisibility === opt.value} onPress={() => setExactVisibility(opt.value)} />
+                    ))}
                   </View>
-                  {EXACT_VIS_OPTIONS.map((opt) => (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: Boolean(exactVisibility === opt.value) }}
-                      key={opt.value}
-                      style={[s.optionRow, exactVisibility === opt.value && s.optionRowActive]}
-                      onPress={() => setExactVisibility(opt.value)}
-                    >
-                      <View style={s.radioOuter}>
-                        {exactVisibility === opt.value && <View style={s.radioInner} />}
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[s.optionLabel, exactVisibility === opt.value && s.optionLabelActive]}>{opt.label}</Text>
-                        <Text style={s.optionDesc}>{opt.desc}</Text>
-                      </View>
-                    </Pressable>
-                  ))}
 
                   {exactVisibility === 'exact_private_host_reveal' && existing?.id && !existing?.hostRevealed && (
-                    <Pressable accessibilityRole="button" style={[s.revealBtn, revealing && { opacity: 0.5 }]} onPress={handleReveal} disabled={revealing}>
-                      <Text style={s.revealBtnText}>{revealing ? 'Revealing…' : 'Reveal exact location now'}</Text>
-                    </Pressable>
+                    <PlanButton wide tone="ink" label={revealing ? 'Revealing…' : 'Reveal exact location now'} onPress={handleReveal} disabled={revealing} style={s.reveal} />
                   )}
                   {existing?.hostRevealed && (
-                    <Text style={s.revealedLabel}>✓ Exact location has been revealed to accepted members.</Text>
+                    <View style={s.revealed}>
+                      <CheckCircle2 size={20} strokeWidth={2.3} color={color.success} />
+                      <Text style={s.revealedText}>Exact location has been revealed to accepted members.</Text>
+                    </View>
                   )}
                 </View>
 
                 {/* Check-in settings */}
                 <View style={s.section}>
-                  <View style={s.sectionHeader}>
-                    <Clock size={14} color={color.deep} />
-                    <Text style={s.sectionTitle}>Check-in settings</Text>
-                  </View>
+                  <Text accessibilityRole="header" style={people.section}>Check-in settings</Text>
 
-                  <View style={s.row}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={s.optionLabel}>Require check-in</Text>
-                      <Text style={s.optionDesc}>Members must check in to confirm attendance</Text>
-                    </View>
-                    <Switch accessibilityLabel="Require check-in" value={checkInRequired} onValueChange={setCheckInRequired} trackColor={{ true: color.deep }} />
-                  </View>
+                  <SwitchRow label="Require check-in" detail="Members must check in to confirm attendance" value={checkInRequired} onChange={setCheckInRequired} />
 
                   {checkInRequired && (
                     <>
-                      <Text style={[s.fieldLabel, { marginTop: space.md }]}>Check-in radius</Text>
-                      <View style={s.presetRow}>
+                      <FormLabel>Check-in radius</FormLabel>
+                      <View style={choice.row}>
                         {RADIUS_PRESETS.map((r) => (
                           <Pressable
                             accessibilityRole="button"
-                            accessibilityState={{ selected: Boolean(radiusM === r) }}
+                            accessibilityState={{ selected: Boolean(radiusM === r) }} aria-pressed={Boolean(radiusM === r)}
                             key={r}
-                            style={[s.presetChip, radiusM === r && s.presetChipActive]}
+                            style={({ pressed }) => [choice.chip, radiusM === r && choice.on, pressed && choice.pressed]}
                             onPress={() => setRadiusM(r)}
                           >
-                            <Text style={[s.presetText, radiusM === r && s.presetTextActive]}>{r} m</Text>
+                            <Text style={[choice.text, radiusM === r && choice.textOn]}>{r} m</Text>
                           </Pressable>
                         ))}
                       </View>
-                      <Text style={s.optionDesc}>Members must be within {radiusM} m of the meeting place to check in.</Text>
+                      <Text style={[field.hint, s.hint]}>Members must be within {radiusM} m of the meeting place to check in.</Text>
                     </>
                   )}
                 </View>
 
                 {/* Attendance visibility */}
                 <View style={s.section}>
-                  <View style={s.sectionHeader}>
-                    <Users size={14} color={color.deep} />
-                    <Text style={s.sectionTitle}>Attendance visibility</Text>
-                  </View>
+                  <Text accessibilityRole="header" style={people.section}>Attendance visibility</Text>
 
-                  <View style={s.row}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={s.optionLabel}>Show arrival status to attendees</Text>
-                      <Text style={s.optionDesc}>Everyone sees who has arrived or is on the way, never where they are</Text>
-                    </View>
-                    <Switch accessibilityLabel="Show arrival status to attendees" value={arrivalStatusVisible} onValueChange={setArrivalStatusVisible} trackColor={{ true: color.deep }} />
-                  </View>
+                  <SwitchRow label="Show arrival status to attendees" detail="Everyone sees who has arrived or is on the way, never where they are" value={arrivalStatusVisible} onChange={setArrivalStatusVisible} />
 
-                  <View style={[s.row, { marginTop: space.md }]}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={s.optionLabel}>Record late / no-show</Text>
-                      <Text style={s.optionDesc}>Late arrivals and no-shows are noted. Nothing follows from them automatically</Text>
-                    </View>
-                    <Switch accessibilityLabel="Record late or no-show" value={noShowAffectsReliability} onValueChange={setNoShowAffectsReliability} trackColor={{ true: color.deep }} />
-                  </View>
+                  <SwitchRow label="Record late / no-show" detail="Late arrivals and no-shows are noted. Nothing follows from them automatically" spoken="Record late or no-show" value={noShowAffectsReliability} onChange={setNoShowAffectsReliability} />
                 </View>
               </>
             )}
 
-            {err ? <Text style={s.errText}>{err}</Text> : null}
-
-            <Pressable accessibilityRole="button" style={[s.saveBtn, saving && { opacity: 0.5 }]} onPress={handleSave} disabled={saving}>
-              <Text style={s.saveBtnText}>{saving ? 'Saving…' : 'Save'}</Text>
-            </Pressable>
-          </ScrollView>
+          </FormScrollView>
+          <SheetFoot>
+            {err ? <Outcome alert>{err}</Outcome> : null}
+            <SheetButton label="Save" busy={saving} disabled={saving} onPress={() => { void handleSave(); }} />
+          </SheetFoot>
+          <SheetEnd />
         </View>
       </KeyboardSafeScrollView>
 
@@ -400,40 +333,17 @@ export function GeofenceSettingsSheet({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  overlay:       { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-  sheet:         { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '93%' },
-  handle:        { width: 36, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginTop: 10, marginBottom: 4 },
-  header:        { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
-  headerTitle:   { ...t.body, color: color.ink, fontWeight: '700', fontSize: 16 },
-  body:          { paddingHorizontal: space.lg, paddingBottom: 48, gap: 4 },
-  section:       { backgroundColor: '#F8F7F4', borderRadius: radius.md, padding: space.md, gap: 8, marginTop: space.md },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  sectionTitle:  { ...t.body, color: color.ink, fontWeight: '700' },
-  sectionDesc:   { ...t.small, color: color.mute },
-  badge:         { backgroundColor: '#E3F1EA', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, ...t.small, color: color.success, fontWeight: '700', marginLeft: 'auto' },
-  row:           { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  label:         { ...t.body, color: color.ink, fontWeight: '600', flex: 1 },
-  fieldLabel:    { ...t.small, color: color.mute, fontWeight: '600' },
-  opt:           { fontWeight: '400', color: color.mute },
-  input:         { backgroundColor: '#fff', borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: 10, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
-  optionRow:     { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 10, borderRadius: radius.sm, backgroundColor: '#fff', borderWidth: 1, borderColor: color.haze },
-  optionRowActive:{ borderColor: color.deep, backgroundColor: '#EFF5F7' },
-  radioOuter:    { width: icon.s18, height: icon.s18, borderRadius: icon.s18 / 2, borderWidth: 2, borderColor: color.mute, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
-  radioInner:    { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, backgroundColor: color.deep },
-  optionLabel:   { ...t.body, color: color.ink, fontWeight: '600' },
-  optionLabelActive: { color: color.deep },
-  optionDesc:    { ...t.small, color: color.mute },
-  presetRow:     { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },
-  presetChip:    { borderRadius: 20, paddingHorizontal: 14, paddingVertical: 7, backgroundColor: color.haze },
-  presetChipActive:{ backgroundColor: color.deep },
-  presetText:    { ...t.small, color: color.mute, fontWeight: '600' },
-  presetTextActive:{ color: '#fff' },
-  revealBtn:     { backgroundColor: color.signal, borderRadius: radius.sm, padding: 11, alignItems: 'center', marginTop: 8 },
-  revealBtnText: { ...t.body, color: '#fff', fontWeight: '700' },
-  revealedLabel: { ...t.small, color: color.success, fontWeight: '600' },
-  errText:       { ...t.small, color: color.signal, marginTop: 4 },
-  pickPlaceBtn:  { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6 },
-  pickPlaceText: { ...t.small, color: color.signal, fontWeight: '600' },
-  saveBtn:       { backgroundColor: color.deep, borderRadius: radius.md, padding: 14, alignItems: 'center', marginTop: space.lg },
-  saveBtnText:   { ...t.body, color: '#fff', fontWeight: '700' },
+  sheet: { maxHeight: '93%' },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  body: { paddingHorizontal: 20, paddingBottom: 12 },
+  section: { gap: 8, marginTop: 12 },
+  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 8 },
+  sectionTitle: { marginTop: 0 },
+  fieldLabel: { marginTop: 12 },
+  opt: { fontWeight: '500', color: brand.secondary },
+  options: { gap: 10 },
+  reveal: { marginTop: 6 },
+  revealed: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, marginTop: 6 },
+  revealedText: { flex: 1, fontSize: 15.5, lineHeight: 21, fontWeight: '600', letterSpacing: -0.2, color: brand.ink },
+  hint: { marginTop: 8 },
 });

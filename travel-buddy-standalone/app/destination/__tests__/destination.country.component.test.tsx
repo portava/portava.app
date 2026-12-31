@@ -118,7 +118,7 @@ describe('country guide', () => {
     expect(await screen.findByText(/Couldn't load/)).toBeTruthy();
     expect(screen.queryByText(/Quiet in/)).toBeNull();
     mockListEvents.mockResolvedValueOnce({ ok: true, data: { events: [ev('e1', 'Reykjavik Jazz')] } });
-    await act(async () => { fireEvent.press(screen.getByText(/Couldn't load/)); });
+    await act(async () => { fireEvent.press(screen.getByRole('button', { name: /Try again/ })); });
     expect(await screen.findByText('Reykjavik Jazz')).toBeTruthy();
     expect(mockListEvents).toHaveBeenCalledTimes(2);
     expect(mockListEvents).toHaveBeenLastCalledWith({ countryCode: 'IS', limit: 10 });
@@ -127,7 +127,7 @@ describe('country guide', () => {
 
   it('no matches anywhere: an honest empty state naming the country', async () => {
     await render(<Destination />);
-    expect(await screen.findByText('Quiet in Iceland — for now')).toBeTruthy();
+    expect(await screen.findByText('Quiet in Iceland, for now')).toBeTruthy();
   });
 
   it('a late answer for the previous guide never lands on the next one', async () => {

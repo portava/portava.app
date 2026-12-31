@@ -272,7 +272,7 @@ describe('browsing', () => {
   it('the answers of the quiz go to the list, and the list searches with them', async () => {
     on('saveMatchPreferences').mockResolvedValue(ok({}));
     await render(<MatchQuiz />); await settle();
-    for (const answer of ['Language help', 'Flexible', 'Balanced', 'Spanish', '$20–$40/hr', 'Full day', 'Verified Buddies only']) {
+    for (const answer of ['Language help', 'Flexible', 'Balanced', 'Spanish', '$20 to $40/hr', 'Full day', 'Verified Buddies only']) {
       await fireEvent.press(screen.getByText(answer));
       await fireEvent.press(screen.getAllByText(/^(Next|Continue|Find|See|Show|Match).*/).at(-1)!); await settle();
     }

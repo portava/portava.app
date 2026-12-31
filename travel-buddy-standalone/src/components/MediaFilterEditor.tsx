@@ -21,19 +21,20 @@ import {
   StyleSheet,
   ScrollView,
   ActivityIndicator,
-  Dimensions,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { Modal } from './ui/Modal.tsx';
 import type { StyleProp, ViewStyle } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { X, RotateCcw, PlayCircle, Check } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
+import { space, radius, avatar } from '../theme/tokens.ts';
+import { brand, voice } from '../theme/brand.ts';
+import { choice } from './ui/formKit.tsx';
 import { mediaFilters, getMediaFilter, resolveFilterStyle } from '../lib/media/filters.ts';
 import { renderFilteredImage } from '../lib/media/renderFilteredImage.ts'; import { errorCopy } from '../lib/errorCopy.ts';
-
-const { width: SCREEN_W } = Dimensions.get('window');
+import { webState } from '../lib/spokenOnWeb.ts';
 
 export interface FilterApplyResult {
   uri: string;
@@ -62,6 +63,7 @@ export function MediaFilterEditor({
   onCancel,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const initialFilter = getMediaFilter(initialFilterId);
   const [selectedId, setSelectedId] = useState(initialFilter.id);
   const [intensity, setIntensity] = useState<number>(
@@ -146,17 +148,17 @@ export function MediaFilterEditor({
         {/* Header */}
         <View style={s.header}>
           <Pressable
-            style={s.headerBtn}
+            style={({ pressed }) => [s.headerBtn, pressed && choice.pressed]}
             onPress={onCancel}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Close filter editor"
           >
-            <X size={20} color={color.onInk} />
+            <X size={21} strokeWidth={2.3} color={brand.paper} />
           </Pressable>
-          <Text style={s.headerTitle} maxFontSizeMultiplier={2}>Filters</Text>
+          <Text accessibilityRole="header" style={s.headerTitle} maxFontSizeMultiplier={2}>Filters</Text>
           <Pressable
-            style={[s.applyBtn, applying && s.applyBtnDisabled]}
+            style={({ pressed }) => [s.applyBtn, pressed && choice.pressed]}
             onPress={handleApply}
             disabled={applying}
             accessibilityRole="button"
@@ -164,8 +166,8 @@ export function MediaFilterEditor({
             accessibilityState={{ disabled: applying, busy: applying }}
           >
             {applying
-              ? <ActivityIndicator size="small" color="#fff" />
-              : <><Check size={15} color="#fff" /><Text style={s.applyBtnText} maxFontSizeMultiplier={1.6}>Apply</Text></>}
+              ? <ActivityIndicator size="small" color={brand.ink} />
+              : <><Check size={18} strokeWidth={2.6} color={brand.ink} /><Text style={s.applyBtnText} maxFontSizeMultiplier={1.6}>Apply</Text></>}
           </Pressable>
         </View>
 
@@ -179,7 +181,7 @@ export function MediaFilterEditor({
           showsVerticalScrollIndicator={false}
         >
         {/* Preview */}
-        <View style={s.preview}>
+        <View style={[s.preview, { height: Math.min(width * 1.1, height * 0.5) }]}>
           {/* file.uri is a local pick, so no hydration is needed here — but the
               filter must resolve exactly as it will on the feed. */}
           <View style={[StyleSheet.absoluteFill, previewFilterStyle as StyleProp<ViewStyle>]}>
@@ -191,7 +193,7 @@ export function MediaFilterEditor({
           </View>
           {mediaType === 'video' && (
             <View style={s.videoTag} pointerEvents="none">
-              <PlayCircle size={28} color="rgba(255,255,255,0.85)" />
+              <PlayCircle size={34} strokeWidth={2.1} color={brand.paper} />
               <Text style={s.videoTagText}>Video filter preview</Text>
             </View>
           )}
@@ -209,7 +211,7 @@ export function MediaFilterEditor({
             <Text style={s.errorText} numberOfLines={2}>{applyError}</Text>
             <Pressable
               onPress={handleApplyAsOriginal}
-              style={s.errorActionBtn}
+              style={({ pressed }) => [s.errorActionBtn, pressed && choice.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Post as Original, without a filter"
             >
@@ -228,9 +230,9 @@ export function MediaFilterEditor({
             step={1}
             value={intensity}
             onValueChange={setIntensity}
-            minimumTrackTintColor={color.signal}
-            maximumTrackTintColor={color.haze}
-            thumbTintColor={color.onInk}
+            minimumTrackTintColor={brand.orange}
+            maximumTrackTintColor="#5B5B63"
+            thumbTintColor={brand.paper}
             disabled={isOriginal}
             accessibilityLabel="Filter intensity"
             accessibilityHint={
@@ -256,19 +258,19 @@ export function MediaFilterEditor({
               return (
                 <Pressable
                   key={f.id}
-                  style={[s.filterItem, isSelected && s.filterItemSelected]}
+                  style={({ pressed }) => [s.filterItem, pressed && choice.pressed]}
                   onPress={() => handleFilterSelect(f.id)}
                   // Visually, selection is already carried by the Check glyph and
                   // the bolder name, not by the border colour alone. This is the
                   // non-visual half of that: without accessibilityState a screen
                   // reader announces twelve filter names and no current choice.
                   accessibilityRole="radio"
-                  accessibilityState={{ selected: isSelected, checked: isSelected }}
+                  accessibilityState={{ selected: isSelected, checked: isSelected }} {...webState({ selected: isSelected, checked: isSelected }, 'radio')}
                   accessibilityLabel={f.name}
                   accessibilityHint={f.description}
                 >
                   {/* Thumbnail with filter preview */}
-                  <View style={s.thumb}>
+                  <View style={[s.thumb, isSelected && s.thumbOn]}>
                     <View
                       style={[
                         s.thumbImage,
@@ -283,7 +285,7 @@ export function MediaFilterEditor({
                     </View>
                     {isSelected && (
                       <View style={s.thumbSelected} pointerEvents="none">
-                        <Check size={16} color="#fff" />
+                        <Check size={18} strokeWidth={3} color={brand.ink} />
                       </View>
                     )}
                   </View>
@@ -307,7 +309,7 @@ export function MediaFilterEditor({
         {/* Reset button */}
         <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
           <Pressable
-            style={[s.resetBtn, isOriginal && s.resetBtnDisabled]}
+            style={({ pressed }) => [s.resetBtn, isOriginal && s.resetBtnDisabled, pressed && choice.pressed]}
             onPress={handleReset}
             disabled={isOriginal}
             accessibilityRole="button"
@@ -315,7 +317,7 @@ export function MediaFilterEditor({
             accessibilityHint={isOriginal ? 'Already showing the unfiltered original' : undefined}
             accessibilityState={{ disabled: isOriginal }}
           >
-            <RotateCcw size={14} color={isOriginal ? color.faint : color.onInk} />
+            <RotateCcw size={18} strokeWidth={2.3} color={isOriginal ? brand.onInk : brand.paper} />
             <Text
               style={[s.resetText, isOriginal && s.resetTextDisabled]}
               maxFontSizeMultiplier={1.8}
@@ -330,116 +332,75 @@ export function MediaFilterEditor({
   );
 }
 
-const PREVIEW_H = SCREEN_W * 0.72;
-
 /** iOS HIG minimum is 44pt, Android Material is 48dp; 44 is the shared floor. */
 const MIN_TOUCH = 44;
+const THUMB_W = 92;
 
+// The page is ink, so that nothing beside the photo has a colour of its own.
 const s = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0B0B0A' },
+  container: { flex: 1, backgroundColor: brand.ink },
 
   body: { flex: 1 },
-  bodyContent: { flexGrow: 1 },
+  bodyContent: { flexGrow: 1, paddingBottom: space.lg },
 
-  header: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: space.lg, paddingVertical: 10, gap: space.md,
-  },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: 10, gap: space.md },
   headerBtn: {
-    width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2,
-    alignItems: 'center', justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: brand.inkLine,
   },
-  headerTitle: { ...t.heading, color: '#fff', flex: 1, textAlign: 'center' },
+  headerTitle: { ...voice.section, color: brand.paper, flex: 1 },
   applyBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5,
-    backgroundColor: color.signal, borderRadius: radius.pill,
-    paddingHorizontal: space.md, paddingVertical: 8,
-    // 8 + 18 line-height + 8 = 34pt without this — under the 44pt minimum.
-    minHeight: MIN_TOUCH,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    backgroundColor: brand.orange, borderRadius: radius.pill,
+    paddingHorizontal: 20, paddingVertical: 10, minHeight: 50, minWidth: 100,
   },
-  applyBtnDisabled: { opacity: 0.5 },
-  applyBtnText: { ...t.small, color: '#fff', fontWeight: '700' },
+  applyBtnText: { ...voice.button, color: brand.ink },
 
-  preview: {
-    width: '100%', height: PREVIEW_H,
-    backgroundColor: '#000',
-    overflow: 'hidden',
-  },
-  videoTag: {
-    position: 'absolute', bottom: space.lg, left: 0, right: 0,
-    alignItems: 'center', gap: 6,
-  },
+  preview: { width: '100%', backgroundColor: '#000', overflow: 'hidden' },
+  videoTag: { position: 'absolute', bottom: space.lg, left: 0, right: 0, alignItems: 'center', gap: 6 },
   videoTagText: {
-    color: 'rgba(255,255,255,0.85)', fontSize: 12, fontWeight: '700',
-    backgroundColor: 'rgba(0,0,0,0.45)', paddingHorizontal: 10, paddingVertical: 3,
-    borderRadius: radius.sm,
+    color: brand.paper, fontSize: 14, lineHeight: 18, fontWeight: '700', overflow: 'hidden',
+    backgroundColor: 'rgba(20,20,22,0.72)', paddingHorizontal: 14, paddingVertical: 6, borderRadius: radius.pill,
   },
-  bakingOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    alignItems: 'center', justifyContent: 'center', gap: space.sm,
-  },
-  bakingText: { color: '#fff', fontWeight: '600', fontSize: 14 },
+  bakingOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(20,20,22,0.6)', alignItems: 'center', justifyContent: 'center', gap: space.md },
+  bakingText: { ...voice.card, color: brand.paper },
 
   errorRow: {
-    backgroundColor: '#3D0F0A', paddingHorizontal: space.lg, paddingVertical: 10,
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
+    backgroundColor: '#3D0F0A', paddingHorizontal: space.lg, paddingVertical: space.md,
+    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.md, rowGap: space.xs,
   },
-  errorText: { ...t.small, color: '#FF9B85', flex: 1 },
-  // Was a bare Text in a Pressable — an 18pt tap target.
-  errorActionBtn: { minHeight: MIN_TOUCH, justifyContent: 'center', paddingHorizontal: space.xs },
-  errorAction: { ...t.small, color: color.signal, fontWeight: '700', textDecorationLine: 'underline' },
+  errorText: { fontSize: 15, lineHeight: 20, fontWeight: '600', color: '#FFB3A3', flexGrow: 1, flexShrink: 1, flexBasis: 180 },
+  // Was a bare Text in a Pressable, an 18pt tap target.
+  errorActionBtn: { minHeight: MIN_TOUCH, justifyContent: 'center', paddingHorizontal: space.lg, borderRadius: radius.pill, backgroundColor: brand.paper },
+  errorAction: { fontSize: 15, lineHeight: 20, fontWeight: '800', color: brand.ink },
 
-  sliderRow: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: space.lg, paddingVertical: 8, gap: space.sm,
-  },
+  sliderRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.md },
   // minWidth, not width: at 2x "Intensity" needs roughly twice the old 60pt and
   // was previously clipped. flexShrink lets it give ground to the slider first.
-  sliderLabel: { ...t.small, color: 'rgba(255,255,255,0.6)', minWidth: 60, flexShrink: 1 },
-  slider: { flex: 1, minWidth: 80 },
-  sliderValue: { ...t.small, color: 'rgba(255,255,255,0.7)', minWidth: 28, textAlign: 'right', fontFamily: 'Courier', fontSize: 12 },
+  sliderLabel: { fontSize: 15, lineHeight: 20, fontWeight: '700', color: brand.paper, minWidth: 64, flexShrink: 1 },
+  slider: { flex: 1, minWidth: 80, minHeight: MIN_TOUCH },
+  sliderValue: { fontSize: 22, lineHeight: 26, fontWeight: '900', letterSpacing: -0.6, color: brand.paper, minWidth: 42, textAlign: 'right', fontVariant: ['tabular-nums'] },
 
   carouselWrap: { paddingTop: 4 },
-  carousel: { paddingHorizontal: space.lg, gap: space.sm, paddingBottom: 4 },
+  carousel: { paddingHorizontal: space.lg, gap: space.md, paddingBottom: 4 },
 
-  filterItem: {
-    alignItems: 'center', gap: 5,
-    borderRadius: radius.sm,
-    padding: 4,
-    borderWidth: 2, borderColor: 'transparent',
-  },
-  filterItemSelected: { borderColor: color.signal },
-
-  thumb: {
-    width: 68, height: 68,
-    borderRadius: radius.sm,
-    overflow: 'hidden',
-    backgroundColor: '#222',
-  },
+  filterItem: { alignItems: 'center', gap: space.sm },
+  thumb: { width: THUMB_W, height: 116, borderRadius: 18, overflow: 'hidden', backgroundColor: brand.inkLine, borderWidth: 3, borderColor: 'transparent' },
+  thumbOn: { borderColor: brand.orange },
   thumbImage: { width: '100%', height: '100%' },
   thumbSelected: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(255,77,46,0.35)',
-    alignItems: 'center', justifyContent: 'center',
+    position: 'absolute', right: 6, bottom: 6, width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2,
+    backgroundColor: brand.orange, alignItems: 'center', justifyContent: 'center',
   },
+  filterName: { fontSize: 13, lineHeight: 17, fontWeight: '600', color: brand.onInk, width: THUMB_W, textAlign: 'center' },
+  filterNameSelected: { color: brand.paper, fontWeight: '800' },
 
-  filterName: { ...t.small, color: 'rgba(255,255,255,0.6)', fontSize: 10, lineHeight: 13, width: 68, textAlign: 'center' },
-  filterNameSelected: { color: color.signal, fontWeight: '700' },
-
-  footer: {
-    paddingHorizontal: space.lg, paddingTop: space.sm, alignItems: 'center',
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.1)',
-  },
+  footer: { paddingHorizontal: space.lg, paddingTop: space.sm, alignItems: 'center' },
   resetBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    paddingHorizontal: space.lg, paddingVertical: 10,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)',
-    // 10 + 18 + 10 = 38pt without this — under the 44pt minimum.
-    minHeight: MIN_TOUCH,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm,
+    paddingHorizontal: space.xl, paddingVertical: 12, borderRadius: radius.pill, backgroundColor: brand.inkLine, minHeight: 50,
   },
-  resetBtnDisabled: { borderColor: 'rgba(255,255,255,0.08)' },
-  resetText: { ...t.small, color: color.onInk, fontWeight: '700' },
-  resetTextDisabled: { color: color.faint },
+  resetBtnDisabled: { backgroundColor: 'transparent' },
+  resetText: { ...voice.button, color: brand.paper },
+  resetTextDisabled: { color: brand.onInk },
 });

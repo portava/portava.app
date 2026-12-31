@@ -114,7 +114,7 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
           accessibilityRole="button"
           testID="telegraph-ask-submit"
         >
-          {busy ? <ActivityIndicator color={palette.operationalOn} /> : <Text style={sheet.btnLabel}>Ask</Text>}
+          {busy ? <ActivityIndicator color={palette.mainOn} /> : <Text style={sheet.btnLabel}>Ask</Text>}
         </Pressable>
 
         {error ? (

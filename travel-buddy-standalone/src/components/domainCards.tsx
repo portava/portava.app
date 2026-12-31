@@ -34,7 +34,7 @@ export function CompassCard({
         {reason ? (
           <View style={cc.reasonRow}><Info size={13} color={color.deep} /><Text style={cc.reason}>{reason}</Text></View>
         ) : null}
-        {provisional ? <Text style={cc.prov}>Based on starter city notes — provisional</Text> : null}
+        {provisional ? <Text style={cc.prov}>Based on starter city notes, provisional</Text> : null}
         <View style={cc.btns}>
           {onDetails ? <TravelButton label="View Details" variant="ghost" onPress={onDetails} full /> : null}
           {onAdd ? <TravelButton label="Add to Plan" variant="primary" icon={<Plus size={15} color={color.onInk} />} onPress={onAdd} full /> : null}
@@ -76,7 +76,7 @@ const cc = StyleSheet.create({
   card: { borderRadius: radius.lg, overflow: 'hidden', backgroundColor: color.ink, ...shadow.card },
   media: { height: 90, backgroundColor: color.deep, padding: space.md },
   label: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', backgroundColor: color.signal, paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.sm },
-  labelText: { ...t.stamp, color: color.onInk, fontFamily: 'Courier' },
+  labelText: { ...t.stamp, color: color.onInk, fontVariant: ['tabular-nums'] },
   body: { padding: space.md, gap: 5 },
   title: { ...t.title, color: color.onInk, fontSize: 19 },
   sub: { ...t.small, color: color.haze },

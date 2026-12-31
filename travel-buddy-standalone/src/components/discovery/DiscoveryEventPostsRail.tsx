@@ -42,7 +42,7 @@ import { getDiscoveryFeed } from '../../services/discovery.ts'; import { listPar
 import type { DiscoveryEventPost } from '../../types/discovery.ts';
 import { DiscoveryEventPostCard } from './DiscoveryEventPostCard.tsx';
 import { useRankOutcome } from '../../hooks/useRankOutcome.ts'; import { useReturns } from '../../hooks/useRefreshOnReturn.ts'; import { CardsInViewContext } from '../../hooks/useCardRecheck.ts'; import { useServedItemsRecheck } from '../../hooks/useServedItemsRecheck.ts'; import { eventPostsStillShown } from '../../services/cardRecheck.ts';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
 
 interface Props {
   destination: string | null;
@@ -113,7 +113,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
     return (
       <View style={styles.section} testID="discovery-event-posts-rail-refused">
         <View style={styles.header}>
-          <Radio size={14} color={color.mute} />
+          <Radio size={23} strokeWidth={2.3} color={brand.secondary} />
           <Text style={styles.title}>Live from events</Text>
         </View>
         <Text style={styles.refusedText}>{LIVE_UNCHECKED_COPY}</Text>
@@ -129,7 +129,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
     return (
       <View style={styles.section} testID="discovery-event-posts-rail-unavailable">
         <View style={styles.header}>
-          <Radio size={14} color={color.mute} />
+          <Radio size={23} strokeWidth={2.3} color={brand.secondary} />
           <Text style={styles.title}>Live from events</Text>
         </View>
         <Text style={styles.refusedText}>{LIVE_UNCHECKED_COPY}</Text>
@@ -145,7 +145,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
     return (
       <View style={styles.section} testID="discovery-event-posts-rail-partial-empty">
         <View style={styles.header}>
-          <Radio size={14} color={color.mute} />
+          <Radio size={23} strokeWidth={2.3} color={brand.secondary} />
           <Text style={styles.title}>Live from events</Text>
         </View>
         <Text style={styles.refusedText}>{listPartialEmptyTitle('event posts')}</Text>
@@ -159,7 +159,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
   return (
     <View style={styles.section} testID="discovery-event-posts-rail">
       <View style={styles.header}>
-        <Radio size={14} color={color.signal} />
+        <Radio size={23} strokeWidth={2.3} color={brand.strong} />
         <Text style={styles.title}>Live from events</Text>
       </View>
       {postsIncomplete && (
@@ -176,52 +176,26 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
           <DiscoveryEventPostCard
             post={post}
             onOpen={() => reportTap(post.id)}
-          /><HideCardMenu card={fromFeedback(post.feedback)} label="Mute a topic of this post" style={styles.menu} tint={color.ink} /></VisibleRecommendation>
+          /><HideCardMenu card={fromFeedback(post.feedback)} label="Mute a topic of this post" style={styles.menu} tint={brand.ink} /></VisibleRecommendation>
         ))}
       </EventMenuScrollView></CardsInViewContext.Provider>
     </View>
   );
 }
 
-const styles = StyleSheet.create({ // the menu stands on the picture, beside the card's own button and not inside it
-  menu: { position: 'absolute', top: space.xs, right: space.md + space.xs, padding: space.xs, borderRadius: radius.pill, backgroundColor: color.paper }, section: {
-    marginTop: space.xl,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.lg,
-    marginBottom: space.sm,
-  },
-  title: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 15,
-  },
-  rail: {
-    paddingHorizontal: space.lg,
-    paddingRight: space.md,
-  },
-  // Sits where the card strip would be, in the rail's own gutter. Quiet by
-  // design: nothing is broken for the user, one read did not come back.
-  // §94: the partial line sits above the strip, in the same quiet register.
-  partialText: {
-    ...t.small,
-    color: color.mute,
-    paddingHorizontal: space.lg,
-    marginBottom: space.sm,
-    lineHeight: 19,
-  },
-  refusedText: {
-    ...t.small,
-    color: color.mute,
-    paddingHorizontal: space.lg,
-    lineHeight: 19,
-  },
+const styles = StyleSheet.create({
+  // The menu stands on the picture, beside the card's own button and not inside it.
+  menu: { position: 'absolute', top: 12, right: 12, borderRadius: 22, backgroundColor: brand.paper },
+  section: { marginTop: 34 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 20, marginBottom: 14 },
+  title: { ...voice.section, flexShrink: 1, color: brand.ink },
+  rail: { paddingHorizontal: 16, gap: 10 },
+  // §94: the partial line sits above the strip, and nothing is broken for the person: one read did not come back.
+  partialText: { fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary, paddingHorizontal: 20, marginTop: -6, marginBottom: 14 },
+  refusedText: { fontSize: 16, lineHeight: 23, letterSpacing: -0.25, color: brand.secondary, paddingHorizontal: 20 },
 });
 
 /** The rail's one "we could not look" sentence (refused, or a transport failure). Pull-to-refresh reaches the rail (§94.10). */
-const LIVE_UNCHECKED_COPY = "We couldn't check what's live nearby just now — this isn't a sign that nothing is happening. Pull to refresh.";
+const LIVE_UNCHECKED_COPY = "We couldn't check what's live nearby just now. This isn't a sign that nothing is happening. Pull to refresh.";
 
 export default DiscoveryEventPostsRail;

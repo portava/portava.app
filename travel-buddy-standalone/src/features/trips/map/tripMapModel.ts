@@ -669,7 +669,7 @@ function buildRationale(
     return [
       {
         factor: 'distance',
-        text: 'Today already reads as the best order — nothing to change.',
+        text: 'Today already reads as the best order. Nothing to change.',
         stopIds: [],
       },
     ];
@@ -739,7 +739,7 @@ function buildRationale(
         lines.push({
           factor,
           text: info.weather?.summary
-            ? `Shifts outdoor stops later — ${info.weather.summary}.`
+            ? `Shifts outdoor stops later: ${info.weather.summary}.`
             : 'Shifts outdoor stops away from the worst of the weather.',
           stopIds,
         });

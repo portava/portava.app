@@ -224,12 +224,11 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-/** Details → Photo → Privacy → Review → Submit, from the location step. */
+/** Details → Privacy → Review → Submit, from the location step. */
 async function finishWizard() {
   await fireEvent.press(screen.getByText('Next'));
   await fireEvent.changeText(screen.getByPlaceholderText('What locals call it'), 'Lantern Steps');
   await fireEvent.press(screen.getByText('Food'));
-  await fireEvent.press(screen.getByText('Next')); // → Photo
   await fireEvent.press(screen.getByText('Next')); // → Privacy
 }
 
@@ -265,6 +264,7 @@ function serveEmptyGem() {
 
 async function openEmptySheet() {
   await render(<SubmitGemScreen />);
+  await fireEvent.press(screen.getByText('Next')); // the photo comes first, and may be left out
   await fireEvent.press(screen.getByTestId('gem-pick-place'));
   await waitFor(() => expect(screen.getByTestId('place-zero-pin')).toBeTruthy());
 }
@@ -336,6 +336,7 @@ describe('G90 — the empty Gem location field: map point and add-new', () => {
       return served([]);
     });
     await render(<SubmitGemScreen />);
+  await fireEvent.press(screen.getByText('Next')); // the photo comes first, and may be left out
     await fireEvent.press(screen.getByTestId('gem-pick-place'));
     const input = screen.getByPlaceholderText('City, area or venue…');
     await fireEvent.changeText(input, 'zzz');
@@ -352,6 +353,7 @@ it('in a browser, which has no map to pick on, "Drop a pin" is not offered', asy
   try {
     serveEmptyGem();
     await render(<SubmitGemScreen />);
+  await fireEvent.press(screen.getByText('Next')); // the photo comes first, and may be left out
     await fireEvent.press(screen.getByTestId('gem-pick-place'));
     await waitFor(() => expect(screen.getByTestId('place-zero-add')).toBeTruthy()); // CONTROL: the rows have arrived
     expect(screen.queryByText('Drop a pin on the map')).toBeNull();

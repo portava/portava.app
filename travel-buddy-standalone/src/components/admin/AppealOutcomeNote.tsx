@@ -6,8 +6,8 @@
  */
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { adminStyles as a } from './AdminConsoleParts.tsx';
-import type { AppealOutcome, LaterDecision, QueuedAppeal } from '../../services/appealsAdmin.ts';
+import { AdminLine, adminLook as a } from './AdminKit.tsx';
+import type { AppealOutcome, LaterDecision, QueuedAppeal } from '../../services/appealsAdmin.ts'; import { dayOnly } from '../../lib/dateTime/dayTime.ts';
 
 const WARNING_STAYS = 'The warning itself was not taken back. That has to be done by hand.';
 const TRIP_NOT_CHANGED = 'Nothing on the trip was changed. If a moderator hid it, its organizer can choose again who sees it.';
@@ -39,7 +39,7 @@ const PLACE: Readonly<Record<string, string>> = { trip_membership: 'the place on
 /** `later` of an owed event. It stands: the appeal was not about it. */
 const LATER: Readonly<Record<string, string>> = { admin_hide: 'hid', admin_cancel: 'cancelled', admin_remove: 'removed' };
 const laterOf = ({ action, at }: LaterDecision) =>
-  `A moderator ${LATER[action] ?? 'decided about'} the event on ${new Date(at).toLocaleDateString()}, after this appeal was made. That decision stands.`;
+  `A moderator ${LATER[action] ?? 'decided about'} the event on ${dayOnly(at)}, after this appeal was made. That decision stands.`;
 /** What an administrator can do about an owed one from the row. */
 function wayOut({ crewFull, retry, close, later }: Extract<AppealOutcome, { is: 'owed' }>, targetType: string): string[] {
   if (crewFull) return ['The trip is full, and nobody is removed to make room. Try again once a place is free.'];
@@ -82,10 +82,10 @@ export function AppealOutcomeNote({ appeal }: { appeal: Pick<QueuedAppeal, 'id' 
   const answered = outcome !== undefined && outcome.is !== 'unread' && !(outcome.is === 'owed' && outcome.listed); // to a press, so it is announced
   return (
     <View style={s.box} testID={`appeal-outcome-${appeal.id}`} accessibilityRole={answered ? 'alert' : undefined}>
-      {say.lines.map((line) => <Text key={line} style={say.open ? a.formError : a.notice}>{line}</Text>)}
+      {say.lines.map((line) => <AdminLine key={line} tone={say.open ? 'todo' : 'done'}>{line}</AdminLine>)}
       {say.detail ? <Text style={a.meta}>The server says: {say.detail}</Text> : null}
     </View>
   );
 }
 
-const s = StyleSheet.create({ box: { gap: 4, marginTop: 4 } });
+const s = StyleSheet.create({ box: { gap: 8, marginTop: 4 } });

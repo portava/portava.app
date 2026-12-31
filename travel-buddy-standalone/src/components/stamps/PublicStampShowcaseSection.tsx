@@ -126,7 +126,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 1.1,
     color: color.mute,
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
   },
   scrollContent: {
     paddingHorizontal: space.lg,

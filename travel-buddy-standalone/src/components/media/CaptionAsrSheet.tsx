@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, Pressable, StyleSheet } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
+import { ScrollView, Text, Pressable } from 'react-native'; import { Modal } from '../ui/Modal.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx';
 import { getCaptionAsrStatus, requestCaptionAsr, revokeCaptionAsr, type CaptionSource, type CaptionAsrStatus } from '../../services/media/captions.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { AgreeMark, look } from './consentSheetLook.tsx'; import { webState } from '../../lib/spokenOnWeb.ts';
 
 export function CaptionAsrSheet({ source, onClose, onRevoked }: { source: CaptionSource; onClose: () => void; onRevoked: () => void }) {
   const [status, setStatus] = useState<CaptionAsrStatus | null>(null);
@@ -80,30 +81,22 @@ export function CaptionAsrSheet({ source, onClose, onRevoked }: { source: Captio
   const requestLabel = managed ? 'Request caption draft with Deepgram' : 'Request local caption draft';
   const canRequest = status?.enabled && !stale && consent && !busy;
   return <Modal visible animationType="slide" onRequestClose={onClose}>
-    <ScrollView contentContainerStyle={styles.sheet}>
-      <Text accessibilityRole="header" style={styles.title}>Generate a caption draft</Text>
-      <Text style={styles.copy}>{managed
+    <ClockRoom /><ScrollView contentContainerStyle={[look.sheet, { paddingTop: 20 }]}>
+      <Text accessibilityRole="header" style={look.title}>Generate a caption draft</Text>
+      <Text style={look.copy}>{managed
         ? "With your permission, Rumazi sends this video's audio to Deepgram for AI transcription, with model-improvement use disabled. Deepgram processes the audio and returns a private draft. Its usage metadata may be retained. The original video and published captions are unchanged."
         : "Rumazi's self-hosted worker processes this video's audio for AI transcription. No managed transcription provider receives it. The original video and published captions are unchanged."}</Text>
-      <Text style={styles.copy}>You must have permission from the people speaking. Review every cue before publishing; speech and language accuracy are not guaranteed.</Text>
-      <Text accessibilityRole="alert" style={styles.copy}>{stale ? 'The video or captions changed. Close and reopen this video before requesting transcription.' : message}</Text>
+      <Text style={look.copy}>You must have permission from the people speaking. Review every cue before publishing; speech and language accuracy are not guaranteed.</Text>
+      <Text accessibilityRole="alert" style={look.state}>{stale ? 'The video or captions changed. Close and reopen this video before requesting transcription.' : message}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={`Transcription language: ${language || 'Detect language'}`} disabled={busy || !status?.enabled} onPress={() => {
         const languages = ['', ...(status?.languages ?? [])];
         setLanguage(languages[(languages.indexOf(language) + 1) % languages.length]);
         setConsent(false);
-      }} style={styles.button}><Text style={styles.buttonText}>Language: {language || 'Detect language'}</Text></Pressable>
-      <Pressable accessibilityRole="checkbox" accessibilityLabel={permissionLabel} accessibilityState={{ checked: consent, disabled: busy || !status?.enabled }} disabled={busy || !status?.enabled} onPress={() => setConsent(!consent)} style={styles.button}><Text style={styles.buttonText}>{consent ? '☑' : '☐'} {permissionLabel}.</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={requestLabel} accessibilityState={{ disabled: !canRequest, busy }} disabled={!canRequest} onPress={() => void submit(false)} style={styles.button}><Text style={styles.buttonText}>{requestLabel}</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={confirmRevoke ? 'Confirm stop transcription and delete drafts' : 'Stop transcription and delete drafts'} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => confirmRevoke ? void submit(true) : setConfirmRevoke(true)} style={styles.button}><Text style={styles.buttonText}>{confirmRevoke ? 'Confirm stop and delete drafts' : 'Stop transcription and delete drafts'}</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close transcription request" onPress={onClose} style={styles.button}><Text style={styles.buttonText}>Close</Text></Pressable>
+      }} style={[look.quiet, (busy || !status?.enabled) && look.off]}><Text style={look.quietText}>Language: {language || 'Detect language'}</Text></Pressable>
+      <Pressable accessibilityRole="checkbox" accessibilityLabel={permissionLabel} accessibilityState={{ checked: consent, disabled: busy || !status?.enabled }} {...webState({ checked: consent }, 'checkbox')} disabled={busy || !status?.enabled} onPress={() => setConsent(!consent)} style={[look.agree, (busy || !status?.enabled) && look.off]}><AgreeMark on={consent} /><Text style={look.agreeText}>{permissionLabel}.</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={requestLabel} accessibilityState={{ disabled: !canRequest, busy }} disabled={!canRequest} onPress={() => void submit(false)} style={[look.main, (!canRequest) && look.off]}><Text style={look.mainText}>{requestLabel}</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={confirmRevoke ? 'Confirm stop transcription and delete drafts' : 'Stop transcription and delete drafts'} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => confirmRevoke ? void submit(true) : setConfirmRevoke(true)} style={[look.quiet, (busy) && look.off]}><Text style={look.dangerText}>{confirmRevoke ? 'Confirm stop and delete drafts' : 'Stop transcription and delete drafts'}</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Close transcription request" onPress={onClose} style={look.quiet}><Text style={look.quietText}>Close</Text></Pressable>
     </ScrollView>
   </Modal>;
 }
-
-const styles = StyleSheet.create({
-  sheet: { padding: 24, paddingTop: 60, gap: 16, backgroundColor: '#fff', flexGrow: 1 },
-  title: { fontSize: 24, color: '#111', fontWeight: '600' },
-  copy: { fontSize: 16, color: '#111' },
-  button: { minHeight: 44, justifyContent: 'center', borderRadius: 8, padding: 12, backgroundColor: '#111' },
-  buttonText: { color: '#fff', fontSize: 16 },
-});

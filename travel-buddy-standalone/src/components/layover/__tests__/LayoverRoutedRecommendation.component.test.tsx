@@ -22,7 +22,7 @@ test('the real recommendations client keeps the named envelope and route absence
   expect(response.recommendations[0]?.routing?.absence).toBe('PROVIDER_REJECTED');
   await render(<LayoverRecsSection recs={response.recommendations} loading={false} error={null} onRetry={jest.fn()} canPlan addedRecIds={new Set<string>()} addingRecId={null} onAddToPlan={jest.fn()} />);
   expect(screen.getByText('Museum')).toBeTruthy();
-  expect(screen.getByText(/Unavailable — A return route/)).toBeTruthy();
+  expect(screen.getByText(/Unavailable\. A return route/)).toBeTruthy();
   expect(screen.getByText(/could not be measured right now/)).toBeTruthy();
   expect(screen.queryByText('99m away')).toBeNull();
   expect(screen.queryByLabelText('Add Museum to plan')).toBeNull();

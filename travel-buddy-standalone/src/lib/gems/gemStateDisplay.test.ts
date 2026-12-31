@@ -119,7 +119,7 @@ describe('gemStateDisplay — NO hype / popularity language (§16.2 / §46.1)', 
     assert.ok(findHypeLanguage('super popular right now').includes('popular'));
     assert.ok(findHypeLanguage('this is blowing up, go now').length >= 2);
     // A calm, protective phrase is clean.
-    assert.deepEqual(findHypeLanguage('This small spot is getting busy — consider another time.'), []);
+    assert.deepEqual(findHypeLanguage('This small spot is getting busy. Consider another time.'), []);
   });
 
   it('word-boundary matching does not false-positive on innocent substrings', () => {

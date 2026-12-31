@@ -18,7 +18,6 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   FlatList,
   Pressable,
@@ -30,8 +29,13 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'; // React Native's own keeps clear of the clock on an iPhone only
 import { router } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { useReadAfterLeaving } from '../src/hooks/useRefreshOnReturn.ts';
-import { ArrowLeft, Clock, MapPin, Pencil, Trash2, XCircle, Zap } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../src/theme/tokens';
+import { CalendarClock, Clock, Hand, Hourglass, Lock, MapPin, Pencil, ShieldCheck, Trash2, X, XCircle, Zap, type LucideIcon } from 'lucide-react-native';
+import { layout } from '../src/theme/tokens';
+import { brand, corner, voice } from '../src/theme/brand.ts';
+import { ArchiveEmpty, ArchiveHead } from '../src/components/ArchiveWall.tsx';
+import { choice } from '../src/components/ui/formKit.tsx';
+import { EmptyState } from '../src/components/ui/EmptyState.tsx';
+import { ShimmerBox } from '../src/components/ui/ShimmerBox.tsx';
 import {
   getPendingPosts,
   deletePost,
@@ -54,7 +58,7 @@ function statusLabel(post: PendingPostRow): string {
     case 'pending_delay':
       if (post.publishEligibleAt) {
         const d = new Date(post.publishEligibleAt);
-        const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
         return `Publishing ${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`;
       }
       return 'Pending delay';
@@ -68,14 +72,22 @@ function statusLabel(post: PendingPostRow): string {
 const waitsForATime = (post: PendingPostRow) =>
   post.postStatus === 'pending_delay' && post.publishAfterExit === false && post.locationPrivacyMode !== 'delayed_until_time';
 
-function statusColor(post: PendingPostRow): string {
+function statusIcon(post: PendingPostRow): LucideIcon {
   switch (post.postStatus) {
-    case 'pending_location_exit': return color.deep;
-    case 'pending_delay': return '#8B5CF6';
-    case 'pending_safety_review': return color.warn;
-    default: return color.mute;
+    case 'pending_location_exit': return MapPin;
+    case 'pending_delay': return CalendarClock;
+    case 'pending_safety_review': return ShieldCheck;
+    case 'canceled': return XCircle;
+    default: return Clock;
   }
 }
+
+/** Orange waits for its author, ink goes out by itself, and what its author cannot send now lies on a light ground. */
+const GROUND = {
+  needed: { card: brand.orange, words: brand.ink, quiet: brand.ink, pill: brand.ink, pillWords: brand.paper, main: brand.ink, mainWords: brand.paper, other: 'rgba(255,255,255,0.42)', otherWords: brand.ink },
+  waiting: { card: brand.ink, words: brand.paper, quiet: brand.onInk, pill: brand.orange, pillWords: brand.ink, main: brand.paper, mainWords: brand.ink, other: brand.inkLine, otherWords: brand.paper },
+  held: { card: brand.soft, words: brand.ink, quiet: brand.secondary, pill: brand.paper, pillWords: brand.ink, main: brand.ink, mainWords: brand.paper, other: brand.paper, otherWords: brand.ink },
+} as const;
 
 interface PostCardProps {
   post: PendingPostRow;
@@ -92,61 +104,54 @@ function PendingPostCard({ post, needed, onReleaseNow, onCancel, onMakePrivate, 
   const underReview = post.postStatus === 'pending_safety_review';
   const canceled = post.postStatus === 'canceled';
   const preview = post.content.replace(/^\[[^\]]+\]\s*/, '').slice(0, 120);
+  const look = GROUND[needed ? 'needed' : underReview || canceled ? 'held' : 'waiting'];
+  const Status = needed ? Hand : statusIcon(post);
+  /** A button inside a card that opens the post: its press stays with it. */
+  const action = (label: string, Icon: LucideIcon, act: () => void, main = false) => (
+    <Pressable accessibilityRole="button" style={({ pressed }) => [s.actionBtn, { backgroundColor: main ? look.main : look.other }, pressed && choice.pressed]} onPress={(e) => { e.stopPropagation?.(); act(); }}>
+      <Icon size={18} strokeWidth={2.3} color={main ? look.mainWords : look.otherWords} />
+      <Text style={[s.actionBtnText, { color: main ? look.mainWords : look.otherWords }]}>{label}</Text>
+    </Pressable>
+  );
   return (
     <Pressable
-      style={({ pressed }) => [s.card, pressed && { opacity: 0.88 }]}
+      style={({ pressed }) => [s.card, { backgroundColor: look.card }, pressed && { opacity: 0.9 }]}
       onPress={() => router.push(`/post/${post.id}` as any)}
       accessible={false}
     >
-      <View style={s.cardHeader}>
-        <View style={[s.statusChip, { backgroundColor: statusColor(post) + '18' }]}>
-          <Clock size={12} color={statusColor(post)} />
-          <Text style={[s.statusText, { color: statusColor(post) }]}>{needed ? 'Waiting for you' : statusLabel(post)}</Text>
-        </View>
+      <View style={[s.statusChip, { backgroundColor: look.pill }]}>
+        <Status size={17} strokeWidth={2.3} color={look.pillWords} />
+        <Text style={[s.statusText, { color: look.pillWords }]}>{needed ? 'Waiting for you' : statusLabel(post)}</Text>
       </View>
 
       {preview.length > 0 && (
-        <Text style={s.preview} numberOfLines={2}>{preview}</Text>
+        <Text style={[s.preview, { color: look.words }]} numberOfLines={3}>{preview}</Text>
       )}
 
       {(post.locationName || post.locationCity) && (
         <View style={s.locRow}>
-          <MapPin size={12} color={color.mute} />
-          <Text style={s.locText}>
+          <MapPin size={17} strokeWidth={2.3} color={look.words} />
+          <Text style={[s.locText, { color: look.words }]}>
             {post.locationName ?? post.locationCity}
             {post.locationCity && post.locationName ? ` · ${post.locationCity}` : ''}
           </Text>
         </View>
       )}
 
-      {needed && <Text style={s.decision}>{DECISION_TEXT[needed]}</Text>}
-      {underReview && <Text style={s.decision}>{UNDER_REVIEW_TEXT}</Text>}
-      {!needed && waitsForATime(post) && <Text style={s.locText}>We can't tell when you leave this place, so this post waits 24 hours.</Text>}
+      {needed && <Text style={[s.decision, { color: look.words }]}>{DECISION_TEXT[needed]}</Text>}
+      {underReview && <Text style={[s.decision, { color: look.words }]}>{UNDER_REVIEW_TEXT}</Text>}
+      {!needed && waitsForATime(post) && <Text style={[s.decision, { color: look.quiet }]}>We can't tell when you leave this place, so this post waits 24 hours.</Text>}
 
       <View style={s.actions}>
-        {canceled && <><Pressable style={s.actionBtn} accessibilityRole="button" onPress={(e) => { e.stopPropagation?.(); onPostAgain(); }}>
-          <Zap size={14} color={color.deep} />
-          <Text style={s.actionBtnText}>Post again</Text>
-        </Pressable>
-        <Pressable style={s.actionBtn} accessibilityRole="button" onPress={(e) => { e.stopPropagation?.(); router.push(`/post/edit/${post.id}` as any); }}>
-          <Pencil size={14} color={color.deep} />
-          <Text style={s.actionBtnText}>Edit</Text>
-        </Pressable></>}
-        {!underReview && !canceled && <><Pressable accessibilityRole="button" style={s.actionBtn} onPress={(e) => { e.stopPropagation?.(); onReleaseNow(); }}>
-          <Zap size={14} color={color.deep} />
-          <Text style={s.actionBtnText}>Release now</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" style={[s.actionBtn, s.privateBtn]} onPress={(e) => { e.stopPropagation?.(); onMakePrivate(); }}>
-          <XCircle size={14} color={color.mute} />
-          <Text style={[s.actionBtnText, { color: color.mute }]}>Make private</Text>
-        </Pressable></>}
-        {underReview || canceled ? <Pressable style={[s.actionBtn, s.cancelBtn]} accessibilityRole="button" onPress={(e) => { e.stopPropagation?.(); onDelete(); }}>
-          <Trash2 size={14} color={color.signal} />
-          <Text style={[s.actionBtnText, { color: color.signal }]}>Delete</Text>
-        </Pressable> : <Pressable accessibilityRole="button" style={[s.actionBtn, s.cancelBtn]} onPress={(e) => { e.stopPropagation?.(); onCancel(); }}>
-          <XCircle size={14} color={color.signal} />
-          <Text style={[s.actionBtnText, { color: color.signal }]}>Cancel</Text>
-        </Pressable>}
+        {canceled && <>
+          {action('Post again', Zap, onPostAgain, true)}
+          {action('Edit', Pencil, () => router.push(`/post/edit/${post.id}` as any))}
+        </>}
+        {!underReview && !canceled && <>
+          {action('Release now', Zap, onReleaseNow, true)}
+          {action('Make private', Lock, onMakePrivate)}
+        </>}
+        {underReview || canceled ? action('Delete', Trash2, onDelete) : action('Cancel', X, onCancel)}
       </View>
     </Pressable>
   );
@@ -271,17 +276,17 @@ export default function PendingPostsScreen() {
     ]);
   }
 
+  const head = <ArchiveHead lead="Pending" accent="Posts" backLabel="Back" onBack={() => returnToPreviousScreen('/(tabs)/passport')} />;
+
   if (loading) {
     return (
       <SafeAreaView style={s.root}>
-        <View style={s.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(tabs)/passport')} hitSlop={8} style={s.back}>
-            <ArrowLeft size={20} color={color.ink} />
-          </Pressable>
-          <Text style={s.title}>Pending Posts</Text>
-        </View>
-        <View style={s.center}>
-          <ActivityIndicator color={color.deep} />
+        <View style={s.page}>
+          {head}
+          <View style={s.waiting} accessible accessibilityLabel="Loading your pending posts" accessibilityState={{ busy: true }}>
+            <ShimmerBox height={230} borderRadius={corner.card} />
+            <ShimmerBox height={230} borderRadius={corner.card} />
+          </View>
         </View>
       </SafeAreaView>
     );
@@ -289,35 +294,31 @@ export default function PendingPostsScreen() {
 
   return (
     <SafeAreaView style={s.root}>
-      <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(tabs)/passport')} hitSlop={8} style={s.back}>
-          <ArrowLeft size={20} color={color.ink} />
-        </Pressable>
-        <Text style={s.title}>Pending Posts</Text>
-      </View>
-
       {error ? (
-        <View style={s.center}>
-          <Text style={s.errorText}>{error}</Text>
-          <TryAgain onPress={() => { setLoading(true); load(); }} />
+        <View style={s.page}>
+          {head}
+          <View style={s.problem}>
+            <Text style={s.errorText}>{error}</Text>
+            <View style={s.again}><TryAgain onPress={() => { setLoading(true); load(); }} /></View>
+          </View>
         </View>
       ) : posts.length === 0 && canceled?.length === 0 ? (
-        <View style={s.center}>
-          <Clock size={40} color={color.haze} />
-          <Text style={s.emptyTitle}>No pending posts</Text>
-          <Text style={s.emptySub}>Posts waiting to share will appear here.</Text>
+        <View style={s.page}>
+          {head}
+          <ArchiveEmpty><EmptyState icon={Hourglass} title="No pending posts" description="Posts waiting to share will appear here." /></ArchiveEmpty>
         </View>
       ) : (
         <FlatList
           data={[...posts, ...(canceled ?? [])]}
           keyExtractor={(p) => p.id}
-          contentContainerStyle={s.list}
+          contentContainerStyle={s.page}
+          ListHeaderComponent={<View style={s.head}>{head}</View>}
           renderItem={({ item }) => (
             <>
               {item === canceled?.[0] && (
                 <View style={s.section}>
                   <Text style={s.sectionTitle} accessibilityRole="header">Cancelled</Text>
-                  <Text style={s.locText}>Only you can see these.</Text>
+                  <Text style={s.sectionText}>Only you can see these.</Text>
                 </View>
               )}
               <PendingPostCard
@@ -335,9 +336,9 @@ export default function PendingPostsScreen() {
           scrollEventThrottle={16}
           ListFooterComponent={<>
             {canceled === null && (
-              <View style={s.section}>
+              <View style={s.problem}>
                 <Text style={s.errorText}>Your cancelled posts could not be loaded.</Text>
-                <TryAgain onPress={load} />
+                <View style={s.again}><TryAgain onPress={load} /></View>
               </View>
             )}
             <NavBarFiller />
@@ -346,7 +347,7 @@ export default function PendingPostsScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => { setRefreshing(true); load(); }}
-              tintColor={color.deep}
+              tintColor={brand.ink}
             />
           }
         />
@@ -356,47 +357,24 @@ export default function PendingPostsScreen() {
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingHorizontal: space.lg, paddingVertical: 14,
-    borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  back: { padding: 4 },
-  title: { ...t.heading, color: color.ink },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: space.xl },
-  errorText: { ...t.body, color: color.signal, textAlign: 'center' },
-  emptyTitle: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
-  emptySub: { ...t.small, color: color.mute, textAlign: 'center' },
-  list: { padding: space.md, gap: space.md },
-  section: { gap: 2, paddingTop: space.sm, paddingBottom: space.md },
-  sectionTitle: { ...t.bodyStrong, color: color.ink },
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    padding: space.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    gap: 10,
-  },
-  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  statusChip: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill,
-  },
-  statusText: { ...t.small, fontWeight: '700', fontSize: 11 },
-  preview: { ...t.body, color: color.ink, fontSize: 14 },
-  locRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  decision: { ...t.small, color: color.ink },
-  locText: { ...t.small, color: color.mute },
+  root: { flex: 1, backgroundColor: brand.paper },
+  page: { width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 24 },
+  head: { paddingBottom: 26 },
+  waiting: { gap: 12, paddingTop: 26 },
+  again: { alignSelf: 'flex-start' },
+  problem: { alignItems: 'flex-start', gap: 18, paddingTop: 26 },
+  errorText: { ...voice.card, fontWeight: '700', color: brand.ink },
+  section: { gap: 2, paddingTop: 26, paddingBottom: 16 },
+  sectionTitle: { ...voice.section, color: brand.ink },
+  sectionText: { fontSize: 16, lineHeight: 22, letterSpacing: -0.2, color: brand.secondary },
+  card: { borderRadius: corner.card, padding: 20, gap: 14, marginBottom: 12 },
+  statusChip: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 9 },
+  statusText: { fontSize: 15, lineHeight: 19, fontWeight: '800', letterSpacing: -0.3, fontVariant: ['tabular-nums'], flexShrink: 1 },
+  preview: { fontSize: 25, lineHeight: 29, fontWeight: '800', letterSpacing: -0.8 },
+  locRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  locText: { flex: 1, fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.25 },
+  decision: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
-  actionBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: 12, paddingVertical: 8,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  cancelBtn: { borderColor: color.signal + '40' },
-  privateBtn: { borderColor: color.mute + '40' },
-  actionBtnText: { ...t.small, fontWeight: '700', color: color.deep },
+  actionBtn: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, minHeight: 48, borderRadius: 24, paddingHorizontal: 15, paddingVertical: 12 },
+  actionBtnText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.3 },
 });

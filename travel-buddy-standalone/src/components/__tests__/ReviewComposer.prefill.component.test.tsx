@@ -115,9 +115,9 @@ describe('ReviewComposerScreen — new review mode', () => {
   it('shows "Leave a Review" title when user has no prior review', async () => {
     setupParams('place', 'gem-123');
 
-    const { findByText } = await mountComposer();
+    const { findByRole } = await mountComposer();
 
-    await findByText('Leave a Review');
+    await findByRole('header', { name: 'Leave a Review' });
   });
 
   it('shows "Submit Review" button in new-review mode', async () => {
@@ -159,9 +159,9 @@ describe('ReviewComposerScreen — edit mode (pre-fill from prior submission)', 
   });
 
   it('shows "Edit Your Review" title after prior review is loaded', async () => {
-    const { findByText } = await mountComposer();
+    const { findByRole } = await mountComposer();
 
-    await findByText('Edit Your Review');
+    await findByRole('header', { name: 'Edit Your Review' });
   });
 
   it('shows the edit-note banner so the user knows fields are pre-filled', async () => {
@@ -217,9 +217,9 @@ describe('ReviewComposerScreen — event entity type', () => {
   it('does not call getMyReview for event entity (legacy path skips the check)', async () => {
     setupParams('event', 'evt-789', 'City Tour');
 
-    const { findByText } = await mountComposer();
+    const { findByRole } = await mountComposer();
 
-    await findByText('Leave a Review');
+    await findByRole('header', { name: 'Leave a Review' });
     expect(mockGetMyReview).not.toHaveBeenCalled();
   });
 });

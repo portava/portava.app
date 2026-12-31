@@ -16,7 +16,7 @@ jest.mock('../CachedImage', () => ({ CachedImage: () => null }));
 jest.mock('../../services/mediaUrl', () => ({ useHydratedMedia: () => ({ resolved: {} }) }));
 
 const item = (id: string, processing_status = 'ready', media_type = 'image') => ({ id, media_type, url: `https://x.test/${id}`, processing_status });
-const card = (id: string, more: object) => ({ id, postId: id, mediaUrl: null, caption: null, locationName: null, locationCity: null, locationCountry: null, visibility: 'public', pinnedAt: null, createdAt: '2026-12-01T00:00:00Z', media: [item(id)], primaryMediaType: 'image', ...more });
+const card = (id: string, more: object) => ({ id, postId: id, mediaUrl: null, caption: null, locationName: null, locationCity: null, locationCountry: null, visibility: 'public', pinnedAt: null, createdAt: '2026-12-15T12:00:00Z', media: [item(id)], primaryMediaType: 'image', ...more });
 const actions = { run: jest.fn(), busyId: null } as never;
 const show = (...cards: object[]) => render(<PostcardsTab postcards={cards as never} isOwner actions={actions} />);
 const said = (name: string) => screen.getByRole('button', { name }).props.accessibilityValue.text;
@@ -29,11 +29,11 @@ it('names a postcard by its caption, else by its place, and says what its signs 
     card('d', { caption: 'Lost', media: [item('d', 'failed')] }),
     card('e', {}),
   );
-  expect(said('Postcard: Lantern night')).toBe('Photo, Hoi An, Vietnam, Pinned');
+  expect(said('Postcard: Lantern night')).toBe('Photo, Hoi An, Vietnam, Pinned, Dec 2026'); // the first card is the large one, and draws its date
   expect(said('Postcard from Porto')).toBe('Photo, 2 photos or videos');
   expect(said('Postcard: Still going')).toBe('Photo, Processing');
   expect(said('Postcard: Lost')).toBe('Photo, Failed');
-  expect(said('Postcard')).toBe('Photo');
+  expect(said('Postcard')).toBe('Photo, Dec 2026'); // with no words of its own, the date is what is drawn
   expect(screen.queryByRole('button', { name: 'Image' })).toBeNull();
 });
 

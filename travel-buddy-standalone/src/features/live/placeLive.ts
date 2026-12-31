@@ -196,7 +196,7 @@ export const OPPORTUNITY_WORDS: Record<string, string> = {
   go_now: 'Worth going now', switch_now: 'Worth switching to now', return_window: 'Worth going back to', opening_window: 'Opening up soon',
 };
 export const OPPORTUNITY_REFUSAL_WORDS: Record<string, string> = {
-  live_intelligence_unavailable: "Can't check for a live opportunity here right now — live intelligence couldn't be read.",
+  live_intelligence_unavailable: "Can't check for a live opportunity here right now. Live intelligence couldn't be read.",
   no_opportunity: 'No live opportunity here right now.',
   safety_suppressed: 'Not offered here right now, for safety reasons.',
   not_in_world_context: "This place isn't one Compass can read live.",
@@ -247,13 +247,13 @@ export async function closeSession(sessionId: string, outcome: string): Promise<
 }
 
 export const SESSION_REFUSAL_WORDS: Record<string, string> = {
-  already_open: 'You already have an open session — report how that one went first.',
+  already_open: 'You already have an open session. Report how that one went first.',
   subject_not_actionable: 'Compass has no live opportunity here to act on.',
   live_intelligence_unavailable: "Live intelligence couldn't be read, so no session was opened.",
   no_opportunity: 'No live opportunity here right now, so no session was opened.',
   safety_suppressed: 'Not offered here right now, for safety reasons.',
-  expired: 'That session has already ended — outcomes are only taken during it.',
+  expired: 'That session has already ended. How it went can only be reported while it is open.',
   already_closed: 'That session is already closed.',
-  feature_disabled: "Sessions aren't switched on in this build.",
-  unavailable: "Couldn't reach Rumazi — nothing was changed.",
+  feature_disabled: "Live sessions are not available yet.",
+  unavailable: "We could not reach Rumazi, so we do not know whether this went through. Check here before you try again.",
 };

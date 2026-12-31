@@ -12,12 +12,15 @@
  * in it right now is said by the Today card, and not again here.
  */
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { AlertTriangle, Plane } from 'lucide-react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { AlertTriangle } from 'lucide-react-native';
 import { router } from 'expo-router';
 
 import { useOncePerVisit } from '../../../hooks/useOncePerVisit.ts';
-import { color, radius, shadow, space, type as t } from '../../../theme/tokens.ts';
+import { brand, corner, voice } from '../../../theme/brand.ts';
+import { PlanButton } from '../planning/planKit.tsx';
+import { SIDE } from '../shared/tripLook.tsx';
+import { Alarm, BigClock, PlainClock, Said } from './layoverLook.tsx';
 import {
   airportClockToday, flightNews, layoverTitle, placementWords, riskWords, stateWords, type LayoverConnection, type RunningLayover,
 } from './tripLayoverConnections.ts';
@@ -65,6 +68,23 @@ function pressing(r: RunningLayover, { arrival, departure }: Flights, c: Layover
   return { said, urgent: PRESSING.get(r.state ?? '') === true || news?.urgent === true || risk === 'missed', leaves: !cancelled && !news?.leaves && !news?.missed && r.state !== 'CANCELLED' };
 }
 
+/** The name of the layover large, its flights on a line below it. */
+function titleParts(title: string): [string, string] {
+  const cut = title.search(/, (between|after|before) /);
+  return cut < 0 ? [title, ''] : [title.slice(0, cut), title[cut + 2].toUpperCase() + title.slice(cut + 3)];
+}
+
+/**
+ * The ground says how things stand before a word is read: ink for the layover the person is in, soft for one that is ahead,
+ * the pale orange when there is something to act on, and the full orange when there is no time to lose.
+ */
+const LOOKS = {
+  now: { ground: brand.ink, words: brand.paper, quiet: brand.onInk, hour: brand.accent, button: 'paper' },
+  ahead: { ground: brand.soft, words: brand.ink, quiet: brand.secondary, hour: brand.ink, button: 'ink' },
+  told: { ground: brand.tint, words: brand.ink, quiet: brand.secondary, hour: brand.ink, button: 'ink' },
+  urgent: { ground: brand.orange, words: brand.ink, quiet: brand.ink, hour: brand.ink, button: 'ink' },
+} as const;
+
 export function TripRunningLayover({ layovers, part, open = openLayover }: Props) {
   'use no memo'; const once = useOncePerVisit();
   const { read } = layovers;
@@ -76,36 +96,36 @@ export function TripRunningLayover({ layovers, part, open = openLayover }: Props
     const connection = connections.find((c) => c.key === r.connectionKey), flights = flightsOf(r, connection);
     return { r, title: layoverTitle(r, { arrivalSegment: flights.arrival, departureSegment: flights.departure }), first: pressing(r, flights, connection) };
   });
-  const urgent = rows.some((row) => row.first.urgent);
 
   return (
-    <View style={[s.wrap, part === 'ahead' && s.apart, urgent && s.urgent]} testID={`trip-running-layover-${part}`}>
-      {rows.map(({ r, title, first }, i) => {
+    <View style={[s.wrap, part === 'now' ? s.now : s.apart]} testID={`trip-running-layover-${part}`}>
+      {rows.map(({ r, title, first }) => {
         const place = r.city ?? r.iata;
         const placed = r.placement.status === 'within_leg' || r.placement.status === 'between_legs';
         const starts = r.handedOver ? null : airportClockToday(r.arrivalTime, r.timezone, place);
         const leaves = first.leaves ? airportClockToday(r.departureTime, r.timezone, place) : null;
+        const look = LOOKS[first.urgent ? 'urgent' : r.handedOver ? 'now' : first.said.length > 0 ? 'told' : 'ahead'];
+        const [name, flights] = titleParts(title);
         return (
-          <View key={r.sessionId} style={[s.row, i > 0 && s.next]} testID={`trip-running-layover-${r.sessionId}`}>
-            <Plane size={16} color={color.deep} />
-            <View style={s.body}>
-              <Text style={s.title}>{title}</Text>
-              {first.said.map((words) => (
-                <View key={words} style={s.first}>
-                  <AlertTriangle size={14} color={first.urgent ? color.signal : color.warn} style={s.mark} />
-                  <Text style={s.firstText}>{words}</Text>
-                </View>
-              ))}
-              {placed ? <Text style={s.detail} testID={`trip-running-layover-leg-${r.sessionId}`}>{placementWords(r.placement)}</Text> : null}
-              {starts ? <Text style={s.detail}>Starts {starts}</Text> : null}
-              {leaves ? <Text style={s.detail} testID={`trip-running-layover-leaves-${r.sessionId}`}>Next flight leaves {leaves}</Text> : null}
-              <Pressable
-                onPress={() => once(() => open(r.sessionId))} style={s.button} testID={`trip-running-layover-open-${r.sessionId}`}
-                accessibilityRole="button" accessibilityLabel={`Open layover: ${title}`}
-              >
-                <Text style={s.buttonText}>Open layover</Text>
-              </Pressable>
-            </View>
+          <View key={r.sessionId} style={[s.panel, { backgroundColor: look.ground }]} testID={`trip-running-layover-${r.sessionId}`}>
+            <Text style={[s.title, { color: look.words }]}>{name}{flights ? <Text style={[s.flights, { color: look.quiet }]}>{`\n${flights}`}</Text> : null}</Text>
+            {first.said.length > 0 ? (
+              <View style={s.said}>
+                {first.said.map((words) => (first.urgent ? (
+                  <View key={words} style={s.urgent}>
+                    <AlertTriangle size={26} strokeWidth={2.4} color={brand.ink} style={s.mark} />
+                    <Said words={words} style={s.urgentText} more={s.urgentMore} />
+                  </View>
+                ) : <Alarm key={words} words={words} />))}
+              </View>
+            ) : null}
+            {placed ? <Text style={[s.detail, { color: look.quiet }]} testID={`trip-running-layover-leg-${r.sessionId}`}>{placementWords(r.placement)}</Text> : null}
+            {starts ? <Text style={[s.detail, s.starts, { color: look.words }]}>Starts <PlainClock at={starts} style={s.starts} quiet={look.quiet} /></Text> : null}
+            {leaves ? <View style={s.leaves}><BigClock testID={`trip-running-layover-leaves-${r.sessionId}`} name="Next flight leaves" at={leaves} on={look.hour} quiet={look.quiet} size={r.handedOver ? 58 : 38} /></View> : null}
+            <PlanButton
+              wide tone={look.button} label="Open layover" onPress={() => once(() => open(r.sessionId))} style={s.button}
+              testID={`trip-running-layover-open-${r.sessionId}`} accessibilityLabel={`Open layover: ${title}`}
+            />
           </View>
         );
       })}
@@ -114,17 +134,20 @@ export function TripRunningLayover({ layovers, part, open = openLayover }: Props
 }
 
 const s = StyleSheet.create({
-  wrap: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.deep, ...shadow.card, overflow: 'hidden' },
-  apart: { marginHorizontal: space.lg, marginTop: space.md },
-  urgent: { borderWidth: 2, borderColor: color.signal },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
-  next: { borderTopWidth: 1, borderTopColor: color.haze },
-  body: { flex: 1 },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  first: { flexDirection: 'row', alignItems: 'flex-start', gap: space.xs, marginTop: space.xs },
-  mark: { marginTop: 3 },
-  firstText: { ...t.small, flex: 1, fontWeight: '700', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
-  button: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.lg, backgroundColor: color.deep, marginTop: space.sm },
-  buttonText: { ...t.small, fontWeight: '600', color: '#fff' },
+  wrap: { gap: 12 },
+  /** On the edges of the boarding pass that stands under it. */
+  now: { marginHorizontal: 12, marginTop: 16 },
+  apart: { marginHorizontal: SIDE, marginTop: 12 },
+  panel: { padding: 22, borderRadius: corner.card },
+  title: { ...voice.section },
+  flights: { fontSize: 17, lineHeight: 24, fontWeight: '600', letterSpacing: -0.3 },
+  said: { gap: 10, marginTop: 16 },
+  urgent: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  mark: { marginTop: 2 },
+  urgentText: { flex: 1, fontSize: 24, lineHeight: 29, fontWeight: '900', letterSpacing: -0.8, color: brand.ink },
+  urgentMore: { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.3 },
+  detail: { fontSize: 15.5, lineHeight: 21, letterSpacing: -0.15, marginTop: 14 },
+  starts: { fontWeight: '700' },
+  leaves: { marginTop: 16 },
+  button: { marginTop: 20 },
 });

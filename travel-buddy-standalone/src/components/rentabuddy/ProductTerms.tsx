@@ -1,6 +1,6 @@
 import React from 'react';
-import { Text, View } from 'react-native';
-import { color, space } from '../../theme/tokens.ts';
+import { StyleSheet, Text, View } from 'react-native';
+import { brand, voice } from '../../theme/brand.ts';
 import { dayTime } from '../../lib/dateTime/dayTime.ts';
 import { buddyServiceName } from '../../lib/buddyServices.ts';
 
@@ -79,13 +79,24 @@ export function ProductTerms({ title, value }: { title: string; value: unknown }
   }
   const rows = lines(input);
   return rows.length ? (
-    <View style={{ gap: space.xs, paddingVertical: space.sm }}>
-      <Text style={{ fontWeight: '700', color: color.ink }}>{title}</Text>
-      {rows.map((v, i) => (
-        <Text key={i} style={{ color: color.ink }}>
-          {v}
-        </Text>
-      ))}
+    <View style={s.terms}>
+      <Text accessibilityRole="header" style={s.title}>{title}</Text>
+      {rows.map((v, i) => {
+        // The name of a term stands before its first dot, the term itself after it.
+        const cut = v.indexOf(' · ');
+        return (
+          <Text key={i} style={s.term}>
+            {cut > 0 ? <><Text style={s.name}>{v.slice(0, cut)}</Text>{v.slice(cut)}</> : v}
+          </Text>
+        );
+      })}
     </View>
   ) : null;
 }
+
+const s = StyleSheet.create({
+  terms: { gap: 6 },
+  title: { ...voice.card, color: brand.ink, marginBottom: 4 },
+  term: { fontSize: 16, lineHeight: 23, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
+  name: { fontWeight: '400', color: '#5E5E65' },
+});

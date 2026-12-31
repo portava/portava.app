@@ -204,29 +204,28 @@ describe('Trip Detail screen — nav-bar scroll handler wiring', () => {
     mockNavScrollHandler.mockClear();
   });
 
-  it('primary ScrollView onScroll prop is the useNavBarScrollHandler result', async () => {
+  // trip/[id].tsx: the page's onScroll hands the event to navBarScrollHandler first and then moves the bar of its chapters,
+  // so the prop is no longer the handler itself. What counts is that every move of the page reaches the handler, unchanged.
+  const pageScroll = (tree: any) => findScrollViews(tree).find((sv) => sv.props?.testID === 'trip-detail-scroll');
+
+  it('primary ScrollView onScroll reaches the useNavBarScrollHandler result, and nothing is called before a move', async () => {
     const { toJSON } = await render(<TripDetail />);
     await act(async () => {});
 
-    const tree = toJSON() as any;
-    const scrollViews = findScrollViews(tree);
-
-    // trip/[id].tsx: <ScrollView onScroll={navBarScrollHandler} …>
-    // navBarScrollHandler IS mockNavScrollHandler — identity match.
-    const primary = scrollViews.find((sv) => sv.props?.onScroll === mockNavScrollHandler);
+    const primary = pageScroll(toJSON());
     expect(primary).toBeDefined();
+    expect(typeof primary.props.onScroll).toBe('function');
+    expect(mockNavScrollHandler).not.toHaveBeenCalled();
   });
 
   it('firing the primary ScrollView onScroll invokes the collapse handler', async () => {
     const { toJSON } = await render(<TripDetail />);
     await act(async () => {});
 
-    const tree = toJSON() as any;
-    const scrollViews = findScrollViews(tree);
-    const primary = scrollViews.find((sv) => sv.props?.onScroll === mockNavScrollHandler);
+    const primary = pageScroll(toJSON());
     expect(primary).toBeDefined();
 
-    primary.props.onScroll(FAKE_SCROLL_EVENT);
+    await act(async () => { primary.props.onScroll(FAKE_SCROLL_EVENT); });
     expect(mockNavScrollHandler).toHaveBeenCalledTimes(1);
     expect(mockNavScrollHandler).toHaveBeenCalledWith(FAKE_SCROLL_EVENT);
   });

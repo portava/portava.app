@@ -134,8 +134,8 @@ const KNOWN_ENGINES: Readonly<Record<string, string>> = {
 const NOT_ENGINE_CEILING = 10;
 const NOT_ENGINES: Readonly<Record<string, { reason: string; timers: readonly RegExp[] }>> = {
   'app/(rent-a-buddy)/index.tsx': {
-    reason: 'The city is set only by GlobalPlacePicker onSelect (a picked Place), never by keystrokes; the timers debounce the launch-status and top-buddies lookups for the picked city.',
-    timers: [/getLaunchStatus\(city\.trim\(\)\)/, /loadTopBuddies\(city\)/],
+    reason: 'The city is set only by GlobalPlacePicker onSelect (a picked Place), never by keystrokes; the timer debounces the launch-status lookup for the picked city.',
+    timers: [/getLaunchStatus\(city\.trim\(\)\)/],
   },
   'app/(tabs)/_layout.tsx': {
     reason: 'Warms the discovery counts cache 300 ms after landing on an adjacent tab; driven by the route and the active city, not typed text.',

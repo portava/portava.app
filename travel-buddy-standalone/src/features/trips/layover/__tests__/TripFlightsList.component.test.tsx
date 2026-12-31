@@ -28,14 +28,24 @@ beforeEach(() => { zoneOf.mockClear(); ask = jest.spyOn(Alert, 'alert').mockImpl
 afterEach(() => { ask.mockRestore(); });
 const button = (n: string) => ask.mock.calls[ask.mock.calls.length - 1][2].find((b: { text: string }) => b.text === n);
 
+/** The times of a flight as they are read out: "Planned", then each end with its time. */
+const times = (testID: string): string[] => {
+  const all = (n: any): string => (typeof n === 'string' ? n : n.children.map(all).join(''));
+  const texts = (n: any): string[] => (typeof n === 'string' ? [] : n.type === 'Text' ? [all(n).replace(/\s+/g, ' ')] : n.children.flatMap(texts));
+  return texts(screen.getByTestId(testID));
+};
+
 it('reads nothing until it is opened, then shows each flight in the time of its own airports', async () => {
   const load = jest.fn().mockResolvedValue(ok(flight('a', 'BA286', { bestKnownArrival: { at: '2027-06-02T10:45:00Z', basis: 'estimated' } }), flight('b', null, { arrivalAirport: null, scheduledDepartureAt: null, scheduledArrivalAt: null, status: 'cancelled' })));
   await render(<TripFlightsList tripId="t1" currentUserId="me" zoneOf={zoneOf} load={load} />);
   expect(load).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Flights on this trip' }));
-  await waitFor(() => screen.getByText('Planned: leaves Tue 1 Jun 2027, 5:00 PM (SFO time), lands Wed 2 Jun 2027, 11:05 AM (LHR time)'));
-  expect(screen.getByText('Latest: lands Wed 2 Jun 2027, 11:45 AM (LHR time)')).toBeTruthy();
-  expect(screen.getByText('Flight · SFO → ? · Cancelled')).toBeTruthy();
+  await waitFor(() => screen.getByTestId('trip-flight-planned-a'));
+  expect(times('trip-flight-planned-a')).toEqual(['Planned', 'Leaves', 'Tue 1 Jun 2027, 5:00 PM (SFO time)', 'Lands', 'Wed 2 Jun 2027, 11:05 AM (LHR time)']);
+  expect(times('trip-flight-latest-a')).toEqual(['Latest', 'Lands', 'Wed 2 Jun 2027, 11:45 AM (LHR time)']);
+  // A flight without a number, to an airport that is not known, that is cancelled: all three are said.
+  expect(screen.getByLabelText('From SFO to an airport that is not known')).toBeTruthy();
+  for (const said of ['Flight', '?', 'Cancelled']) expect(screen.getByText(said)).toBeTruthy();
   expect(zoneOf.mock.calls.map((c) => c[0]).sort()).toEqual(['LHR', 'SFO']); // each airport once
   await fireEvent.press(screen.getByRole('button', { name: 'Hide flights' }));
   expect(screen.queryByTestId('trip-flight-a')).toBeNull();
@@ -44,7 +54,8 @@ it('reads nothing until it is opened, then shows each flight in the time of its 
 it('an airport without a known zone is shown in UTC and never typed in for somebody', async () => {
   zoneOf.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(null);
   await opened({ load: jest.fn().mockResolvedValue(ok(flight('a', 'BA286'))) });
-  await waitFor(() => screen.getByText('Planned: leaves Wed 2 Jun 2027, 12:00 AM UTC, lands Wed 2 Jun 2027, 10:05 AM UTC'));
+  await waitFor(() => screen.getByTestId('trip-flight-planned-a'));
+  expect(times('trip-flight-planned-a')).toEqual(['Planned', 'Leaves', 'Wed 2 Jun 2027, 12:00 AM UTC', 'Lands', 'Wed 2 Jun 2027, 10:05 AM UTC']);
   await fireEvent.press(screen.getByTestId('trip-flight-edit-a'));
   expect(screen.getByTestId('trip-flight-a-departureLocal').props.value).toBe('');
 });
@@ -228,7 +239,7 @@ it('when the answer to a removal is lost and the flight is gone all the same, th
   await act(async () => { button('Remove flight').onPress(); });
   expect(screen.queryByTestId('trip-flight-a')).toBeNull();
   const order = screen.getAllByText(/^(Hide flights|BA286|BA1442)/).map((x) => [x.props.children].flat().join(''));
-  expect(order).toEqual(['Hide flights', 'BA286: We could not confirm this change. Check it before you try again.', 'BA1442 · SFO → LHR']);
+  expect(order).toEqual(['Hide flights', 'BA286: We could not confirm this change. Check it before you try again.', 'BA1442']);
 });
 
 it('no flights, not available and not readable are three different things', async () => {

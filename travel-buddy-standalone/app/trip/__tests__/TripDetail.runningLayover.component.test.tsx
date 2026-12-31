@@ -42,19 +42,19 @@ afterEach(cleanup);
 const open = async () => { await render(<TripDetail />); await act(async () => {}); };
 const words = (node: any): string[] => (typeof node === 'string' ? [node] : Array.isArray(node) ? node.flatMap(words) : node ? (node.children ?? []).flatMap(words) : []);
 
-const TITLE = 'Layover in London (LHR), between BA286 and BA1442';
+const TITLE = 'Layover in London (LHR)'; // its two flights are the line after it
 const places = (...wanted: string[]) => { const text = words(screen.toJSON()); return wanted.map((w) => text.indexOf(w)); };
 
 it('the layover the person is in stands right under the head of the page, before its buttons, once, and the whole page asked once', async () => {
   mockLayovers.mockResolvedValue(ok([running]));
   await open();
-  const [name, visibility, title, addPlan, today, card] = places('Readiness Test Trip', 'Public trip', TITLE, 'Add Plan', 'TODAY', 'Layovers on this trip');
+  const [name, visibility, title, addPlan, today, card] = places('Readiness Test', 'Public trip', TITLE, 'Add Plan', 'TODAY', 'Layovers on this trip');
   expect(name).toBeGreaterThan(0);
   expect(title).toBe(visibility + 1); // nothing between the head and it
   expect(addPlan).toBeGreaterThan(title);
   expect(words(screen.toJSON()).slice(title, addPlan).filter((w) => /Open layover/.test(w))).toHaveLength(1);
   expect(today).toBeGreaterThan(addPlan);
-  expect(card).toBeGreaterThan(today);
+  expect(card).toBeGreaterThan(addPlan); // in the Plan chapter, which comes before "Ask and change" (TODAY) once a trip is over, as this one is
   expect(words(screen.toJSON()).filter((w) => w === TITLE)).toHaveLength(1);
   expect(mockLayovers.mock.calls).toEqual([['trip-abc']]);
   await fireEvent.press(screen.getByTestId('trip-running-layover-open-s1'));
@@ -65,7 +65,7 @@ it('that it is time to go, and that the next flight is cancelled, is said there 
   mockLayovers.mockResolvedValue(ok([{ ...running, state: 'RETURN_NOW' }], { status: 'cancelled' }));
   await open();
   const [title, now, cancelled, addPlan] = places(TITLE, 'Head back now', 'BA1442 is cancelled in your trip.', 'Add Plan');
-  expect([now, cancelled]).toEqual([title + 1, title + 2]);
+  expect([now, cancelled]).toEqual([title + 2, title + 3]);
   expect(addPlan).toBeGreaterThan(cancelled);
 });
 

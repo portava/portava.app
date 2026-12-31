@@ -5,7 +5,7 @@
  * accessibilityLabel containing "photo". A future refactor that adds
  * accessibilityLabel="photo" to the Image element would be caught here.
  *
- * Also confirms the Image element carries the expected "<name> — <rarity> stamp"
+ * Also confirms the Image element carries the expected "<name>, <rarity> stamp"
  * label so screen readers can announce the artwork meaningfully.
  *
  * Uses react-test-renderer for prop inspection (RNTL v14 dropped
@@ -105,16 +105,16 @@ describe('PublicStampShowcaseSection — no "photo" label on AI artwork images',
     }
   });
 
-  it('Image element carries a "<name> — <rarity> stamp" accessibilityLabel', () => {
+  it('Image element carries a "<name>, <rarity> stamp" accessibilityLabel', () => {
     const tr = create(
       <PublicStampShowcaseSection items={[SHOWCASE_ITEM]} onPress={jest.fn()} />,
     );
     const images = findArtworkImages(tr.root);
     expect(images.length).toBeGreaterThanOrEqual(1);
     for (const img of images) {
-      // Expected: "Lisbon Visit — common stamp"
+      // Expected: "Lisbon Visit, common stamp"
       expect(typeof img.props.accessibilityLabel).toBe('string');
-      expect(img.props.accessibilityLabel).toMatch(/— \w+ stamp$/);
+      expect(img.props.accessibilityLabel).toMatch(/, \w+ stamp$/);
       expect(img.props.accessibilityLabel.toLowerCase()).not.toContain('photo');
     }
   });

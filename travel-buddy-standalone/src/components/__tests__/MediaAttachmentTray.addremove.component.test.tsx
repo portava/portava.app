@@ -169,7 +169,7 @@ describe('MediaAttachmentTray — reorder', () => {
 
 describe('MediaAttachmentTray — error state', () => {
   it('renders the uploadError message text when an item is in error state', async () => {
-    const HEIC_MSG = "This photo format isn't supported — please remove and pick a JPEG or PNG";
+    const HEIC_MSG = "This photo format isn't supported. Please remove it and pick a JPEG or PNG";
     const item = makeItem('err1', {
       uploadState: 'error',
       uploadError: HEIC_MSG,
@@ -245,7 +245,7 @@ describe('MediaAttachmentTray — error overlay: Retry vs Remove', () => {
     const removeItem = jest.fn();
     const item = makeItem('fmt-err', {
       uploadState: 'error',
-      uploadError: "This photo format isn't supported — please remove and pick a JPEG or PNG",
+      uploadError: "This photo format isn't supported. Please remove it and pick a JPEG or PNG",
       uploadErrorKind: 'format_unsupported',
     });
     const { getByLabelText, queryByText } = await render(

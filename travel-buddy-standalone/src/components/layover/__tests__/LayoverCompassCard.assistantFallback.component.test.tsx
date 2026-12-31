@@ -73,21 +73,21 @@ async function ask() {
 }
 
 describe('L100 — a fallback answer says it is the certified answer on its own', () => {
-  for (const [reason, words] of [['model_error', /could not be reached/], ['boundary_violation', /went beyond what your certified plan allows/], ['rate_limited', /busy right now/]] as const) {
+  for (const [reason, words] of [['model_error', /could not be reached/], ['boundary_violation', /went beyond what your confirmed plan allows/], ['rate_limited', /busy right now/]] as const) {
     it(`fallback (${reason}): the reason is said, beside the certified answer`, async () => {
       stubFetch(answerBody({ assistant: { enabled: true, status: 'fallback', fallbackReason: reason, model: 'm' } }));
       await ask();
       const line = screen.getByTestId('compass-assistant-fallback');
       const text = String((line.props as { children: unknown }).children);
       expect(text).toMatch(words);
-      expect(text).toMatch(/This is your certified answer on its own\./);
+      expect(text).toMatch(/This answer comes from your confirmed plan alone\./);
       expect(screen.getByText('Be back at security by 18:40 and you have time for the night market.')).toBeTruthy();
     });
   }
   it('an unknown reason is still a fallback, said generically', async () => {
     stubFetch(answerBody({ assistant: { enabled: true, status: 'fallback', fallbackReason: 'something_newer', model: 'm' } }));
     await ask();
-    expect(String((screen.getByTestId('compass-assistant-fallback').props as { children: unknown }).children)).toBe('The assistant did not shape this answer. This is your certified answer on its own.');
+    expect(String((screen.getByTestId('compass-assistant-fallback').props as { children: unknown }).children)).toBe('The assistant did not shape this answer. This answer comes from your confirmed plan alone.');
   });
   for (const assistant of [{ enabled: true, status: 'answered', fallbackReason: null, model: 'm' }, { enabled: false, status: 'off', fallbackReason: null, model: null }, undefined]) {
     it(`no line when ${assistant ? assistant.status : 'the server does not send it'}`, async () => {

@@ -10,10 +10,13 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Play } from 'lucide-react-native';
-import { color, radius, space, icon } from '../../../theme/tokens.ts';
+import { color, icon } from '../../../theme/tokens.ts';
+import { corner } from '../../../theme/brand.ts';
 import { CachedImage } from '../../../components/CachedImage.tsx';
 import type { MediaProjection } from '../types/media.ts';
 import { OBSERVATION_COLOR } from '../state/stateColors.ts';
+import { WordsShade } from '../../../components/media/WordsShade.tsx';
+import { PHOTO_WORDS } from './worldKit.tsx';
 import { relativeAgeLabel } from '../state/freshness.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 export interface PerspectiveTileProps {
@@ -50,46 +53,42 @@ export function PerspectiveTile({ media, perspectiveLabel, height = 180, onOpen 
         </View>
       ) : null}
 
-      <View style={styles.overlay}>
-        {perspectiveLabel ? <Text style={styles.perspective}>{perspectiveLabel}</Text> : null}
-        {age ? <Text style={styles.age}>{age}</Text> : null}
-      </View>
+      {perspectiveLabel || age ? (
+        <View style={styles.overlay}>
+          <WordsShade colors={PHOTO_WORDS} fade={46} />
+          {perspectiveLabel ? <Text style={styles.perspective}>{perspectiveLabel}</Text> : null}
+          {age ? <Text style={styles.age}>{age}</Text> : null}
+        </View>
+      ) : null}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   tile: {
-    flex: 1,
-    borderRadius: radius.md,
+    width: '100%',
+    borderRadius: corner.tile,
     overflow: 'hidden',
     backgroundColor: '#1B1B18',
   },
-  pressed: { opacity: 0.85 },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
   img: { width: '100%', height: '100%' },
   fallback: { backgroundColor: '#22221E' },
   edge: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 3 },
   playBadge: {
     position: 'absolute',
-    top: space.sm,
-    right: space.sm,
+    top: 10,
+    right: 10,
     width: icon.s26,
     height: icon.s26,
     borderRadius: icon.s26 / 2,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(17,17,15,0.5)',
+    backgroundColor: 'rgba(20,20,22,0.62)',
   },
-  overlay: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    padding: space.sm,
-    backgroundColor: 'rgba(17,17,15,0.71)', // census-media §31: the least alpha at which the age line (onInkMute) clears 4.5:1 over a white photo; was 0.55
-  },
-  perspective: { color: color.onInk, fontSize: 13, fontWeight: '800', letterSpacing: -0.2 },
-  age: { color: color.onInkMute, fontSize: 11, fontWeight: '600', marginTop: 1 },
+  overlay: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingLeft: 14, paddingRight: 10, paddingBottom: 11, paddingTop: 2 },
+  perspective: { color: color.onInk, fontSize: 16, lineHeight: 20, fontWeight: '800', letterSpacing: -0.4 },
+  age: { color: color.onInkMute, fontSize: 13, lineHeight: 18, fontWeight: '600' },
 });
 
 // ── census-media §31.12 — appended at the TAIL so no line cited above moves ────

@@ -1,49 +1,29 @@
 /**
- * Admin — Media Review Dashboard.
+ * Admin: media review.
  *
- * Five tabs:
- *  • Processing Failures — stuck / errored media items
- *  • Reported            — posts flagged by users
- *  • Wrong Place         — wrong-place reports for Gems
- *  • Gems Pending        — Gems submissions awaiting review
- *  • AI Provenance       — AI-generated / illustrative items
+ * Seven tabs:
+ *  • Memory originals: older photo links of Memories that have no original yet
+ *  • Processing:       stuck / errored media items
+ *  • Under review:     posts that nobody but their author sees until somebody decides
+ *  • Reported:         posts flagged by users
+ *  • Wrong place:      wrong-place reports for Gems
+ *  • Gems:             Gems submissions awaiting review
+ *  • AI labels:        AI-generated / illustrative items
  *
- * Follows the same pattern as app/admin/place-images/index.tsx.
  * Requires admin role (enforced server-side).
  */
 import { MemoryMediaBindingsPanel } from '../../../src/components/admin/MemoryMediaBindingsPanel';
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { Modal, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
-import { CachedImage } from '../../../src/components/CachedImage'; import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
+import { Alert, FlatList, RefreshControl, Text, View } from 'react-native';
+import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
 import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  AlertTriangle,
-  ArrowLeft,
-  CheckCircle,
-  ChevronRight,
-  Flag,
-  Image as ImageIcon,
-  MapPin,
-  Video,
-  X,
-  XCircle,
-  Zap,
-} from 'lucide-react-native';
+import { Check, Eye, Flag, Gem, Image as ImageIcon, Info, MapPin, Sparkles, Video, X, type LucideIcon } from 'lucide-react-native';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { color, radius, space, type as t } from '../../../src/theme/tokens'; import { staffErrorCopy } from '../../../src/lib/errorCopy';
+import {
+  AdminActions, AdminButton, AdminConfirmBar, AdminEmpty, AdminError, AdminField, AdminFilters, AdminLoading, AdminNotice, AdminPage, AdminRow, AdminSheet, StatusWord, StatusWords, adminLook, inWords,
+} from '../../../src/components/admin/AdminKit';
+import { AdminThumb } from '../../../src/components/admin/AdminPicture';
+import { brand } from '../../../src/theme/brand'; import { staffErrorCopy } from '../../../src/lib/errorCopy';
 import {
   getMediaProcessingFailures,
   getMediaReported, getPostsInReview,
@@ -55,7 +35,7 @@ import {
   type MediaReport, type PostInReview,
   type WrongPlaceReport,
   type GemPendingItem,
-  type AiProvenanceItem,
+  type AiProvenanceItem, type AdminApiResult, type MediaPaginatedResponse,
 } from '../../../src/services/adminMedia'; import type { DelayedPostStatus } from '../../../src/services/posts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -66,29 +46,18 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'memory_originals', label: 'Memory originals' },
   { key: 'failures',     label: 'Processing' }, { key: 'in_review', label: 'Under review' },
   { key: 'reported',     label: 'Reported' },
-  { key: 'wrong_place',  label: 'Wrong Place' },
+  { key: 'wrong_place',  label: 'Wrong place' },
   { key: 'gems_pending', label: 'Gems' },
-  { key: 'ai_provenance',label: 'AI Labels' },
+  { key: 'ai_provenance',label: 'AI labels' },
 ];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function fmtDate(iso: string | null | undefined): string {
-  if (!iso) return '—';
+  if (!iso) return 'Date not known';
   return new Date(iso).toLocaleDateString(undefined, {
     month: 'short', day: 'numeric', year: 'numeric',
   });
-}
-
-function statusColor(s: string): string {
-  switch (s) {
-    case 'failed': case 'error': return '#EF4444';
-    case 'processing': case 'pending': case 'queued': return '#F59E0B';
-    case 'approved': case 'ready': return '#10B981';
-    case 'rejected': return '#6B7280';
-    case 'flagged': return '#8B5CF6';
-    default: return '#9CA3AF';
-  }
 }
 
 // ── Moderate sheet ────────────────────────────────────────────────────────────
@@ -108,7 +77,6 @@ function ModerateSheet({
   onClose: () => void;
   onDone: () => void;
 }) {
-  const insets = useSafeAreaInsets();
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -121,7 +89,7 @@ function ModerateSheet({
   async function act(chosen: 'approve' | 'reject' | 'flag' | 'takeDown') {
     if (!itemId) return; const action = chosen === 'takeDown' ? 'approve' : chosen; // a post taken down is a report that was handled
     if (chosen !== 'approve' && !reason.trim()) {
-      Alert.alert('Reason required', target === 'report' ? 'Please enter a reason first.' : 'Please enter a reason before rejecting or flagging.');
+      Alert.alert('Reason required', target === 'report' ? 'Please enter a reason first.' : 'Please enter a reason before you reject or escalate.');
       return;
     }
     setBusy(chosen);
@@ -131,7 +99,7 @@ function ModerateSheet({
         reason: reason.trim() || undefined,
       });
       if (!res.ok) {
-        Alert.alert(chosen === 'takeDown' ? 'The post is down, the report is still open' : 'Error', staffErrorCopy(res.error, 'The decision was not saved.'));
+        Alert.alert(chosen === 'takeDown' ? 'The post is down, the report is still open' : 'There was a problem', staffErrorCopy(res.error, 'The decision was not saved.'));
         return;
       }
       const finish = () => { onDone(); onClose(); }, unseen = action === 'approve' ? whyOthersDoNotSeeIt(res.data.postStatus) : null;
@@ -140,466 +108,161 @@ function ModerateSheet({
       setBusy(null);
     }
   } async function takeDown(): Promise<boolean> { // the same decision as "Reject" on the post itself: audited, and its author is told why
-    const post = await moderateMediaItem(reportedPost!, 'reject', { target: 'post', reason: reason.trim() }); if (!post.ok) Alert.alert('Error', staffErrorCopy(post.error, 'The post was not taken down.')); return post.ok; }
+    const post = await moderateMediaItem(reportedPost!, 'reject', { target: 'post', reason: reason.trim() }); if (!post.ok) Alert.alert('There was a problem', staffErrorCopy(post.error, 'The post was not taken down.')); return post.ok; }
+  const report = target === 'report';
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <DraftDismiss accessible={false} style={sc.backdrop} onPress={onClose} />
-      <View style={[sc.sheet, { paddingBottom: insets.bottom + space.md }]}>
-        <View style={sc.sheetHeader}>
-          <Text style={sc.sheetTitle} numberOfLines={1}>{title}</Text>
-          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10} style={sc.closeBtn}>
-            <X size={20} color={color.ink} />
-          </DraftDismiss>
-        </View>
-
-        <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
-          <Text style={sc.sectionLabel}>{target === 'report' ? (reportedPost ? 'Reason (required, except for Handled). If you take the post down, the author is shown it.' : 'Reason (required, except for Handled)') : target === 'post' ? 'Reason (required for reject / flag). If you reject, the author is shown it.' : 'Reason (required for reject / flag)'}</Text>
-          <DraftInput
-            style={sc.input}
-            value={reason}
-            onChangeText={setReason}
-            placeholder="Enter moderation reason…" accessibilityLabel="Moderation reason"
-            placeholderTextColor={color.mute}
-            multiline
-            numberOfLines={3}
-          />
-
-          <View style={sc.actionsRow}>
-            <Pressable accessibilityRole="button" accessibilityLabel={target === 'report' ? 'Handled' : 'Approve'} accessibilityState={{ busy: busy === 'approve' }}
-              style={[sc.actionBtn, sc.actionGreen, busy === 'approve' && sc.actionBusy]}
-              onPress={() => act('approve')}
-              disabled={!!busy}
-            >
-              {busy === 'approve'
-                ? <ActivityIndicator size="small" color="#fff" />
-                : <><CheckCircle size={14} color="#fff" /><Text style={sc.actionBtnText}>{target === 'report' ? 'Handled' : 'Approve'}</Text></>
-              }
-            </Pressable>
-
-            <Pressable accessibilityRole="button" accessibilityLabel={target === 'report' ? 'Dismiss' : 'Reject'} accessibilityState={{ busy: busy === 'reject' }}
-              style={[sc.actionBtn, target === 'report' ? sc.actionGrey : sc.actionRed, busy === 'reject' && sc.actionBusy]}
-              onPress={() => act('reject')}
-              disabled={!!busy}
-            >
-              {busy === 'reject'
-                ? <ActivityIndicator size="small" color="#fff" />
-                : <><XCircle size={14} color="#fff" /><Text style={sc.actionBtnText}>{target === 'report' ? 'Dismiss' : 'Reject'}</Text></>
-              }
-            </Pressable>
-
-            <Pressable accessibilityRole="button" accessibilityLabel="Escalate" accessibilityState={{ busy: busy === 'flag' }}
-              style={[sc.actionBtn, sc.actionOrange, busy === 'flag' && sc.actionBusy]}
-              onPress={() => act('flag')}
-              disabled={!!busy}
-            >
-              {busy === 'flag'
-                ? <ActivityIndicator size="small" color="#fff" />
-                : <><Flag size={14} color="#fff" /><Text style={sc.actionBtnText}>Escalate</Text></>
-              }
-            </Pressable>
-          </View>{target === 'report' ? <Text style={sc.cardMeta}>{`These decide about the report only. ${reportedPost ? 'The post' : 'The gem'} stays as it is.`}</Text> : null}{target === 'report' && reportedPost ? <View style={sc.actionsRow}><Pressable accessibilityRole="button" accessibilityLabel="Take the post down" accessibilityState={{ busy: busy === 'takeDown' }} style={[sc.actionBtn, sc.actionRed, busy === 'takeDown' && sc.actionBusy]} onPress={() => act('takeDown')} disabled={!!busy}>{busy === 'takeDown' ? <ActivityIndicator size="small" color="#fff" /> : <><XCircle size={14} color="#fff" /><Text style={sc.actionBtnText}>Take the post down</Text></>}</Pressable></View> : null}
-        </FormScrollView>
-      </View>
-    </Modal>
+    <AdminSheet visible={visible} title={title} onClose={onClose}
+      foot={
+        <AdminActions style={{ marginTop: 0 }}>
+          <AdminButton tone="primary" icon={Check} label={report ? 'Handled' : 'Approve'} onPress={() => act('approve')} disabled={!!busy} busy={busy === 'approve'} />
+          <AdminButton tone={report ? 'neutral' : 'danger'} icon={X} label={report ? 'Dismiss' : 'Reject'} onPress={() => act('reject')} disabled={!!busy} busy={busy === 'reject'} />
+          <AdminButton icon={Flag} label="Escalate" onPress={() => act('flag')} disabled={!!busy} busy={busy === 'flag'} />
+        </AdminActions>
+      }
+    >
+      <AdminField draft value={reason} onChangeText={setReason} placeholder="Enter moderation reason…" accessibilityLabel="Moderation reason" multiline numberOfLines={3}
+        label={report ? (reportedPost ? 'Reason (required, except for Handled). If you take the post down, the author is shown it.' : 'Reason (required, except for Handled)') : target === 'post' ? 'Reason (required for Reject and Escalate). If you reject, the author is shown it.' : 'Reason (required for Reject and Escalate)'} />
+      {report ? <AdminNotice icon={Info}>{`These decide about the report only. ${reportedPost ? 'The post' : 'The gem'} stays as it is.`}</AdminNotice> : null}
+      {target === 'hidden_gem' ? <AdminNotice tone="warn">Escalate hides the gem, the same as Reject: it is not published, and it leaves this list. The gem itself does not show that it was escalated.</AdminNotice> : target === 'post' ? <AdminNotice icon={Info}>After Escalate only the author sees the post, until somebody decides about it. It waits in the tab “Under review”.</AdminNotice> : null}
+      {report && reportedPost ? (
+        <AdminConfirmBar actions={<AdminButton tone="paper" icon={X} label="Take the post down" onPress={() => act('takeDown')} disabled={!!busy} busy={busy === 'takeDown'} />}>
+          Only its author still sees the post, and the report is closed as handled.
+        </AdminConfirmBar>
+      ) : null}
+    </AdminSheet>
   );
 }
 
-// ── Processing Failures tab ───────────────────────────────────────────────────
+// ── A queue, and the sheet over the item that is open ─────────────────────────
 
-function FailuresTab() {
-  const [items, setItems] = useState<MediaProcessingFailure[]>([]); const [failed, setFailed] = useState(false);
+/** One item in the words of its tab. */
+interface Line { title: string; sub?: React.ReactNode; status?: React.ReactNode; picture?: string | null; icon: LucideIcon; lines?: number }
+interface Decision { title: string; itemId: string | null; target: React.ComponentProps<typeof ModerateSheet>['target']; reportedPost?: string | null }
+
+/** What the tabs have in common. `read` and the rest stand outside the components, so that a list is read once. */
+function ReviewQueue<T extends { id: string; created_at: string }>({ read, failure, none, line, decision }: {
+  read: () => Promise<AdminApiResult<MediaPaginatedResponse<T>>>; failure: string; none: string; line: (item: T) => Line; decision: (item: T) => Decision;
+}) {
+  const [items, setItems] = useState<T[]>([]); const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [selected, setSelected] = useState<MediaProcessingFailure | null>(null);
+  const [selected, setSelected] = useState<T | null>(null);
   const [sheetVisible, setSheetVisible] = useState(false);
 
   const load = useCallback(async (isRefresh = false) => {
     if (!isRefresh) setLoading(true);
-    const res = await getMediaProcessingFailures({ limit: 50 });
+    const res = await read();
     if (res.ok) setItems(res.data.items); setFailed(!res.ok);
     setLoading(false);
     setRefreshing(false);
-  }, []);
+  }, [read]);
 
   useEffect(() => { void load(); }, [load]);
 
-  if (loading) {
-    return <View style={sc.center}><ActivityIndicator color={color.ink} /></View>;
-  }
+  if (loading) return <AdminLoading label="Loading the queue" />;
 
   return (
     <>
       <FlatList
         data={items}
         keyExtractor={(i) => i.id}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} />}
+        contentContainerStyle={adminLook.table}
+        refreshControl={<RefreshControl refreshing={refreshing} tintColor={brand.orange} onRefresh={() => { setRefreshing(true); void load(true); }} />}
         ListHeaderComponent={failed && items.length > 0 ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
-        ListEmptyComponent={failed ? <ErrorState message="The processing failures could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No processing failures</Text>}
-        renderItem={({ item }) => (
-          <Pressable accessibilityRole="button"
-            style={sc.card}
-            onPress={() => { setSelected(item); setSheetVisible(true); }}
-          >
-            <View style={sc.thumbWrap}>
-              {item.thumbnail_url
-                ? <CachedImage source={{ uri: item.thumbnail_url }} style={sc.thumb} resizeMode="cover" fallbackLabel="" />
-                : <View style={[sc.thumb, sc.thumbFallback]}>
-                    {item.media_type === 'video'
-                      ? <Video size={20} color={color.mute} />
-                      : <ImageIcon size={20} color={color.mute} />
-                    }
-                  </View>
-              }
-            </View>
-            <View style={sc.cardBody}>
-              <Text style={sc.cardTitle} numberOfLines={1}>{item.post_id}</Text>
-              <View style={sc.badgeRow}>
-                <View style={[sc.chip, { backgroundColor: statusColor(item.processing_status) }]}>
-                  <Text style={sc.chipText}>{item.processing_status}</Text>
-                </View>
-                <View style={sc.chip}>
-                  <Text style={sc.chipText}>{item.media_type}</Text>
-                </View>
-              </View>
-              <Text style={sc.cardDate}>{fmtDate(item.created_at)}</Text>
-            </View>
-            <ChevronRight size={16} color={color.mute} />
-          </Pressable>
-        )}
+        ListEmptyComponent={failed ? <AdminError inList message={failure} onRetry={() => { void load(); }} retryLabel="Retry" /> : <AdminEmpty inList message={none} />}
+        renderItem={({ item }) => {
+          const { title, sub, status, picture, icon, lines = 2 } = line(item);
+          return (
+            <AdminRow onPress={() => { setSelected(item); setSheetVisible(true); }}
+              lead={<AdminThumb uri={picture} icon={icon} />}
+              title={<Text style={adminLook.title} numberOfLines={lines}>{title}</Text>}
+              sub={<>
+                {sub ? <Text style={adminLook.body} numberOfLines={3}>{sub}</Text> : null}
+                <Text style={adminLook.meta}>{fmtDate(item.created_at)}</Text>
+              </>}
+              status={status} />
+          );
+        }}
       />
-      <ModerateSheet
-        visible={sheetVisible}
-        title={`Processing failure: ${selected?.post_id?.slice(0, 8) ?? ''}…`}
-        itemId={selected?.post_id ?? null}
-        target="post"
-        onClose={() => setSheetVisible(false)}
-        onDone={() => { void load(); }}
-      />
+      {selected ? <ModerateSheet {...decision(selected)} visible={sheetVisible} onClose={() => setSheetVisible(false)} onDone={() => { void load(); }} /> : null}
     </>
   );
 }
 
-// ── Reported tab ──────────────────────────────────────────────────────────────
+const readFailures = () => getMediaProcessingFailures({ limit: 50 });
+const FailuresTab = () => (
+  <ReviewQueue read={readFailures} failure="The processing failures could not be loaded." none="No processing failures"
+    line={(item: MediaProcessingFailure) => ({
+      title: item.post_id, lines: 3, sub: inWords(item.media_type), status: <StatusWord state={item.processing_status} />, picture: item.thumbnail_url, icon: item.media_type === 'video' ? Video : ImageIcon,
+    })}
+    decision={(item) => ({ title: `Processing failure: ${item.post_id.slice(0, 8)}…`, itemId: item.post_id, target: 'post' })} />
+);
 
-function ReportedTab() {
-  const [items, setItems] = useState<MediaReport[]>([]); const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [selected, setSelected] = useState<MediaReport | null>(null);
-  const [sheetVisible, setSheetVisible] = useState(false);
+/** Who holds a post is said in its row. The oldest first: whoever waits longest is decided about first. */
+const readInReview = () => getPostsInReview({ limit: 50 });
+const InReviewTab = () => (
+  <ReviewQueue read={readInReview} failure="The posts under review could not be loaded." none="No posts under review"
+    line={(item: PostInReview) => ({
+      title: item.content?.trim() || 'No words, only photos or videos', lines: 6,
+      sub: item.heldBy === 'moderator' ? item.reason ?? 'Flagged by a moderator' : 'Held by the server: many posts at one place within a day',
+      picture: item.primaryMedia?.thumbnail_url, icon: Eye,
+    })}
+    decision={(item) => ({ title: 'Post under review', itemId: item.id, target: 'post' })} />
+);
 
-  const load = useCallback(async (isRefresh = false) => {
-    if (!isRefresh) setLoading(true);
-    const res = await getMediaReported({ limit: 50 }); // no status: the server's default is every UNRESOLVED report (open + in_review); 'open' alone hid the in_review ones
-    if (res.ok) setItems(res.data.items); setFailed(!res.ok);
-    setLoading(false);
-    setRefreshing(false);
-  }, []);
+const readReported = () => getMediaReported({ limit: 50 }); // no status: the server's default is every UNRESOLVED report (open + in_review); 'open' alone hid the in_review ones
+const ReportedTab = () => (
+  <ReviewQueue read={readReported} failure="The reported items could not be loaded." none="No reported items"
+    line={(item: MediaReport) => ({
+      title: inWords(item.reason_code), sub: item.reason_detail, status: <StatusWord state={item.status} />, picture: item.primaryMedia?.thumbnail_url, icon: Flag,
+    })}
+    decision={(item) => ({ title: `Report: ${inWords(item.reason_code)}`, itemId: item.id, target: 'report', reportedPost: item.target_type === 'post' ? item.target_id : null })} />
+);
 
-  useEffect(() => { void load(); }, [load]);
+const readWrongPlace = () => getMediaWrongPlace({ limit: 50 }); // no status: every UNRESOLVED report (open + in_review), as the Reported tab
+const WrongPlaceTab = () => (
+  <ReviewQueue read={readWrongPlace} failure="The wrong-place reports could not be loaded." none="No wrong-place reports"
+    line={(item: WrongPlaceReport) => ({
+      title: item.target_id, lines: 3, sub: `${inWords(item.reason_code)}${item.reason_detail ? `: ${item.reason_detail}` : ''}`, status: <StatusWord state={item.status} />, icon: MapPin,
+    })}
+    decision={(item) => ({ title: 'Wrong-place report', itemId: item.id, target: 'report' })} />
+);
 
-  if (loading) {
-    return <View style={sc.center}><ActivityIndicator color={color.ink} /></View>;
-  }
+const readGems = () => getMediaGemsPending({ limit: 50 });
+const GemsPendingTab = () => (
+  <ReviewQueue read={readGems} failure="The pending Gems submissions could not be loaded." none="No pending Gems submissions"
+    line={(item: GemPendingItem) => ({
+      title: item.name, sub: `${item.city} · ${inWords(item.category)}${item.description ? `\n${item.description}` : ''}`, picture: item.image_url, icon: Gem,
+    })}
+    decision={(item) => ({ title: `Gem: ${item.name ?? `${item.id.slice(0, 12)}…`}`, itemId: item.id, target: 'hidden_gem' })} />
+);
 
-  return (
-    <>
-      <FlatList
-        data={items}
-        keyExtractor={(i) => i.id}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} />}
-        ListHeaderComponent={failed && items.length > 0 ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
-        ListEmptyComponent={failed ? <ErrorState message="The reported items could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No reported items</Text>}
-        renderItem={({ item }) => (
-          <Pressable accessibilityRole="button"
-            style={sc.card}
-            onPress={() => { setSelected(item); setSheetVisible(true); }}
-          >
-            <View style={sc.thumbWrap}>
-              {item.primaryMedia?.thumbnail_url
-                ? <CachedImage source={{ uri: item.primaryMedia.thumbnail_url }} style={sc.thumb} resizeMode="cover" fallbackLabel="" />
-                : <View style={[sc.thumb, sc.thumbFallback]}><Flag size={20} color={color.mute} /></View>
-              }
-            </View>
-            <View style={sc.cardBody}>
-              <Text style={sc.cardTitle} numberOfLines={1}>{item.reason_code}</Text>
-              {!!item.reason_detail && (
-                <Text style={sc.cardMeta} numberOfLines={2}>{item.reason_detail}</Text>
-              )}
-              <View style={sc.badgeRow}>
-                <View style={[sc.chip, { backgroundColor: statusColor(item.status) }]}>
-                  <Text style={sc.chipText}>{item.status}</Text>
-                </View>
-              </View>
-              <Text style={sc.cardDate}>{fmtDate(item.created_at)}</Text>
-            </View>
-            <ChevronRight size={16} color={color.mute} />
-          </Pressable>
-        )}
-      />
-      <ModerateSheet
-        visible={sheetVisible}
-        title={`Report: ${selected?.reason_code?.slice(0, 30) ?? ''}…`}
-        itemId={selected?.id ?? null} reportedPost={selected?.target_type === 'post' ? selected.target_id : null}
-        target="report"
-        onClose={() => setSheetVisible(false)}
-        onDone={() => { void load(); }}
-      />
-    </>
-  );
-}
-
-// ── Wrong Place tab ───────────────────────────────────────────────────────────
-
-function WrongPlaceTab() {
-  const [items, setItems] = useState<WrongPlaceReport[]>([]); const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [selected, setSelected] = useState<WrongPlaceReport | null>(null);
-  const [sheetVisible, setSheetVisible] = useState(false);
-
-  const load = useCallback(async (isRefresh = false) => {
-    if (!isRefresh) setLoading(true);
-    const res = await getMediaWrongPlace({ limit: 50 }); // no status: every UNRESOLVED report (open + in_review), as the Reported tab
-    if (res.ok) setItems(res.data.items); setFailed(!res.ok);
-    setLoading(false);
-    setRefreshing(false);
-  }, []);
-
-  useEffect(() => { void load(); }, [load]);
-
-  if (loading) {
-    return <View style={sc.center}><ActivityIndicator color={color.ink} /></View>;
-  }
-
-  return (
-    <>
-      <FlatList
-        data={items}
-        keyExtractor={(i) => i.id}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} />}
-        ListHeaderComponent={failed && items.length > 0 ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
-        ListEmptyComponent={failed ? <ErrorState message="The wrong-place reports could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No wrong-place reports</Text>}
-        renderItem={({ item }) => (
-          <Pressable accessibilityRole="button"
-            style={sc.card}
-            onPress={() => { setSelected(item); setSheetVisible(true); }}
-          >
-            <View style={sc.thumbWrap}>
-              <View style={[sc.thumb, sc.thumbFallback]}><MapPin size={20} color={color.mute} /></View>
-            </View>
-            <View style={sc.cardBody}>
-              <Text style={sc.cardTitle} numberOfLines={1}>{item.target_id}</Text>
-              <Text style={sc.cardMeta} numberOfLines={2}>{item.reason_code}{item.reason_detail ? ` — ${item.reason_detail}` : ''}</Text>
-              <View style={sc.badgeRow}>
-                <View style={[sc.chip, { backgroundColor: statusColor(item.status) }]}>
-                  <Text style={sc.chipText}>{item.status}</Text>
-                </View>
-              </View>
-              <Text style={sc.cardDate}>{fmtDate(item.created_at)}</Text>
-            </View>
-            <ChevronRight size={16} color={color.mute} />
-          </Pressable>
-        )}
-      />
-      <ModerateSheet
-        visible={sheetVisible}
-        title="Wrong-place report"
-        itemId={selected?.id ?? null}
-        target="report"
-        onClose={() => setSheetVisible(false)}
-        onDone={() => { void load(); }}
-      />
-    </>
-  );
-}
-
-// ── Gems Pending tab ──────────────────────────────────────────────────────────
-
-function GemsPendingTab() {
-  const [items, setItems] = useState<GemPendingItem[]>([]); const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [selected, setSelected] = useState<GemPendingItem | null>(null);
-  const [sheetVisible, setSheetVisible] = useState(false);
-
-  const load = useCallback(async (isRefresh = false) => {
-    if (!isRefresh) setLoading(true);
-    const res = await getMediaGemsPending({ limit: 50 });
-    if (res.ok) setItems(res.data.items); setFailed(!res.ok);
-    setLoading(false);
-    setRefreshing(false);
-  }, []);
-
-  useEffect(() => { void load(); }, [load]);
-
-  if (loading) {
-    return <View style={sc.center}><ActivityIndicator color={color.ink} /></View>;
-  }
-
-  return (
-    <>
-      <FlatList
-        data={items}
-        keyExtractor={(i) => i.id}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} />}
-        ListHeaderComponent={failed && items.length > 0 ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
-        ListEmptyComponent={failed ? <ErrorState message="The pending Gems submissions could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No pending Gems submissions</Text>}
-        renderItem={({ item }) => (
-          <Pressable accessibilityRole="button"
-            style={sc.card}
-            onPress={() => { setSelected(item); setSheetVisible(true); }}
-          >
-            <View style={sc.thumbWrap}>
-              {item.image_url
-                ? <CachedImage source={{ uri: item.image_url }} style={sc.thumb} resizeMode="cover" fallbackLabel="" />
-                : <View style={[sc.thumb, sc.thumbFallback]}><Zap size={20} color={color.mute} /></View>
-              }
-            </View>
-            <View style={sc.cardBody}>
-              <Text style={sc.cardTitle} numberOfLines={1}>{item.name}</Text>
-              <Text style={sc.cardMeta}>{item.city} · {item.category}</Text>
-              {item.description && (
-                <Text style={sc.cardMeta} numberOfLines={2}>{item.description}</Text>
-              )}
-              <Text style={sc.cardDate}>{fmtDate(item.created_at)}</Text>
-            </View>
-            <ChevronRight size={16} color={color.mute} />
-          </Pressable>
-        )}
-      />
-      <ModerateSheet
-        visible={sheetVisible}
-        title={`Gem: ${selected?.name ?? selected?.id?.slice(0, 12) ?? ''}…`}
-        itemId={selected?.id ?? null}
-        target="hidden_gem"
-        onClose={() => setSheetVisible(false)}
-        onDone={() => { void load(); }}
-      />
-    </>
-  );
-}
-
-// ── AI Provenance tab ─────────────────────────────────────────────────────────
-
-function AiProvenanceTab() {
-  const [items, setItems] = useState<AiProvenanceItem[]>([]); const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [selected, setSelected] = useState<AiProvenanceItem | null>(null);
-  const [sheetVisible, setSheetVisible] = useState(false);
-
-  const load = useCallback(async (isRefresh = false) => {
-    if (!isRefresh) setLoading(true);
-    const res = await getMediaAiProvenance({ limit: 50 });
-    if (res.ok) setItems(res.data.items); setFailed(!res.ok);
-    setLoading(false);
-    setRefreshing(false);
-  }, []);
-
-  useEffect(() => { void load(); }, [load]);
-
-  if (loading) {
-    return <View style={sc.center}><ActivityIndicator color={color.ink} /></View>;
-  }
-
-  return (
-    <>
-      <FlatList
-        data={items}
-        keyExtractor={(i) => i.id}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} />}
-        ListHeaderComponent={failed && items.length > 0 ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
-        ListEmptyComponent={failed ? <ErrorState message="The AI-provenance items could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No AI-provenance flagged items</Text>}
-        renderItem={({ item }) => (
-          <Pressable accessibilityRole="button"
-            style={sc.card}
-            onPress={() => { setSelected(item); setSheetVisible(true); }}
-          >
-            <View style={sc.thumbWrap}>
-              {(item.thumbnail_url ?? item.source_url)
-                ? <CachedImage source={{ uri: (item.thumbnail_url ?? item.source_url)! }} style={sc.thumb} resizeMode="cover" fallbackLabel="" />
-                : <View style={[sc.thumb, sc.thumbFallback]}><AlertTriangle size={20} color={color.mute} /></View>
-              }
-            </View>
-            <View style={sc.cardBody}>
-              <Text style={sc.cardTitle} numberOfLines={1}>
-                {item.entity_type ?? item.media_type ?? 'media'} · {(item.entity_id ?? item.post_id ?? item.id).slice(0, 8)}…
-              </Text>
-              <View style={sc.badgeRow}>
-                {item.image_source_type && (
-                  <View style={[sc.chip, { backgroundColor: '#8B5CF6' }]}>
-                    <Text style={sc.chipText}>{item.image_source_type}</Text>
-                  </View>
-                )}
-                {item.accuracy_status && (
-                  <View style={[sc.chip, { backgroundColor: '#6366F1' }]}>
-                    <Text style={sc.chipText}>{item.accuracy_status}</Text>
-                  </View>
-                )}
-                {item.disclaimer_required && (
-                  <View style={[sc.chip, { backgroundColor: '#F59E0B' }]}>
-                    <Text style={sc.chipText}>disclaimer</Text>
-                  </View>
-                )}
-              </View>
-              <Text style={sc.cardDate}>{fmtDate(item.created_at)}</Text>
-            </View>
-            <ChevronRight size={16} color={color.mute} />
-          </Pressable>
-        )}
-      />
-      <ModerateSheet
-        visible={sheetVisible}
-        title="AI Provenance item"
-        itemId={selected?.post_id ?? selected?.entity_id ?? selected?.id ?? null}
-        target={selected?.entity_type ? 'post' : 'post_media'}
-        onClose={() => setSheetVisible(false)}
-        onDone={() => { void load(); }}
-      />
-    </>
-  );
-}
+const readAiLabels = () => getMediaAiProvenance({ limit: 50 });
+const AiProvenanceTab = () => (
+  <ReviewQueue read={readAiLabels} failure="The AI-provenance items could not be loaded." none="No AI-provenance flagged items"
+    line={(item: AiProvenanceItem) => ({
+      title: `${inWords(item.entity_type ?? item.media_type ?? 'media')} · ${(item.entity_id ?? item.post_id ?? item.id).slice(0, 8)}…`,
+      sub: item.image_source_type ? inWords(item.image_source_type) : undefined,
+      status: <StatusWords>
+        {item.accuracy_status ? <StatusWord tone="on" icon={Sparkles} label={inWords(item.accuracy_status)} /> : null}
+        {item.disclaimer_required ? <StatusWord tone="wait" label="Disclaimer" /> : null}
+      </StatusWords>,
+      picture: item.thumbnail_url ?? item.source_url, icon: Sparkles,
+    })}
+    decision={(item) => ({ title: 'AI provenance item', itemId: item.post_id ?? item.entity_id ?? item.id ?? null, target: item.entity_type ? 'post' : 'post_media' })} />
+);
 
 // ── Root screen ───────────────────────────────────────────────────────────────
 
 export default function AdminMediaScreen() {
-  const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<TabKey>('failures');
 
   useRequireAdmin();
 
   return (
-    <View style={[sc.root, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={sc.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/profile/edit/connected')} hitSlop={12} style={sc.backBtn}>
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={sc.headerTitle}>Media Review</Text>
-        <View style={{ width: 36 }} />
-      </View>
-
-      {/* Tab bar */}
-      <ScrollView keyboardShouldPersistTaps="handled"
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={sc.tabBar}
-        contentContainerStyle={sc.tabBarContent}
-      >
-        {TABS.map((tab) => (
-          <Pressable accessibilityRole="tab" accessibilityState={{ selected: activeTab === tab.key }}
-            key={tab.key}
-            style={[sc.tabItem, activeTab === tab.key && sc.tabItemActive]}
-            onPress={() => setActiveTab(tab.key)}
-          >
-            <Text style={[sc.tabLabel, activeTab === tab.key && sc.tabLabelActive]}>
-              {tab.label}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-
+    <AdminPage title="Media review" onBack={() => returnToPreviousScreen('/profile/edit/connected')}
+      top={<AdminFilters role="tab" choices={TABS} value={activeTab} onChange={setActiveTab} />}
+    >
       {/* Content */}
       <View style={{ flex: 1 }}>
         {activeTab === 'memory_originals' && <MemoryMediaBindingsPanel />}
@@ -610,57 +273,9 @@ export default function AdminMediaScreen() {
         {activeTab === 'gems_pending' && <GemsPendingTab />}
         {activeTab === 'ai_provenance'&& <AiProvenanceTab />}
       </View>
-    </View>
+    </AdminPage>
   );
 }
-
-// ── Styles ────────────────────────────────────────────────────────────────────
-
-const sc = StyleSheet.create({
-  root:        { flex: 1, backgroundColor: color.paper },
-  header:      { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn:     { width: 36, height: 36, justifyContent: 'center' },
-  headerTitle: { flex: 1, textAlign: 'center', ...t.heading, color: color.ink },
-
-  tabBar:        { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1, borderBottomColor: color.haze },
-  tabBarContent: { paddingHorizontal: space.md, gap: space.sm, flexDirection: 'row', paddingVertical: space.xs },
-  tabItem:       { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, backgroundColor: color.haze },
-  tabItemActive: { backgroundColor: color.ink },
-  tabLabel:      { ...t.small, color: color.mute },
-  tabLabelActive:{ ...t.small, color: color.paper },
-
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  empty:  { textAlign: 'center', ...t.body, color: color.mute, marginTop: space.xl },
-
-  card:      { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  thumbWrap: { width: 60, height: 60, borderRadius: radius.sm, overflow: 'hidden' },
-  thumb:     { width: 60, height: 60 },
-  thumbFallback: { backgroundColor: color.haze, justifyContent: 'center', alignItems: 'center' },
-  cardBody:  { flex: 1, gap: 2 },
-  cardTitle: { ...t.bodyStrong, color: color.ink },
-  cardMeta:  { ...t.small, color: color.mute },
-  cardDate:  { ...t.small, color: color.mute },
-
-  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  chip:     { backgroundColor: '#6B7280', borderRadius: radius.pill, paddingHorizontal: 6, paddingVertical: 2 },
-  chipText: { ...t.stamp, color: '#fff', fontSize: 10 },
-
-  // Moderate sheet
-  backdrop:    { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.4)' },
-  sheet:       { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: color.paper, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, maxHeight: '80%' as any },
-  sheetHeader: { flexDirection: 'row', alignItems: 'center', padding: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
-  sheetTitle:  { flex: 1, ...t.heading, color: color.ink },
-  closeBtn:    { width: 32, height: 32, justifyContent: 'center', alignItems: 'center' },
-  sectionLabel:{ ...t.small, color: color.mute, textTransform: 'uppercase' as const, letterSpacing: 0.5, marginBottom: 4 },
-  input:       { borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.sm, ...t.body, color: color.ink, backgroundColor: color.paper, minHeight: 80, textAlignVertical: 'top' as const },
-  actionsRow:  { flexDirection: 'row', gap: space.sm },
-  actionBtn:   { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: space.sm, borderRadius: radius.sm },
-  actionBusy:  { opacity: 0.6 },
-  actionGreen: { backgroundColor: '#10B981' },
-  actionRed:   { backgroundColor: '#EF4444' }, actionGrey: { backgroundColor: '#6B7280' },
-  actionOrange:{ backgroundColor: '#F59E0B' },
-  actionBtnText: { ...t.bodyStrong, color: '#fff' },
-});
 
 // ── Approved, and still not seen ──────────────────────────────────────────────
 
@@ -682,68 +297,4 @@ function whyOthersDoNotSeeIt(postStatus: DelayedPostStatus | undefined): string 
     default:
       return null;
   }
-}
-
-// ── Under review tab ──────────────────────────────────────────────────────────
-// Declared at the end so that no cited line above moves.
-
-function InReviewTab() {
-  const [items, setItems] = useState<PostInReview[]>([]);
-  const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [selected, setSelected] = useState<PostInReview | null>(null);
-
-  const load = useCallback(async (isRefresh = false) => {
-    if (!isRefresh) setLoading(true);
-    const res = await getPostsInReview({ limit: 50 });
-    if (res.ok) setItems(res.data.items);
-    setFailed(!res.ok);
-    setLoading(false);
-    setRefreshing(false);
-  }, []);
-
-  useEffect(() => { void load(); }, [load]);
-
-  if (loading) {
-    return <View style={sc.center}><ActivityIndicator color={color.ink} /></View>;
-  }
-
-  return (
-    <>
-      <FlatList
-        data={items}
-        keyExtractor={(i) => i.id}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} />}
-        ListHeaderComponent={failed && items.length > 0 ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
-        ListEmptyComponent={failed ? <ErrorState message="The posts under review could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No posts under review</Text>}
-        renderItem={({ item }) => (
-          <Pressable style={sc.card} accessibilityRole="button" onPress={() => setSelected(item)}>
-            <View style={sc.thumbWrap}>
-              {item.primaryMedia?.thumbnail_url
-                ? <CachedImage source={{ uri: item.primaryMedia.thumbnail_url }} style={sc.thumb} resizeMode="cover" fallbackLabel="" />
-                : <View style={[sc.thumb, sc.thumbFallback]}><Flag size={20} color={color.mute} /></View>
-              }
-            </View>
-            <View style={sc.cardBody}>
-              <Text style={sc.cardTitle} numberOfLines={6}>{item.content?.trim() || 'No words, only photos or videos'}</Text>
-              <Text style={sc.cardMeta} numberOfLines={2}>
-                {item.heldBy === 'moderator' ? item.reason ?? 'Flagged by a moderator' : 'Held by the server: many posts at one place within a day'}
-              </Text>
-              <Text style={sc.cardDate}>{fmtDate(item.created_at)}</Text>
-            </View>
-            <ChevronRight size={16} color={color.mute} />
-          </Pressable>
-        )}
-      />
-      <ModerateSheet
-        visible={selected !== null}
-        title="Post under review"
-        itemId={selected?.id ?? null}
-        target="post"
-        onClose={() => setSelected(null)}
-        onDone={() => { void load(); }}
-      />
-    </>
-  );
 }

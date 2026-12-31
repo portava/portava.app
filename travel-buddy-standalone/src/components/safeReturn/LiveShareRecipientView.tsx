@@ -5,14 +5,14 @@
  */
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, ActivityIndicator, ScrollView,
+  View, Text, Pressable, StyleSheet, ActivityIndicator, ScrollView, useWindowDimensions,
 } from 'react-native';
-import { MapPin, Clock, MessageCircle, RefreshCw } from 'lucide-react-native';
+import { MapPin, MapPinOff, MessageCircle, RefreshCw } from 'lucide-react-native';
 import { areaAgeCopy, classifyRecipientResponse, type RecipientOutcome } from '../../lib/liveShareRecipient.ts'; import { moment, pause, timeGrant, timeLeftMs, type TimeGrant } from '../../lib/liveShareTime.ts';
 import { fetchOwnedApi, type OwnedApiContext } from '../../services/ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
+import { brand, corner, displayText, fitDisplay, voice } from '../../theme/brand.ts'; import { SafetyButton, safety } from './safetyKit.tsx'; import { spokenValue } from '../../lib/spokenValue.ts'; import { webName, webState } from '../../lib/spokenOnWeb.ts';
 
 interface Props {
   shareId: string;
@@ -57,7 +57,7 @@ function ended(): RecipientOutcome {
 const REFRESH_MS = 60_000; const END_WAIT_MS = 2_000, END_QUESTIONS = 3; // our countdown ends a little before the server's, which must see the end as well
 
 function clockTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
 export function LiveShareRecipientView(props: Props) {
@@ -128,7 +128,7 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
     return () => { open.current = false; retire(null); };
   }, [load, retire]));
 
-  const active = outcome?.kind === 'ok';
+  const active = outcome?.kind === 'ok'; const { width, fontScale } = useWindowDimensions();
   useEffect(() => {
     if (!active) return;
     const iv = setInterval(() => { void load(true); }, REFRESH_MS);
@@ -152,8 +152,8 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
   if (!outcome) {
     return (
       <View style={styles.center} testID="live-share-loading">
-        <ActivityIndicator color={color.deep} />
-        <Text style={styles.loadingText}>Loading share details…</Text>
+        <ActivityIndicator size="large" color={brand.ink} />
+        <Text style={[safety.strong, { textAlign: 'center' }]}>Loading share details…</Text>
       </View>
     );
   }
@@ -161,14 +161,12 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
   if (outcome.kind !== 'ok') {
     return (
       <View style={styles.center} testID={`live-share-${outcome.kind}`}>
-        <Text style={styles.errorText} accessibilityRole="alert" accessibilityLiveRegion="assertive">
+        <MapPinOff size={44} strokeWidth={2.1} color={brand.ink} />
+        <Text style={styles.answer} accessibilityRole="alert" accessibilityLiveRegion="assertive">
           {outcome.kind === 'ended' ? `This live share has ended. ${outcome.message}` : outcome.message}
         </Text>
-        {outcome.kind === 'error' && (
-          <Pressable style={styles.retryBtn} onPress={() => load(false)} accessibilityRole="button" accessibilityLabel="Retry">
-            <Text style={styles.retryText}>Retry</Text>
-          </Pressable>
-        )}{outcome.kind === 'ended' && outcome.newerShareId && onOpenShare && <Pressable style={styles.retryBtn} onPress={() => onOpenShare(outcome.newerShareId!)} accessibilityRole="button" accessibilityLabel="Open the current share"><Text style={styles.retryText}>Open the current share</Text></Pressable>}
+        {outcome.kind === 'error' && <SafetyButton tone="ink" icon={RefreshCw} label="Retry" onPress={() => load(false)} />}
+        {outcome.kind === 'ended' && outcome.newerShareId && onOpenShare && <SafetyButton tone="ink" icon={MapPin} label="Open the current share" onPress={() => onOpenShare(outcome.newerShareId!)} />}
       </View>
     );
   }
@@ -180,81 +178,57 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
     ? Date.parse(share.expiresAt) - secs * 1000
     : Date.now();
   const age = areaAgeCopy(share, observationNow);
+  const areaSize = fitDisplay([share.approximateArea.split(/[\s,]+/).reduce((long, word) => word.length > long.length ? word : long, '')], (Math.min(width, 720) - 84) / Math.max(1, fontScale), 60, 28);
   return (
     <ScrollView contentContainerStyle={styles.root} testID="live-share-view">
+      {/* Who, where and how old that is, and for how long: the three things a trusted person needs, in that order. */}
       <View style={styles.card}>
-        <View style={styles.iconRow}>
-          <MapPin size={28} color={color.deep} />
+        <View style={styles.who}>
+          <Text style={styles.userName}>{share.sharingUserName}</Text>
+          <Text style={styles.label}>is sharing their approximate location</Text>
         </View>
-
-        <Text style={styles.userName}>{share.sharingUserName}</Text>
-        <Text style={styles.label}>is sharing their approximate location</Text>
-
-        <View style={styles.areaBox}>
-          <MapPin size={14} color={color.mute} />
-          <Text style={styles.areaText}>{share.approximateArea}</Text>
+        <View style={styles.where}>
+          <MapPin size={34} strokeWidth={2.3} color={brand.accent} />
+          <Text style={[displayText(areaSize), safety.onInk]}>{share.approximateArea}</Text>
+          {age && <Text style={styles.age} testID="live-share-area-age">{age}</Text>}
         </View>
-        {age && <Text style={styles.label} testID="live-share-area-age">{age}</Text>}
-
-        <View style={styles.countdownRow}>
-          <Clock size={14} color={color.deep} />
-          <Text style={styles.countdown}>{secs !== null && `Ends in ${formatCountdown(secs)}`}</Text>
-        </View>
-
-        <Pressable style={styles.refreshRow} onPress={() => { void load(true); }}
-          disabled={refreshing} accessibilityRole="button" accessibilityLabel={refreshFailed ? `Refresh. Showing the area from ${clockTime(updatedAt)}` : 'Refresh'} accessibilityValue={spokenValue(!refreshFailed && `Updated ${clockTime(updatedAt)}`)}
-          accessibilityState={{disabled:refreshing, busy:refreshing}}>
-          {refreshing ? <ActivityIndicator size="small" color={color.deep} /> : <RefreshCw size={13} color={color.deep} />}
-          <Text style={styles.refreshText}>{refreshFailed
-            ? `Couldn't refresh · showing the area from ${clockTime(updatedAt)}`
-            : `Updated ${clockTime(updatedAt)} · Refresh`}</Text>
-        </Pressable>
-
-        {onMessage && (
-          <Pressable accessibilityRole="button" style={styles.messageBtn} onPress={() => onMessage(share.sharingUserName)}>
-            <MessageCircle size={16} color="#fff" />
-            <Text style={styles.messageBtnText}>Message {share.sharingUserName}</Text>
-          </Pressable>
-        )}
-
-        <Text style={styles.privacyNote}>
-          Only approximate area is shared. Exact GPS is never visible.
-        </Text>
+        <Text style={styles.countdown}>{secs !== null && `Ends in ${formatCountdown(secs)}`}</Text>
       </View>
+
+      <Pressable style={({ pressed }) => [styles.refresh, refreshFailed && styles.refreshFailed, pressed && safety.pressed]} onPress={() => { void load(true); }}
+        disabled={refreshing} accessibilityRole="button" accessibilityLabel={refreshFailed ? `Refresh. Showing the area from ${clockTime(updatedAt)}` : 'Refresh'} accessibilityValue={spokenValue(!refreshFailed && `Updated ${clockTime(updatedAt)}`)}
+        accessibilityState={{disabled:refreshing, busy:refreshing}} {...webState({ busy: refreshing })} {...webName('Refresh', !refreshFailed && `Updated ${clockTime(updatedAt)}`)}>
+        {refreshing ? <ActivityIndicator size="small" color={brand.ink} /> : <RefreshCw size={22} strokeWidth={2.4} color={brand.ink} />}
+        <Text style={styles.refreshText}>{refreshFailed
+          ? `Couldn't refresh · showing the area from ${clockTime(updatedAt)}`
+          : `Updated ${clockTime(updatedAt)} · Refresh`}</Text>
+      </Pressable>
+
+      {onMessage && (
+        <SafetyButton tone="ink" icon={MessageCircle} label={`Message ${share.sharingUserName}`} onPress={() => onMessage(share.sharingUserName)} />
+      )}
+
+      <Text style={safety.body}>
+        Only approximate area is shared. Exact GPS is never visible.
+      </Text>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.md },
-  loadingText: { ...t.small, color: color.mute, marginTop: space.md },
-  errorText: { ...t.body, color: color.mute, textAlign: 'center' },
-  retryBtn: { paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: color.deep, borderRadius: radius.pill },
-  retryText: { ...t.small, color: color.onInk, fontWeight: '700' },
-  root: { padding: space.lg },
-  card: {
-    backgroundColor: color.paperRaised, borderRadius: radius.lg,
-    borderWidth: 1, borderColor: color.haze, padding: space.xl, alignItems: 'center', gap: space.md,
-  },
-  iconRow: { marginBottom: space.sm },
-  userName: { ...t.bodyStrong, color: color.ink, fontSize: 18 },
-  label: { ...t.small, color: color.mute, fontSize: 13 },
-  areaBox: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    backgroundColor: '#EAF2F4', borderRadius: radius.pill,
-    paddingHorizontal: space.lg, paddingVertical: space.sm,
-  },
-  areaText: { ...t.bodyStrong, color: color.deep, fontSize: 14 },
-  countdownRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  countdown: { ...t.bodyStrong, color: color.deep, fontSize: 14 },
-  refreshRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.xs },
-  refreshText: { ...t.small, color: color.deep },
-  messageBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    backgroundColor: color.deep, borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md,
-  },
-  messageBtnText: { ...t.bodyStrong, color: '#fff', fontSize: 14 },
-  privacyNote: { ...t.small, color: color.mute, fontSize: 11, textAlign: 'center', lineHeight: 16 },
+  center: { ...StyleSheet.flatten(safety.column), flex: 1, justifyContent: 'center', padding: 24, gap: 20 },
+  answer: { ...voice.section, color: brand.ink },
+  root: { ...StyleSheet.flatten(safety.column), paddingHorizontal: 20, paddingTop: 4, paddingBottom: 32, gap: 14 },
+  card: { backgroundColor: brand.ink, borderRadius: corner.card, padding: 22, gap: 26 },
+  who: { gap: 2 },
+  userName: { ...voice.section, color: brand.paper },
+  label: { fontSize: 17, lineHeight: 23, fontWeight: '600', letterSpacing: -0.3, color: brand.onInk },
+  where: { gap: 10 },
+  age: { fontSize: 18, lineHeight: 25, fontWeight: '700', letterSpacing: -0.4, color: brand.paper },
+  countdown: { ...voice.section, color: brand.accent, fontVariant: ['tabular-nums'] },
+  refresh: { flexDirection: 'row', alignItems: 'center', gap: 13, minHeight: 62, borderRadius: corner.ticket, paddingHorizontal: 18, paddingVertical: 16, backgroundColor: brand.soft },
+  refreshFailed: { backgroundColor: brand.orange },
+  refreshText: { ...StyleSheet.flatten(safety.strong), flex: 1 },
 });
 
 /**

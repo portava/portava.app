@@ -11,12 +11,12 @@ import {
   Pressable,
   FlatList,
   StyleSheet,
-  ActivityIndicator,
 } from 'react-native';
 import { Modal } from './ui/Modal.tsx';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { X, Clock } from 'lucide-react-native';
-import { color, space, radius, shadow } from '../theme/tokens.ts';
+import { History } from 'lucide-react-native';
+import { space } from '../theme/tokens.ts';
+import { brand, corner } from '../theme/brand.ts';
+import { SHEET_PAD, SheetEnd, SheetHandle, SheetHeader, SheetMessage, SheetSkeleton, sheetLook } from './ui/SheetParts.tsx';
 import { getEditHistory, type EditHistoryEntry } from '../services/postEngagement.ts';
 
 interface Props {
@@ -31,7 +31,7 @@ function timeLabel(iso: string): string {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
-    hour: '2-digit',
+    hour: 'numeric',
     minute: '2-digit',
   });
 }
@@ -39,10 +39,7 @@ function timeLabel(iso: string): string {
 function EditItem({ entry }: { entry: EditHistoryEntry }) {
   return (
     <View style={s.entry}>
-      <View style={s.entryHeader}>
-        <Clock size={13} color={color.mute} />
-        <Text style={s.entryTime}>{timeLabel(entry.editedAt)}</Text>
-      </View>
+      <Text style={s.entryTime}>{timeLabel(entry.editedAt)}</Text>
       {entry.oldContent != null && (
         <View style={s.block}>
           <Text style={s.blockLabel}>Before</Text>
@@ -60,9 +57,8 @@ function EditItem({ entry }: { entry: EditHistoryEntry }) {
 }
 
 export function EditHistorySheet({ visible, postId, onClose }: Props) {
-  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
-  const [edits, setEdits] = useState<EditHistoryEntry[]>([]);
+  const [edits, setEdits] = useState<EditHistoryEntry[] | null>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -83,119 +79,41 @@ export function EditHistorySheet({ visible, postId, onClose }: Props) {
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
-      <View style={[s.sheet, { paddingBottom: insets.bottom + space.md }]}>
-        <View style={s.header}>
-          <Text style={s.title}>Edit History</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12}>
-            <X size={20} color={color.ink} />
-          </Pressable>
-        </View>
+      <Pressable accessible={false} tabIndex={-1} style={sheetLook.scrim} onPress={onClose} />
+      <View style={[sheetLook.page, sheetLook.pageAtFoot, s.sheet]}>
+        <SheetHandle />
+        <SheetHeader title="Edit History" onClose={onClose} />
 
         {loading ? (
-          <View style={s.center}>
-            <ActivityIndicator color={color.signal} />
-          </View>
+          <SheetSkeleton rows={3} face={44} round={false} label="Loading edits" />
+        ) : !edits ? (
+          <SheetMessage icon={History} failed title="The edits could not be loaded." action={{ label: 'Try again', onPress: () => { void load(); } }} />
         ) : edits.length === 0 ? (
-          <View style={s.center}>
-            <Text style={s.empty}>No edits recorded yet.</Text>
-          </View>
+          <SheetMessage icon={History} title="No edits recorded yet." />
         ) : (
           <FlatList
             data={edits}
             keyExtractor={(e) => e.id}
             renderItem={({ item }) => <EditItem entry={item} />}
             contentContainerStyle={s.list}
+            style={s.scroll}
             showsVerticalScrollIndicator={false}
           />
         )}
+        <SheetEnd />
       </View>
     </Modal>
   );
 }
 
 const s = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(17,17,15,0.45)',
-  },
-  sheet: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingTop: space.md,
-    maxHeight: '80%',
-    ...shadow.card,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingBottom: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    marginBottom: space.xs,
-  },
-  title: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: color.ink,
-  },
-  center: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 48,
-  },
-  empty: {
-    fontSize: 14,
-    color: color.mute,
-  },
-  list: {
-    paddingHorizontal: space.lg,
-    paddingBottom: space.lg,
-    gap: space.lg,
-  },
-  entry: {
-    gap: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    paddingBottom: space.lg,
-  },
-  entryHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  entryTime: {
-    fontSize: 12,
-    color: color.mute,
-    fontWeight: '500',
-  },
-  block: {
-    backgroundColor: color.paper,
-    borderRadius: radius.sm,
-    padding: space.sm,
-    gap: 4,
-  },
-  blockNew: {
-    borderLeftWidth: 3,
-    borderLeftColor: color.success,
-  },
-  blockLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: color.mute,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  blockText: {
-    fontSize: 13,
-    color: color.ink,
-    lineHeight: 19,
-  },
+  sheet: { maxHeight: '85%' },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  list: { paddingHorizontal: SHEET_PAD, paddingBottom: space.lg, gap: space.xl },
+  entry: { gap: space.sm },
+  entryTime: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  block: { backgroundColor: brand.soft, borderRadius: corner.ticket, padding: space.lg, gap: 4 },
+  blockNew: { backgroundColor: brand.tint },
+  blockLabel: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: brand.ink },
+  blockText: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.ink },
 });

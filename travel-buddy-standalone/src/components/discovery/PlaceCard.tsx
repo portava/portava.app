@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, Linking, PixelRatio, useWindowDimensions } from 'react-native';
-import { MapPin, Plus, Check, ChevronRight, Bookmark, Navigation, Route, ListPlus, ThumbsUp, ThumbsDown } from 'lucide-react-native';
+import {
+  BedDouble, Bookmark, CalendarDays, Check, Footprints, HeartPulse, Landmark, ListPlus, MapPin, Martini, Navigation, Palette, Plus, Route, ShoppingBag, Star,
+  ThumbsDown, ThumbsUp, TramFront, Trees, Utensils, Waves, Wrench, type LucideIcon,
+} from 'lucide-react-native';
 import { StampIcon } from '../stamps/StampIcon.tsx';
 import type { DiscoveryPlace, PlaceLiveStatus } from '../../services/discovery.ts';
 import { getPlaceLiveStatusCached } from '../../services/discovery.ts';
@@ -18,8 +21,9 @@ import { getSavedListIds } from '../../services/discoveryBookmarks.ts'; import {
 import { usePlanPicker } from '../PlanPickerController.tsx';
 import { useRankOutcome, type RankSurface } from '../../hooks/useRankOutcome.ts';
 import type { RouteStopDraft } from '../RouteBuilderSheet.tsx';
-import { brand } from '../../theme/brand.ts';
-import { color, space, radius, type as t, shadow, layout, avatar } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { color, avatar, dot } from '../../theme/tokens.ts';
+import { TicketShape } from '../ui/Ticket.tsx';
 import { TripWishlistPicker } from './TripWishlistPicker.tsx';
 import { DisplayMediaImage, MediaFallback } from '../ui/DisplayMediaImage.tsx';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
@@ -32,7 +36,25 @@ function isInternalTag(tag: string): boolean {
   return /^osm[:/]/i.test(tag);
 }
 
-const HEADER_HEIGHT = 140, ACTION_GAP = 6, ACTION_HIT = { top: 8, bottom: 8, left: ACTION_GAP / 2, right: ACTION_GAP / 2 }; // six actions fit an iPhone in one row
+const HEADER_HEIGHT = 244, BARE_HEIGHT = 172;
+
+/** One icon for each label of getPlaceCategoryFallback. */
+const KIND_ICONS: Record<string, LucideIcon> = {
+  'Food & Dining': Utensils, Nightlife: Martini, Activities: Footprints, Events: CalendarDays, Beach: Waves, Transport: TramFront, 'Arts & Culture': Palette,
+  Outdoors: Trees, Park: Trees, Shopping: ShoppingBag, Services: Wrench, Health: HeartPulse, Lodging: BedDouble, Museum: Landmark, Landmark,
+};
+export const kindIcon = (label: string): LucideIcon => KIND_ICONS[label] ?? MapPin;
+
+/** A place without a photograph: its kind on a ticket. Two grounds, so that a list of them is not one block. */
+export function KindTicket({ label, onInk }: { label: string; onInk: boolean }) {
+  const Icon = kindIcon(label);
+  return (
+    <View style={styles.kind}>
+      <TicketShape width={92} height={62} fill={onInk ? brand.orange : brand.ink} tilted />
+      <View style={styles.kindIcon}><Icon size={29} strokeWidth={2.1} color={onInk ? brand.ink : brand.paper} /></View>
+    </View>
+  );
+}
 
 interface PlaceCardProps {
   place: DiscoveryPlace;
@@ -68,9 +90,10 @@ interface PlaceCardProps {
    * same rule `rankSurface` already follows.
    */
   onDismissed?: (placeId: string) => void; /** Id to bookmark, when it is not the place's own. Null: this is no place, so there is nothing to bookmark or to put into a trip. */ saveId?: string | null; /** The answer this card came from, and whether its detail sheet is open: see useReadSavedAgain. */ answer?: unknown; sheetOpen?: boolean; /** What can be hidden from here; absent where the card is no suggestion. */ hideable?: HideableCard;
+  /** Stands in the row of buttons, before the icons. */ share?: React.ReactNode; /** The menu of the list, after the icons. */ menu?: React.ReactNode;
 }
 
-export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDistance = true, rankSurface, onDismissed, saveId = bookmarkPlaceId(place.id), answer, sheetOpen = false, hideable }: PlaceCardProps) {
+export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDistance = true, rankSurface, onDismissed, saveId = bookmarkPlaceId(place.id), answer, sheetOpen = false, hideable, share, menu }: PlaceCardProps) {
   const listed = useMapPlaceBookmark(saveId), itemId = listed ? null : saveId; /* collections refuse an id of the map data */ const [itemSaved, setSaved] = useState(false); const saved = listed?.saved ?? itemSaved;
   const [pickerVisible, setPickerVisible] = useState(false);
   const [savedCount, setSavedCount]     = useState(0);
@@ -234,7 +257,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
 
   const openPlace = () => { reportTap(place.id, place.recommendationId); onPress(); };
   const fallbackDesc = getPlaceCategoryFallback(place.category, place.type);
-  const headerHeight = resolved?.url ? HEADER_HEIGHT : 96;
+  const headerHeight = resolved?.url ? HEADER_HEIGHT : BARE_HEIGHT, onInk = (place.id.charCodeAt(place.id.length - 1) || 0) % 2 === 0;
 
   const placeImage = usePlaceImage({
     url: resolved?.url ?? null,
@@ -260,10 +283,10 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
           alt={placeImage.accessibilityLabel ?? place.name}
           fallback={
             <MediaFallback
-              icon={false}
+              icon={<KindTicket label={fallbackDesc.label} onInk={onInk} />}
               label={fallbackDesc.label}
-              bg={brand.paper}
-              style={[StyleSheet.absoluteFill, styles.categoryFallback]}
+              bg={onInk ? brand.ink : brand.orange}
+              style={[StyleSheet.absoluteFill, styles.categoryFallback, (placeImage.sourceLabel !== null || resolved?.isRepresentation) && styles.aboveBadge]}
             />
           }
           testID={`place-card-img-${place.id}`}
@@ -277,7 +300,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
             disclaimerText={placeImage.disclaimerText}
             placeId={place.id}
             imageUrl={resolved?.url ?? undefined}
-            style={styles.aiLabel}
+            style={styles.sourceBadge}
             testID={`image-source-badge-${place.id}`}
           />
         ) : resolved?.isRepresentation ? (
@@ -289,10 +312,11 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
         {/* Open/closed overlay pill on the image */}
         {liveOpenNow != null && (
           <View
-            style={[styles.liveOverlay, liveOpenNow ? styles.liveOverlayOpen : styles.liveOverlayClosed]}
+            style={styles.liveOverlay}
             pointerEvents="none" testID={`card-open-now-${place.id}`}
-            accessibilityLabel={liveOpenNow ? 'Open now — verified live' : 'Closed now — verified live'}
+            accessibilityLabel={liveOpenNow ? 'Open now, verified live' : 'Closed now, verified live'}
           >
+            <View style={[styles.liveDot, { backgroundColor: liveOpenNow ? '#047857' : '#B91C1C' }]} />
             <Text style={[styles.liveOverlayText, { color: liveOpenNow ? '#047857' : '#B91C1C' }]}>
               {liveOpenNow ? 'Open now' : 'Closed now'}
             </Text>
@@ -301,7 +325,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
         {/* Rating overlay on image */}
         {place.rating != null && (
           <View pointerEvents="none" testID={`place-card-rating-${place.id}`} style={[styles.ratingOverlay, saveId !== null && styles.ratingBesideStamp]}>
-            <Text style={styles.ratingOverlayStar}>★</Text>
+            <Star size={15} strokeWidth={2.2} color={brand.accent} fill={brand.accent} />
             <Text style={styles.ratingOverlayValue}>{place.rating.toFixed(1)}</Text>
           </View>
         )}
@@ -311,7 +335,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
             category fallback, so it never depends on image presence. Mirrors
             the `saved` state also exposed via the Bookmark action below. */}
         {saveId !== null && <Pressable
-          style={({ pressed }) => [styles.stampOverlay, pressed && { opacity: 0.7 }]}
+          style={({ pressed }) => [styles.stampOverlay, pressed && styles.pressed]}
           hitSlop={8}
           onPress={toggleSaved}
               disabled={savePending}
@@ -319,7 +343,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
           accessibilityLabel={saved ? 'Remove stamp' : 'Stamp this place'}
           testID={`place-card-stamp-${place.id}`}
         >
-          <StampIcon size={18} active={saved} />
+          <StampIcon size={25} color={brand.ink} active={saved} />
         </Pressable>}
       </View>
 
@@ -331,34 +355,25 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
       )}
 
       {/* Place details */}
-      <View style={styles.contentRow}>
-        <View style={styles.body}>
+      <View style={styles.body}>
           <Pressable
-            style={({ pressed }) => [{ gap: space.xs }, pressed && { opacity: layout.pressedOpacity }]}
+            style={({ pressed }) => [styles.words, pressed && styles.wordsPressed]}
             onPress={openPlace}
             // Use the visible summary as the button name. Keep independent actions outside.
             accessibilityRole="button"
             testID={`place-card-${place.id}`}
           >
-            {/* Top row: name + chevron */}
-            <View style={styles.titleRow}>
-              <Text style={styles.name} numberOfLines={1}>{place.name}</Text>
-              <ChevronRight size={16} color={brand.secondary} />
-            </View>
+            <Text style={styles.name} numberOfLines={2}>{place.name}</Text>
 
             {/* Type + distance + hours */}
             <View style={styles.metaRow}>
               {/* Specific place type (e.g. "café", not just "food") */}
               {(place.type || place.category) && (
-                <View style={styles.typePill}>
-                  <Text style={styles.typeText} numberOfLines={1}>
-                    {capitalize(place.type ?? place.category)}
-                  </Text>
-                </View>
+                <Text style={styles.typeText} numberOfLines={1}>{capitalize(place.type ?? place.category)}</Text>
               )}
               {place.distanceKm != null && showDistance && (
                 <View style={styles.distBadge}>
-                  <MapPin size={10} color={brand.ink} />
+                  <Navigation size={15} strokeWidth={2.2} color={brand.ink} />
                   <Text style={styles.distBadgeText}>
                     {place.distanceKm < 1
                       ? `${Math.round(place.distanceKm * 1000)} m`
@@ -367,14 +382,14 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                 </View>
               )}
               {place.openingHours ? ( // lead ruling D-67: stored hours are a listing, never a live check — labelled as such
-                <Text style={styles.hours} numberOfLines={1} testID="place-card-listed-hours">{listedHoursText(formatHoursShort(place.openingHours))}</Text>
+                <Text style={styles.hours} numberOfLines={2} testID="place-card-listed-hours">{listedHoursText(formatHoursShort(place.openingHours))}</Text>
               ) : null}
             </View>
 
             {/* Neighborhood + address line */}
             {(place.neighborhood || place.address) && (
               <View style={styles.addressRow}>
-                <MapPin size={10} color={brand.secondary} />
+                <MapPin size={15} strokeWidth={2.2} color={brand.secondary} />
                 <Text style={styles.addressText} numberOfLines={1}>
                   {[place.neighborhood, place.address].filter(Boolean).join(' · ')}
                 </Text>
@@ -410,7 +425,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               <View style={styles.voteRow}>
                 {place.avgRating != null && place.avgRating > 0 && (
                   <View style={styles.voteBadge}>
-                    <Text style={styles.voteStar}>★</Text>
+                    <Star size={15} strokeWidth={2.2} color={brand.strong} fill={brand.strong} />
                     <Text style={styles.voteText}>
                       {place.avgRating.toFixed(1)}
                       {place.reviewCount != null && place.reviewCount > 0
@@ -421,18 +436,18 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                 )}
                 {place.worthItCount != null && place.worthItCount > 0 && (
                   <View style={styles.voteBadge}>
-                    <ThumbsUp size={10} color={brand.ink} />
+                    <ThumbsUp size={15} strokeWidth={2.2} color={brand.ink} />
                     <Text style={styles.voteText}>{place.worthItCount} worth it</Text>
                   </View>
                 )}
               </View>
             )}
 
-            {saveError && <Text accessibilityRole="alert" style={styles.actionText}>Bookmark update could not be confirmed. Tap to try again.</Text>}{listed?.waiting && <Text style={[styles.actionText, { color: brand.secondary }]}>Waiting to sync</Text>}
+            {saveError && <Text accessibilityRole="alert" style={styles.dismissFailedText}>Bookmark update could not be confirmed. Tap to try again.</Text>}{listed?.waiting && <Text style={styles.waiting}>Waiting to sync</Text>}
             {/* Saved-to-trips badge */}
             {savedCount > 0 && (
               <View style={styles.savedBadge}>
-                <ListPlus size={11} color={brand.ink} />
+                <ListPlus size={16} strokeWidth={2.2} color={brand.ink} />
                 <Text style={styles.savedBadgeText}>
                   {savedCount === 1 ? 'Saved to 1 trip' : `Saved to ${savedCount} trips`}
                 </Text>
@@ -449,30 +464,28 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
             <Pressable
               style={({ pressed }) => [
                 styles.actionBtn,
-                alreadyAdded && styles.actionBtnAdded,
-                !alreadyAdded && pressed && { opacity: 0.7 },
+                alreadyAdded ? styles.actionBtnAdded : styles.planBtn,
+                !alreadyAdded && pressed && styles.pressed,
               ]}
               onPress={alreadyAdded ? undefined : onAddToPlan}
               disabled={alreadyAdded}
-              hitSlop={ACTION_HIT}
               accessibilityRole="button"
-              // "Added ✓" is the only signal that the press already happened,
-              // and the tick is a glyph inside a Text. The state says it too.
+              // "Added" and its tick are drawn, and the state says it too.
               accessibilityState={{ disabled: alreadyAdded, selected: alreadyAdded }}
               testID={`place-card-plan-${place.id}`}
             >
               {alreadyAdded
-                ? <Check size={14} color={brand.ink} />
-                : <Plus size={14} color={brand.orange} />
+                ? <Check size={18} strokeWidth={2.4} color={brand.ink} />
+                : <Plus size={18} strokeWidth={2.4} color={brand.paper} />
               }
-              <Text style={[styles.actionText, { color: alreadyAdded ? brand.strong : brand.dark }]}>
-                {alreadyAdded ? 'Added ✓' : 'Plan'}
+              <Text style={[styles.actionText, !alreadyAdded && styles.planText]}>
+                {alreadyAdded ? 'Added' : 'Plan'}
               </Text>
             </Pressable>
 
             {onAddToRoute && (
               <Pressable
-                style={({ pressed }) => [styles.actionBtn, pressed && { opacity: 0.7 }]}
+                style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}
                 onPress={() => onAddToRoute({
                   id:         `place-${place.id}`,
                   title:      place.name,
@@ -482,28 +495,27 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                   sourceId:   place.id,
                   category:   place.category ?? null,
                 })}
-                hitSlop={ACTION_HIT}
-                accessibilityRole="button"
+                  accessibilityRole="button"
                 testID={`place-card-route-${place.id}`}
               >
-                <Route size={14} color={brand.ink} />
+                <Route size={17} strokeWidth={2.2} color={brand.ink} />
                 <Text style={styles.actionText}>Route</Text>
               </Pressable>
             )}
 
             {(place.lat != null && place.lng != null) && (
               <Pressable
-                style={({ pressed }) => [styles.actionBtn, pressed && { opacity: 0.7 }]}
+                style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}
                 onPress={openDirections}
-                hitSlop={ACTION_HIT}
-                accessibilityRole="button"
+                  accessibilityRole="button"
                 testID={`place-card-directions-${place.id}`}
               >
-                <Navigation size={14} color={brand.ink} />
+                <Navigation size={17} strokeWidth={2.2} color={brand.ink} />
                 <Text style={styles.actionText}>Directions</Text>
               </Pressable>
             )}
 
+            {share}
             <View style={styles.iconActions}>
             {/*
               A TOGGLE whose only visual state was the glyph's fill colour, and
@@ -512,28 +524,26 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               `selected` so the saved state is not carried by colour alone.
             */}
             {saveId !== null && <Pressable
-              style={({ pressed }) => [styles.saveBtn, saved && styles.saveBtnActive, pressed && { opacity: 0.7 }]}
+              style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
               onPress={toggleSaved}
               disabled={savePending}
-              hitSlop={ACTION_HIT}
               accessibilityRole="button"
               accessibilityLabel={saved ? `Remove ${place.name} from saved` : `Save ${place.name}`}
               accessibilityState={{ selected: saved, busy: savePending }}
               testID={`place-card-save-${place.id}`}
             >
-              <Bookmark size={14} color={saved ? brand.strong : brand.secondary} fill={saved ? brand.strong : 'none'} />
+              <Bookmark size={22} strokeWidth={2.1} color={saved ? brand.strong : brand.ink} fill={saved ? brand.strong : 'none'} />
             </Pressable>}
 
             {/* It writes to a trip, whose list takes places only. */}
             {saveId !== null && <Pressable
-              style={({ pressed }) => [styles.wishlistBtn, pressed && { opacity: 0.7 }]}
+              style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
               onPress={() => setPickerVisible(true)}
-              hitSlop={ACTION_HIT}
               accessibilityRole="button"
               accessibilityLabel={`Add ${place.name} to a trip wishlist`}
               testID={`place-card-wishlist-${place.id}`}
             >
-              <ListPlus size={14} color={brand.ink} />
+              <ListPlus size={23} strokeWidth={2.1} color={brand.ink} />
             </Pressable>}
 
             {/*
@@ -548,7 +558,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
             */}
             {rankSurface && onDismissed ? (
               <Pressable
-                style={({ pressed }) => [styles.wishlistBtn, pressed && { opacity: 0.7 }]}
+                style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
                 onPress={() => {
                   if (dismissing) return;
                   setDismissing(true);
@@ -565,17 +575,16 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                     });
                 }}
                 disabled={dismissing}
-                hitSlop={ACTION_HIT}
-                accessibilityRole="button"
+                  accessibilityRole="button"
                 accessibilityLabel={`Not interested in ${place.name}`}
                 // `disabled` already stops the second press and told nobody: the
                 // control still announced as pressable while the request ran.
                 accessibilityState={{ disabled: dismissing, busy: dismissing }}
                 testID={`place-card-dismiss-${place.id}`}
               >
-                <ThumbsDown size={14} color={dismissFailed ? color.signal : brand.secondary} />
+                <ThumbsDown size={21} strokeWidth={2.1} color={dismissFailed ? '#A23429' : brand.ink} />
               </Pressable>
-            ) : null}{hideable ? <HideCardMenu card={hideable} label={`Hide or mute from ${place.name}`} style={styles.hideMenu} face={styles.wishlistBtn} tint={brand.strong} /> : null}
+            ) : null}{hideable ? <HideCardMenu card={hideable} label={`Hide or mute from ${place.name}`} tint={brand.ink} /> : null}{menu}
             </View>
           </View>
           {dismissFailed ? (
@@ -591,10 +600,9 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               accessibilityLiveRegion="assertive"
               testID={`place-card-dismiss-failed`}
             >
-              Couldn’t hide this just now — tap again to retry.
+              Couldn’t hide this just now. Tap again to retry.
             </Text>
           ) : null}
-        </View>
       </View>
 
       <TripWishlistPicker
@@ -639,292 +647,70 @@ export function categoryColor(cat: string): string {
 }
 
 const styles = StyleSheet.create({
-  card: {
-    flexDirection: 'column',
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: brand.line,
-    marginHorizontal: space.lg,
-    marginBottom: space.lg,
-    overflow: 'hidden',
-  },
+  // No box: the photograph is the card, and the words stand on the page under it.
+  card: { marginHorizontal: 16, marginBottom: 38 },
+  pressed: { transform: [{ scale: 0.95 }], opacity: 0.8 },
 
-  // ── Image header ─────────────────────────────────────────────────────────────
-  imageHeader: {
-    width: '100%',
-    overflow: 'hidden',
-    backgroundColor: brand.paper,
-    position: 'relative',
-  },
-  headerImage: {
-    width: '100%',
-  },
+  // ── Photograph ──────────────────────────────────────────────────
+  imageHeader: { width: '100%', overflow: 'hidden', borderRadius: corner.card, backgroundColor: brand.ink },
+  headerImage: { width: '100%' },
+  // At the lower left: the open state and the rating have the top.
+  categoryFallback: { alignItems: 'flex-start', justifyContent: 'flex-end', paddingHorizontal: 12, paddingBottom: 16, gap: 11 },
+  aboveBadge: { paddingBottom: 52 },
+  kind: { marginLeft: 8, width: 92, height: 62, alignItems: 'center', justifyContent: 'center' },
+  kindIcon: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
   stampOverlay: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    width: avatar.s30, height: avatar.s30,
-    borderRadius: avatar.s30 / 2,
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...shadow.card,
+    position: 'absolute', top: 12, right: 12,
+    width: avatar.s46, height: avatar.s46, borderRadius: avatar.s46 / 2,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: brand.paper,
   },
-  categoryFallback: { paddingTop: space.lg },
-  liveOverlay: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-  },
-  liveOverlayOpen: {
-    backgroundColor: 'rgba(255,255,255,0.92)',
-  },
-  liveOverlayClosed: {
-    backgroundColor: 'rgba(255,255,255,0.92)',
-  },
-  liveOverlayText: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  aiLabel: {
-    position: 'absolute',
-    bottom: 8,
-    left: 8,
-  },
-  ratingOverlay: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-    backgroundColor: 'rgba(17,17,15,0.84)',
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-  },
-  ratingBesideStamp: { top: 13, right: 8 + avatar.s30 + space.sm }, // the stamp button lay on it
-  ratingOverlayStar: {
-    fontSize: 10,
-    color: brand.accent,
-    lineHeight: 13,
-  },
-  ratingOverlayValue: {
-    fontSize: 10,
-    color: '#fff',
-    fontWeight: '700',
-  },
+  liveOverlay: { position: 'absolute', top: 17, left: 14, flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 36, borderRadius: 18, paddingHorizontal: 13, paddingVertical: 7, backgroundColor: brand.paper },
+  liveDot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2 },
+  liveOverlayText: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.25 },
+  aiLabel: { position: 'absolute', bottom: 12, left: 12 },
+  // Light, because it lies on a photograph of any colour.
+  sourceBadge: { position: 'absolute', bottom: 12, left: 12, backgroundColor: 'rgba(255,255,255,0.94)' },
+  ratingOverlay: { position: 'absolute', top: 17, right: 14, flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 36, borderRadius: 18, paddingHorizontal: 13, paddingVertical: 7, backgroundColor: brand.ink },
+  ratingBesideStamp: { right: 12 + avatar.s46 + 8 }, // the stamp button lay on it
+  ratingOverlayValue: { fontSize: 15, lineHeight: 19, fontWeight: '800', letterSpacing: -0.3, color: brand.paper },
 
-  // ── Content row ────────────────────────────────────────────────
-  contentRow: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-  },
-  body: {
-    flex: 1,
-    paddingVertical: space.md,
-    paddingHorizontal: space.md,
-    gap: space.xs,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-  },
-  name: {
-    ...t.heading,
-    color: brand.ink,
-    letterSpacing: -0.45,
-    flex: 1,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    flexWrap: 'wrap',
-  },
-  typePill: {
-    backgroundColor: brand.tint,
-    maxWidth: '100%',
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
-    borderRadius: radius.pill,
-  },
-  typeText: {
-    ...t.small,
-    color: brand.strong,
-    fontWeight: '600',
-    fontSize: 12,
-    textTransform: 'capitalize',
-  },
-  distBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingVertical: 2,
-    borderRadius: radius.pill,
-  },
-  distBadgeText: {
-    ...t.small,
-    color: brand.secondary,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  hours: {
-    ...t.small,
-    color: brand.secondary,
-    maxWidth: '100%',
-    fontSize: 12,
-  },
-  addressRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  addressText: {
-    ...t.small,
-    color: brand.secondary,
-    fontSize: 12,
-    flex: 1,
-  },
-  desc: {
-    ...t.small,
-    color: brand.secondary,
-    lineHeight: 19,
-  },
-  tagRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.xs,
-    marginTop: 2,
-  },
-  tag: {
-    backgroundColor: brand.paper,
-    maxWidth: '100%',
-    borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
-  },
-  tagText: {
-    ...t.stamp,
-    color: brand.secondary,
-    fontSize: 10,
-    textTransform: 'capitalize',
-  },
-  dismissFailedText: {
-    ...t.small,
-    color: '#A23429',
-    marginTop: space.xs,
-  },
-  actionRow: {
-    borderTopColor: brand.line,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: space.sm,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: ACTION_GAP,
-    marginTop: space.xs,
-  },
-  // Stays together: with little room it goes to a row of its own, where "Not interested" was cut off by the card's edge.
-  iconActions: { flexDirection: 'row', alignItems: 'center', gap: ACTION_GAP, marginLeft: 'auto' },
-  actionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: ACTION_GAP,
-    paddingVertical: 4,
-    borderRadius: radius.sm,
-    backgroundColor: brand.paper,
-  },
-  actionBtnAdded: {
-    opacity: 0.65,
-  },
-  actionText: {
-    ...t.stamp,
-    color: brand.ink,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  hideMenu: { margin: -8, marginLeft: -5 }, // the gap on its left is narrower, and the button beside it keeps its own area
-  saveBtn: {
-    width: avatar.s28, height: avatar.s28,
-    borderRadius: avatar.s28 / 2,
-    backgroundColor: brand.paper,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveBtnActive: {
-    backgroundColor: brand.tint,
-  },
-  wishlistBtn: {
-    width: avatar.s28, height: avatar.s28,
-    borderRadius: avatar.s28 / 2,
-    backgroundColor: brand.paper,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  attribution: {
-    ...t.stamp,
-    color: brand.secondary,
-    fontSize: 9,
-    marginTop: 2,
-  },
-  fsqCredit: {
-    ...t.stamp,
-    color: brand.secondary,
-    fontSize: 9,
-    textAlign: 'right',
-    paddingHorizontal: space.sm,
-    paddingTop: 2,
-  },
-  voteRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 4,
-  },
-  voteBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    alignSelf: 'flex-start',
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: brand.tint,
-  },
-  voteStar: {
-    fontSize: 10,
-    color: brand.strong,
-    lineHeight: 12,
-  },
-  voteText: {
-    ...t.stamp,
-    color: brand.strong,
-    fontSize: 10,
-    fontWeight: '600',
-  },
-  savedBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    alignSelf: 'flex-start',
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: brand.strong + '12',
-  },
-  savedBadgeText: {
-    ...t.stamp,
-    color: brand.strong,
-    fontSize: 10,
-    fontWeight: '600',
-  },
+  // ── Words ───────────────────────────────────────────────────────
+  body: { paddingHorizontal: 4, paddingTop: 15, gap: 14 },
+  words: { gap: 6 },
+  wordsPressed: { opacity: 0.6 },
+  name: { ...voice.section, fontSize: 25, lineHeight: 29, color: brand.ink },
+  metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 12, rowGap: 3 },
+  typeText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, maxWidth: '100%', textTransform: 'capitalize' },
+  distBadge: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  distBadgeText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  hours: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary, maxWidth: '100%' },
+  addressRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  addressText: { flex: 1, fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary },
+  desc: { fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
+  tag: { maxWidth: '100%', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: brand.soft },
+  tagText: { fontSize: 13, lineHeight: 18, fontWeight: '600', letterSpacing: -0.15, color: brand.ink, textTransform: 'capitalize' },
+  voteRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4 },
+  voteBadge: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  voteText: { fontSize: 14, lineHeight: 19, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
+  savedBadge: { flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', borderRadius: 18, paddingHorizontal: 13, paddingVertical: 8, marginTop: 4, backgroundColor: brand.tint },
+  savedBadgeText: { fontSize: 14, lineHeight: 19, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
+  waiting: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: brand.secondary },
+  attribution: { fontSize: 11, lineHeight: 15, color: brand.secondary },
+  fsqCredit: { fontSize: 11, lineHeight: 15, color: brand.secondary, textAlign: 'right', paddingHorizontal: 6, paddingTop: 6 },
+  dismissFailedText: { fontSize: 14, lineHeight: 20, letterSpacing: -0.15, color: '#A23429' },
+
+  // ── Buttons ─────────────────────────────────────────────────────
+  // Three with a word fill a row; what does not fit goes on, and the icons have the row under it.
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  actionBtn: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 48, borderRadius: 24, paddingHorizontal: 12, paddingVertical: 12, backgroundColor: brand.soft },
+  planBtn: { backgroundColor: brand.ink },
+  actionBtnAdded: { backgroundColor: brand.tint },
+  actionText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  planText: { color: brand.paper },
+  // Stays together: "Not interested" was cut off by the edge of the card.
+  iconActions: { flexDirection: 'row', alignItems: 'center', marginLeft: -11 }, // the first icon stands under the edge of the words
+  iconBtn: { width: avatar.s44, height: avatar.s44, alignItems: 'center', justifyContent: 'center' },
 });
 
 export default PlaceCard;

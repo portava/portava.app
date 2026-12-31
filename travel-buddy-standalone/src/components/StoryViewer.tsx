@@ -21,13 +21,16 @@ import { RecordingStampBadge } from '../features/capture-stamps/RecordingStamp.t
 import { SharedVideoPlayer } from './ui/SharedVideoPlayer.tsx';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
-  ActivityIndicator, Animated, AppState, Easing, Pressable,
+  ActivityIndicator, Animated, AppState, Easing, Pressable, ScrollView,
   StyleSheet, Text, TouchableWithoutFeedback, View, useWindowDimensions,
   type GestureResponderEvent, type LayoutChangeEvent,
 } from 'react-native'; import { Modal, DraftInput, DraftDismiss, DraftEscapeView } from './ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { X, Eye, Users, Bookmark, Send, ChevronLeft, ChevronRight, Pause, Play, Flag } from 'lucide-react-native';
-import { color, radius, space, type as t, avatar } from '../theme/tokens.ts';
+import { LinearGradient } from 'expo-linear-gradient';
+import { ArrowUp, X, Eye, EyeOff, Bookmark, ChevronLeft, ChevronRight, Pause, Play, Flag } from 'lucide-react-native';
+import { radius, space, avatar } from '../theme/tokens.ts';
+import { brand, corner, voice } from '../theme/brand.ts';
+import { people, sheet } from './ui/formKit.tsx';
 import type { Story, StoryFeedUser } from '../services/stories.ts';
 import { getViewers, reactToStory, saveToHighlight, type StoryViewer } from '../services/stories.ts';
 import { sendStoryReply } from '../services/storyReply.ts'; import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts';
@@ -43,7 +46,7 @@ import { formatRelativeTime as formatRelative } from '../lib/dateTime/formatters
 import { primaryIdentityText } from '../lib/displayIdentity.ts';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx'; import { TryAgain } from './ui/TryAgain.tsx';
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
-import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
+import { AvatarImage, DisplayMediaImage } from './ui/DisplayMediaImage.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 const STORY_DURATION_MS = 5000;
 /** setTimeout's ceiling; a later expiry is re-checked when this fires. */
@@ -459,6 +462,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
   const isLast = pos === live.length - 1;
   const userPaused = holds.user;
   const shownNotice = notice?.storyId === current.id ? notice.text : null;
+  const sides = { marginLeft: insets.left, marginRight: insets.right }; // a phone on its side
 
   return (
     <Modal
@@ -473,16 +477,19 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
       <KeyboardSafeScrollView style={s.root}>
       <DraftEscapeView
         testID="story-viewer"
-        style={[s.root, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}
+        style={s.root}
         onAccessibilityEscape={onRequestClose}
         onMagicTap={() => { if (!overlayOpen) hold('user', !userPaused); }}
       >
         {/* Everything under the viewer list or the report sheet is hidden from assistive tech while it is open. */}
         <View
-          style={s.root}
+          style={[s.root, isVideo && { paddingTop: insets.top }]}
           accessibilityElementsHidden={overlayOpen}
           importantForAccessibility={overlayOpen ? 'no-hide-descendants' : 'auto'}
         >
+        {/* A photo runs up under the clock, with these on a shade over it. A video starts below them: its own buttons are at its top. */}
+        <View style={[s.top, !isVideo && s.topOver, { paddingTop: (isVideo ? 0 : insets.top) + 6, paddingLeft: insets.left, paddingRight: insets.right }]} pointerEvents="box-none">
+        {isVideo ? null : <LinearGradient colors={TOP_SHADE} locations={[0, 0.72, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />}
         {/* Progress bars */}
         <View style={s.progressRow} accessible accessibilityLabel={`Story ${pos + 1} of ${live.length}`}>
           {live.map((story, i) => (
@@ -506,7 +513,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
               testID="story-author-identity"
             >
               <View style={s.authorRow}>
-                <View style={s.avatar} />
+                <AvatarImage uri={feedUser.avatarUrl} user={{ name: primaryIdentityText({ name: feedUser.name, handle: feedUser.handle }) }} size={avatar.s44} />
                 <View style={s.authorText}>
                   <View style={s.authorNameRow}>
                     <Text style={s.authorName}>{primaryIdentityText({ name: feedUser.name, handle: feedUser.handle })}</Text>
@@ -519,12 +526,13 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
           </View>
           {isOwner ? null : (
             <Pressable onPress={openReport} style={s.iconBtn} accessibilityRole="button" accessibilityLabel="Report this story" testID="story-report">
-              <Flag size={20} color="#fff" />
+              <Flag size={20} strokeWidth={2.2} color={brand.paper} />
             </Pressable>
           )}
           <DraftDismiss onPress={closeNow} hitSlop={12} style={s.iconBtn} accessibilityRole="button" accessibilityLabel="Close stories" testID="story-close">
-            <X size={24} color="#fff" />
+            <X size={23} strokeWidth={2.3} color={brand.paper} />
           </DraftDismiss>
+        </View>
         </View>
 
         {/* Media — routed through DisplayMediaImage for signed-URL hydration.
@@ -537,12 +545,13 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
           onPressOut={() => hold('press', false)}
           onPress={onMediaPress}
         >
-          <View ref={mediaRef} testID="story-media" style={{ flex: 1 }} onLayout={onMediaLayout}>
+          <View ref={mediaRef} testID="story-media" style={s.media} onLayout={onMediaLayout}>
             {isVideo ? <SharedVideoPlayer key={current.id} uri={current.media_url}
               autoplay={!held} onPositionChange={onProgress} onEnd={() => onVideoEnd(token)} style={{ flex: 1 }} /> :
-            <DisplayMediaImage key={current.id} uri={current.media_url} alt={current.caption?.trim() || 'Photo story'} onLoad={ready} width={viewport.width} height={viewport.height} resizeMode="cover" />}
+            <DisplayMediaImage key={current.id} uri={current.media_url} alt={current.caption?.trim() || 'Photo story'} onLoad={ready} width={viewport.width} height={viewport.height} style={s.photo} resizeMode="cover" />}
             {current.caption ? (
-              <View style={s.captionBg}>
+              <View style={s.captionBg} pointerEvents="none">
+                <LinearGradient colors={FOOT_SHADE} locations={[0, 0.34, 1]} style={StyleSheet.absoluteFill} />
                 <Text style={s.caption} accessible={isVideo || loaded !== token}>{current.caption}</Text>
               </View>
             ) : null}
@@ -554,7 +563,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
         }} />}
 
         {/* Playback controls — every gesture has a named, untimed equivalent. */}
-        <View style={s.controls} testID="story-controls">
+        <View style={[s.controls, sides]} testID="story-controls">
           <Pressable
             onPress={() => navigate(-1)}
             disabled={isFirst}
@@ -564,7 +573,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
             accessibilityHint={isFirst ? 'First story.' : undefined}
             testID="story-previous"
           >
-            <ChevronLeft size={18} color="#fff" />
+            <ChevronLeft size={19} strokeWidth={2.4} color={brand.paper} />
             <Text style={s.controlText}>Previous</Text>
           </Pressable>
           <Pressable
@@ -574,7 +583,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
             accessibilityLabel={userPaused ? 'Resume story' : 'Pause story'}
             testID="story-pause"
           >
-            {userPaused ? <Play size={18} color="#fff" /> : <Pause size={18} color="#fff" />}
+            {userPaused ? <Play size={19} strokeWidth={2.4} color={brand.paper} /> : <Pause size={19} strokeWidth={2.4} color={brand.paper} />}
             <Text style={s.controlText}>{userPaused ? 'Resume' : 'Pause'}</Text>
           </Pressable>
           <Pressable
@@ -586,32 +595,35 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
             testID="story-next"
           >
             <Text style={s.controlText}>Next</Text>
-            <ChevronRight size={18} color="#fff" />
+            <ChevronRight size={19} strokeWidth={2.4} color={brand.paper} />
           </Pressable>
         </View>
 
         {/* Footer */}
         {shownNotice ? <Text style={s.notice} accessibilityLiveRegion="polite">{shownNotice}</Text> : null}
         {isOwner ? (
-          <View style={[s.ownerRow, { marginBottom: insets.bottom + space.md }]}>
-            <Pressable style={s.viewersBtn} onPress={openViewers} accessibilityRole="button">
-              <Eye size={16} color="#fff" />
+          <View style={[s.ownerRow, sides, { paddingBottom: insets.bottom + space.md }]}>
+            <Pressable style={({ pressed }) => [s.viewersBtn, s.viewersMain, pressed && s.pressed]} onPress={openViewers} accessibilityRole="button">
+              <Eye size={19} strokeWidth={2.3} color={brand.ink} />
               <Text style={s.viewersBtnText}>Viewers</Text>
             </Pressable>
             {alreadySaved ? (
-              <Text style={s.viewersBtnText}>In your highlights</Text>
+              <View style={s.viewersBtn}>
+                <Bookmark size={19} strokeWidth={2.3} color={brand.accent} fill={brand.accent} />
+                <Text style={[s.viewersBtnText, s.onBlack]}>In your highlights</Text>
+              </View>
             ) : (
-              <Pressable style={s.viewersBtn} onPress={saveCurrentToHighlight} disabled={savingHighlight} testID="story-save-highlight" accessibilityRole="button" accessibilityLabel="Save to highlight" accessibilityState={{ busy: savingHighlight }}>
-                {savingHighlight ? <ActivityIndicator size="small" color="#fff" /> : <Bookmark size={16} color="#fff" />}
-                <Text style={s.viewersBtnText}>Save to highlight</Text>
+              <Pressable style={({ pressed }) => [s.viewersBtn, s.viewersSave, pressed && s.pressed]} onPress={saveCurrentToHighlight} disabled={savingHighlight} testID="story-save-highlight" accessibilityRole="button" accessibilityLabel="Save to highlight" accessibilityState={{ busy: savingHighlight }}>
+                {savingHighlight ? <ActivityIndicator size="small" color={brand.paper} /> : <Bookmark size={19} strokeWidth={2.3} color={brand.paper} />}
+                <Text style={[s.viewersBtnText, s.onBlack]}>Save to highlight</Text>
               </Pressable>
             )}
           </View>
         ) : (
-          <View style={[s.replyWrap, { marginBottom: insets.bottom + space.sm }]}>
+          <View style={[s.replyWrap, sides, { paddingBottom: insets.bottom + space.md }]}>
             <View style={s.reactRow}>
               {QUICK_REACTIONS.map((emoji) => (
-                <Pressable key={emoji} onPress={() => react(emoji)} testID={`story-react-${emoji}`} accessibilityRole="button" accessibilityLabel={`React ${emoji}`} hitSlop={6}>
+                <Pressable key={emoji} onPress={() => react(emoji)} testID={`story-react-${emoji}`} accessibilityRole="button" accessibilityLabel={`React ${emoji}`} hitSlop={6} style={({ pressed }) => [s.react, pressed && s.pressed]}>
                   <Text style={s.reactEmoji}>{emoji}</Text>
                 </Pressable>
               ))}
@@ -627,13 +639,13 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
                 onFocus={() => { if (token === seqRef.current) hold('reply', true); }}
                 onBlur={() => { if (token === seqRef.current) hold('reply', false); }}
                 placeholder="Reply…"
-                placeholderTextColor="rgba(255,255,255,0.6)"
+                placeholderTextColor={brand.onInk}
                 style={s.replyInput}
                 maxLength={1000}
                 accessibilityLabel="Reply to this story"
               />
-              <Pressable testID="story-reply-send" hitSlop={6} onPress={sendReply} disabled={replying || !replyText.trim()} style={[s.sendBtn, (replying || !replyText.trim()) && s.dim]} accessibilityRole="button" accessibilityLabel="Send reply" accessibilityState={{ busy: replying }}>
-                {replying ? <ActivityIndicator size="small" color="#fff" /> : <Send size={16} color="#fff" />}
+              <Pressable testID="story-reply-send" hitSlop={6} onPress={sendReply} disabled={replying || !replyText.trim()} style={[s.sendBtn, !replying && !replyText.trim() && s.sendOff]} accessibilityRole="button" accessibilityLabel="Send reply" accessibilityState={{ busy: replying }}>
+                {replying ? <ActivityIndicator size="small" color={brand.ink} /> : <ArrowUp size={23} strokeWidth={2.6} color={replyText.trim() ? brand.ink : brand.onInk} />}
               </Pressable>
             </View>
           </View>
@@ -643,22 +655,23 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
         {/* Viewers sheet */}
         {viewersOpen && (
           <Modal visible={viewersOpen} transparent animationType="slide" supportedOrientations={[...ORIENTATIONS]} onRequestClose={closeViewers} testID="story-viewers-modal">
-            <Pressable style={s.sheetOverlay} onPress={closeViewers} accessible={false} importantForAccessibility="no" />
+            <View style={sheet.room}>
+            <Pressable style={sheet.shade} onPress={closeViewers} accessible={false} importantForAccessibility="no" />
             <View
               testID="story-viewers-sheet"
-              style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}
+              style={[sheet.body, s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}
               accessibilityViewIsModal
               onAccessibilityEscape={closeViewers}
             >
-              <View style={s.sheetHandle} />
-              <View style={s.sheetHeader}>
-                <Text style={s.sheetTitle} accessibilityRole="header">Viewers</Text>
-                <Pressable onPress={closeViewers} hitSlop={12} style={s.iconBtn} accessibilityRole="button" accessibilityLabel="Close viewer list">
-                  <X size={20} color={color.mute} />
+              <View style={sheet.head}>
+                <Text style={sheet.title} accessibilityRole="header">Viewers</Text>
+                <Pressable onPress={closeViewers} hitSlop={12} style={({ pressed }) => [sheet.close, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel="Close viewer list">
+                  <X size={21} strokeWidth={2.3} color={brand.ink} />
                 </Pressable>
               </View>
+              <ScrollView style={s.sheetList} contentContainerStyle={s.sheetRoom}>
               {loadingViewers ? (
-                <ActivityIndicator color={color.deep} style={{ marginVertical: 24 }} />
+                <ActivityIndicator accessible accessibilityLabel="Loading viewers" color={brand.ink} style={{ marginVertical: 24 }} />
               ) : viewersError ? (
                 <>
                   <Text style={s.emptyText}>Viewers could not be loaded.</Text>
@@ -666,7 +679,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
                 </>
               ) : viewersHidden ? (
                 <View style={s.hiddenMsg}>
-                  <Users size={24} color={color.mute} />
+                  <EyeOff size={26} strokeWidth={2.2} color={brand.ink} />
                   <Text style={s.hiddenText}>Viewer list is hidden</Text>
                 </View>
               ) : viewers.length === 0 ? (
@@ -681,10 +694,10 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
                     onDismissBeforeNavigate={finish}
                     testID={`viewer-identity-${v.userId}`}
                   >
-                    <View style={s.viewerRow}>
-                      <View style={s.viewerAvatar} />
+                    <View style={people.row}>
+                      <AvatarImage uri={v.avatarUrl} user={{ name: primaryIdentityText({ name: v.name, handle: v.handle }) }} size={avatar.s44} />
                       <View style={s.viewerNameRow}>
-                        <Text style={s.viewerName}>{primaryIdentityText({ name: v.name, handle: v.handle })}</Text>
+                        <Text style={people.name}>{primaryIdentityText({ name: v.name, handle: v.handle })}</Text>
                         {v.verified ? <VerifiedStamp size="sm" /> : null}
                       </View>
                       <Text style={s.viewerTime}>{formatRelative(v.viewedAt)}</Text>
@@ -692,6 +705,8 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
                   </UserIdentityLink>
                 ))
               )}
+              </ScrollView>
+            </View>
             </View>
           </Modal>
         )}
@@ -712,49 +727,59 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
   );
 }
 
+/** Behind the bars and the name: white words read on any photo down to where it starts to clear. */
+const TOP_SHADE = ['rgba(20,20,22,0.74)', 'rgba(20,20,22,0.62)', 'rgba(20,20,22,0)'] as const;
+/** Behind the caption, the other way round. */
+const FOOT_SHADE = ['rgba(20,20,22,0)', 'rgba(20,20,22,0.64)', 'rgba(20,20,22,0.88)'] as const;
+
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000' },
-  progressRow: { flexDirection: 'row', gap: 4, paddingHorizontal: space.sm, paddingVertical: space.xs ?? 4 },
-  progressTrack: { flex: 1, height: 2, backgroundColor: 'rgba(255,255,255,0.4)', borderRadius: 1, overflow: 'hidden' },
-  progressFill: { height: '100%', backgroundColor: '#fff', borderRadius: 1 },
+  top: { zIndex: 2 },
+  topOver: { position: 'absolute', top: 0, left: 0, right: 0, paddingBottom: 34 },
+  progressRow: { flexDirection: 'row', gap: 4, paddingHorizontal: 14, paddingVertical: 4 },
+  progressTrack: { flex: 1, height: 3, backgroundColor: 'rgba(255,255,255,0.4)', borderRadius: 2, overflow: 'hidden' },
+  progressFill: { height: '100%', backgroundColor: brand.paper, borderRadius: 2 },
   progressFull: { width: '100%' },
   progressCurrent: { transformOrigin: 'left' },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.xs, paddingLeft: 14, paddingRight: 8, paddingVertical: 8 },
   headerAuthor: { flex: 1, minWidth: 0 },
-  authorRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  authorRow: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   authorText: { flexShrink: 1 },
-  avatar: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: 'rgba(255,255,255,0.2)' },
-  authorNameRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 4, flexWrap: 'wrap' },
-  authorName: { color: '#fff', fontWeight: '700', fontSize: 14, flexShrink: 1 },
-  timeAgo: { color: 'rgba(255,255,255,0.7)', fontSize: 11 },
-  iconBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  captionBg: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: space.lg, backgroundColor: 'rgba(0,0,0,0.4)' },
-  caption: { color: '#fff', fontSize: 15, lineHeight: 22 },
-  controls: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.xs },
-  controlBtn: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 44, minWidth: 44, paddingHorizontal: space.sm, flexShrink: 1 },
-  controlText: { color: '#fff', fontWeight: '600', fontSize: 14, flexShrink: 1 },
-  viewersBtn: { flexDirection: 'row', alignItems: 'center', gap: space.sm, justifyContent: 'center', paddingVertical: space.md },
-  viewersBtnText: { color: '#fff', fontWeight: '600', fontSize: 14 },
-  sheetOverlay: { flex: 1 },
-  sheet: { backgroundColor: color.paper, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: space.lg, minHeight: 200 },
-  sheetHandle: { width: 36, height: 4, backgroundColor: color.haze, borderRadius: 2, alignSelf: 'center', marginBottom: space.lg },
-  sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
-  sheetTitle: { ...t.heading, color: color.ink, flexShrink: 1 },
-  hiddenMsg: { alignItems: 'center', gap: space.sm, paddingVertical: space.xl },
-  hiddenText: { ...t.body, color: color.mute },
-  emptyText: { ...t.body, color: color.mute, textAlign: 'center', paddingVertical: space.xl },
-  viewerRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
-  viewerAvatar: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: color.haze },
-  viewerNameRow: { flex: 1, flexDirection: 'row' as const, alignItems: 'center' as const, gap: 3 },
-  viewerName: { flexShrink: 1, ...t.body, color: color.ink },
-  viewerTime: { ...t.small, color: color.mute },
-  notice: { color: '#fff', textAlign: 'center', fontSize: 13, paddingHorizontal: space.md, paddingVertical: space.xs },
-  ownerRow: { flexDirection: 'row', justifyContent: 'center', gap: space.xl },
-  replyWrap: { paddingHorizontal: space.md, gap: space.sm },
+  authorNameRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 5, flexWrap: 'wrap' },
+  authorName: { fontSize: 17, lineHeight: 21, fontWeight: '800', letterSpacing: -0.4, color: brand.paper, flexShrink: 1 },
+  timeAgo: { fontSize: 14, lineHeight: 18, fontWeight: '600', letterSpacing: -0.1, color: brand.paper },
+  iconBtn: { minWidth: 46, minHeight: 46, alignItems: 'center', justifyContent: 'center' },
+  // The controls lie below the picture, never on it: they cannot cover a face.
+  media: { flex: 1, overflow: 'hidden', borderBottomLeftRadius: corner.card, borderBottomRightRadius: corner.card, backgroundColor: brand.ink },
+  photo: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' }, // of the room above the controls, not of the window
+  captionBg: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 20, paddingTop: 64, paddingBottom: 22 },
+  caption: { fontSize: 21, lineHeight: 27, fontWeight: '700', letterSpacing: -0.5, color: brand.paper },
+  controls: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4 },
+  controlBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 46, minWidth: 46, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: brand.dark, flexGrow: 1, flexShrink: 1 },
+  controlText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.paper, flexShrink: 1 },
+  viewersBtn: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center', minHeight: 54, borderRadius: radius.pill, paddingHorizontal: 20, paddingVertical: 12 },
+  viewersMain: { backgroundColor: brand.orange },
+  viewersSave: { backgroundColor: brand.dark },
+  viewersBtnText: { ...voice.button, color: brand.ink, flexShrink: 1 },
+  onBlack: { color: brand.paper },
+  sheet: { minHeight: 240, maxHeight: '80%' },
+  sheetList: { flexGrow: 0, flexShrink: 1 },
+  sheetRoom: { paddingHorizontal: 20, paddingBottom: 8 },
+  hiddenMsg: { gap: 14, paddingVertical: 18 },
+  hiddenText: { ...voice.card, color: brand.ink },
+  emptyText: { ...voice.card, color: brand.ink, paddingVertical: 18 },
+  viewerNameRow: { flex: 1, flexDirection: 'row' as const, alignItems: 'center' as const, gap: 4 },
+  viewerTime: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: brand.secondary },
+  notice: { color: brand.paper, textAlign: 'center', fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, paddingHorizontal: 20, paddingVertical: 8 },
+  ownerRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, paddingHorizontal: 14, paddingTop: 6 },
+  replyWrap: { paddingHorizontal: 14, gap: 6 },
   reactRow: { flexDirection: 'row', justifyContent: 'space-around' },
-  reactEmoji: { fontSize: 26 },
-  replyRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  replyInput: { flex: 1, borderWidth: 1, borderColor: 'rgba(255,255,255,0.5)', borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: space.sm, color: '#fff', fontSize: 15 },
-  sendBtn: { padding: space.sm },
+  react: { minWidth: 46, minHeight: 46, alignItems: 'center', justifyContent: 'center' },
+  reactEmoji: { fontSize: 28 },
+  replyRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  replyInput: { flex: 1, minHeight: 52, backgroundColor: brand.dark, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.5)', borderRadius: radius.pill, paddingHorizontal: 20, paddingVertical: 12, color: brand.paper, fontSize: 17, letterSpacing: -0.3 },
+  sendBtn: { width: avatar.s52, height: avatar.s52, borderRadius: avatar.s52 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.orange },
+  sendOff: { backgroundColor: brand.dark },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
   dim: { opacity: 0.5 },
 });

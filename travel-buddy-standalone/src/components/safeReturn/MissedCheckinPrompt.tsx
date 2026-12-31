@@ -10,9 +10,9 @@
  * Level 3: Open Emergency Help sheet.
  */
 import React, { useState } from 'react';
-import { View, Text, Platform, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
-import { Shield, Clock, AlertCircle } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { View, Text, Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { Shield, Clock, AlertCircle, Check, MapPin, PhoneCall } from 'lucide-react-native';
+import { brand, corner } from '../../theme/brand.ts';
 import { confirmSafe, extendTimer, type SafeReturnSession } from '../../services/safeReturn.ts';
 import { captureMessagingLogin } from '../../services/messagingOwnerRequest.ts';
 import { forgetShareStarts } from '../../services/safeReturnShareReceipt.ts';
@@ -26,6 +26,7 @@ import { useOneAtATime } from '../../hooks/useOneAtATime.ts';
 import { useOnScreen } from '../../hooks/useIsOnScreen.ts';
 import { EmergencyHelp } from './EmergencyHelpSheet.tsx';
 import { AboveSheets } from '../AboveSheets.tsx';
+import { SafetyButton, safety } from './safetyKit.tsx';
 
 interface Props {
   visible: boolean;
@@ -129,75 +130,44 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
       <AboveSheets visible={visible} transparent animationType="fade" onRequestClose={showEmergency ? closeEmergency : onDismiss}>
         {showEmergency ? <EmergencyHelp onClose={closeEmergency} tripId={session.tripId} onShareLocation={onShareLocation} /> : <View style={styles.overlay}>
           <View style={styles.sheet}>
-            {/* Icon */}
-            <View style={styles.iconWrap}>
-              <AlertCircle size={36} color="#F5A623" />
+            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            <View style={styles.top}>
+              <AlertCircle size={36} strokeWidth={2.3} color={brand.ink} />
+              <Text accessibilityRole="header" style={safety.headline}>We couldn't confirm you're safe</Text>
+              <Text style={styles.sub}>
+                {arrive ? 'Your return time to the airport has passed. When you are back there, tell us below.'
+                  : "Your Safe Return timer has expired. Please let us know you're okay, or use one of the options below."}
+              </Text>
             </View>
 
-            <Text style={styles.headline}>We couldn't confirm you're safe</Text>
-            <Text style={styles.sub}>
-              {arrive ? 'Your return time to the airport has passed. When you are back there, tell us below.'
-                : "Your Safe Return timer has expired. Please let us know you're okay, or use one of the options below."}
-            </Text>
-
+            <View style={styles.actions}>
             {/* Level 0+ actions */}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={closeLabel}
-              accessibilityState={{ busy: Boolean(loading === 'safe') }}
-              style={[styles.btn, styles.btnPrimary, loading === 'safe' && styles.btnDisabled]}
-              onPress={() => submit('safe')}
-              disabled={!!loading}
-            >
-              {loading === 'safe'
-                ? <ActivityIndicator color="#fff" />
-                : <Text style={styles.btnPrimaryText}>✓  {closeLabel}</Text>
-              }
-            </Pressable>
+            <SafetyButton tone="ink" icon={Check} label={closeLabel} busy={loading === 'safe'} disabled={!!loading} style={styles.first} textStyle={styles.firstText} onPress={() => submit('safe')} />
 
-            {layoverRule(session) === 'none' ? <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Extend 15 minutes"
-              accessibilityState={{ busy: Boolean(loading === 'extend') }}
-              style={[styles.btn, styles.btnSecondary, loading === 'extend' && styles.btnDisabled]}
-              onPress={() => submit('extend')}
-              disabled={!!loading}
-            >
-              {loading === 'extend'
-                ? <ActivityIndicator color={color.ink} />
-                : <>
-                    <Clock size={15} color={color.ink} />
-                    <Text style={styles.btnSecondaryText}>Extend 15 minutes</Text>
-                  </>
-              }
-            </Pressable> : <LayoverNote session={session} disabled={!!loading} onOpenLayover={(path) => closeThenNavigate(onDismiss, path)} />}
+            {layoverRule(session) === 'none' ? <SafetyButton tone="soft" icon={Clock} label="Extend 15 minutes" busy={loading === 'extend'} disabled={!!loading} onPress={() => submit('extend')} />
+              : <LayoverNote session={session} disabled={!!loading} onOpenLayover={(path) => closeThenNavigate(onDismiss, path)} />}
 
             {/* Level 1+: Alert Trusted Circle */}
             {session.escalationLevel >= 1 && session.trustedCircleEnabled && onAlertContacts && ( // no handler = no button: an alert that goes nowhere is worse than none
-              <Pressable accessibilityRole="button" style={[styles.btn, styles.btnSecondary]} onPress={() => { onAlertContacts(); onDismiss(); }}>
-                <Shield size={15} color={color.ink} />
-                <Text style={styles.btnSecondaryText}>Alert my Trusted Circle</Text>
-              </Pressable>
+              <SafetyButton tone="soft" icon={Shield} label="Alert my Trusted Circle" onPress={() => { onAlertContacts(); onDismiss(); }} />
             )}
 
             {/* Level 2+: Share location */}
             {session.escalationLevel >= 2 && session.liveShareEnabled && onShareLocation && (
-              <Pressable accessibilityRole="button" style={[styles.btn, styles.btnSecondary]} onPress={() => { onShareLocation(); onDismiss(); }}>
-                <Text style={styles.btnSecondaryText}>Share my approximate location</Text>
-              </Pressable>
+              <SafetyButton tone="soft" icon={MapPin} label="Share my approximate location" onPress={() => { onShareLocation(); onDismiss(); }} />
             )}
 
             {/* Level 3+: Emergency help */}
             {session.escalationLevel >= 3 && (
-              <Pressable accessibilityRole="button" style={[styles.btn, styles.btnEmergency]} onPress={() => setShowEmergency(true)}>
-                <Text style={styles.btnEmergencyText}>Emergency Help</Text>
-              </Pressable>
+              <SafetyButton tone="emergency" icon={PhoneCall} label="Emergency Help" onPress={() => setShowEmergency(true)} />
             )}
 
             {/* Dismiss */}
-            <Pressable accessibilityRole="button" style={styles.dismissLink} onPress={onDismiss}>
+            <Pressable accessibilityRole="button" style={({ pressed }) => [styles.dismissLink, pressed && safety.pressed]} onPress={onDismiss}>
               <Text style={styles.dismissText}>Dismiss for now</Text>
             </Pressable>
+            </View>
+            </ScrollView>
           </View>
         </View>}
       </AboveSheets>
@@ -205,30 +175,14 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1, backgroundColor: 'rgba(0,0,0,0.5)',
-    alignItems: 'center', justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: color.paper, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg,
-    padding: space.xl, width: '100%', gap: space.sm, paddingBottom: 40,
-  },
-  iconWrap: { alignItems: 'center', marginBottom: space.sm },
-  headline: { ...t.bodyStrong, color: color.ink, fontSize: 18, textAlign: 'center' },
-  sub: { ...t.body, color: color.mute, fontSize: 14, textAlign: 'center', lineHeight: 20 },
-  btn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: space.sm, borderRadius: radius.md, padding: space.lg, marginTop: space.sm,
-  },
-  btnPrimary: { backgroundColor: color.success },
-  btnPrimaryText: { ...t.bodyStrong, color: '#fff', fontSize: 16 },
-  btnSecondary: {
-    backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze,
-  },
-  btnSecondaryText: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  btnEmergency: { backgroundColor: '#FFF0EE', borderWidth: 1, borderColor: color.signal },
-  btnEmergencyText: { ...t.bodyStrong, color: color.signal, fontSize: 14 },
-  btnDisabled: { opacity: 0.5 },
-  dismissLink: { alignItems: 'center', paddingVertical: space.md },
-  dismissText: { ...t.small, color: color.mute, fontSize: 12 },
+  overlay: { flex: 1, backgroundColor: 'rgba(20,20,22,0.7)', alignItems: 'center', justifyContent: 'flex-end' },
+  sheet: { width: '100%', maxWidth: 560, maxHeight: '94%', backgroundColor: brand.paper, borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card, overflow: 'hidden' },
+  content: { paddingBottom: 34 },
+  top: { backgroundColor: brand.orange, paddingHorizontal: 22, paddingTop: 26, paddingBottom: 24, gap: 12 },
+  sub: { ...StyleSheet.flatten(safety.body), fontWeight: '600' },
+  actions: { paddingHorizontal: 20, paddingTop: 20, gap: 10 },
+  first: { minHeight: 66, borderRadius: 33 },
+  firstText: { fontSize: 20, lineHeight: 25 },
+  dismissLink: { alignItems: 'center', justifyContent: 'center', minHeight: 48, paddingVertical: 12 },
+  dismissText: { ...StyleSheet.flatten(safety.strong), fontSize: 16 },
 });

@@ -45,7 +45,10 @@ import {
 } from 'react-native';
 import { Clock, History, Radio, TrendingUp } from 'lucide-react-native';
 
-import { color, radius, space, dot } from '../../theme/tokens.ts';
+import { color, radius, dot, maxTextScale } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
+import { mapChrome } from '../../theme/mapChrome.ts';
+import { MAP_EDGE, mapInk } from './mapLook.ts';
 import type { ConfidenceState } from '../../types/mapObjects.ts';
 import {
   PRIMARY_OFFSETS,
@@ -61,6 +64,7 @@ import {
   type TimeOffset,
 } from '../../features/map/time/timeMachine.ts';
 import { CityTimeline } from './CityTimeline.tsx';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
 // ── Per-mode treatment (§15: "unmistakably different") ────────────────────────
 
@@ -77,18 +81,18 @@ interface ModeSkin {
 
 const SKIN: Record<TemporalMode, ModeSkin> = {
   now: {
-    cardBg: 'rgba(17,17,15,0.92)',
-    cardBorder: 'rgba(250,249,246,0.14)',
+    cardBg: mapChrome.surface,
+    cardBorder: mapChrome.hairlineStrong,
     borderStyle: 'solid',
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     accent: color.signal,
     chipSelectedBg: color.signal,
     chipSelectedBorderStyle: 'solid',
-    chipSelectedText: color.onInk,
+    chipSelectedText: brand.ink,
   },
   forecast: {
     // Warm ground + dashed edge — the §6 "predicted state / forecast zone" language.
-    cardBg: 'rgba(38,28,10,0.94)',
+    cardBg: '#261C0A',
     cardBorder: color.warn,
     borderStyle: 'dashed',
     borderWidth: 1.5,
@@ -99,8 +103,8 @@ const SKIN: Record<TemporalMode, ModeSkin> = {
   },
   historical: {
     // Desaturated, receded — reads as past, not as present.
-    cardBg: 'rgba(20,22,24,0.94)',
-    cardBorder: 'rgba(250,249,246,0.22)',
+    cardBg: '#1B1F23',
+    cardBorder: '#5F6872',
     borderStyle: 'solid',
     borderWidth: 1.5,
     accent: '#9BB4BD',
@@ -110,8 +114,8 @@ const SKIN: Record<TemporalMode, ModeSkin> = {
   },
 };
 
-const CHIP_IDLE_BG = 'rgba(250,249,246,0.07)';
-const CHIP_IDLE_BORDER = 'rgba(250,249,246,0.12)';
+const CHIP_IDLE_BG = 'rgba(242,245,247,0.10)';
+const CHIP_IDLE_BORDER = 'transparent';
 
 export interface TimeMachineControlProps {
   /** The control's current position. */
@@ -237,7 +241,7 @@ function OffsetChip({
       onPress={() => onPress(offset)}
       hitSlop={6}
       accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityState={{ selected }} {...webState({ selected })}
       accessibilityLabel={`Show ${label}`}
       style={({ pressed }) => [
         emphasis === 'primary' ? s.chip : s.chipSmall,
@@ -252,9 +256,9 @@ function OffsetChip({
       <Text
         style={[
           emphasis === 'primary' ? s.chipText : s.chipTextSmall,
-          { color: selected ? skin.chipSelectedText : color.onInkMute },
+          { color: selected ? skin.chipSelectedText : mapInk.words },
         ]}
-        numberOfLines={1}
+        numberOfLines={1} maxFontSizeMultiplier={emphasis === 'primary' ? maxTextScale.tight : maxTextScale.control}
       >
         {label}
       </Text>
@@ -280,9 +284,9 @@ function StatusStrip({
   if (mode === 'now') {
     return (
       <View style={[s.status, { borderLeftColor: skin.accent }]}>
-        <Radio size={13} color={skin.accent} />
+        <Radio size={18} color={skin.accent} strokeWidth={2.3} />
         <View style={s.statusTextWrap}>
-          <Text style={[s.statusTitle, { color: color.onInk }]} numberOfLines={1}>
+          <Text style={[s.statusTitle, { color: mapInk.words }]}>
             Live · observed now
           </Text>
         </View>
@@ -294,16 +298,16 @@ function StatusStrip({
   if (mode === 'historical') {
     return (
       <View style={[s.status, s.statusHistorical, { borderLeftColor: skin.accent }]}>
-        <History size={13} color={skin.accent} />
+        <History size={18} color={skin.accent} strokeWidth={2.3} />
         <View style={s.statusTextWrap}>
-          <Text style={[s.statusTitle, { color: skin.chipSelectedText }]} numberOfLines={1}>
+          <Text style={[s.statusTitle, { color: skin.chipSelectedText }]}>
             {`Historical · ${offsetTitle}`}
           </Text>
-          <Text style={s.statusSub} numberOfLines={1}>
-            {`Observed ${atLabel} — not the current state`}
+          <Text style={s.statusSub}>
+            {`Observed ${atLabel}, not the current state`}
           </Text>
         </View>
-        <Clock size={13} color={color.faint} />
+        <Clock size={18} color={mapInk.quiet} strokeWidth={2.3} />
       </View>
     );
   }
@@ -319,15 +323,15 @@ function StatusStrip({
         { borderLeftColor: skin.accent, borderColor: skin.accent },
       ]}
     >
-      <TrendingUp size={13} color={skin.accent} />
+      <TrendingUp size={18} color={skin.accent} strokeWidth={2.3} />
       <View style={s.statusTextWrap}>
-        <Text style={[s.statusTitle, { color: skin.chipSelectedText }]} numberOfLines={1}>
+        <Text style={[s.statusTitle, { color: skin.chipSelectedText }]}>
           {forecastConfidence
             ? forecastBadgeLabel(forecastConfidence)
             : 'Forecast · confidence unavailable'}
         </Text>
-        <Text style={s.statusSub} numberOfLines={1}>
-          {`Predicted for ${atLabel} — not observed`}
+        <Text style={s.statusSub}>
+          {`Predicted for ${atLabel}, not observed`}
         </Text>
       </View>
     </View>
@@ -337,96 +341,24 @@ function StatusStrip({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  card: {
-    borderRadius: radius.lg,
-    padding: space.sm,
-    gap: space.sm,
-    shadowColor: '#000',
-    shadowOpacity: 0.35,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 10,
-  },
-  primaryRow: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  secondaryRow: {
-    flexDirection: 'row',
-    gap: 6,
-    paddingRight: 2,
-  },
-  chip: {
-    flex: 1,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.md,
-    borderWidth: 1.5,
-    paddingHorizontal: 6,
-  },
-  chipSmall: {
-    minHeight: 34,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
-    paddingHorizontal: 12,
-  },
-  chipText: {
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '800',
-    letterSpacing: 0.4,
-  },
-  chipTextSmall: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-  },
+  card: { borderRadius: corner.card, marginHorizontal: MAP_EDGE, padding: 9, gap: 8, ...mapChrome.float },
+  primaryRow: { flexDirection: 'row', gap: 6 },
+  secondaryRow: { flexDirection: 'row', gap: 6, paddingRight: 2 },
+  chip: { flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill, borderWidth: 1.5, paddingHorizontal: 4 },
+  chipSmall: { minHeight: 38, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill, borderWidth: 1.5, paddingHorizontal: 15 },
+  chipText: { fontSize: 16, lineHeight: 21, fontWeight: '800', letterSpacing: -0.4 },
+  chipTextSmall: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25 },
   status: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderLeftWidth: 3,
-    borderRadius: radius.sm,
-    paddingVertical: 7,
-    paddingHorizontal: 9,
-    backgroundColor: 'rgba(250,249,246,0.05)',
+    flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, borderLeftWidth: 4, borderRadius: 18,
+    paddingVertical: 8, paddingHorizontal: 13, backgroundColor: 'rgba(242,245,247,0.07)',
   },
-  statusForecast: {
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    backgroundColor: 'rgba(200,133,26,0.10)',
-  },
-  statusHistorical: {
-    backgroundColor: 'rgba(155,180,189,0.09)',
-  },
-  statusTextWrap: {
-    flex: 1,
-    gap: 1,
-  },
-  statusTitle: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-  },
-  statusSub: {
-    fontSize: 11,
-    lineHeight: 14,
-    fontWeight: '500',
-    color: color.onInkMute,
-  },
-  liveDot: {
-    width: dot.s7,
-    height: dot.s7,
-    borderRadius: dot.s7 / 2,
-  },
-  timeline: {
-    marginTop: 2,
-  },
+  statusForecast: { borderWidth: 1.5, borderStyle: 'dashed', backgroundColor: 'rgba(200,133,26,0.12)' },
+  statusHistorical: { backgroundColor: 'rgba(155,180,189,0.12)' },
+  statusTextWrap: { flex: 1 },
+  statusTitle: { fontSize: 15, lineHeight: 20, fontWeight: '800', letterSpacing: -0.3 },
+  statusSub: { fontSize: 14, lineHeight: 18, letterSpacing: -0.1, color: mapInk.quiet },
+  liveDot: { width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2 },
+  timeline: { marginTop: 2, paddingHorizontal: 4 },
 });
 
 export default TimeMachineControl;

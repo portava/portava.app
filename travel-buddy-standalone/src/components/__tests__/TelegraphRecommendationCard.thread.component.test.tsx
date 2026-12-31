@@ -130,7 +130,7 @@ it('W1 a recommendation that could not be kept is not called saved', async () =>
   const view = await thread();
   await fireEvent.press(view.getByRole('button', { name: 'Save My Khe beach' }));
   await act(async () => {});
-  expect(alertSpy.mock.calls.map((call) => call[0])).toEqual(['Error']);
+  expect(alertSpy.mock.calls.map((call) => call[0])).toEqual(['There was a problem']);
 });
 
 it('W2 Not interested records and removes only the pressed recommendation', async () => {
@@ -150,7 +150,7 @@ it('W3 Share opens one sheet, for the pressed recommendation', async () => {
   await fireEvent.press(share);
   await fireEvent.press(share);
   expect(jest.mocked(sendFeedback).mock.calls).toEqual([['rec-beach', 'beach', 'share']]);
-  expect(shareSpy.mock.calls).toEqual([[{ message: 'My Khe beach — Why My Khe beach' }]]);
+  expect(shareSpy.mock.calls).toEqual([[{ message: 'My Khe beach\nWhy My Khe beach' }]]);
 });
 
 it('W4 Add to Trip opens the picker with the pressed recommendation', async () => {

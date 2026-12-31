@@ -11,22 +11,15 @@ import React from 'react';
 import {
   View, Text, Pressable, ScrollView, StyleSheet,
 } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
-import { ShieldCheck, CheckCircle2, Circle, AlertTriangle, X } from 'lucide-react-native';
+import { AlertTriangle, Check, X } from 'lucide-react-native';
 import type { TrustScoreBreakdown, TrustScoreFactor } from '../../types/models.ts';
-import { PP } from '../../theme/passportTokens.ts';
-import { radius, space } from '../../theme/tokens.ts';
+import { brand, corner, displayText, voice } from '../../theme/brand.ts';
+import { avatar, icon } from '../../theme/tokens.ts';
 import { BASIS_NOTE } from '../../features/passport/useTrustProjection.ts';
 
-const TEAL = '#0D9B6F';
-const TEAL_DIM = 'rgba(13,155,111,0.18)';
-const TEAL_BG = 'rgba(13,155,111,0.08)';
-const RED = '#EF4444';
-const RED_BG = 'rgba(239,68,68,0.09)';
-const INK = '#1C1C1A';
-const MUTED = '#8A7E6E';
-const CREAM = '#F5F0E8';
-const SURFACE = '#FAF9F6';
-const DIVIDER = 'rgba(28,28,26,0.08)';
+/** The two states a factor can be in beside "not yet": reached, and taken away. */
+const REACHED = '#2E7D5B';
+const TAKEN = '#B3261E';
 
 interface Props {
   visible: boolean;
@@ -41,23 +34,20 @@ function FactorRow({ factor }: { factor: TrustScoreFactor }) {
   const isEarned = factor.points !== 0;
   const isMaxed = factor.maxed;
 
-  const accentColor = isPenalty ? RED : isMaxed ? TEAL : MUTED;
-  const bgColor = isPenalty ? RED_BG : isMaxed ? TEAL_BG : 'transparent';
+  const accentColor = isPenalty ? TAKEN : isMaxed ? REACHED : brand.ink;
 
   return (
-    <View style={[fr.row, { backgroundColor: bgColor }]}>
-      <View style={fr.iconCol}>
+    <View style={fr.row}>
+      <View style={[fr.mark, isPenalty ? fr.markTaken : isMaxed && fr.markReached]}>
         {isPenalty ? (
-          <AlertTriangle size={17} color={RED} strokeWidth={2} />
+          <AlertTriangle size={14} color={brand.paper} strokeWidth={2.4} />
         ) : isMaxed ? (
-          <CheckCircle2 size={17} color={TEAL} strokeWidth={2} />
-        ) : (
-          <Circle size={17} color={MUTED} strokeWidth={1.5} />
-        )}
+          <Check size={15} color={brand.paper} strokeWidth={3} />
+        ) : null}
       </View>
 
       <View style={fr.body}>
-        <Text style={[fr.label, { color: isEarned || isPenalty ? INK : MUTED }]}>
+        <Text style={[fr.label, !(isEarned || isPenalty) && fr.labelOpen]}>
           {factor.label}
         </Text>
         {factor.hint ? (
@@ -134,28 +124,26 @@ export function TrustScoreInfoSheet({ visible, onClose, score, label, breakdown 
     >
       <Pressable accessible={false} style={s.backdrop} onPress={onClose} testID="trust-sheet-backdrop" />
       <View style={s.sheet}>
-        {/* Handle bar */}
-        <View style={s.handle} />
-
-        {/* Header */}
-        <View style={s.header}>
-          <View style={s.headerLeft}>
-            <ShieldCheck size={20} color={TEAL} strokeWidth={2} />
-            <Text style={s.title}>Trust Score</Text>
+        <View style={s.cover}>
+          <View style={s.handle} />
+          <View style={s.header}>
+            <Text style={s.title} accessibilityRole="header">Trust Score</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close trust score information" onPress={onClose} hitSlop={12} style={({ pressed }) => [s.closeBtn, pressed && s.pressed]} testID="trust-sheet-close">
+              <X size={21} color={brand.ink} strokeWidth={2.4} />
+            </Pressable>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close trust score information" onPress={onClose} hitSlop={12} style={s.closeBtn} testID="trust-sheet-close">
-            <X size={18} color={MUTED} strokeWidth={2} />
-          </Pressable>
+
+          {/* Current score */}
+          {score != null ? (
+            <View style={s.scoreRow}>
+              <Text style={[displayText(88), s.scoreNum]} maxFontSizeMultiplier={1.3}>{Math.round(score)}</Text>
+              <View style={s.scoreText}>
+                <Text style={s.scoreDenom}>/ 100</Text>
+                {label ? <Text style={s.scoreLabel}>{label}</Text> : null}
+              </View>
+            </View>
+          ) : null}
         </View>
-
-        {/* Current score pill */}
-        {score != null ? (
-          <View style={s.scorePill}>
-            <Text style={s.scoreNum}>{Math.round(score)}</Text>
-            <Text style={s.scoreDenom}> / 100</Text>
-            {label ? <Text style={s.scoreLabel}> · {label}</Text> : null}
-          </View>
-        ) : null}
 
         <ScrollView
           style={s.scroll}
@@ -164,7 +152,7 @@ export function TrustScoreInfoSheet({ visible, onClose, score, label, breakdown 
         >
           {breakdown ? (
             <>
-              <Text style={s.sectionTitle}>HOW YOUR SCORE IS CALCULATED</Text>
+              <Text style={s.sectionTitle} accessibilityRole="header">How your score is calculated</Text>
               <View style={s.factorsCard}>
                 {breakdown.factors.map((f, i) => (
                   <View key={f.key}>
@@ -179,13 +167,13 @@ export function TrustScoreInfoSheet({ visible, onClose, score, label, breakdown 
             </>
           ) : (
             <>
-              <Text style={s.sectionTitle}>HOW IT WORKS</Text>
+              <Text style={s.sectionTitle} accessibilityRole="header">How it works</Text>
               <Text style={s.bodyText}>
-                Your Trust Score (0–100) reflects your overall standing in the Rumazi community.
+                Your Trust Score (0 to 100) reflects your overall standing in the Rumazi community.
                 It is calculated from ID verification, passport stamps, account age, buddy reviews,
                 and safety history.
               </Text>
-              <Text style={[s.sectionTitle, { marginTop: 20 }]}>WHAT A STANDING RESTS ON</Text>
+              <Text style={[s.sectionTitle, s.sectionNext]}>What a standing rests on</Text>
               <Text style={s.bodyText}>
                 Each area of your Passport carries the standing Rumazi measured for it. Where a
                 standing is not a direct measurement, the Passport says so beside the word:
@@ -207,169 +195,43 @@ export function TrustScoreInfoSheet({ visible, onClose, score, label, breakdown 
 // ─── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
-  sheet: {
-    backgroundColor: SURFACE,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingBottom: 40,
-    maxHeight: '80%',
-  },
-  handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: DIVIDER,
-    alignSelf: 'center',
-    marginTop: 10,
-    marginBottom: 4,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: DIVIDER,
-  },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  title: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: INK,
-    letterSpacing: -0.2,
-  },
-  closeBtn: {
-    padding: 4,
-  },
-  scorePill: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    alignSelf: 'center',
-    backgroundColor: TEAL_BG,
-    borderRadius: 100,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    marginVertical: 14,
-    borderWidth: 1,
-    borderColor: TEAL_DIM,
-  },
-  scoreNum: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: TEAL,
-    fontFamily: 'Courier',
-  },
-  scoreDenom: {
-    fontSize: 14,
-    color: MUTED,
-    fontFamily: 'Courier',
-  },
-  scoreLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: TEAL,
-  },
-  scroll: {
-    flexShrink: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 24,
-  },
-  sectionTitle: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    color: MUTED,
-    marginBottom: 10,
-    marginTop: 4,
-  },
-  factorsCard: {
-    backgroundColor: '#fff',
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: DIVIDER,
-    overflow: 'hidden',
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: DIVIDER,
-    marginLeft: 44,
-  },
-  footerNote: {
-    fontSize: 11,
-    color: MUTED,
-    marginTop: 14,
-    lineHeight: 16,
-  },
-  bodyText: {
-    fontSize: 13,
-    color: INK,
-    lineHeight: 19,
-  },
+  backdrop: { flex: 1, backgroundColor: 'rgba(20,20,22,0.55)' },
+  sheet: { backgroundColor: brand.paper, borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card, paddingBottom: 24, maxHeight: '86%', overflow: 'hidden' },
+  cover: { backgroundColor: brand.ink, paddingTop: 10, paddingBottom: 18, paddingLeft: 22, paddingRight: 16 },
+  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#74747C', alignSelf: 'center', marginBottom: 14 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  title: { ...voice.section, color: brand.paper, flex: 1 },
+  closeBtn: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: brand.paper, alignItems: 'center', justifyContent: 'center' },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.975 }] },
+  scoreRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
+  scoreNum: { color: brand.orange, fontVariant: ['tabular-nums'] },
+  scoreText: { flex: 1, paddingBottom: 12, gap: 1 },
+  scoreDenom: { ...voice.button, color: brand.onInk },
+  scoreLabel: { ...voice.card, color: brand.paper },
+  scroll: { flexShrink: 1 },
+  scrollContent: { paddingHorizontal: 22, paddingTop: 24, paddingBottom: 24 },
+  sectionTitle: { ...voice.card, color: brand.ink, marginBottom: 8 },
+  sectionNext: { marginTop: 28 },
+  factorsCard: {},
+  divider: { height: 1, backgroundColor: brand.line },
+  footerNote: { fontSize: 14, lineHeight: 20, letterSpacing: -0.15, color: brand.secondary, marginTop: 18 },
+  bodyText: { fontSize: 16, lineHeight: 23, letterSpacing: -0.25, color: brand.ink },
 });
 
 const fr = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 10,
-  },
-  iconCol: {
-    width: 20,
-    marginTop: 2,
-    alignItems: 'center',
-  },
-  body: {
-    flex: 1,
-    gap: 3,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
-    lineHeight: 18,
-  },
-  hint: {
-    fontSize: 12,
-    color: MUTED,
-    lineHeight: 16,
-  },
-  points: {
-    fontSize: 13,
-    fontWeight: '700',
-    fontFamily: 'Courier',
-    minWidth: 52,
-    textAlign: 'right',
-    marginTop: 2,
-  },
+  row: { flexDirection: 'row', alignItems: 'flex-start', paddingVertical: 14, gap: 14 },
+  mark: { width: icon.s24, height: icon.s24, borderRadius: icon.s24 / 2, borderWidth: 2, borderColor: brand.secondary, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center' },
+  markReached: { backgroundColor: REACHED, borderColor: REACHED, borderStyle: 'solid' },
+  markTaken: { backgroundColor: TAKEN, borderColor: TAKEN, borderStyle: 'solid' },
+  body: { flex: 1, gap: 3 },
+  label: { ...voice.button, fontSize: 17, lineHeight: 22, color: brand.ink },
+  labelOpen: { color: brand.secondary },
+  hint: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: brand.secondary },
+  points: { ...voice.button, lineHeight: 22, fontVariant: ['tabular-nums'], textAlign: 'right' },
 });
 
 const bg = StyleSheet.create({
-  wrap: {
-    backgroundColor: '#fff',
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: DIVIDER,
-    overflow: 'hidden',
-  },
-  row: {
-    paddingHorizontal: 16,
-    paddingVertical: 11,
-  },
-  line: {
-    fontSize: 13,
-    color: INK,
-    lineHeight: 18,
-  },
+  wrap: {},
+  row: { paddingVertical: 14 },
+  line: { ...voice.button, lineHeight: 22, color: brand.ink },
 });

@@ -13,5 +13,5 @@ import React from 'react';
 import IntelObservabilityDashboard from '../../src/components/IntelObservabilityDashboard';
 
 export default function IntelTruthHealthScreen() {
-  return <IntelObservabilityDashboard section="truth_health" title="Intel Truth Health" />;
+  return <IntelObservabilityDashboard section="truth_health" title="Intel truth health" />;
 }

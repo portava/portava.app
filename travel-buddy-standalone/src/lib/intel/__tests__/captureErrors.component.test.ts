@@ -25,7 +25,12 @@ describe('intelWriteErrorCopy', () => {
     for (const f of [{ code: 'db_error' }, { error: 'network_error' }, {}]) {
       const c = intelWriteErrorCopy(f, 'record');
       expect(c.retryable).toBe(true);
-      expect(c.message).toBe('Couldn’t record — tap to try again.');
+      expect(c.message).toBe('This could not be saved. Tap to try again.');
     }
+  });
+  it('does not say that something was not sent when nobody knows', () => {
+    const c = intelWriteErrorCopy({ error: 'Request timed out. Try again.', unconfirmed: true }, 'send');
+    expect(c).toEqual({ message: 'We could not confirm this. Check your connection, then tap to try again.', retryable: true });
+    expect(intelWriteErrorCopy({ code: 'feature_disabled', unconfirmed: true }, 'send').message).toMatch(/turned off/); // what the server did say counts more
   });
 });

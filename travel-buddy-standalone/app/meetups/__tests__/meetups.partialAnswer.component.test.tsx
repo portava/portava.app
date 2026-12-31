@@ -235,7 +235,7 @@ describe('Meetups list — the hour is the one the people chose', () => {
     answers(list({ Dinner: '2031-05-10T19:30:00+00:00' }), rows());
     await open();
     const start = new Date(2031, 4, 10, 19, 30);
-    expect(screen.getByText(`${start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`)).toBeTruthy();
+    expect(screen.getByText(`${start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`)).toBeTruthy();
   });
 
   it('decides what is upcoming and what is past', async () => {

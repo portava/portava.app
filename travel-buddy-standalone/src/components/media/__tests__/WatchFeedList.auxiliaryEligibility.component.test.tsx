@@ -249,6 +249,24 @@ it('preserves a manual tap pause across focus restoration without admitting auxi
   expect(mockSounds).toHaveLength(0);
 });
 
+it('captions stay while the video is paused by hand, so that they can be read, and go when the page is left', async () => {
+  const view = await render(<WatchFeedList {...feedProps} />);
+  await fireEvent.press(await view.findByLabelText('Show timed captions'));
+  await act(async () => { mockNativeStatus(playingStatus); });
+  await waitFor(() => expect(view.getByText('Synthetic caption')).toBeTruthy());
+  await act(async () => { mockSingleTap(); });
+  expect(mockShouldPlay).toBe(false);
+  expect(view.getByText('Synthetic caption')).toBeTruthy();
+  expect(view.queryByLabelText('Audio language options')).toBeNull();
+  await act(async () => { mockSingleTap(); });
+  expect(mockShouldPlay).toBe(true);
+  expect(view.getByText('Synthetic caption')).toBeTruthy();
+  await act(async () => { mockSingleTap(); });
+  await leave('blur');
+  expect(view.queryByText('Synthetic caption')).toBeNull();
+  expect(view.queryByLabelText('Hide timed captions')).toBeNull();
+});
+
 it('a feed that answers, or starts over, while another page is in front plays nothing until its own page is', async () => {
   mockBehind = true;
   const { Page } = coverablePage(false);

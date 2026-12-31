@@ -18,9 +18,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet, AppState } from 'react-native';
 import { router } from 'expo-router';
-import { Activity } from 'lucide-react-native';
+import { ChevronRight } from 'lucide-react-native';
 
-import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import { color, space, radius, icon } from '../../../theme/tokens.ts'; import { brand } from '../../../theme/brand.ts';
 import { failureLine } from '../../live/liveApi.ts';
 import { fetchWallMoments, shownMoments, truthWord, type MomentsRead } from '../services/wallMoments.ts';
 
@@ -80,7 +80,7 @@ export function WallMomentsStrip({ liveItems, load = fetchWallMoments }: Props) 
   if (read === undefined) {
     return (
       <View style={s.wrap} testID="wall-moments-loading">
-        <ActivityIndicator size="small" color={color.signal} />
+        <ActivityIndicator size="small" color={color.ink} />
       </View>
     );
   }
@@ -88,7 +88,7 @@ export function WallMomentsStrip({ liveItems, load = fetchWallMoments }: Props) 
     return (
       <View style={s.wrap} testID="wall-moments-unavailable">
         <Text style={s.error}>{failureLine(read.call, 'what changed at these places')}</Text>
-        <Pressable accessibilityRole="button" onPress={() => void run()} testID="wall-moments-retry"><Text style={s.action}>Try again</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => void run()} testID="wall-moments-retry" style={({ pressed }) => [s.button, pressed && s.pressed]}><Text style={s.action}>Try again</Text></Pressable>
       </View>
     );
   }
@@ -106,15 +106,15 @@ export function WallMomentsStrip({ liveItems, load = fetchWallMoments }: Props) 
 
   return (
     <View style={s.wrap} testID="wall-moments-strip">
-      <Text style={s.label}>WHAT CHANGED NEARBY</Text>
+      <Text accessibilityRole="header" style={s.label}>What changed nearby</Text>
       {shown.map((m) => (
-        <Pressable accessibilityRole="button" key={m.id} style={s.row} onPress={() => router.push(`/place/${m.subject.id}` as never)} testID={`wall-moment-${m.id}`}>
-          <Activity size={12} color={color.signal} />
+        <Pressable accessibilityRole="button" key={m.id} style={({ pressed }) => [s.row, pressed && s.pressed]} onPress={() => router.push(`/place/${m.subject.id}` as never)} testID={`wall-moment-${m.id}`}>
           <View style={{ flex: 1 }}>
-            <Text style={s.title} numberOfLines={1}>{names.get(m.subject.id) ?? 'A place near you'}</Text>
+            <Text style={s.title} numberOfLines={2}>{names.get(m.subject.id) ?? 'A place near you'}</Text>
             <Text style={s.sub}>{m.reason.text}</Text>
             <Text style={s.meta}>{truthWord(m.truthClass)} · {m.freshness} · {ago(m.occurredAt)}</Text>
           </View>
+          <ChevronRight size={icon.s20} strokeWidth={2.2} color={color.mute} />
         </Pressable>
       ))}
       {shown.length === 0 && looked > 0 && expired === 0 ? (
@@ -122,22 +122,24 @@ export function WallMomentsStrip({ liveItems, load = fetchWallMoments }: Props) 
           No change worth showing at the {looked} live place{looked === 1 ? '' : 's'} near you since they were last read.
         </Text>
       ) : null}
-      {expired > 0 ? <View><Text style={s.meta}>Earlier changes are no longer current.</Text><Pressable onPress={run} accessibilityRole="button"><Text style={s.sub}>Check again</Text></Pressable></View> : null}
+      {expired > 0 ? <View><Text style={s.meta}>Earlier changes are no longer current.</Text><Pressable onPress={run} accessibilityRole="button" style={({ pressed }) => [s.button, pressed && s.pressed]}><Text style={s.action}>Check again</Text></Pressable></View> : null}
       {held > 0 ? <Text style={s.meta} testID="wall-moments-held">{held} quieter change{held === 1 ? '' : 's'} not shown here.</Text> : null}
       {refused > 0 ? (
-        <Text style={s.error} testID="wall-moments-refused">{refused} place{refused === 1 ? '' : 's'} couldn't be checked — not the same as nothing changing.</Text>
+        <Text style={s.error} testID="wall-moments-refused">{refused} place{refused === 1 ? '' : 's'} couldn't be checked. That is not the same as nothing changing.</Text>
       ) : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginTop: space.sm, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised, gap: space.xs },
-  label: { ...t.stamp, color: color.mute, letterSpacing: 0.5 },
-  row: { flexDirection: 'row', gap: space.sm, paddingVertical: space.xs },
-  title: { ...t.bodyStrong, color: color.ink },
-  sub: { ...t.small, color: color.mute },
-  meta: { ...t.stamp, color: color.mute },
-  error: { ...t.small, color: color.warn },
-  action: { ...t.stamp, color: color.deep, fontWeight: '600' },
+  wrap: { marginHorizontal: space.lg, marginTop: space.lg, marginBottom: space.lg, gap: space.sm },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  label: { fontSize: 25, lineHeight: 30, fontWeight: '800', letterSpacing: -0.9, color: color.ink, marginBottom: space.xs },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 64, backgroundColor: brand.soft, borderRadius: space.xl, paddingVertical: space.lg, paddingHorizontal: space.lg },
+  title: { fontSize: 20, lineHeight: 25, fontWeight: '800', letterSpacing: -0.6, color: color.ink },
+  sub: { fontSize: 17, lineHeight: 24, letterSpacing: -0.2, color: color.ink },
+  meta: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: color.mute, marginTop: 2 },
+  error: { fontSize: 17, lineHeight: 24, fontWeight: '600', letterSpacing: -0.2, color: color.ink },
+  button: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', borderRadius: radius.pill, backgroundColor: color.ink, paddingHorizontal: space.lg, marginTop: space.xs },
+  action: { fontSize: 16, lineHeight: 21, letterSpacing: -0.25, color: color.onInk, fontWeight: '700' },
 });

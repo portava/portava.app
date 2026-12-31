@@ -25,6 +25,9 @@ import type { CanonicalPlace } from '../../../../types/canonicalPlace.ts';
 // lucide-react-native, expo-router, and @react-native-async-storage/async-storage
 // are globally mocked via jest.config.js moduleNameMapper — no per-file mocks needed.
 
+// The page lies under the clock and asks how tall that is.
+jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
+
 // NOTE: intentionally exhaustive — expo-linear-gradient pulls a native gradient
 // module that is unavailable under jest-expo; a plain View wrapper is sufficient.
 jest.mock('expo-linear-gradient', () => ({

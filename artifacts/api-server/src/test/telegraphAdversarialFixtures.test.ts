@@ -716,7 +716,7 @@ describe("F-12 — source object revoked while a cached share card is open (ENFO
     it(`${name} re-resolves its source for the viewer on mount and draws the revoked state from the answer`, () => {
       const src = component(name);
       assert.match(src, /useShareRevocation\(/, `${name} no longer re-resolves its source`);
-      assert.match(src, /if \(revocation\.state === 'unavailable'\) \{/, `${name} has no revoked branch`);
+      const drawn = /\n {2}if \(revocation\.state === 'unavailable'\) (?:\{\n {4})?return <TicketNote mine=\{mine\} dashed text=\{revokedLabel\(revocation\.reason\)\} testID="(?:post|discovery)-card-revoked" \/>;\n/.exec(src); assert.ok(drawn, `${name} has no revoked branch that says so and nothing else`); assert.doesNotMatch(src.slice(src.indexOf("useShareRevocation(", src.indexOf("export function")), drawn.index), /\breturn\b/, `${name} draws something before it asks whether the source was revoked`);
       assert.match(src, /legacyCardMode\(revocation,/, `${name} does not decide its mode from the answer`);
     });
   }

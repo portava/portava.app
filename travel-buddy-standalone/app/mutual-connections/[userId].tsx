@@ -1,14 +1,11 @@
 import React, { useCallback, useRef, useState } from 'react';
-import {
-  View, Text, FlatList, Pressable, StyleSheet,
-  ActivityIndicator,
-} from 'react-native';
+import { View, FlatList } from 'react-native';
 import { useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { Users } from 'lucide-react-native';
 import { AppHeader } from '../../src/components/ui/AppHeader';
-import { Avatar } from '../../src/components/ui/Avatar';
+import { EmptyState } from '../../src/components/ui/EmptyState';
+import { PeopleCount, PeopleSkeleton, PersonRow, peopleList } from '../../src/components/profile/PersonRow.tsx';
 import { ErrorState } from '../../src/components/ui/ErrorState';
-import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { useSession } from '../../src/context/SessionContext';
 import { identityHandle, primaryIdentityText, handleUnderName } from '../../src/lib/displayIdentity';
@@ -17,6 +14,9 @@ import { getMutualFollows, type MutualFollowUser } from '../../src/services/foll
 import { VerifiedStamp } from '../../src/components/ui/VerifiedStamp';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
+
+/** The list holds 20 people at most (getMutualFollows), so a full one is no count. */
+const LIST_CAP = 20;
 
 export default function MutualConnectionsScreen() {
   const { userId } = useLocalSearchParams<{ userId: string }>();
@@ -53,67 +53,42 @@ function MutualList({ userId, currentUserId }: { userId?: string; currentUserId?
   }, [load]));
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
+    <View style={peopleList.page}>
       <AppHeader variant="detail" title="Mutual Connections" onBack={() => returnToPreviousScreen('/')} />
       {loading ? (
-        <View style={s.center}>
-          <ActivityIndicator color={color.signal} />
-        </View>
+        <PeopleSkeleton label="Loading mutual connections" rows={4} />
       ) : loadFailed ? (
-        <View style={s.center}>
+        <View style={peopleList.middle}>
           <ErrorState message="Your mutual connections could not be loaded." onRetry={() => { void load(); }} />
         </View>
       ) : users.length === 0 ? (
-        <View style={s.center}>
-          <Users size={32} color={color.haze} />
-          <Text style={s.empty}>No mutual connections</Text>
-          <Text style={s.emptySub}>People you both follow will appear here.</Text>
+        <View style={peopleList.middle}>
+          <EmptyState icon={Users} title="No mutual connections" description="People you both follow will appear here." />
         </View>
       ) : (
         <FlatList
           data={users}
           keyExtractor={(u) => u.id}
-          contentContainerStyle={{ padding: space.lg, gap: space.sm }}
+          contentContainerStyle={peopleList.content}
           onScroll={navBarScrollHandler}
           scrollEventThrottle={16}
+          ListHeaderComponent={users.length < LIST_CAP ? <PeopleCount>{users.length === 1 ? '1 person you both follow' : `${users.length} people you both follow`}</PeopleCount> : null}
           ListFooterComponent={<NavBarFiller />}
           renderItem={({ item }) => {
             const handle = identityHandle({ handle: item.handle });
-            const shown = primaryIdentityText(item, ''), beside = handleUnderName(item);
-            const content = (
-              <>
-                <Avatar
-                  uri={item.avatarUrl}
-                  name={shown}
-                  size={44}
-                  style={s.avatarBox}
-                />
-                <View style={{ flex: 1 }}>
-                  <View style={s.nameRow}>
-                    <Text style={s.name} numberOfLines={1}>
-                      {shown || 'Unknown'}
-                    </Text>
-                    {item.verified ? <VerifiedStamp size="sm" /> : null}
-                  </View>
-                  {beside ? (
-                    <Text style={s.handle} numberOfLines={1}>{beside}</Text>
-                  ) : null}
-                </View>
-              </>
-            );
+            const shown = primaryIdentityText(item, '');
             // Without a handle only the viewer's own row has a destination:
             // /u/<id> does nothing but look up the handle this row is missing.
-            if (!handle && !(currentUserId && item.id === currentUserId)) {
-              return <View style={s.row} accessible>{content}</View>;
-            }
+            const opens = !!handle || (!!currentUserId && item.id === currentUserId);
             return (
-              <Pressable
-                style={s.row}
-                onPress={() => navigateToProfile(handle ?? item.id, item.id, currentUserId)}
-                accessibilityRole="button"
-              >
-                {content}
-              </Pressable>
+              <PersonRow
+                avatarUrl={item.avatarUrl}
+                initialsOf={shown}
+                name={shown || 'Unknown'}
+                badge={item.verified ? <VerifiedStamp size="sm" /> : null}
+                handle={handleUnderName(item)}
+                onPress={opens ? () => navigateToProfile(handle ?? item.id, item.id, currentUserId) : undefined}
+              />
             );
           }}
         />
@@ -121,24 +96,3 @@ function MutualList({ userId, currentUserId }: { userId?: string; currentUserId?
     </View>
   );
 }
-
-const s = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm },
-  empty: { ...t.body, color: color.mute, fontWeight: '600' },
-  emptySub: { ...t.small, color: color.mute },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    padding: space.md,
-  },
-  // Sizing/shape now come from <Avatar size>; this carries layout only.
-  avatarBox: { flexShrink: 0 },
-  nameRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 3 },
-  name: { ...t.bodyStrong, color: color.ink, fontSize: 14, flexShrink: 1 },
-  handle: { ...t.small, color: color.mute },
-});

@@ -68,9 +68,9 @@ jest.mock('../../../services/mediaUrl.ts', () => ({
 }));
 
 // NOTE: intentionally exhaustive — the media screen's image is outside the
-// scope of these video-control tests and is replaced with a render no-op.
+// scope of these video-control tests; a named empty view says which picture was asked for.
 jest.mock('../../../components/CachedImage.tsx', () => ({
-  CachedImage: () => null,
+  CachedImage: ({ source }: { source: { uri: string } }) => require('react').createElement(require('react-native').View, { testID: `img-${source.uri}` }),
 }));
 // NOTE: intentionally exhaustive — avatar rendering is outside the scope of
 // these video-control tests and is replaced with a render no-op.
@@ -228,6 +228,18 @@ describe('MediaPerspectiveViewerScreen video controls', () => {
       fireEvent.press(screen.getByLabelText('Pause video'));
     });
     expect(mockPauseAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the poster over the stage until the film first runs, and not in place of a paused film', async () => {
+    const poster = 'img-https://cdn.example.test/perspective.jpg';
+    renderVideo();
+    await waitFor(() => expect(screen.getByTestId(poster)).toBeTruthy());
+    expect(latestVideoProps.source.uri).toBe('https://cdn.example.test/perspective.mp4');
+
+    await act(async () => { latestVideoProps.onPlaybackStatusUpdate({ isLoaded: true, isPlaying: true, positionMillis: 0, durationMillis: 60_000 }); });
+    expect(screen.queryByTestId(poster)).toBeNull();
+    await act(async () => { latestVideoProps.onPlaybackStatusUpdate({ isLoaded: true, isPlaying: false, positionMillis: 12_000, durationMillis: 60_000 }); });
+    expect(screen.queryByTestId(poster)).toBeNull();
   });
 
   it('is paused by a page that is opened above it, and does not start by itself afterwards', async () => {

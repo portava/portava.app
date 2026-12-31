@@ -19,8 +19,10 @@
 import React, { useContext, useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, Platform } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
-import { CalendarClock, X } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { Calendar, Clock, X } from 'lucide-react-native';
+import { space } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
+import { choice, field, sheet } from './ui/formKit.tsx';
 import { BringInSight } from '../hooks/useFieldInSight.ts'; import { useKeyboardAway } from '../hooks/useKeyboardAway.ts';
 
 interface Props {
@@ -55,7 +57,7 @@ function clockInUTC(d: Date): Date {
 }
 
 function formatTime(d: Date): string {
-  return clockInUTC(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+  return clockInUTC(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
 }
 
 export function DatePickerField({
@@ -78,33 +80,35 @@ export function DatePickerField({
     } else if (chosen) onChange(chosen);
   }
 
+  const Icon = mode === 'time' ? Clock : Calendar;
+
   return (
     <View>
       {/* Field row: picker button + optional clear */}
       <View style={s.row}>
         <Pressable
-          style={[s.field, show && s.fieldOpen]}
+          style={({ pressed }) => [field.box, field.row, s.field, show && field.on, pressed && choice.pressed]}
           onPress={() => { setOpened(new Date()); setShow((v) => !v); }}
           accessibilityRole="button"
           accessibilityLabel={value
             ? `${label}: ${mode === 'time' ? formatTime(value) : formatDate(value)}`
             : `${label}: ${placeholder}`}
         >
-          <CalendarClock size={14} color={value ? color.signal : color.mute} />
-          <Text style={[s.fieldText, !value && s.placeholder]}>
+          <Icon size={20} color={value ? brand.ink : brand.secondary} strokeWidth={2.2} />
+          <Text style={[field.text, s.fieldText, !value && field.empty]}>
             {value ? (mode === 'time' ? formatTime(value) : formatDate(value)) : placeholder}
           </Text>
         </Pressable>
 
         {value && onClear ? (
           <Pressable
-            hitSlop={{ top: 11, right: 13, bottom: 11, left: 8 }}
+            hitSlop={8}
             onPress={() => { setShow(false); onClear(); }}
             accessibilityRole="button"
             accessibilityLabel={`Clear ${label}`}
-            style={s.clearBtn}
+            style={field.clear}
           >
-            <X size={15} color={color.mute} />
+            <X size={16} color={brand.ink} strokeWidth={2.4} />
           </Pressable>
         ) : null}
       </View>
@@ -112,7 +116,7 @@ export function DatePickerField({
       {/* Native picker (expands below field on iOS, dialog on Android) */}
       {show && (
         // The wheel opens below the field, at the end of a form below the edge of the screen, and it keeps every drag for itself.
-        <View ref={wheel} collapsable={false} onLayout={() => { if (wheel.current && Platform.OS === 'ios') bringInSight?.(wheel.current); }}>
+        <View ref={wheel} style={s.wheel} collapsable={false} onLayout={() => { if (wheel.current && Platform.OS === 'ios') bringInSight?.(wheel.current); }}>
           <DateTimePicker
             mode={mode}
             value={mode === 'time' ? clockInUTC(value ?? start) : new Date((value ?? start).getTime() + turnedBack % 2)}
@@ -123,8 +127,8 @@ export function DatePickerField({
             onChange={handleChange}
           />
           {Platform.OS === 'ios' && (
-            <Pressable accessibilityRole="button" style={s.doneBtn} onPress={() => { setShow(false); if (!value) onChange(start); }}>
-              <Text style={s.doneBtnText}>Done</Text>
+            <Pressable accessibilityRole="button" style={({ pressed }) => [sheet.second, s.done, pressed && choice.pressed]} onPress={() => { setShow(false); if (!value) onChange(start); }}>
+              <Text style={[sheet.secondText, s.doneText]}>Done</Text>
             </Pressable>
           )}
         </View>
@@ -134,53 +138,10 @@ export function DatePickerField({
 }
 
 const s = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  field: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    backgroundColor: color.paper,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm + 2,
-  },
-  fieldOpen: {
-    borderColor: color.signal,
-    borderBottomLeftRadius: 0,
-    borderBottomRightRadius: 0,
-  },
-  fieldText: {
-    ...t.body,
-    color: color.ink,
-    flex: 1,
-  },
-  placeholder: {
-    color: color.mute,
-  },
-  clearBtn: {
-    padding: 4,
-  },
-  doneBtn: {
-    alignItems: 'flex-end',
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderWidth: 1,
-    borderTopWidth: 0,
-    borderColor: color.signal,
-    borderBottomLeftRadius: radius.md,
-    borderBottomRightRadius: radius.md,
-    backgroundColor: color.paper,
-  },
-  doneBtnText: {
-    ...t.bodyStrong,
-    color: color.signalStrong,
-    fontWeight: '700',
-  },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  field: { flex: 1 },
+  fieldText: { flex: 1 },
+  wheel: { marginTop: space.sm, borderRadius: 24, backgroundColor: brand.soft, overflow: 'hidden', padding: space.sm },
+  done: { backgroundColor: brand.ink },
+  doneText: { color: brand.paper },
 });

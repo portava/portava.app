@@ -3,8 +3,8 @@ import { Text, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Flag, ShieldCheck, UserX } from 'lucide-react-native';
 import { SettingsScreen, SettingsSection, SettingsRow, SettingsDivider } from '../../src/components/settings/SettingsUI';
-import { PP } from '../../src/theme/passportTokens';
-import { space, type as t } from '../../src/theme/tokens';
+import { brand } from '../../src/theme/brand.ts';
+import { space } from '../../src/theme/tokens';
 
 // Product guidance reflects the existing report categories and Buddy rules.
 // This screen does not assert a new legal policy, retention term or service guarantee.
@@ -46,17 +46,17 @@ export default function CommunityGuidelinesScreen() {
           prove wrongdoing. You can also block or mute an account. Eligible moderation decisions can
           be appealed; the appeal screen shows the status of your request.
         </Text>
-        <SettingsRow icon={<Flag size={18} color={PP.ink} />} title="Your Reports"
+        <SettingsRow icon={<Flag size={20} color={brand.ink} strokeWidth={2.2} />} title="Your Reports"
           onPress={() => router.push('/profile/edit/reports')} />
         <SettingsDivider />
-        <SettingsRow icon={<UserX size={18} color={PP.ink} />} title="Blocked Users"
+        <SettingsRow icon={<UserX size={20} color={brand.ink} strokeWidth={2.2} />} title="Blocked Users"
           onPress={() => router.push('/blocked-users')} />
         <SettingsDivider />
-        <SettingsRow icon={<ShieldCheck size={18} color={PP.ink} />} title="Restrictions & Appeals"
+        <SettingsRow icon={<ShieldCheck size={20} color={brand.ink} strokeWidth={2.2} />} title="Restrictions & Appeals"
           onPress={() => router.push('/appeals')} />
       </SettingsSection>
     </SettingsScreen>
   );
 }
 
-const styles = StyleSheet.create({ body: { ...t.body, color: PP.ink, padding: space.lg } });
+const styles = StyleSheet.create({ body: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.ink, padding: space.lg } });

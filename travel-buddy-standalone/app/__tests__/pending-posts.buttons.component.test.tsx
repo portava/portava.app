@@ -162,7 +162,7 @@ describe('a cancelled post', () => {
     await open(row('canceled'));
     expect(await press('Post again', 'Post now')).toBe([
       'Everybody will be able to see this post.', "Post now: It won't show its place, town or country.",
-      "After I leave: Your post waits until you've left this spot. Others may then see the place for up to 24 hours — after that, only your city and country.",
+      "After I leave: Your post waits until you've left this spot. Others may then see the place for up to 24 hours. After that, only your city and country.",
     ].join('\n\n'));
     expect(states()).toEqual(['published']);
     expect(await screen.findByText('No pending posts')).toBeTruthy();

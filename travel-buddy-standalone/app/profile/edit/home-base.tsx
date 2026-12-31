@@ -3,20 +3,21 @@
  * Uses the same patterns as identity.tsx (GPS fill, ManualCityPicker, save flow).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, ActivityIndicator, Pressable, Alert, Linking, Platform, StyleSheet } from 'react-native';
+import { View, ActivityIndicator, Alert, Linking, Platform, StyleSheet } from 'react-native';
 import { getMyProfile, updateMyProfile } from '../../../src/services/profile';
 import { resolveProfileSaveOutcome } from '../../../src/services/profileSaveFlow';
 import { getCurrentGps, reverseGeocodeToPlace } from '../../../src/services/location';
 import { runIdentityGpsFill } from '../../../src/services/identityGpsFill';
 import { ManualCityPicker } from '../../../src/components/ManualCityPicker';
 import type { OwnProfile } from '../../../src/types/models';
-import { PP } from '../../../src/theme/passportTokens';
+import { brand } from '../../../src/theme/brand.ts';
 import { space } from '../../../src/theme/tokens';
 import {
   SettingsScreen, SettingsSection, SaveBar, useUnsavedGuard, useSavedThenBack,
   FieldLabel, FieldHint, TextField, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
 import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed';
+import { PlaceActions, PlaceBox } from '../../../src/components/settings/PlaceField.tsx';
 
 interface FormState {
   homeCity: string;
@@ -175,7 +176,7 @@ export default function HomeBaseScreen() {
     return (
       <SettingsScreen title="Home Base">
         <View style={st.loadingWrap}>
-          <ActivityIndicator color={PP.ink} size="large" />
+          <ActivityIndicator accessible color={brand.ink} size="large" accessibilityLabel="Loading" />
         </View>
       </SettingsScreen>
     );
@@ -188,35 +189,14 @@ export default function HomeBaseScreen() {
       <SettingsSection title="Location" subtitle="Where you're from and where you are now">
         <View style={st.field}>
           <FieldLabel>Home City</FieldLabel>
-          <Pressable accessibilityRole="button" style={st.locationDisplay} onPress={() => setShowHomePicker(true)}>
-            <Text style={form.homeCity ? st.locationText : st.locationPlaceholder}>
-              {form.homeCity || 'Tap to select — or use GPS below'}
-            </Text>
-          </Pressable>
-          <View style={st.locationActions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Use my current location"
-              accessibilityState={{ busy: Boolean(gpsLoadingHome) }}
-              style={st.locationBtn} onPress={fillHomeFromGps} disabled={gpsLoadingHome}>
-              {gpsLoadingHome
-                ? <ActivityIndicator size="small" color={PP.ink} />
-                : <Text style={st.locationBtnText}>⊕ Use my current location</Text>}
-            </Pressable>
-            <Pressable accessibilityRole="button" style={st.locationBtn} onPress={() => setShowHomePicker(true)}>
-              <Text style={st.locationBtnText}>≡ Choose from list</Text>
-            </Pressable>
-          </View>
+          <PlaceBox value={form.homeCity} placeholder="Tap to select, or use GPS below" onPress={() => setShowHomePicker(true)} />
+          <PlaceActions locating={Boolean(gpsLoadingHome)} onLocate={fillHomeFromGps} onList={() => setShowHomePicker(true)} />
           <FieldHint>Shown on your public passport as your home.</FieldHint>
         </View>
 
         <View style={st.field}>
           <FieldLabel>Home Country</FieldLabel>
-          <View style={st.locationDisplay}>
-            <Text style={form.homeCountry ? st.locationText : st.locationPlaceholder}>
-              {form.homeCountry || 'Auto-filled from city selection above'}
-            </Text>
-          </View>
+          <PlaceBox value={form.homeCountry} placeholder="Auto-filled from city selection above" />
           <FieldHint>Set automatically when you pick a home city.</FieldHint>
         </View>
 
@@ -230,20 +210,7 @@ export default function HomeBaseScreen() {
             autoCapitalize="words"
             returnKeyType="done"
           />
-          <View style={st.locationActions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Use my current location"
-              accessibilityState={{ busy: Boolean(gpsLoadingCurrent) }}
-              style={st.locationBtn} onPress={fillCurrentFromGps} disabled={gpsLoadingCurrent}>
-              {gpsLoadingCurrent
-                ? <ActivityIndicator size="small" color={PP.ink} />
-                : <Text style={st.locationBtnText}>⊕ Use my current location</Text>}
-            </Pressable>
-            <Pressable accessibilityRole="button" style={st.locationBtn} onPress={() => setShowCurrentPicker(true)}>
-              <Text style={st.locationBtnText}>≡ Choose from list</Text>
-            </Pressable>
-          </View>
+          <PlaceActions locating={Boolean(gpsLoadingCurrent)} onLocate={fillCurrentFromGps} onList={() => setShowCurrentPicker(true)} />
           <FieldHint>Shown on your profile when enabled in privacy settings.</FieldHint>
         </View>
       </SettingsSection>
@@ -275,19 +242,6 @@ export default function HomeBaseScreen() {
 }
 
 const st = StyleSheet.create({
-  loadingWrap: { paddingVertical: space.xxxl, alignItems: 'center' },
-  field: { padding: space.md, gap: space.xs },
-  locationDisplay: {
-    backgroundColor: '#FFFDF7',
-    borderWidth: 1, borderColor: PP.border, borderRadius: 8,
-    paddingHorizontal: space.md, paddingVertical: space.md, minHeight: 44, justifyContent: 'center',
-  },
-  locationText: { fontSize: 15, color: PP.ink },
-  locationPlaceholder: { fontSize: 15, color: PP.inkMuted + '99' },
-  locationActions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.xs },
-  locationBtn: {
-    paddingHorizontal: space.md, paddingVertical: 8, borderRadius: 999,
-    borderWidth: 1, borderColor: PP.border, backgroundColor: '#FFFDF7', minHeight: 36, justifyContent: 'center',
-  },
-  locationBtnText: { fontSize: 13, color: PP.ink, fontWeight: '600' },
+  loadingWrap: { paddingVertical: 80, alignItems: 'center' },
+  field: { padding: space.lg, gap: space.sm },
 });

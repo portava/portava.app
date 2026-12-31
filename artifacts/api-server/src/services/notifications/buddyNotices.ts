@@ -3,7 +3,7 @@
  *
  *   application_approved / _rejected  "We'll notify you as soon as a decision is made" (buddy-dashboard, become/apply)
  *   offer_received                    "Post an open request and we'll notify you …" (marketplace)
- *   waitlist_match                    "We'll send you a push notification as soon as a verified Buddy is available" (waitlist)
+ *   waitlist_match                    "We'll send you a push notification as soon as a Buddy is available" (waitlist)
  *   waitlist_city_open                "Join the waitlist to be notified when it launches" (routes/rentABuddyRollout.ts)
  *
  * All go through NotificationService (dedup, privacy guard) and the router (preferences, push), like gemApprovalNotifier.

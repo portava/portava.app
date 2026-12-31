@@ -1,13 +1,16 @@
 import React, { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { RefreshCw } from 'lucide-react-native';
 import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SettingsButton, SettingsDivider, SettingsScreen, SettingsSection } from '../../src/components/settings/SettingsUI.tsx';
 import { z } from 'zod';
 import { displayAmount } from '../../src/features/eventMenu/api';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest';
 import { fetchOwnedApi } from '../../src/services/ownedApiRequest';
-import { PP } from '../../src/theme/passportTokens';
+import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
+import { brand } from '../../src/theme/brand.ts';
+import { space } from '../../src/theme/tokens.ts';
 
 const sourceNames = {
   intel_reward_ledger: 'Travel contributions',
@@ -31,6 +34,13 @@ function amount(value: number, group: z.infer<typeof unit>) {
   return group.unitKind === 'currency' && /^[A-Z]{3}$/.test(group.unitCode)
     ? group.unitCode + ' ' + displayAmount(value, group.unitCode)
     : String(value) + ' ' + group.unitCode;
+}
+
+/** The ledger writes a day or a moment; both are shown as a person writes them. */
+function when(at: string) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(at)) return formatISODay(at, undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  const moment = new Date(at);
+  return isNaN(moment.getTime()) ? at : moment.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 export default function EarningsScreen() {
@@ -80,28 +90,43 @@ function PrivateLedger({refresh}:{refresh:()=>void}) {
     return retire;
   },[]));
 
-  return <SafeAreaView style={styles.screen}><ScrollView contentContainerStyle={styles.content}>
-    <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/profile/analytics')}><Text style={styles.link}>Back</Text></Pressable>
-    <Text accessibilityRole="header" style={styles.title}>My earnings</Text>
-    {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
-    {!!eligibility && <Text>{eligibility}</Text>}
-    {data?.earnings.map(g => <View style={styles.group} key={[g.sourceLedger,g.unitKind,g.unitCode].join(':')}>
-      <Text accessibilityRole="header" style={styles.heading}>{sourceNames[g.sourceLedger]} · {g.unitCode}</Text>
-      <Text>Provisional {amount(g.provisional,g)}</Text><Text>Held {amount(g.held,g)}</Text>
-      <Text>Net reversals {amount(g.reversedNet,g)}</Text><Text>Lifetime total {amount(g.lifetimeNet,g)}</Text>
-    </View>)}
-    {!!data?.entries.length && <Text accessibilityRole="header" style={styles.heading}>Earnings history</Text>}
-    {data?.entries.slice(0,limit).map(e => <View key={[e.sourceLedger,e.entryId,e.unitKind,e.unitCode].join(':')} style={styles.group}>
-      <Text>{sourceNames[e.sourceLedger]} · {e.status}</Text>
-      <Text>{amount(e.amount,e)} · {e.entryReason.replace(/_/g,' ')}</Text><Text>{e.occurredAt}</Text>
-    </View>)}
-    {data && limit < data.entries.length && <Pressable accessibilityRole="button" onPress={() => setLimit(limit+25)}>
-      <Text style={styles.link}>More entries</Text></Pressable>}
-    <Pressable accessibilityRole="button" onPress={refresh}><Text style={styles.link}>Refresh earnings</Text></Pressable>
-  </ScrollView></SafeAreaView>;
+  return <SettingsScreen title="My earnings" backLabel="Back" onBack={() => returnToPreviousScreen('/profile/analytics')}>
+    {message || eligibility ? <View style={styles.said}>
+      {!!message && <Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text>}
+      {!!eligibility && <Text style={styles.quiet}>{eligibility}</Text>}
+    </View> : null}
+    {data?.earnings.map(g => <SettingsSection key={[g.sourceLedger,g.unitKind,g.unitCode].join(':')} title={`${sourceNames[g.sourceLedger]} · ${g.unitCode}`}>
+      <View style={styles.group}>
+        <Sum label="Provisional" value={amount(g.provisional,g)}/><Sum label="Held" value={amount(g.held,g)}/>
+        <Sum label="Net reversals" value={amount(g.reversedNet,g)}/><Sum label="Lifetime total" value={amount(g.lifetimeNet,g)}/>
+      </View>
+    </SettingsSection>)}
+    {!!data?.entries.length && <SettingsSection title="Earnings history">
+      {data.entries.slice(0,limit).map((e,i) => <React.Fragment key={[e.sourceLedger,e.entryId,e.unitKind,e.unitCode].join(':')}>
+        {i > 0 && <SettingsDivider/>}
+        <View style={styles.entry}>
+          <Text style={styles.entryAmount}>{amount(e.amount,e)} · {e.entryReason.replace(/_/g,' ')}</Text>
+          <Text style={styles.quiet}>{sourceNames[e.sourceLedger]} · {e.status}</Text><Text style={styles.quiet}>{when(e.occurredAt)}</Text>
+        </View>
+      </React.Fragment>)}
+    </SettingsSection>}
+    {data && limit < data.entries.length && <SettingsButton label="More entries" onPress={() => setLimit(limit+25)}/>}
+    <SettingsButton icon={RefreshCw} label="Refresh earnings" onPress={refresh}/>
+  </SettingsScreen>;
 }
+
+/** One text, so that it is read out as one: the word and its amount. */
+function Sum({label,value}:{label:string;value:string}) {
+  return <Text style={styles.sum}>{label} <Text style={styles.sumValue}>{value}</Text></Text>;
+}
+
 const styles = StyleSheet.create({
-  screen:{ flex:1,backgroundColor:PP.paper }, content:{ padding:20,gap:12 },
-  title:{ fontWeight:'700',fontSize:24,color:PP.ink },heading:{ fontSize:17,fontWeight:'600',color:PP.ink },
-  group:{ gap:4,paddingVertical:8 },link:{ color:PP.ink,fontWeight:'600',paddingVertical:10 },
+  said:{ gap:space.xs },
+  message:{ fontSize:18,lineHeight:24,fontWeight:'700',letterSpacing:-0.35,color:brand.ink },
+  quiet:{ fontSize:14,lineHeight:19,color:brand.secondary },
+  group:{ padding:space.lg,gap:space.sm },
+  sum:{ fontSize:16,lineHeight:22,letterSpacing:-0.2,color:brand.secondary },
+  sumValue:{ fontWeight:'800',color:brand.ink },
+  entry:{ paddingHorizontal:space.lg,paddingVertical:14,gap:2 },
+  entryAmount:{ fontSize:16,lineHeight:21,fontWeight:'700',letterSpacing:-0.3,color:brand.ink },
 });

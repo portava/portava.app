@@ -16,7 +16,7 @@ import { noteShareSheet } from '../../../src/hooks/useUnderShareSheet';
 import { noteDiscoveryViewer, setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
 import DiscoveryHub from '../discovery.tsx';
-import { color } from '../../../src/theme/tokens';
+import { brand } from '../../../src/theme/brand';
 import { getDiscoveryCategoryCounts } from '../../../src/services/discovery';
 import { listMyTrips } from '../../../src/services/trips';
 
@@ -176,9 +176,9 @@ jest.mock('../../../src/components/discovery/PlaceDetailSheet',      () => ({ Pl
 // consumer of contextMode, and prop capture works even when this
 // renderer's visual commits stall (renders still execute).
 jest.mock('../../../src/components/discovery/ForYouTab', () => ({
-  ForYouTab: (props: { contextMode?: string }) => {
+  ForYouTab: (props: { contextMode?: string; strips?: React.ReactNode }) => {
     mockForYouModes.push(props.contextMode);
-    return null;
+    return props.strips || null;
   },
 }));
 // NOTE: intentional stub — not under test here.
@@ -255,7 +255,7 @@ describe('DiscoveryHub — context mode chips', () => {
   // mobile tree (artifacts/travel-buddy, archived at bc1bef404), where the chips
   // rendered un-gated.
   it('expanding filters reveals always-enabled chips wired to contextMode', async () => {
-    const ACTIVE_BG = color.signal + '14';
+    const ACTIVE_BG = brand.ink;
 
     const view = await render(<DiscoveryHub />);
     await act(async () => {});

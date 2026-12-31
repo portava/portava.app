@@ -32,6 +32,7 @@ jest.mock('../../lib/supabase', () => ({
     auth: {
       getSession: async () => ({ data: { session: { access_token: mockSearchToken, expires_at: Math.floor(Date.now() / 1000) + 3600 } } }),
       refreshSession: async () => ({ data: { session: { access_token: mockSearchToken } } }),
+      onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
     },
   },
 }));

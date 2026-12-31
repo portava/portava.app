@@ -90,7 +90,7 @@ describe('§34 "Show neighborhood only" in the composer', () => {
 
   it('flag OFF: no "Neighbourhood" choice — the six choices are exactly as before', async () => {
     const view = await openWithPlace();
-    expect(view.queryByText('Neighbourhood')).toBeNull();
+    expect(view.queryByText('Neighborhood')).toBeNull();
     for (const label of ['After I leave', 'At a time', 'City only', 'Now', 'Hidden', 'Trusted circle']) {
       expect(view.getByText(label)).toBeTruthy();
     }
@@ -99,10 +99,10 @@ describe('§34 "Show neighborhood only" in the composer', () => {
   it('flag ON: "Neighbourhood" is offered, and its words say the place stays hidden', async () => {
     mockFlagOn = true;
     const view = await openWithPlace();
-    await act(async () => { fireEvent.press(view.getByText('Neighbourhood')); });
+    await act(async () => { fireEvent.press(view.getByText('Neighborhood')); });
     await waitFor(() =>
       expect(
-        view.getByText('Nobody sees the place you tagged. At most its neighbourhood is shown, and your city and country stay on the post.'),
+        view.getByText('Nobody sees the place you tagged. At most its neighborhood is shown, and your city and country stay on the post.'),
       ).toBeTruthy(),
     );
   });
@@ -111,7 +111,7 @@ describe('§34 "Show neighborhood only" in the composer', () => {
     mockFlagOn = true;
     const view = await openWithPlace();
     await act(async () => { fireEvent.changeText(view.getByTestId('composer-text'), 'Great spot'); });
-    await act(async () => { fireEvent.press(view.getByText('Neighbourhood')); });
+    await act(async () => { fireEvent.press(view.getByText('Neighborhood')); });
     await act(async () => { fireEvent.press(view.getAllByText('Post Update').slice(-1)[0]!); });
     await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
     expect(mockCreate.mock.calls[0]![0]).toMatchObject({ locationPrivacyMode: 'neighborhood_only', publishAfterTime: null });

@@ -34,7 +34,7 @@ jest.mock('expo-av', () => ({ ResizeMode: { COVER: 'cover' }, Video: () => null 
 // NOTE: intentionally exhaustive — expo-linear-gradient is a native view.
 jest.mock('expo-linear-gradient', () => ({ LinearGradient: () => null }));
 // NOTE: intentionally exhaustive — pictures come over the network.
-jest.mock('../ui/DisplayMediaImage.tsx', () => ({ DisplayMediaImage: () => null, AvatarImage: () => null }));
+jest.mock('../ui/DisplayMediaImage.tsx', () => ({ DisplayMediaImage: ({ onLoad }: { onLoad?: () => void }) => { require('react').useEffect(() => { onLoad?.(); }, []); return null; }, AvatarImage: () => null }));
 // NOTE: intentionally exhaustive — has its own suite.
 jest.mock('../PostReferenceCard.tsx', () => ({ PostReferenceCard: () => null }));
 // NOTE: intentionally exhaustive — has its own suite.

@@ -155,6 +155,7 @@ afterEach(() => {
 });
 
 async function locationThenName(country: string) {
+  await act(async () => { fireEvent.press(screen.getByText('Next')); }); // the photo comes first, and may be left out
   await act(async () => { fireEvent.changeText(screen.getByPlaceholderText('e.g. Tokyo'), 'Paris'); });
   await act(async () => { fireEvent.changeText(screen.getByPlaceholderText('e.g. Japan'), country); });
   await act(async () => { fireEvent.press(screen.getByText('Next')); });
@@ -245,38 +246,45 @@ describe('wizard controls', () => {
 
   async function openPhotoStep() {
     await act(async () => { await render(<SubmitGemScreen />); });
+    expect(screen.getByRole('header', { name: 'Add a photo' })).toBeTruthy();
+  }
+  /** Photo → Location → Details → Privacy → Review. */
+  async function reviewFromPhotoStep() {
+    await press(screen.getByText('Next'));
     await type('e.g. Tokyo', 'Hoi An');
     await type('e.g. Japan', 'Vietnam');
     await press(screen.getByText('Next'));
     await type('What locals call it', 'Lantern Steps');
     await press(screen.getByText('Viewpoint'));
     await press(screen.getByText('Next'));
-    expect(screen.getByText('Add a photo')).toBeTruthy();
+    await press(screen.getByText('Next'));
   }
   async function submitFromPhotoStep() {
-    await press(screen.getByText('Next'));
-    await press(screen.getByText('Next'));
+    await reviewFromPhotoStep();
     await press(screen.getByText('Submit Gem'));
     expect(submitGem).toHaveBeenCalledTimes(1);
   }
 
   it('the arrow leaves from the first step, and afterwards goes back exactly one step with every edit kept', async () => {
     await act(async () => { await render(<SubmitGemScreen />); });
-    await type('e.g. Tokyo', 'Hoi An');
+    expect(screen.getByRole('header', { name: 'Add a photo' })).toBeTruthy();
     expectSeparateAction(button('Go back'));
     await press(button('Go back'));
     expect(back).toHaveBeenCalledTimes(1);
 
     await press(screen.getByText('Next'));
+    await type('e.g. Tokyo', 'Hoi An');
+    await press(screen.getByText('Next'));
     await type('What locals call it', 'Lantern Steps');
     await press(screen.getByText('Viewpoint'));
     await press(screen.getByText('Next'));
-    expect(screen.getByText('Add a photo')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Who can see the location?' })).toBeTruthy();
     expectSeparateAction(button('Back to Details'));
     await press(button('Back to Details'));
     expect(screen.getByPlaceholderText('What locals call it').props.value).toBe('Lantern Steps');
     await press(button('Back to Location'));
     expect(screen.getByPlaceholderText('e.g. Tokyo').props.value).toBe('Hoi An');
+    await press(button('Back to Photo'));
     expect(button('Go back')).toBeTruthy();
     expect(back).toHaveBeenCalledTimes(1);
   });
@@ -336,8 +344,8 @@ describe('wizard controls', () => {
     upload.mockReturnValueOnce(new Promise((res) => { settle = res; }) as any);
     void fireEvent.press(screen.getByText('Replace photo')); // not awaited: its upload is still open
     await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
-    await press(screen.getByTestId('gem-wizard-back'));
     await press(screen.getByText('Next'));
+    await press(screen.getByTestId('gem-wizard-back'));
     await press(button('Remove photo'));
     await act(async () => { settle(done('two.jpg')); });
     expect(screen.getByText('Choose a photo')).toBeTruthy();
@@ -365,14 +373,13 @@ describe('wizard controls', () => {
       await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(attempt));
     };
     const rename = async (name: string) => {
-      for (const step of ['Privacy', 'Photo', 'Details']) await press(button(`Back to ${step}`));
+      for (const step of ['Privacy', 'Details']) await press(button(`Back to ${step}`));
       await type('What locals call it', name);
-      for (let i = 0; i < 3; i++) await press(screen.getByText('Next'));
+      for (let i = 0; i < 2; i++) await press(screen.getByText('Next'));
     };
     try {
       await openPhotoStep();
-      await press(screen.getByText('Next'));
-      await press(screen.getByText('Next'));
+      await reviewFromPhotoStep();
       await submit(1);
       await submit(2);
       await rename('Lantern Stairs');

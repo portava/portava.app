@@ -82,9 +82,9 @@ const mockPlanAction = jest.fn();
 jest.mock('../PlaceCard', () => {
   const React = require('react');
   const { Text } = require('react-native');
-  return { __esModule: true, default: ({ place, onPress, onAddToPlan }: { place: { name: string }; onPress: () => void; onAddToPlan: () => void }) => {
+  return { __esModule: true, default: ({ place, onPress, onAddToPlan, share, menu }: { place: { name: string }; onPress: () => void; onAddToPlan: () => void; share?: unknown; menu?: unknown }) => {
     mockPlanAction(onAddToPlan);
-    return React.createElement(Text, {onPress}, `card:${place.name}`);
+    return React.createElement(React.Fragment, null, React.createElement(Text, {onPress}, `card:${place.name}`), share, menu);
   } };
 });
 // NOTE: expose the host's detail selection without a native modal.

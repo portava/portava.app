@@ -299,7 +299,7 @@ export function buildAirportProfileBody(f: AirportProfileForm): { ok: true; body
   if (!/^[A-Z0-9]{2,4}$/.test(iata)) return { ok: false, error: 'IATA code must be 2 to 4 letters or digits.' };
   if (!f.name.trim() || !f.city.trim() || !f.country.trim()) return { ok: false, error: 'Name, city and country are required.' };
   const cc = f.countryCode.trim().toUpperCase();
-  if (!cc || cc.length > 3) return { ok: false, error: 'Country code is required (2–3 letters).' };
+  if (!cc || cc.length > 3) return { ok: false, error: 'Country code is required (2 or 3 letters).' };
   const lat = num(f.lat); const lng = num(f.lng);
   if (lat === null || lat < -90 || lat > 90) return { ok: false, error: 'Latitude must be a number from -90 to 90.' };
   if (lng === null || lng < -180 || lng > 180) return { ok: false, error: 'Longitude must be a number from -180 to 180.' };

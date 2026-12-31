@@ -5,7 +5,7 @@
  *   - Plays when isActive=true, pauses (and optionally resets position) when false.
  *   - Shows poster image while buffering to avoid black flashes.
  *   - Reports playback progress via onProgress(ratio 0–1).
- *   - After 3 consecutive load failures, shows the playback-failed state.
+ *   - Says "Video unavailable" when a film cannot be played, and tries it once more whenever the video is opened again.
  *   - Respects isMuted prop (controlled by parent mute preference).
  *   - Exposes videoRef so useWatchPlayback can manage it externally.
  */
@@ -29,7 +29,7 @@ import { imageHydrationRef } from '../../lib/displayMedia.ts';
 import { CachedImage } from '../CachedImage.tsx';
 import { Video, type AVPlaybackStatus } from 'expo-av';
 import { WifiOff, PlayCircle } from 'lucide-react-native';
-import { color, type as t } from '../../theme/tokens.ts';
+import { color } from '../../theme/tokens.ts';
 import { usePostPlaybackLayer } from '../../hooks/usePostPlaybackLayer.ts';
 import { useSmartVideoFit } from '../../hooks/useSmartVideoFit.ts';
 import { VideoBlurBackdrop } from '../ui/VideoBlurBackdrop.tsx';
@@ -37,7 +37,7 @@ import { MediaCaptionControls } from './MediaCaptionControls.tsx';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
 import { useAdaptivePlayback } from '../../hooks/useAdaptivePlayback.ts';
 import { useWatchViewReporting } from '../../hooks/useWatchViewReporting.ts';
-import { MediaDubbingSession, useMediaDubbingSession } from './MediaDubbingSession.tsx';
+import { MediaDubbingSession, useMediaDubbingSession } from './MediaDubbingSession.tsx'; import { useTellSight } from './WatchVideoControls.tsx'; import { openPart } from './roamBars.ts';
 
 // Web: inject stylesheet rules with !important so expo-av's inline-style overrides
 // (which run on every React render) can never win. We target by ID suffix so
@@ -53,10 +53,13 @@ if (typeof document !== 'undefined') {
 }
 
 const { height: SCREEN_H, width: SCREEN_W } = Dimensions.get('window');
-const MAX_FAILURES = 3;
+/** Until a film has failed. A film that is not known yet is `undefined`, and that may fail too. */ const NOTHING_FAILED = null;
 
 export interface WatchVideoCellProps {
   id: string;
+  /** The size of the list it is one page of. Without them it fills the screen. */
+  width?: number;
+  height?: number;
   sessionId?: string;
   observationEligible?: boolean;
   videoUrl: string;
@@ -70,7 +73,7 @@ export interface WatchVideoCellProps {
   onProgress: (ratio: number, durationMs: number | null) => void;
   /** Called once the cell is fully registered so the playback manager can control it. */
   onVideoRef?: (id: string, ref: React.RefObject<Video | null>) => void;
-  onVideoUnmount?: (id: string) => void;
+  onVideoUnmount?: (id: string) => void; /** Whether "Video unavailable" stands there now, in place of a film. */ onUnavailable?: (gone: boolean) => void; /** Where it stands: below the bars, above the words. */ markTop?: number;
 }
 
 export interface WatchVideoCellHandle {
@@ -79,7 +82,7 @@ export interface WatchVideoCellHandle {
 
 export const WatchVideoCell = forwardRef<WatchVideoCellHandle, WatchVideoCellProps>(
   function WatchVideoCell(
-    { id, sessionId, observationEligible = true, videoUrl, captionSource, posterUrl: rawPoster, isActive, isViewable = isActive, playbackEligible = true, isMuted, onProgress, onVideoRef, onVideoUnmount },
+    { id, width = SCREEN_W, height = SCREEN_H, sessionId, observationEligible = true, videoUrl, captionSource, posterUrl: rawPoster, isActive, isViewable = isActive, playbackEligible = true, isMuted, onProgress, onVideoRef, onVideoUnmount, onUnavailable, markTop },
     ref,
   ) {
     const posterUrl = imageHydrationRef(rawPoster);
@@ -87,8 +90,8 @@ export const WatchVideoCell = forwardRef<WatchVideoCellHandle, WatchVideoCellPro
     const [controller, setController] = useState<Video | null>(null);
     const captureVideo = useCallback((video: Video | null) => { videoRef.current = video; setController(video); }, []);
     const [isBuffering, setIsBuffering] = useState(true);
-    const [failureCount, setFailureCount] = useState(0);
-    const [hasHardFailed, setHasHardFailed] = useState(false);
+    // The player reports an error once and lets go of the film. Nothing starts it again but another film, so the first one counts.
+    const [failed, setFailed] = useState<unknown>(NOTHING_FAILED);
     const [captionStatus, setCaptionStatus] = useState<{ source: string; status: AVPlaybackStatus } | null>(null);
     const captionsEnabled = useFeatureFlags().isEnabled('media_captions_enabled');
     const layer = usePostPlaybackLayer();
@@ -99,12 +102,15 @@ export const WatchVideoCell = forwardRef<WatchVideoCellHandle, WatchVideoCellPro
       if (!layer.allowed) setResumeAt(isViewable && position.current > 0 ? position.current : null);
     }, [layer.allowed, isViewable]);
     const shouldPlay = isActive && playbackEligible && layer.allowed && !(Platform.OS === 'web' && resumeAt !== null);
-    const playback = useAdaptivePlayback(captionSource ?? videoUrl, videoUrl, shouldPlay);
+    // The captions of a video that was started stay while it is paused, as in every other player: a pause is for reading. They go when the video, or the page, is left.
+    const [captioned, setCaptioned] = useState(shouldPlay), inFront = isViewable && playbackEligible && layer.allowed;
+    if (shouldPlay ? !captioned : captioned && !inFront) setCaptioned(shouldPlay);
+    const playback = useAdaptivePlayback(captionSource ?? videoUrl, videoUrl, shouldPlay), hasHardFailed = failed !== NOTHING_FAILED && failed === playback.source, giveUp = () => setFailed(playback.source);
     const dubbing = useMediaDubbingSession({ source: captionSource ?? videoUrl, active: shouldPlay && !hasHardFailed,
       controller, controlSource: { shouldPlay, isMuted, volume: 1, rate: 1 } });
     const reportView = useWatchViewReporting({ mediaId: id, sessionId, visible: isViewable, eligible: shouldPlay && observationEligible });
-    const mountedRef = useRef(true);
-    const { resizeMode, needsLetterbox, onReadyForDisplay } = useSmartVideoFit(SCREEN_W, SCREEN_H);
+    const mountedRef = useRef(true); useTellSight(id, isViewable); useEffect(() => { if (isViewable) setFailed(NOTHING_FAILED); }, [isViewable]); const unavailable = hasHardFailed || !isLoadablePlaybackUri(videoUrl); useEffect(() => { onUnavailable?.(unavailable); }, [unavailable, onUnavailable]);
+    const { resizeMode, needsLetterbox, onReadyForDisplay } = useSmartVideoFit(width, height);
 
     // Expose videoRef to parent via imperative handle.
     useImperativeHandle(ref, () => ({ videoRef }), []);
@@ -140,17 +146,17 @@ export const WatchVideoCell = forwardRef<WatchVideoCellHandle, WatchVideoCellPro
         if (!status.isLoaded) {
           if ((status as any).error) {
             if (playback.rejectAdaptive()) return;
-            setFailureCount((c) => {
-              const next = c + 1;
-              if (next >= MAX_FAILURES) setHasHardFailed(true);
-              return next;
-            });
+            // It once waited for three errors in a row.
+            // The second never came: a film that could not be loaded stood there as a wheel that turns for ever, or in a
+            // browser as a black page without a word.
+            //
+            // It is tried again when somebody comes back to the video.
+            // Another film is tried at once: the address of a private one is given out anew from time to time.
+            // `rejectAdaptive` above is such a case. It goes on with the plain file.
+            setFailed(playback.source);
           }
           return;
         }
-
-        // Reset failure count on successful load.
-        if (failureCount > 0) setFailureCount(0);
 
         setIsBuffering(status.isBuffering ?? false);
 
@@ -162,27 +168,29 @@ export const WatchVideoCell = forwardRef<WatchVideoCellHandle, WatchVideoCellPro
           onProgress(0, null);
         }
       },
-      [reportView, failureCount, onProgress, captionsEnabled, videoUrl, playback.rejectAdaptive, dubbing.playback.onSourceStatus, layer.isCurrent, resumeAt],
+      [reportView, onProgress, captionsEnabled, videoUrl, playback.source, playback.rejectAdaptive, dubbing.playback.onSourceStatus, layer.isCurrent, resumeAt],
     );
 
     // ── Failure state ─────────────────────────────────────────────────────────
 
-    if (hasHardFailed || !isLoadablePlaybackUri(videoUrl)) { // 2026-10-24: a source no player can load is unavailable — never handed to <Video>
+    if (unavailable) { // 2026-10-24: a source no player can load is unavailable — never handed to <Video>
       return (
-        <View style={s.cell}>
+        <View style={[s.cell, { width, height }]}>
           {posterUrl ? (
             <CachedImage source={{ uri: posterUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" fallbackLabel="" />
           ) : null}
-          <View style={s.failureOverlay}>
-            <PlayCircle size={40} color="rgba(255,255,255,0.7)" />
-            <Text style={s.failureText}>Video unavailable</Text>
+          <View style={[s.failureOverlay, { paddingTop: markTop ?? openPart(height) }]} pointerEvents="none">
+            <View style={s.failureBadge}>
+              <PlayCircle size={20} color="#fff" strokeWidth={2.2} />
+              <Text style={s.failureText}>Video unavailable</Text>
+            </View>
           </View>
         </View>
       );
     }
 
     return (
-      <View nativeID={`watch-cell-${id}-${needsLetterbox ? 'contain' : 'cover'}`} style={s.cell}>
+      <View nativeID={`watch-cell-${id}-${needsLetterbox ? 'contain' : 'cover'}`} style={[s.cell, { width, height }]}>
         {needsLetterbox && !isBuffering ? <VideoBlurBackdrop uri={posterUrl} /> : null}
         {layer.allowed && <Video
           status={resumeStatus}
@@ -190,18 +198,18 @@ export const WatchVideoCell = forwardRef<WatchVideoCellHandle, WatchVideoCellPro
             if (resumeAt == null) return;
             const target = videoRef.current;
             try { if (Platform.OS === 'web') await target?.setPositionAsync(resumeAt); }
-            catch { if (layer.isCurrent() && target === videoRef.current) setHasHardFailed(true); }
+            catch { if (layer.isCurrent() && target === videoRef.current) giveUp(); }
             if (mountedRef.current && layer.isCurrent() && target === videoRef.current) setResumeAt(null);
           }}
           ref={captureVideo}
           source={playback.source}
-          style={{ position: 'absolute', top: 0, left: 0, width: SCREEN_W, height: SCREEN_H }}
+          style={{ position: 'absolute', top: 0, left: 0, width, height }}
           resizeMode={resizeMode}
           shouldPlay={shouldPlay}
           isLooping
           isMuted={isMuted || dubbing.playback.muteOriginal}
           useNativeControls={false}
-          onPlaybackStatusUpdate={handleStatus}
+          onPlaybackStatusUpdate={handleStatus} onError={Platform.OS === 'web' ? giveUp : undefined /* There the status says nothing of an error. */}
           onReadyForDisplay={onReadyForDisplay}
           progressUpdateIntervalMillis={captionsEnabled || dubbing.enabled ? 100 : 500}
         />}
@@ -224,8 +232,8 @@ export const WatchVideoCell = forwardRef<WatchVideoCellHandle, WatchVideoCellPro
             <View style={tailStyles.spinnerBadge}><ActivityIndicator size="large" color="rgba(255,255,255,0.8)" /></View>
           </View>
         ) : null}
-        <MediaCaptionControls source={captionSource ?? videoUrl} status={captionStatus?.source === videoUrl ? captionStatus.status : null} active={shouldPlay} onSourceChanged={dubbing.invalidate} />
-        <MediaDubbingSession session={dubbing} />
+        <MediaCaptionControls source={captionSource ?? videoUrl} status={captionStatus?.source === videoUrl ? captionStatus.status : null} active={captioned} onSourceChanged={dubbing.invalidate} watch={id} />
+        <MediaDubbingSession session={dubbing} watch={id} />
       </View>
     );
   },
@@ -233,8 +241,6 @@ export const WatchVideoCell = forwardRef<WatchVideoCellHandle, WatchVideoCellPro
 
 const s = StyleSheet.create({
   cell: {
-    width: SCREEN_W,
-    height: SCREEN_H,
     backgroundColor: color.ink,
     overflow: 'hidden',
   },
@@ -243,16 +249,19 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // In the open part of the picture, between the bars above and the words below. The poster stays as it is.
   failureOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(17,17,15,0.71)', // census-media §31.12: the least alpha at which "Video unavailable" clears 4.5:1 over a white poster; was 0.6
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
+  },
+  failureBadge: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    paddingLeft: 12, paddingRight: 16, paddingVertical: 10, borderRadius: 999,
+    backgroundColor: 'rgba(20,20,22,0.71)', // census-media §31.12: "Video unavailable" clears 4.5:1 on it over a white poster
   },
   failureText: {
-    ...t.small,
-    color: 'rgba(255,255,255,0.7)',
+    fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.3,
+    color: '#fff',
   },
 });
 

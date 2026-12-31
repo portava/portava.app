@@ -20,15 +20,17 @@
  */
 import React, { useState, useEffect } from 'react'; import { useKeyboardAway } from '../../hooks/useKeyboardAway.ts';
 import {
-  View, Text, Pressable, StyleSheet,
-  Platform,
+  View, Text, Pressable, ScrollView, StyleSheet, useWindowDimensions,
 } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { space, radius, avatar, dot, maxTextScale } from '../../theme/tokens.ts';
+import { brand, corner, displayText } from '../../theme/brand.ts';
+import { SheetHead, choice, field, sheet } from '../ui/formKit.tsx';
+import { TicketTear } from '../ui/Ticket.tsx';
 import {
   toMidnight, isSameDay, isBeforeDay, isAfterDay, isBetweenDays,
-  toISODate, fromISODate, formatDisplayDate, formatDisplayDateRange,
+  toISODate, fromISODate, formatDisplayDate, formatISODay,
   monthName,
 } from '../../lib/dateTime/formatters.ts';
 
@@ -79,7 +81,7 @@ function buildGrid(year: number, month: number): (Date | null)[][] {
 export function GlobalCalendarPicker(props: Props) {
   'use no memo'; const { visible, mode, minDate, maxDate, allowPast = false, disabledDates, disabledDatesNote, onCancel, title } = props;
   const disabledSet = React.useMemo(() => new Set(disabledDates ?? []), [disabledDates]);
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(), { width } = useWindowDimensions();
   const today = toMidnight(new Date());
 
   const [viewYear, setViewYear] = useState(today.getFullYear());
@@ -213,206 +215,189 @@ export function GlobalCalendarPicker(props: Props) {
     }
   }
 
-  // Selection summary label
-  let summaryLabel = '';
-  if (mode === 'single' && singleSel) summaryLabel = formatDisplayDate(singleSel);
-  else if (mode === 'range') {
-    if (rangeStart && rangeEnd) summaryLabel = formatDisplayDateRange(rangeStart, rangeEnd);
-    else if (rangeStart) summaryLabel = selectingEnd ? `${formatDisplayDate(rangeStart)} → pick end` : formatDisplayDate(rangeStart);
-  }
-
   // Availability can change after a date was selected or supplied by the caller.
   const canConfirm = mode === 'single'
     ? !!singleSel && !isDisabled(singleSel)
     : !!rangeStart && !isDisabled(rangeStart) && (!rangeEnd || !isDisabled(rangeEnd));
 
+  // One size for all twelve months: the longest name, its year and the two buttons share the line.
+  const monthSize = Math.max(22, Math.min(36, Math.floor((Math.min(width, 560) - 200) / 5.4)));
+
   return (
     <Modal visible={shown} transparent animationType="slide" onRequestClose={onCancel} statusBarTranslucent>
-      <View style={s.overlay}>
-        <Pressable accessible={false} style={s.backdrop} onPress={onCancel} />
-        <View accessibilityViewIsModal onAccessibilityEscape={onCancel} style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
-          {/* Header */}
-          <View style={s.header}>
-            <Text style={s.title}>{title ?? (mode === 'range' ? 'Select Dates' : 'Select Date')}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close calendar" style={s.closeBtn} onPress={onCancel} hitSlop={12}>
-              <X size={18} color={color.mute} />
-            </Pressable>
-          </View>
+      <View style={sheet.room}>
+        <Pressable accessible={false} style={sheet.shade} onPress={onCancel} />
+        <View accessibilityViewIsModal onAccessibilityEscape={onCancel} style={[sheet.body, s.sheet, { paddingBottom: insets.bottom + 16 }]}>
+          <SheetHead title={title ?? (mode === 'range' ? 'Select Dates' : 'Select Date')} onClose={onCancel} closeLabel="Close calendar" />
 
-          {/* Month nav */}
-          <View style={s.monthNav}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Previous month" onPress={prevMonth} hitSlop={12} style={s.navBtn}>
-              <ChevronLeft size={20} color={color.ink} />
-            </Pressable>
-            <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={s.monthLabel}>{monthName(viewMonth)} {viewYear}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Next month" onPress={nextMonth} hitSlop={12} style={s.navBtn}>
-              <ChevronRight size={20} color={color.ink} />
-            </Pressable>
-          </View>
-
-          {/* Day-of-week labels */}
-          <View style={s.dayLabels}>
-            {DAY_LABELS.map((l) => (
-              <Text key={l} style={s.dayLabel}>{l}</Text>
-            ))}
-          </View>
-
-          {/* Calendar grid */}
-          {rows.map((row, ri) => (
-            <View key={ri} style={s.row}>
-              {row.map((d, ci) => {
-                if (!d) return <View key={ci} style={s.cell} />;
-                const ds = dayStyle(d);
-                if (!ds) return <View key={ci} style={s.cell} />;
-                return (
-                  <Pressable
-                    key={ci}
-                    style={[
-                      s.cell,
-                      ds.inRange && s.cellInRange,
-                      ds.rangeStart && s.cellRangeEdge,
-                      ds.rangeEnd && s.cellRangeEdge,
-                    ]}
-                    onPress={() => handleDayPress(d)}
-                    accessibilityRole="button"
-                    accessibilityLabel={formatDisplayDate(d)}
-                    accessibilityState={{ disabled: ds.disabled, selected: ds.selected || !!ds.inRange }}
-                    disabled={ds.disabled}
-                  >
-                    <View style={[
-                      s.dayCircle,
-                      ds.selected && s.daySelected,
-                      !ds.selected && ds.today && s.dayToday,
-                      ds.blocked && s.dayBlocked,
-                    ]}>
-                      <Text style={[
-                        s.dayText,
-                        ds.disabled && s.dayDisabled,
-                        ds.blocked && s.dayBlockedText,
-                        ds.selected && s.daySelectedText,
-                        !ds.selected && ds.today && s.dayTodayText,
-                      ]}>
-                        {d.getDate()}
-                      </Text>
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ))}
-
-          {/* Blocked-dates note */}
-          {disabledSet.size > 0 && (
-            <Text style={s.blockedNote}>
-              {disabledDatesNote ?? 'Crossed-out dates are unavailable.'}
-            </Text>
-          )}
-
-          {/* Summary + quick actions */}
-          <View style={s.footer}>
-            <Pressable accessibilityRole="button" disabled={isDisabled(today)} onPress={handleToday} style={[s.todayBtn, isDisabled(today) && s.confirmDisabled]}>
-              <Text style={s.todayText}>Today</Text>
-            </Pressable>
-            {summaryLabel ? (
-              <Text accessibilityLiveRegion="polite" style={s.summary} numberOfLines={1}>{summaryLabel}</Text>
+          <ScrollView style={s.scroll} contentContainerStyle={s.inside} showsVerticalScrollIndicator={false}>
+            {/* What is chosen so far, read back in large print */}
+            {mode === 'range' ? (
+              <View style={s.ticket} accessibilityLiveRegion="polite">
+                <Chosen label="From" day={rangeStart} waiting="Pick a start date" />
+                <TicketTear vertical ground={brand.paper} line={brand.inkLine} />
+                <Chosen label="To" day={rangeEnd} waiting={selectingEnd ? 'Pick an end date' : 'Open'} />
+              </View>
             ) : (
-              <Text style={s.summaryPlaceholder}>
-                {mode === 'range' ? 'Pick a start date' : 'No date selected'}
+              <View style={s.ticket} accessibilityLiveRegion="polite">
+                <Chosen label="Date" day={singleSel} waiting="No date selected" />
+              </View>
+            )}
+
+            <View style={s.monthNav}>
+              <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[s.monthLabel, displayText(monthSize)]} maxFontSizeMultiplier={maxTextScale.tight}>
+                {monthName(viewMonth)} <Text style={s.year}>{viewYear}</Text>
+              </Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Previous month" onPress={prevMonth} hitSlop={4} style={({ pressed }) => [s.navBtn, pressed && choice.pressed]}>
+                <ChevronLeft size={22} color={brand.ink} strokeWidth={2.4} />
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Next month" onPress={nextMonth} hitSlop={4} style={({ pressed }) => [s.navBtn, pressed && choice.pressed]}>
+                <ChevronRight size={22} color={brand.ink} strokeWidth={2.4} />
+              </Pressable>
+            </View>
+
+            <View style={s.dayLabels}>
+              {DAY_LABELS.map((l) => (
+                <Text key={l} style={s.dayLabel} maxFontSizeMultiplier={maxTextScale.tight}>{l}</Text>
+              ))}
+            </View>
+
+            {rows.map((row, ri) => (
+              <View key={ri} style={s.row}>
+                {row.map((d, ci) => {
+                  if (!d) return <View key={ci} style={s.cell} />;
+                  const ds = dayStyle(d);
+                  if (!ds) return <View key={ci} style={s.cell} />;
+                  // The range is one band of ink: it starts and ends in the middle of its two orange days, and is round
+                  // where a week or the month breaks it.
+                  const band = ds.inRange && !(ds.rangeStart && ds.rangeEnd);
+                  const between = ds.inRange && !ds.selected;
+                  return (
+                    <Pressable
+                      key={ci}
+                      style={({ pressed }) => [s.cell, pressed && s.cellPressed]}
+                      onPress={() => handleDayPress(d)}
+                      accessibilityRole="button"
+                      accessibilityLabel={formatDisplayDate(d)}
+                      accessibilityState={{ disabled: ds.disabled, selected: ds.selected || !!ds.inRange }} aria-pressed={ds.selected || !!ds.inRange}
+                      disabled={ds.disabled}
+                    >
+                      {band ? (
+                        <View pointerEvents="none" style={[
+                          s.band,
+                          ds.rangeStart && s.bandStart,
+                          ds.rangeEnd && s.bandEnd,
+                          !ds.rangeStart && (ci === 0 || !row[ci - 1]) && s.bandLeft,
+                          !ds.rangeEnd && (ci === 6 || !row[ci + 1]) && s.bandRight,
+                        ]} />
+                      ) : null}
+                      <View style={[s.dayCircle, ds.selected && s.daySelected]}>
+                        <Text maxFontSizeMultiplier={maxTextScale.tight} style={[
+                          s.dayText,
+                          ds.disabled && s.dayDisabled,
+                          ds.blocked && s.dayBlockedText,
+                          between && s.dayInRangeText,
+                          ds.selected && s.daySelectedText,
+                        ]}>
+                          {d.getDate()}
+                        </Text>
+                        {ds.today ? <View style={[s.todayDot, between && s.todayDotOnInk, ds.selected && s.todayDotOnOrange]} /> : null}
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
+
+            {/* Blocked-dates note */}
+            {disabledSet.size > 0 && (
+              <Text style={[field.hint, s.blockedNote]}>
+                {disabledDatesNote ?? 'Crossed-out dates are unavailable.'}
               </Text>
             )}
-            <Pressable accessibilityRole="button" onPress={handleClear} hitSlop={8}>
-              <Text style={s.clearText}>Clear</Text>
+          </ScrollView>
+
+          <View style={s.footer}>
+            <Pressable accessibilityRole="button" disabled={isDisabled(today)} accessibilityState={{ disabled: isDisabled(today) }} onPress={handleToday} style={({ pressed }) => [sheet.second, s.quick, isDisabled(today) && sheet.off, pressed && choice.pressed]}>
+              <Text style={sheet.secondText} maxFontSizeMultiplier={maxTextScale.control}>Today</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={handleClear} style={({ pressed }) => [sheet.second, s.quick, pressed && choice.pressed]}>
+              <Text style={sheet.secondText} maxFontSizeMultiplier={maxTextScale.control}>Clear</Text>
+            </Pressable>
+            <Pressable
+              style={({ pressed }) => [sheet.main, s.confirm, !canConfirm && sheet.mainOff, pressed && choice.pressed]}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !canConfirm }}
+              onPress={handleConfirm}
+              disabled={!canConfirm}
+            >
+              <Text style={[sheet.mainText, !canConfirm && sheet.mainTextOff]} maxFontSizeMultiplier={maxTextScale.control}>
+                {mode === 'range' && selectingEnd && rangeStart && !rangeEnd
+                  ? 'Skip end date'
+                  : 'Confirm'}
+              </Text>
             </Pressable>
           </View>
-
-          {/* Confirm */}
-          <Pressable
-            style={[s.confirmBtn, !canConfirm && s.confirmDisabled]}
-            accessibilityRole="button"
-            onPress={handleConfirm}
-            disabled={!canConfirm}
-          >
-            <Text style={s.confirmText}>
-              {mode === 'range' && selectingEnd && rangeStart && !rangeEnd
-                ? 'Skip end date'
-                : 'Confirm'}
-            </Text>
-          </Pressable>
         </View>
       </View>
     </Modal>
   );
 }
 
-const CELL_SIZE = 44;
+/** One half of the ticket: the day in large print, or what is still to be picked. */
+function Chosen({ label, day, waiting }: { label: string; day: Date | null; waiting: string }) {
+  return (
+    <View style={s.chosen} accessible accessibilityLabel={`${label}: ${day ? formatDisplayDate(day) : waiting}`}>
+      <Text style={s.chosenLabel}>{day ? `${label}, ${formatISODay(toISODate(day), 'en-US', { weekday: 'long' })}` : label}</Text>
+      {day
+        ? <Text style={s.chosenDay} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={maxTextScale.tight}>{`${monthName(day.getMonth()).slice(0, 3)} ${day.getDate()}`}</Text>
+        : <Text style={s.chosenWaiting} maxFontSizeMultiplier={maxTextScale.control}>{waiting}</Text>}
+    </View>
+  );
+}
+
+/** Tall enough for a thumb. The width is a seventh of the sheet. */
+const CELL = 48;
 
 const s = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(17,17,15,0.5)' },
-  sheet: {
-    backgroundColor: color.paper,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    paddingHorizontal: space.md,
-    paddingTop: space.md,
-  },
-  header: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: space.sm, paddingBottom: space.md,
-  },
-  title: { ...t.heading, color: color.ink, flex: 1 },
-  closeBtn: { padding: 4 },
-  monthNav: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: space.sm, marginBottom: space.sm,
-  },
-  navBtn: { padding: 4 },
-  monthLabel: { ...t.bodyStrong, color: color.ink, fontSize: 16 },
-  dayLabels: { flexDirection: 'row', justifyContent: 'center', marginBottom: 4 },
-  dayLabel: {
-    width: CELL_SIZE, textAlign: 'center', fontSize: 11,
-    fontWeight: '600', color: color.mute, fontFamily: 'Courier',
-  },
-  row: { flexDirection: 'row', justifyContent: 'center' },
-  cell: {
-    width: CELL_SIZE, height: CELL_SIZE,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  cellInRange: { backgroundColor: `${color.signal}18` },
-  cellRangeEdge: { backgroundColor: `${color.signal}28` },
-  dayCircle: {
-    width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  daySelected: { backgroundColor: color.signal },
-  dayToday: { borderWidth: 1.5, borderColor: color.signal },
-  dayText: { ...t.body, color: color.ink, fontSize: 14 },
-  dayDisabled: { color: color.faint },
-  dayBlocked: { backgroundColor: `${color.faint}22` },
-  dayBlockedText: { color: color.faint, textDecorationLine: 'line-through' },
-  blockedNote: {
-    ...t.small, color: color.mute, textAlign: 'center',
-    paddingHorizontal: space.sm, paddingTop: space.sm,
-  },
-  daySelectedText: { color: color.onInk, fontWeight: '700' },
-  dayTodayText: { color: color.signal, fontWeight: '600' },
-  footer: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: space.sm, paddingVertical: space.md,
-    gap: space.md,
-  },
-  todayBtn: {
-    paddingHorizontal: space.md, paddingVertical: space.sm,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze,
-  },
-  todayText: { ...t.small, color: color.ink, fontWeight: '600' },
-  summary: { flex: 1, ...t.body, color: color.ink, textAlign: 'center' },
-  summaryPlaceholder: { flex: 1, ...t.body, color: color.mute, textAlign: 'center' },
-  clearText: { ...t.small, color: color.mute },
-  confirmBtn: {
-    backgroundColor: color.ink, borderRadius: radius.pill,
-    paddingVertical: 14, alignItems: 'center', marginHorizontal: space.sm, marginTop: space.xs,
-  },
-  confirmDisabled: { opacity: 0.35 },
-  confirmText: { ...t.bodyStrong, color: color.onInk, fontWeight: '700' },
+  sheet: { maxHeight: '94%' },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  inside: { paddingHorizontal: space.md, paddingBottom: space.sm },
+
+  ticket: { flexDirection: 'row', backgroundColor: brand.ink, borderRadius: corner.ticket, overflow: 'hidden', marginHorizontal: space.sm, marginBottom: space.lg, minHeight: 84 },
+  chosen: { flex: 1, minWidth: 0, justifyContent: 'center', paddingHorizontal: space.lg, paddingVertical: 14, gap: 2 },
+  chosenLabel: { fontSize: 13, lineHeight: 17, fontWeight: '600', color: brand.onInk },
+  chosenDay: { ...displayText(30), color: brand.paper },
+  chosenWaiting: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.paper },
+
+  monthNav: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.sm, marginBottom: space.md },
+  monthLabel: { flex: 1, color: brand.ink },
+  year: { fontSize: 20, letterSpacing: -0.6, color: brand.secondary, fontWeight: '700' },
+  navBtn: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+
+  dayLabels: { flexDirection: 'row', marginBottom: 2 },
+  dayLabel: { flex: 1, textAlign: 'center', fontSize: 13, lineHeight: 18, fontWeight: '600', color: brand.secondary },
+  row: { flexDirection: 'row' },
+  cell: { flex: 1, height: CELL, alignItems: 'center', justifyContent: 'center' },
+  cellPressed: { opacity: 0.6 },
+  band: { position: 'absolute', top: 3, bottom: 3, left: -0.5, right: -0.5, backgroundColor: brand.ink },
+  bandStart: { left: '50%' },
+  bandEnd: { right: '50%' },
+  bandLeft: { borderTopLeftRadius: 21, borderBottomLeftRadius: 21 },
+  bandRight: { borderTopRightRadius: 21, borderBottomRightRadius: 21 },
+  dayCircle: { width: avatar.s42, height: avatar.s42, borderRadius: avatar.s42 / 2, alignItems: 'center', justifyContent: 'center' },
+  daySelected: { backgroundColor: brand.orange },
+  dayText: { fontSize: 18, lineHeight: 23, fontWeight: '700', letterSpacing: -0.4, color: brand.ink, fontVariant: ['tabular-nums'] },
+  dayDisabled: { color: '#A9A9B0', fontWeight: '500' },
+  dayBlockedText: { textDecorationLine: 'line-through' },
+  dayInRangeText: { color: brand.paper },
+  daySelectedText: { color: brand.ink, fontWeight: '900' },
+  todayDot: { position: 'absolute', bottom: 4, width: dot.s5, height: dot.s5, borderRadius: dot.s5 / 2, backgroundColor: brand.orange },
+  todayDotOnInk: { backgroundColor: brand.accent },
+  todayDotOnOrange: { backgroundColor: brand.ink },
+  blockedNote: { paddingHorizontal: space.sm, paddingTop: space.md },
+
+  footer: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: 20, paddingTop: space.md },
+  quick: { minHeight: 56, paddingHorizontal: 18 },
+  confirm: { flexGrow: 1, flexShrink: 1, flexBasis: 120, borderRadius: radius.pill },
 });

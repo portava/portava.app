@@ -364,7 +364,7 @@ describe('Save draft (header icon)', () => {
 describe('Cover photo', () => {
   async function addCover() {
     await fireEvent.press(button('Add cover photo'));
-    await screen.findByText('✓ Cover photo uploaded');
+    await screen.findByText('Cover photo uploaded');
   }
 
   it('choosing and replacing are their own actions, disabled and busy while a photo uploads', async () => {
@@ -409,7 +409,7 @@ describe('Cover photo', () => {
     noButton('Remove cover photo');
     noButton('Replace cover photo');
     expect(button('Add cover photo')).toBeEnabled();
-    expect(screen.queryByText('✓ Cover photo uploaded')).toBeNull();
+    expect(screen.queryByText('Cover photo uploaded')).toBeNull();
 
     await fireEvent.press(button('Save draft'));
     await waitFor(() => expect(draftWrites()).toHaveLength(1));

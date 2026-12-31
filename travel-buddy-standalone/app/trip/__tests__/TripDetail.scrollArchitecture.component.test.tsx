@@ -79,6 +79,8 @@ jest.mock('../../../src/components/stamps/StampEarnedToast', () => ({
 }));
 
 let mockTripStatus = 'planning';
+let mockTripZone: string | undefined;
+const mockZones: { plan?: unknown; after?: unknown } = {};
 // ── Backend hooks — data inline in factory to avoid jest.mock hoisting issue ──
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/hooks/useBackend', () => ({
@@ -91,7 +93,7 @@ jest.mock('../../../src/hooks/useBackend', () => ({
       neighborhoods: [],
       startDate: '2026-08-01',
       endDate: '2026-08-10',
-      status: mockTripStatus,
+      status: mockTripStatus, timezone: mockTripZone,
       visibility: 'public',
       travelStyle: 'balanced',
       openToMeet: true,
@@ -162,7 +164,9 @@ jest.mock('../../../src/components/safeReturn/SafeReturnSetupSheet',  () => ({ S
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/safeReturn/MissedCheckinPrompt',   () => ({ MissedCheckinPrompt:    () => null }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/features/trips/planning/TripPlanSection',                  () => ({ TripPlanSection:         (p: any) => { require('react').useImperativeHandle(p.addRef, () => mockPlanAdd); return null; } }));
+jest.mock('../../../src/features/trips/planning/TripPlanSection',                  () => ({ TripPlanSection:         (p: any) => { mockZones.plan = p.timezone; require('react').useImperativeHandle(p.addRef, () => mockPlanAdd); return null; } }));
+// NOTE: intentional stub — its own suite covers the card; here only the zone handed to it counts.
+jest.mock('../../../src/features/trips/closeout/TripPostTripCard.tsx', () => ({ TripPostTripCard: (p: any) => { mockZones.after = p.zone; return null; } }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/TripAvailabilitySection',          () => ({ TripAvailabilitySection: () => null }));
 // NOTE: intentional stub — not under test here.
@@ -288,6 +292,15 @@ it('uses the existing plan and Telegraph controls without pushing another trip',
   expect(router.push).not.toHaveBeenCalled();
 });
 
+it.each([['Asia/Tokyo', 'Asia/Tokyo'], [undefined, null]])('hands the zone of the trip (%s) to its plan and to what stays of it', async (zone, given) => {
+  mockTripZone = zone; mockTripStatus = 'completed'; delete mockZones.plan; delete mockZones.after;
+  try {
+    await render(<TripDetail />);
+    await act(async () => {});
+    expect(mockZones).toEqual({ plan: given, after: given });
+  } finally { mockTripZone = undefined; mockTripStatus = 'planning'; }
+});
+
 it('drops the unplanned-day nudge and the brief together when membership is refused', async () => {
   mockRealBrief = true;
   mockTripStatus = 'active';
@@ -299,11 +312,11 @@ it('drops the unplanned-day nudge and the brief together when membership is refu
   try {
     const view = await render(<TripDetail />);
     expect(await view.findByText('Old Town walk')).toBeTruthy();
-    expect(view.getByText('UNPLANNED DAYS')).toBeTruthy();
+    expect(view.getByText('Unplanned days')).toBeTruthy();
     await fireEvent.press(view.getByRole('button', { name: "Refresh today's brief" }));
     expect(await view.findByText(/only available to accepted trip members/)).toBeTruthy();
     expect(view.queryByText('Old Town walk')).toBeNull();
-    expect(view.queryByText('UNPLANNED DAYS')).toBeNull();
+    expect(view.queryByText('Unplanned days')).toBeNull();
     expect(view.getByText('My Trip')).toBeTruthy(); // the rest of the page is untouched
   } finally {
     mockRealBrief = false;

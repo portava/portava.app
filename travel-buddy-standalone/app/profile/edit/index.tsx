@@ -92,7 +92,7 @@ export default function EditSettingsHub() {
         <SettingsRow
           icon={<Radio size={ICON} color={PP.ink} />}
           title="Live Intel & Contributions"
-          subtitle="Intelligence Contributions consent, capture prompts"
+          subtitle="Your consent to Intelligence Contributions, and when we may ask you"
           onPress={go('/settings/intel-prompts')}
         />
         <SettingsDivider />

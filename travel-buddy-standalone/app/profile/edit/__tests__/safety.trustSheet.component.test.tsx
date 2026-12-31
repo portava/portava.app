@@ -198,6 +198,15 @@ describe('SafetyVerificationScreen — a finished identity check', () => {
     expect(ui.queryAllByText('Not verified')).toHaveLength(5 - dated - 1); // the home country, and the selfie without a check
   });
 
+  it('a check whose date cannot be read stays verified, and the date is said to be unknown in words', async () => {
+    mockGetMyProfile.mockResolvedValue({ ok: true, data: makeProfile({ verificationLevel: 'id_verified', verifiedAt: 'soon', homeCountryVerifiedAt: verifiedAt }) });
+    const ui = await render(<SafetyVerificationScreen />);
+    await waitFor(() => ui.getByText('Verified'));
+    expect(ui.queryAllByText('Verified, date not known')).toHaveLength(2); // the headline and the ID
+    expect(ui.queryAllByText(on)).toHaveLength(1); // the home country has a date
+    expect(ui.queryByText(/Invalid Date|\u2014/)).toBeNull();
+  });
+
   it('nobody else is shown as verified, not even with an old date of a check that was taken away', async () => {
     mockGetMyProfile.mockResolvedValue({ ok: true, data: makeProfile({ verificationLevel: 'none', idVerifiedAt: verifiedAt }) });
     const ui = await render(<SafetyVerificationScreen />);
@@ -364,15 +373,15 @@ describe('SafetyVerificationScreen — Trust Score sheet', () => {
 
     // Sheet opens on the fallback branch, not the factor-breakdown branch.
     await waitFor(() => expect(screen.getByText('Trust Score')).toBeTruthy());
-    expect(screen.queryByText('HOW YOUR SCORE IS CALCULATED')).toBeNull();
+    expect(screen.queryByText('How your score is calculated')).toBeNull();
 
     // The fallback still EXPLAINS the score — what it is, and what a standing
     // rests on when it is not a direct measurement.
-    expect(screen.getByText('HOW IT WORKS')).toBeTruthy();
+    expect(screen.getByText('How it works')).toBeTruthy();
     expect(
       screen.getByText(/ID verification, passport stamps, account age/),
     ).toBeTruthy();
-    expect(screen.getByText('WHAT A STANDING RESTS ON')).toBeTruthy();
+    expect(screen.getByText('What a standing rests on')).toBeTruthy();
     // READ from the shipped constant, not re-typed. A literal here was a THIRD
     // copy of the same sentence — the very thing the band table was removed for
     // — and it went stale the moment the copy changed: the server stopped

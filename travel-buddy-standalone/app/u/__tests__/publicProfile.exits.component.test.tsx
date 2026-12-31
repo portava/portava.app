@@ -96,6 +96,7 @@ jest.mock('../../../src/services/rentABuddy', () => ({
 // NOTE: intentionally exhaustive — the real module imports Supabase.
 jest.mock('../../../src/services/follows', () => ({
   followUser: jest.fn().mockResolvedValue({ ok: true }),
+  getMutualFollows: jest.fn().mockResolvedValue([]),
 }));
 
 // NOTE: intentionally exhaustive — the real module calls Supabase messaging.
@@ -155,7 +156,7 @@ const Null = () => null;
 // NOTE: intentional stub — pulls the passport document design (heavy SVG + fonts).
 jest.mock('../../passport/[username]', () => ({ __esModule: true, default: Null }));
 // NOTE: intentional stub — not under test; real component pulls native image/maps.
-jest.mock('../../../src/components/PassportHero', () => ({ PassportHero: Null }));
+jest.mock('../../../src/components/PassportHero', () => ({ PassportHero: ({ children }: { children?: React.ReactNode }) => children ?? null }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/HighlightViewer', () => ({ HighlightViewer: Null }));
 // NOTE: intentional stub — not under test here.
@@ -277,7 +278,7 @@ describe.each(opened)('opened %s', (how) => {
   it('a failed block stays and says so', async () => {
     block.mockResolvedValue({ ok: false, error: 'Failed to block user' });
     await answerBlock('Block');
-    expect(alertSpy).toHaveBeenCalledWith('Error', expect.any(String));
+    expect(alertSpy).toHaveBeenCalledWith('There was a problem', expect.any(String));
     expect(mockNav.stack).toEqual(before);
   });
 
@@ -370,4 +371,13 @@ it('the menu offers Unmute for a muted person, as the server answers it', async 
   await fireEvent.press(await screen.findByRole('button', { name: 'More options' }));
   expect(await screen.findByText('Unmute')).toBeTruthy();
   getMuteStatus.mockResolvedValue({ ok: true, data: { muted: false } });
+});
+
+it('the map of a journey is a tab of one\'s own page only: it draws the travels of whoever looks at it', async () => {
+  mockNav.stack = [HERE];
+  mockUsePublicPassport.mockReturnValue(hookState(profile({})));
+  await render(<PublicPassportScreen />);
+  await act(async () => {});
+  expect(screen.getByRole('tab', { name: 'About' })).toBeTruthy();
+  expect(screen.queryByRole('tab', { name: 'Map' })).toBeNull();
 });

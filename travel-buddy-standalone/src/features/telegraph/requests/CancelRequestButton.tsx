@@ -17,7 +17,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'; import { showAlert } from '../../../lib/showAlert.ts';
 import { captureObservedOwnerSnapshot } from '../../../services/observedOwnerSnapshot.ts';
 import { Alert, Pressable, Text, ActivityIndicator, StyleSheet } from 'react-native';
-import { ALREADY_ACCEPTED_TITLE, wasAlreadyAccepted } from './alreadyAccepted.ts'; import { cancelMessageRequest } from '../../../services/messaging.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { ALREADY_ACCEPTED_TITLE, wasAlreadyAccepted } from './alreadyAccepted.ts'; import { cancelMessageRequest } from '../../../services/messaging.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts'; import { pressedLook, say as saying } from '../ui/look.ts';
 
 export interface CancelRequestButtonProps {
   requestId: string;
@@ -106,7 +106,7 @@ export function CancelRequestButton({ requestId, refreshing = false, onCancelled
 
   return (
     <Pressable
-      style={s.btn}
+      style={({ pressed }) => [s.btn, pressed && pressedLook]}
       disabled={pending}
       accessibilityState={{ disabled: pending, busy: pending }}
       hitSlop={8}
@@ -115,16 +115,14 @@ export function CancelRequestButton({ requestId, refreshing = false, onCancelled
       testID="telegraph-cancel-request"
       onPress={ask}
     >
-      {pending ? <ActivityIndicator size="small" color={amberFor(palette)} /> : <Text style={s.label}>Cancel</Text>}
+      {pending ? <ActivityIndicator size="small" color={palette.recvText} /> : <Text style={s.label}>Cancel</Text>}
     </Pressable>
   );
 }
 
-// Same amber as the banner it sits in (app/messages/[id].tsx `waitingBanner`), per scheme (census T123).
-const amberFor = (p: TelegraphPalette) => (p.scheme === 'dark' ? '#F2C66D' : '#92400E');
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
-  btn: { marginLeft: 'auto', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: amberFor(p) },
-  label: { fontSize: 12, fontWeight: '700', color: amberFor(p) },
+  btn: { marginLeft: 'auto', minHeight: 40, minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 20, backgroundColor: p.surfaceRaised },
+  label: { ...saying.button, fontSize: 14, color: p.recvText },
 });
 
 export default CancelRequestButton;

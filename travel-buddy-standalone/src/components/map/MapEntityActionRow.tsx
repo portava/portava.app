@@ -40,7 +40,8 @@ import {
 import { StampIcon } from '../stamps/StampIcon.tsx';
 import { PortavaShareIcon } from '../icons/PortavaShareIcon.tsx';
 import { mapPinShare } from '../../services/shareAdapters.ts'; import { withLink } from '../../lib/shareLink.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { avatar, radius } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts'; import { PAPERS, type Paper } from './MapCardParts.tsx'; import { mapLook } from './mapLook.ts';
 import type { MapEntity, MapEntityType } from '../../types/mapTypes.ts';
 import type { ModerationSubjectType } from '../../services/moderation.ts';
 import { openInMaps } from '../../lib/openInMaps.ts';
@@ -278,29 +279,36 @@ const PERSON_TYPES: MapEntityType[] = ['buddies', 'friends'];
 
 interface ActionBtnProps {
   testID?: string;
-  icon: React.ReactNode;
+  icon: (tint: string) => React.ReactNode;
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  /** Takes something away. */
   destructive?: boolean;
+  /** The first button of the row: the one thing to do with this card. */
+  main?: boolean;
+  paper: Paper;
 }
 
-function ActionBtn({ testID, icon, label, onPress, disabled, destructive }: ActionBtnProps) {
+function ActionBtn({ testID, icon, label, onPress, disabled, destructive, main, paper }: ActionBtnProps) {
+  const look = PAPERS[paper];
+  const tint = main ? look.onMain : destructive && paper === 'paper' ? brand.strong : look.words;
   return (
     <Pressable
       testID={testID}
       style={({ pressed }) => [
-        s.btn,
-        pressed && s.btnPressed,
+        s.btn, { backgroundColor: main ? look.main : look.well }, main && s.btnMain,
+        pressed && mapLook.pressed,
         disabled && s.btnDisabled,
       ]}
       onPress={onPress}
       disabled={disabled}
+      hitSlop={3}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      {icon}
-      <Text style={[s.btnLabel, destructive && s.destructiveLabel]}>{label}</Text>
+      {icon(tint)}
+      <Text style={[s.btnLabel, { color: tint }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -321,9 +329,11 @@ interface MapEntityActionRowProps {
    * own `compassResults` prop.
    */
   isRecommendation?: boolean;
+  /** What the card is made of: white, or the ink and the orange of an event. */
+  paper?: Paper;
 }
 
-export function MapEntityActionRow({ entity, onBeforeNavigate, isRecommendation }: MapEntityActionRowProps) {
+export function MapEntityActionRow({ entity, onBeforeNavigate, isRecommendation, paper = 'paper' }: MapEntityActionRowProps) {
   const caps = entity.actionCapabilities ?? [];
 
   // Render nothing when there are no capabilities.
@@ -334,6 +344,7 @@ export function MapEntityActionRow({ entity, onBeforeNavigate, isRecommendation 
       entity={entity}
       onBeforeNavigate={onBeforeNavigate}
       isRecommendation={isRecommendation}
+      paper={paper}
     />
   );
 }
@@ -346,10 +357,12 @@ function ActionRowInner({
   entity,
   onBeforeNavigate,
   isRecommendation,
+  paper,
 }: {
   entity: MapEntity;
   onBeforeNavigate?: () => void;
   isRecommendation?: boolean;
+  paper: Paper;
 }) {
   const baseCaps = entity.actionCapabilities ?? [];
   const perms = entity.permissions;
@@ -544,30 +557,69 @@ function ActionRowInner({
   const savePayload = buildSavePayload(entity); const hideable = entity.type === 'places' && !objectOf(entity) ? fromPlace(entity.payload as Parameters<typeof fromPlace>[0]) : fromMapObject(objectOf(entity));
   const subjectType = getModerationSubjectType(entity.type);
 
+  // The first of these that the card offers is its main button; the others follow in this order.
+  const main = showJoin ? 'join' : showBook ? 'book' : showMessage ? 'message' : showAddToTrip ? 'add' : showDirections ? 'directions' : showSave ? 'save' : 'share';
+
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <>
       <View style={s.row} testID="map-action-row">
-        {showSave && (
-          <ActionBtn
-            testID="map-action-save"
-            icon={<StampIcon size={15} color={color.signal} />}
-            label="Save"
-            onPress={() => setWishlistOpen(true)}
+        {showJoin && (
+          <ActionBtn paper={paper} main={main === 'join'}
+            testID="map-action-join"
+            icon={(tint) => (rsvpState != null
+              ? <CalendarCheck size={16} color={tint} strokeWidth={2.4} />
+              : <CalendarPlus size={16} color={tint} strokeWidth={2.4} />)}
+            label={
+              rsvpState === 'going'
+                ? 'Going'
+                : rsvpState === 'waitlisted'
+                  ? 'Waitlisted'
+                  : 'Join'
+            }
+            onPress={handleJoin}
+            disabled={rsvpState != null}
           />
         )}
-        {showShare && (
-          <ActionBtn
-            testID="map-action-share"
-            icon={<PortavaShareIcon size={15} color={color.mute} />}
-            label="Share"
-            onPress={handleShare}
+        {showBook && (
+          <ActionBtn paper={paper} main={main === 'book'}
+            testID="map-action-book"
+            icon={(tint) => <Briefcase size={16} color={tint} strokeWidth={2.4} />}
+            label="Book"
+            onPress={() => { onBeforeNavigate?.(); router.push(`/(rent-a-buddy)/buddy/${rawEntityId}` as any); }}
+          />
+        )}
+        {showMessage && (
+          <ActionBtn paper={paper} main={main === 'message'}
+            testID="map-action-message"
+            icon={(tint) => <MessageCircle size={16} color={tint} strokeWidth={2.4} />}
+            label="Message"
+            onPress={handleMessage}
+          />
+        )}
+        {showAddToTrip && (
+          <ActionBtn paper={paper} main={main === 'add'}
+            testID="map-action-add-to-trip"
+            icon={(tint) => <CalendarPlus size={16} color={tint} strokeWidth={2.4} />}
+            label="Add to plan"
+            onPress={() => {
+              // Arm the confirmation watcher above; the event fires only if the
+              // picker actually adds the stop.
+              awaitingPlanAddRef.current = true;
+              openPlanPicker({
+                id: rawEntityId,
+                type: entity.type,
+                title: entityName,
+                city: entityCity(entity),
+                category: entity.type,
+              });
+            }}
           />
         )}
         {showDirections && (
-          <ActionBtn
+          <ActionBtn paper={paper} main={main === 'directions'}
             testID="map-action-directions"
-            icon={<Navigation size={15} color={color.mute} />}
+            icon={(tint) => <Navigation size={16} color={tint} strokeWidth={2.4} />}
             label="Directions"
             onPress={() => {
               // §35 `route_started`, emitted BEFORE the handoff. openInMaps
@@ -587,92 +639,50 @@ function ActionRowInner({
             }}
           />
         )}
-        {showAddToTrip && (
-          <ActionBtn
-            testID="map-action-add-to-trip"
-            icon={<CalendarPlus size={15} color={color.mute} />}
-            label="Add to plan"
-            onPress={() => {
-              // Arm the confirmation watcher above; the event fires only if the
-              // picker actually adds the stop.
-              awaitingPlanAddRef.current = true;
-              openPlanPicker({
-                id: rawEntityId,
-                type: entity.type,
-                title: entityName,
-                city: entityCity(entity),
-                category: entity.type,
-              });
-            }}
+        {showSave && (
+          <ActionBtn paper={paper} main={main === 'save'}
+            testID="map-action-save"
+            icon={(tint) => <StampIcon size={19} color={tint} />}
+            label="Save"
+            onPress={() => setWishlistOpen(true)}
           />
         )}
-        {showJoin && (
-          <ActionBtn
-            testID="map-action-join"
-            icon={
-              rsvpState === 'going'
-                ? <CalendarCheck size={15} color={color.signal} />
-                : rsvpState === 'waitlisted'
-                  ? <CalendarCheck size={15} color={color.mute} />
-                  : <CalendarPlus size={15} color={color.mute} />
-            }
-            label={
-              rsvpState === 'going'
-                ? 'Going'
-                : rsvpState === 'waitlisted'
-                  ? 'Waitlisted'
-                  : 'Join'
-            }
-            onPress={handleJoin}
-            disabled={rsvpState != null}
+        {showShare && (
+          <ActionBtn paper={paper} main={main === 'share'}
+            testID="map-action-share"
+            icon={(tint) => <PortavaShareIcon size={17} color={tint} />}
+            label="Share"
+            onPress={handleShare}
           />
         )}
         {showFollow && (
-          <ActionBtn
+          <ActionBtn paper={paper}
             testID="map-action-follow"
-            icon={
-              followState.isFollowing
-                ? <UserMinus size={15} color={color.mute} />
-                : <UserPlus size={15} color={color.mute} />
-            }
+            icon={(tint) => (followState.isFollowing
+              ? <UserMinus size={16} color={tint} strokeWidth={2.4} />
+              : <UserPlus size={16} color={tint} strokeWidth={2.4} />)}
             label={followState.isFollowing ? 'Unfollow' : 'Follow'}
             onPress={handleFollowToggle}
             disabled={followState.toggling}
           />
         )}
-        {showBook && (
-          <ActionBtn
-            testID="map-action-book"
-            icon={<Briefcase size={15} color={color.signal} />}
-            label="Book"
-            onPress={() => { onBeforeNavigate?.(); router.push(`/(rent-a-buddy)/buddy/${rawEntityId}` as any); }}
-          />
-        )}
-        {showMessage && (
-          <ActionBtn
-            testID="map-action-message"
-            icon={<MessageCircle size={15} color={color.mute} />}
-            label="Message"
-            onPress={handleMessage}
-          />
-        )}
         {showReport && (
-          <ActionBtn
+          <ActionBtn paper={paper}
             testID="map-action-report"
-            icon={<Flag size={15} color={color.mute} />}
+            icon={(tint) => <Flag size={16} color={tint} strokeWidth={2.4} />}
             label="Report"
             onPress={() => setReportOpen(true)}
           />
         )}
         {showBlock && (
-          <ActionBtn
+          <ActionBtn paper={paper}
             testID="map-action-block"
-            icon={<Ban size={15} color="#DC2626" />}
+            icon={(tint) => <Ban size={16} color={tint} strokeWidth={2.4} />}
             label="Block"
             onPress={handleBlock}
             destructive
           />
-        )}<HideCardMenu card={hideable} label={`Hide or mute from ${entityName}`} style={s.menu} face={s.btn} />
+        )}<HideCardMenu card={hideable} label={`Hide or mute from ${entityName}`} style={s.menu} face={[s.face, { backgroundColor: PAPERS[paper].well }]} tint={PAPERS[paper].words} />
       </View>
 
       {/* Sheets — mount unconditionally; visibility controlled by state */}
@@ -699,37 +709,30 @@ const s = StyleSheet.create({
   row: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: space.xs,
-    paddingTop: space.xs,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: color.haze,
+    gap: 5,
   },
   btn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: space.sm,
-    paddingVertical: 6,
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 10,
     borderRadius: radius.pill,
-    backgroundColor: color.paper,
-    borderWidth: 1,
-    borderColor: color.haze,
+    borderWidth: 0,
   },
+  /** It takes what its row leaves free. */
+  btnMain: { flexGrow: 1 },
   /** 44 to touch, and as tall as the other buttons to look at: at its full height it pushed the row out of the card. */
-  menu: { marginVertical: -6 },
-  btnPressed: {
-    opacity: 0.7,
-  },
+  menu: { marginVertical: -3, marginHorizontal: -3 },
+  face: { width: avatar.s38, height: avatar.s38, borderRadius: avatar.s38 / 2, alignItems: 'center', justifyContent: 'center' },
   btnDisabled: {
-    opacity: 0.4,
+    opacity: 0.55,
   },
   btnLabel: {
-    ...t.small,
-    fontSize: 12,
-    fontWeight: '600',
-    color: color.ink,
-  },
-  destructiveLabel: {
-    color: '#DC2626',
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '700',
+    letterSpacing: -0.25,
   },
 });

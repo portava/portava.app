@@ -25,7 +25,7 @@
 
 import "../lib/localTargetGuard.mjs";
 import { createClient } from "@supabase/supabase-js";
-import { createHash } from "node:crypto";
+import { createHash } from "node:crypto"; import { roundMeetupCoord } from "../lib/buddyMeetupArea.js";
 
 const EMAIL = process.env.SEED_EMAIL ?? "anroletrading@gmail.com";
 const DRY_RUN = process.env.SEED_DRY_RUN === "true";
@@ -529,8 +529,8 @@ async function seedTargetBuddyProfile(targetProfile: { id: string; name: string;
       mediaUrl("miami-target-g3", 600, 400),
     ],
     available_now: true,
-    meetup_base_lat: MIAMI_LAT,
-    meetup_base_lng: MIAMI_LNG,
+    meetup_base_lat: roundMeetupCoord(MIAMI_LAT),
+    meetup_base_lng: roundMeetupCoord(MIAMI_LNG),
     max_group_size: 6,
     new_buddy_public_only: false,
     created_at: dateDaysAgo(45),
@@ -711,8 +711,8 @@ async function seedDemoBuddy(
         mediaUrl(`${def.handle}-g3`, 600, 400),
       ],
       available_now: index % 2 === 0,
-      meetup_base_lat: def.lat,
-      meetup_base_lng: def.lng,
+      meetup_base_lat: roundMeetupCoord(def.lat),
+      meetup_base_lng: roundMeetupCoord(def.lng),
       max_group_size: def.maxGroupSize,
       new_buddy_public_only: false,
       featured: index === 0,
@@ -743,8 +743,8 @@ async function seedDemoBuddy(
           cover_photo_url: mediaUrl(`${def.handle}-cover`, 800, 400),
           gallery_urls: [mediaUrl(`${def.handle}-g1`, 600, 400), mediaUrl(`${def.handle}-g2`, 600, 400)],
           available_now: index % 2 === 0,
-          meetup_base_lat: def.lat,
-          meetup_base_lng: def.lng,
+          meetup_base_lat: roundMeetupCoord(def.lat),
+          meetup_base_lng: roundMeetupCoord(def.lng),
           created_at: dateDaysAgo(90 + index * 7),
           updated_at: now,
         };

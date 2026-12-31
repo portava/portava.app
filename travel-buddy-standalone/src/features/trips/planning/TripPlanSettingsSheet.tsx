@@ -1,14 +1,17 @@
 import React, { useState, useEffect, useCallback } from 'react'; import { showAlert } from '../../../lib/showAlert.ts'; import { identityHandle, identityRealName, primaryIdentityText, secondaryIdentityText } from '../../../lib/displayIdentity.ts';
 import {
-  View, Text, Pressable, StyleSheet, ActivityIndicator,
+  View, Text, Pressable, StyleSheet,
   ScrollView,
 } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
-import { X, Users, Lock, UserCheck, CheckCircle2 } from 'lucide-react-native';
+import { Check, Users, Lock, UserCheck, type LucideIcon } from 'lucide-react-native';
 import {
   fetchTripPlanPermission, updateTripPlanPermission,
   type PlanEditPermission, type TripPlanPermissionResult,
 } from './tripPlan.ts';
-import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts'; import { getTripMembers, type FriendUser } from '../../../services/friends.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
+import { brand } from '../../../theme/brand.ts'; import { avatar } from '../../../theme/tokens.ts';
+import { SheetButton, SheetEnd, SheetFoot, SheetHandle, SheetHeader, SheetSkeleton, sheetLook } from '../../../components/ui/SheetParts.tsx';
+import { OptionRow } from '../../../components/itinerary/planForm.tsx'; import { PlanButton } from './planKit.tsx';
+import { people } from '../../../components/ui/formKit.tsx'; import { getTripMembers, type FriendUser } from '../../../services/friends.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 type MemberRow = FriendUser;
 const hasName = (m: MemberRow) => Boolean(identityRealName(m) || identityHandle(m));
@@ -17,25 +20,25 @@ const PERMISSION_OPTIONS: {
   value: PlanEditPermission;
   label: string;
   description: string;
-  icon: React.ReactNode;
+  icon: LucideIcon;
 }[] = [
   {
     value: 'all_members',
     label: 'All members',
     description: 'Any accepted trip member can add and edit plan items.',
-    icon: <Users size={18} color={color.deep} />,
+    icon: Users,
   },
   {
     value: 'specific_members',
     label: 'Specific members',
     description: 'Only members you choose (plus you) can edit the plan.',
-    icon: <UserCheck size={18} color="#7A4DBF" />,
+    icon: UserCheck,
   },
   {
     value: 'owner_only',
     label: 'Owner only',
     description: 'Only you can edit the plan. Members can still view it.',
-    icon: <Lock size={18} color={color.signal} />,
+    icon: Lock,
   },
 ];
 
@@ -117,7 +120,7 @@ export function TripPlanSettingsSheet({
       onSaved?.();
       onClose();
     } catch (e: any) {
-      showAlert('Error', errorCopy(e, 'Could not save settings.'));
+      showAlert('There was a problem', errorCopy(e, 'Could not save settings.'));
     } finally {
       setSaving(false);
     }
@@ -125,158 +128,91 @@ export function TripPlanSettingsSheet({
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable accessible={false} style={s.overlay} onPress={onClose} />
-      <View style={s.sheet}>
-        <View style={s.handle} />
+      <View style={sheetLook.scrimAround}>
+        <Pressable accessible={false} tabIndex={-1} style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View style={[sheetLook.page, s.sheet]}>
+          <SheetHandle />
+          <SheetHeader title="Plan editing" subtitle="Who can add and edit items in this trip's plan?" closeLabel="Close trip plan settings" onClose={onClose} />
 
-        <View style={s.header}>
-          <Text style={s.title}>Plan editing</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close trip plan settings" onPress={onClose} hitSlop={12}>
-            <X size={20} color={color.mute} />
-          </Pressable>
-        </View>
+          {loading ? (
+            <SheetSkeleton rows={3} round={false} />
+          ) : (
+            <>
+              <ScrollView showsVerticalScrollIndicator={false} style={s.scroll} contentContainerStyle={s.body}>
+                {PERMISSION_OPTIONS.map((opt) => (
+                  <OptionRow key={opt.value} icon={opt.icon} label={opt.label} detail={opt.description} on={permission === opt.value} onPress={() => setPermission(opt.value)} />
+                ))}
 
-        <Text style={s.subtitle}>Who can add and edit items in this trip's plan?</Text>
-
-        {loading ? (
-          <ActivityIndicator color={color.signal} style={{ marginVertical: space.lg }} />
-        ) : (
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.body}>
-            {PERMISSION_OPTIONS.map((opt) => {
-              const active = permission === opt.value;
-              return (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: Boolean(active) }}
-                  key={opt.value}
-                  style={[s.option, active && s.optionActive]}
-                  onPress={() => setPermission(opt.value)}
-                >
-                  <View style={s.optionIcon}>{opt.icon}</View>
-                  <View style={s.optionText}>
-                    <Text style={[s.optionLabel, active && s.optionLabelActive]}>{opt.label}</Text>
-                    <Text style={s.optionDesc}>{opt.description}</Text>
-                  </View>
-                  {active && <CheckCircle2 size={18} color={color.deep} />}
-                </Pressable>
-              );
-            })}
-
-            {permission === 'specific_members' && (
-              <View style={s.memberSection}>
-                <Text style={s.memberLabel}>Choose who can edit</Text>
-                {!membersLoading && !membersFailed && nameless.length > 0 ? (
-                  <Text style={s.optionDesc} testID="plan-editors-nameless">
-                    {nameless.length === members.length
-                      ? "The names could not be loaded, so you can't choose anyone new right now. You can still take someone off."
-                      : "Someone here is shown without a name. You can't choose them, but you can take them off."}
-                  </Text>
-                ) : null}
-                {membersLoading ? (
-                  <ActivityIndicator color={color.signal} style={{ marginVertical: space.md }} />
-                ) : membersFailed ? (
-                  <Pressable accessibilityRole="button" onPress={() => { void loadMembers(); }} testID="plan-editors-unread">
-                    <Text style={s.noMembers}>The trip members could not be loaded. Tap to try again.</Text>
-                  </Pressable>
-                ) : members.length === 0 ? (
-                  <Text style={s.noMembers}>No other members in this trip yet.</Text>
-                ) : (
-                  members.map((m) => {
-                    const selected = selectedEditors.includes(m.id);
-                    const closed = !selected && nameless.includes(m.id);
-                    return (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: Boolean(selected), disabled: closed }}
-                        disabled={closed}
-                        key={m.id}
-                        style={[s.memberRow, selected && s.memberRowActive, closed && s.memberRowClosed]}
-                        onPress={() => toggleEditor(m.id)}
-                      >
-                        <View style={s.memberAvatar}>
-                          <Text style={s.memberAvatarText}>{primaryIdentityText(m).replace(/^@/, '').charAt(0).toUpperCase()}</Text>
-                        </View>
-                        <View style={s.memberInfo}>
-                          <Text style={s.memberName}>{primaryIdentityText(m)}</Text>
-                          {secondaryIdentityText(m) ? <Text style={s.memberHandle}>{secondaryIdentityText(m)}</Text> : null}
-                        </View>
-                        {selected && <CheckCircle2 size={16} color={color.deep} />}
+                {permission === 'specific_members' && (
+                  <View>
+                    <Text accessibilityRole="header" style={people.section}>Choose who can edit</Text>
+                    {!membersLoading && !membersFailed && nameless.length > 0 ? (
+                      <Text style={s.note} testID="plan-editors-nameless">
+                        {nameless.length === members.length
+                          ? "The names could not be loaded, so you can't choose anyone new right now. You can still take someone off."
+                          : "Someone here is shown without a name. You can't choose them, but you can take them off."}
+                      </Text>
+                    ) : null}
+                    {membersLoading ? (
+                      <SheetSkeleton rows={2} label="Loading the trip members" />
+                    ) : membersFailed ? (
+                      <Pressable accessibilityRole="button" onPress={() => { void loadMembers(); }} testID="plan-editors-unread" style={({ pressed }) => [s.unread, pressed && s.pressed]}>
+                        <Text style={s.unreadText}>The trip members could not be loaded. Tap to try again.</Text>
                       </Pressable>
-                    );
-                  })
+                    ) : members.length === 0 ? (
+                      <Text style={s.note}>No other members in this trip yet.</Text>
+                    ) : (
+                      members.map((m) => {
+                        const selected = selectedEditors.includes(m.id);
+                        const closed = !selected && nameless.includes(m.id);
+                        return (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: Boolean(selected), disabled: closed }} aria-pressed={Boolean(selected)}
+                            disabled={closed}
+                            key={m.id}
+                            style={({ pressed }) => [people.row, closed && s.closed, pressed && s.pressed]}
+                            onPress={() => toggleEditor(m.id)}
+                          >
+                            <View style={s.face}>
+                              <Text style={s.faceText}>{primaryIdentityText(m).replace(/^@/, '').charAt(0).toUpperCase()}</Text>
+                            </View>
+                            <View style={people.words}>
+                              <Text style={people.name}>{primaryIdentityText(m)}</Text>
+                              {secondaryIdentityText(m) ? <Text style={people.more}>{secondaryIdentityText(m)}</Text> : null}
+                            </View>
+                            <View style={[s.check, selected && s.checkOn]}>{selected ? <Check size={17} strokeWidth={3} color={brand.paper} /> : null}</View>
+                          </Pressable>
+                        );
+                      })
+                    )}
+                  </View>
                 )}
-              </View>
-            )}
-
-            <View style={s.actions}>
-              <Pressable accessibilityRole="button" style={s.cancelBtn} onPress={onClose} disabled={saving}>
-                <Text style={s.cancelBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Save"
-                accessibilityState={{ busy: Boolean(saving) }}
-                style={[s.saveBtn, saving && s.saveBtnDisabled]} onPress={handleSave} disabled={saving}>
-                {saving
-                  ? <ActivityIndicator size="small" color="#fff" />
-                  : <Text style={s.saveBtnText}>Save</Text>
-                }
-              </Pressable>
-            </View>
-          </ScrollView>
-        )}
+              </ScrollView>
+              <SheetFoot>
+                <SheetButton label="Save" busy={saving} disabled={saving} onPress={() => { void handleSave(); }} />
+                <PlanButton wide tone="soft" label="Cancel" onPress={onClose} disabled={saving} />
+              </SheetFoot>
+            </>
+          )}
+          <SheetEnd />
+        </View>
       </View>
     </Modal>
   );
 }
 
 const s = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-  sheet: {
-    backgroundColor: '#fff',
-    borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    paddingHorizontal: space.lg, paddingBottom: 36, maxHeight: '80%',
-  },
-  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginTop: 10, marginBottom: space.md },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.sm },
-  title: { ...t.title, color: color.ink, fontSize: 18 },
-  subtitle: { ...t.body, color: color.mute, marginBottom: space.lg },
-  body: { gap: space.sm, paddingBottom: 4 },
-
-  option: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    padding: space.md, borderRadius: radius.md,
-    borderWidth: 1.5, borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  optionActive: { borderColor: color.deep, backgroundColor: '#EEF4FF' },
-  optionIcon: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: '#F0F4FF', alignItems: 'center', justifyContent: 'center' },
-  optionText: { flex: 1 },
-  optionLabel: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  optionLabelActive: { color: color.deep },
-  optionDesc: { ...t.small, color: color.mute, marginTop: 2, lineHeight: 18 },
-
-  memberSection: { marginTop: space.sm, gap: space.sm },
-  memberLabel: { ...t.small, color: color.mute, fontWeight: '700', letterSpacing: 0.5, textTransform: 'uppercase', fontSize: 11 },
-  noMembers: { ...t.body, color: color.mute, textAlign: 'center', paddingVertical: space.md },
-  memberRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    padding: space.md, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  memberRowActive: { borderColor: color.deep, backgroundColor: '#EEF4FF' },
-  memberRowClosed: { opacity: 0.6 },
-  memberAvatar: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center' },
-  memberAvatarText: { ...t.small, color: '#fff', fontWeight: '700' },
-  memberInfo: { flex: 1 },
-  memberName: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  memberHandle: { ...t.small, color: color.mute },
-
-  actions: { flexDirection: 'row', gap: space.md, marginTop: space.lg },
-  cancelBtn: { flex: 1, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, alignItems: 'center' },
-  cancelBtnText: { ...t.bodyStrong, color: color.mute },
-  saveBtn: { flex: 1, padding: space.md, borderRadius: radius.md, backgroundColor: color.deep, alignItems: 'center' },
-  saveBtnDisabled: { opacity: 0.6 },
-  saveBtnText: { ...t.bodyStrong, color: '#fff' },
+  sheet: { maxHeight: '90%' },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  body: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 8, gap: 10 },
+  pressed: { opacity: 0.8 },
+  note: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary, marginBottom: 8 },
+  unread: { minHeight: 56, borderRadius: 20, justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 14, backgroundColor: brand.soft },
+  unreadText: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
+  closed: { opacity: 0.6 },
+  face: { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, backgroundColor: brand.ink, alignItems: 'center', justifyContent: 'center' },
+  faceText: { fontSize: 20, lineHeight: 24, fontWeight: '800', color: brand.paper },
+  check: { width: avatar.s28, height: avatar.s28, borderRadius: 9, borderWidth: 2, borderColor: '#85858D', alignItems: 'center', justifyContent: 'center' },
+  checkOn: { backgroundColor: brand.ink, borderColor: brand.ink },
 });

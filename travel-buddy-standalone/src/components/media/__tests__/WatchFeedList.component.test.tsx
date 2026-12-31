@@ -12,7 +12,7 @@
  */
 
 import React from 'react';
-import { Image as NativeImage } from 'react-native';
+import { FlatList, Image as NativeImage } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import { router } from 'expo-router';
 import { screen, render, act, fireEvent } from '@testing-library/react-native';
@@ -115,11 +115,13 @@ jest.mock('../WatchVideoCell.tsx', () => {
 // ── WatchItemOverlay — capture onLike callback ────────────────────────────────
 // NOTE: intentional stub — overlay UI not under test; captures onLike.
 let mockCapturedOnLike: (() => void) | null = null;
+let mockCapturedShade: unknown = null;
 jest.mock('../WatchItemOverlay.tsx', () => {
   const { View } = require('react-native');
   return {
     WatchItemOverlay: (props: any) => {
       mockCapturedOnLike = props.onLike ?? null;
+      mockCapturedShade = props.topShade;
       return <View testID="watch-item-overlay" />;
     },
   };
@@ -219,6 +221,22 @@ describe('WatchFeedList — active item flag', () => {
     await render(<WatchFeedList {...makeProps({ activeIndex: 0 })} />);
     expect(mockCapturedIsActive['item-0']).toBe(true);
     expect(mockCapturedIsActive['item-1']).toBe(false);
+  });
+
+  it('stays on the open video when its pages get another height, and hands every video the shade', async () => {
+    const to = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+    try {
+      const view = await render(<WatchFeedList {...makeProps({ activeIndex: 1, topShade: 'shade' })} />);
+      const measured = (height: number) => act(async () => {
+        fireEvent(view.root!, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height } } });
+      });
+      to.mockClear();
+      await measured(800);
+      expect(to).toHaveBeenLastCalledWith({ offset: 800, animated: false });
+      await measured(640);
+      expect(to).toHaveBeenLastCalledWith({ offset: 640, animated: false });
+      expect(mockCapturedShade).toBe('shade');
+    } finally { to.mockRestore(); }
   });
 
   it('item-1 receives isActive=true and item-0 receives isActive=false when activeIndex=1', async () => {

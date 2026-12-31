@@ -5,7 +5,7 @@
  *   1. OWN passport: each plan renders a per-plan visibility control reflecting
  *      its current visibility, and changing it writes that plan's visibility.
  *   2. ANOTHER passport: Trip overlap is computed from the two permitted plan
- *      lists and rendered ("You'll both be in Bangkok Sep 14–17"), with a
+ *      lists and rendered ("You'll both be in Bangkok Sep 14 to 17"), with a
  *      "Connect for Bangkok" action when the server flag permits it.
  *   3. The pure computeTripOverlap intersects by city + date window.
  *
@@ -166,7 +166,7 @@ describe('computeTripOverlap', () => {
     // Intersection of 09-12..09-17 and 09-14..09-20 is 09-14..09-17.
     expect(overlaps[0].startDate).toBe('2026-09-14');
     expect(overlaps[0].endDate).toBe('2026-09-17');
-    expect(overlaps[0].label).toBe("You'll both be in Bangkok Sep 14–17");
+    expect(overlaps[0].label).toBe("You'll both be in Bangkok Sep 14 to 17");
   });
 
   it('returns no overlap when cities differ', () => {
@@ -183,7 +183,7 @@ describe('computeTripOverlap', () => {
     const hidden: PlanProjection = { ...bangkokTheirs, tripId: 'hidden', startDate: null, endDate: null };
     for (const theirs of [[hidden, bangkokTheirs], [bangkokTheirs, hidden]]) {
       const cards = computeTripOverlap([bangkokMine], theirs);
-      expect(cards.map((c) => [c.tripId, c.label])).toEqual([['trip-bkk-them', "You'll both be in Bangkok Sep 14–17"]]);
+      expect(cards.map((c) => [c.tripId, c.label])).toEqual([['trip-bkk-them', "You'll both be in Bangkok Sep 14 to 17"]]);
     }
   });
 
@@ -211,7 +211,8 @@ describe('PlansScreen — own passport', () => {
     expect(screen.getByLabelText('Plan visibility: Private')).toBeTruthy();
     // All four visibility options are offered to the owner.
     expect(screen.getByLabelText('Set visibility to Public')).toBeTruthy();
-    expect(screen.getByLabelText('Set visibility to Buddies')).toBeTruthy();
+    expect(screen.getByLabelText('Set visibility to Buddies only')).toBeTruthy();
+    expect(screen.getByText('Invite only')).toBeTruthy(); // the words of the trip pages: "Invite" alone does not say who sees it
   });
 
   it('says who can find a trip before one tap makes it public, and writes nothing until the owner agrees', async () => {
@@ -232,7 +233,7 @@ describe('PlansScreen — own passport', () => {
     await act(async () => { buttons![1]!.onPress!(); });
     expect(mockUpdateTrip).toHaveBeenCalledWith('trip-bkk-me', { visibility: 'public' });
     // Showing it to fewer people needs no question.
-    await fireEvent.press(screen.getByLabelText('Set visibility to Buddies'));
+    await fireEvent.press(screen.getByLabelText('Set visibility to Buddies only'));
     expect(ask).toHaveBeenCalledTimes(1);
     expect(mockUpdateTrip).toHaveBeenLastCalledWith('trip-bkk-me', { visibility: 'buddies' });
   });
@@ -307,7 +308,7 @@ describe('PlansScreen — §32 make-plan telemetry (no @handle leak)', () => {
     await render(<PlansScreen targetUserId="@mai" viewerUserId="me" onConnect={jest.fn()} />);
 
     await waitFor(() =>
-      expect(screen.getByText("You'll both be in Bangkok Sep 14–17")).toBeTruthy(),
+      expect(screen.getByText("You'll both be in Bangkok Sep 14 to 17")).toBeTruthy(),
     );
 
     fireEvent.press(screen.getByLabelText('Connect for Bangkok'));
@@ -346,7 +347,7 @@ describe('PlansScreen — another passport', () => {
     await render(<PlansScreen targetUserId="them" viewerUserId="me" onConnect={onConnect} />);
 
     await waitFor(() => {
-      expect(screen.getByText("You'll both be in Bangkok Sep 14–17")).toBeTruthy();
+      expect(screen.getByText("You'll both be in Bangkok Sep 14 to 17")).toBeTruthy();
     });
 
     const connect = screen.getByLabelText('Connect for Bangkok');
@@ -367,7 +368,7 @@ describe('PlansScreen — another passport', () => {
     await render(<PlansScreen targetUserId="them" viewerUserId="me" />);
 
     await waitFor(() => {
-      expect(screen.getByText("You'll both be in Bangkok Sep 14–17")).toBeTruthy();
+      expect(screen.getByText("You'll both be in Bangkok Sep 14 to 17")).toBeTruthy();
     });
     expect(screen.queryByLabelText('Connect for Bangkok')).toBeNull();
   });

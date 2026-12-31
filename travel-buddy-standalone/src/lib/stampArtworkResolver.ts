@@ -119,11 +119,11 @@ function buildAccessibilityLabel(
   categoryLabel: string,
   locked: boolean,
 ): string {
-  if (locked) return `Locked ${categoryLabel} stamp — not yet earned`;
+  if (locked) return `Locked ${categoryLabel} stamp, not yet earned`;
   const parts: string[] = [stamp.label];
   if (stamp.sublabel) parts.push(stamp.sublabel);
   parts.push(`${categoryLabel} stamp`);
-  return parts.join(' — ');
+  return parts.join(', ');
 }
 
 /* ── Public resolver ─────────────────────────────────────────────────────── */

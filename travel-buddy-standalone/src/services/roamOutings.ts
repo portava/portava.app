@@ -1,5 +1,5 @@
 import { messagingOwnerToken } from "./messagingOwnerRequest.ts";
-import { fetchOwnedApi, ownedApiEndpoint } from "./ownedApiRequest.ts";
+import { fetchOwnedApi, ownedApiEndpoint, requestNotSent } from "./ownedApiRequest.ts";
 
 export interface RoamParty {
   requestId: string;
@@ -110,19 +110,19 @@ export const searchRoamMedia = (city: string, query: string) =>
       "&query=" +
       encodeURIComponent(query),
   );
-/** The server answered and did not carry out the request. `nothingStored`: it holds no result under the key either. */
-class RoamRefusal extends Error { nothingStored = false; }
+/** The server answered and did not carry out the request. `nothingStored`: it keeps a result under a key only with an answer that is no refusal (roam_admission_command), so there is nothing to check. */
+export class RoamRefusal extends Error { nothingStored = true; status = 0; }
 /** A change was sent but no usable answer came back. It may have taken effect. */
 export class RoamResultUnknown extends Error {
   constructor() {
-    super("The result is not known. Check the current state before trying again.");
+    super("We got no answer, so we do not know if this went through. Check on this page how it stands before you try again.");
   }
 }
-async function changing<T>(work: Promise<T>): Promise<T> {
+async function changing<T>(work: Promise<T>, known: (err: unknown) => boolean = () => false): Promise<T> {
   try {
     return await work;
   } catch (err) {
-    throw err instanceof RoamRefusal ? err : new RoamResultUnknown();
+    throw err instanceof RoamRefusal || known(err) ? err : new RoamResultUnknown();
   }
 }
 async function call<T>(
@@ -133,39 +133,39 @@ async function call<T>(
   const response = await fetchOwnedApi(
     path,
     body ? { method: "POST", body, owner } : { owner },
-  );
+  ).catch((err) => { throw requestNotSent(err) ? err : Object.assign(Error("Request timed out."), { cause: err }); }); // it left the phone: the page has the words, and none of them is "Try again"
   if (response.status === 409) {
     const { error } = await response.json();
     const messages: Record<string, string> = {
       asset_unavailable:
-        "The upload is awaiting media approval or is unavailable. Retry the saved contribution after approval.",
+        "This photo or video is still being checked, or it can no longer be used. If it is still being checked, send it again later.",
       party_review_required:
-        "Every named traveler must review the current meeting.",
-      review_selection_again: "Refresh to review the current outing.",
+        "Everyone in the group has to confirm the meeting as it is now.",
+      review_selection_again: "Refresh and look at this outing again before you go on.",
       coordinator_changed:
         "The coordinator changed before your approval arrived. Review the outing again, then confirm.",
-      other_commitment: "A traveler already has an overlapping outing.",
+      other_commitment: "One of the travelers already has another outing at that time.",
       queue_changed:
-        "The filings changed. Review the current queue before releasing places.",
-      outside_release: "The host release window is closed.",
+        "The applications have changed. Look at the parties that applied again before you answer them.",
+      outside_release: "Applications can be answered only between the times you set, and before host decisions close.",
       offer_unavailable: "This offer is no longer available.",
-      already_bound: "You already filed a backup request.",
-      invalid_window: "Check the host window against the outing deadlines.",
+      already_bound: "You have already applied for a backup place.",
+      invalid_window: "These times do not fit the times of the outing. Check them and save them again.", outside_live_window: "Photos and videos can be added only while the outing is on, by its hosts and by guests who are checked in.",
       outing_busy: "Somebody else is using this outing right now. Nothing was changed. Try again in a moment.",
     };
     throw Object.assign(new RoamRefusal(
       messages[error] ??
-        "The outing changed. Refresh to check the current state.",
-    ), { nothingStored: error === "outing_busy" });
+        "The outing may have changed. Refresh to see how it is now.",
+    ), { status: 409 });
   }
   if (response.status === 403 || response.status === 404)
-    throw new RoamRefusal("You no longer have access to this outing.");
+    throw Object.assign(new RoamRefusal("This is not open to you right now. Refresh and look again."), { status: response.status });
   if (!response.ok) {
     // A server error or a timeout can follow a change that was already saved.
-    const refused = response.status < 500 && response.status !== 408;
-    throw new (refused ? RoamRefusal : Error)(
-      "The outing could not be checked. Refresh before trying again.",
-    );
+    if (response.status >= 500 || response.status === 408)
+      throw Error(""); // the page has the words: it knows whether something was to be changed
+    throw Object.assign(new RoamRefusal(response.status === 401 ? "Sign in again to continue."
+      : response.status === 400 ? "This was not accepted. Check what you entered, then try again." : "This could not be checked. Refresh and look before you try again."), { status: response.status });
   }
   return (await response.json()) as T;
 }
@@ -497,7 +497,7 @@ export async function viewGroupUpload(
 ) {
   const token = await messagingOwnerToken(owner);
   if (!token || !owner.isCurrent())
-    throw Error("Sign in again to view this contribution.");
+    throw Error("Sign in again to see this photo or video.");
   return {
     uri: ownedApiEndpoint(
       `/api/roam/outings/${encodeURIComponent(id)}/group-media/${encodeURIComponent(link)}`,
@@ -530,7 +530,7 @@ export const updateCohost = (
     action: "invite" | "accept" | "close";
     handle?: string;
   },
-) => call<{ state: string }>(`/api/roam/outings/${outing}/host-invites`, terms);
+) => changing(call<{ state: string }>(`/api/roam/outings/${outing}/host-invites`, terms), requestNotSent);
 export const compassRoamOutings = () =>
   call<{
     outings: {

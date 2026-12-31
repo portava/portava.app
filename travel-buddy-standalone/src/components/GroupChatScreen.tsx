@@ -15,42 +15,45 @@ import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react'
 import {
   View,
   Text,
-  Image,
   FlatList,
+  Platform,
+  ScrollView,
   Pressable,
   StyleSheet,
   ActivityIndicator,
   Alert,
-  Share,
   Switch,
   Animated,
+  useWindowDimensions,
 } from 'react-native';
 import { Modal, DraftDismiss, DraftInput, DraftEscapeView } from './ui/Modal.tsx';
 import { notDone } from '../lib/notDone.ts';
 import { useThreadReadState } from '../features/telegraph/lifecycle/useThreadReadState.ts'; // §7.2/§7.3: seen + receipts (replaced a direct message_thread_members read)
-import { AvatarImage } from './ui/DisplayMediaImage.tsx';
+import { brand } from '../theme/brand.ts'; import { AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion } from '../services/tagging.ts';
 import { useThreadPreferences } from '../features/telegraph/translation/useThreadPreferences.ts';
-import { KeyboardSafeScrollView, KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
+import { KeyboardSafeScrollView, KeyboardSafeView } from './ui/KeyboardSafeView.tsx'; import { useReducedMotionSetting } from '../features/wall/hooks/useReducedMotionSetting.ts';
 import { returnToPreviousScreen } from './ui/RouteBackButton.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import {
-  ArrowLeft, Send, Users, Globe, Info, VolumeX, Languages, Paperclip,
-  Compass, Bot, Copy, Trash2, Flag, Reply, Search, BookmarkPlus, X,
-  AlertCircle, RefreshCw, CalendarClock, Clock, Pencil, History,
+  ArrowLeft, ArrowDown, ArrowUp, Users, Globe, VolumeX, Languages, Plus, Mail, Lock, MessageCircle,
+  Copy, Trash2, Flag, Reply, BookmarkPlus, X, Check, Camera, Film, Images, Image as ImageIcon,
+  AlertCircle, RefreshCw, Clock, Pencil, History, type LucideIcon,
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useGroupChat } from '../hooks/useGroupChat.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { color, space, radius, type as t, avatar, icon } from '../theme/tokens.ts';
+import { avatar, icon } from '../theme/tokens.ts';
+import { TelegraphClock } from '../features/telegraph/ui/PageParts.tsx'; import { bubble, fieldRing, makeSheetLook, ownRing, pressedLook, say } from '../features/telegraph/ui/look.ts'; import { RoundButton } from '../features/telegraph/ui/RoundButton.tsx'; import { StripChip } from '../features/telegraph/ui/StripChip.tsx'; import { StripPlace } from '../features/telegraph/ui/StripPlace.tsx';
+import { SheetHead, SheetRow } from '../features/telegraph/ui/SheetParts.tsx'; import { useGrowingField } from '../features/telegraph/composer/useGrowingField.ts'; import { Avatar } from './ui/Avatar.tsx';
 import { TG_SPACING } from '../theme/telegraphTokens.ts'; import { useTelegraphTheme, useTelegraphStyles, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts'; import { useDataSaver } from '../features/telegraph/hooks/useDataSaver.ts'; import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx'; import { useLinkPreviews } from '../features/telegraph/linkPreview/useLinkPreviews.ts'; import { LinkPreviewCard } from '../features/telegraph/linkPreview/LinkPreviewCard.tsx'; import { LINK_PREVIEWS_FLAG, type LinkPreview } from '../features/telegraph/linkPreview/linkPreviewApi.ts';
 import { TelegraphSystemNotice } from './TelegraphSystemNotice.tsx';
 import { TranslationSettingsSheet } from './TranslationSettingsSheet.tsx';
 import { TripMembersSheet } from './TripMembersSheet.tsx';
 import type { Message } from '../services/messaging.ts';
-import { deleteMessage, saveMessage, muteThread, reportMessage, type MessageReportReasonCode } from '../services/messaging.ts'; import { ThreadActionSheets } from '../features/telegraph/messageActions/ThreadActionSheets.tsx'; import { canEditMessage, canViewEditHistory } from '../features/telegraph/messageActions/messageActionRules.ts'; // WP-08, one line: census cites this file by line
+import { deleteMessage, saveMessage, muteThread, reportMessage, type MessageReportReasonCode } from '../services/messaging.ts'; import { useThreadMute } from '../features/telegraph/settings/useThreadMute.ts'; import { ThreadActionSheets } from '../features/telegraph/messageActions/ThreadActionSheets.tsx'; import { canEditMessage, canViewEditHistory, pictureWord, isOnItsWay, quotedPicture } from '../features/telegraph/messageActions/messageActionRules.ts'; // WP-08, one line: census cites this file by line
 import { useMessageMediaPicker } from '../hooks/useMessageMediaPicker.ts'; import { useChosenMediaSend } from '../features/telegraph/media/useChosenMediaSend.ts'; import { showAlert } from '../lib/showAlert.ts'; import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { useFailedText } from '../features/telegraph/outbox/failedText.ts';
 import { MessageMediaBubble } from './MessageMediaBubble.tsx'; import { MeetupCard, parseMeetupCard } from './MeetupCardMessage.tsx'; import { DiscoveryCardMessage } from './DiscoveryCardMessage.tsx'; import { PostCardMessage } from './PostCardMessage.tsx'; import { CompassCardMessage } from './CompassCardMessage.tsx';
 import { type ReasonCode } from '../services/reports.ts'; // the reason list below; the report itself goes to the Telegraph route (WP-08 TM-TEL-D4)
@@ -58,39 +61,31 @@ import { getTripMembers, getCircleMembers, type FriendUser } from '../services/f
 import * as Haptics from 'expo-haptics';
 import * as Clipboard from 'expo-clipboard';
 import { MessageEntrance, useMessageEntranceGate } from './MessageEntrance.tsx';
-import { GroupSharedContext } from '../features/telegraph/sharedContext/ConversationContext.tsx'; import { OriginalAlongside } from '../features/telegraph/translation/OriginalAlongside.tsx';
+import { shouldCollapseOnScroll } from '../features/telegraph/sharedContext/railBehavior.ts'; import { GroupSharedContext } from '../features/telegraph/sharedContext/ConversationContext.tsx'; import { OriginalAlongside } from '../features/telegraph/translation/OriginalAlongside.tsx';
 import { PortavaObjectMessage } from '../features/telegraph/sharing/PortavaObjectMessage.tsx';
-import { TelegraphConnectionBanner } from '../features/telegraph/connection/TelegraphConnectionBanner.tsx'; import { OwnMessageStatusRow, MessageMetadata, MessageTimeActions } from '../features/telegraph/lifecycle/OwnMessageStatusRow.tsx'; import { useReaderAvatars } from '../features/telegraph/lifecycle/useReaderAvatars.ts'; import { failedSendCopy, type OwnMessageStatus, type SendFailure } from '../features/telegraph/lifecycle/readState.ts'; import { SafetyModeBar } from '../features/telegraph/safety/SafetyModeBar.tsx'; import { senderLabelFor } from '../features/telegraph/layers/SemanticLayersStrip.tsx'; // §15.2 on the group surface too
+import { TelegraphConnectionBanner } from '../features/telegraph/connection/TelegraphConnectionBanner.tsx'; import { OwnMessageStatusRow, MessageActions, ReceivedActions, MessageMetadata, MessageTime } from '../features/telegraph/lifecycle/OwnMessageStatusRow.tsx'; import { useReaderAvatars } from '../features/telegraph/lifecycle/useReaderAvatars.ts'; import { failedSendCopy, type OwnMessageStatus, type SendFailure } from '../features/telegraph/lifecycle/readState.ts'; import { SafetyModeBar, SafetyWithoutMessages } from '../features/telegraph/safety/SafetyModeBar.tsx'; import { senderLabelFor } from '../features/telegraph/layers/SemanticLayersStrip.tsx'; // §15.2 on the group surface too
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
 import { localDateKey, localTodayKey } from '../utils/localDate.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts'; import { senderText } from '../lib/identityLine.ts';
 
 
 function formatDayLabel(isoDay: string): string {
-  // LOCAL calendar day, not UTC. With toISOString() a message shown as "07:30 PM"
+  // LOCAL calendar day, not UTC. With toISOString() a message shown as "7:30 PM"
   // could sit under "Yesterday", and one local day straddling two UTC days
   // mislabels scrollback permanently.
   const today = localTodayKey();
-  const yest = localDateKey(new Date(Date.now() - 86400000));
+  const yest = localDateKey(new Date(new Date(`${today}T12:00:00`).getTime() - 86400000)); // from noon: a day of 23 or 25 hours has its yesterday too
   if (isoDay === today) return 'Today';
   if (isoDay === yest) return 'Yesterday';
   return new Date(isoDay + 'T12:00:00').toLocaleDateString(undefined, {
-    weekday: 'long', month: 'long', day: 'numeric',
+    weekday: 'long', month: 'long', day: 'numeric', ...(isoDay.slice(0, 4) === today.slice(0, 4) ? null : { year: 'numeric' }),
   });
 }
 function DayDivider({ label }: { label: string }) {
   const dd = useTelegraphStyles(makeDayStyles);
-  return (
-    <View style={dd.wrap}>
-      <View style={dd.line} />
-      <Text style={dd.label}>{label}</Text>
-      <View style={dd.line} />
-    </View>
-  );
+  return <Text style={dd.label}>{label}</Text>;
 }
 const makeDayStyles = (p: TelegraphPalette) => StyleSheet.create({
-  wrap: { flexDirection: 'row', alignItems: 'center', marginVertical: 12, paddingHorizontal: 4 },
-  line: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: p.haze },
-  label: { ...t.stamp, fontFamily: 'Courier', fontSize: 10, color: p.mute, paddingHorizontal: 10, letterSpacing: 0.5 },
+  label: { ...say.small, fontWeight: '700', color: p.mute, textAlign: 'center', marginTop: 22, marginBottom: 8 },
 });
 
 const REPORT_MSG_REASONS: { code: ReasonCode; label: string }[] = [
@@ -147,38 +142,38 @@ function LongPressActionSheet({
       onClose();
       Alert.alert('Report submitted', 'Thank you. Our team will review this message.');
     } else {
-      Alert.alert('Error', (result as any).error ?? 'Could not submit report');
+      Alert.alert('There was a problem', (result as any).error ?? 'Could not submit report');
     }
   }
 
   if (!message) return <Modal visible={false} transparent animationType="slide" onDismiss={onDismiss} />;
-  const preview = actionPreview(message);
+  const preview = actionPreview(message) ?? pictureWord(message);
   const text = preview ?? message.displayBody ?? message.body ?? '';
-  const actions: [string, string, React.ComponentType<{ size: number; color: string }>][] = [
+  const actions: [string, string, LucideIcon][] = [
     // 'translate' removed — translations are automatic per language settings;
     // a menu item that only explained that was a dead end.
     ['reply',     'Reply',         Reply        ],
     ['copy',      'Copy text',     Copy         ],
-    ['save',      'Save message',  BookmarkPlus ], ...(canEdit ? [['edit', 'Edit', Pencil] as [string, string, React.ComponentType<{ size: number; color: string }>]] : []), ...(showHistory ? [['history', 'Edit history', History] as [string, string, React.ComponentType<{ size: number; color: string }>]] : []),
-    ...(!mine ? [['report', 'Report', Flag] as [string, string, React.ComponentType<{ size: number; color: string }>]] : []), // your own message is not yours to report
+    ['save',      'Save message',  BookmarkPlus ], ...(canEdit ? [['edit', 'Edit', Pencil] as [string, string, LucideIcon]] : []), ...(showHistory ? [['history', 'Edit history', History] as [string, string, LucideIcon]] : []),
+    ...(!mine ? [['report', 'Report', Flag] as [string, string, LucideIcon]] : []), // your own message is not yours to report
   ];
   if (showReport) {
     return (
       <Modal visible dirty={!reportSending && reportDetail !== ''} draftFor={message.id} animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
         <DraftDismiss style={las.overlay} accessibilityRole="button" accessibilityLabel="Close message actions" onPress={onCancel} />
-        <DraftEscapeView style={las.sheet} onAccessibilityEscape={onCancel}>
+        <DraftEscapeView style={las.reportSheet} onAccessibilityEscape={onCancel}>
           <View style={las.handle} />
-          <Text style={las.reportTitle}>Report this message</Text>
+          <Text style={las.reportTitle} accessibilityRole="header">Report this message</Text>
           <Text style={las.reportSub}>What's wrong with this message?</Text>
           {REPORT_MSG_REASONS.map((r) => (
             <Pressable
               key={r.code} accessibilityRole="radio" accessibilityLabel={r.label}
               accessibilityState={{ checked: reportReason === r.code }}
-              style={[las.reasonOption, reportReason === r.code && las.reasonSelected]}
+              style={({ pressed }) => [las.reasonOption, reportReason === r.code && las.reasonSelected, pressed && pressedLook]}
               onPress={() => setReportReason(r.code)}
             >
               <Text style={[las.reasonText, reportReason === r.code && las.reasonTextSelected]}>{r.label}</Text>
-              {reportReason === r.code && <Text style={las.reasonCheck}>✓</Text>}
+              {reportReason === r.code && <Check size={icon.s20} strokeWidth={2.6} color={palette.attentionText} />}
             </Pressable>
           ))}
           {reportReason !== null && (
@@ -193,16 +188,16 @@ function LongPressActionSheet({
             />
           )}
           <Pressable
-            style={[las.reportBtn, (!reportReason || reportSending) && las.reportBtnDisabled]}
+            style={({ pressed }) => [las.reportBtn, (!reportReason || reportSending) && las.reportBtnDisabled, pressed && pressedLook]}
             accessibilityRole="button" accessibilityLabel="Submit Report" accessibilityState={{ busy: reportSending }}
             onPress={submitReport}
             disabled={!reportReason || reportSending}
           >
             {reportSending
-              ? <ActivityIndicator size="small" color={color.onInk} />
+              ? <ActivityIndicator size="small" color={las.reportBtnLabel.color} />
               : <Text style={las.reportBtnLabel}>Submit Report</Text>}
           </Pressable>
-          <Pressable style={las.backBtn} accessibilityRole="button" onPress={() => setShowReport(false)}>
+          <Pressable style={({ pressed }) => [las.backBtn, pressed && pressedLook]} accessibilityRole="button" onPress={() => setShowReport(false)}>
             <Text style={las.backLabel}>Back</Text>
           </Pressable>
         </DraftEscapeView>
@@ -217,6 +212,7 @@ function LongPressActionSheet({
         {text.length > 0 && (
           <Text style={las.preview} numberOfLines={2}>{text}</Text>
         )}
+        <ScrollView showsVerticalScrollIndicator={false}><View style={las.group}>
         {actions.filter(([key]) => key !== 'copy' || (!preview && text)).map(([key, label, Icon]) => { const Row = key === 'report' ? Pressable : DraftDismiss; /* the others leave the sheet, and a report begun in it */ return (
           <Row
             key={key} accessibilityRole="button" accessibilityLabel={label}
@@ -240,84 +236,77 @@ function LongPressActionSheet({
               }
             }}
           >
-            <Icon size={18} color={palette.recvText} />
+            <Icon size={icon.s22} strokeWidth={2.1} color={palette.recvText} />
             <Text style={las.rowLabel}>{label}</Text>
           </Row>
         ); })}
         {mine && (
           <Pressable
-            style={las.row} accessibilityRole="button"
+            style={({ pressed }) => [las.row, pressed && las.rowPressed]} accessibilityRole="button"
             onPress={() => {
               onClose();
-              Alert.alert('Delete message', 'Remove this message for you? Others will still see it.', [
+              Alert.alert('Delete for everyone', 'Delete this message for everyone in this conversation? It disappears from their screens too, and they will see that a message was deleted.', [
                 { text: 'Cancel', style: 'cancel' },
                 {
-                  text: 'Delete',
+                  text: 'Delete for everyone',
                   style: 'destructive',
                   onPress: () => onDeleteForMe(message.id),
                 },
               ]);
             }}
           >
-            <Trash2 size={18} color="#EF4444" />
-            <Text style={[las.rowLabel, { color: '#EF4444' }]}>Delete for me</Text>
+            <Trash2 size={icon.s22} strokeWidth={2.1} color={palette.danger} />
+            <Text style={[las.rowLabel, las.danger]}>Delete for everyone</Text>
           </Pressable>
         )}
+        </View></ScrollView>
       </DraftEscapeView>
     </Modal>
   );
 }
-const makeSheetStyles = (p: TelegraphPalette) => StyleSheet.create({ // census T123/T124: a report is a safety flow — its chosen reason is the attention colour
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-  sheet: {
-    backgroundColor: p.surfaceRaised,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: space.lg,
-    paddingBottom: 34,
-    paddingTop: space.sm,
-  },
-  handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: p.haze, alignSelf: 'center', marginBottom: space.md },
-  preview: { ...t.small, color: p.mute, fontSize: 12, marginBottom: space.sm, fontStyle: 'italic' },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: p.haze,
-  },
-  rowLabel: { ...t.body, color: p.recvText },
-  reportTitle: { ...t.bodyStrong, color: p.recvText, fontWeight: '700', fontSize: 15, marginBottom: 2 },
-  reportSub: { ...t.small, color: p.mute, marginBottom: space.md },
-  reasonOption: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 11, paddingHorizontal: space.sm, borderRadius: radius.md, borderWidth: 1, borderColor: p.haze, marginBottom: 6 },
-  reasonSelected: { borderColor: p.attention, backgroundColor: p.attention + '0A' },
-  reasonText: { ...t.body, color: p.recvText },
-  reasonTextSelected: { color: p.attention, fontWeight: '700' },
-  reasonCheck: { fontSize: 14, color: p.attention, fontWeight: '700' },
-  detailInput: { ...t.body, color: p.recvText, borderWidth: 1, borderColor: p.haze, borderRadius: radius.md, paddingHorizontal: space.sm, paddingVertical: 10, minHeight: 64, textAlignVertical: 'top', marginTop: 2 },
-  reportBtn: { marginTop: space.md, backgroundColor: '#EF4444', borderRadius: radius.md, paddingVertical: 13, alignItems: 'center' },
-  reportBtnDisabled: { opacity: 0.45 },
-  reportBtnLabel: { ...t.bodyStrong, color: color.onInk, fontWeight: '700' },
-  backBtn: { paddingVertical: 10, alignItems: 'center' },
-  backLabel: { ...t.body, color: p.mute },
-});
+const makeSheetStyles = (p: TelegraphPalette) => { // census T123/T124: a report is a safety flow — its chosen reason is the attention colour
+  const look = makeSheetLook(p);
+  const { maxHeight: _notHere, ...tall } = look.sheet;
+  return StyleSheet.create({
+    overlay: look.overlay, handle: look.handle, group: look.group, row: look.row, rowPressed: look.rowPressed, danger: look.danger,
+    sheet: { ...look.sheet, paddingBottom: 26 },
+    /** As tall as its reasons, the note and both buttons: what stands around it scrolls, so nothing of it is cut off on a short screen. */
+    reportSheet: { ...tall, paddingBottom: 26 },
+    /** The message the menu is about. */
+    preview: { ...say.body, color: p.mute, marginBottom: 14, paddingHorizontal: 2 },
+    rowLabel: { ...look.rowLabel, flexShrink: 1 },
+    reportTitle: { ...say.sheet, color: p.recvText, marginBottom: 6 },
+    reportSub: look.intro,
+    reasonOption: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 13, paddingHorizontal: 18, borderRadius: 18, backgroundColor: p.soft, marginBottom: 6 },
+    reasonSelected: { backgroundColor: p.attentionSoft },
+    reasonText: { ...say.label, color: p.recvText, flexShrink: 1 },
+    reasonTextSelected: { color: p.attentionText, fontWeight: '800' },
+    detailInput: { ...look.field, minHeight: 84, textAlignVertical: 'top', marginTop: 4 },
+    reportBtn: { ...look.main, marginTop: 14, backgroundColor: p.danger },
+    reportBtnDisabled: look.mainOff,
+    reportBtnLabel: { ...look.mainText, color: p.scheme === 'dark' ? p.surface : '#FFFFFF' },
+    backBtn: { ...look.quiet, marginTop: 4 },
+    backLabel: look.quietText,
+  });
+};
 function GroupMessageBubble({
   item,
   mine,
+  groupStart = true, groupEnd = true,
   onLongPress: openActions,
-  receiptState,
+  receiptState, sameStateBelow = false,
   readerAvatars,
   autoTranslate,
   defaultShowOriginal,
   deliveryStatus, sendFailure, linkPreview = null,
-  onRetry, onCancelPending,
+  onRetry, onCancelPending, quoted = null,
 }: {
-  item: Message;
+  item: Message; /** What the answered message is called where it has no words: "Photo". */ quoted?: string | null;
   mine: boolean;
+  /** The first and the last of what one person says in a row: the name stands over the first, the tail and the time belong to the last. */ groupStart?: boolean; groupEnd?: boolean;
   onLongPress: (opener: React.RefObject<View | null>) => void;
   /** §7.3 / §30A.15: what is known about one of the caller's own messages (useThreadReadState). */
-  receiptState?: OwnMessageStatus | null;
+  receiptState?: OwnMessageStatus | null; /** The next message of the same speaker says the same, so this one leaves it to that. */ sameStateBelow?: boolean;
   /** Up to 3 avatar URIs of members who've read past this message. */
   readerAvatars?: string[];
   autoTranslate: boolean;
@@ -335,11 +324,11 @@ function GroupMessageBubble({
   if (item.deleted) {
     return (
       <Pressable
-        style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther]}
+        style={[styles.bubble, styles.bubbleGone]}
         onLongPress={onLongPress}
         delayLongPress={300}
       >
-        <Text style={[styles.bubbleText, { fontStyle: 'italic', color: mine ? palette.sentText + 'AA' : palette.mute }]}>
+        <Text style={styles.goneText}>
           This message was deleted.
         </Text>
       </Pressable>
@@ -366,29 +355,31 @@ function GroupMessageBubble({
 
   return (
     <View>
-      {!mine && senderText(item) ? (
+      {!mine && groupStart && senderText(item) ? (
         <Text style={styles.senderName}>{senderText(item)}</Text>
       ) : null}
+      <View style={[styles.said, mine && styles.saidMine]}>
       <Pressable
-        style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther]}
+        style={[
+          styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther,
+          !groupStart && (mine ? styles.bubbleMineNext : styles.bubbleOtherNext),
+          !groupEnd && (mine ? styles.bubbleMineMid : styles.bubbleOtherMid),
+        ]}
         onLongPress={onLongPress}
         delayLongPress={300}
-        accessible={false}
+        accessible={false} tabIndex={-1 /* the keyboard has the button beside it: a stop here did nothing */}
       >
-        {item.replyToId && item.replyToBody ? (
+        {item.replyToId && (item.replyToBody || quoted) ? (
           <View style={[styles.replyQuote, mine && styles.replyQuoteMine]}>
-            <View style={styles.replyQuoteAccent} />
-            <View style={{ flex: 1 }}>
+            <View style={{ flexShrink: 1 }}>
               {item.replyToSenderName ? (
-                <Text style={styles.replyQuoteSender}>{item.replyToSenderName}</Text>
+                <Text style={[styles.replyQuoteSender, mine && styles.bubbleTextMine]}>{item.replyToSenderName}</Text>
               ) : null}
-              <Text style={styles.replyQuoteBody} numberOfLines={2}>{replyQuoteText(item.replyToBody)}</Text>
+              <Text style={[styles.replyQuoteBody, mine && styles.replyQuoteBodyMine]} numberOfLines={2}>{item.replyToBody ? replyQuoteText(item.replyToBody) : quoted}</Text>
             </View>
           </View>
         ) : null}
         <Text style={[styles.bubbleText, mine && styles.bubbleTextMine]}>{bodyToShow}</Text><OriginalAlongside item={item} view={{ mine, autoTranslate, showingOriginal: showOriginal }} />{linkPreview ? <LinkPreviewCard preview={linkPreview} mine={mine} /> : null}
-        <MessageTimeActions opener={actionsRef} onPress={onLongPress} createdAt={item.createdAt}
-          editedAt={item.editedAt} textStyle={[styles.bubbleTime, mine && styles.bubbleTimeMine]} />
 
         {/* Translation label + original/translated toggle */}
         {showLabel && (
@@ -399,7 +390,7 @@ function GroupMessageBubble({
               <Text style={styles.transLabel}>{item.translationLabel}</Text>
             ) : null}
             {item.canShowOriginal && autoTranslate && (
-              <Pressable accessibilityRole="button" onPress={() => setShowOriginal((v) => !v)} hitSlop={8}>
+              <Pressable accessibilityRole="button" onPress={() => setShowOriginal((v) => !v)} hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}>
                 <Text style={styles.transToggle}>
                   {showOriginal ? 'Show translation' : 'Show original'}
                 </Text>
@@ -413,42 +404,54 @@ function GroupMessageBubble({
           <Text style={styles.transUnavailable}>Translation unavailable.</Text>
         )}
       </Pressable>
+      {/* What can be done with it stands beside the bubble, so the words, links and translation in it stay reachable. */}
+      <MessageActions opener={actionsRef} onPress={onLongPress} createdAt={item.createdAt} editedAt={item.editedAt} />
+      </View>
+      {(groupEnd || item.editedAt) && deliveryStatus !== 'sending' && deliveryStatus !== 'failed' && !(mine && receiptState && !sameStateBelow) && (
+        <MessageTime createdAt={item.createdAt} editedAt={item.editedAt} style={[styles.foot, mine && styles.footMine]} />
+      )}
       {/* Delivery status — sending / sent / failed (tap-to-retry) */}
       {mine && deliveryStatus === 'sending' && (
-        <View style={styles.deliveryRow}>
-          <Clock size={11} color={palette.mute} />
+        <View style={[styles.foot, styles.footMine]}>
+          <Clock size={icon.s14} strokeWidth={2.2} color={palette.mute} />
           <Text style={styles.deliverySending}>Sending…</Text>
         </View>
       )}
       {mine && deliveryStatus === 'failed' && (
-        <Pressable accessibilityRole={onRetry ? 'button' : undefined} style={styles.deliveryRow} onPress={onRetry} hitSlop={8}>
-          <AlertCircle size={11} color="#EF4444" />
+        <Pressable accessibilityRole={onRetry ? 'button' : undefined} style={[styles.foot, styles.footMine, styles.footFailed]} onPress={onRetry}>
+          <AlertCircle size={icon.s16} strokeWidth={2.3} color={palette.danger} />
           <Text style={styles.deliveryFailed} testID="telegraph-send-failed-copy">{failedSendCopy(sendFailure)}</Text>
         </Pressable>
       )}
       {mine && deliveryStatus === 'failed' && onCancelPending && (
-        <Pressable accessibilityRole="button" accessibilityLabel="Stop retrying this message" onPress={onCancelPending} style={styles.deliveryRow} hitSlop={8}>
-          <Text style={styles.deliveryFailed}>Stop retrying</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Stop retrying this message" onPress={onCancelPending} style={[styles.foot, styles.footMine, styles.footFailed]}>
+          <Text style={styles.deliveryStop}>Stop retrying</Text>
         </Pressable>
       )}
 
       {/* §7.3 / §30A.15 — Sent, Delivered (observed live), Seen by N, or "read status
-          unavailable" when the receipts could not be read. Never a guessed "Sent". */}
-      {mine && receiptState && deliveryStatus !== 'sending' && deliveryStatus !== 'failed' && (
-        <OwnMessageStatusRow status={receiptState} isGroup />
-      )}
-
-      {/* Group reader avatar chips — up to 3 members who've read past this message */}
-      {mine && readerAvatars && readerAvatars.length > 0 && deliveryStatus !== 'sending' && deliveryStatus !== 'failed' && (
-        <View style={styles.readerAvatarRow}>
-          {readerAvatars.map((uri, i) => (
-            <Image key={i} source={{ uri }} style={styles.readerAvatar} />
-          ))}
+          unavailable" when the receipts could not be read. Never a guessed "Sent". One state
+          stands under the last of the messages it is true of (`sameStateBelow`). */}
+      {mine && receiptState && !sameStateBelow && deliveryStatus !== 'sending' && deliveryStatus !== 'failed' && (
+        <View style={[styles.foot, styles.footMine]}>
+          <MessageTime createdAt={item.createdAt} editedAt={item.editedAt} />
+          <OwnMessageStatusRow status={receiptState} isGroup />
+          {/* Group reader avatar chips — up to 3 members who've read past this message */}
+          {readerAvatars && readerAvatars.length > 0 ? (
+            <View style={styles.readerAvatarRow}>
+              {readerAvatars.map((uri, i) => (
+                <View key={i} style={i > 0 && styles.readerNext}><Avatar uri={uri} size={icon.s18} /></View>
+              ))}
+            </View>
+          ) : null}
         </View>
       )}
     </View>
   );
 }
+
+/** Two messages of the same speaker stand in the same place on their way, as far as is known. */
+const sameState = (a: OwnMessageStatus | null | undefined, b: OwnMessageStatus | null | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 interface Props {
   type: 'trip' | 'circle';
@@ -458,26 +461,24 @@ interface Props {
 }
 export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props) {
   const { palette, styles } = useTelegraphTheme(makeStyles);
-  // Mute state for the header toggle — persisted via the existing
-  // muteThread service (beta-audit: replaces the 'coming soon' stub).
-  const [threadMuted, setThreadMuted] = useState(false);
   const insets = useSafeAreaInsets();
   const { userId, sessionRevision } = useSession();
   const { state, thread, messages, sending: textSending, errorMessage, reload, send, retrySend, cancelSend, notifyTyping, typingUserIds, edit } = useGroupChat(type, id); const [editingMsg, setEditingMsg] = useState<Message | null>(null); const [historyMsg, setHistoryMsg] = useState<Message | null>(null); const [safetyQuiet, setSafetyQuiet] = useState(false); const dataSaver = useDataSaver(); const { isEnabled: flagEnabled } = useFeatureFlags(); const linkPreviews = useLinkPreviews(thread?.id ?? null, messages, flagEnabled(LINK_PREVIEWS_FLAG) && !safetyQuiet && dataSaver.mayLoad('mediaPreview')); // WP-08; census T404 (Q-LP6): previews only with the flag on, outside safety mode and data saver
-  const [input, setInput] = useState('');
+  const [railCollapsed, setRailCollapsed] = useState(false); const [input, setInput] = useState(''); const [writing, setWriting] = useState(false); const { width: windowWidth } = useWindowDimensions(); const narrow = windowWidth < 350; const grows = useGrowingField(input, 44, 132);
   const mediaPicker = useMessageMediaPicker(); const mediaSend = useChosenMediaSend(mediaPicker); const onScreen = useRef(true); useFocusEffect(useCallback(() => { onScreen.current = true; return () => { onScreen.current = false; }; }, [])); const sending = textSending || mediaSend.sending;
   const [showMediaPickerSheet, setShowMediaPickerSheet] = useState(false);
 
   // Send button springs in/out with input content
-  const sendAnim = useRef(new Animated.Value(0)).current;
+  const sendAnim = useRef(new Animated.Value(0)).current; const reduceMotion = useReducedMotionSetting();
   useEffect(() => {
-    Animated.spring(sendAnim, {
-      toValue: (input.trim().length > 0 || mediaPicker.media !== null) ? 1 : 0,
+    const toValue = (input.trim().length > 0 || mediaPicker.media !== null) ? 1 : 0;
+    if (reduceMotion) sendAnim.setValue(toValue); else Animated.spring(sendAnim, {
+      toValue,
       useNativeDriver: true,
       friction: 6,
       tension: 120,
     }).start();
-  }, [input, sendAnim, mediaPicker.media]);
+  }, [input, sendAnim, mediaPicker.media, reduceMotion]);
   const { sendFailed, setSendFailed, setLastSent, storedId } = useFailedText(messages, `${type}:${id}`);
   const [lastSentText, setLastSentText] = useState<string | undefined>(undefined);
   const mentionRef = useRef<MentionInputHandle>(null);
@@ -490,6 +491,8 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   const actionTrigger = useRef<React.RefObject<View | null> | null>(null);
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
   const preferences = useThreadPreferences(thread?.id);
+  // Whether it is muted, as the server keeps it: the switch in the header starts from that.
+  const [threadMuted, setThreadMuted, readMute] = useThreadMute(thread?.id);
   const autoTranslate = preferences.autoTranslate ?? true;
   const defaultShowOriginal = preferences.showOriginal ?? false;
   const [showTranslationSheet, setShowTranslationSheet] = useState(false);
@@ -522,19 +525,22 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
 
   // Build list items with day separators
   type ListItem =
-    | { _t: 'msg'; data: Message }
+    | { _t: 'msg'; data: Message; groupStart: boolean; groupEnd: boolean }
     | { _t: 'day'; label: string; key: string };
 
   const listItems = useMemo<ListItem[]>(() => {
     const items: ListItem[] = [];
     let lastDay = '';
-    for (const m of messages) {
+    // What one person says in a row, on one day, is one group: joined bubbles, the name over the first, the face by the last.
+    const together = (a: Message | undefined, b: Message | undefined) => !!a && !!b && a.senderId === b.senderId && !isApart(a) && !isApart(b)
+      && localDateKey(a.createdAt) === localDateKey(b.createdAt);
+    for (const [i, m] of messages.entries()) {
       const day = localDateKey(m.createdAt);
       if (day !== lastDay) {
         lastDay = day;
         items.push({ _t: 'day', label: formatDayLabel(day), key: `day-${day}` });
       }
-      items.push({ _t: 'msg', data: m });
+      items.push({ _t: 'msg', data: m, groupStart: !together(messages[i - 1], m), groupEnd: !together(m, messages[i + 1]) });
     }
     return items;
   }, [messages]);
@@ -601,34 +607,36 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
     listRef.current?.scrollToEnd({ animated: true });
   }
 
+  const canSend = (!!input.trim() || !!mediaPicker.media) && !sending;
   const Header = (
-    <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-      <Pressable style={styles.backBtn} onPress={() => returnToPreviousScreen('/(tabs)/messages')} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8}>
-        <ArrowLeft size={20} color={palette.recvText} />
-      </Pressable>
-      <View style={[styles.headerIconBadge, type === 'circle' && { backgroundColor: palette.recvText }]}>
+    <View style={[styles.header, { paddingTop: insets.top + 8 }]}><TelegraphClock />
+      <RoundButton onPress={() => returnToPreviousScreen('/(tabs)/messages')} accessibilityLabel="Back">
+        <ArrowLeft size={21} strokeWidth={2.3} color={palette.recvText} />
+      </RoundButton>
+      {/* On a narrow phone its room belongs to the name; the first button under the header wears the same mark. */}
+      {windowWidth >= 380 ? <View style={styles.headerIconBadge}>
         {type === 'trip'
-          ? <Globe size={14} color={palette.operationalOn} />
-          : <Users size={14} color={palette.surface} />}
-      </View>
-      <Pressable accessibilityRole="button" style={styles.headerMeta} onPress={() => setShowMembersSheet(true)} hitSlop={6}>
+          ? <Globe size={19} strokeWidth={2.2} color={palette.recvText} />
+          : <Users size={19} strokeWidth={2.2} color={palette.recvText} />}
+      </View> : null}
+      <Pressable accessibilityRole="button" style={({ pressed }) => [styles.headerMeta, pressed && pressedLook]} onPress={() => setShowMembersSheet(true)} hitSlop={6}>
         <Text style={styles.headerName} numberOfLines={1}>{displayTitle}</Text>
         <View style={styles.headerTagRow}>
           {memberPreview.length > 0 && (
             <View style={styles.avatarStack}>
-              {memberPreview.map((m, i) => (
+              {memberPreview.map((m) => (
                 <AvatarImage
                   key={m.id}
                   uri={m.avatarUrl}
                   user={{ name: m.name ?? undefined, handle: m.handle ?? undefined }}
-                  size={16}
-                  style={[styles.stackAvatar, i > 0 && styles.stackAvatarOverlap]}
+                  size={icon.s20}
+                  bg={brand.secondary}
+                  style={styles.stackAvatar}
                 />
               ))}
             </View>
           )}
-          {memberCount === null && <Users size={9} color={palette.operational} />}
-          <Text style={styles.headerMembersChip}>
+          <Text style={styles.headerMembersChip} numberOfLines={1}>
             {memberCount !== null
               ? `${memberCount} ${memberCount === 1 ? 'member' : 'members'}`
               : (memberLabel ?? 'Members')}
@@ -637,35 +645,35 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
       </Pressable>
       <View style={styles.headerActions}>
         {/* Thread info + message search hidden until built (beta-audit) */}
-        <Pressable
-          hitSlop={8}
-          style={styles.headerIconBtn}
-          onPress={() => setShowTranslationSheet(true)} accessibilityRole="button" accessibilityLabel="Translation settings"
-        >
-          <Languages size={18} color={autoTranslate ? palette.operational : palette.mute} />
-        </Pressable>
-        <Pressable
-          hitSlop={8}
-          style={styles.headerIconBtn}
-          accessibilityRole="button" accessibilityLabel={threadMuted ? 'Unmute thread' : 'Mute thread'}
+        <RoundButton onPress={() => setShowTranslationSheet(true)} accessibilityLabel="Translation settings">
+          <Languages size={20} strokeWidth={2.2} color={autoTranslate ? palette.recvText : palette.mute} />
+        </RoundButton>
+        <RoundButton
+          tone={threadMuted ? 'main' : 'soft'}
+          accessibilityLabel={threadMuted ? 'Unmute thread' : 'Mute thread'}
           onPress={async () => {
             const next = !threadMuted; const tid = thread?.id; // the THREAD id: `id` is the trip/circle id, so this used to mute nothing
             const res = tid ? await muteThread(tid, next) : { ok: false as const, message: 'This conversation is not open yet.' };
-            if (res.ok) setThreadMuted(next); else Alert.alert(next ? 'Could not mute' : 'Could not unmute', errorCopy(res.message, 'Nothing was changed. Please try again.', UNCONFIRMED_CHANGE));
+            if (res.ok) setThreadMuted(res.data?.muted ?? next); else { readMute(); Alert.alert(next ? 'Could not mute' : 'Could not unmute', errorCopy(res.message, 'Nothing was changed. Please try again.', UNCONFIRMED_CHANGE)); }
           }}
         >
-          <VolumeX size={18} color={threadMuted ? palette.operational : palette.mute} />
-        </Pressable>
+          <VolumeX size={20} strokeWidth={2.2} color={threadMuted ? palette.mainOn : palette.recvText} />
+        </RoundButton>
       </View>
     </View>
   );
+  // The way to the trip or the circle: the first of the small buttons above the conversation
+  // Add Plan and Share Discovery hidden until the in-chat plan and picker flows are built (beta-audit)
+  const shortcut = type === 'trip'
+    ? <StripChip Icon={Globe} label="View Trip" onPress={() => router.push(`/trip/${id}` as any)} />
+    : <StripChip Icon={Users} label="View Circle" onPress={() => router.push('/circle' as any)} />;
 
   if (state === 'loading') {
     return (
       <View style={styles.screen}>
         {Header}{banner}
         <View style={styles.center}>
-          <ActivityIndicator color={palette.operational} />
+          <ActivityIndicator color={palette.mute} />
         </View>
       </View>
     );
@@ -676,7 +684,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
       <View style={styles.screen}>
         {Header}{banner}
         <View style={styles.center}>
-          <Text style={styles.stateIcon}>✉️</Text>
+          <Mail size={32} strokeWidth={2} color={palette.recvText} />
           <Text style={styles.stateTitle}>Invite Pending</Text>
           <Text style={styles.stateNote}>Accept the invite to join this chat.</Text>
         </View>
@@ -689,7 +697,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
       <View style={styles.screen}>
         {Header}{banner}
         <View style={styles.center}>
-          <Text style={styles.stateIcon}>🔒</Text>
+          <Lock size={32} strokeWidth={2} color={palette.recvText} />
           <Text style={styles.stateTitle}>No longer a member</Text>
           <Text style={styles.stateNote}>You no longer have access to this chat.</Text>
         </View>
@@ -700,10 +708,10 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   if (state === 'error') {
     return (
       <View style={styles.screen}>
-        {Header}{banner}
+        {Header}{thread?.id ? <SafetyWithoutMessages threadId={thread.id} /> : null}{banner}
         <View style={styles.center}>
           <Text style={styles.stateNote}>{errorMessage ?? "Couldn't load chat. Try again."}</Text>
-          <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={reload}>
+          <Pressable accessibilityRole="button" style={({ pressed }) => [styles.retryBtn, pressed && pressedLook]} onPress={reload}>
             <Text style={styles.retryText}>Try again</Text>
           </Pressable>
         </View>
@@ -713,39 +721,22 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
 
   return (
     <KeyboardSafeScrollView style={styles.screen}>
-      {Header}{banner}{/* under the header, inside the wrapper: the wrapper starts at y=0, so its keyboard padding is the whole overlap */}
-
-      {/* Quick-action bar — context-sensitive shortcuts */}
-      <View style={styles.quickBar}>
-        {type === 'trip' ? (
-          <>
-            <Pressable accessibilityRole="button" style={styles.quickBtn} onPress={() => router.push(`/trip/${id}` as any)}>
-              <Globe size={12} color={palette.operational} />
-              <Text style={styles.quickBtnText}>View Trip</Text>
-            </Pressable>
-            {/* Add Plan hidden until the in-chat plan flow is built (beta-audit) */}
-          </>
-        ) : (
-          <>
-            <Pressable accessibilityRole="button" style={styles.quickBtn} onPress={() => router.push('/circle' as any)}>
-              <Users size={12} color={palette.operational} />
-              <Text style={styles.quickBtnText}>View Circle</Text>
-            </Pressable>
-            {/* Share Discovery hidden until the picker flow is built (beta-audit) */}
-          </>
-        )}
-      </View>
-
+      {Header}
+      {/* One place for what surrounds the conversation, in the order of what matters most: safety, whether messages can
+          arrive, the way to the trip or circle and what the group shares, and the banner of the route. It stands under
+          the header, inside the wrapper: the wrapper starts at y=0, so its keyboard padding is the whole overlap. */}
       {/* Telegraph §3: the Shared Context Rail, on the group surface too —
           "at the top of EACH conversation". Renders nothing when the pair (or
           crew) shares no canonical mutual state, and nothing when the read
           failed. */}
-      {thread?.id ? <SafetyModeBar threadId={thread.id} refreshKey={messages[messages.length - 1]?.id ?? null} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onModeChange={(m) => setSafetyQuiet(m.deprioritizeEntertainment)} onUnconfirmed={() => { void reload(); }} /> : null}{thread?.id ? <GroupSharedContext threadId={thread.id} /> : null}<TelegraphConnectionBanner />{/* §30A.15 */}
+      <StripPlace urgent={safetyQuiet} safety={thread?.id ? <SafetyModeBar threadId={thread.id} refreshKey={messages[messages.length - 1]?.id ?? null} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onModeChange={(m) => setSafetyQuiet(m.deprioritizeEntertainment)} onUnconfirmed={() => { void reload(); }} /> : null}><TelegraphConnectionBanner />{/* §30A.15 */}{thread?.id ? <GroupSharedContext threadId={thread.id} lead={shortcut} scrolled={railCollapsed} /> : <View style={styles.shortcutRow}>{shortcut}</View>}
+      {banner}
+      </StripPlace>
 
-      <FlatList keyboardShouldPersistTaps="handled"
+      <View style={styles.listPlace}><FlatList keyboardShouldPersistTaps="handled"
         viewabilityConfig={CONVERSATION_VIEWABILITY}
         onViewableItemsChanged={viewport.onViewableItemsChanged}
-        onScroll={viewport.onScroll}
+        onScroll={(e) => { viewport.onScroll(e); setRailCollapsed(shouldCollapseOnScroll(e.nativeEvent.contentOffset.y)); }}
         scrollEventThrottle={120}
         ref={listRef}
         data={listItems}
@@ -753,7 +744,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         contentContainerStyle={styles.list}
         ListEmptyComponent={
           <View style={styles.center}>
-            <Text style={styles.emptyIcon}>💬</Text>
+            <MessageCircle size={32} strokeWidth={2} color={palette.recvText} />
             <Text style={styles.stateTitle}>Start the conversation</Text>
             <Text style={styles.stateNote}>
               {type === 'trip'
@@ -762,28 +753,45 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
             </Text>
           </View>
         }
-        renderItem={({ item }) => {
+        renderItem={({ item, index }) => {
           if (item._t === 'day') {
             return <DayDivider label={item.label} />;
           }
           const m = item.data;
           const mine = m.senderId === userId;
+          const row = [styles.bubbleRow, mine && styles.bubbleRowMine, { marginTop: item.groupStart ? TG_SPACING.groupGap : TG_SPACING.intraGap }];
+          const face = mine ? null : (
+            <View style={styles.face}>{item.groupEnd ? (
+              <UserIdentityLink accessibilityLabel={senderText(m) ?? 'Message sender'}
+                userId={m.senderId}
+                handle={m.senderHandle}
+                currentUserId={userId}
+                testID={`msg-sender-identity-${m.id}`}
+              >
+                <Avatar uri={m.senderAvatarUrl} name={senderText(m)} size={avatar.s30} />
+              </UserIdentityLink>
+            ) : null}</View>
+          );
+          // What stands in no bubble has its menu below: a picture or a card could be neither reported nor, by its sender, taken back.
+          const menu = isOnItsWay(m) ? null : <ReceivedActions createdAt={m.createdAt} onPress={(opener) => { actionTrigger.current = opener; setActionMsg(m); setActionMsgMine(mine); }} />;
           // Telegraph §6.2 PORTAVA_OBJECT — a typed REFERENCE, resolved for
           // this viewer at render (§5.2) and degraded when revoked (§5.3).
           if (m.msgType === 'portava_object') {
             return (
               <MessageEntrance
                 animate={shouldAnimateMessage(m.clientId ?? m.id, m.createdAt)}
-                style={[styles.bubbleRow, mine && styles.bubbleRowMine]}
+                style={row}
               >
-                <View style={{ flexShrink: 1 }}>
+                {face}
+                <View style={styles.rowSaid}>
+                {!mine && item.groupStart && senderText(m) ? <Text style={styles.senderName}>{senderText(m)}</Text> : null}
                 <PortavaObjectMessage
                   body={m.body ?? null}
                   mine={mine}
                   threadId={thread?.id ?? null}
                   messageId={m.id}
                 />
-                <MessageMetadata createdAt={m.createdAt} editedAt={m.editedAt} status={mine ? readState.statusFor(m) : null} isGroup />
+                <View style={[styles.foot, mine && styles.footMine]}><MessageMetadata createdAt={m.createdAt} editedAt={m.editedAt} status={mine ? readState.statusFor(m) : null} isGroup />{menu}</View>
                 </View>
               </MessageEntrance>
             );
@@ -794,11 +802,13 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
             return (
               <MessageEntrance
                 animate={shouldAnimateMessage(m.clientId ?? m.id, m.createdAt)}
-                style={[styles.bubbleRow, mine && styles.bubbleRowMine]}
+                style={row}
               >
-                <View style={{ flexShrink: 1 }}>
+                {face}
+                <View style={styles.rowSaid}>
+                {!mine && item.groupStart && senderText(m) ? <Text style={styles.senderName}>{senderText(m)}</Text> : null}
                 {card}
-                <MessageMetadata createdAt={m.createdAt} editedAt={m.editedAt} status={mine ? readState.statusFor(m) : null} isGroup />
+                <View style={[styles.foot, mine && styles.footMine]}><MessageMetadata createdAt={m.createdAt} editedAt={m.editedAt} status={mine ? readState.statusFor(m) : null} isGroup />{menu}</View>
                 </View>
               </MessageEntrance>
             );
@@ -816,9 +826,10 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
             return (
               <MessageEntrance
                 animate={shouldAnimateMessage(m.clientId ?? m.id, m.createdAt)}
-                style={[styles.bubbleRow, mine && styles.bubbleRowMine]}
+                style={row}
               >
-                <View style={{ flexShrink: 1 }}>
+                {face}
+                <View style={styles.rowSaid}>
                 <MessageMediaBubble
                   mediaType={(m.mediaType as 'image' | 'video') ?? 'image'}
                   mediaUrl={m.mediaUrl}
@@ -826,40 +837,28 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
                   durationSeconds={m.mediaDurationSeconds}
                   mine={mine}
                   senderName={!mine ? senderText(m) : null}
-                  createdAt={m.createdAt}
                   uploadState={m.uploadState ?? null}
                   uploadProgress={m.uploadProgress ?? 0}
                   onCancel={m.uploadState === 'uploading' ? () => mediaPicker.cancel() : undefined}
                   onRetry={m.uploadState === 'failed' ? () => mediaPicker.retry() : undefined}
                 />
-                <MessageMetadata createdAt={m.createdAt} editedAt={m.editedAt} status={mine ? readState.statusFor(m) : null} isGroup />
+                <View style={[styles.foot, mine && styles.footMine]}><MessageMetadata createdAt={m.createdAt} editedAt={m.editedAt} status={mine ? readState.statusFor(m) : null} isGroup />{menu}</View>
                 </View>
               </MessageEntrance>
             );
           }
+          const below = mine && !item.groupEnd ? listItems[index + 1] : undefined;
           return (
             <MessageEntrance
               animate={shouldAnimateMessage(m.clientId ?? m.id, m.createdAt)}
-              style={[styles.bubbleRow, mine && styles.bubbleRowMine]}
+              style={row}
             >
-              {!mine && (
-                <UserIdentityLink accessibilityLabel={senderText(m) ?? 'Message sender'}
-                  userId={m.senderId}
-                  handle={m.senderHandle}
-                  currentUserId={userId}
-                  testID={`msg-sender-identity-${m.id}`}
-                >
-                  <AvatarImage
-                    uri={m.senderAvatarUrl}
-                    user={{ name: m.senderName ?? undefined, handle: m.senderHandle ?? undefined }}
-                    size={28}
-                    style={[styles.avatar, styles.avatarSmall]}
-                  />
-                </UserIdentityLink>
-              )}
+              {face}
+              <View style={styles.rowSaid}>
               <GroupMessageBubble
-                item={m}
+                item={m} quoted={quotedPicture(m, messages)}
                 mine={mine}
+                groupStart={item.groupStart} groupEnd={item.groupEnd} sameStateBelow={below?._t === 'msg' && sameState(readState.statusFor(m), readState.statusFor(below.data))}
                 onLongPress={(opener) => {
                   actionTrigger.current = opener;
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -874,17 +873,20 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
                 onRetry={mine && m.clientId ? () => retrySend(m.clientId!) : undefined}
                 onCancelPending={mine && m.clientId ? () => { void cancelSend(m.clientId!).catch(() => Alert.alert('Could not stop retrying', 'Try again when secure storage is available.')); } : undefined} linkPreview={linkPreviews.previewFor(m.id)}
               />
+              </View>
             </MessageEntrance>
           );
         }}
         onContentSizeChange={viewport.onContentSizeChange}
         onLayout={viewport.onLayout}
-        ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
       />
 
-      {viewport.away || viewport.newMessageCount > 0 ? <Pressable testID="chat-new-messages" accessibilityRole="button" onPress={viewport.jumpToLatest} style={styles.typingRow}>
-        <Text style={styles.typingText}>{viewport.newMessageCount > 0 ? `${viewport.newMessageCount} new message${viewport.newMessageCount === 1 ? '' : 's'} ↓` : 'Jump to latest ↓'}</Text>
-      </Pressable> : null}
+      {viewport.away || viewport.newMessageCount > 0 ? <Pressable testID="chat-new-messages" accessibilityRole="button" onPress={viewport.jumpToLatest} hitSlop={8}
+        accessibilityLabel={viewport.newMessageCount > 0 ? `${viewport.newMessageCount} new message${viewport.newMessageCount === 1 ? '' : 's'}. Jump to latest` : 'Jump to latest'}
+        style={({ pressed }) => [styles.jumpFab, viewport.newMessageCount > 0 && styles.jumpFabNew, pressed && pressedLook]}>
+        {viewport.newMessageCount > 0 ? <Text style={styles.jumpText}>{viewport.newMessageCount} new</Text> : null}
+        <ArrowDown size={20} strokeWidth={2.4} color={viewport.newMessageCount > 0 ? palette.mainOn : palette.recvText} />
+      </Pressable> : null}</View>
 
       {/* Typing indicator */}
       {typingUserIds.length > 0 && dataSaver.mayLoad('typing') && (
@@ -899,21 +901,21 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
 
       {/* Failed-send banner — sits above the composer, offers retry */}
       {sendFailed && lastSentText && (
-        <View style={styles.failedBanner}>
-          <AlertCircle size={14} color="#EF4444" />
-          <Text style={styles.failedBannerText} numberOfLines={1}>
+        <View style={styles.notice}>
+          <AlertCircle size={18} strokeWidth={2.3} color={palette.danger} />
+          <Text style={[styles.noticeText, styles.noticeFailed]} numberOfLines={2}>
             Failed to send: "{lastSentText}"
           </Text>
           <Pressable accessibilityRole="button"
-            style={styles.failedRetryBtn}
+            style={({ pressed }) => [styles.noticeBtn, pressed && pressedLook]}
             onPress={() => {
               const text = lastSentText; if (storedId) { void retrySend(storedId); return; }
               setSendFailed(false);
               setInput(text);
             }}
           >
-            <RefreshCw size={12} color="#EF4444" />
-            <Text style={styles.failedRetryText}>Retry</Text>
+            <RefreshCw size={16} strokeWidth={2.3} color={palette.recvText} />
+            <Text style={styles.noticeBtnText}>Retry</Text>
           </Pressable>
         </View>
       )}
@@ -928,38 +930,36 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
 
       {/* Media attachment preview chip */}
       {mediaPicker.media && (
-        <View style={styles.attachPreviewBar}>
-          <View style={styles.attachPreviewChip}>
-            <Text style={styles.attachPreviewIcon}>
-              {mediaPicker.media.mediaType === 'video' ? '🎬' : '🖼️'}
-            </Text>
-            <Text style={styles.attachPreviewLabel} numberOfLines={1}>
-              {mediaPicker.state === 'uploading'
-                ? `Uploading… ${Math.round((mediaPicker.uploadProgress ?? 0) * 100)}%`
-                : mediaPicker.state === 'failed'
-                ? (mediaPicker.uploadError ?? 'Upload failed — tap retry')
-                : mediaPicker.media.mediaType === 'video' ? 'Video attached' : 'Image attached'}
-            </Text>
-          </View>
-          <Pressable onPress={mediaPicker.clearMedia} accessibilityRole="button" accessibilityLabel="Remove attachment" hitSlop={{ top: 14, right: 12, bottom: 14, left: 16 }}>
-            <X size={16} color={palette.mute} />
+        <View style={styles.notice}>
+          {mediaPicker.media.mediaType === 'video'
+            ? <Film size={20} strokeWidth={2.2} color={palette.recvText} />
+            : <ImageIcon size={20} strokeWidth={2.2} color={palette.recvText} />}
+          <Text style={[styles.noticeText, styles.noticeStrong]} numberOfLines={2}>
+            {mediaPicker.state === 'uploading'
+              ? `Uploading… ${Math.round((mediaPicker.uploadProgress ?? 0) * 100)}%`
+              : mediaPicker.state === 'failed'
+              ? (mediaPicker.uploadError ?? 'Upload failed. Press Send to try again.')
+              : mediaPicker.media.mediaType === 'video' ? 'Video attached' : 'Image attached'}
+          </Text>
+          <Pressable onPress={mediaPicker.clearMedia} accessibilityRole="button" accessibilityLabel="Remove attachment" style={({ pressed }) => [styles.noticeClose, pressed && pressedLook]}>
+            <X size={20} strokeWidth={2.3} color={palette.recvText} />
           </Pressable>
         </View>
       )}
 
       {replyingTo && (
-        <View style={styles.replyBar}>
-          <View style={styles.replyBarAccent} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.replyBarSender} numberOfLines={1}>
+        <View style={styles.notice}>
+          <Reply size={20} strokeWidth={2.2} color={palette.recvText} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[styles.noticeText, styles.noticeStrong]} numberOfLines={1}>
               {senderText(replyingTo) ?? 'Someone'}
             </Text>
             <Text style={styles.replyBarBody} numberOfLines={1}>
-              {actionPreview(replyingTo) ?? replyingTo.body ?? ''}
+              {actionPreview(replyingTo) ?? pictureWord(replyingTo) ?? replyingTo.body ?? ''}
             </Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Cancel reply" onPress={() => setReplyingTo(null)} hitSlop={{ top: 14, right: 12, bottom: 14, left: 16 }}>
-            <X size={16} color={palette.mute} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Cancel reply" onPress={() => setReplyingTo(null)} style={({ pressed }) => [styles.noticeClose, pressed && pressedLook]}>
+            <X size={20} strokeWidth={2.3} color={palette.recvText} />
           </Pressable>
         </View>
       )}
@@ -973,49 +973,38 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
       >
         <Pressable accessible={false} style={styles.pickerOverlay} onPress={() => setShowMediaPickerSheet(false)} />
         <View style={[styles.pickerSheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
-          <View style={styles.pickerHandle} />
-          <Text style={styles.pickerTitle}>Attach media</Text>
-          <Pressable accessibilityRole="button" style={styles.pickerRow} onPress={async () => { setShowMediaPickerSheet(false); await mediaPicker.pickFromLibrary(); }}>
-            <Text style={styles.pickerRowIcon}>🖼️</Text>
-            <Text style={styles.pickerRowLabel}>Photo Library</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" style={styles.pickerRow} onPress={async () => { setShowMediaPickerSheet(false); await mediaPicker.pickFromCamera(); }}>
-            <Text style={styles.pickerRowIcon}>📷</Text>
-            <Text style={styles.pickerRowLabel}>Camera</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" style={styles.pickerRow} onPress={async () => { setShowMediaPickerSheet(false); await mediaPicker.pickVideo(); }}>
-            <Text style={styles.pickerRowIcon}>🎬</Text>
-            <Text style={styles.pickerRowLabel}>Video Library</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" style={styles.pickerCancelRow} onPress={() => setShowMediaPickerSheet(false)}>
+          <SheetHead title="Attach media" />
+          <View style={styles.pickerGroup}>
+            <SheetRow Icon={Images} label="Photo Library" onPress={async () => { setShowMediaPickerSheet(false); await mediaPicker.pickFromLibrary(); }} />
+            <SheetRow Icon={Camera} label="Camera" onPress={async () => { setShowMediaPickerSheet(false); await mediaPicker.pickFromCamera(); }} />
+            <SheetRow Icon={Film} label="Video Library" onPress={async () => { setShowMediaPickerSheet(false); await mediaPicker.pickVideo(); }} />
+          </View>
+          <Pressable accessibilityRole="button" style={({ pressed }) => [styles.pickerCancelRow, pressed && pressedLook]} onPress={() => setShowMediaPickerSheet(false)}>
             <Text style={styles.pickerCancelLabel}>Cancel</Text>
           </Pressable>
         </View>
       </Modal>
 
-      <View style={[styles.compose, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+      <View style={[styles.compose, { paddingBottom: Math.max(insets.bottom, 10) }]}>
         {isNoAccess ? (
           <View style={styles.noAccessBar}>
             <Text style={styles.noAccessText}>You no longer have access to this chat.</Text>
           </View>
         ) : (
-          <>
-            <Pressable
-              style={styles.composeIconBtn}
-              onPress={() => setShowMediaPickerSheet(true)} accessibilityRole="button" accessibilityLabel="Attach media"
-              hitSlop={6}
-            >
-              <Paperclip size={18} color={mediaPicker.media ? palette.operational : palette.mute} />
-            </Pressable>
+          <View style={[styles.field, fieldRing(palette, writing)]}>
+            <RoundButton tone="raised" onPress={() => setShowMediaPickerSheet(true)} accessibilityLabel="Attach media">
+              <Plus size={22} strokeWidth={2.4} color={palette.recvText} />
+            </RoundButton>
             {/* Share Discovery + AI Suggestions hidden until built (beta-audit) */}
-            <MentionInput
+            <MentionInput warningColor={palette.danger}
               ref={mentionRef}
-              style={styles.inputField}
+              numberOfLines={grows.numberOfLines} onLayout={grows.onLayout}
+              style={[styles.inputField, narrow && styles.inputTight, grows.style]}
               placeholder="Write a Telegraph…"
               placeholderTextColor={palette.mute}
               value={input}
               onChangeText={(text) => { setInput(text); notifyTyping(text.trim().length > 0 && dataSaver.mayLoad('typing')); }}
-              onBlur={() => notifyTyping(false)}
+              onFocus={() => setWriting(true)} onBlur={() => { setWriting(false); notifyTyping(false); }}
               onSubmitEditing={handleSend}
               returnKeyType="send"
               editable={!sending}
@@ -1029,28 +1018,24 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
             />
             <Animated.View
               style={{
-                transform: [{ scale: sendAnim.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }],
-                opacity: sendAnim.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }),
+                transform: [{ scale: sendAnim.interpolate({ inputRange: [0, 1], outputRange: [0.86, 1] }) }],
               }}
             >
-              <Pressable
-                style={[
-                  styles.sendBtn,
-                  ((input.trim() || mediaPicker.media) && !sending) ? styles.sendBtnActive : styles.sendBtnDisabled,
-                ]}
+              <RoundButton
+                tone={canSend ? 'main' : 'plain'}
                 onPress={handleSend}
-                accessibilityRole="button" accessibilityLabel="Send message" hitSlop={2}
+                accessibilityLabel="Send message" hitSlop={2}
                 accessibilityState={{ busy: sending }}
                 disabled={(!input.trim() && !mediaPicker.media) || sending}
               >
                 {sending ? (
-                  <ActivityIndicator size="small" color={palette.sentText} />
+                  <ActivityIndicator size="small" color={palette.recvText} />
                 ) : (
-                  <Send size={16} color={(input.trim() || mediaPicker.media) ? palette.sentText : palette.faint} />
+                  <ArrowUp size={22} strokeWidth={2.6} color={canSend ? palette.mainOn : palette.faint} />
                 )}
-              </Pressable>
+              </RoundButton>
             </Animated.View>
-          </>
+          </View>
         )}
       </View>
 
@@ -1118,291 +1103,113 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   );
 }
 
-// census T123/T124: the scheme's colours. Ordinary emphasis (quick actions,
-// toggles, members, retry, attachments) is the operational teal; vermilion is
-// kept for safety and urgent change only.
+// census T123/T124: the scheme's colours. Ordinary controls are ink (`main`), how far a message has got is the
+// operational teal; vermilion is kept for safety and urgent change only. The same measures as app/messages/[id].tsx.
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: p.surface },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 10 },
 
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingBottom: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: p.haze,
-    backgroundColor: p.surfaceRaised,
-  },
-  backBtn: { padding: 4, flexShrink: 0 },
-  headerIconBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
-    backgroundColor: p.operational,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  headerMeta: { flex: 1, minWidth: 0 },
-  headerName: { ...t.bodyStrong, color: p.recvText, fontWeight: '700' },
-  headerTagRow: { flexDirection: 'row', alignItems: 'center', marginTop: 2, gap: 3 },
-  headerTag: { ...t.stamp, fontFamily: 'Courier', color: p.mute, fontSize: 10, letterSpacing: 0.4 },
-  headerMembersChip: { ...t.stamp, fontFamily: 'Courier', color: p.operational, fontSize: 10, letterSpacing: 0.4 },
-  avatarStack: { flexDirection: 'row', alignItems: 'center', marginRight: 2 },
-  stackAvatar: { width: icon.s16, height: icon.s16, borderRadius: icon.s16 / 2, borderWidth: 1, borderColor: p.surfaceRaised },
-  stackAvatarOverlap: { marginLeft: -6 },
-  stackAvatarFallback: { backgroundColor: p.haze, alignItems: 'center', justifyContent: 'center' },
-  stackAvatarInitial: { fontSize: 8, fontWeight: '700', color: p.recvText },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 },
-  headerIconBtn: { padding: 5 },
+  // The bar above the conversation: the way back, what kind of group it is, its name and its people
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingBottom: 10, backgroundColor: p.surface },
+  headerIconBadge: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, backgroundColor: p.soft, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  headerMeta: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center' },
+  headerName: { ...say.name, fontSize: 18, lineHeight: 22, color: p.recvText },
+  headerTagRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 1 },
+  headerMembersChip: { ...say.small, color: p.mute, flexShrink: 1 },
+  avatarStack: { flexDirection: 'row', alignItems: 'center', gap: 3 }, // side by side: laid over each other, each face cut the letters of the one before
+  stackAvatar: { width: icon.s20, height: icon.s20, borderRadius: icon.s20 / 2 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 },
+  shortcutRow: { flexDirection: 'row', paddingHorizontal: 12, paddingBottom: 8 },
 
-  stateIcon: { fontSize: 36, marginBottom: space.md },
-  stateTitle: { ...t.bodyStrong, color: p.recvText, textAlign: 'center', marginBottom: space.sm },
-  stateNote: { ...t.body, color: p.mute, textAlign: 'center', lineHeight: 20 },
+  stateTitle: { ...say.title, color: p.recvText, textAlign: 'center' },
+  stateNote: { ...say.words, color: p.mute, textAlign: 'center' },
+  retryBtn: { marginTop: 10, minHeight: 50, borderRadius: 25, paddingHorizontal: 26, justifyContent: 'center', backgroundColor: p.main },
+  retryText: { ...say.button, fontSize: 16, lineHeight: 20, color: p.mainOn },
 
-  retryBtn: {
-    marginTop: space.lg,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.md,
-    backgroundColor: p.operational,
-    borderRadius: radius.pill,
-  },
-  retryText: { ...t.bodyStrong, color: p.operationalOn },
+  // The conversation: one column over the whole page, and not wider than a line one can read
+  list: { flexGrow: 1, width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 12, paddingTop: 4, paddingBottom: 14 },
+  /** The messages and the button to the newest one: it floats over their end, whatever stands below them (an answer, a picture to send, a field of six lines). */ listPlace: { flexGrow: 1, flexShrink: 1 },
+  bubbleRow: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'flex-end', maxWidth: '92%' },
+  bubbleRowMine: { alignSelf: 'flex-end', justifyContent: 'flex-end' },
+  rowSaid: { flexShrink: 1, minWidth: 0 },
+  face: { width: avatar.s38, marginBottom: 20 },
+  senderName: { ...say.small, fontWeight: '700', color: p.mute, marginBottom: 4, marginLeft: 14 },
 
-  emptyIcon: { fontSize: 32, marginBottom: space.md },
-
-  list: { paddingHorizontal: space.lg, paddingVertical: space.md, flexGrow: 1 },
-
-  bubbleRow: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm, maxWidth: '86%' },
-  bubbleRowMine: { alignSelf: 'flex-end', flexDirection: 'row-reverse' },
-
-  avatar: { width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2, backgroundColor: p.haze, overflow: 'hidden', flexShrink: 0 },
-  avatarSmall: { width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2 },
-  avatarInitial: { fontSize: 12, color: p.recvText, textAlign: 'center', lineHeight: 28 },
-
-  bubble: {
-    borderRadius: TG_SPACING.bubbleRadius,
-    paddingHorizontal: 13,
-    paddingTop: 8,
-    paddingBottom: 6,
-    flexShrink: 1,
-    maxWidth: '100%',
-  },
-  bubbleOther: {
-    backgroundColor: p.recvBubble,
-    borderWidth: 1,
-    borderColor: p.recvBorder,
-    borderBottomLeftRadius: TG_SPACING.bubbleTail,
-  },
-  bubbleMine: { backgroundColor: p.sentBubble, borderBottomRightRadius: TG_SPACING.bubbleTail },
-
-  senderName: { ...t.stamp, fontFamily: 'Courier', color: p.mute, fontSize: 10, marginBottom: 2, letterSpacing: 0.2 },
-
-  bubbleText: { ...t.body, color: p.recvText, lineHeight: 21, flexShrink: 1, flexWrap: 'wrap' },
+  said: { flexDirection: 'row', alignItems: 'center' },
+  saidMine: { flexDirection: 'row-reverse' },
+  bubble: { flexShrink: 1, borderRadius: bubble.radius, paddingHorizontal: 15, paddingVertical: 10, overflow: 'hidden' },
+  bubbleOther: { backgroundColor: p.recvBubble, borderBottomLeftRadius: bubble.tail },
+  bubbleMine: { backgroundColor: p.sentBubble, borderBottomRightRadius: bubble.tail },
+  // What one person says in a row is joined: close corners on their side, and the tail only on the last
+  bubbleOtherNext: { borderTopLeftRadius: bubble.joined },
+  bubbleMineNext: { borderTopRightRadius: bubble.joined },
+  bubbleOtherMid: { borderBottomLeftRadius: bubble.joined },
+  bubbleMineMid: { borderBottomRightRadius: bubble.joined },
+  bubbleGone: { backgroundColor: p.soft },
+  goneText: { ...say.body, color: p.mute },
+  bubbleText: { ...say.words, color: p.recvText, flexShrink: 1, flexWrap: 'wrap' },
   bubbleTextMine: { color: p.sentText },
 
-  bubbleTime: { ...t.stamp, fontFamily: 'Courier', color: p.mute, fontSize: 10, marginTop: 2, textAlign: 'right' },
-  bubbleTimeMine: { color: p.sentTextMute },
+  // The small quiet line under what was said: when, and how far your own has got
+  foot: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 8, marginTop: 4, paddingHorizontal: 14 },
+  footMine: { alignSelf: 'flex-end', justifyContent: 'flex-end', paddingHorizontal: 6 },
+  footFailed: { minHeight: 44, columnGap: 6 },
+  deliverySending: { ...say.tiny, color: p.mute },
+  deliveryFailed: { ...say.small, color: p.danger, fontWeight: '700' },
+  deliveryStop: { ...say.small, color: p.recvText, fontWeight: '700' },
+  readerAvatarRow: { flexDirection: 'row', alignItems: 'center' },
+  readerNext: { marginLeft: -5 },
 
-  receiptRow: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-end', marginTop: 2, paddingRight: 2 },
-  receiptSent: { fontSize: 10, color: p.operational, fontFamily: 'Courier' },
+  translationRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 10, rowGap: 4, marginTop: 7 },
+  transLabel: { ...say.tiny, color: p.mute, flexShrink: 1 },
+  transToggle: { ...say.small, fontWeight: '700', color: p.recvText },
+  transUnavailable: { ...say.tiny, color: p.mute, marginTop: 7 },
 
-  deliveryRow: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-end', marginTop: 2, paddingRight: 2 },
-  deliverySending: { fontSize: 10, color: p.mute, fontFamily: 'Courier' },
-  deliverySent: { fontSize: 10, color: p.operational, fontFamily: 'Courier' },
-  deliveryFailed: { fontSize: 10, color: '#EF4444', fontFamily: 'Courier', fontWeight: '600' },
+  replyQuote: { backgroundColor: p.scheme === 'dark' ? p.chipFill : p.surface, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 7, marginHorizontal: -5 },
+  replyQuoteMine: { backgroundColor: 'rgba(255,255,255,0.15)' },
+  replyQuoteSender: { ...say.small, color: p.recvText, fontWeight: '700', marginBottom: 1 },
+  replyQuoteBody: { ...say.small, fontSize: 14, lineHeight: 18, color: p.mute },
+  replyQuoteBodyMine: { color: p.sentTextMute },
 
-  typingRow: { paddingHorizontal: space.lg, paddingVertical: 5, backgroundColor: p.surface },
-  typingText: { ...t.small, color: p.mute, fontSize: 11, fontStyle: 'italic' },
+  jumpFab: {
+    position: 'absolute', right: 16, bottom: 12, minWidth: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2,
+    paddingHorizontal: 12, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: p.surfaceRaised,
+    shadowColor: '#141416', shadowOpacity: 0.16, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 5,
+  },
+  jumpFabNew: { backgroundColor: p.main },
+  jumpText: { ...say.button, color: p.mainOn },
 
-  translationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 4,
-  },
-  transLabel: {
-    fontSize: 10,
-    color: p.mute,
-    fontFamily: 'Courier',
-    letterSpacing: 0.2,
-    flexShrink: 1,
-  },
-  transToggle: {
-    fontSize: 10,
-    color: p.operational,
-    fontFamily: 'Courier',
-    textDecorationLine: 'underline',
-  },
-  transUnavailable: {
-    fontSize: 10,
-    color: p.mute,
-    fontFamily: 'Courier',
-    fontStyle: 'italic',
-    letterSpacing: 0.2,
-    marginTop: 4,
-  },
+  typingRow: { paddingHorizontal: 26, paddingVertical: 6, backgroundColor: p.surface },
+  typingText: { ...say.small, color: p.mute },
 
-  compose: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: space.sm,
-    paddingHorizontal: space.md,
-    paddingTop: space.sm,
-    borderTopWidth: 1,
-    borderTopColor: p.haze,
-    backgroundColor: p.surfaceRaised,
-  },
-  composeIconBtn: { width: 32, height: 38, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  inputField: {
-    flex: 1,
-    minHeight: 40,
-    maxHeight: 120, // ~5 lines
-    backgroundColor: p.surface,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: p.hairline,
-    paddingHorizontal: space.lg,
-    paddingVertical: 9,
-    ...t.body,
-    color: p.recvText,
-  },
-  sendBtn: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, alignItems: 'center', justifyContent: 'center' },
-  sendBtnActive: { backgroundColor: p.sentBubble },
-  sendBtnDisabled: { backgroundColor: p.haze },
+  // What stands over the message field: a message that was not sent, a picture to send, a reply
+  notice: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 12, marginTop: 8, borderRadius: 20, paddingLeft: 16, paddingRight: 8, paddingVertical: 8, backgroundColor: p.soft },
+  noticeText: { ...say.small, fontSize: 14, lineHeight: 19, color: p.recvText, flex: 1 },
+  noticeStrong: { fontWeight: '700' },
+  noticeFailed: { color: p.danger, fontWeight: '600' },
+  noticeBtn: { minHeight: 44, borderRadius: 22, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, backgroundColor: p.surfaceRaised },
+  noticeBtnText: { ...say.button, fontSize: 14, lineHeight: 18, color: p.recvText },
+  noticeClose: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center' },
+  replyBarBody: { ...say.small, fontSize: 14, lineHeight: 18, color: p.mute },
 
-  noAccessBar: { flex: 1, paddingVertical: space.md, alignItems: 'center' },
-  noAccessText: { ...t.small, color: p.mute, textAlign: 'center' },
-
-  quickBar: {
-    flexDirection: 'row',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: p.haze,
-    backgroundColor: p.surfaceRaised,
-  },
-  quickBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: p.operational + '40',
-    backgroundColor: p.operational + '0D',
-  },
-  quickBtnText: { ...t.stamp, color: p.operational, fontSize: 11, fontWeight: '600' },
-
-  failedBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: space.lg,
-    paddingVertical: 7,
-    backgroundColor: p.scheme === 'dark' ? '#3A1F1F' : '#FEF2F2',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: p.scheme === 'dark' ? '#6B2B2B' : '#FECACA',
-  },
-  failedBannerText: { ...t.small, color: '#EF4444', flex: 1, fontSize: 11 },
-  failedRetryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: p.scheme === 'dark' ? '#6B2B2B' : '#FECACA',
-  },
-  failedRetryText: { ...t.stamp, color: '#EF4444', fontSize: 10, fontWeight: '600' },
-  readerAvatarRow: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-end', marginTop: 2, paddingRight: 2 },
-  readerAvatar: { width: icon.s14, height: icon.s14, borderRadius: icon.s14 / 2, backgroundColor: p.haze },
-
-  replyBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: 8,
-    backgroundColor: p.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: p.haze,
-  },
-  replyBarAccent: { width: 3, height: 32, borderRadius: 2, backgroundColor: p.operational },
-  replyBarSender: { ...t.stamp, color: p.operational, fontWeight: '600', marginBottom: 1 },
-  replyBarBody: { ...t.small, color: p.mute, fontSize: 12 },
-
-  // Media attach preview bar
-  attachPreviewBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: 8,
-    backgroundColor: p.surfaceRaised,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: p.haze,
-  },
-  attachPreviewChip: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: p.operational + '12',
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: p.operational + '30',
-    paddingHorizontal: space.md,
-    paddingVertical: 6,
-  },
-  attachPreviewIcon: { fontSize: 14 },
-  attachPreviewLabel: { ...t.small, color: p.operational, fontSize: 12, flex: 1 },
+  // The message field: one rounded ground with the plus, the words and the way to send them
+  compose: { paddingHorizontal: 10, paddingTop: 8, backgroundColor: p.surfaceRaised, width: '100%', maxWidth: 760, alignSelf: 'center' },
+  field: { minHeight: 54, flexDirection: 'row', alignItems: 'flex-end', gap: 2, padding: 5, borderRadius: 27, backgroundColor: p.soft },
+  inputField: { flex: 1, minWidth: 0, minHeight: 44, maxHeight: 132 /* ~5 lines */, paddingHorizontal: 10, paddingVertical: 11, backgroundColor: 'transparent', ...say.words, ...ownRing, lineHeight: Platform.OS === 'web' ? 22 : undefined, color: p.recvText },
+  inputTight: { paddingHorizontal: 5, fontSize: 16, letterSpacing: -0.4 },
+  noAccessBar: { minHeight: 52, justifyContent: 'center', alignItems: 'center' },
+  noAccessText: { ...say.body, color: p.mute, textAlign: 'center' },
 
   // Media picker sheet
-  pickerOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-  pickerSheet: {
-    backgroundColor: p.surfaceRaised,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: space.lg,
-    paddingTop: space.sm,
-    gap: 2,
-  },
-  pickerHandle: { width: 36, height: 4, borderRadius: 2, backgroundColor: p.haze, alignSelf: 'center', marginBottom: space.md },
-  pickerTitle: { ...t.bodyStrong, color: p.recvText, fontWeight: '700', fontSize: 15, marginBottom: space.sm },
-  pickerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: p.haze,
-  },
-  pickerRowIcon: { fontSize: 20 },
-  pickerRowLabel: { ...t.body, color: p.recvText },
-  pickerCancelRow: { paddingVertical: 14, alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.haze, marginTop: 4 },
-  pickerCancelLabel: { ...t.body, color: p.mute },
-
-  replyQuote: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 6,
-    backgroundColor: p.chipFill,
-    borderRadius: radius.sm,
-    padding: 6,
-    marginBottom: 4,
-  },
-  replyQuoteMine: { backgroundColor: 'rgba(255,255,255,0.18)' },
-  replyQuoteAccent: { width: 3, borderRadius: 2, alignSelf: 'stretch', backgroundColor: p.operational },
-  replyQuoteSender: { ...t.stamp, color: p.operational, fontWeight: '600', marginBottom: 1 },
-  replyQuoteBody: { ...t.small, color: p.recvText, fontSize: 12, lineHeight: 16 },
+  pickerOverlay: makeSheetLook(p).overlay,
+  pickerSheet: makeSheetLook(p).sheet,
+  pickerGroup: makeSheetLook(p).group,
+  pickerCancelRow: makeSheetLook(p).quiet,
+  pickerCancelLabel: makeSheetLook(p).quietText,
 });
+
+/** What stands on its own in the conversation: an event of the group, in the middle of the page, belongs to nobody's group of messages. */
+const isApart = (m: Message) => m.msgType === 'system' && !sharedCard(m, false, null);
 
 /** The cards of the direct chat (app/messages/[id].tsx). Without them this screen printed that the message cannot be shown, and nothing opened. */
 function sharedCard(m: Message, mine: boolean, threadId: string | null): React.ReactElement | null {

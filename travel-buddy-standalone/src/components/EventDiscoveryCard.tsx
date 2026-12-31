@@ -1,23 +1,23 @@
 /**
  * EventDiscoveryCard — card shown in Events discovery list.
  *
- * Renders: cover photo (category fallback), title, category badge,
- * date/time, city/venue, host avatar + name (tappable), verified-host badge,
- * privacy badge, age requirement chip, attendee count + capacity/waitlist,
- * price/free chip, join/request/save/add-to-trip CTA matrix.
+ * A row: the photo with the day on it (the picture of its kind where the host
+ * chose none), and beside it the state, category, privacy, age and identity
+ * rules, the name, the time and place, the host (tappable), how many go of how
+ * many, what it costs, and the join/save/hide CTA matrix.
  */
 import { HideCardMenu } from './compass/HideCardMenu.tsx';
 import { fromEvent } from '../services/hiddenChoices.ts';
-import React, { useState } from 'react';
+import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { CachedImage } from './CachedImage.tsx';
 import { VideoThumbnail } from './ui/VideoThumbnail.tsx';
-import {
-  CalendarClock, MapPin, Users, ChevronRight,
-  Bookmark, BookmarkCheck, Lock, Globe, UserCheck, ShieldCheck,
-} from 'lucide-react-native';
+import { Bookmark } from 'lucide-react-native';
 import { Avatar } from './ui.tsx';
-import { color, space, radius, type as t, shadow } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
+import { useWordGrowth } from '../theme/textRoom.ts';
+import { avatar } from '../theme/tokens.ts';
+import { PillButton } from './events/EventKit.tsx';
+import { AnswerPill, DayBlock, RowPhoto, RowState, rowText } from './events/EventRow.tsx';
 import { eventWhen } from '../lib/eventDateTime.ts';
 import { ImageSourceBadge } from './visuals/ImageSourceBadge.tsx';
 import { usePlaceImage } from '../hooks/usePlaceImage.ts';
@@ -47,16 +47,6 @@ interface Props {
   onToggleSave?: () => void;
 }
 
-const STATE_COLOR: Record<string, string> = {
-  open:      '#16A34A',
-  full:      '#D97706',
-  waitlist:  '#2563EB',
-  started:   '#16A34A',
-  completed: color.mute,
-  cancelled: '#DC2626',
-  draft:     color.mute,
-};
-
 const STATE_LABEL: Record<string, string> = {
   open:      'Open',
   full:      'Full',
@@ -67,30 +57,16 @@ const STATE_LABEL: Record<string, string> = {
   draft:     'Draft',
 };
 
-const CATEGORY_COLORS: Record<string, string> = {
-  Music:     '#7C3AED',
-  Food:      '#D97706',
-  Hiking:    '#16A34A',
-  Nightlife: '#DB2777',
-  Arts:      '#2563EB',
-  Sports:    '#EA580C',
-  Tech:      '#0891B2',
-};
-
 const RSVP_LABELS: Record<EventRsvpStatus, string> = {
-  going:     'Going ✅',
-  maybe:     'Maybe 🤔',
-  interested:'Interested 👀',
-  cant_go:   "Can't go ❌",
+  going:     'Going',
+  maybe:     'Maybe',
+  interested:'Interested',
+  cant_go:   "Can't go",
 };
 
 export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSaved, onToggleSave }: Props) {
-  'use no memo'; const displayState = effectiveEventState(event.state, event.startsAt, event.endsAt);
-  const stateColor = STATE_COLOR[displayState] ?? color.mute;
+  'use no memo'; const growth = useWordGrowth(), displayState = effectiveEventState(event.state, event.startsAt, event.endsAt);
   const stateLabel = STATE_LABEL[displayState] ?? displayState;
-  const catColor = event.category ? (CATEGORY_COLORS[event.category] ?? color.signal) : color.signal;
-  const [failedCover, setFailedCover] = useState<string | null>(null);
-  const imgFailed = failedCover === event.coverUrl; // this cover is gone; another one gets its own chance
 
   // QA round 2, minor D: an ended event must not still offer RSVP. `displayState`
   // (line 94) is `effectiveEventState(...)`, which returns 'completed' once endsAt
@@ -109,125 +85,86 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
     altText: event.title,
   });
 
-  // CTA label
-  let ctaLabel = '';
-  if (isOpen && event.state !== 'started' && !event.myRsvp) ctaLabel = 'RSVP';
-  else if (isFull || isWaitlist) ctaLabel = 'Waitlist';
+  const live = displayState === 'started';
+  /** What kind of event it is and whom it is for. */
+  const kind = [
+    event.category && event.category.charAt(0).toUpperCase() + event.category.slice(1).replace(/_/g, ' '),
+    event.visibility === 'invite_only' && 'Invite only',
+    event.visibility === 'friends_only' && 'Friends only',
+    event.ageMin != null && event.ageMin > 0 && `${event.ageMin}+`,
+    event.verifiedOnly && 'Verified',
+  ].filter(Boolean).join(' · ');
 
   return (
-    <Pressable style={styles.card} onPress={onPress} accessible={false}>
-      {/* Left state stripe */}
-      <View style={[styles.stripe, { backgroundColor: stateColor }]} />
-
-      {/* Cover thumbnail */}
-      {event.coverUrl && !imgFailed && event.coverMediaType === 'video' ? (
-        <VideoThumbnail
-          posterUri={event.coverUrl}
-          thumbnailWidth={600}
-          style={styles.thumb}
-          onPress={onPress}
-        />
-      ) : event.coverUrl && !imgFailed ? (
-        <View
-          style={{ position: 'relative' }}
-          accessibilityLabel={coverPlaceImage.accessibilityLabel ?? undefined}
-        >
-          <CachedImage source={{ uri: event.coverUrl }} thumbnailWidth={600} style={styles.thumb} resizeMode="cover" onError={() => setFailedCover(event.coverUrl)} />
-          <ImageSourceBadge
-            sourceLabel={coverPlaceImage.sourceLabel}
-            disclaimerRequired={coverPlaceImage.disclaimerRequired}
-            disclaimerText={coverPlaceImage.disclaimerText}
-            style={{ position: 'absolute', bottom: 2, left: 2, transform: [{ scale: 0.8 }] }}
+    <Pressable style={({ pressed }) => [styles.card, pressed && styles.pressed]} onPress={onPress} accessible={false}>
+      {/* The photo */}
+      {event.coverUrl && event.coverMediaType === 'video' ? (
+        <View style={styles.video}>
+          <VideoThumbnail
+            posterUri={event.coverUrl}
+            thumbnailWidth={600}
+            style={styles.thumb}
+            onPress={onPress}
           />
+          <DayBlock iso={event.startsAt} zone={event.timezone} live={live} style={styles.day} />
         </View>
       ) : (
-        <View style={[styles.thumb, styles.thumbPlaceholder, { backgroundColor: catColor + '22' }]}>
-          <CalendarClock size={20} color={catColor} />
-        </View>
+        <RowPhoto coverUrl={event.coverUrl} category={event.category} startsAt={event.startsAt} timezone={event.timezone} live={live} source={
+          <View style={styles.source} accessibilityLabel={coverPlaceImage.accessibilityLabel ?? undefined}>
+            <ImageSourceBadge
+              sourceLabel={coverPlaceImage.sourceLabel}
+              disclaimerRequired={coverPlaceImage.disclaimerRequired}
+              disclaimerText={coverPlaceImage.disclaimerText}
+            />
+          </View>
+        } />
       )}
 
       {/* Content */}
       <View style={styles.content}>
 
-        {/* Row 1: title + state badge + save toggle */}
+        {/* Row 1: state + kind + save toggle */}
         <View style={styles.topRow}>
-          <Pressable style={{ flex: 1 }} onPress={onPress} accessibilityRole="button" accessibilityLabel={event.title}>
-            <Text style={styles.title} numberOfLines={2}>{event.title}</Text>
-          </Pressable>
-          <View style={[styles.stateBadge, { backgroundColor: stateColor + '22' }]}>
-            <Text style={[styles.stateBadgeText, { color: stateColor }]}>{stateLabel}</Text>
-          </View>
+          <RowState live={live} state={stateLabel} kind={kind} />
           {onToggleSave && (
             <Pressable
-              hitSlop={12}
               onPress={(e) => { e.stopPropagation?.(); onToggleSave(); }}
               style={styles.saveBtn}
               accessibilityRole="button"
               accessibilityState={{ selected: !!isSaved }}
               accessibilityLabel={isSaved ? 'Remove from saved' : 'Save event'}
             >
-              {isSaved
-                ? <BookmarkCheck size={16} color={color.signal} />
-                : <Bookmark size={16} color={color.mute} />}
+              <Bookmark size={22} color={isSaved ? brand.orange : brand.ink} fill={isSaved ? brand.orange : 'transparent'} strokeWidth={2.2} />
             </Pressable>
           )}
         </View>
 
-        {/* Row 2: category + badges row */}
-        <View style={styles.badgeRow}>
-          {event.category && (
-            <View style={[styles.chip, { backgroundColor: catColor + '18' }]}>
-              <Text style={[styles.chipText, { color: catColor }]}>{event.category.charAt(0).toUpperCase() + event.category.slice(1).replace(/_/g, ' ')}</Text>
-            </View>
-          )}
-          {/* Privacy badge */}
-          {event.visibility === 'invite_only' && (
-            <View style={styles.chipOutline}>
-              <Lock size={9} color={color.mute} />
-              <Text style={styles.chipOutlineText}>Invite only</Text>
-            </View>
-          )}
-          {event.visibility === 'friends_only' && (
-            <View style={styles.chipOutline}>
-              <Users size={9} color={color.mute} />
-              <Text style={styles.chipOutlineText}>Friends only</Text>
-            </View>
-          )}
-          {/* Age requirement */}
-          {event.ageMin != null && event.ageMin > 0 && (
-            <View style={[styles.chipOutline, { borderColor: '#D97706' }]}>
-              <Text style={[styles.chipOutlineText, { color: '#D97706' }]}>{event.ageMin}+</Text>
-            </View>
-          )}
-          {/* Verified-only requirement */}
-          {event.verifiedOnly && (
-            <View style={[styles.chipOutline, { borderColor: color.signal }]}>
-              <ShieldCheck size={9} color={color.signal} />
-              <Text style={[styles.chipOutlineText, { color: color.signal }]}>Verified</Text>
-            </View>
-          )}
-        </View>
+        {/* Row 2: name */}
+        <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={event.title}>
+          <Text style={rowText.title} numberOfLines={3} maxFontSizeMultiplier={growth(event.title, rowText.title.fontSize, 184)}>{event.title}</Text>
+        </Pressable>
 
         {/* Row 3: date */}
-        <View style={styles.metaRow}>
-          <CalendarClock size={11} color={color.mute} />
-          <Text style={styles.meta} numberOfLines={2}>{eventWhen(event.startsAt, event.timezone)}</Text>
-        </View>
+        <Text style={rowText.when} numberOfLines={2}>{eventWhen(event.startsAt, event.timezone)}</Text>
 
         {/* Row 4: location — plain text, not a separate tap target. The
             whole card navigates to the event detail screen; a map-pin
             action lives there instead, so this line no longer intercepts
             taps to open Maps directly from the list. */}
         {(event.locationName || event.city) && (
-          <View style={styles.metaRow}>
-            <MapPin size={11} color={color.mute} />
-            <Text style={styles.meta} numberOfLines={1}>
-              {formatEventLocation(event.locationName, event.city)}
-            </Text>
-          </View>
+          <Text style={rowText.quiet} numberOfLines={2}>
+            {formatEventLocation(event.locationName, event.city)}
+          </Text>
         )}
 
-        {/* Row 5: host strip (avatar + name + verified badge) */}
+        {/* Row 5: attendance + price. Nothing said about a price counts as free, as on the event page. */}
+        <Text style={rowText.quiet}>
+          {event.maxAttendees ? `${event.goingCount} of ${event.maxAttendees}` : event.goingCount} going
+          {event.waitlistCount > 0 ? ` · ${event.waitlistCount} waiting` : ''}
+          {event.priceType === 'free' || event.priceType == null ? ' · Free' : ' · Paid'}
+        </Text>
+
+        {/* Row 6: host strip (avatar + name) */}
         {(event.hostName || event.hostAvatarUrl) && (
           <Pressable
             style={styles.hostRow}
@@ -235,61 +172,24 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
             accessibilityRole="button"
             accessibilityLabel={onHostPress ? `View ${primaryIdentityText({ name: event.hostName, handle: event.hostHandle }) || 'host'}'s profile` : `Open ${event.title}`} accessibilityValue={spokenValue(!onHostPress && primaryIdentityText({ name: event.hostName, handle: event.hostHandle }))}
           >
-            <Avatar uri={event.hostAvatarUrl ?? ''} user={{ name: event.hostName, handle: event.hostHandle }} size={16} />
+            <Avatar uri={event.hostAvatarUrl ?? ''} user={{ name: event.hostName, handle: event.hostHandle }} size={avatar.s28} />
             <Text style={styles.hostName} numberOfLines={1}>
               {primaryIdentityText({ name: event.hostName, handle: event.hostHandle })}
             </Text>
-            {/* Verified host indicator — signalled by verifiedOnly being false but hostName present;
-                we use a simple heuristic: show UserCheck if the event's verifiedOnly is true or
-                hostName is present as a placeholder — real verification comes from profile data */}
+            {/* No verified mark here: verifiedOnly is a rule for guests, and the
+                verification of a host comes from the profile, which a list row does not have. */}
           </Pressable>
         )}
 
-        {/* Row 6: footer — attendance + price + CTA */}
+        {/* Row 7: what the viewer can do */}
         <View style={styles.footRow}>
-          <View style={styles.footMeta}>
-            <Users size={11} color={color.mute} />
-            <Text style={styles.footMetaText}>
-              {event.maxAttendees ? `${event.goingCount}/${event.maxAttendees}` : event.goingCount} going
-              {event.waitlistCount > 0 ? ` · ${event.waitlistCount} waiting` : ''}
-            </Text>
-          </View>
-
-          {/* Price chip */}
-          {event.priceType === 'free' || event.priceType == null ? (
-            <View style={styles.freeChip}>
-              <Text style={styles.freeChipText}>Free</Text>
-            </View>
-          ) : (
-            <View style={styles.paidChip}>
-              <Text style={styles.paidChipText}>Paid</Text>
-            </View>
-          )}
-
-          <HideCardMenu card={fromEvent(event)} label={`Hide or mute from ${event.title}`} />
-          {/* CTA button */}
-          {hosting && <Text style={[styles.footMetaText, { fontWeight: '700' }]}>You host this</Text>}
+          {hosting && <Text style={styles.word}>You host this</Text>}
           {!hosting && isOpen && event.state !== 'started' && !event.myRsvp && onRsvp && ( // once the server has started it, nobody gets a new place
-            <Pressable
-              style={styles.rsvpBtn}
-              onPress={(e) => { e.stopPropagation?.(); onRsvp('going'); }}
-              accessibilityRole="button"
-              accessibilityLabel="RSVP to event"
-            >
-              <Text style={styles.rsvpBtnText}>RSVP</Text>
-            </Pressable>
+            <PillButton small tone="ink" label="RSVP" accessibilityLabel="RSVP to event" onPress={(e) => { e.stopPropagation?.(); onRsvp('going'); }} />
           )}
-          {!hosting && isOpen && event.myRsvp && (
-            <Pressable style={styles.rsvpDone} onPress={onPress} accessibilityRole="button">
-              <Text style={styles.rsvpDoneText}>{RSVP_LABELS[event.myRsvp]}</Text>
-              <ChevronRight size={11} color={color.signal} />
-            </Pressable>
-          )}
-          {!hosting && (isFull || isWaitlist) && !event.myRsvp && (
-            <View style={styles.waitlistChip}>
-              <Text style={styles.waitlistChipText}>Waitlist</Text>
-            </View>
-          )}
+          {!hosting && isOpen && event.myRsvp && <AnswerPill answer={event.myRsvp} label={RSVP_LABELS[event.myRsvp]} onPress={onPress} />}
+          {!hosting && (isFull || isWaitlist) && !event.myRsvp && stateLabel !== 'Waitlist' && <Text style={styles.word}>Waitlist</Text>}
+          <HideCardMenu card={fromEvent(event)} label={`Hide or mute from ${event.title}`} style={styles.menu} tint={brand.ink} />
         </View>
 
       </View>
@@ -298,34 +198,19 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
 }
 
 const styles = StyleSheet.create({
-  card:             { flexDirection: 'row', backgroundColor: color.paperRaised, borderRadius: radius.lg, overflow: 'hidden', ...shadow.card, marginBottom: space.sm },
-  stripe:           { width: 4 },
-  thumb:            { width: 80, alignSelf: 'stretch' },
-  thumbPlaceholder: { alignItems: 'center', justifyContent: 'center' },
-  content:          { flex: 1, padding: space.md, gap: 4 },
-  topRow:           { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
-  title:            { ...t.bodyStrong, color: color.ink, fontWeight: '700' },
-  stateBadge:       { paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.pill, flexShrink: 0 },
-  stateBadgeText:   { fontSize: 10, fontWeight: '700' },
-  saveBtn:          { padding: 2, flexShrink: 0 },
-  badgeRow:         { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  chip:             { paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.pill },
-  chipText:         { fontSize: 10, fontWeight: '700' },
-  chipOutline:      { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 5, paddingVertical: 2, borderRadius: radius.pill, borderWidth: 1, borderColor: color.faint },
-  chipOutlineText:  { fontSize: 9, color: color.mute, fontWeight: '600' },
-  metaRow:          { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  meta:             { ...t.small, color: color.mute, flex: 1 }, footMeta: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }, footMetaText: { ...t.small, color: color.mute, flexShrink: 1 },
-  hostRow:          { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  hostName:         { ...t.small, color: color.mute, flex: 1 },
-  footRow:          { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 2 },
-  freeChip:         { backgroundColor: '#D1FAE5', paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.pill },
-  freeChipText:     { fontSize: 9, color: '#065F46', fontWeight: '700' },
-  paidChip:         { backgroundColor: '#FEF3C7', paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.pill },
-  paidChipText:     { fontSize: 9, color: '#92400E', fontWeight: '700' },
-  rsvpBtn:          { backgroundColor: color.signal, paddingHorizontal: space.md, paddingVertical: 4, borderRadius: radius.pill },
-  rsvpBtnText:      { ...t.small, color: color.onInk, fontWeight: '700' },
-  rsvpDone:         { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  rsvpDoneText:     { ...t.small, color: color.signal, fontWeight: '700' },
-  waitlistChip:     { backgroundColor: '#EFF6FF', paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill },
-  waitlistChipText: { fontSize: 10, color: '#2563EB', fontWeight: '700' },
+  card:      { flexDirection: 'row', gap: 16 },
+  pressed:   { opacity: 0.88, transform: [{ scale: 0.985 }] },
+  video:     { width: 118, minHeight: 154, alignSelf: 'stretch' },
+  thumb:     { ...StyleSheet.absoluteFillObject, borderRadius: 24 },
+  day:       { position: 'absolute', left: 8, top: 8 },
+  source:    { position: 'absolute', left: 6, right: 6, bottom: 6, alignItems: 'flex-start' },
+  content:   { flex: 1, gap: 3 },
+  topRow:    { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 30 },
+  // Its real size, with the room above and beside it that the row does not use
+  saveBtn:   { width: 44, height: 44, marginVertical: -7, marginRight: -11, alignItems: 'center', justifyContent: 'center' },
+  hostRow:   { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
+  hostName:  { ...rowText.quiet, flex: 1, fontWeight: '600', color: brand.ink },
+  footRow:   { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, marginTop: 4 },
+  word:      { ...rowText.when, flexShrink: 1 },
+  menu:      { marginLeft: 'auto', marginRight: -11 },
 });

@@ -91,7 +91,7 @@ test('a confirmed time is the hour the people chose, wherever the phone is', asy
   mockApi.getMyMeetupInvites.mockResolvedValue({ ok: true, data: { invites: [row] } });
   const view = await render(<MeetupInvitesScreen />);
   const start = new Date(2031, 4, 10, 19, 30);
-  const when = `${start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  const when = `${start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${start.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
   await waitFor(() => expect(view.getByText(when)).toBeTruthy());
 });
 

@@ -82,8 +82,9 @@ describe('(rent-a-buddy) layout gate', () => {
 
   it('unknown: an error with retry, not the off state', async () => {
     mockState = 'unknown';
-    const { getByText, queryByTestId } = await render(<RentABuddyLayout />);
-    expect(getByText("Can’t reach Rent a Buddy")).toBeTruthy();
+    const { getByRole, getByText, queryByTestId } = await render(<RentABuddyLayout />);
+    // The headline: its last word hangs on its own, and it is read as one sentence.
+    expect(getByRole('header', { name: 'Can’t reach Rent a Buddy' })).toBeTruthy();
     await fireEvent.press(getByText('Try again'));
     expect(mockRetry).toHaveBeenCalledTimes(1);
     expect(queryByTestId('rab-layout-gate')).toBeNull();
@@ -192,4 +193,32 @@ it('reads the minimal saved receipt on a fresh offline mount only for its owner'
   const clock=jest.spyOn(Date,'now').mockReturnValue(Date.parse(booking.startsAt)+7200000);
   try {expect(await store.readMeetingCard('traveler')).toBeNull();}finally{clock.mockRestore();}
   expect(now).toBeLessThan(Date.parse(booking.startsAt));
+});
+
+it('asks again by itself while the switch could not be read, and leaves the page as it is meanwhile', async () => {
+  jest.useFakeTimers();
+  try {
+    mockRetry.mockClear(); mockUserId = 'traveler'; mockTransportFailed = false; mockState = 'unknown';
+    const view = await render(<RentABuddyLayout />);
+    await act(async () => { await jest.advanceTimersByTimeAsync(1_900); });
+    expect(mockRetry).not.toHaveBeenCalled();
+    await act(async () => { await jest.advanceTimersByTimeAsync(200); });
+    expect(mockRetry).toHaveBeenCalledTimes(1);
+    mockState = 'loading';
+    await view.rerender(<RentABuddyLayout />);
+    expect(screen.getByText('Try again')).toBeTruthy(); // no spinner in the middle of a sentence
+    expect(screen.queryByLabelText('Loading')).toBeNull();
+    // It waits longer after each failure.
+    mockState = 'unknown';
+    await view.rerender(<RentABuddyLayout />);
+    await act(async () => { await jest.advanceTimersByTimeAsync(3_900); });
+    expect(mockRetry).toHaveBeenCalledTimes(1);
+    await act(async () => { await jest.advanceTimersByTimeAsync(200); });
+    expect(mockRetry).toHaveBeenCalledTimes(2);
+    mockState = 'on';
+    await view.rerender(<RentABuddyLayout />);
+    expect(screen.getByText('STACK')).toBeTruthy();
+    await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+    expect(mockRetry).toHaveBeenCalledTimes(2);
+  } finally { jest.useRealTimers(); mockState = 'on'; }
 });

@@ -33,7 +33,7 @@ import {
 } from 'react-native';
 import { Modal } from '../ui/Modal.tsx';
 import { CachedImage } from '../CachedImage.tsx';
-import { RefreshCw, Sparkles, X, Check } from 'lucide-react-native';
+import { RefreshCw, Sparkles } from 'lucide-react-native';
 import {
   generateVisual,
   getVisual,
@@ -43,7 +43,10 @@ import {
   type VisualStatus,
 } from '../../services/visuals.ts';
 import { useSession } from '../../context/SessionContext.tsx';
-import { color, radius, space, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { space } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
+import { SheetHead, choice, field, people, sheet } from '../ui/formKit.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -104,7 +107,7 @@ interface PlacePreferences {
 
 const STYLE_PRESETS: { label: string; value: string }[] = [
   { label: 'Cinematic', value: 'cinematic' },
-  { label: 'Watercolour', value: 'watercolor' },
+  { label: 'Watercolor', value: 'watercolor' },
   { label: 'Minimalist', value: 'minimalist' },
   { label: 'Vibrant', value: 'vibrant' },
 ];
@@ -133,20 +136,20 @@ interface ChipGroupProps<T extends string> {
 
 function ChipGroup<T extends string>({ label, options, selected, onSelect }: ChipGroupProps<T>) {
   return (
-    <View style={cs.group}>
-      <Text style={cs.groupLabel}>{label}</Text>
-      <View style={cs.chips}>
+    <View style={s.group}>
+      <Text style={field.label}>{label}</Text>
+      <View style={choice.row}>
         {options.map(opt => {
           const active = selected === opt.value;
           return (
             <Pressable
               accessibilityRole="button"
-              accessibilityState={{ selected: Boolean(active) }}
+              accessibilityState={{ selected: Boolean(active) }} {...webState({ selected: Boolean(active) })}
               key={opt.value}
-              style={[cs.chip, active && cs.chipActive]}
+              style={({ pressed }) => [choice.chip, active && choice.on, pressed && choice.pressed]}
               onPress={() => onSelect(active ? undefined : opt.value)}
             >
-              <Text style={[cs.chipText, active && cs.chipTextActive]}>{opt.label}</Text>
+              <Text style={[choice.text, active && choice.textOn]}>{opt.label}</Text>
             </Pressable>
           );
         })}
@@ -405,26 +408,8 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
       statusBarTranslucent
     >
       <View style={s.backdrop}>
-        <View style={s.sheet}>
-          {/* Handle */}
-          <View style={s.handle} />
-
-          {/* Header row */}
-          <View style={s.head}>
-            <View style={s.headLeft}>
-              <Sparkles size={18} color={color.signal} />
-              <Text style={s.headTitle}>Generate header image</Text>
-            </View>
-            <Pressable
-              onPress={onDismiss}
-              hitSlop={12}
-              style={s.closeBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Close header image generator"
-            >
-              <X size={20} color={color.mute} />
-            </Pressable>
-          </View>
+        <View style={[sheet.body, s.sheet]}>
+          <SheetHead title="Generate header image" onClose={onDismiss} closeLabel="Close header image generator" />
 
           {/* Body */}
           <View style={s.body}>
@@ -433,7 +418,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
             {phase === 'config' && (
               <ScrollView showsVerticalScrollIndicator={false} style={s.configScroll} contentContainerStyle={s.configContent}>
                 <Text style={s.configIntro}>
-                  Optionally fine-tune the style before generating. All controls are optional — tap{' '}
+                  Optionally fine-tune the style before generating. All controls are optional. Tap{' '}
                   <Text style={s.configIntroEm}>Generate now</Text> to use defaults.
                 </Text>
 
@@ -458,22 +443,22 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
                   onSelect={setPrefRender}
                 />
 
-                <Pressable accessibilityRole="button" style={s.generateBtn} onPress={handleGenerateNow}>
-                  <Sparkles size={15} color={color.onInk} />
-                  <Text style={s.generateBtnText}>Generate now</Text>
+                <Pressable accessibilityRole="button" style={({ pressed }) => [sheet.main, pressed && choice.pressed]} onPress={handleGenerateNow}>
+                  <Sparkles size={20} strokeWidth={2.3} color={brand.ink} />
+                  <Text style={sheet.mainText}>Generate now</Text>
                 </Pressable>
               </ScrollView>
             )}
 
             {/* Generating state */}
             {phase === 'generating' && (
-              <View style={s.loadingContainer}>
-                <ActivityIndicator size="large" color={color.signal} />
-                <Text style={s.loadingTitle}>Creating your image…</Text>
-                <Text style={s.loadingSubtitle}>
+              <View style={people.state}>
+                <ActivityIndicator size="large" color={brand.ink} />
+                <Text style={people.stateTitle}>Creating your image…</Text>
+                <Text style={people.stateText}>
                   AI is generating a header image based on the{' '}
                   {entityType === 'place' ? 'place' : 'event'} details.{'\n'}
-                  This usually takes 15–30 seconds.
+                  This usually takes 15 to 30 seconds.
                 </Text>
               </View>
             )}
@@ -481,41 +466,38 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
             {/* Ready state — preview */}
             {(phase === 'ready' || phase === 'accepting') && imageUrl && (
               <>
-                <Text style={s.previewLabel}>Preview</Text>
+                <Text style={field.label}>Preview</Text>
                 <CachedImage
                   source={{ uri: imageUrl }}
                   style={s.previewImage}
                   resizeMode="cover"
                 />
-                <Text style={s.previewNote}>
+                <Text style={field.hint}>
                   AI-generated from your {entityType === 'place' ? 'place' : 'event'} title, category, and location.
                 </Text>
 
                 <View style={s.actions}>
-                  <Pressable accessibilityRole="button" accessibilityLabel={regenerating ? 'Requesting…' : 'Regenerate'} accessibilityState={{ busy: regenerating }}
-                    style={[s.regenBtn, (phase === 'accepting' || regenerating) && s.btnDisabled]}
+                  <Pressable accessibilityRole="button" accessibilityLabel={regenerating ? 'Requesting…' : 'Regenerate'} accessibilityState={{ busy: regenerating, disabled: phase === 'accepting' || regenerating }}
+                    style={({ pressed }) => [sheet.second, (phase === 'accepting' || regenerating) && s.waiting, pressed && choice.pressed]}
                     onPress={handleRegenerate}
                     disabled={phase === 'accepting' || regenerating}
                   >
                     {regenerating
-                      ? <ActivityIndicator size="small" color={color.mute} />
-                      : <RefreshCw size={15} color={color.mute} />
+                      ? <ActivityIndicator size="small" color={brand.ink} />
+                      : <RefreshCw size={19} strokeWidth={2.3} color={brand.ink} />
                     }
-                    <Text style={s.regenBtnText}>
+                    <Text style={sheet.secondText}>
                       {regenerating ? 'Requesting…' : 'Regenerate'}
                     </Text>
                   </Pressable>
 
-                  <Pressable accessibilityRole="button" accessibilityLabel={phase === 'accepting' ? 'Applying…' : 'Use this image'} accessibilityState={{ busy: phase === 'accepting' }}
-                    style={[s.acceptBtn, (phase === 'accepting' || regenerating) && s.btnDisabled]}
+                  <Pressable accessibilityRole="button" accessibilityLabel={phase === 'accepting' ? 'Applying…' : 'Use this image'} accessibilityState={{ busy: phase === 'accepting', disabled: phase === 'accepting' || regenerating }}
+                    style={({ pressed }) => [sheet.main, s.accept, (phase === 'accepting' || regenerating) && s.waiting, pressed && choice.pressed]}
                     onPress={handleAccept}
                     disabled={phase === 'accepting' || regenerating}
                   >
-                    {phase === 'accepting'
-                      ? <ActivityIndicator size="small" color={color.onInk} />
-                      : <Check size={15} color={color.onInk} />
-                    }
-                    <Text style={s.acceptBtnText}>
+                    {phase === 'accepting' ? <ActivityIndicator size="small" color={brand.ink} /> : null}
+                    <Text style={sheet.mainText}>
                       {phase === 'accepting' ? 'Applying…' : 'Use this image'}
                     </Text>
                   </Pressable>
@@ -525,19 +507,19 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
 
             {/* Error state */}
             {phase === 'error' && (
-              <View style={s.errorContainer}>
-                <Text style={s.errorTitle}>{failure?.title ?? 'Generation failed'}</Text>
-                <Text style={s.errorMsg}>{failure?.message ?? 'Something went wrong.'}</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel={regenerating ? 'Requesting…' : 'Try again'} accessibilityState={{ busy: regenerating }}
-                  style={[s.regenBtn, s.regenBtnFull, regenerating && s.btnDisabled]}
+              <View style={people.state}>
+                <Text style={people.stateTitle}>{failure?.title ?? 'Generation failed'}</Text>
+                <Text style={people.stateText}>{failure?.message ?? 'Something went wrong.'}</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel={regenerating ? 'Requesting…' : 'Try again'} accessibilityState={{ busy: regenerating, disabled: regenerating }}
+                  style={({ pressed }) => [sheet.main, regenerating && s.waiting, pressed && choice.pressed]}
                   onPress={handleRegenerate}
                   disabled={regenerating}
                 >
                   {regenerating
-                    ? <ActivityIndicator size="small" color={color.mute} />
-                    : <RefreshCw size={15} color={color.mute} />
+                    ? <ActivityIndicator size="small" color={brand.ink} />
+                    : <RefreshCw size={19} strokeWidth={2.3} color={brand.ink} />
                   }
-                  <Text style={s.regenBtnText}>
+                  <Text style={sheet.mainText}>
                     {regenerating ? 'Requesting…' : 'Try again'}
                   </Text>
                 </Pressable>
@@ -553,56 +535,20 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  backdrop:        { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' },
-  sheet:           { backgroundColor: color.paperRaised, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: 36 },
-  handle:          { width: 40, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginTop: 10, marginBottom: 4 },
-  head:            { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
-  headLeft:        { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  headTitle:       { ...t.title, color: color.ink, fontWeight: '700' },
-  closeBtn:        { padding: 4 },
-  body:            { padding: space.lg, gap: space.md },
+  backdrop: { flex: 1, backgroundColor: 'rgba(20,20,22,0.55)', justifyContent: 'flex-end' },
+  sheet: { paddingBottom: 36, maxHeight: '92%' },
+  body: { paddingHorizontal: 20, gap: space.md, flexShrink: 1 },
 
   // Config phase
-  configScroll:    { maxHeight: 420 },
-  configContent:   { gap: space.lg, paddingBottom: space.sm },
-  configIntro:     { ...t.body, color: color.mute, lineHeight: 20 },
-  configIntroEm:   { color: color.ink, fontWeight: '600' },
-  generateBtn:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.md, marginTop: space.sm },
-  generateBtnText: { ...t.body, color: color.onInk, fontWeight: '700' },
-
-  // Generating
-  loadingContainer:{ alignItems: 'center', paddingVertical: space.xxl, gap: space.md },
-  loadingTitle:    { ...t.title, color: color.ink, fontWeight: '700', marginTop: space.sm },
-  loadingSubtitle: { ...t.body, color: color.mute, textAlign: 'center', lineHeight: 20 },
+  configScroll: { flexGrow: 0 },
+  configContent: { gap: space.xl, paddingBottom: space.sm },
+  configIntro: { ...field.hint, fontSize: 16, lineHeight: 23 },
+  configIntroEm: { color: brand.ink, fontWeight: '700' },
+  group: { gap: 10 },
 
   // Preview
-  previewLabel:    { ...t.small, color: color.mute, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  previewImage:    { width: '100%', height: 200, borderRadius: radius.md, backgroundColor: color.haze },
-  previewNote:     { ...t.small, color: color.mute, textAlign: 'center' },
-
-  // Actions
-  actions:         { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
-  regenBtn:        { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, backgroundColor: color.haze, borderRadius: radius.pill, paddingVertical: space.md, borderWidth: 1, borderColor: color.haze },
-  regenBtnFull:    { flex: 0, alignSelf: 'stretch' },
-  regenBtnText:    { ...t.body, color: color.mute, fontWeight: '600' },
-  acceptBtn:       { flex: 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.md },
-  acceptBtnText:   { ...t.body, color: color.onInk, fontWeight: '700' },
-  btnDisabled:     { opacity: 0.6 },
-
-  // Error
-  errorContainer:  { alignItems: 'center', paddingVertical: space.xl, gap: space.md },
-  errorTitle:      { ...t.title, color: color.ink, fontWeight: '700' },
-  errorMsg:        { ...t.body, color: color.mute, textAlign: 'center', lineHeight: 20 },
-});
-
-// ── Chip group styles ──────────────────────────────────────────────────────────
-
-const cs = StyleSheet.create({
-  group:         { gap: space.sm },
-  groupLabel:    { ...t.small, color: color.mute, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  chips:         { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  chip:          { paddingHorizontal: space.md, paddingVertical: space.xs + 2, borderRadius: radius.pill, borderWidth: 1.5, borderColor: color.haze, backgroundColor: color.paper },
-  chipActive:    { borderColor: color.signal, backgroundColor: '#FFF1EE' },
-  chipText:      { ...t.body, color: color.mute, fontWeight: '500' },
-  chipTextActive:{ color: color.signal, fontWeight: '700' },
+  previewImage: { width: '100%', height: 240, borderRadius: corner.tile, backgroundColor: brand.soft },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
+  accept: { flexGrow: 1 },
+  waiting: { opacity: 0.6 },
 });

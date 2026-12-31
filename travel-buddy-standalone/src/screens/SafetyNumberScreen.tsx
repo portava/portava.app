@@ -13,14 +13,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator, Platform,
+  Pressable,
   ScrollView,
   Share,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import { X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { brand, corner } from '../theme/brand.ts';
+import { circle, EDGE } from '../components/circle/circleLook.ts';
 import { getIdentityPublicKey } from '../lib/cryptoIdentity.ts';
 import { deriveSafetyNumberForThread } from '../lib/mlsSession.ts';
 
@@ -99,11 +102,11 @@ export function SafetyNumberScreen({ peerName, threadId, onDismiss, belowClock =
     <View style={[styles.container, { paddingBottom: insets.bottom + 16 }]}>
       {/* Header */}
       <View style={[styles.header, !belowClock && { paddingTop: insets.top + 16 }]}>
-        <TouchableOpacity accessibilityRole="button" onPress={onDismiss} accessibilityLabel="Close safety number screen">
-          <Text style={styles.closeBtn}>✕</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>Safety Number</Text>
-        <View style={styles.headerSpacer} />
+        <Text style={styles.title} accessibilityRole="header">Safety Number</Text>
+        <Pressable accessibilityRole="button" onPress={onDismiss} accessibilityLabel="Close safety number screen" hitSlop={8}
+          style={({ pressed }) => [circle.round, pressed && circle.pressed]}>
+          <X size={21} strokeWidth={2.3} color={brand.ink} />
+        </Pressable>
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
@@ -119,7 +122,7 @@ export function SafetyNumberScreen({ peerName, threadId, onDismiss, belowClock =
         </>) : null}
 
         {loading && (
-          <ActivityIndicator style={styles.spinner} size="large" color="#4A90E2" />
+          <ActivityIndicator style={styles.spinner} size="large" color={brand.ink} />
         )}
 
         {error && (
@@ -139,20 +142,18 @@ export function SafetyNumberScreen({ peerName, threadId, onDismiss, belowClock =
         )}
 
         {!loading && !error && safetyNumber && (
-          <TouchableOpacity accessibilityRole="button"
-            style={styles.shareBtn}
+          <Pressable accessibilityRole="button"
+            style={({ pressed }) => [circle.main, styles.shareBtn, pressed && circle.pressed]}
             onPress={handleShare}
             accessibilityLabel="Share safety number"
           >
-            <Text style={styles.shareBtnText}>Share Safety Number</Text>
-          </TouchableOpacity>
+            <Text style={circle.mainText}>Share Safety Number</Text>
+          </Pressable>
         )}
 
-        <View style={styles.disclaimer}>
-          <Text style={styles.disclaimerText}>
-            This number changes if either party reinstalls the app or sets up a new device. Previous messages are not affected.
-          </Text>
-        </View>
+        <Text style={styles.disclaimerText}>
+          This number changes if either party reinstalls the app or sets up a new device. Previous messages are not affected.
+        </Text>
       </ScrollView>
     </View>
   );
@@ -163,106 +164,26 @@ export function SafetyNumberScreen({ peerName, threadId, onDismiss, belowClock =
 // ---------------------------------------------------------------------------
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E0E0E0',
-  },
-  closeBtn: {
-    fontSize: 18,
-    color: '#666',
-    padding: 4,
-  },
-  title: {
-    flex: 1,
-    textAlign: 'center',
-    fontSize: 17,
-    fontWeight: '600',
-    color: '#1A1A1A',
-  },
-  headerSpacer: {
-    width: 26,
-  },
-  content: {
-    padding: 24,
-    alignItems: 'center',
-  },
-  subtitle: {
-    fontSize: 16,
-    color: '#333',
-    textAlign: 'center',
-    marginBottom: 16,
-    lineHeight: 22,
-  },
-  peerName: {
-    fontWeight: '600',
-  },
-  instructions: {
-    fontSize: 14,
-    color: '#666',
-    textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: 32,
-  },
-  spinner: {
-    marginVertical: 32,
-  },
-  errorBox: {
-    backgroundColor: '#FFF3F3',
-    borderRadius: 8,
-    padding: 16,
-    marginVertical: 16,
-    width: '100%',
-  },
-  errorText: {
-    color: '#CC0000',
-    fontSize: 14,
-    textAlign: 'center',
-  },
-  numberGrid: {
-    backgroundColor: '#F7F7F7',
-    borderRadius: 12,
-    padding: 24,
-    width: '100%',
-    marginBottom: 24,
-  },
+  container: { flex: 1, backgroundColor: brand.paper },
+  header: { width: '100%', maxWidth: 560, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: EDGE, paddingTop: 16, paddingBottom: 10 },
+  title: { ...circle.section, flex: 1 },
+  content: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: EDGE, paddingTop: 10, paddingBottom: 30 },
+  subtitle: { fontSize: 18, lineHeight: 25, letterSpacing: -0.35, color: brand.ink, marginBottom: 10 },
+  peerName: { fontWeight: '800' },
+  instructions: { ...circle.words, lineHeight: 23, marginBottom: 22 },
+  spinner: { marginVertical: 40 },
+  errorBox: { backgroundColor: brand.soft, borderRadius: 24, padding: 20, marginBottom: 18 },
+  errorText: { fontSize: 17, lineHeight: 24, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  numberGrid: { backgroundColor: brand.soft, borderRadius: corner.card, paddingVertical: 22, paddingHorizontal: 12, marginBottom: 18 },
   numberRow: {
-    fontSize: 22,
+    fontSize: 23,
+    lineHeight: 34,
     fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    letterSpacing: 3,
-    color: '#1A1A1A',
+    letterSpacing: 2.5,
+    color: brand.ink,
     textAlign: 'center',
-    marginVertical: 4,
-    fontWeight: '500',
+    fontWeight: '700',
   },
-  shareBtn: {
-    backgroundColor: '#4A90E2',
-    borderRadius: 10,
-    paddingVertical: 14,
-    paddingHorizontal: 32,
-    marginBottom: 24,
-  },
-  shareBtnText: {
-    color: '#FFF',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  disclaimer: {
-    marginTop: 8,
-    paddingHorizontal: 8,
-  },
-  disclaimerText: {
-    fontSize: 12,
-    color: '#999',
-    textAlign: 'center',
-    lineHeight: 17,
-  },
+  shareBtn: { marginBottom: 18 },
+  disclaimerText: { ...circle.small },
 });

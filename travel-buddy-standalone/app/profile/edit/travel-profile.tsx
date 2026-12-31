@@ -91,7 +91,7 @@ const AI_PACE_OPTIONS: Array<{ value: 'relaxed' | 'balanced' | 'packed'; label: 
 ];
 const AI_GROUP_OPTIONS: Array<{ value: 'solo' | 'small' | 'group' | 'mixed'; label: string }> = [
   { value: 'solo', label: 'Solo' },
-  { value: 'small', label: 'Small group (2–4)' },
+  { value: 'small', label: 'Small group (2 to 4)' },
   { value: 'group', label: 'Large group (5+)' },
   { value: 'mixed', label: 'Mixed / flexible' },
 ];

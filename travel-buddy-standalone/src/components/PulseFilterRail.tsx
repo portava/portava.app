@@ -3,7 +3,7 @@
  *
  * Tab anatomy (icon mode):
  *   • Per-category icon on top, label underneath
- *   • Active tab: heavy-weight ink text + 2.5 px signal-red pill underline
+ *   • Active tab: heavy-weight ink text + a thick orange bar below it
  *   • Inactive tab: muted text/icon, zero chrome
  *   • Row is CENTERED across the rail width (scrolls only on overflow)
  *
@@ -25,7 +25,8 @@
 import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import Animated, { useAnimatedStyle, interpolate } from 'react-native-reanimated';
-import { color, space } from '../theme/tokens.ts';
+import { space } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
 import { navBarProgress } from '../hooks/useNavBarCollapse.ts';
 
 export interface PulseFilterRailProps {
@@ -52,14 +53,14 @@ export interface PulseFilterRailProps {
    * each tab renders icon-above-label and the labels collapse on scroll-down
    * leaving an icon-only strip.
    */
-  icons?: Record<string, React.ComponentType<{ size?: number; color?: string }>>;
+  icons?: Record<string, React.ComponentType<{ size?: number; color?: string; strokeWidth?: number }>>;
 }
 
 // The internal horizontal padding of each tab. The indicator is inset by 2 px
 // so it feels narrower than the touch target but wider than the text.
 const TAB_PAD_H = 12;
 // Label line box height — the collapse animation shrinks exactly this.
-const LABEL_H = 18;
+const LABEL_H = 24;
 
 export function PulseFilterRail({
   filters,
@@ -100,7 +101,7 @@ export function PulseFilterRail({
           return (
             <Pressable
               key={f}
-              style={s.tab}
+              style={({ pressed }) => [s.tab, pressed && s.pressed]}
               onPress={() => onPress(f)}
               hitSlop={{ top: 6, bottom: 6, left: 0, right: 0 }}
               accessibilityRole="button"
@@ -109,7 +110,7 @@ export function PulseFilterRail({
             >
               {Icon ? (
                 <>
-                  <Icon size={16} color={isActive ? color.ink : color.mute} />
+                  <Icon size={22} strokeWidth={isActive ? 2.4 : 2.1} color={isActive ? brand.ink : brand.secondary} />
                   <Animated.View style={[s.labelClip, animatedLabelWrap]}>
                     <Text style={[s.label, isActive && s.labelActive]} numberOfLines={1}>
                       {displayLabel}
@@ -131,49 +132,48 @@ export function PulseFilterRail({
 }
 
 const s = StyleSheet.create({
-  wrap: {
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
+  wrap: {},
   row: {
     // Center the tab group; ScrollView still scrolls if tabs overflow.
     flexGrow: 1,
     justifyContent: 'center',
-    paddingTop: 2,
-    // No paddingBottom — indicator sits flush at bottom: 0 of each tab
+    // No paddingBottom: the bar sits flush at bottom: 0 of each tab
   },
   tab: {
+    minHeight: 48,
+    minWidth: 48,
     paddingHorizontal: TAB_PAD_H,
-    paddingTop: 8,
-    paddingBottom: 10,
+    paddingTop: 10,
+    paddingBottom: 13,
     alignItems: 'center',
+    justifyContent: 'center',
     // RN default position: 'relative' is the containing block for the indicator
   },
+  pressed: { opacity: 0.7 },
   labelClip: {
     overflow: 'hidden',
     alignItems: 'center',
   },
   label: {
-    fontSize: 13,
+    fontSize: 17,
     lineHeight: LABEL_H,
-    fontWeight: '500',
-    color: color.mute,
-    letterSpacing: 0.15,
+    fontWeight: '600',
+    color: brand.secondary,
+    letterSpacing: -0.3,
   },
   labelActive: {
     fontWeight: '800',
-    color: color.ink,
-    letterSpacing: -0.3,
+    color: brand.ink,
+    letterSpacing: -0.45,
   },
   indicator: {
-    // Spans full tab width minus a small inset — wider than the text,
-    // narrower than the touch area — for a proportional underline.
+    // As wide as the words, so that it reads as theirs.
     position: 'absolute',
     bottom: 0,
-    left: TAB_PAD_H - 2,
-    right: TAB_PAD_H - 2,
-    height: 2.5,
-    borderRadius: 1.5,
-    backgroundColor: color.signal,
+    left: TAB_PAD_H,
+    right: TAB_PAD_H,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: brand.orange,
   },
 });

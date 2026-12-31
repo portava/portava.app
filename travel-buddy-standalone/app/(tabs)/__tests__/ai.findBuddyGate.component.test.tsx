@@ -10,6 +10,7 @@
  * The answer arrives the way Layover's "Ask locals" hands one in: a `prefillMessage` route param is sent once.
  */
 import React from 'react';
+import { AccessibilityInfo } from 'react-native';
 import { registerSensingZoneSource } from '../../../src/services/sensing/sensingZoneHint.ts';
 import { cleanup, render, screen, fireEvent, act, waitFor } from '@testing-library/react-native';
 
@@ -305,8 +306,10 @@ describe('Passport to Compass through the real screen, projection and question c
     if (change === 'withdrawal') allowed = false;
     if (change === 'changed city') city = 'Paris';
     if (change === 'new session') seedObservedOwnerSession(actor, 'replacement');
+    const said = jest.mocked(AccessibilityInfo.announceForAccessibility).mockClear();
     await render(<AiChat />);
-    await screen.findByText(/Open Passport again/);
+    const notice = await screen.findByText(/Open Passport again/);
+    expect(said.mock.calls).toEqual([[notice.props.children]]); // and it is read out
     expect(asked).toHaveLength(0);
     expect(screen.queryByText(/Lisbon|Paris|Untrusted/)).toBeNull();
   });

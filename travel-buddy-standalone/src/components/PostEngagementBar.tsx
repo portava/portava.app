@@ -30,10 +30,13 @@ import { StampButton } from './stamps/StampButton.tsx';
 import type { UseStampReturn } from '../hooks/useStamp.ts';
 import { PostSaversSheet } from './PostSaversSheet.tsx';
 import {
-  PostActionRow, actionSlot, POST_ACTION_ICON_SIZE,
+  PostActionGroup, PostActionRow, actionSlot, POST_ACTION_ICON_SIZE,
   type PostActionSlot,
 } from './PostActionRow.tsx';
 import { formatCompactCount } from '../lib/counterFormat.ts';
+import { brand } from '../theme/brand.ts';
+
+const ACTION_STROKE = 2;
 
 interface Props {
   postId: string;
@@ -236,17 +239,17 @@ export function PostEngagementBar({
 
   left.push(actionSlot({
     key: 'reaction',
-    icon: <Smile size={POST_ACTION_ICON_SIZE} color={myReaction ? color.signal : color.mute} />,
+    icon: <Smile size={POST_ACTION_ICON_SIZE} color={myReaction ? brand.orange : brand.secondary} strokeWidth={ACTION_STROKE} />,
     count: totalReactions,
     accessibilityLabel: 'React',
     onPress: handleOpenPicker,
-    tint: myReaction ? color.signal : color.mute,
+    tint: myReaction ? color.signalStrong : undefined,
   }));
 
   if (canComment) {
     left.push(actionSlot({
       key: 'comment',
-      icon: <MessageCircle size={POST_ACTION_ICON_SIZE} color={color.mute} />,
+      icon: <MessageCircle size={POST_ACTION_ICON_SIZE} color={brand.secondary} strokeWidth={ACTION_STROKE} />,
       count: localCommentCount,
       accessibilityLabel: 'Comment',
       onPress: () => setCommentsOpen(true),
@@ -256,21 +259,9 @@ export function PostEngagementBar({
   if (canShare) {
     left.push(actionSlot({
       key: 'share',
-      icon: <ActionShareIcon color={sharingDisabled ? color.haze : color.mute} />,
+      icon: <ActionShareIcon color={sharingDisabled ? color.haze : brand.secondary} />,
       accessibilityLabel: sharingDisabled ? 'Share (disabled)' : 'Share',
       onPress: handleShare,
-    }));
-  }
-
-  // Save count chip — visible to everyone; tappable (opens who-saved) for owner only.
-  if (saveCount > 0) {
-    left.push(actionSlot({
-      key: 'save-count',
-      icon: <Bookmark size={POST_ACTION_ICON_SIZE} color={color.mute} />,
-      count: saveCount,
-      accessibilityLabel: 'Saved by',
-      onPress: isOwner ? () => setSaversOpen(true) : undefined,
-      disabled: !isOwner,
     }));
   }
 
@@ -279,13 +270,30 @@ export function PostEngagementBar({
       <View style={s.container}>
         <PostActionRow left={left} right={right} style={s.bar} />
 
-        {reactions.length > 0 && (
-          <ReactionSummary
-            reactions={reactions}
-            myReaction={myReaction}
-            onPress={handleOpenPicker}
-            onChipPress={(emoji) => setReactionLikerSheet({ emoji })}
-          />
+        {(reactions.length > 0 || saveCount > 0) && (
+          <View style={s.said}>
+            {reactions.length > 0 && (
+              <ReactionSummary
+                reactions={reactions}
+                myReaction={myReaction}
+                onPress={handleOpenPicker}
+                onChipPress={(emoji) => setReactionLikerSheet({ emoji })}
+              />
+            )}
+            {/* Save count — visible to everyone; tappable (opens who-saved) for owner only. Apart from the Save button
+                in the line above, so that one line never holds two bookmarks. */}
+            {saveCount > 0 && (
+              <View style={s.saves}>
+                <PostActionGroup
+                  icon={<Bookmark size={17} color={brand.secondary} strokeWidth={2.3} />}
+                  count={saveCount}
+                  accessibilityLabel="Saved by"
+                  onPress={isOwner ? () => setSaversOpen(true) : undefined}
+                  disabled={!isOwner}
+                />
+              </View>
+            )}
+          </View>
         )}
       </View>
 
@@ -333,6 +341,8 @@ const s = StyleSheet.create({
   container: {
     gap: 6,
   },
+  said: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingBottom: 2 },
+  saves: { height: 36, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 18, backgroundColor: brand.soft },
   bar: {
     paddingTop: 2,
   },

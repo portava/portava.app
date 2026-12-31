@@ -6,7 +6,7 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { icon } from '../../theme/tokens.ts';
+import { icon } from '../../theme/tokens.ts'; import { brand, corner, voice } from '../../theme/brand.ts'; import { mapChrome } from '../../theme/mapChrome.ts'; import { mapInk, mapLook } from './mapLook.ts';
 import type { ProtectNeeds } from '../../hooks/useProtectArea.ts';
 import type { ProtectedCategory } from '../../services/mapPrivacy.ts';
 import { MapFloatingControls, type MapFloatingControlsProps } from './MapFloatingControls.tsx';
@@ -37,8 +37,8 @@ export function ProtectAreaPanel({ category, needs, placeKnown, busy, onProtect,
             <Text style={s.label}>Move the map under the dot. We protect a 1.5 km radius around the rounded center.</Text>
           </ScrollView>
           <Pressable accessibilityRole="button" accessibilityLabel="Protect this area" accessibilityHint={missing ?? undefined}
-            accessibilityState={{ busy, disabled: busy || !!missing }} disabled={busy || !!missing} style={s.button} onPress={onProtect}>
-            <Text style={s.label} maxFontSizeMultiplier={2}>{busy ? 'Saving…' : missing ?? 'Protect this area'}</Text>
+            accessibilityState={{ busy, disabled: busy || !!missing }} disabled={busy || !!missing} style={({ pressed }) => [s.button, !!missing && s.buttonOff, pressed && mapLook.pressed]} onPress={onProtect}>
+            <Text style={[s.buttonText, !!missing && s.buttonTextOff]} maxFontSizeMultiplier={2}>{busy ? 'Saving…' : missing ?? 'Protect this area'}</Text>
           </Pressable>
         </View>
       </View>
@@ -50,16 +50,20 @@ const s = StyleSheet.create({
   page: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 25 }, // in front of the card of nearby places (10) and the zoom buttons (20)
   dot: {
     position: 'absolute', left: '50%', top: '50%', marginLeft: -DOT / 2, marginTop: -DOT / 2,
-    width: DOT, height: DOT, borderRadius: DOT / 2, borderWidth: 3, borderColor: '#FAF9F6', backgroundColor: '#0A3D4A',
+    width: DOT, height: DOT, borderRadius: DOT / 2, borderWidth: 3, borderColor: mapInk.words, backgroundColor: brand.orange,
   },
   column: { position: 'absolute', top: '50%', marginTop: DOT / 2 + GAP, left: 0, right: 0, justifyContent: 'flex-end', alignItems: 'center', gap: GAP },
   panel: {
-    flexShrink: 1, width: '90%', maxWidth: 360, alignItems: 'center', gap: GAP, paddingHorizontal: 14, paddingVertical: 12,
-    borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(250,249,246,0.14)', backgroundColor: 'rgba(11,16,23,0.94)',
+    flexShrink: 1, width: '94%', maxWidth: 420, gap: 14, padding: 18,
+    borderRadius: corner.card, borderWidth: 1, borderColor: mapChrome.hairlineStrong, backgroundColor: mapChrome.surface,
   },
   text: { flexGrow: 0, flexShrink: 1, alignSelf: 'stretch' },
-  textInside: { alignItems: 'center', gap: GAP },
-  title: { color: '#FAF9F6', fontSize: 12, fontWeight: '700' },
-  label: { color: '#FAF9F6', fontSize: 13, fontWeight: '700' },
-  button: { flexShrink: 0, minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999, backgroundColor: 'rgba(10,61,74,0.94)' },
+  textInside: { gap: 4 },
+  title: { ...voice.card, color: mapInk.words },
+  label: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: mapInk.quiet },
+  button: { flexShrink: 0, minHeight: 54, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 999, backgroundColor: brand.orange },
+  /** Something is missing yet, and the button says what: readable, and plainly no button to press. */
+  buttonOff: { backgroundColor: mapChrome.surfaceInset },
+  buttonText: { ...voice.button, color: brand.ink, textAlign: 'center' },
+  buttonTextOff: { color: mapInk.words },
 });

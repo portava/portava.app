@@ -2,7 +2,7 @@
  * MediaSourceSheet — shared source-chooser bottom sheet used by every
  * media-capable composer (Memories, Events, Postcards, Highlights, …).
  *
- * Opens as a Modal slide-up with three rows:
+ * Opens as a Modal slide-up with two large tiles and a way out:
  *   • Camera        — take a new photo or record a video
  *   • Photo Library — browse existing photos / videos
  *   • Cancel
@@ -28,11 +28,13 @@ import { beginCaptureSession, bindCameraRecording } from '../../features/capture
 import React, { useState } from 'react';
 import {
   Alert, View, Text, Pressable, StyleSheet,
-  ActivityIndicator, Linking, Platform,
+  ActivityIndicator, Linking, Platform, useWindowDimensions,
 } from 'react-native'; import { Modal } from './Modal.tsx';
 import * as ImagePicker from 'expo-image-picker'; import { phonePicker } from '../../lib/media/phonePicker.ts';
-import { Camera, ImageIcon, X } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { Camera, Images } from 'lucide-react-native';
+import { radius, space } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { choice, sheet } from './formKit.tsx';
 import { VideoStoryTrimSheet } from './VideoStoryTrimSheet.tsx';
 import { CAPTURE_QUALITY } from '../../constants/mediaLimits.ts'; import { COMPATIBLE_LIBRARY_OPTIONS, normalizeForUpload } from '../../lib/media/normalizeUpload.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
@@ -116,7 +118,7 @@ export function MediaSourceSheet({
       if (storyVideoTrim && isVideo) {
         Alert.alert(
           'Video will display in 9:16',
-          'Stories are shown in portrait 9:16 format. Your video will be cropped to fit — any content outside the centre frame may be cut off.',
+          'Stories are shown in portrait 9:16 format. Your video will be cropped to fit, and any content outside the center frame may be cut off.',
           [
             { text: 'Choose different file', style: 'cancel', onPress: () => URL.revokeObjectURL(uri) },
             { text: 'Post anyway', onPress: () => onResult(synth) },
@@ -250,6 +252,9 @@ export function MediaSourceSheet({
     onClose();
   }
 
+  const { width, fontScale } = useWindowDimensions();
+  // Side by side as long as the words have room there.
+  const stacked = width < 340 || fontScale > 1.3;
   const mediaLabel = allowsVideo ? 'photo or video' : 'photo';
 
   return (
@@ -261,94 +266,78 @@ export function MediaSourceSheet({
     >
       <Pressable accessible={false} style={s.scrim} onPress={handleClose} />
 
-      <View style={s.sheet}>
-        {/* Handle bar */}
-        <View style={s.handle} />
+      <View style={[sheet.body, s.sheet]}>
+        <Text accessibilityRole="header" style={s.title}>{title}</Text>
 
-        {/* Title */}
-        <Text style={s.title}>{title}</Text>
+        <View style={stacked ? s.tilesStacked : s.tiles}>
+          {/* Camera: hidden on web (unreliable for desktop browsers) */}
+          {Platform.OS !== 'web' && (
+            <Pressable
+              style={({ pressed }) => [s.tile, !stacked && s.beside, s.camera, pressed && choice.pressed]}
+              onPress={cameraDenied ? () => { void Linking.openSettings(); } : handleCamera}
+              disabled={!!busy}
+              accessibilityRole="button"
+              accessibilityLabel={cameraDenied ? 'Open camera settings' : `Take ${mediaLabel} with camera`} accessibilityValue={spokenValue(cameraDenied && 'Camera access denied')} accessibilityState={{ busy: busy === 'camera' }}
+            >
+              <View style={s.mark}>
+                {busy === 'camera' ? (
+                  <ActivityIndicator size="small" color={brand.paper} />
+                ) : (
+                  <Camera size={34} strokeWidth={2.1} color={brand.orange} />
+                )}
+              </View>
+              <View style={s.words}>
+                <Text style={[s.label, choice.textOn]}>Camera</Text>
+                <Text style={[choice.small, choice.smallOn]}>
+                  {cameraDenied
+                    ? 'Camera access denied. Tap to open Settings'
+                    : `Take a new ${mediaLabel}`}
+                </Text>
+                {cameraDenied && <Text style={s.settings}>Settings</Text>}
+              </View>
+            </Pressable>
+          )}
 
-        {/* Camera row — hidden on web (unreliable for desktop browsers) */}
-        {Platform.OS !== 'web' && (
+          {/* Library */}
           <Pressable
-            style={[s.row, cameraDenied && s.rowDenied]}
-            onPress={cameraDenied ? () => { void Linking.openSettings(); } : handleCamera}
+            style={({ pressed }) => [s.tile, !stacked && s.beside, Platform.OS === 'web' && s.only, pressed && choice.pressed]}
+            onPress={libraryDenied ? () => { void Linking.openSettings(); } : handleLibrary}
             disabled={!!busy}
             accessibilityRole="button"
-            accessibilityLabel={cameraDenied ? 'Open camera settings' : `Take ${mediaLabel} with camera`} accessibilityValue={spokenValue(cameraDenied && 'Camera access denied')} accessibilityState={{ busy: busy === 'camera' }}
+            accessibilityLabel={libraryDenied ? 'Open library settings' : `Choose ${mediaLabel} from library`} accessibilityValue={spokenValue(libraryDenied && 'Library access denied')} accessibilityState={{ busy: busy === 'library' }}
           >
-            <View style={[s.iconCircle, { backgroundColor: color.signal + '18' }]}>
-              {busy === 'camera' ? (
-                <ActivityIndicator size="small" color={color.signalStrong} />
+            <View style={s.mark}>
+              {busy === 'library' ? (
+                <ActivityIndicator size="small" color={brand.ink} />
               ) : (
-                <Camera size={20} color={cameraDenied ? color.mute : color.signal} />
+                <Images size={34} strokeWidth={2.1} color={brand.ink} />
               )}
             </View>
-            <View style={s.rowText}>
-              <Text style={[s.rowLabel, cameraDenied && s.rowLabelDenied]}>
-                Camera
+            <View style={s.words}>
+              <Text style={s.label}>
+                {Platform.OS === 'web' ? 'Choose file' : 'Photo Library'}
               </Text>
-              <Text style={s.rowSub}>
-                {cameraDenied
-                  ? 'Camera access denied — tap to open Settings'
-                  : `Take a new ${mediaLabel}`}
+              <Text style={[choice.small, Platform.OS === 'web' && s.onOrange]}>
+                {libraryDenied
+                  ? 'Library access denied. Tap to open Settings'
+                  : Platform.OS === 'web'
+                    ? `Select a ${mediaLabel} from your device`
+                    : `Choose an existing ${mediaLabel}`}
               </Text>
+              {libraryDenied && <Text style={s.settings}>Settings</Text>}
             </View>
-            {cameraDenied && (
-              <View style={s.settingsBtn}>
-                <Text style={s.settingsBtnText}>Settings</Text>
-              </View>
-            )}
           </Pressable>
-        )}
-
-        {/* Divider */}
-        {Platform.OS !== 'web' && <View style={s.divider} />}
-
-        {/* Library row */}
-        <Pressable
-          style={[s.row, libraryDenied && s.rowDenied]}
-          onPress={libraryDenied ? () => { void Linking.openSettings(); } : handleLibrary}
-          disabled={!!busy}
-          accessibilityRole="button"
-          accessibilityLabel={libraryDenied ? 'Open library settings' : `Choose ${mediaLabel} from library`} accessibilityValue={spokenValue(libraryDenied && 'Library access denied')} accessibilityState={{ busy: busy === 'library' }}
-        >
-          <View style={[s.iconCircle, { backgroundColor: color.deep + '18' }]}>
-            {busy === 'library' ? (
-              <ActivityIndicator size="small" color={color.deep} />
-            ) : (
-              <ImageIcon size={20} color={libraryDenied ? color.mute : color.deep} />
-            )}
-          </View>
-          <View style={s.rowText}>
-            <Text style={[s.rowLabel, libraryDenied && s.rowLabelDenied]}>
-              {Platform.OS === 'web' ? 'Choose file' : 'Photo Library'}
-            </Text>
-            <Text style={s.rowSub}>
-              {libraryDenied
-                ? 'Library access denied — tap to open Settings'
-                : Platform.OS === 'web'
-                  ? `Select a ${mediaLabel} from your device`
-                  : `Choose an existing ${mediaLabel}`}
-            </Text>
-          </View>
-          {libraryDenied && (
-            <View style={s.settingsBtn}>
-              <Text style={s.settingsBtnText}>Settings</Text>
-            </View>
-          )}
-        </Pressable>
+        </View>
 
         {/* Cancel */}
         <Pressable
-          style={s.cancelRow}
+          style={({ pressed }) => [s.cancel, pressed && choice.pressed]}
           onPress={handleClose}
           disabled={!!busy}
           accessibilityRole="button"
-          accessibilityLabel="Cancel"
+          accessibilityLabel="Cancel" accessibilityState={{ disabled: !!busy }}
         >
-          <X size={16} color={color.mute} />
-          <Text style={s.cancelText}>Cancel</Text>
+          <Text style={sheet.secondText}>Cancel</Text>
         </Pressable>
       </View>
 
@@ -359,92 +348,23 @@ export function MediaSourceSheet({
 }
 
 const s = StyleSheet.create({
-  scrim: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.35)',
+  scrim: { ...sheet.shade, position: 'relative', flex: 1, marginBottom: -corner.card },
+  sheet: { paddingHorizontal: 20 },
+  title: { ...sheet.title, flex: undefined, marginBottom: space.lg },
+  tiles: { flexDirection: 'row', gap: space.sm },
+  tilesStacked: { gap: space.sm },
+  tile: { minHeight: 176, borderRadius: corner.tile, backgroundColor: brand.soft, padding: 18, justifyContent: 'space-between', gap: space.lg },
+  beside: { flex: 1 },
+  camera: { backgroundColor: brand.ink },
+  // The one way in on the web is the main one.
+  only: { backgroundColor: brand.orange },
+  mark: { minHeight: 36, alignSelf: 'flex-start', justifyContent: 'center' },
+  words: { gap: 3 },
+  label: { ...voice.card, color: brand.ink },
+  onOrange: { color: brand.ink },
+  settings: {
+    alignSelf: 'flex-start', marginTop: space.sm, overflow: 'hidden', borderRadius: radius.pill, backgroundColor: brand.paper,
+    paddingHorizontal: 14, paddingVertical: 7, fontSize: 14, lineHeight: 18, fontWeight: '800', color: brand.ink,
   },
-  sheet: {
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingHorizontal: space.lg,
-    paddingBottom: 36,
-    paddingTop: space.md,
-  },
-  handle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    alignSelf: 'center',
-    marginBottom: space.md,
-  },
-  title: {
-    ...t.heading,
-    color: color.ink,
-    marginBottom: space.lg,
-    textAlign: 'center',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: space.md,
-    minHeight: 64,
-  },
-  rowDenied: {
-    opacity: 1, // was 0.7: the denied row is still an active control (it opens Settings), so it keeps full contrast; its state is the label, the line under it and the Settings button (census-media §33.13)
-  },
-  iconCircle: {
-    width: avatar.s44, height: avatar.s44,
-    borderRadius: avatar.s44 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  rowText: {
-    flex: 1,
-    gap: 2,
-  },
-  rowLabel: {
-    ...t.bodyStrong,
-    color: color.ink,
-  },
-  rowLabelDenied: {
-    color: color.mute,
-  },
-  rowSub: {
-    ...t.small,
-    color: color.mute,
-  },
-  settingsBtn: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 4,
-    backgroundColor: color.haze,
-    borderRadius: radius.sm,
-  },
-  settingsBtnText: {
-    ...t.small,
-    fontWeight: '600',
-    color: color.ink,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: color.haze,
-    marginVertical: 2,
-  },
-  cancelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    marginTop: space.md,
-    paddingVertical: space.md,
-    minHeight: 48,
-  },
-  cancelText: {
-    ...t.body,
-    color: color.mute,
-    fontWeight: '500',
-  },
+  cancel: { minHeight: 52, marginTop: space.md, marginBottom: space.xl, alignItems: 'center', justifyContent: 'center' },
 });

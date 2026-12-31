@@ -50,10 +50,13 @@ import {
   Flag,
   Milestone,
   Share2,
-  Users,
+  Users, type LucideIcon,
 } from 'lucide-react-native';
 
-import { color, icon, radius, space, type as t } from '../../theme/tokens.ts';
+import { avatar } from '../../theme/tokens.ts';
+import { corner } from '../../theme/brand.ts';
+import { mapChrome } from '../../theme/mapChrome.ts';
+import { mapInk } from './mapLook.ts';
 import type { MapAction } from '../../types/mapObjects.ts';
 import {
   describeTarget,
@@ -68,12 +71,12 @@ import { LONG_PRESS_ACTIONS } from './MapBottomActions.tsx';
 
 // ── Geometry ──────────────────────────────────────────────────────────────────
 
-const MENU_WIDTH = 252;
-const ROW_MIN_HEIGHT = 50;
+const MENU_WIDTH = 288;
+const ROW_MIN_HEIGHT = 52;
 /** A row with a reason on two lines. */
-const ROW_WITH_REASON = 64;
-const HEADER_HEIGHT = 40;
-const MENU_PADDING = 6;
+const ROW_WITH_REASON = 72;
+const HEADER_HEIGHT = 54;
+const MENU_PADDING = 8;
 /** Keep the card off the screen edges and clear of the finger. */
 const EDGE_MARGIN = 12;
 const ANCHOR_GAP = 14;
@@ -126,7 +129,7 @@ function placeMenu(
 
 // ── Row presentation ──────────────────────────────────────────────────────────
 
-const ACTION_ICONS: Record<string, React.ComponentType<{ size?: number; color?: string }>> = {
+const ACTION_ICONS: Record<string, LucideIcon> = {
   meet_here: Users,
   save: Bookmark,
   add_to_trip: CalendarPlus,
@@ -261,7 +264,7 @@ export function MapLongPressMenu({
         testID="map-long-press-menu"
       >
         <View style={s.header}>
-          <Text style={s.heading} numberOfLines={1} testID="map-long-press-title">
+          <Text style={s.heading} numberOfLines={2} testID="map-long-press-title">
             {heading}
           </Text>
         </View>
@@ -287,14 +290,14 @@ export function MapLongPressMenu({
               accessibilityHint={subtitle ?? undefined}
             >
               <View style={[s.rowIcon, !enabled && s.dim]}>
-                <Icon size={icon.s18} color={enabled ? ON_DARK : ON_DARK_FAINT} />
+                <Icon size={19} color={enabled ? mapInk.words : mapInk.quiet} strokeWidth={2.2} />
               </View>
               <View style={s.rowText}>
-                <Text style={[s.rowLabel, !enabled && s.rowLabelDisabled]} numberOfLines={1}>
+                <Text style={[s.rowLabel, !enabled && s.rowLabelDisabled]}>
                   {spec.label}
                 </Text>
                 {subtitle ? (
-                  <Text style={s.rowSubtitle} numberOfLines={2}>
+                  <Text style={s.rowSubtitle}>
                     {subtitle}
                   </Text>
                 ) : null}
@@ -312,85 +315,47 @@ export default MapLongPressMenu;
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-// Dark map chrome (§4), matching MapBottomActions' treatment so the two read as
-// one control surface.
-const MENU_BG = color.deep;
-const MENU_BORDER = 'rgba(255,255,255,0.14)';
-const ON_DARK = color.onInk;
-const ON_DARK_FAINT = 'rgba(250,249,246,0.42)';
-
+// The dark ground of everything over the map (mapLook.ts): round, bold rows, the signs in wells of their own.
 const s = StyleSheet.create({
   backdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(17,17,15,0.32)',
+    backgroundColor: 'rgba(4,6,8,0.40)',
   },
   menu: {
     position: 'absolute',
     width: MENU_WIDTH,
-    backgroundColor: MENU_BG,
-    borderRadius: radius.lg,
+    backgroundColor: mapChrome.surface,
+    borderRadius: corner.card,
     borderWidth: 1,
-    borderColor: MENU_BORDER,
-    paddingVertical: MENU_PADDING,
-    paddingHorizontal: MENU_PADDING,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.4,
-    shadowRadius: 18,
+    borderColor: mapChrome.hairlineStrong,
+    padding: MENU_PADDING,
+    ...mapChrome.float,
     elevation: 12,
   },
   header: {
     minHeight: HEADER_HEIGHT,
     justifyContent: 'center',
-    paddingHorizontal: space.sm,
-    paddingBottom: space.xs,
-    borderBottomWidth: 1,
-    borderBottomColor: MENU_BORDER,
+    paddingHorizontal: 12,
+    paddingTop: 6,
+    paddingBottom: 4,
   },
   /** As tall as its rows, or less where the menu has reached its greatest height. */
   rows: { flexGrow: 0, flexShrink: 1 },
-  heading: {
-    ...t.stamp,
-    color: color.onInkMute,
-    textTransform: 'uppercase',
-  },
+  heading: { fontSize: 20, lineHeight: 24, fontWeight: '800', letterSpacing: -0.7, color: mapInk.words },
   row: {
     minHeight: ROW_MIN_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.sm,
-    paddingVertical: space.sm,
-    borderRadius: radius.md,
+    gap: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 18,
   },
-  rowPressed: {
-    backgroundColor: 'rgba(255,255,255,0.10)',
-  },
-  rowIcon: {
-    width: icon.s24,
-    alignItems: 'center',
-  },
-  dim: {
-    opacity: 0.55,
-  },
-  rowText: {
-    flex: 1,
-    gap: 2,
-  },
-  rowLabel: {
-    ...t.small,
-    fontSize: 14,
-    fontWeight: '700',
-    color: ON_DARK,
-  },
-  rowLabelDisabled: {
-    color: ON_DARK_FAINT,
-    fontWeight: '600',
-  },
-  rowSubtitle: {
-    ...t.small,
-    fontSize: 11,
-    lineHeight: 14,
-    color: color.onInkMute,
-  },
+  rowPressed: { backgroundColor: mapChrome.surfaceInset },
+  rowIcon: { width: avatar.s38, height: avatar.s38, borderRadius: avatar.s38 / 2, backgroundColor: mapChrome.surfaceInset, alignItems: 'center', justifyContent: 'center' },
+  dim: { backgroundColor: 'transparent' },
+  rowText: { flex: 1 },
+  rowLabel: { fontSize: 17, lineHeight: 21, fontWeight: '700', letterSpacing: -0.35, color: mapInk.words },
+  rowLabelDisabled: { color: mapInk.quiet, fontWeight: '600' },
+  rowSubtitle: { fontSize: 14, lineHeight: 18, letterSpacing: -0.1, color: mapInk.quiet },
 });

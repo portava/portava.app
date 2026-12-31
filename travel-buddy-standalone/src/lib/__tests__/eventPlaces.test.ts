@@ -50,7 +50,7 @@ if (process.env.ZZ_PHONE) {
     const got = on(phone);
     assert.deepEqual([got.block, plain(got.onThatDay), plain(got.dayBefore)], ['evening', '8:00 PM', 'Sat, Dec 26 · 8:00 PM']);
     assert.deepEqual([got.saturday, got.sunday, got.tripThatDay, got.tripNextDay], [true, null, true, null]);
-    const hours = 'Sat, Dec 26 · 8:00 PM – 11:00 PM';
+    const hours = 'Sat, Dec 26 · 8:00 PM to 11:00 PM';
     assert.deepEqual(got.compass.map(plain), [
       hours + ' · Los Angeles',
       hours + ' · Starting soon · Los Angeles',

@@ -4,6 +4,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react-native';
 import { ImageUnderstandingSheet } from '../ImageUnderstandingSheet.tsx';
 import * as service from '../../../services/media/imageUnderstanding.ts';
 
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }) }));
 jest.mock('../../../services/media/imageUnderstanding.ts', () => ({ ...jest.requireActual('../../../services/media/imageUnderstanding.ts'), getImageUnderstandingStatus: jest.fn(), requestImageUnderstanding: jest.fn(), revokeImageUnderstanding: jest.fn(), readImageUnderstanding: jest.fn() }));
 jest.mock('../../../hooks/usePrivateSurfaceKey.ts', () => ({ ...jest.requireActual('../../../hooks/usePrivateSurfaceKey.ts'), usePrivateSurfaceKey: () => mockScope }));
 jest.mock('../../../services/messagingOwnerRequest.ts', () => ({ ...jest.requireActual('../../../services/messagingOwnerRequest.ts'), captureMessagingOwnerRequest: () => ({ isCurrent: () => mockOwnerCurrent }) }));
@@ -92,6 +93,6 @@ it('shows uncertainty on results and never presents confidence as verified facts
   await screen.findByText(/Processing was requested/);
   await fireEvent.press(screen.getByText('View suggestions'));
   await screen.findByText('beach');
-  expect(screen.getByText(/AI suggestions — unverified/)).toBeTruthy();
+  expect(screen.getByText(/AI suggestions: unverified/)).toBeTruthy();
   expect(service.requestImageUnderstanding).not.toHaveBeenCalled();
 });

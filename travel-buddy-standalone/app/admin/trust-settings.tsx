@@ -1,18 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
-import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
+import { Save } from 'lucide-react-native';
+import { AdminButton, AdminError, AdminField, AdminLoading, AdminPage, AdminPanel, AdminScroll, AdminSection, adminLook } from '../../src/components/admin/AdminKit';
 import { fetchTrustSettings, updateTrustSetting, type TrustSettingKey } from '../../src/services/trustAdmin';
 import { ReportQueueGate, FocusedAdminRecord, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
 import type { OwnedApiContext } from '../../src/services/ownedApiRequest.ts';
@@ -25,7 +15,7 @@ interface SettingSection {
 
 const SECTIONS: SettingSection[] = [
   {
-    title: 'Category Weights',
+    title: 'Category weights',
     description: 'Contribution of each category to the overall score (should sum to 1.0)',
     keys: [
       'weight_plan_attendance', 'weight_host_quality', 'weight_communication',
@@ -34,7 +24,7 @@ const SECTIONS: SettingSection[] = [
     ],
   },
   {
-    title: 'Decay & Score Levels',
+    title: 'Decay and score levels',
     description: 'Controls how fast old events lose weight and what scores map to each public level',
     keys: [
       'decay_half_life_days',
@@ -43,7 +33,7 @@ const SECTIONS: SettingSection[] = [
     ],
   },
   {
-    title: 'Daily & Weekly Caps',
+    title: 'Daily and weekly caps',
     description: 'Max events counted per day/week per action type',
     keys: [
       'daily_cap_plan_attend', 'daily_cap_guide_verify', 'daily_cap_gem_save',
@@ -51,7 +41,7 @@ const SECTIONS: SettingSection[] = [
     ],
   },
   {
-    title: 'Gaming Detection',
+    title: 'Gaming detection',
     description: 'Thresholds for flagging suspicious behaviour patterns',
     keys: [
       'gaming_checkin_cluster_limit',
@@ -62,30 +52,30 @@ const SECTIONS: SettingSection[] = [
 ];
 
 const KEY_LABELS: Record<TrustSettingKey, string> = {
-  weight_plan_attendance:    'Plan Attendance',
-  weight_host_quality:       'Host Quality',
+  weight_plan_attendance:    'Plan attendance',
+  weight_host_quality:       'Host quality',
   weight_communication:      'Communication',
-  weight_respect_safety:     'Respect & Safety',
-  weight_location_honesty:   'Location Honesty',
-  weight_content_quality:    'Content Quality',
-  weight_community_value:    'Community Value',
-  weight_guide_accuracy:     'Guide Accuracy',
-  weight_passport_auth:      'Passport Auth',
-  decay_half_life_days:      'Half-Life (days)',
-  level_building_trust:      'Building Trust ≥',
-  level_reliable:            'Reliable ≥',
-  level_trusted:             'Trusted ≥',
-  level_highly_trusted:      'Highly Trusted ≥',
-  level_city_trusted:        'City Trusted ≥',
-  daily_cap_plan_attend:     'Daily: Plan Attend',
-  daily_cap_guide_verify:    'Daily: Guide Verify',
-  daily_cap_gem_save:        'Daily: Gem Save',
-  weekly_cap_plan_attend:    'Weekly: Plan Attend',
-  weekly_cap_guide_verify:   'Weekly: Guide Verify',
-  weekly_cap_gem_save:       'Weekly: Gem Save',
-  gaming_checkin_cluster_limit:  'Cluster Limit',
-  gaming_mutual_rate_threshold:  'Mutual Rate Threshold',
-  gaming_rapid_jump_points:      'Rapid Jump Points',
+  weight_respect_safety:     'Respect and safety',
+  weight_location_honesty:   'Location honesty',
+  weight_content_quality:    'Content quality',
+  weight_community_value:    'Community value',
+  weight_guide_accuracy:     'Guide accuracy',
+  weight_passport_auth:      'Passport authenticity',
+  decay_half_life_days:      'Half-life (days)',
+  level_building_trust:      'Building trust from',
+  level_reliable:            'Reliable from',
+  level_trusted:             'Trusted from',
+  level_highly_trusted:      'Highly trusted from',
+  level_city_trusted:        'City trusted from',
+  daily_cap_plan_attend:     'Daily: plan attended',
+  daily_cap_guide_verify:    'Daily: guide verified',
+  daily_cap_gem_save:        'Daily: gem saved',
+  weekly_cap_plan_attend:    'Weekly: plan attended',
+  weekly_cap_guide_verify:   'Weekly: guide verified',
+  weekly_cap_gem_save:       'Weekly: gem saved',
+  gaming_checkin_cluster_limit:  'Cluster limit',
+  gaming_mutual_rate_threshold:  'Mutual rate threshold',
+  gaming_rapid_jump_points:      'Rapid jump points',
 };
 
 function SettingRow({
@@ -111,35 +101,27 @@ function SettingRow({
   const dirty = draft !== String(value);
 
   return (
-    <View style={styles.settingRow}>
-      <View style={styles.settingLeft}>
-        <Text style={styles.settingKey}>{label}</Text>
-        <Text style={styles.settingRawKey}>{settingKey}</Text>
-      </View>
-      <View style={styles.settingRight}>
-        <TextInput
-          style={[styles.input, dirty && styles.inputDirty]}
+    <View style={look.setting}>
+      <View style={look.field}>
+        <AdminField label={label}
           value={draft}
           editable={!blocked}
-          accessibilityLabel={label}
           onChangeText={setDraft}
           keyboardType="decimal-pad"
           selectTextOnFocus
         />
-        {dirty && (
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Save" accessibilityState={{ busy: saving }}
-            style={[styles.saveBtn, saving && styles.saveBtnDisabled]}
+        <Text style={adminLook.code}>{settingKey}</Text>
+      </View>
+      {dirty && (
+        <AdminButton tone="primary" icon={Save} label="Save" accessibilityLabel={`Save. ${label}`} busy={saving} style={look.save}
             onPress={() => {
               const typed = draft.trim().replace(',', '.'), n = Number(typed); // a keypad has one of the two, by its region
-              if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(typed) || !Number.isFinite(n)) { Alert.alert('Error', 'Please enter a valid number'); return; }
+              if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(typed) || !Number.isFinite(n)) { Alert.alert('There was a problem', 'Please enter a valid number'); return; }
               onSave(n);
             }}
             disabled={blocked}
-          >
-            <Text style={styles.saveBtnText}>{saving ? '…' : 'Save'}</Text>
-          </TouchableOpacity>
-        )}
-      </View>
+        />
+      )}
     </View>
   );
 }
@@ -151,7 +133,6 @@ function SettingsPage({operator}:ReportQueueProps) {
   return <FocusedAdminRecord operator={operator}>{context=><SettingsEditor context={context}/>}</FocusedAdminRecord>;
 }
 function SettingsEditor({context}: {context: Required<OwnedApiContext>}) {
-  const insets = useSafeAreaInsets();
   const [settings, setSettings] = useState<Record<TrustSettingKey,number> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -194,80 +175,37 @@ function SettingsEditor({context}: {context: Required<OwnedApiContext>}) {
     }
   };
 
-  if (loading) {
-    return (
-      <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#3B82F6" />
-      </View>
-    );
-  }
-
-  if (error || !settings) {
-    return (
-      <View style={styles.centered} testID="trust-settings-error" accessibilityRole="alert" accessibilityLiveRegion="assertive">
-        <Text style={styles.errorText}>{error}</Text>
-        <Pressable onPress={()=>void load()} accessibilityRole="button"><Text>Retry</Text></Pressable>
-      </View>
-    );
-  }
-
   return (
-    <KeyboardSafeView style={{ paddingTop: insets.top }} scrollViewProps={{ style: styles.container }} contentContainerStyle={{ paddingBottom: 48 }}>
-        <View style={styles.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => returnToPreviousScreen('/profile/edit/connected')} hitSlop={8}>
-            <ArrowLeft size={20} color="#111827" />
-          </Pressable>
-          <Text style={styles.title}>Trust Settings</Text>
-          <Text style={styles.subtitle}>Engine-wide configuration. Changes take effect on the next score recalculation.</Text>
-        </View>
-
-        {SECTIONS.map((section) => (
-          <View key={section.title} style={styles.section}>
-            <Text style={styles.sectionTitle}>{section.title}</Text>
-            {section.description && (
-              <Text style={styles.sectionDesc}>{section.description}</Text>
-            )}
-            {section.keys.map((k) => (
-              <SettingRow
-                key={k}
-                settingKey={k}
-                value={settings[k]}
-                blocked={saving !== null}
-                saving={saving === k}
-                onSave={(v) => onSave(k, v)}
-              />
-            ))}
-          </View>
-        ))}
-    </KeyboardSafeView>
+    <AdminPage title="Trust settings" subtitle="For the whole engine. Changes take effect on the next score recalculation." onBack={() => returnToPreviousScreen('/profile/edit/connected')}>
+      {loading ? <AdminLoading label="Loading the settings" />
+        : error || !settings ? <AdminError message={error ?? undefined} onRetry={()=>void load()} retryLabel="Retry" testID="trust-settings-error" /> : (
+        <AdminScroll>
+          {SECTIONS.map((section) => (
+            <AdminSection key={section.title} title={section.title} note={section.description}>
+              <AdminPanel style={look.group}>
+                {section.keys.map((k) => (
+                  <SettingRow
+                    key={k}
+                    settingKey={k}
+                    value={settings[k]}
+                    blocked={saving !== null}
+                    saving={saving === k}
+                    onSave={(v) => onSave(k, v)}
+                  />
+                ))}
+              </AdminPanel>
+            </AdminSection>
+          ))}
+        </AdminScroll>
+      )}
+    </AdminPage>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F9FAFB' },
-  header:    { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 4 },
-  backBtn:   { padding: 4, marginBottom: 6 },
-  title:     { fontSize: 22, fontWeight: '700', color: '#111827' },
-  subtitle:  { fontSize: 13, color: '#6B7280', marginTop: 4, lineHeight: 18 },
-
-  section:      { marginTop: 20, backgroundColor: '#fff', borderRadius: 12, marginHorizontal: 16, overflow: 'hidden' },
-  sectionTitle: { fontSize: 15, fontWeight: '700', color: '#374151', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 2 },
-  sectionDesc:  { fontSize: 12, color: '#9CA3AF', paddingHorizontal: 16, paddingBottom: 8 },
-
-  settingRow:  { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, borderTopWidth: 1, borderTopColor: '#F3F4F6' },
-  settingLeft: { flex: 1 },
-  settingKey:  { fontSize: 14, color: '#111827', fontWeight: '500' },
-  settingRawKey: { fontSize: 10, color: '#D1D5DB', marginTop: 1 },
-
-  settingRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-
-  input:      { width: 80, borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 5, fontSize: 14, textAlign: 'right', color: '#111827', backgroundColor: '#F9FAFB' },
-  inputDirty: { borderColor: '#F59E0B', backgroundColor: '#FFFBEB' },
-
-  saveBtn:         { backgroundColor: '#3B82F6', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 },
-  saveBtnDisabled: { backgroundColor: '#93C5FD' },
-  saveBtnText:     { color: '#fff', fontSize: 12, fontWeight: '700' },
-
-  centered:  { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  errorText: { color: '#EF4444', textAlign: 'center' },
+const look = StyleSheet.create({
+  group: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20, rowGap: 20 },
+  setting: { flexGrow: 1, flexShrink: 1, flexBasis: 270, flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  field: { flex: 1, minWidth: 0, gap: 6 },
+  /** Beside the field, not beside its name. */
+  save: { marginTop: 28 },
 });

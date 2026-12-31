@@ -96,7 +96,7 @@ describe('saveOwnPostToMemory — every media item, honestly counted', () => {
       .mockResolvedValueOnce(reply(503, { error: 'degraded_unavailable' }));
     const r = await saveOwnPostToMemory({ memoryId: MEM, postId: POST, mediaCount: 3 });
     expect(r).toEqual({ saved: 1, alreadyThere: 0, total: 3, refusal: 'unavailable' });
-    expect(describeSavePostReport(r, null)).toBe('1 of 3 saved to your Memory. The rest weren’t — try again.');
+    expect(describeSavePostReport(r, null)).toBe('1 of 3 saved to your Memory. The rest weren’t. Try again.');
   });
 
   it('a photo already in the Memory is counted as there, not as a failure', async () => {

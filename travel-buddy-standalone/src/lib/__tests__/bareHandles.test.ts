@@ -24,7 +24,10 @@ const HELPERS = new Set(['src/lib/displayIdentity.ts', 'src/lib/identityLine.ts'
 const REASONS: Record<string, string> = {
   "src/components/AvailabilityGrid.tsx a.name ?? a.handle": 'orders the rows, it is not shown',
   "src/components/AvailabilityGrid.tsx b.name ?? b.handle": 'orders the rows, it is not shown',
+  'src/components/interaction/PersonPassport.tsx handle': 'a prop: every page hands it over with its "@" (handleUnderName, secondaryIdentityText)',
   'src/components/privacy/PrivateProfileWall.tsx displayName ?? handle': 'only its first letter is shown, in the circle',
+  'src/components/profile/PersonRow.tsx handle': 'a prop: every list hands it over with its "@" (handleUnderName)',
+  'src/features/passport/pass.tsx handle': 'a prop: both passports hand it over with its "@"',
   'src/services/tagging.ts s.name ?? s.handle': 'the list of mentions shows "@handle" for every person who has one, not this name',
 };
 

@@ -10,8 +10,7 @@ import {
   type RoamWithdrawal,
 } from "../../services/roamOutings.ts"; import { receiptMessage } from "./receiptWords.ts";
 import { dayTime } from "../../lib/dateTime/dayTime.ts";
-import { SmallButton } from "../../components/ui/SmallButton.tsx";
-import { space } from "../../theme/tokens.ts";
+import { RoamButton, roam } from "./roamLook.tsx";
 
 const outcomes: Record<string, string> = {
   withdrawn: "Your request was withdrawn.",
@@ -37,7 +36,8 @@ const same = (a: RoamWithdrawal, b?: RoamWithdrawal | null) =>
 // changed trip). The person can still take back their own part. The wording is
 // the same for every cause, so it does not reveal a block. `own` is the request
 // on the outing that is open on this screen, which that list leaves out.
-export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
+// `onRead` hears every answer about that list, null when it could not be read. While it is `arriving`, a press withdraws nothing.
+export function WithdrawableRoam({ own, onRead, arriving }: { own?: OwnRequest | null; onRead?: (items: RoamWithdrawal[] | null) => void; arriving?: () => boolean }) {
   const [items, setItems] = useState<RoamWithdrawal[]>([]),
     [failed, setFailed] = useState(false),
     [busy, setBusy] = useState(false),
@@ -59,11 +59,14 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
       if (!alive.current || version.current !== turn) return;
       setItems(next.items);
       setFailed(false);
+      onRead?.(next.items);
       return next.items;
     } catch {
-      if (alive.current && version.current === turn) setFailed(true);
+      if (!alive.current || version.current !== turn) return;
+      setFailed(true);
+      onRead?.(null);
     }
-  }, []);
+  }, [onRead]);
   useEffect(() => {
     alive.current = true;
     const stop = watchRoamRecovery(() => {
@@ -104,7 +107,7 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
           { action: "withdraw", requestId: item.id },
         );
         outcome =
-          outcomes[receipt.outcome] ?? receiptMessage[receipt.outcome] ?? "The result was recorded.";
+          outcomes[receipt.outcome] ?? receiptMessage[receipt.outcome] ?? "The answer was recorded. What is still listed here can still be withdrawn.";
       }
       if (alive.current) setMessage(outcome);
     } catch (err) {
@@ -112,7 +115,7 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
       if (err instanceof RoamResultUnknown) setUnsure(item);
       else
         setMessage(
-          errorCopy(err, "Check again before retrying."),
+          errorCopy(err, "We could not confirm this. Check where it stands before you try again."),
         );
     } finally {
       if (alive.current) await load();
@@ -136,7 +139,9 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
   const button = (item: RoamWithdrawal) => {
     const when = dayTime(item.startsAt);
     return (
-      <SmallButton
+      <RoamButton
+        tone="paper"
+        wide
         key={item.kind + item.id}
         label={
           item.kind === "consent"
@@ -144,7 +149,7 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
             : `Withdraw this request · ${when}`
         }
         disabled={busy}
-        onPress={() => void run(() => withdraw(item))}
+        run={() => { if (!arriving?.()) void run(() => withdraw(item)); }}
       />
     );
   };
@@ -153,40 +158,44 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
     ...hidden.map((item) => item.kind),
   ]);
   return (
-    <View style={{ gap: space.sm }}>
+    <View style={roam.panel}>
       {own && button(own)}
       {/* The outing itself can still be open: sometimes only the trip changed. */}
-      {hidden.length > 0 && <Text>You can withdraw from these.</Text>}
+      {hidden.length > 0 && <Text style={roam.title}>You can withdraw from these.</Text>}
       {hidden.map(button)}
       {shown.size > 0 && (
-        <Text>
+        <Text style={roam.quiet}>
           {[...shown].map((kind) => effects[kind]).join(" ")} This does not
           confirm a refund or a cancelled payment.
         </Text>
       )}
       {failed && unsure?.kind !== "consent" && (
-        <SmallButton
+        <RoamButton
+          tone="paper"
+          wide
           label="Check for requests I can withdraw"
           disabled={busy}
-          onPress={() =>
+          run={() =>
             void run(async () => {
               await load();
             })
           }
         />
       )}
-      {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
+      {!!message && <Text style={roam.strong} accessibilityLiveRegion="polite">{message}</Text>}
       {!!unsure && (
-        <Text accessibilityLiveRegion="polite">
+        <Text style={roam.strong} accessibilityLiveRegion="polite">
           The answer was lost, so we do not know if this was withdrawn. Check
           before trying again.
         </Text>
       )}
       {unsure?.kind === "consent" && (
-        <SmallButton
+        <RoamButton
+          tone="paper"
+          wide
           label="Check if my approval was withdrawn"
           disabled={busy}
-          onPress={() => void run(() => check(unsure))}
+          run={() => void run(() => check(unsure))}
         />
       )}
     </View>

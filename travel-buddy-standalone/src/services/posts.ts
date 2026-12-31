@@ -690,7 +690,7 @@ export async function reportWrongPlace(
     }
     return { ok: true };
   } catch {
-    return { ok: false, message: 'Network error — please try again' };
+    return { ok: false, message: 'Network error. Please try again' };
   }
 }
 

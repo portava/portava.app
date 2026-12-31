@@ -114,7 +114,7 @@ describe('Gem detail: check-in without the exact place', () => {
     let answerNow!: (value: unknown) => void;
     mockGetGem.mockReturnValue(new Promise((resolve) => { answerNow = resolve; }));
     await fireEvent.press(button('Save'));
-    expect(screen.getByText('Quiet cove')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Quiet cove' })).toBeTruthy();
     await act(async () => { answerNow(answer({ sensitivityLevel: 'reveal_after_save' })); });
     expect(button('Check In')).toBeEnabled();
   });
@@ -123,7 +123,7 @@ describe('Gem detail: check-in without the exact place', () => {
     await open(hidden('reveal_after_save'));
     mockGetGem.mockRejectedValue(new Error('offline'));
     await act(async () => { fireEvent.press(button('Save')); });
-    expect(screen.getByText('Quiet cove')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Quiet cove' })).toBeTruthy();
     expect(button('Check In')).toBeDisabled();
   });
 });

@@ -292,7 +292,7 @@ test('a claim is said in words, never by its code', () => {
     return itemWords(mapTimeline(p).bands.typical.items[0]);
   };
   assert.equal(item({ label: 'Historical pattern · crowd.level', claimType: 'crowd.level', value: 'very_busy' })?.startsWith('Crowd: '), true);
-  assert.equal(item({ label: 'Historical pattern · queue.wait', claimType: 'queue.wait', value: { minMinutes: 5, maxMinutes: 15 } }), 'Queue: 5–15 min');
+  assert.equal(item({ label: 'Historical pattern · queue.wait', claimType: 'queue.wait', value: { minMinutes: 5, maxMinutes: 15 } }), 'Queue: 5 to 15 min');
   assert.equal(item({ label: 'Historical pattern · queue.wait', claimType: 'queue.wait', value: {} }), 'Queue');
   assert.equal(item({ label: 'An Thuong', claimType: null }), 'An Thuong');
 });

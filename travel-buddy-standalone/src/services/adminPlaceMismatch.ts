@@ -45,7 +45,7 @@ export async function listPlaceMismatchReports(
   const res = await adminGet<ListPlaceMismatchReportsResponse>(
     `/api/admin/place-mismatch-reports?${qs}`,
   );
-  if (!res.ok) throw new Error(res.error);
+  if (!res.ok) throw Object.assign(new Error(res.error), { temporary: res.temporary });
   return res.data;
 }
 

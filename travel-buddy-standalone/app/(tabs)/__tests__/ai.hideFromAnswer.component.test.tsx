@@ -127,9 +127,9 @@ it('an event: its topic; an answer that has no card left keeps its text and no e
 it('no heading of a map without rows', async () => {
   await open();
   await ask([{ type: 'map', places: [BAR] }]);
-  expect(screen.getByText('ON THE MAP')).toBeTruthy();
+  expect(screen.getByText('On the map')).toBeTruthy();
   await choose('Da Mario', 'Hide this category (bar)');
-  await waitFor(() => expect(screen.queryByText('ON THE MAP')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('On the map')).toBeNull());
 });
 
 it('a choice that could not be saved: the card is back', async () => {

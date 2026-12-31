@@ -17,7 +17,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CalendarDays, MapPin, Navigation, Route as RouteIcon } from 'lucide-react-native';
-import { color, icon as iconToken, radius, space, type as t } from '../../../theme/tokens.ts';
+import { icon as iconToken } from '../../../theme/tokens.ts';
+import { useTelegraphTheme, type TelegraphPalette } from '../../../features/telegraph/theme/telegraphTheme.ts';
+import { pressedLook, say } from '../../../features/telegraph/ui/look.ts';
 import { useMeetAtActions } from './useMeetAtActions.ts';
 import type { MeetAtCandidate, MeetAtShare, MeetAtSharedObject, TelegraphLocationDraft } from './telegraphMeetAt.ts';
 import { expoDeviceLocator, type DeviceLocator, type LocationPermission } from './deviceLocator.ts';
@@ -39,6 +41,7 @@ export interface MeetAtActionBarProps {
 const ICONS: Record<MeetAtShare, typeof MapPin> = { meeting_point: MapPin, trip_stop: RouteIcon, current_place: Navigation, event: CalendarDays };
 
 export function MeetAtActionBar({ draft, allowed, onPick, locator = expoDeviceLocator, onShareObject }: MeetAtActionBarProps) {
+  const { palette, styles } = useTelegraphTheme(makeStyles);
   const { state, retry } = useMeetAtActions(allowed ? draft : '');
   const [permission, setPermission] = useState<LocationPermission | 'unknown'>('unknown');
   const [locating, setLocating] = useState(false);
@@ -101,8 +104,8 @@ export function MeetAtActionBar({ draft, allowed, onPick, locator = expoDeviceLo
     <View style={styles.wrap} testID="meet-at-bar">
       {state.phase === 'loading' ? (
         <View style={styles.row} testID="meet-at-loading">
-          <ActivityIndicator size="small" color={color.mute} />
-          <Text style={styles.note}>Finding places to meet…</Text>
+          <ActivityIndicator size="small" color={palette.recvText} />
+          <Text style={styles.hint}>Finding places to meet…</Text>
         </View>
       ) : null}
       {state.phase === 'error' ? (
@@ -126,20 +129,20 @@ export function MeetAtActionBar({ draft, allowed, onPick, locator = expoDeviceLo
                   accessibilityState={{ disabled: !c.eligible || busy, busy }}
                   accessibilityLabel={c.label}
                   accessibilityHint={c.eligible ? undefined : c.ineligibleReason ?? undefined}
-                  style={[styles.chip, !c.eligible && styles.chipOff]}
+                  style={({ pressed }) => [styles.chip, pressed && pressedLook]}
                   testID={`meet-at-${c.id}`}
                 >
-                  {busy ? <ActivityIndicator size="small" color={color.deep} /> : <Icon size={iconToken.s14} color={c.eligible ? color.deep : color.mute} />}
+                  {busy ? <ActivityIndicator size="small" color={palette.recvText} /> : <Icon size={iconToken.s18} strokeWidth={2.3} color={c.eligible ? palette.recvText : palette.mute} />}
                   <Text style={[styles.chipText, !c.eligible && styles.chipTextOff]} numberOfLines={1}>{c.label}</Text>
                 </Pressable>
               );
             })}
           </ScrollView>
           {ineligible.map((c) => (
-            <Text key={`why-${c.id}`} style={styles.note} testID={`meet-at-why-${c.share}`}>{c.ineligibleReason}</Text>
+            <Text key={`why-${c.id}`} style={styles.hint} testID={`meet-at-why-${c.share}`}>{c.ineligibleReason}</Text>
           ))}
           {state.partial ? (
-            <Text style={styles.note} testID="meet-at-partial">Some suggestions couldn’t be loaded.</Text>
+            <Text style={styles.hint} testID="meet-at-partial">Some suggestions couldn’t be loaded.</Text>
           ) : null}
           {hereError ? <Text style={styles.bad} accessibilityRole="alert" testID="meet-at-here-error">{hereError}</Text> : null}
         </>
@@ -148,26 +151,14 @@ export function MeetAtActionBar({ draft, allowed, onPick, locator = expoDeviceLo
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: { paddingHorizontal: space.md, paddingTop: space.xs, gap: space.xs },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  chips: { gap: space.sm, paddingVertical: space.xs },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.deep,
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    backgroundColor: color.paperRaised,
-    maxWidth: 260,
-  },
-  chipOff: { borderColor: color.haze },
-  chipText: { ...t.small, color: color.deep, fontWeight: '600' },
-  chipTextOff: { color: color.mute },
-  note: { ...t.small, color: color.mute },
-  bad: { ...t.small, color: color.ink, fontWeight: '600', flexShrink: 1 },
-  link: { ...t.small, color: color.deep, fontWeight: '700' },
+const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
+  wrap: { paddingHorizontal: 12, paddingTop: 8, gap: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
+  chips: { gap: 8, paddingVertical: 4 },
+  chip: { minHeight: 44, borderRadius: 22, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, backgroundColor: p.soft, maxWidth: 280 },
+  chipText: { ...say.button, color: p.recvText, flexShrink: 1 },
+  chipTextOff: { color: p.mute, fontWeight: '600' },
+  hint: { ...say.body, fontSize: 14, lineHeight: 19, color: p.mute },
+  bad: { ...say.body, fontSize: 14, lineHeight: 19, fontWeight: '600', color: p.recvText, flexShrink: 1 },
+  link: { ...say.button, color: p.recvText, textDecorationLine: 'underline' },
 });

@@ -19,7 +19,7 @@ const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
 const { Map, Camera, GeoJSONSource, Layer } = _ml as typeof import('@maplibre/maplibre-react-native');
 import { MapPin, Maximize2 } from 'lucide-react-native';
-import { color, radius, space, type as t, avatar } from '../../theme/tokens.ts';
+import { avatar, color } from '../../theme/tokens.ts'; import { brand, corner } from '../../theme/brand.ts'; import { circle, EDGE } from './circleLook.ts';
 
 import { MAP_STYLE_URL } from '../../constants/mapStyle.ts';
 import { SpokenMarker } from '../map/SpokenMarker.tsx';
@@ -49,8 +49,8 @@ export function CircleMapSection({ members, meetingPoint, meetingPointLabel }: P
 
   if (!hasData) {
     return (
-      <View style={s.banner}>
-        <MapPin size={14} color={color.mute} />
+      <View style={[circle.strip, s.banner]}>
+        <MapPin size={20} strokeWidth={2.2} color={brand.ink} />
         <Text style={s.bannerText}>
           {meetingPointLabel
             ? `Meeting point: ${meetingPointLabel}`
@@ -91,11 +91,10 @@ export function CircleMapSection({ members, meetingPoint, meetingPointLabel }: P
     <View style={s.mapSurface}>
       {/* Full-screen map button */}
       <Pressable accessibilityRole="button"
-        style={s.fullMapBtn}
+        style={({ pressed }) => [s.fullMapBtn, pressed && circle.pressed]}
         onPress={() => router.push('/map?entityTypes=friends&mode=circle&entry=circle' as any)}
-        hitSlop={4}
       >
-        <Maximize2 size={12} color="#fff" />
+        <Maximize2 size={17} strokeWidth={2.4} color={brand.ink} />
         <Text style={s.fullMapBtnText}>Full map</Text>
       </Pressable>
       <Map style={{ flex: 1 }} mapStyle={MAP_STYLE} logo={false} attributionPosition={{ bottom: 4, right: 4 }}>
@@ -108,8 +107,8 @@ export function CircleMapSection({ members, meetingPoint, meetingPointLabel }: P
               type="circle"
               paint={{
                 'circle-radius': 10,
-                'circle-color': '#2E7D32',
-                'circle-stroke-width': 2,
+                'circle-color': color.deep, // the teal of who is there now, as in the list
+                'circle-stroke-width': 3,
                 'circle-stroke-color': '#fff',
               }}
             />
@@ -123,8 +122,8 @@ export function CircleMapSection({ members, meetingPoint, meetingPointLabel }: P
               type="circle"
               paint={{
                 'circle-radius': 10,
-                'circle-color': '#BDBDBD',
-                'circle-stroke-width': 2,
+                'circle-color': '#9A9BA3',
+                'circle-stroke-width': 3,
                 'circle-stroke-color': '#fff',
                 'circle-opacity': 0.6,
               }}
@@ -135,7 +134,7 @@ export function CircleMapSection({ members, meetingPoint, meetingPointLabel }: P
         {meetingPoint && (
           <SpokenMarker name={pointName} lngLat={[meetingPoint.lng, meetingPoint.lat]}>
             <View accessible accessibilityLabel={pointName} style={s.mpMarker}>
-              <MapPin size={14} color="#fff" />
+              <MapPin size={20} strokeWidth={2.4} color={brand.paper} />
             </View>
           </SpokenMarker>
         )}
@@ -145,47 +144,22 @@ export function CircleMapSection({ members, meetingPoint, meetingPointLabel }: P
 }
 
 const s = StyleSheet.create({
-  mapSurface: {
-    height: 180,
-    borderRadius: radius.md,
-    overflow: 'hidden',
-    marginHorizontal: 16,
-  },
+  mapSurface: { height: 240, borderRadius: corner.card, overflow: 'hidden', marginHorizontal: EDGE, backgroundColor: brand.soft },
   fullMapBtn: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    zIndex: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(10,61,74,0.82)',
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    position: 'absolute', top: 12, right: 12, zIndex: 20, minHeight: 44, borderRadius: 22,
+    flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 16, backgroundColor: brand.paper,
+    shadowColor: '#141416', shadowOpacity: 0.14, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 3,
   },
-  fullMapBtnText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#fff',
-  },
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: color.haze,
-    borderRadius: radius.md,
-    padding: 12,
-    marginHorizontal: 16,
-  },
-  bannerText: { ...t.small, color: color.mute, flex: 1 },
+  fullMapBtnText: circle.quietActText,
+  banner: { paddingRight: 16 },
+  bannerText: { ...circle.small, color: brand.ink, flex: 1 },
   mpMarker: {
-    width: avatar.s32, height: avatar.s32,
-    borderRadius: avatar.s32 / 2,
-    backgroundColor: '#F57F17',
+    width: avatar.s40, height: avatar.s40,
+    borderRadius: avatar.s40 / 2,
+    backgroundColor: brand.ink,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#fff',
+    borderWidth: 3,
+    borderColor: brand.paper,
   },
 });

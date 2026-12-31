@@ -248,7 +248,7 @@ describe('TripWishlistPicker — error state', () => {
     jest.clearAllMocks();
   });
 
-  it('shows "Couldn\'t save — tap to retry" when toggleSave rejects', async () => {
+  it('shows "Couldn\'t save. Tap to try again." when toggleSave rejects', async () => {
     mockListMyTrips.mockResolvedValue([TRIP_A]);
     mockGetSavedListIds.mockResolvedValue(new Set());
     mockToggleSave.mockRejectedValue(new Error('network error'));
@@ -259,7 +259,7 @@ describe('TripWishlistPicker — error state', () => {
     await fireEvent.press(getByText('Paris Adventure'));
 
     await waitFor(() => {
-      expect(getByText("Couldn't save — tap to retry")).toBeTruthy();
+      expect(getByText("Couldn't save. Tap to try again.")).toBeTruthy();
     });
   });
 
@@ -274,11 +274,11 @@ describe('TripWishlistPicker — error state', () => {
     await waitFor(() => getByText('Paris Adventure'));
 
     await fireEvent.press(getByText('Paris Adventure'));
-    await waitFor(() => getByText("Couldn't save — tap to retry"));
+    await waitFor(() => getByText("Couldn't save. Tap to try again."));
 
     await fireEvent.press(getByText('Paris Adventure'));
     await waitFor(() => {
-      expect(queryByText("Couldn't save — tap to retry")).toBeNull();
+      expect(queryByText("Couldn't save. Tap to try again.")).toBeNull();
     });
   });
 

@@ -58,8 +58,8 @@ describe('LayoverMutualDiscoveryCard — L130 per-pair mutual consent', () => {
   it('3. asking sends ONE handle and shows the server\'s words — and there is no list of requests you sent', async () => {
     serve((url, init) => init?.method === 'POST' ? json(200, { ok: true, sent: true, message: 'If they are on a layover here and share their city, they will see your request. You will see each other only if they accept.' }) : json(200, SHARING));
     await render(<LayoverMutualDiscoveryCard sessionId="s1" />);
-    await waitFor(() => expect(screen.getByLabelText("Traveller's handle")).toBeTruthy());
-    await fireEvent.changeText(screen.getByLabelText("Traveller's handle"), '@ana_01');
+    await waitFor(() => expect(screen.getByLabelText("Traveler's handle")).toBeTruthy());
+    await fireEvent.changeText(screen.getByLabelText("Traveler's handle"), '@ana_01');
     await fireEvent.press(screen.getByLabelText('Ask to see each other'));
     await waitFor(() => expect(screen.getByTestId('layover-mutual-discovery-notice')).toBeTruthy());
     const post = calls.find((c) => c.method === 'POST');

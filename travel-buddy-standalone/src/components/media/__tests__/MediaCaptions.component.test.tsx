@@ -1,16 +1,17 @@
 import React from 'react';
-import { Text } from 'react-native';
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react-native';
 import { TimedCaptionOverlay } from '../TimedCaptionOverlay.tsx';
 import { MediaCaptionControls } from '../MediaCaptionControls.tsx';
 import { CaptionAuthoringSheet } from '../CaptionAuthoringSheet.tsx';
 import { SharedVideoPlayer } from '../../ui/SharedVideoPlayer.tsx';
-import { WatchVideoCell } from '../WatchVideoCell.tsx';
+import { WatchVideoCell } from '../WatchVideoCell.tsx'; import { WatchControls } from '../WatchVideoControls.tsx';
 import * as captions from '../../../services/media/captions.ts';
 
 let mockEnabled = true;
 let mockViewer: string | null = 'owner';
 let mockPlayback: (status: any) => void;
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }) }));
 jest.mock('../../../context/FeatureFlagsContext.tsx', () => ({ ...jest.requireActual('../../../context/FeatureFlagsContext.tsx'), useFeatureFlags: () => ({ isEnabled: () => mockEnabled }) }));
 jest.mock('../../../context/SessionContext.tsx', () => ({ ...jest.requireActual('../../../context/SessionContext.tsx'), useSession: () => ({ userId: mockViewer }) }));
 jest.mock('../../../services/media/captions.ts', () => ({ ...jest.requireActual('../../../services/media/captions.ts'), resolveCaptionSource: jest.fn(), readCaptionTrack: jest.fn(), saveCaptionTrack: jest.fn(), deleteCaptionTrack: jest.fn(), readCaptionDraft: jest.fn(), publishCaptionDraft: jest.fn(), getCaptionAsrStatus: jest.fn(), revokeCaptionAsr: jest.fn() }));
@@ -61,6 +62,17 @@ it('renders start-inclusive/end-exclusive cues, overlapping text, backward seek 
   expect(screen.getByText('First cue\nOverlap')).toBeTruthy();
   await mounted.rerender(<TimedCaptionOverlay cues={cues} status={{ isLoaded: false }} />);
   expect(screen.queryByTestId('timed-caption')).toBeNull();
+});
+
+it('stands low over the video in every other player, and where it is put on Watch', async () => {
+  const at = { isLoaded: true, positionMillis: 500 }, panel = () => screen.getByTestId('timed-caption').parent!;
+  const mounted = await render(<View testID="player"><TimedCaptionOverlay cues={cues} status={at} /></View>);
+  expect(StyleSheet.flatten(panel().parent!.props.style)).toMatchObject({ position: 'absolute', bottom: 76 });
+  await mounted.rerender(<View testID="player"><TimedCaptionOverlay cues={cues} status={at} placed /></View>);
+  expect(panel().parent!.props.testID).toBe('player');
+  expect(StyleSheet.flatten(panel().props.style)).not.toHaveProperty('position');
+  // It is never cut: somebody who reads it needs all of it.
+  expect(screen.getByTestId('timed-caption').props.numberOfLines).toBeUndefined();
 });
 
 it('keeps paused captions at reported position instead of advancing with wall clock', async () => {
@@ -160,7 +172,7 @@ it('keeps draft review intent when recovering a failed draft read', async () => 
   await render(<MediaCaptionControls source="video" status={null} />);
   await fireEvent.press(await screen.findByLabelText('Review generated caption draft'));
   await fireEvent.press(await screen.findByLabelText('Retry captions'));
-  await screen.findByText('AI transcription — review every cue before publishing. Language and speech accuracy are not guaranteed.');
+  await screen.findByText('AI transcription: review every cue before publishing. Language and speech accuracy are not guaranteed.');
   expect(captions.readCaptionDraft).toHaveBeenCalledTimes(2);
   expect(captions.readCaptionTrack).not.toHaveBeenCalled();
 });
@@ -231,7 +243,7 @@ for (const player of ['shared', 'watch']) {
 it('ASR review requires the creator to confirm consent before publishing the edited draft', async () => {
   await render(<MediaCaptionControls source="video" status={null} />);
   await fireEvent.press(await screen.findByLabelText('Review generated caption draft'));
-  await screen.findByText('AI transcription — review every cue before publishing. Language and speech accuracy are not guaranteed.');
+  await screen.findByText('AI transcription: review every cue before publishing. Language and speech accuracy are not guaranteed.');
   await fireEvent.changeText(screen.getByLabelText('WebVTT timed captions'), 'Reviewed WebVTT');
   await fireEvent.press(screen.getByLabelText('Save timed captions'));
   expect(captions.publishCaptionDraft).not.toHaveBeenCalled();
@@ -248,6 +260,15 @@ it('caption language control requests a distinct track without mutating the orig
   await fireEvent.press(await screen.findByLabelText('Caption language: en. Change language'));
   await waitFor(() => expect(captions.readCaptionTrack).toHaveBeenLastCalledWith(source, expect.anything(), 'fr'));
   expect(captions.saveCaptionTrack).not.toHaveBeenCalled();
+});
+
+it('on Watch the language of the captions is said by its name, and by its code where the app has no name for it', async () => {
+  jest.mocked(captions.readCaptionTrack).mockImplementation(async (_source, _signal, language) => ({ ...result, language: language ?? 'ja', availableLanguages: ['ja', 'pt-BR'] }));
+  await render(<><MediaCaptionControls source="video" watch="v1" status={{ isLoaded: true, positionMillis: 500 }} /><WatchControls id="v1" own={false} /></>);
+  await fireEvent.press(await screen.findByLabelText('Show timed captions'));
+  expect(await screen.findByText('Language: Japanese')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Caption language: Japanese. Change language'));
+  expect(await screen.findByText('Language: pt-BR')).toBeTruthy();
 });
 
 it('expired authorization clears cues before an unresolved refresh', async () => {
@@ -344,4 +365,54 @@ it('offers no captions for a video that is still only on this phone, and does no
   await render(<MediaCaptionControls source="file:///var/mobile/ImagePicker/private.mov" status={null} />);
   expect(screen.queryByRole('button')).toBeNull();
   expect(captions.resolveCaptionSource).not.toHaveBeenCalled();
+});
+
+it('in a stopped player neither the buttons nor the promise about AI captions lie on the play sign, and a press goes through the words', async () => {
+  jest.mocked(captions.readCaptionTrack).mockResolvedValue({ ...result, aiLabel: 'Generated captions, not checked by a person', availableLanguages: ['en', 'ja'], language: 'en' });
+  await render(<View testID="page"><SharedVideoPlayer uri="https://media.test/one.mp4" captionSource="one" /></View>);
+  const size = (node: any, width: number, height: number) => fireEvent(node, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width, height } } });
+  let player: any = screen.getByTestId('video-play-sign'); while (player.parent && player.parent.props.testID !== 'page') player = player.parent;
+  await size(player, 320, 400);
+  await act(async () => mockPlayback({ isLoaded: true, positionMillis: 500, isPlaying: false }));
+  const top = () => { const { top: at, height } = StyleSheet.flatten(screen.getByTestId('video-play-sign').props.style); return { from: at, to: at + height }; };
+  expect(top()).toEqual({ from: 172, to: 228 });
+  await fireEvent.press(await screen.findByLabelText('Show timed captions'));
+  const note = await screen.findByText('Generated captions, not checked by a person');
+  // The buttons are one row at the top, also the five of the owner. The note lies under it and takes no touch.
+  const row = screen.getByTestId('player-caption-row');
+  expect(row.props.horizontal).toBe(true);
+  for (const name of ['Hide timed captions', 'Edit timed captions', 'Manage subtitle translation']) expect(within(row).getByLabelText(name)).toBeTruthy();
+  expect(within(row).queryByText('Generated captions, not checked by a person')).toBeNull();
+  const words = note.parent!;
+  expect(words.props.pointerEvents).toBe('none');
+  await size(row, 246, 44); await size(words, 296, 60); await size(screen.getByTestId('timed-caption').parent!.parent!, 288, 84);
+  const from = StyleSheet.flatten(words.parent!.props.style).top;
+  expect(top().from).toBeGreaterThanOrEqual(from + 60);
+  expect(top().to).toBeLessThanOrEqual(400 - 76 - 84);
+});
+
+it('in a low player, such as a wide video on the Wall, the promise about AI captions is smaller, so that all of it is seen, and leaves the button for the sound free', async () => {
+  jest.mocked(captions.readCaptionTrack).mockResolvedValue({ ...result, aiLabel: 'Generated captions, not checked by a person' });
+  await render(<SharedVideoPlayer uri="https://media.test/one.mp4" captionSource="one" />);
+  await fireEvent.press(await screen.findByLabelText('Show timed captions'));
+  const look = () => { const note = screen.getByText('Generated captions, not checked by a person'), box = note.parent!.parent!; return { box, size: StyleSheet.flatten(note.props.style), at: StyleSheet.flatten(box.props.style) }; };
+  await screen.findByText('Generated captions, not checked by a person');
+  const room = (height: number) => fireEvent(look().box, 'layout', { nativeEvent: { layout: { x: 12, y: 114, width: 264, height } } });
+  await room(286); // a post
+  expect(look().size.fontSize).toBe(15);
+  await room(162 - 114); // the Wall, 320 wide
+  const { size, at } = look();
+  expect(at.top + 2 * size.lineHeight + 2 * size.paddingVertical).toBeLessThanOrEqual(162);
+  expect(at.right).toBeGreaterThanOrEqual(42);
+  expect(at.bottom).toBe(0);
+});
+
+it('when the captions fail, "Retry captions" is the second button of the row, also for the owner, whose tools fill the rest of it', async () => {
+  jest.mocked(captions.readCaptionTrack).mockRejectedValueOnce(new Error('offline'));
+  await render(<SharedVideoPlayer uri="https://media.test/one.mp4" captionSource="one" />);
+  await fireEvent.press(await screen.findByLabelText('Show timed captions'));
+  await screen.findByLabelText('Retry captions');
+  const names = within(screen.getByTestId('player-caption-row')).getAllByRole('button').map(button => button.props.accessibilityLabel);
+  expect(names.slice(0, 3)).toEqual(['Hide timed captions', 'Retry captions', 'Edit timed captions']);
+  expect(names).toHaveLength(6);
 });

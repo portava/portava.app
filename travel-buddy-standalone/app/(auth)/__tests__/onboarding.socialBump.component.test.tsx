@@ -12,6 +12,7 @@ jest.mock('../../../src/context/SessionContext.tsx', () => ({ useSession: () => 
 
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AccessibilityInfo } from 'react-native';
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
 
@@ -50,7 +51,7 @@ jest.mock('../../../src/services/profilePatchBuilder', () => ({
 // NOTE: intentionally exhaustive — buildOnboardingSaveAlert is a pure mapper;
 // the real module has no side-effects but requires full profile type imports.
 jest.mock('../../../src/services/profileSaveFlow', () => ({
-  buildOnboardingSaveAlert: jest.fn(() => ({ title: 'Error', message: 'Try again.' })),
+  buildOnboardingSaveAlert: jest.fn(() => ({ title: 'There was a problem', message: 'Try again.' })),
 }));
 
 // NOTE: intentionally exhaustive — getCurrentGps / reverseGeocodeToPlace are
@@ -92,6 +93,7 @@ jest.mock('../../../src/hooks/useSocialVersion', () => ({
 // ── Test ──────────────────────────────────────────────────────────────────────
 
 import Onboarding from '../onboarding';
+import { moveTo, photoIsThere } from './photoGoesUp.ts';
 
 async function reachHomeCity() {
   require('../../../src/services/profile').getMyProfile.mockResolvedValueOnce({
@@ -164,6 +166,75 @@ it('lets a signed-in traveler advance after the availability check accepts their
   expect(await screen.findByText('Date of birth *')).toBeTruthy();
 });
 
+it('brings the refusal of a taken username into sight, and leaves the page alone before that', async () => {
+  const { ScrollView } = require('react-native');
+  const toEnd = jest.spyOn(ScrollView.prototype, 'scrollToEnd').mockImplementation(() => {});
+  require('../../../src/services/profile').checkUsername.mockResolvedValueOnce({ available: false });
+  try {
+    await render(<Onboarding />);
+    const field = await screen.findByPlaceholderText('@yourhandle');
+    await fireEvent(field, 'focus');
+    expect(toEnd).not.toHaveBeenCalled();
+    await fireEvent.changeText(field, 'takenname');
+    expect(await screen.findByText('Username not available')).toBeTruthy();
+    expect(toEnd).toHaveBeenCalled();
+  } finally {
+    toEnd.mockRestore();
+  }
+});
+
+it('does so too when the field was left before the answer came, but never under somebody who types the name', async () => {
+  const { ScrollView } = require('react-native');
+  const toEnd = jest.spyOn(ScrollView.prototype, 'scrollToEnd').mockImplementation(() => {});
+  require('../../../src/services/profile').checkUsername.mockResolvedValueOnce({ available: false });
+  try {
+    await render(<Onboarding />);
+    const field = await screen.findByPlaceholderText('@yourhandle'), name = screen.getByTestId('display-name-input');
+    await fireEvent(field, 'focus');
+    await fireEvent.changeText(field, 'takenname');
+    await fireEvent(field, 'blur');
+    await fireEvent(name, 'focus');
+    expect(await screen.findByText('Username not available')).toBeTruthy();
+    expect(toEnd).not.toHaveBeenCalled();
+    await fireEvent(name, 'blur');
+    expect(toEnd).toHaveBeenCalledTimes(1);
+  } finally {
+    toEnd.mockRestore();
+  }
+});
+
+it('says a refused username at once, each time it is refused, and nothing while a name is being typed', async () => {
+  const say = jest.mocked(AccessibilityInfo.announceForAccessibility).mockClear();
+  const check = require('../../../src/services/profile').checkUsername;
+  check.mockResolvedValueOnce({ available: false }).mockResolvedValueOnce({ available: false });
+  try {
+    await render(<Onboarding />);
+    const field = await screen.findByPlaceholderText('@yourhandle');
+    await fireEvent(field, 'focus');
+    await fireEvent.changeText(field, 'ta');
+    expect(screen.getByText('At least 3 characters required')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(say).not.toHaveBeenCalled();
+    await fireEvent(field, 'blur');
+    expect(screen.getByRole('alert')).toHaveTextContent('At least 3 characters required');
+    expect(say.mock.calls).toEqual([['At least 3 characters required']]);
+    say.mockClear();
+    await fireEvent(field, 'focus');
+    await fireEvent.changeText(field, 'takenname');
+    expect(say).not.toHaveBeenCalled();
+    const first = await screen.findByRole('alert');
+    expect(first.props).toMatchObject({ children: 'Username not available', accessibilityLiveRegion: 'polite' });
+    expect(say.mock.calls).toEqual([['Username not available']]);
+    await fireEvent.changeText(field, 'takentoo');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await screen.findByRole('alert');
+    expect(say).toHaveBeenCalledTimes(2);
+    await fireEvent.changeText(field, 'freename');
+    await screen.findByText('Username available');
+    expect(say).toHaveBeenCalledTimes(2);
+  } finally { say.mockClear(); check.mockReset().mockResolvedValue({ available: true }); }
+});
+
 it('waits for session restoration and sends signed-out users to sign-in before reading their profile', async () => {
   const router = require('expo-router').router;
   const profile = require('../../../src/services/profile').getMyProfile;
@@ -205,4 +276,17 @@ it('announces the restored travel style and every selected interest after edits'
   await fireEvent.press(option('beach', true));
   expect(option('beach', false)).toBeTruthy();
   expect(option('food', true)).toBeTruthy();
+});
+
+it('puts paper and a dark clock over the form once the photograph has gone up, and a light one over the next', async () => {
+  const ui = await render(<Onboarding />);
+  await fireEvent.changeText(await screen.findByTestId('display-name-input'), 'Traveler');
+  await fireEvent.changeText(screen.getByTestId('onboarding-username-input'), 'traveler');
+  await screen.findByText('Username available');
+  await photoIsThere(ui);
+  await moveTo(screen.getByTestId('display-name-input'), 301);
+  expect(screen.getByTestId('clock-ground')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Next')); // the next page starts at its top, and no list says so
+  expect(screen.getByText('Step 2 of 5')).toBeTruthy();
+  expect(screen.queryByTestId('clock-ground')).toBeNull();
 });

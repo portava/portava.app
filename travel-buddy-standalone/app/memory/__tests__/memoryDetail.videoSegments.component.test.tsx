@@ -99,10 +99,10 @@ it('reaches list/add/play/remove from the existing owner Memory, with one origin
   await fireEvent.press(screen.getByLabelText('Save video segment')); await ready();
   expect(mockCreate).toHaveBeenCalledWith({ ownerId, memoryId, itemId }, source,
     expect.objectContaining({ startMs: 1000, endMs: 4000, label: 'Harbour' }), expect.any(AbortSignal));
-  await fireEvent.press(screen.getByLabelText('Play segment Harbour 1–4')); await ready();
+  await fireEvent.press(screen.getByLabelText('Play segment Harbour 1 to 4')); await ready();
   expect(mockSeek).toHaveBeenCalledWith(1000, { toleranceMillisBefore: 0, toleranceMillisAfter: 0 });
   expect(mockPlay).toHaveBeenCalledTimes(1);
-  await fireEvent.press(screen.getByLabelText('Remove segment Harbour 1–4')); await ready();
+  await fireEvent.press(screen.getByLabelText('Remove segment Harbour 1 to 4')); await ready();
   expect(screen.queryByText('Harbour')).toBeNull();
   expect(mockDelete).toHaveBeenCalled();
   expect(screen.getAllByTestId('original-video')).toHaveLength(1);

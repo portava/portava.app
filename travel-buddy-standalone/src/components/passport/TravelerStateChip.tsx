@@ -39,6 +39,7 @@ import {
   type TravelerStateTone,
 } from '../../lib/travelerState.ts';
 import { trackAvailabilityExpired } from '../../features/passport/passportTelemetry.ts';
+import { brand } from '../../theme/brand.ts';
 import { dot, icon as iconSize } from '../../theme/tokens.ts';
 
 const GLYPH: Record<TravelerStateKind, React.ComponentType<{ size: number; color: string; strokeWidth?: number }>> = {
@@ -51,10 +52,11 @@ const GLYPH: Record<TravelerStateKind, React.ComponentType<{ size: number; color
   unavailable: MoonStar,
 };
 
-const TONES: Record<TravelerStateTone, { bg: string; border: string; text: string; dot: string }> = {
-  positive: { bg: '#F0FAF4', border: 'rgba(34,197,94,0.35)', text: '#166534', dot: '#22C55E' },
-  social:   { bg: '#EEF6FA', border: 'rgba(14,116,144,0.35)', text: '#155E75', dot: '#0E7490' },
-  muted:    { bg: '#F3F1EC', border: 'rgba(28,28,26,0.12)', text: '#6B6257', dot: '#9C9285' },
+/** The state is told by its words, its glyph and this dot. The pill itself is ink for every state. */
+const TONES: Record<TravelerStateTone, string> = {
+  positive: '#22C55E',
+  social: '#45B8CC', // blue-teal is the color of availability and of being out with others; the lightness is for the ink pill (7.6)
+  muted: brand.onInk,
 };
 
 /**
@@ -122,7 +124,7 @@ export function TravelerStateChip({ state, onPress, testID, now }: TravelerState
 
   return (
     <Pressable
-      style={[s.chip, { backgroundColor: tone.bg, borderColor: tone.border }]}
+      style={s.chip}
       onPress={onPress}
       disabled={!onPress}
       hitSlop={6}
@@ -131,9 +133,9 @@ export function TravelerStateChip({ state, onPress, testID, now }: TravelerState
       accessibilityLabel={`Current state: ${current.label}`}
       testID={testID ?? 'traveler-state-chip'}
     >
-      <View style={[s.dot, { backgroundColor: tone.dot }]} />
-      <Glyph size={iconSize.s14} color={tone.text} strokeWidth={2} />
-      <Text style={[s.label, { color: tone.text }]} numberOfLines={1} testID="traveler-state-label">
+      <View style={[s.dot, { backgroundColor: tone }]} />
+      <Glyph size={iconSize.s16} color={brand.paper} strokeWidth={2.2} />
+      <Text style={s.label} numberOfLines={2} testID="traveler-state-label">
         {current.label}
       </Text>
     </Pressable>
@@ -145,22 +147,25 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    maxWidth: '100%',
+    gap: 8,
+    minHeight: 34,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
     borderRadius: 999,
-    borderWidth: 1,
-    marginTop: 4,
+    backgroundColor: brand.ink,
   },
   dot: {
-    width: dot.s7,
-    height: dot.s7,
-    borderRadius: dot.s7 / 2,
+    width: dot.s8,
+    height: dot.s8,
+    borderRadius: dot.s8 / 2,
   },
   label: {
-    fontSize: 12,
+    fontSize: 14,
+    lineHeight: 18,
     fontWeight: '700',
-    letterSpacing: 0.1,
+    letterSpacing: -0.2,
+    color: brand.paper,
     flexShrink: 1,
   },
 });

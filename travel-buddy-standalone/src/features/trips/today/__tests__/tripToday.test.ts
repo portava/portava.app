@@ -99,8 +99,31 @@ describe('the five answers, in §11.2\'s order', () => {
     }) as any);
     assert.equal(a[0]!.answer, 'Louvre at Paris');
     assert.equal(a[1]!.answer, 'Nothing with a fixed time comes next.');
-    assert.equal(a[3]!.answer, 'No open slot between fixed times right now.');
+    assert.equal(a[3]!.answer, 'No free time was found between your fixed plans.');
     assert.equal(a[4]!.answer, 'Something on this trip needs a look. 1 thing needs a decision.');
+  });
+  it('repeating plans that could not be read are no answer: what comes next and the free time are then not known', () => {
+    const said = (status?: string) => {
+      const a = mod.todayAnswers(today({ nextCommitment: null, freeWindows: [], ...(status ? { routineSource: { status, reason: status === 'ok' ? null : 'why' } } : {}) }) as any);
+      return [a[1]!.answer, a[3]!.answer];
+    };
+    const nothing = 'Nothing with a fixed time comes next.', unknown = 'We cannot say when you are free, because we could not check all repeating plans of this trip.';
+    assert.deepEqual(said('unread'), ['We cannot say what comes next, because we could not check the repeating plans of this trip.', unknown]);
+    assert.deepEqual(said('no_source'), [nothing, unknown]); // no repeating plan can be kept there, and the free time is still held back
+    for (const status of ['ok', undefined]) assert.deepEqual(said(status), [nothing, 'No free time was found between your fixed plans.']);
+    const w = mod.todayAnswers(today({ timezone: 'UTC', routineSource: { status: 'unread', reason: 'why' } }) as any, NOW);
+    assert.match(w[1]!.answer, /^An event, be there by .* Something else may come before it, because we could not check the repeating plans of this trip\.$/); assert.match(w[3]!.answer, /^Free time: /); // what was read is said
+  });
+  it('"free time" and "nothing is planned" are not claimed while the repeating plans could not be read', () => {
+    const said = (phase: string, status?: string) => { const t = today({ currentPlan: null, nowState: { phase, reason: 'r', primaryFocus: null }, ...(status ? { routineSource: { status, reason: null } } : {}) }) as any; return `${mod.todayHeadline(t)}. ${mod.todayWhy(t)}`; };
+    for (const phase of ['FREE_TIME', 'REST']) {
+      assert.match(said(phase, 'unread'), /There may be one, because we could not check the repeating plans of this trip\.$/);
+      assert.doesNotMatch(said(phase, 'unread'), /Free time|othing is planned/);
+      for (const status of ['ok', 'no_source', undefined]) assert.match(said(phase, status), /othing is planned/);
+    }
+    for (const phase of ['ARRIVAL_DAY', 'ACTIVE_PLAN', 'TRANSIT', 'NIGHTLIFE', 'DEPARTURE_DAY', 'DISRUPTED']) assert.equal(said(phase, 'unread'), said(phase, 'ok')); // these hold without them
+    const a = mod.todayAnswers(today({ currentPlan: null, routineSource: { status: 'unread', reason: 'why' } }) as any, NOW);
+    assert.equal(a[0]!.answer, 'No plan found for now. There may be one, because we could not check the repeating plans of this trip.');
   });
   it('when the §17.2 switch suppresses discovery, "what can I do" is the server\'s suppression sentence and the banner names the priority', () => {
     const t = today({ attention: { mode: 'SAFETY_EVENT', priority: ['safety', 'official_help', 'location_coordination'], suppression: { commercial: true, discovery: true, reason: 'TRIP_DISRUPTION_SUPPRESSED', detail: 'Discovery is paused while a safety event is open' } } }) as any;

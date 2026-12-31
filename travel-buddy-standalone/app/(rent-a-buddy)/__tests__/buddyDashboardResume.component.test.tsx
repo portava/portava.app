@@ -73,6 +73,21 @@ it('re-reads the count and the previews when the app is active again, and only t
   expect(screen.getByText('note Lisbon')).toBeTruthy();
 });
 
+it('says that the saved choice could not be read, and not that the Buddy is not available', async () => {
+  jest.mocked(getBuddyDashboard).mockResolvedValue(summary(0) as any);
+  jest.mocked(getDashboardRequests).mockResolvedValue({ ok: true, data: { requests: [] } } as any);
+  jest.mocked(getDashboardAvailability).mockResolvedValueOnce({ ok: false, error: 'db_error' } as any);
+  await render(<BuddyDashboard />);
+  await act(async () => {});
+  expect(screen.getByText('Your saved choice could not be loaded')).toBeTruthy();
+  expect(screen.queryByLabelText(/Not available/)).toBeNull();
+  expect(screen.queryByText(/Not available/)).toBeNull();
+
+  await act(async () => { handlers.forEach((h) => h('active')); }); // read again, and now it is there
+  expect(screen.queryByText('Your saved choice could not be loaded')).toBeNull();
+  expect(screen.getByLabelText(/Not available/)).toBeTruthy();
+});
+
 it('stops listening when the screen goes away', async () => {
   jest.mocked(getBuddyDashboard).mockResolvedValue(summary(0) as any);
   jest.mocked(getDashboardRequests).mockResolvedValue({ ok: true, data: { requests: [] } } as any);

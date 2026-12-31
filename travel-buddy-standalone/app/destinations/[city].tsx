@@ -6,16 +6,11 @@
  * `encodeDestinationKey(group.key)` in the DestinationsTab.
  */
 import React, { useCallback, useMemo, useState, useEffect } from 'react';
-import {
-  View, Text, ScrollView, Pressable,
-  ActivityIndicator, StyleSheet,
-} from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CachedImage } from '../../src/components/CachedImage';
 import { useLocalSearchParams, router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft, MapPin } from 'lucide-react-native';
+import { Compass, MapPin, WifiOff } from 'lucide-react-native';
 import { usePassport } from '../../src/hooks/usePassport.ts';
-import { usePlainBottomInset } from '../../src/hooks/useBottomInset.ts';
 import { listMyTrips, type TripRow } from '../../src/services/trips.ts';
 import {
   groupByDestination,
@@ -23,95 +18,63 @@ import {
   type DestinationGroup,
 } from '../../src/utils/destinationGrouping.ts';
 import { StampBadge } from '../../src/components/PassportStamps.tsx';
-import { ErrorState } from '../../src/components/ui/ErrorState.tsx'; import { MemoryCover } from '../../src/components/ui/MemoryCover.tsx'; import { VideoThumbnail } from '../../src/components/ui/VideoThumbnail.tsx'; import { postcardStill } from '../../src/lib/media/videoPosterRef.ts';
-import { color, space, radius, type as t, dot} from '../../src/theme/tokens.ts'; import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
+import { MemoryCover } from '../../src/components/ui/MemoryCover.tsx'; import { VideoThumbnail } from '../../src/components/ui/VideoThumbnail.tsx'; import { postcardStill } from '../../src/lib/media/videoPosterRef.ts';
+import { formatISODay } from '../../src/lib/dateTime/formatters.ts'; import { brand, corner, displayText, TILT, voice } from '../../src/theme/brand.ts';
+import { PhotoShade } from '../../src/components/events/PhotoShade.tsx'; import { PageProblem } from '../../src/components/place/PageProblem.tsx';
+import { EDGE, PhotoPage, PhotoPageLoading, PillButton, Section, Words } from '../../src/components/place/PhotoPage.tsx';
+import { ShimmerBox } from '../../src/components/ui/ShimmerBox.tsx';
 
-// ── Section wrapper ───────────────────────────────────────────────────────────
+const monthOf = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+// ── Memory: its photograph with the title on it ───────────────────────────────
+
+function MemoryTile({ memory, alone }: { memory: import('../../src/services/passportStamps.ts').PassportMemory; alone: boolean }) {
   return (
-    <View style={s.section}>
-      <Text style={s.sectionTitle}>{title}</Text>
-      {children}
-    </View>
-  );
-}
-
-// ── Memory row ────────────────────────────────────────────────────────────────
-
-function MemoryRow({ memory }: { memory: import('../../src/services/passportStamps.ts').PassportMemory }) {
-  return (
-    <View style={s.memoryRow}>
+    <View style={[s.memory, alone && s.memoryAlone]}>
       {memory.photoUrl ? (
-        <MemoryCover uri={memory.photoUrl} mediaType={memory.mediaType} style={s.memoryThumb}><CachedImage source={{ uri: memory.photoUrl }} style={s.memoryThumb} resizeMode="cover" fallbackLabel="" /></MemoryCover>
-      ) : (
-        <View style={[s.memoryThumb, s.memoryThumbEmpty]} />
-      )}
-      <View style={s.memoryBody}>
-        <Text style={s.memoryTitle} numberOfLines={2}>
-          {memory.title ?? 'Untitled memory'}
-        </Text>
-        {memory.description ? (
-          <Text style={s.memoryDesc} numberOfLines={2}>{memory.description}</Text>
-        ) : null}
-        <Text style={s.memoryDate}>
-          {new Date(memory.earnedAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
-        </Text>
-      </View>
+        <>
+          <MemoryCover uri={memory.photoUrl} mediaType={memory.mediaType} style={StyleSheet.absoluteFill}><CachedImage source={{ uri: memory.photoUrl }} thumbnailWidth={900} style={StyleSheet.absoluteFill} resizeMode="cover" fallbackLabel="" /></MemoryCover>
+          <PhotoShade shade="foot" />
+        </>
+      ) : null}
+      <Text style={s.memoryTitle} numberOfLines={3}>{memory.title ?? 'Untitled memory'}</Text>
+      {memory.description ? <Text style={s.memoryWords} numberOfLines={2}>{memory.description}</Text> : null}
+      <Text style={s.memoryWords}>{monthOf(memory.earnedAt)}</Text>
     </View>
   );
 }
 
-// ── Postcard row ──────────────────────────────────────────────────────────────
+// ── Postcard: the picture, and what was written beside it ─────────────────────
 
 function PostcardRow({ postcard }: { postcard: import('../../src/types/models.ts').PassportPostcard }) {
-  const still = postcardStill(postcard); return (
-    <Pressable accessibilityRole="button" style={s.postcardRow} onPress={() => router.push(`/post/${postcard.postId}` as any)}>
-      {still.isVideo ? <VideoThumbnail posterUri={still.uri} accessibilityLabel="Video" style={[{ borderRadius: 0 }, s.postcardThumb]} /> : postcard.mediaUrl ? (
-        <CachedImage source={{ uri: postcard.mediaUrl }} style={s.postcardThumb} resizeMode="cover" fallbackLabel="" />
-      ) : (
-        <View style={[s.postcardThumb, s.postcardThumbEmpty]} />
-      )}
-      <View style={s.postcardBody}>
-        {postcard.caption ? (
-          <Text style={s.postcardCaption} numberOfLines={2}>{postcard.caption}</Text>
-        ) : null}
-        {postcard.locationName ? (
-          <View style={s.locationRow}>
-            <MapPin size={11} color={color.mute} />
-            <Text style={s.locationText} numberOfLines={1}>{postcard.locationName}</Text>
-          </View>
-        ) : null}
-        <Text style={s.postcardDate}>
-          {new Date(postcard.createdAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
-        </Text>
+  const still = postcardStill(postcard);
+  return (
+    <Pressable accessibilityRole="button" style={({ pressed }) => [s.row, pressed && s.pressed]} onPress={() => router.push(`/post/${postcard.postId}` as any)}>
+      {still.isVideo ? <VideoThumbnail posterUri={still.uri} accessibilityLabel="Video" style={s.postcardPhoto} /> : postcard.mediaUrl ? (
+        <CachedImage source={{ uri: postcard.mediaUrl }} thumbnailWidth={400} style={s.postcardPhoto} resizeMode="cover" fallbackLabel="" />
+      ) : null}
+      <View style={s.words}>
+        {postcard.caption ? <Text style={s.rowTitle} numberOfLines={3}>{postcard.caption}</Text> : null}
+        <Text style={s.rowMeta} numberOfLines={2}>{[postcard.locationName, monthOf(postcard.createdAt)].filter(Boolean).join(', ')}</Text>
       </View>
     </Pressable>
   );
 }
 
-// ── Trip row ──────────────────────────────────────────────────────────────────
+// ── Trip: a wide card with its cover ──────────────────────────────────────────
 
-function TripRow({ trip }: { trip: import('../../src/services/trips.ts').TripRow }) {
+function TripCard({ trip }: { trip: import('../../src/services/trips.ts').TripRow }) {
   return (
-    <Pressable accessibilityRole="button"
-      style={s.tripRow}
-      onPress={() => router.push(`/trip/${trip.id}` as any)}
-    >
-      <View style={s.tripDot} />
-      <View style={{ flex: 1 }}>
-        <Text style={s.tripTitle} numberOfLines={1}>{trip.title}</Text>
-        <Text style={s.tripMeta}>
-          {[trip.startDate
-            ? formatISODay(trip.startDate, 'en-US', { month: 'short', year: 'numeric' })
-            : null,
-            trip.status,
-          ].filter(Boolean).join(' · ')}
-        </Text>
-      </View>
-      {trip.coverUrl ? (
-        <CachedImage source={{ uri: trip.coverUrl }} style={s.tripCover} resizeMode="cover" fallbackLabel="" />
-      ) : null}
+    <Pressable accessibilityRole="button" style={({ pressed }) => [s.trip, pressed && s.pressed]} onPress={() => router.push(`/trip/${trip.id}` as any)}>
+      {trip.coverUrl ? <><CachedImage source={{ uri: trip.coverUrl }} thumbnailWidth={1000} style={StyleSheet.absoluteFill} resizeMode="cover" fallbackLabel="" /><PhotoShade shade="foot" /></> : null}
+      <Text style={s.tripTitle} numberOfLines={2}>{trip.title}</Text>
+      <Text style={s.memoryWords}>
+        {[trip.startDate
+          ? formatISODay(trip.startDate, 'en-US', { month: 'short', year: 'numeric' })
+          : null,
+          trip.status,
+        ].filter(Boolean).join(' · ')}
+      </Text>
     </Pressable>
   );
 }
@@ -122,18 +85,12 @@ type SectionState = 'read' | 'loading' | 'unread';
 
 function EmptySection({ label, state, onRetry }: { label: string; state: SectionState; onRetry: () => void }) {
   if (state === 'loading') {
-    return <View style={s.emptySection}><ActivityIndicator accessible color={color.mute} accessibilityLabel={`Loading ${label.toLowerCase()}`} /></View>;
+    return <View accessible accessibilityRole="progressbar" accessibilityLabel={`Loading ${label.toLowerCase()}`}><ShimmerBox width="100%" height={96} borderRadius={corner.ticket} /></View>;
   }
   return (
     <View style={s.emptySection}>
-      <Text style={s.emptySectionText}>
-        {state === 'unread' ? `Your ${label.toLowerCase()} could not be loaded.` : `No ${label.toLowerCase()} for this destination.`}
-      </Text>
-      {state === 'unread' ? (
-        <Pressable onPress={onRetry} hitSlop={12} accessibilityRole="button">
-          <Text style={s.emptySectionRetry}>Try again</Text>
-        </Pressable>
-      ) : null}
+      <Words quiet>{state === 'unread' ? `Your ${label.toLowerCase()} could not be loaded.` : `No ${label.toLowerCase()} for this destination.`}</Words>
+      {state === 'unread' ? <PillButton label="Try again" onPress={onRetry} /> : null}
     </View>
   );
 }
@@ -146,8 +103,6 @@ const heading = (label: string, count: number, state: SectionState) =>
 
 export default function DestinationDetailScreen() {
   const { city: cityParam } = useLocalSearchParams<{ city: string }>();
-  const insets = useSafeAreaInsets();
-  const bottomInset = usePlainBottomInset();
   const {
     memories, stamps, postcards, loading, sectionLoading, memoriesUnreadable, postcardsUnreadable, stampsError, reload,
   } = usePassport();
@@ -186,264 +141,88 @@ export default function DestinationDetailScreen() {
     trips: stateOf(false, tripsUnreadable),
   };
 
-  const header = (
-    <View style={[s.header, { paddingTop: insets.top + 8 }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(tabs)/passport')} style={s.backButton} hitSlop={8}>
-        <ChevronLeft size={22} color={color.ink} />
-      </Pressable>
-      <View style={s.headerTitles}>
-        <Text style={s.headerCity} numberOfLines={1}>{group?.city ?? 'Destination'}</Text>
-        {group?.country ? (
-          <Text style={s.headerCountry}>{group.country}</Text>
-        ) : null}
-      </View>
-    </View>
-  );
+  const back = () => returnToPreviousScreen('/(tabs)/passport');
 
   // The profile paints first; "not found" has to wait for the sections as well.
   const sectionsPending = sectionLoading.memories || sectionLoading.stamps || sectionLoading.postcards;
-  if (loading || !tripsLoaded || (!group && sectionsPending)) {
-    return (
-      <View style={s.root}>
-        {header}
-        <View style={s.center}>
-          <ActivityIndicator color={color.ink} />
-        </View>
-      </View>
-    );
-  }
-
+  if (loading || !tripsLoaded || (!group && sectionsPending)) return <PhotoPageLoading name={group?.city ?? 'Destination'} onBack={back} share={0.5} />;
   if (!group && (memoriesUnreadable || stampsUnreadable || postcardsUnreadable || tripsUnreadable)) {
-    return (
-      <View style={[s.center, { paddingTop: insets.top }]}>
-        <ErrorState message="This destination could not be loaded." onRetry={retry} />
-        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/(tabs)/passport')} style={s.backBtn}>
-          <Text style={s.backBtnText}>Go back</Text>
-        </Pressable>
-      </View>
-    );
+    return <PageProblem name="Destination" icon={WifiOff} words="This destination could not be loaded." onRetry={retry} onBack={back} />;
   }
-
-  if (!group) {
-    return (
-      <View style={[s.center, { paddingTop: insets.top }]}>
-        <Text style={s.notFoundText}>Destination not found.</Text>
-        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/(tabs)/passport')} style={s.backBtn}>
-          <Text style={s.backBtnText}>Go back</Text>
-        </Pressable>
-      </View>
-    );
-  }
+  if (!group) return <PageProblem name="Destination" icon={Compass} words="Destination not found." onBack={back} />;
 
   return (
-    <View style={s.root}>
-      {header}
+    <PhotoPage
+      name={group.city} photo={group.heroImageUrl} city={[group.city, group.country].filter(Boolean).join(', ')} mark={MapPin} share={0.56} most={3}
+      below={group.country ? <Text style={s.country}>{group.country}</Text> : null} onBack={back}
+      scroll={{ showsVerticalScrollIndicator: false }}
+    >
+      {/* Memories */}
+      <Section title={heading('Memories', group.memories.length, states.memories)} flush={group.memories.length > 1}>
+        {group.memories.length === 0 ? (
+          <EmptySection label="Memories" state={states.memories} onRetry={retry} />
+        ) : group.memories.length === 1 ? <MemoryTile memory={group.memories[0]} alone /> : (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.rail}>
+            {group.memories.map((m) => <MemoryTile key={m.id} memory={m} alone={false} />)}
+          </ScrollView>
+        )}
+      </Section>
 
-      {/* Hero image */}
-      {group.heroImageUrl ? (
-        <CachedImage
-          source={{ uri: group.heroImageUrl }}
-          style={s.heroImage}
-          resizeMode="cover"
-        />
-      ) : (
-        <View style={s.heroPlaceholder}>
-          <MapPin size={36} color={color.mute} />
-          <Text style={s.heroPlaceholderText}>{group.city}</Text>
-        </View>
-      )}
+      {/* Stamps */}
+      <Section title={heading('Stamps', group.stamps.length, states.stamps)}>
+        {group.stamps.length === 0 ? (
+          <EmptySection label="Stamps" state={states.stamps} onRetry={retry} />
+        ) : (
+          <View style={s.stamps}>
+            {group.stamps.map((stamp) => (
+              <StampBadge
+                key={stamp.id}
+                stamp={stamp}
+                onPress={stamp.locked ? undefined : () => router.push({ pathname: '/stamp/[stampId]', params: { stampId: stamp.id } })}
+                size={100}
+                rotate={TILT}
+              />
+            ))}
+          </View>
+        )}
+      </Section>
 
-      {/* Content sections */}
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: bottomInset + space.xl }}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Memories */}
-        <Section title={heading('Memories', group.memories.length, states.memories)}>
-          {group.memories.length === 0 ? (
-            <EmptySection label="Memories" state={states.memories} onRetry={retry} />
-          ) : (
-            <View style={s.sectionItems}>
-              {group.memories.map((m) => (
-                <MemoryRow key={m.id} memory={m} />
-              ))}
-            </View>
-          )}
-        </Section>
+      {/* Postcards */}
+      <Section title={heading('Postcards', group.postcards.length, states.postcards)}>
+        {group.postcards.length === 0 ? (
+          <EmptySection label="Postcards" state={states.postcards} onRetry={retry} />
+        ) : <View style={s.list}>{group.postcards.map((p) => <PostcardRow key={p.id} postcard={p} />)}</View>}
+      </Section>
 
-        {/* Stamps */}
-        <Section title={heading('Stamps', group.stamps.length, states.stamps)}>
-          {group.stamps.length === 0 ? (
-            <EmptySection label="Stamps" state={states.stamps} onRetry={retry} />
-          ) : (
-            <View style={s.stampsRow}>
-              {group.stamps.map((stamp, i) => (
-                <StampBadge
-                  key={stamp.id}
-                  stamp={stamp}
-                  onPress={stamp.locked ? undefined : () => router.push({ pathname: '/stamp/[stampId]', params: { stampId: stamp.id } })}
-                  size={76}
-                  rotate={((i % 3) - 1) * 3}
-                />
-              ))}
-            </View>
-          )}
-        </Section>
-
-        {/* Postcards */}
-        <Section title={heading('Postcards', group.postcards.length, states.postcards)}>
-          {group.postcards.length === 0 ? (
-            <EmptySection label="Postcards" state={states.postcards} onRetry={retry} />
-          ) : (
-            <View style={s.sectionItems}>
-              {group.postcards.map((p) => (
-                <PostcardRow key={p.id} postcard={p} />
-              ))}
-            </View>
-          )}
-        </Section>
-
-        {/* Trips */}
-        <Section title={heading('Trips', group.trips.length, states.trips)}>
-          {group.trips.length === 0 ? (
-            <EmptySection label="Trips" state={states.trips} onRetry={retry} />
-          ) : (
-            <View style={s.sectionItems}>
-              {group.trips.map((trip) => (
-                <TripRow key={trip.id} trip={trip} />
-              ))}
-            </View>
-          )}
-        </Section>
-      </ScrollView>
-    </View>
+      {/* Trips */}
+      <Section title={heading('Trips', group.trips.length, states.trips)}>
+        {group.trips.length === 0 ? (
+          <EmptySection label="Trips" state={states.trips} onRetry={retry} />
+        ) : <View style={s.trips}>{group.trips.map((trip) => <TripCard key={trip.id} trip={trip} />)}</View>}
+      </Section>
+    </PhotoPage>
   );
 }
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md },
-  notFoundText: { ...t.body, color: color.mute },
-  backBtn: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    backgroundColor: color.haze,
-  },
-  backBtnText: { ...t.bodyStrong, color: color.ink },
-
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.md,
-    paddingBottom: space.sm,
-    gap: space.sm,
-    backgroundColor: color.paper,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  backButton: {
-    padding: 4,
-  },
-  headerTitles: { flex: 1 },
-  headerCity: { ...t.heading, color: color.ink },
-  headerCountry: { ...t.small, color: color.mute, fontFamily: 'Courier' },
-
-  heroImage: { width: '100%', height: 200, backgroundColor: color.haze },
-  heroPlaceholder: {
-    width: '100%',
-    height: 120,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-  },
-  heroPlaceholderText: { ...t.heading, color: color.muteStrong },
-
-  section: {
-    marginHorizontal: space.lg,
-    marginTop: space.lg,
-  },
-  sectionTitle: {
-    ...t.heading,
-    color: color.ink,
-    marginBottom: space.sm,
-    fontFamily: 'Courier',
-    fontSize: 13,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-  },
-  sectionItems: { gap: space.sm },
-
-  stampsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.md,
-    paddingVertical: space.sm,
-  },
-
-  emptySection: {
-    padding: space.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: color.haze,
-    alignItems: 'center',
-  },
-  emptySectionText: { ...t.small, color: color.mute },
-  emptySectionRetry: { ...t.small, color: color.ink, fontWeight: '700', marginTop: space.xs },
-
-  // Memory
-  memoryRow: {
-    flexDirection: 'row',
-    gap: space.md,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    overflow: 'hidden',
-  },
-  memoryThumb: { width: 80, height: 80, backgroundColor: color.haze },
-  memoryThumbEmpty: {},
-  memoryBody: { flex: 1, padding: space.sm, gap: 3 },
-  memoryTitle: { ...t.bodyStrong, color: color.ink },
-  memoryDesc: { ...t.small, color: color.mute },
-  memoryDate: { ...t.small, color: color.mute, fontFamily: 'Courier' },
-
-  // Postcard
-  postcardRow: {
-    flexDirection: 'row',
-    gap: space.md,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    overflow: 'hidden',
-  },
-  postcardThumb: { width: 80, height: 80, backgroundColor: color.haze },
-  postcardThumbEmpty: {},
-  postcardBody: { flex: 1, padding: space.sm, gap: 3 },
-  postcardCaption: { ...t.body, color: color.ink },
-  locationRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  locationText: { ...t.small, color: color.mute },
-  postcardDate: { ...t.small, color: color.mute, fontFamily: 'Courier' },
-
-  // Trip
-  tripRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-  },
-  tripDot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, backgroundColor: color.signal },
-  tripTitle: { ...t.bodyStrong, color: color.ink },
-  tripMeta: { ...t.small, color: color.mute, marginTop: 2 },
-  tripCover: { width: 44, height: 44, borderRadius: radius.sm, backgroundColor: color.haze },
+  pressed: { opacity: 0.92, transform: [{ scale: 0.98 }] },
+  country: { fontSize: 18, lineHeight: 24, fontWeight: '700', letterSpacing: -0.4, color: brand.paper },
+  words: { flex: 1, minWidth: 0, gap: 4 },
+  rail: { gap: 12, paddingHorizontal: EDGE },
+  memory: { width: 246, minHeight: 310, borderRadius: corner.card, overflow: 'hidden', justifyContent: 'flex-end', gap: 5, padding: 20, backgroundColor: brand.ink },
+  memoryAlone: { width: '100%', minHeight: 330 },
+  memoryTitle: { ...displayText(27), color: brand.paper },
+  memoryWords: { fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.25, color: brand.paper },
+  stamps: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, paddingVertical: 6 },
+  list: { gap: 18 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  postcardPhoto: { width: 132, height: 98, borderRadius: 18, overflow: 'hidden', backgroundColor: brand.soft },
+  rowTitle: { ...voice.card, fontSize: 19, lineHeight: 24, color: brand.ink },
+  rowMeta: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary },
+  trips: { gap: 12 },
+  trip: { minHeight: 150, borderRadius: corner.card, overflow: 'hidden', justifyContent: 'flex-end', gap: 4, padding: 20, backgroundColor: brand.ink },
+  tripTitle: { ...displayText(28), color: brand.paper },
+  emptySection: { alignItems: 'flex-start', gap: 12 },
 });

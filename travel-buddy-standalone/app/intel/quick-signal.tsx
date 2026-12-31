@@ -16,15 +16,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
-import { Signpost, Sparkles } from 'lucide-react-native';
-import { color, space, radius, typography } from '../../src/theme/tokens';
+import { MapPin, Signpost, Sparkles } from 'lucide-react-native';
+import { space } from '../../src/theme/tokens';
+import { brand } from '../../src/theme/brand';
 import { IntelModalScaffold } from '../../src/components/intel/IntelModalScaffold';
 import { PromptBlock } from '../../src/components/intel/PromptBlock';
 import { OptionPills } from '../../src/components/intel/OptionPills';
 import { DisclosureControl } from '../../src/components/intel/DisclosureControl';
-import { SuppressedNotice, PrivateLocationBadge, SentToast } from '../../src/components/intel/IntelBits';
+import { IntelNotice, SuppressedNotice, PrivateLocationBadge, SentToast } from '../../src/components/intel/IntelBits';
 import { IntelConsentGate } from '../../src/components/intel/IntelConsentGate';
-import { TravelButton } from '../../src/components/primitives';
+import { SettingsButton } from '../../src/components/settings/SettingsUI';
 import { useIntelPrompts } from '../../src/hooks/useIntelPrompts';
 import { getCurrentGps } from '../../src/services/location';
 import { readIntelConsent, hasValidConsent, type IntelConsentRead } from '../../src/services/intelConsent';
@@ -104,7 +105,7 @@ export default function QuickSignalScreen() {
   const [consentAttempt, setConsentAttempt] = useState(0);
   const [lastObservation, setLastObservation] = useState<{ id: string; claimType: string; value: unknown } | null>(null);
   const timeLabel = useMemo(
-    () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
     [],
   );
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -160,12 +161,12 @@ export default function QuickSignalScreen() {
     }
   }
 
-  const title = venue ? `${VENUE_LABELS[venue]} · Quick Signal` : 'Quick Signal';
-  // §10 re-ask: say WHY we are asking again — recent reports disagree — so the
-  // prompt reads as a request to settle a difference, not a random nudge.
-  const subtitle = conflictReask
-    ? `${subjectName ? `${subjectName} · ` : ''}Reports differ right now — what do you see?`
-    : (subjectName ?? 'Share what it’s like right now');
+  const atGate = captureEnabled && !safeReturnActive && !!subjectId && !sent && consentRead?.status === 'ok' && !hasValidConsent(consentRead.state); // The words that are agreed to call these answers "Quick Signals", so the page explains the name there.
+  const title = atGate ? 'Quick Signals' : 'What is it like right now?', where = [venue ? VENUE_LABELS[venue] : null, subjectName].filter(Boolean).join(' · ');
+  // §10 re-ask: say WHY we are asking again — recent reports disagree — so it reads as a request to settle that, not a nudge.
+  const subtitle = atGate ? 'Your short answers about what a place is like right now' : conflictReask
+    ? `${where ? `${where} · ` : ''}Reports differ right now. What do you see?`
+    : where || undefined;
 
   // ── Suppression / guards ────────────────────────────────────────────────
   let body: React.ReactNode;
@@ -175,23 +176,22 @@ export default function QuickSignalScreen() {
     body = <SuppressedNotice reason="safe_return" />;
   } else if (!subjectId) {
     body = (
-      <View style={styles.emptyCard}>
-        <Text style={styles.emptyTitle}>Open this from a place</Text>
-        <Text style={styles.emptyBody}>
-          Quick Signals attach to the place you’re at. Open a place, then tap “Share a signal”.
-        </Text>
-      </View>
+      <IntelNotice
+        icon={MapPin}
+        title="Open this from a place"
+        body="Open the page of the place you’re at, then tap “Share a signal”."
+      />
     );
   } else if (sent) {
     body = (
       <View style={{ gap: space.lg }}>
-        <SentToast label="Thanks — signal sent" />
-        <Text style={styles.thanksNote}>Kept private. It helps other travelers read the room.</Text>
+        <SentToast label="Thanks, it is sent" />
+        <Text style={styles.thanksNote}>Kept private. It helps other travelers know what it is like there.</Text>
         {lastObservation ? (
-          <TravelButton
-            label="Turn it into a Moment"
-            variant="secondary"
-            icon={<Sparkles size={16} color={color.ink} />}
+          <SettingsButton
+            label="Share what you saw"
+            tone="ink"
+            icon={Sparkles}
             onPress={() =>
               router.push({
                 pathname: '/intel/moment' as any,
@@ -205,33 +205,30 @@ export default function QuickSignalScreen() {
             }
           />
         ) : null}
-        <TravelButton
+        <SettingsButton
           label="Done"
-          variant="ghost"
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as any))}
         />
       </View>
     );
   } else if (consentRead === undefined) {
     // Consent state still loading — show the private-location context, no prompts yet.
-    body = <PrivateLocationBadge placeName={subjectName} verified={verified} timeLabel={timeLabel} />;
+    body = <PrivateLocationBadge verified={verified} timeLabel={timeLabel} />;
   } else if (consentRead.status === 'unreadable') {
     // We could not find out. Not the consent gate (that would re-ask someone who
     // may have agreed), and not the prompts (the server would refuse them).
     body = (
-      <View style={styles.emptyCard} testID="intel-consent-unreadable">
-        <Text style={styles.emptyTitle}>
-          {consentRead.reason === 'not_configured' ? 'Not connected' : 'Couldn’t check your sharing setting'}
-        </Text>
-        <Text style={styles.emptyBody}>
-          {consentRead.reason === 'not_configured'
-            ? 'This build isn’t connected to Rumazi, so signals can’t be sent.'
-            : 'We couldn’t reach Rumazi to see whether you’ve turned on Intelligence Contributions. Nothing has been sent.'}
-        </Text>
+      <IntelNotice
+        testID="intel-consent-unreadable"
+        title={consentRead.reason === 'not_configured' ? 'Not connected' : 'Couldn’t check your sharing setting'}
+        body={consentRead.reason === 'not_configured'
+          ? 'This version of the app isn’t connected to Rumazi, so nothing can be sent.'
+          : 'We couldn’t reach Rumazi to see whether you agreed to share what places are like. In Settings this is called Intelligence Contributions. Nothing has been sent.'}
+      >
         {consentRead.reason === 'not_configured' ? null : (
-          <TravelButton label="Try again" variant="secondary" onPress={() => setConsentAttempt((n) => n + 1)} />
+          <SettingsButton label="Try again" tone="ink" onPress={() => setConsentAttempt((n) => n + 1)} />
         )}
-      </View>
+      </IntelNotice>
     );
   } else if (!hasValidConsent(consentRead.state)) {
     // First use (or after withdrawal): require explicit consent before any capture.
@@ -245,7 +242,7 @@ export default function QuickSignalScreen() {
   } else {
     body = (
       <>
-        <PrivateLocationBadge placeName={subjectName} verified={verified} timeLabel={timeLabel} />
+        <PrivateLocationBadge verified={verified} timeLabel={timeLabel} />
 
         {labelEligible ? (
           <View style={styles.partyBlock} testID="intel-party-size">
@@ -258,19 +255,20 @@ export default function QuickSignalScreen() {
               testIDPrefix="intel-party"
             />
             <Text style={styles.partyHint}>
-              Optional — it lets your report count toward how busy a place really is, never who you are with.
+              Optional. It lets your report count toward how busy a place really is, never who you are with.
             </Text>
           </View>
         ) : null}
 
         <DisclosureControl value={disclosure} onChange={setDisclosure} />
 
-        <View style={{ gap: space.xl }}>
-          {venueQuestions.map((q) => (
+        <View style={{ gap: space.xxxl }}>
+          {venueQuestions.map((q, i) => (
             <PromptBlock
               key={q.id}
               subjectId={subjectId}
               question={q}
+              lead={i === 0}
               visibility={DEFAULT_VISIBILITY}
               zoneId={zoneId}
               partySize={partySize ?? undefined}
@@ -285,7 +283,7 @@ export default function QuickSignalScreen() {
             advertise signals nobody can send. */}
 
         <Text style={styles.privacyFootnote}>
-          Sent as a structured report — no free text. Kept private by default; your exact location is never shared.
+          You send answers from these lists, no text of your own. Your name is never shown with them, and your exact location is never shared. They count toward what others see about this place.
         </Text>
       </>
     );
@@ -293,10 +291,10 @@ export default function QuickSignalScreen() {
 
   const footer =
     venue && trailEnabled && subjectId && !sent ? (
-      <TravelButton
-        label="Leaving soon? Share your exit"
-        variant="secondary"
-        icon={<Signpost size={16} color={color.ink} />}
+      <SettingsButton
+        label="Leaving soon? Where next?"
+        tone="ink"
+        icon={Signpost}
         onPress={() =>
           router.push({
             pathname: '/intel/trail' as any,
@@ -314,26 +312,9 @@ export default function QuickSignalScreen() {
 }
 
 const styles = StyleSheet.create({
-  emptyCard: {
-    padding: space.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-    gap: 6,
-  },
-  emptyTitle: { ...typography.cardTitle, color: color.ink },
-  emptyBody: { ...typography.caption, color: color.mute, lineHeight: 19 },
-  thanksNote: { ...typography.caption, color: color.mute },
-  partyBlock: {
-    gap: space.sm,
-    padding: space.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  partyPrompt: { ...typography.cardTitle, color: color.ink },
-  partyHint: { ...typography.caption, color: color.mute, lineHeight: 18 },
-  privacyFootnote: { ...typography.caption, color: color.mute, lineHeight: 18 },
+  thanksNote: { fontSize: 18, lineHeight: 26, letterSpacing: -0.25, color: brand.secondary, marginBottom: space.md },
+  partyBlock: { gap: 10 },
+  partyPrompt: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
+  partyHint: { fontSize: 14, lineHeight: 20, letterSpacing: -0.1, color: brand.secondary },
+  privacyFootnote: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
 });

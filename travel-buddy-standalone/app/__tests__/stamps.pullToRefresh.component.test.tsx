@@ -13,7 +13,7 @@
  */
 
 import React from 'react';
-import { render, screen, waitFor, act } from '@testing-library/react-native';
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react-native';
 import type { PassportStampNew } from '../../src/services/passportStamps.ts';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -113,5 +113,17 @@ describe('Stamps page — pull-to-refresh', () => {
     await waitFor(() => {
       expect(screen.getByTestId('main-scroll').props.refreshControl.props.refreshing).toBe(false);
     });
+  });
+
+  it('offers a button to read again after a failed load, for a browser and a keyboard', async () => {
+    mockGetMyPassportStamps.mockResolvedValueOnce({ ok: false, error: 'offline' });
+    await render(<StampsPage />);
+
+    expect(await screen.findByText('Your stamps could not be loaded. Pull down to try again.')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Try again'));
+
+    await waitFor(() => expect(screen.queryByText(/could not be loaded/)).toBeNull());
+    expect(mockGetMyPassportStamps).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Try again')).toBeNull();
   });
 });

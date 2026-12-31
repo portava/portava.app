@@ -23,9 +23,12 @@ import {
   View, Text, Pressable, StyleSheet, Image, Animated, ActivityIndicator,
 } from 'react-native';
 import {
-  Sparkles, RefreshCw, Check, Trash2, Upload, Palette, AlertCircle,
+  Sparkles, Check, Trash2, Upload, Palette, AlertCircle, ImagePlus, type LucideIcon,
 } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { radius, space } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { DANGER, choice, field, sheet } from '../ui/formKit.tsx';
+import { useReducedMotionSetting } from '../../features/wall/hooks/useReducedMotionSetting.ts';
 import { useVisualGeneration } from '../../hooks/useVisualGeneration.ts';
 import type { VisualStyle, VisualEntityType, VisualPurpose, GeneratedVisual, GenerationStatus } from '../../hooks/useVisualGeneration.ts';
 import { useVisualStatusChannel } from '../../hooks/useVisualStatusChannel.ts';
@@ -34,25 +37,25 @@ import { StylePickerSheet } from './StylePickerSheet.tsx';
 // ── Shimmer skeleton ──────────────────────────────────────────────────────────
 
 function GeneratingSkeleton() {
-  const opacity = useRef(new Animated.Value(0.35)).current;
+  const opacity = useRef(new Animated.Value(1)).current;
+  const still = useReducedMotionSetting();
 
   useEffect(() => {
+    if (still) { opacity.setValue(1); return; }
     const anim = Animated.loop(
       Animated.sequence([
-        Animated.timing(opacity, { toValue: 0.9, duration: 800, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0.35, duration: 800, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 800, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0.55, duration: 800, useNativeDriver: true }),
       ]),
     );
     anim.start();
     return () => anim.stop();
-  }, [opacity]);
+  }, [opacity, still]);
 
   return (
     <Animated.View style={[s.skeleton, { opacity }]}>
-      <View style={s.skeletonInner}>
-        <Sparkles size={22} color={color.mute} />
-        <Text style={s.skeletonText}>Generating AI header…</Text>
-      </View>
+      <Sparkles size={40} strokeWidth={2} color={brand.orange} />
+      <Text style={s.emptyText}>Generating AI header…</Text>
     </Animated.View>
   );
 }
@@ -61,25 +64,18 @@ function GeneratingSkeleton() {
 
 type BadgeSource = 'upload' | 'ai' | 'fallback';
 
+const SOURCES: Record<BadgeSource, { label: string; icon: LucideIcon }> = {
+  upload:   { label: 'Upload',   icon: Upload },
+  ai:       { label: 'AI',       icon: Sparkles },
+  fallback: { label: 'Fallback', icon: ImagePlus },
+};
+
 function SourceBadge({ source }: { source: BadgeSource }) {
-  const labels: Record<BadgeSource, string> = {
-    upload: '📷 Upload',
-    ai:     '✨ AI',
-    fallback: '🖼️ Fallback',
-  };
-  const bgColors: Record<BadgeSource, string> = {
-    upload:   'rgba(8,145,178,0.12)',
-    ai:       'rgba(109,40,217,0.12)',
-    fallback: 'rgba(100,116,139,0.12)',
-  };
-  const textColors: Record<BadgeSource, string> = {
-    upload:   '#0891B2',
-    ai:       '#6D28D9',
-    fallback: '#64748B',
-  };
+  const { label, icon: Icon } = SOURCES[source];
   return (
-    <View style={[s.badge, { backgroundColor: bgColors[source] }]}>
-      <Text style={[s.badgeText, { color: textColors[source] }]}>{labels[source]}</Text>
+    <View style={s.badge}>
+      <Icon size={14} strokeWidth={2.4} color={brand.ink} />
+      <Text style={s.badgeText}>{label}</Text>
     </View>
   );
 }
@@ -289,13 +285,13 @@ export function GeneratedHeaderPicker({
     return (
       <View style={[s.root, containerStyle]}>
         <Pressable
-          style={({ pressed }) => [s.uploadOnlyBtn, pressed && { opacity: 0.7 }]}
+          style={({ pressed }) => [s.empty, pressed && choice.pressed]}
           onPress={onUpload}
           accessibilityRole="button"
           accessibilityLabel="Upload cover image"
         >
-          <Upload size={14} color={color.mute} />
-          <Text style={s.uploadOnlyText}>Upload cover image</Text>
+          <ImagePlus size={42} strokeWidth={2} color={brand.orange} />
+          <Text style={s.emptyText}>Upload cover image</Text>
         </Pressable>
       </View>
     );
@@ -317,14 +313,14 @@ export function GeneratedHeaderPicker({
           )}
           {isInFlight && (
             <View style={s.regeneratingOverlay}>
-              <ActivityIndicator color="#fff" size="small" />
+              <ActivityIndicator color={brand.paper} size="small" />
               <Text style={s.regeneratingText}>Updating…</Text>
             </View>
           )}
         </View>
       ) : (
-        <View style={s.emptyPreview}>
-          <Sparkles size={24} color={color.mute} />
+        <View style={s.empty}>
+          <Sparkles size={40} strokeWidth={2} color={brand.orange} />
           <Text style={s.emptyText}>AI header image</Text>
           <Text style={s.emptySubtext}>Generate a header image for your event</Text>
         </View>
@@ -332,38 +328,38 @@ export function GeneratedHeaderPicker({
 
       {isProposal && (
         <Text style={s.proposalText}>
-          Preview only — this is not the header yet. Tap Accept to use it.
+          Preview only. This is not the header yet. Tap Accept to use it.
         </Text>
       )}
 
       {/* ── Error / blocked messages — also for an Accept or Remove that failed ── */}
       {error && (
         <View style={s.errorRow} accessibilityLiveRegion="polite">
-          <AlertCircle size={13} color="#DC2626" />
+          <AlertCircle size={19} strokeWidth={2.3} color={DANGER} />
           <Text style={s.errorText} numberOfLines={3}>{error}</Text>
         </View>
       )}
       {isBlocked && (
         <View style={s.errorRow}>
-          <AlertCircle size={13} color="#D97706" />
-          <Text style={[s.errorText, { color: '#D97706' }]}>
+          <AlertCircle size={19} strokeWidth={2.3} color={brand.ink} />
+          <Text style={[s.errorText, { color: brand.ink }]}>
             Image generation was blocked by content policy.
           </Text>
         </View>
       )}
 
       {/* ── Action row ── */}
-      <View style={s.actionRow}>
+      <View style={choice.row}>
         {/* Upload — always present */}
         <Pressable
-          style={({ pressed }) => [s.actionBtn, pressed && { opacity: 0.7 }]}
+          style={({ pressed }) => [choice.chip, isInFlight && sheet.off, pressed && choice.pressed]}
           onPress={onUpload}
-          disabled={isInFlight}
+          disabled={isInFlight} accessibilityState={{ disabled: isInFlight }}
           accessibilityRole="button"
           accessibilityLabel="Upload image"
         >
-          <Upload size={13} color={color.deep} />
-          <Text style={s.actionBtnText}>Upload</Text>
+          <Upload size={18} strokeWidth={2.3} color={brand.ink} />
+          <Text style={choice.text}>Upload</Text>
         </Pressable>
 
         {/* Generate / Regenerate.
@@ -374,10 +370,7 @@ export function GeneratedHeaderPicker({
         {(!hasUpload || hasHadPriorGeneration) &&
           (isReady || isFailed || isBlocked || status === 'not_requested') && (
           <Pressable
-            style={({ pressed }) => [
-              s.actionBtn, s.actionBtnPrimary,
-              pressed && { opacity: 0.7 },
-            ]}
+            style={({ pressed }) => [choice.chip, choice.on, isInFlight && sheet.off, pressed && choice.pressed]}
             onPress={() => {
               // First-time: Generate. Subsequent (or after upload): Regenerate.
               if (hasHadPriorGeneration) {
@@ -386,12 +379,12 @@ export function GeneratedHeaderPicker({
                 void handleGenerate();
               }
             }}
-            disabled={isInFlight}
+            disabled={isInFlight} accessibilityState={{ disabled: isInFlight }}
             accessibilityRole="button"
             accessibilityLabel={hasHadPriorGeneration ? 'Regenerate AI header' : 'Generate AI header'}
           >
-            <Sparkles size={13} color={color.onInk} />
-            <Text style={[s.actionBtnText, s.actionBtnTextPrimary]}>
+            <Sparkles size={18} strokeWidth={2.3} color={brand.orange} />
+            <Text style={[choice.text, choice.textOn]}>
               {hasHadPriorGeneration ? 'Regenerate' : 'Generate'}
             </Text>
           </Pressable>
@@ -400,42 +393,42 @@ export function GeneratedHeaderPicker({
         {/* Change style — only when ready */}
         {isReady && (
           <Pressable
-            style={({ pressed }) => [s.actionBtn, pressed && { opacity: 0.7 }]}
+            style={({ pressed }) => [choice.chip, isInFlight && sheet.off, pressed && choice.pressed]}
             onPress={() => setStylePickerOpen(true)}
-            disabled={isInFlight}
+            disabled={isInFlight} accessibilityState={{ disabled: isInFlight }}
             accessibilityRole="button"
             accessibilityLabel="Change visual style"
           >
-            <Palette size={13} color={color.deep} />
-            <Text style={s.actionBtnText}>Style</Text>
+            <Palette size={18} strokeWidth={2.3} color={brand.ink} />
+            <Text style={choice.text}>Style</Text>
           </Pressable>
         )}
 
         {/* Accept — only when ready */}
         {isReady && (
           <Pressable
-            style={({ pressed }) => [s.actionBtn, s.actionBtnAccept, pressed && { opacity: 0.7 }]}
+            style={({ pressed }) => [choice.chip, s.accept, isInFlight && sheet.off, pressed && choice.pressed]}
             onPress={() => void handleAccept()}
-            disabled={isInFlight}
+            disabled={isInFlight} accessibilityState={{ disabled: isInFlight }}
             accessibilityRole="button"
             accessibilityLabel="Accept AI header"
           >
-            <Check size={13} color="#047857" />
-            <Text style={[s.actionBtnText, { color: '#047857' }]}>Accept</Text>
+            <Check size={18} strokeWidth={2.6} color={brand.ink} />
+            <Text style={choice.text}>Accept</Text>
           </Pressable>
         )}
 
         {/* Remove — only when ready */}
         {isReady && (
           <Pressable
-            style={({ pressed }) => [s.actionBtn, pressed && { opacity: 0.7 }]}
+            style={({ pressed }) => [choice.chip, isInFlight && sheet.off, pressed && choice.pressed]}
             onPress={() => void handleRemove()}
-            disabled={isInFlight}
+            disabled={isInFlight} accessibilityState={{ disabled: isInFlight }}
             accessibilityRole="button"
             accessibilityLabel="Remove AI header"
           >
-            <Trash2 size={13} color={color.mute} />
-            <Text style={[s.actionBtnText, { color: color.mute }]}>Remove</Text>
+            <Trash2 size={18} strokeWidth={2.3} color={brand.ink} />
+            <Text style={choice.text}>Remove</Text>
           </Pressable>
         )}
       </View>
@@ -453,166 +446,34 @@ export function GeneratedHeaderPicker({
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-const PREVIEW_HEIGHT = 140;
+const PREVIEW_HEIGHT = 216;
 
 const s = StyleSheet.create({
-  root: {
-    gap: space.sm,
-  },
+  root: { gap: space.md },
 
   // ── Skeleton ────────────────────────────────────────────────────────────────
-  skeleton: {
-    height: PREVIEW_HEIGHT,
-    borderRadius: radius.md,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  skeletonInner: {
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  skeletonText: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '600',
-  },
+  skeleton: { minHeight: PREVIEW_HEIGHT, borderRadius: corner.tile, backgroundColor: brand.soft, alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.xl },
 
   // ── Preview ─────────────────────────────────────────────────────────────────
-  previewWrap: {
-    height: PREVIEW_HEIGHT,
-    borderRadius: radius.md,
-    overflow: 'hidden',
-    position: 'relative',
-    backgroundColor: color.haze,
-  },
-  preview: {
-    width: '100%',
-    height: PREVIEW_HEIGHT,
-  },
-  badgeOverlay: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-  },
-  regeneratingOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  regeneratingText: {
-    color: '#fff',
-    ...t.small,
-    fontWeight: '600',
-  },
-
-  proposalText: {
-    ...t.small,
-    color: color.mute,
-  },
+  previewWrap: { height: PREVIEW_HEIGHT, borderRadius: corner.tile, overflow: 'hidden', position: 'relative', backgroundColor: brand.soft },
+  preview: { width: '100%', height: PREVIEW_HEIGHT },
+  badgeOverlay: { position: 'absolute', top: space.md, left: space.md },
+  regeneratingOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(20,20,22,0.6)', alignItems: 'center', justifyContent: 'center', gap: space.sm },
+  regeneratingText: { ...voice.card, color: brand.paper },
+  proposalText: { ...field.hint, color: brand.ink, fontWeight: '600' },
 
   // ── Empty state ─────────────────────────────────────────────────────────────
-  emptyPreview: {
-    height: 90,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderStyle: 'dashed',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    backgroundColor: color.paper,
-  },
-  emptyText: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '600',
-  },
-  emptySubtext: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 11,
-  },
+  empty: { minHeight: 172, borderRadius: corner.tile, backgroundColor: brand.soft, alignItems: 'center', justifyContent: 'center', gap: space.sm, padding: space.xl },
+  emptyText: { ...voice.card, color: brand.ink, textAlign: 'center' },
+  emptySubtext: { ...field.hint, textAlign: 'center' },
 
   // ── Error ───────────────────────────────────────────────────────────────────
-  errorRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 5,
-    paddingHorizontal: space.xs,
-  },
-  errorText: {
-    ...t.small,
-    color: '#DC2626',
-    flex: 1,
-    fontSize: 12,
-  },
+  errorRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
+  errorText: { ...field.error, flex: 1 },
 
-  // ── Action row ──────────────────────────────────────────────────────────────
-  actionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    flexWrap: 'wrap',
-  },
-  actionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: space.sm,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  actionBtnPrimary: {
-    backgroundColor: color.ink,
-    borderColor: color.ink,
-  },
-  actionBtnAccept: {
-    backgroundColor: '#F0FDF4',
-    borderColor: '#BBF7D0',
-  },
-  actionBtnText: {
-    ...t.small,
-    color: color.deep,
-    fontWeight: '600',
-    fontSize: 12,
-  },
-  actionBtnTextPrimary: {
-    color: color.onInk,
-  },
+  accept: { backgroundColor: brand.orange },
 
   // ── Badge ────────────────────────────────────────────────────────────────────
-  badge: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-  },
-  badgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    lineHeight: 14,
-  },
-
-  // ── Upload-only fallback (flags disabled) ─────────────────────────────────
-  uploadOnlyBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 10,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  uploadOnlyText: {
-    ...t.body,
-    color: color.mute,
-  },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: radius.pill, backgroundColor: brand.paper, paddingHorizontal: 11, paddingVertical: 6 },
+  badgeText: { fontSize: 13, lineHeight: 17, fontWeight: '800', color: brand.ink },
 });

@@ -193,7 +193,7 @@ it.each(['logout', 'switch', 'session', 'scope'])('retires private history and e
   await replace(kind);
   await view.rerender(<SafetyHistory />);
   expect(screen.queryByText('Alerts sent')).toBeNull();
-  expect(screen.queryAllByText('Missed check-in')).toHaveLength(0);
+  expect(screen.queryAllByText(/Missed check.in/)).toHaveLength(0);
   if (kind === 'logout') {
     expect(screen.queryByText('No Safe Return history yet')).toBeNull();
     expect(screen.queryByText('Start Safe Return')).toBeNull();
@@ -246,16 +246,33 @@ it('rechecks after background, preserving unknown counts and a real disabled res
   });
   response = () => wire({ sessions: [{ ...row, events: null }], eventsUnavailable: true });
   await render(<SafetyHistory />);
-  expect(screen.getByText('Event counts unavailable')).toBeTruthy();
+  expect(screen.getByText('The alerts of this timer could not be loaded')).toBeTruthy();
   expect(screen.queryByText('Alerts sent')).toBeNull();
   await act(async () => { handlers.forEach(fn => fn('background')); });
-  expect(screen.queryAllByText('Missed check-in')).toHaveLength(0);
+  expect(screen.queryAllByText(/Missed check.in/)).toHaveLength(0);
   response = () => wire({ sessions: [], featureEnabled: false });
   await act(async () => { handlers.forEach(fn => fn('active')); });
   expect(screen.getByText("Safe Return isn't available yet")).toBeTruthy();
   expect(historyReads()).toHaveLength(2);
   expect(historyReads()[0]).toEqual(['https://api.test/api/me/safe-return/history?limit=50',
     expect.objectContaining({ cache: 'no-store', credentials: 'omit', redirect: 'error' })]);
+});
+
+it('never denies a missed check-in beside the heading that says it', async () => {
+  // The server stores the miss first and writes it into the record of the timer after.
+  response = () => wire({ sessions: [{ ...row, status: 'missed', events: { alertsSent: 0, missedCount: 0, liveShareStarted: 0, liveShareStopped: 0 } }] });
+  await render(<SafetyHistory />);
+  await act(async () => { fireEvent.press(screen.getAllByText(/^Missed check.in$/).at(-1)!); });
+  expect(screen.getByText('No alert or live share recorded')).toBeTruthy();
+  expect(screen.queryByText(/No alert, missed check/)).toBeNull();
+});
+
+it('says who can see the history before its rows, not after the last of them', async () => {
+  await render(<SafetyHistory />);
+  await screen.findByText('Alerts sent');
+  const inOrder = screen.getAllByText(/^Only you can see this history\.|^Alerts sent$/);
+  expect(inOrder).toHaveLength(2);
+  expect(inOrder[0]).toHaveTextContent(/^Only you can see this history\./);
 });
 
 it('distinguishes an ordinary refresh outage from loss of access', async () => {
@@ -528,6 +545,62 @@ describe("the person's own timer above the history", () => {
     await show();
     expect(screen.getByText("Safe Return isn't available yet")).toBeTruthy();
     expect(screen.queryByText(NOT_CHECKED)).toBeNull();
+  });
+
+  describe('beside a history, a new one', () => {
+    const START = 'Start Safe Return';
+
+    it('can be started once it is known that no timer runs, from the top of the list', async () => {
+      await show();
+      const inOrder = screen.getAllByText(/^Start Safe Return$|^Only you can see this history\.|^Alerts sent$/);
+      expect(inOrder[0]).toHaveTextContent(START);
+      expect(inOrder).toHaveLength(3);
+      expect(screen.queryByText('Setup open')).toBeNull();
+      await press(START);
+      expect(screen.getByText('Setup open')).toBeTruthy();
+      timer = open();
+      await act(async () => { mockStarted(); });
+      await settle();
+      expect(screen.getByText("I'm Safe")).toBeTruthy();
+      expect(screen.queryByText(START)).toBeNull();
+      await press("I'm Safe");
+      expect(screen.getByText(START)).toBeTruthy();
+    });
+
+    it.each(['pending', 'active', 'missed'])('is not offered while a timer is %s', async status => {
+      timer = open({ status });
+      await show();
+      expect(screen.getByText('Alerts sent')).toBeTruthy();
+      expect(screen.queryByText(START)).toBeNull();
+    });
+
+    it('is not offered while it is not known whether one runs', async () => {
+      timer = 'fails';
+      await show();
+      expect(screen.getByText('Alerts sent')).toBeTruthy();
+      expect(screen.getByText(NOT_CHECKED)).toBeTruthy();
+      expect(screen.queryByText(START)).toBeNull();
+      timer = null;
+      await press(AGAIN);
+      expect(screen.getByText(START)).toBeTruthy();
+    });
+
+    it('is not offered before the first answer about the timer', async () => {
+      (global.fetch as jest.Mock).mockImplementation((url: string, init?: RequestInit) =>
+        new URL(url).pathname === '/api/me/safe-return/sessions/active' ? new Promise(() => {}) : serve(url, init));
+      await show();
+      expect(screen.getByText('Checking your current timer\u2026')).toBeTruthy();
+      expect(screen.getByText('Alerts sent')).toBeTruthy();
+      expect(screen.queryByText(START)).toBeNull();
+    });
+
+    it('stays when only the history could not be read again', async () => {
+      await show();
+      response = () => wire({}, 503);
+      await act(async () => { await screen.getByTestId('safety-history-list').props.refreshControl.props.onRefresh(); });
+      expect(screen.getByText(/history from before/)).toBeTruthy();
+      expect(screen.getByText(START)).toBeTruthy();
+    });
   });
 
   describe('that belongs to a layover', () => {

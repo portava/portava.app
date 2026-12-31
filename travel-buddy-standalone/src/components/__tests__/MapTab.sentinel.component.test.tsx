@@ -8,7 +8,7 @@
  */
 
 import React from 'react';
-import { render, screen, act } from '@testing-library/react-native';
+import { render, screen, act, fireEvent } from '@testing-library/react-native';
 
 // ── Service mocks ─────────────────────────────────────────────────────────────
 
@@ -122,6 +122,25 @@ describe('MapTab sentinel states', () => {
         render(<MapTab {...BASE_PROPS} sentinel="unavailable" />);
       });
       expect(screen.queryByTestId('maplibre-map')).toBeNull();
+    });
+  });
+
+  // ── load_failed ───────────────────────────────────────────────────────────────
+
+  describe.each([['on the phone', () => MapTab], ['in the browser', () => require('../MapTab.web').MapTab as typeof MapTab]])('sentinel="load_failed" %s', (_where, map) => {
+    it('offers to read it again', async () => {
+      const Tab = map(), onRetry = jest.fn();
+      await act(async () => { render(<Tab {...BASE_PROPS} sentinel="load_failed" onRetry={onRetry} />); });
+      expect(screen.getByText("Map didn't load")).toBeTruthy();
+      expect(screen.getByText('Check your connection and try again.')).toBeTruthy();
+      await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Try again' })); });
+      expect(onRetry).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['private', 'blocked', 'unavailable'] as const)('a map that is closed (%s) is not read again', async (sentinel) => {
+      const Tab = map();
+      await act(async () => { render(<Tab {...BASE_PROPS} sentinel={sentinel} onRetry={jest.fn()} />); });
+      expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     });
   });
 

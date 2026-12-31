@@ -8,11 +8,12 @@
  */
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { color, radius, space, dot } from '../../../theme/tokens.ts';
+import { color, radius, dot } from '../../../theme/tokens.ts';
 import type { ObservationClass, FreshnessClass } from '../types/media.ts';
 import { OBSERVATION_COLOR, isForecastClass } from '../state/stateColors.ts';
 import { observationClassLabel } from '../state/freshness.ts';
 import { FreshnessBadge } from './FreshnessBadge.tsx';
+import { codeWords } from '../../../lib/codeWords.ts';
 
 export interface IntelligenceStripProps {
   observationClass: ObservationClass;
@@ -46,32 +47,19 @@ export function IntelligenceStrip({
       </View>
       {perspectiveLabel ? (
         <Text style={styles.perspective} numberOfLines={1}>
-          {perspectiveLabel}
+          {codeWords(perspectiveLabel)}
         </Text>
       ) : null}
-      <View style={{ flex: 1 }} />
       <FreshnessBadge freshness={freshness} ageMinutes={ageMinutes} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  classChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    borderWidth: 1,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-  },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 6 },
+  classChip: { minHeight: 30, flexDirection: 'row', alignItems: 'center', gap: 7, borderWidth: 1.5, borderRadius: radius.pill, paddingHorizontal: 11, paddingVertical: 4 },
   forecastChip: { borderStyle: 'dashed' },
-  classDot: { width: dot.s6, height: dot.s6, borderRadius: dot.s6 / 2 },
-  classText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.3 },
-  perspective: {
-    color: color.onInkMute,
-    fontSize: 12,
-    fontWeight: '600',
-  },
+  classDot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2 },
+  classText: { fontSize: 14, lineHeight: 19, fontWeight: '800', letterSpacing: -0.2 },
+  perspective: { color: color.onInkMute, fontSize: 14, lineHeight: 19, fontWeight: '600', letterSpacing: -0.1 },
 });

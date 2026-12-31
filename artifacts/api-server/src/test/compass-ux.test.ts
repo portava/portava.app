@@ -196,6 +196,13 @@ describe("CompassExplanationEngine", () => {
     assert.match(result, /variety/i);
   });
 
+  it("resolveExplanation: nothing says of every Buddy that they are verified", async () => {
+    // The section holds every active Buddy of the city, verified or not (CompassItemHydrator fetchBuddies).
+    const result = await resolveExplanation("rent_a_buddy:buddy", null, null);
+    assert.match(result, /buddy/i);
+    assert.doesNotMatch(result, /verified|vetted|screened|trusted|checked/i);
+  });
+
   it("resolveExplanation: section-level default for tonight", async () => {
     const result = await resolveExplanation("tonight:event", null, null);
     assert.match(result, /tonight/i);

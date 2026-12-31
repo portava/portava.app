@@ -69,10 +69,11 @@ test('every verdict has a label, a badge and a tone — and exactly one of them 
     assert.equal(describeVerdict(v), VERDICT_COPY[v], v);
   }
   // The labels `CanILeaveCard` has always shown, pinned: this file took the
-  // table over from the card and must not have reworded it on the way.
+  // table over from the card and must not have reworded it on the way. One word
+  // is a later choice: "airside" is said as what it means, "in the airport".
   assert.equal(VERDICT_COPY.yes.label, 'Yes — you have time');
   assert.equal(VERDICT_COPY.tight.label, 'Tight — stay close');
-  assert.equal(VERDICT_COPY.no.label, 'No — stay airside');
+  assert.equal(VERDICT_COPY.no.label, 'No — stay in the airport');
   assert.equal(VERDICT_COPY.entry_unverified.label, 'Time is fine — entry unconfirmed');
   assert.equal(VERDICT_COPY.stay_airside.label, 'Staying in — good call');
 });

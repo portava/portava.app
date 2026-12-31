@@ -29,9 +29,9 @@ jest.mock('../../context/BlockedIdsContext', () => ({
   useBlockedIds: () => ({ blockedIds: new Set(), blockerIds: new Set() }),
 }));
 // NOTE: intentionally exhaustive — the filter row is not under test.
-jest.mock('../stamps/StampCategoryFilter', () => ({ StampCategoryFilter: () => null }));
+jest.mock('../passport/PassportPills', () => ({ PassportPills: () => null }));
 // NOTE: intentionally exhaustive — the grid imports native image/SVG modules; grid cards are covered elsewhere.
-jest.mock('../stamps/StampGrid', () => ({ StampGrid: () => null }));
+jest.mock('../passport/PassportStampGrid', () => ({ PassportStampGrid: () => null }));
 // NOTE: intentionally exhaustive — only toLegacy is used by StampsTab.
 jest.mock('../stamps/StampCard', () => ({
   toLegacy: (s: any) => ({ id: s.id, label: s.definition?.name ?? s.id }),
@@ -59,11 +59,11 @@ async function featuredArtwork(data: any[]) {
   mockArtworkProps.length = 0;
   await render(<StampsTab stamps={[]} isOwner data={data} dataTotal={data.length} onLoadMore={() => {}} />);
   await act(async () => {});
-  return mockArtworkProps.filter((p) => p.size === 72).pop();
+  return mockArtworkProps.filter((p) => p.size === 128).pop(); // the most recent stamp; the grid draws at other sizes
 }
 
 describe('StampsTab — featured stamp artwork', () => {
-  it('offers the 256 px thumbnail to the 72 pt featured stamp', async () => {
+  it('offers the 256 px thumbnail to the featured stamp', async () => {
     const thumb = 'https://storage.example.test/object/sign/stamp-artwork/catalog/b/v1_thumb.png?token=t';
     const art = await featuredArtwork([
       stamp('a', '2026-07-01T00:00:00Z', null),

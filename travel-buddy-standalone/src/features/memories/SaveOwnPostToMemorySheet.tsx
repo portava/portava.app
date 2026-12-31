@@ -19,8 +19,11 @@
  *   - saved → where it went.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { Modal } from '../../components/ui/Modal.tsx';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { Modal } from '../../components/ui/Modal.tsx';
+import { BookHeart, Plus } from 'lucide-react-native';
+import { SHEET_PAD, SheetButton, SheetEnd, SheetHandle, SheetHeader, SheetRow, SheetSkeleton, sheetLook } from '../../components/ui/SheetParts.tsx';
+import { brand } from '../../theme/brand.ts';
+import { space } from '../../theme/tokens.ts';
 import { createMemory, getUserMemories, type Memory } from '../../services/memories.ts';
 import {
   describeSavePostReport, isRetryable, saveOwnPostToMemory, MEMORY_FROM_OWN_MEDIA_FLAG, MAX_POST_MEDIA,
@@ -115,51 +118,40 @@ export function SaveOwnPostToMemorySheet({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={s.overlay}>
-        <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy }} style={{ flex: 1 }} onPress={busy ? undefined : onClose} accessibilityLabel="Close" />
-        <View style={s.sheet} testID="save-to-memory-sheet">
-          <View style={s.handle} />
-          <Text style={s.title}>Save to a Memory</Text>
-          <Text style={s.sub}>
-            {mediaCount === 1 ? 'This post’s photo' : `This post’s ${mediaCount} photos and videos`} will be copied into the Memory you pick. The post stays as it is.
-          </Text>
+      <View style={sheetLook.scrimAround}>
+        <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={busy ? undefined : onClose} />
+        <View style={[sheetLook.page, s.sheet]} testID="save-to-memory-sheet">
+          <SheetHandle />
+          <SheetHeader
+            title="Save to a Memory" onClose={onClose} closeDisabled={busy}
+            subtitle={`${mediaCount === 1 ? 'This post’s photo' : `This post’s ${mediaCount} photos and videos`} will be copied into the Memory you pick. The post stays as it is.`}
+          />
 
           {save.s === 'done' ? (
             <View style={s.result} testID="save-to-memory-result">
               <Text style={s.resultText} testID="save-to-memory-message">{describeSavePostReport(save.report, save.title)}</Text>
               <View style={s.resultActions}>
-                {save.retry && (
-                  <Pressable style={s.primary} onPress={save.retry} testID="save-to-memory-retry" accessibilityRole="button">
-                    <Text style={s.primaryText}>Try again</Text>
-                  </Pressable>
-                )}
-                <Pressable style={s.secondary} onPress={onClose} testID="save-to-memory-done" accessibilityRole="button">
-                  <Text style={s.secondaryText}>Done</Text>
-                </Pressable>
+                {save.retry && <SheetButton label="Try again" accessibilityState={{}} onPress={save.retry} testID="save-to-memory-retry" />}
+                <SheetButton tone="ink" label="Done" accessibilityState={{}} onPress={onClose} testID="save-to-memory-done" />
               </View>
             </View>
           ) : (
-            <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: space.xs }}>
-              <Pressable style={s.row} onPress={makeNew} disabled={busy} testID="save-to-memory-new" accessibilityRole="button" accessibilityLabel="New private Memory from this post" accessibilityState={{ busy: busy && save.target === 'new' }}>
-                <Text style={s.rowLabel}>New private Memory from this post</Text>
-                {busy && save.target === 'new' && <ActivityIndicator color={color.signal} />}
-              </Pressable>
-              {list.s === 'loading' && <ActivityIndicator color={color.signal} testID="save-to-memory-loading" />}
+            <ScrollView style={s.body} showsVerticalScrollIndicator={false}>
+              <SheetRow icon={Plus} label="New private Memory from this post" onPress={makeNew} disabled={busy} busy={busy && save.target === 'new'} testID="save-to-memory-new" accessibilityLabel="New private Memory from this post" accessibilityState={{ busy: busy && save.target === 'new' }} />
+              {list.s === 'loading' && <View testID="save-to-memory-loading"><SheetSkeleton rows={3} face={28} round={false} label="Loading your Memories" /></View>}
               {list.s === 'error' && (
                 <View style={s.inline} testID="save-to-memory-list-error">
                   <Text style={s.mute}>Couldn’t load your Memories.</Text>
-                  <Pressable onPress={load} testID="save-to-memory-list-retry" accessibilityRole="button"><Text style={s.link}>Try again</Text></Pressable>
+                  <SheetButton small tone="ink" label="Try again" accessibilityState={{}} onPress={load} testID="save-to-memory-list-retry" />
                 </View>
               )}
-              {list.s === 'ok' && list.memories.length === 0 && <Text style={s.mute}>You have no Memories yet.</Text>}
+              {list.s === 'ok' && list.memories.length === 0 && <Text style={[s.mute, s.none]}>You have no Memories yet.</Text>}
               {list.s === 'ok' && list.memories.map((m) => (
-                <Pressable key={m.id} style={s.row} onPress={() => copyInto(m.id, m.title)} disabled={busy} testID={`save-to-memory-pick-${m.id}`} accessibilityRole="button" accessibilityLabel={m.title || 'Untitled Memory'} accessibilityState={{ busy: busy && save.target === m.id }}>
-                  <Text style={s.rowLabel} numberOfLines={1}>{m.title || 'Untitled Memory'}</Text>
-                  {busy && save.target === m.id && <ActivityIndicator color={color.signal} />}
-                </Pressable>
+                <SheetRow key={m.id} icon={BookHeart} label={m.title || 'Untitled Memory'} labelLines={1} onPress={() => copyInto(m.id, m.title)} disabled={busy} busy={busy && save.target === m.id} testID={`save-to-memory-pick-${m.id}`} accessibilityLabel={m.title || 'Untitled Memory'} accessibilityState={{ busy: busy && save.target === m.id }} />
               ))}
             </ScrollView>
           )}
+          <SheetEnd />
         </View>
       </View>
     </Modal>
@@ -167,21 +159,12 @@ export function SaveOwnPostToMemorySheet({
 }
 
 const s = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(17,17,15,0.45)' },
-  sheet: { backgroundColor: color.paperRaised, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.lg, gap: space.sm },
-  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: color.haze, marginBottom: space.xs },
-  title: { ...t.heading, color: color.ink },
-  sub: { ...t.small, color: color.mute },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze },
-  rowLabel: { ...t.body, color: color.ink, flex: 1 },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  mute: { ...t.small, color: color.mute },
-  link: { ...t.small, color: color.signal },
-  result: { gap: space.md, paddingVertical: space.sm },
-  resultText: { ...t.body, color: color.ink },
-  resultActions: { flexDirection: 'row', gap: space.sm },
-  primary: { backgroundColor: color.signal, paddingVertical: space.sm, paddingHorizontal: space.lg, borderRadius: radius.md },
-  primaryText: { ...t.bodyStrong, color: color.onInk },
-  secondary: { paddingVertical: space.sm, paddingHorizontal: space.lg, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze },
-  secondaryText: { ...t.bodyStrong, color: color.ink },
+  sheet: { maxHeight: '85%' },
+  body: { flexGrow: 0, flexShrink: 1 },
+  inline: { gap: space.md, paddingHorizontal: SHEET_PAD, paddingVertical: space.md },
+  mute: { fontSize: 16, lineHeight: 22, letterSpacing: -0.2, color: brand.secondary },
+  none: { paddingHorizontal: SHEET_PAD, paddingVertical: space.md },
+  result: { gap: space.lg, paddingHorizontal: SHEET_PAD },
+  resultText: { fontSize: 18, lineHeight: 25, fontWeight: '600', letterSpacing: -0.35, color: brand.ink },
+  resultActions: { gap: 10 },
 });

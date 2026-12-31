@@ -511,7 +511,7 @@ export async function getCommunityPlaces(
     );
     return communityForLease(lease, withParsedRefusal<CommunityDiscoveryResult>(await deadline.wait(() => res.json())), cacheable);
   } catch {
-    return { ok: false, error: deadline.signal.aborted ? 'Places took too long to load. Try again.' : 'Network error — check your connection' };
+    return { ok: false, error: deadline.signal.aborted ? 'Places took too long to load. Try again.' : 'Network error. Check your connection.' };
   } finally { deadline.dispose(); }
 }
 
@@ -564,7 +564,7 @@ export async function submitCommunityPlace(
     }
     return obj as unknown as SubmitPlaceResult;
   } catch {
-    return { ok: false, error: 'Network error — check your connection' };
+    return { ok: false, error: 'Network error. Check your connection.' };
   }
 }
 
@@ -590,7 +590,7 @@ export async function saveCommunityPlace(
     if (typeof body !== 'object' || body === null || !('ok' in body) || body.ok !== true || !('placeId' in body) || body.placeId !== placeId) return { ok: false, error: 'This place could not be saved. Try again.' };
     return { ok: true };
   } catch {
-    return { ok: false, error: 'Network error — check your connection' };
+    return { ok: false, error: 'Network error. Check your connection.' };
   }
 }
 
@@ -677,7 +677,7 @@ export async function reportCommunityPlace(
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     return { ok: true };
   } catch {
-    return { ok: false, error: 'Network error — check your connection' };
+    return { ok: false, error: 'Network error. Check your connection.' };
   }
 }
 
@@ -884,7 +884,7 @@ export async function getDiscoveryPlaces(
     }
     return { ok: true, data };
   } catch {
-    return { ok: false, error: deadline.signal.aborted ? 'Places took too long to load. Try again.' : 'Network error — check your connection' };
+    return { ok: false, error: deadline.signal.aborted ? 'Places took too long to load. Try again.' : 'Network error. Check your connection.' };
   } finally { deadline.dispose(); endVisiblePage?.(); }
 }
 
@@ -1122,7 +1122,7 @@ export async function getDiscoveryFeed(
       },
     };
   } catch (err) {
-    return { ok: false, error: (err as { name?: unknown } | null)?.name === 'AbortError' ? 'timeout' : 'Network error — check your connection' };
+    return { ok: false, error: (err as { name?: unknown } | null)?.name === 'AbortError' ? 'timeout' : 'Network error. Check your connection.' };
   } finally { clearTimeout(feedTimer); }
 }
 
@@ -1152,7 +1152,7 @@ export async function recordAlreadyKnown(
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     return { ok: true };
   } catch {
-    return { ok: false, error: 'Network error — check your connection' };
+    return { ok: false, error: 'Network error. Check your connection.' };
   }
 }
 
@@ -1290,7 +1290,7 @@ export async function searchUnified(
     postSearchSignal(query, { city: opts?.city ?? null });
     return { ok: true, data };
   } catch {
-    return { ok: false, error: 'Network error — check your connection' };
+    return { ok: false, error: 'Network error. Check your connection.' };
   }
 }
 
@@ -1306,7 +1306,7 @@ export interface SuggestGroup {
  * Grouped typeahead suggestions for the global search bar.
  * Lighter than searchUnified — small per-type limits, single round trip,
  * same backend privacy filtering. Supports AbortSignal so the caller can
- * cancel superseded keystrokes.
+ * cancel superseded keystrokes. A read that failed on the way is told like one the server refused: nothing was read.
  */
 export async function getSearchSuggestions(
   query: string,
@@ -1317,10 +1317,10 @@ export async function getSearchSuggestions(
   | { ok: false; aborted: boolean; error: string }
 > {
   const base = apiBase();
-  if (!base) return { ok: false, aborted: false, error: 'API not configured' };
+  if (!base) return suggestionsUnread('api_not_configured');
   const scope = currentDiscoveryScope();
-  const token = await freshToken();
-  if (!token || !isCurrentDiscoveryRequest(scope, token)) return { ok: false, aborted: false, error: 'Not signed in' };
+  const token = await freshToken(); if (!token) return suggestionsUnread('no_token'); // also when the login could not be renewed without a network
+  if (!isCurrentDiscoveryRequest(scope, token)) return { ok: false, aborted: false, error: 'Not signed in' };
 
   const params = new URLSearchParams({ q: query });
   if (opts?.lat != null) params.set('lat', String(opts.lat));
@@ -1329,7 +1329,7 @@ export async function getSearchSuggestions(
 
   try {
     const res = await fetch(`${base}/api/discovery/suggest?${params}`, privateRead(token, signal));
-    if (!res.ok) return { ok: false, aborted: false, error: `HTTP ${res.status}` };
+    if (!res.ok) return suggestionsUnread(`http_${res.status}`);
     const body = (await res.json()) as { groups?: SuggestGroup[] };
     if (!isCurrentDiscoveryScope(scope)) return { ok: false, aborted: true, error: VIEWER_CHANGED_ERROR };
     // /discovery/suggest is the route with THREE distinct empty answers (a
@@ -1345,8 +1345,11 @@ export async function getSearchSuggestions(
     };
   } catch (e) {
     const aborted = e instanceof Error && e.name === 'AbortError';
-    return { ok: false, aborted, error: 'Network error' };
+    return aborted ? { ok: false, aborted, error: 'Network error' } : suggestionsUnread('network');
   }
+}
+function suggestionsUnread(code: string): { ok: true; groups: SuggestGroup[]; refusal: DiscoveryRefusal } {
+  return { ok: true, groups: [], refusal: { class: 'upstream_unavailable', code, route: 'GET /discovery/suggest', coverage: 'nothing' } };
 }
 
 // ── Search history ─────────────────────────────────────────────────────────────
@@ -1360,22 +1363,22 @@ export interface SearchHistoryEntry {
 
 /**
  * Fetch the current user's recent search history (up to `limit` entries).
- * Returns an empty array on any error — fail-open so network hiccups don't break the UI.
+ * Returns null when it could not be read: an empty list says that nothing was ever searched, or that it was deleted.
  */
-export async function getSearchHistory(limit = 20): Promise<SearchHistoryEntry[]> {
+export async function getSearchHistory(limit = 20): Promise<SearchHistoryEntry[] | null> {
   const base = apiBase();
-  if (!base) return [];
+  if (!base) return null;
   const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token || !isCurrentDiscoveryRequest(scope, token)) return [];
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) return null;
   try {
     const res = await fetch(`${base}/api/me/search-history?limit=${limit}`, privateRead(token));
-    if (!res.ok) return [];
+    if (!res.ok) return null;
     const data = (await res.json()) as { history?: SearchHistoryEntry[] };
-    if (!isCurrentDiscoveryScope(scope)) return [];
-    return Array.isArray(data.history) ? data.history : [];
+    if (!isCurrentDiscoveryScope(scope)) return null;
+    return Array.isArray(data.history) ? data.history : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -1434,24 +1437,25 @@ export async function getWikidataEnrichment(wikidataId: string): Promise<Wikidat
 
 /**
  * Clear the current user's search history.
- * Pass `id` (UUID) to remove a single entry by its row id; omit to clear all.
+ * Pass `id` (UUID) to remove a single entry by its row id; omit to clear all. False: not deleted, or no answer.
  */
-export async function clearSearchHistory(id?: string): Promise<void> {
+export async function clearSearchHistory(id?: string): Promise<boolean> {
   const base = apiBase();
-  if (!base) return;
+  if (!base) return false;
   const scope = currentDiscoveryScope();
   const token = await freshToken();
-  if (!token || !isCurrentDiscoveryRequest(scope, token)) return;
+  if (!token || !isCurrentDiscoveryRequest(scope, token)) return false;
   try {
     const url = id
       ? `${base}/api/me/search-history?id=${encodeURIComponent(id)}`
       : `${base}/api/me/search-history`;
-    await fetch(url, {
+    const res = await fetch(url, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
     });
+    return res.ok;
   } catch {
-    // non-fatal
+    return false;
   }
 }
 

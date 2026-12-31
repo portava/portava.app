@@ -50,6 +50,20 @@ const ITEM = {
   likeCount: 10, commentCount: 23, saveCount: 31, likedByMe: false, savedByMe: false, stampItCount: 44,
 } as unknown as MediaFeedItem;
 
+it('draws the shade of the tab below its buttons, so that it does not grey them', async () => {
+  await render(
+    <WatchItemOverlay
+      item={ITEM} topShade={<View testID="top-shade" pointerEvents="none" />}
+      currentUserId="viewer-1" isSaved={false} onComment={jest.fn()} onSave={jest.fn()} onMore={jest.fn()}
+      stampGroupRef={React.createRef<View>()} stampVisualIsStamped={false} stampVisualCount={5}
+      stampButtonStyle={{}} onStampPress={jest.fn()}
+    />,
+  );
+  const drawn = JSON.stringify(screen.toJSON());
+  expect(drawn.indexOf('top-shade')).toBeGreaterThan(-1);
+  expect(drawn.indexOf('top-shade')).toBeLessThan(drawn.indexOf('Create a post'));
+});
+
 it('the Create button starts below the overlay header (insets.top 62) and opens the composer', async () => {
   await render(
     <WatchItemOverlay

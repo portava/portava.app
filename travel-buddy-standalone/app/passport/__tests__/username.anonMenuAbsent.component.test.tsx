@@ -144,7 +144,7 @@ jest.mock('../../../src/hooks/useBottomInset', () => ({
 // NOTE: intentionally exhaustive — the server's projection; null offers no action, as before it has loaded.
 let mockProjection: unknown = null;
 jest.mock('../../../src/hooks/usePassportProjection.ts', () => ({
-  usePassportProjection: () => ({ data: mockProjection, loading: false, error: null }),
+  usePassportProjection: () => ({ data: mockProjection, loading: false, error: null, reload: () => {} }),
 }));
 
 // ── Lib ───────────────────────────────────────────────────────────────────────
@@ -188,8 +188,8 @@ jest.mock('../../../src/components/profile/UuidHandleRedirect', () => ({
 }));
 
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/stamps/PublicStampShowcaseSection', () => ({
-  PublicStampShowcaseSection: Null,
+jest.mock('../../../src/components/passport/PassportStampShowcase.tsx', () => ({
+  PassportStampShowcase: Null,
 }));
 
 // NOTE: intentional stub — not under test here.
@@ -432,7 +432,7 @@ describe('Public passport menu — focus return and refused actions', () => {
     await render(<PassportDeepLinkScreen />);
     const confirm = await confirmBlock();
     await act(async () => { await confirm(); });
-    expect(alert).toHaveBeenLastCalledWith('Error', kind === 'refused' ? 'Could not block user. Check your connection.' : 'Could not block user');
+    expect(alert).toHaveBeenLastCalledWith('There was a problem', kind === 'refused' ? 'Could not block user. Check your connection.' : 'Could not block user');
     expect(router.back).not.toHaveBeenCalled();
   });
 

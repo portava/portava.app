@@ -120,7 +120,7 @@ describe('SEN-F08 the read models', () => {
     const { findByTestId, getByText, findByText } = await render(<PlaceLivePanel placeId={PLACE} neighborhood="An Hoi" />);
     expect((await findByTestId('place-live-word')).props.children).toBe('Live now');
     expect(getByText('Crowd: Busy (reports that agree · recent · several people)')).toBeTruthy();
-    expect(await findByText('Tue 18:00 — Crowd usually packed (medium confidence)')).toBeTruthy();
+    expect(await findByText('Tue 18:00 Crowd usually packed (medium confidence)')).toBeTruthy();
     expect((await findByTestId('place-pulse-withheld')).props.children).toMatch(/not a reading of quiet/);
     expect(calls.some((c) => c.url.pathname === '/api/v1/neighborhoods/An%20Hoi/pulse')).toBe(true);
   });
@@ -135,7 +135,7 @@ describe('SEN-F08 the read models', () => {
   it('a healthy unknown is "no current reports", which is not quiet', async () => {
     serve({ live: { status: 200, body: { state: 'unknown', claims: [], truth: null, valid_until: null, live_read_failed: false } } });
     const { findByText, queryByTestId } = await render(<PlaceLivePanel placeId={PLACE} />);
-    expect(await findByText("No current reports here — that isn't the same as quiet.")).toBeTruthy();
+    expect(await findByText("No current reports here. That isn't the same as quiet.")).toBeTruthy();
     expect(queryByTestId('place-live-read-failed')).toBeNull();
   });
 
@@ -160,7 +160,7 @@ describe('SEN-F07 opportunity → session → outcome', () => {
     // Now here: the decision is asked again with this place as the current experience.
     await waitFor(() => expect(calls.filter((c) => c.url.pathname === '/api/compass/decision').pop()!.url.searchParams.get('currentSubjectId')).toBe(PLACE));
     fireEvent.press(getByTestId('place-session-outcome-same'));
-    await waitFor(() => expect(getByTestId('place-session-note').props.children).toBe('Thanks — recorded.'));
+    await waitFor(() => expect(getByTestId('place-session-note').props.children).toBe('Thanks, recorded.'));
     const close = calls.find((c) => c.url.pathname === `/api/intel/experience-sessions/${SESSION}/close`)!;
     expect(close.body).toEqual({ outcome: 'same', surface: 'place' });
   });

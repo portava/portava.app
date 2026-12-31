@@ -156,7 +156,7 @@ function shownDay(item: PlanTimes): string | null {
   return (planTimeKind(item) === 'moment' ? shownStart(item)?.slice(0, 10) : null) ?? planDay(item);
 }
 
-/** "07:00 PM", with the date where that is not the item's day, and with whose clock it is where that is not the phone's. */
+/** "7:00 PM", with the date where that is not the item's day, and with whose clock it is where that is not the phone's. */
 export function planTimeText(item: PlanTimes, hour?: '2-digit' | 'numeric'): string | null {
   const wall = shownStart(item);
   if (!wall) return null;
@@ -165,7 +165,7 @@ export function planTimeText(item: PlanTimes, hour?: '2-digit' | 'numeric'): str
   return `${elsewhere}${showMeetupTime(wall, hour)}${note ? ` · ${note}` : ''}`;
 }
 
-/** "Sat, May 10, 2031, 07:00 PM", or only the date, or null. */
+/** "Sat, May 10, 2031, 7:00 PM", or only the date, or null. */
 export function planDateTimeText(item: PlanTimes): string | null {
   const wall = shownStart(item);
   const date = meetupWallUtc(shownDay(item))?.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });

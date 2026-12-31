@@ -19,12 +19,13 @@
  * Dark-mode-first (§4) via the shared map-chrome palette.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, Pressable, TextInput, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, TextInput, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MapPin, Users, X as XIcon } from 'lucide-react-native'; import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
+import { MapPin, Users, CircleAlert, Heart } from 'lucide-react-native'; import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import { mapChrome } from '../../theme/mapChrome.ts';
-import { space, radius, type as t } from '../../theme/tokens.ts';
+import { space, radius } from '../../theme/tokens.ts';
+import { mapInk } from './mapLook.ts'; import { MAP_SHEET_PAD, MapChoice, MapSheetButton, MapSheetGrip, MapSheetHeader, MapSheetLabel, MapSheetMessage, mapSheet } from './MapSheetParts.tsx';
 import { closeThenRun } from '../../lib/deferredNavigate.ts';
 import { showAlert } from '../../lib/showAlert.ts'; import { READ_ANSWER_MS, answerWithin } from '../../lib/answerWithin.ts';
 import { useIsOnScreen } from '../../hooks/useIsOnScreen.ts';
@@ -62,7 +63,7 @@ const AUDIENCE_LABEL: Record<ReachableMeetAudience, string> = {
 /** How the rung reads to a person, so the disclosure is legible before they commit. */
 const RUNG_NOTE: Partial<Record<PrivacyClass, string>> = {
   place_level: 'Shared as a named place.',
-  approximate: 'Shared as an approximate area — this spot is only known roughly.',
+  approximate: 'Shared as an approximate area. This spot is only known roughly.',
 };
 
 type NewMeetup = Parameters<typeof createMeetup>[0];
@@ -189,14 +190,10 @@ export function MeetHereSheet({
       onRefused?.({ reason: decision.reason, surface });
     }
     return (
-      <View style={[styles.sheet, styles.front, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
-        <View style={styles.header}>
-          <Text style={styles.title}>Can’t meet here</Text>
-          <Pressable onPress={onClose} hitSlop={{ top: 12, bottom: 14, left: 14, right: 12 }} accessibilityRole="button" accessibilityLabel="Close">
-            <XIcon size={18} color={mapChrome.textOnDarkMute} />
-          </Pressable>
-        </View>
-        <Text style={styles.note}>{MEET_REFUSAL_TEXT[decision.reason]}</Text>
+      <View style={[styles.sheet, styles.front, { paddingBottom: Math.max(insets.bottom, space.xl) }]}>
+        <MapSheetGrip />
+        <MapSheetHeader title="Can’t meet here" onClose={onClose} />
+        <MapSheetMessage style={styles.pad} failed icon={CircleAlert} title={MEET_REFUSAL_TEXT[decision.reason]} />
       </View>
     );
   }
@@ -292,43 +289,35 @@ export function MeetHereSheet({
 
   return ( // The page draws this below the map, so it hangs at the bottom.
     <KeyboardSafeScrollView hangsAtBottom style={styles.front}><View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
-      <View style={styles.header}>
-        <View style={styles.headerText}>
-          <Text style={styles.title}>Meet here</Text>
-          <View style={styles.placeRow}>
-            <MapPin size={13} color={mapChrome.textOnDarkMute} />
-            <Text style={styles.place} numberOfLines={1}>{proposal.title}</Text>
-          </View>
-        </View>
-        <Pressable onPress={onClose} hitSlop={{ top: 12, bottom: 14, left: 14, right: 12 }} accessibilityRole="button" accessibilityLabel="Close">
-          <XIcon size={18} color={mapChrome.textOnDarkMute} />
-        </Pressable>
+      <MapSheetGrip />
+      <MapSheetHeader title="Meet here" onClose={onClose} />
+      <View style={styles.pad}>
+      <View style={styles.placeRow}>
+        <MapPin size={19} color={mapInk.accent} strokeWidth={2.4} />
+        <Text style={styles.place}>{proposal.title}</Text>
       </View>
 
       <TextInput
         style={styles.input}
         value={title}
         onChangeText={setTitle}
-        placeholder={`What’s the plan? (default: ${proposal.title})`}
-        placeholderTextColor={mapChrome.textOnDarkFaint}
+        placeholder="What’s the plan?"
+        placeholderTextColor={mapInk.quiet}
         accessibilityLabel="Meeting title"
       />
+      {/* On its own lines: in the empty field the name of the place was cut off. */}
+      <Text style={styles.note}>If you leave this empty, the meeting point is called “{proposal.title}”.</Text>
 
-      <Text style={styles.sectionLabel}>WHO</Text>
+      <MapSheetLabel>Who</MapSheetLabel>
       <View style={styles.audienceRow}>
         {offered.map((a) => (
-          <Pressable
+          <MapChoice
             key={a}
+            label={AUDIENCE_LABEL[a]}
+            icon={a === 'crew' ? Users : Heart}
+            chosen={a === audience}
             onPress={() => setChosen(a)}
-            style={[styles.chip, a === audience && styles.chipActive]}
-            accessibilityRole="button"
-            accessibilityState={{ selected: a === audience }}
-          >
-            <Users size={12} color={a === audience ? '#fff' : mapChrome.textOnDarkMute} />
-            <Text style={[styles.chipText, a === audience && styles.chipTextActive]}>
-              {AUDIENCE_LABEL[a]}
-            </Text>
-          </Pressable>
+          />
         ))}
       </View>
 
@@ -344,82 +333,44 @@ export function MeetHereSheet({
         <Text style={styles.note}>{RUNG_NOTE[proposal.sharedAs]}</Text>
       ) : null}
 
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
 
-      <Pressable
+      <MapSheetButton
+        style={styles.primary}
+        label="Create meeting point"
         onPress={() => void submit()}
+        busy={busy}
         disabled={busy || !audience}
-        style={[styles.primary, (busy || !audience) && styles.primaryDisabled]}
-        accessibilityRole="button"
         accessibilityState={{ disabled: busy || !audience, busy }}
         accessibilityLabel="Create the meeting point"
-      >
-        {busy ? <ActivityIndicator size="small" color="#fff" /> : (
-          <Text style={styles.primaryText}>Create meeting point</Text>
-        )}
-      </Pressable>
+      />
+      </View>
     </View></KeyboardSafeScrollView>
   );
 }
 
 const styles = StyleSheet.create({ front: { zIndex: 40 }, // like the other sheets of the map: the card of nearby places (10), the buttons and the header (30) lie behind it
-  sheet: {
-    backgroundColor: mapChrome.surface,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: mapChrome.hairline,
-    paddingHorizontal: space.md,
-    paddingTop: space.md,
-  },
-  header: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
-  headerText: { flex: 1 },
-  title: { ...t.heading, color: mapChrome.textOnDark },
-  placeRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  place: { ...t.small, color: mapChrome.textOnDarkMute, flex: 1 },
+  sheet: { ...mapSheet.page },
+  pad: { paddingHorizontal: MAP_SHEET_PAD },
+  placeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  place: { fontSize: 18, lineHeight: 23, fontWeight: '700', letterSpacing: -0.4, color: mapInk.words, flex: 1 },
   input: {
-    marginTop: space.md,
-    minHeight: 44,
-    paddingHorizontal: space.md,
-    borderRadius: radius.md,
-    backgroundColor: mapChrome.surfaceInset,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: mapChrome.hairline,
-    color: mapChrome.textOnDark,
-    ...t.body, lineHeight: undefined,
-  },
-  sectionLabel: {
-    ...t.small,
-    color: mapChrome.textOnDarkMute,
-    letterSpacing: 0.8,
-    marginTop: space.lg,
-    marginBottom: space.sm,
-  },
-  audienceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
+    marginTop: 16,
+    minHeight: 56,
+    paddingHorizontal: 20,
     borderRadius: radius.pill,
     backgroundColor: mapChrome.surfaceInset,
+    borderWidth: 1,
+    borderColor: '#5F6872',
+    color: mapInk.words,
+    fontSize: 17,
+    fontWeight: '600',
+    letterSpacing: -0.3,
   },
-  chipActive: { backgroundColor: mapChrome.brand },
-  chipText: { ...t.small, color: mapChrome.textOnDarkMute, fontWeight: '600' },
-  chipTextActive: { color: '#fff' },
-  note: { ...t.small, color: mapChrome.textOnDarkMute, marginTop: space.md },
-  error: { ...t.small, color: mapChrome.signal, marginTop: space.md },
-  primary: {
-    marginTop: space.lg,
-    minHeight: 46,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.md,
-    backgroundColor: mapChrome.signal,
-  },
-  primaryDisabled: { opacity: 0.5 },
-  primaryText: { ...t.body, color: '#fff', fontWeight: '700' },
+  audienceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  note: { ...mapSheet.text, marginTop: 12 },
+  error: { fontSize: 15, lineHeight: 21, fontWeight: '700', letterSpacing: -0.2, color: mapInk.accent, marginTop: 14 },
+  primary: { marginTop: 20 },
 });
 
 export default MeetHereSheet;

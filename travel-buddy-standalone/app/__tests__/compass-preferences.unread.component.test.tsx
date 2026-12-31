@@ -137,7 +137,7 @@ it('P1 shows no choices after a failed read, and the stored ones after a retry',
   expect(screen.queryAllByRole('switch')).toHaveLength(0);
   expect(saves()).toEqual([]);
 
-  await fireEvent.press(screen.getByLabelText('Retry'));
+  await fireEvent.press(screen.getByLabelText('Try again'));
   await waitFor(() => expect(picked('beach')).toBe(true));
   expect(screen.queryByText(FAILED)).toBeNull();
   await fireEvent.press(chip('food')!);

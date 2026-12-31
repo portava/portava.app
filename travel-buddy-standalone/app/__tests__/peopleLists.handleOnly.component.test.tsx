@@ -135,8 +135,8 @@ describe('what is asked and spoken uses the same words', () => {
   beforeEach(() => mockPeople.mockReturnValue(person(null, 'lab_ana')));
 
   it.each<[string, React.ComponentType<any>, string]>([
-    ['blocked accounts', BlockedUsers, 'Unblock'],
-    ['muted accounts', MutedUsers, 'Unmute'],
+    ['blocked accounts', BlockedUsers, 'Unblock @lab_ana'],
+    ['muted accounts', MutedUsers, 'Unmute @lab_ana'],
     ['close friends', CloseFriends, 'Remove @lab_ana'],
     ['the close friends sheet', Sheet, 'Remove @lab_ana'],
   ])('%s: the question before the change', async (_n, Screen, label) => {

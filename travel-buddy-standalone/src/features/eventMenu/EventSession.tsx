@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View, StyleSheet } from 'react-native';
 import { ChevronDown, ChevronUp, SlidersHorizontal } from 'lucide-react-native';
-import { brand } from '../../theme/brand.ts';
-import { space, type as t } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
 import { ZonedTimeField } from '../trips/shared/ZonedTimeField.tsx';
 import {
   EMPTY_TYPED_TIME,
@@ -25,6 +24,7 @@ import {
   type Scope,
 } from './api.ts';
 import { Button, Field, ui } from './controls.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
 type Props = { scope: Scope; zone?: string | null; onPublished: () => void };
 const categories =
@@ -146,7 +146,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
       if (required.some((value) => value.length > 128) || required.length > 2048)
         throw new Error('Shorten the list of requirements.');
       if (tripId && shareAccess && (!required.length || required.length>32))
-        throw new Error('Enter 1–32 requirements or turn off group use.');
+        throw new Error('Enter 1 to 32 requirements or turn off group use.');
       const selected = interests
         .split(',')
         .map((s) => s.trim().toLowerCase())
@@ -210,14 +210,14 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={open ? 'Close event preferences' : 'Event preferences'}
-        accessibilityState={{ expanded: open, disabled: saving }}
-        style={preferences.row}
+        accessibilityState={{ expanded: open, disabled: saving }} {...webState({ expanded: open })}
+        style={({ pressed }) => [preferences.row, open && preferences.rowOpen, pressed && preferences.pressed]}
         disabled={saving}
         onPress={() => setOpen(!open)}
       >
-        <SlidersHorizontal color={brand.secondary} size={17} />
+        <SlidersHorizontal color={brand.ink} size={20} strokeWidth={2.2} />
         <Text style={preferences.label}>{open ? 'Close event preferences' : 'Event preferences'}</Text>
-        {open ? <ChevronUp color={brand.secondary} size={17} /> : <ChevronDown color={brand.secondary} size={17} />}
+        {open ? <ChevronUp color={brand.ink} size={20} strokeWidth={2.2} /> : <ChevronDown color={brand.ink} size={20} strokeWidth={2.2} />}
       </Pressable>
       {(open || !!notice) && (
         <View style={ui.card}>
@@ -230,7 +230,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
                 <Button key={p.id} selected={origin?.id === p.id} label={p.name} onPress={() => setOrigin(p)} />
               ))}
               {origin && <Text style={ui.label}>Starting from {origin.name}</Text>}
-              <ZonedTimeField
+              <ZonedTimeField onSoft
                 label="Start"
                 zone={zone}
                 zoneNote={tripZone ? ' (trip time)' : ' (phone time)'}
@@ -239,7 +239,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
                 testID="event-menu-start"
               />
               {!start.date && !start.time && <Text style={ui.note}>Starts now</Text>}
-              <ZonedTimeField
+              <ZonedTimeField onSoft
                 label="Return by"
                 zone={zone}
                 zoneNote={tripZone ? ' (trip time)' : ' (phone time)'}
@@ -283,6 +283,8 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
 }
 
 const preferences = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 48 },
-  label: { ...t.bodyStrong, flex: 1, color: brand.ink },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, borderRadius: 28, paddingHorizontal: 20, paddingVertical: 12, backgroundColor: brand.soft },
+  rowOpen: { marginBottom: 10 },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  label: { ...voice.button, flex: 1, color: brand.ink },
 });

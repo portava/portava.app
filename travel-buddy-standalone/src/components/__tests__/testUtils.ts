@@ -130,6 +130,9 @@ export function makePassportMock(overrides: PassportMockOverrides = {}): Passpor
     loading:      overrides.loading      ?? false,
     sectionLoading: { postcards: false, stamps: false, memories: false },
     error:        overrides.error        ?? null,
+    // Read, and nothing has been asked again since.
+    notRefreshed: false,
+    reading:      false,
     stampsNew:    [],
     stampsTotal:  0,
     loadingMoreStamps: false,

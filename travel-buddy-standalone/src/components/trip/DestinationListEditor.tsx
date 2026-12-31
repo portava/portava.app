@@ -17,7 +17,7 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator,
 } from 'react-native';
-import { MapPin, Plus, Trash2, ChevronUp, ChevronDown, GripVertical } from 'lucide-react-native';
+import { Plus, Trash2, ChevronUp, ChevronDown, GripVertical } from 'lucide-react-native';
 import DraggableFlatList, {
   ScaleDecorator,
   type RenderItemParams,
@@ -25,7 +25,8 @@ import DraggableFlatList, {
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { GlobalCalendarPicker } from '../selectors/GlobalCalendarPicker.tsx';
 import { CalendarDays, ClipboardPaste, X } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { avatar } from '../../theme/tokens.ts';
 import { formatDisplayDate, fromISODate } from '../../lib/dateTime/formatters.ts';
 import { notDone } from '../../lib/notDone.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
@@ -191,12 +192,18 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
     onChange(latest.current.map((d) => d.key === key ? { ...d, arrivalDate: start, departureDate: end } : d));
   }, [destinations, onChange, tripId]);
 
-  /** The new order on the server. One it did not take goes back to the order it has. */
+  /** The new order on the server. One it did not take goes back to the order it has. Moves made while one is being saved are judged together, by the last answer. */
+  const orders = useRef({ open: 0, lost: false, stored: [] as DestinationEntry[], wanted: [] as DestinationEntry[] });
   const saveOrder = useCallback(async (before: DestinationEntry[], order: DestinationEntry[]) => {
-    const ids = order.map((d) => d.id).filter(Boolean) as string[];
-    if (!tripId || ids.length === 0 || await reorderDestinations(tripId, ids).catch(() => false)) return;
-    const place = new Map(before.map((d, i) => [d.key, i]));
-    onChange([...latest.current].sort((a, b) => (place.get(a.key) ?? before.length) - (place.get(b.key) ?? before.length)));
+    const ids = order.map((d) => d.id).filter(Boolean) as string[], o = orders.current;
+    if (!tripId || ids.length === 0) return;
+    if (o.open === 0) { o.stored = before; o.lost = false; }
+    o.wanted = order; o.open += 1;
+    if (await reorderDestinations(tripId, ids).catch(() => false)) o.stored = order; else o.lost = true;
+    o.open -= 1;
+    if (o.open > 0 || !o.lost || o.stored === o.wanted) return;
+    const place = new Map(o.stored.map((d, i) => [d.key, i]));
+    onChange([...latest.current].sort((a, b) => (place.get(a.key) ?? place.size) - (place.get(b.key) ?? place.size)));
     notDone('save the new order');
   }, [onChange, tripId]);
 
@@ -246,91 +253,86 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
     return (
       <ScaleDecorator>
         <View style={[styles.row, isActive && styles.rowActive]}>
-          {/* Drag handle — long-press to initiate drag */}
-          <Pressable
-            onLongPress={drag}
-            delayLongPress={150}
-            hitSlop={8}
-            accessibilityLabel={`Drag to reorder stop ${visIdx + 1}`}
-            style={styles.dragHandle}
-          >
-            <GripVertical size={16} color={color.mute} />
-          </Pressable>
+          <View style={styles.rowHead}>
+            <Text style={styles.number}>{visIdx + 1}</Text>
+            <Pressable
+              style={({ pressed }) => [styles.pickerField, pressed && styles.pressed]}
+              onPress={() => setPlacePickerKey(entry.key)}
+              accessibilityRole="button" accessibilityLabel={`Pick city for stop ${visIdx + 1}`} accessibilityValue={spokenValue(hasCity && [entry.city, entry.country].filter(Boolean).join(', '))} accessibilityState={{ busy: isBusy }}
+            >
+              <Text style={[styles.pickerText, !hasCity && styles.pickerPlaceholder]} numberOfLines={2}>
+                {hasCity ? (entry.country ? `${entry.city}, ${entry.country}` : entry.city) : 'Add city…'}
+              </Text>
+              {isBusy ? <ActivityIndicator size="small" color={brand.ink} /> : null}
+            </Pressable>
+          </View>
 
-          {/* Position arrows (accessible fallback) */}
-          <View style={styles.arrows}>
+          {/* Date picker — shown for all rows; server rows PATCH immediately. */}
+          <View style={styles.datePicker}>
+            <Pressable style={({ pressed }) => [styles.dateOpen, pressed && styles.pressed]} accessibilityRole="button"
+              onPress={() => setCalPickerKey(entry.key)}
+              accessibilityLabel={`Pick dates for stop ${visIdx + 1}`} accessibilityValue={spokenValue(startD && endD ? `${formatDisplayDate(startD)} to ${formatDisplayDate(endD)}` : startD ? `From ${formatDisplayDate(startD)}` : undefined)}
+            >
+              <CalendarDays size={19} strokeWidth={2.2} color={brand.ink} />
+              <Text style={[styles.dateText, !(entry.arrivalDate || entry.departureDate) && styles.pickerPlaceholder]} numberOfLines={2}>
+                {startD && endD
+                  ? `${formatDisplayDate(startD)} to ${formatDisplayDate(endD)}`
+                  : startD
+                  ? `From ${formatDisplayDate(startD)}`
+                  : 'Dates (optional)'}
+              </Text>
+            </Pressable>
+            {(entry.arrivalDate || entry.departureDate) && (
+              <Pressable
+                style={({ pressed }) => [styles.clearDates, pressed && styles.pressed]}
+                onPress={() => handleDateChange(entry.key, null, null)}
+                accessibilityRole="button" accessibilityLabel={`Clear dates for stop ${visIdx + 1}`}
+              >
+                <X size={18} strokeWidth={2.3} color={brand.ink} />
+              </Pressable>
+            )}
+          </View>
+
+          <View style={styles.tools}>
+            {/* Drag handle — long-press to initiate drag */}
+            <Pressable
+              onLongPress={drag}
+              delayLongPress={150}
+              accessibilityRole="button" accessibilityLabel={`Drag to reorder stop ${visIdx + 1}${hasCity ? `, ${entry.city}` : ''}`}
+              accessibilityActions={[...(visIdx > 0 ? [{ name: 'up', label: 'Move up' }] : []), ...(visIdx < visible.length - 1 ? [{ name: 'down', label: 'Move down' }] : [])]} // the same as the two arrows beside it
+              onAccessibilityAction={({ nativeEvent: { actionName } }) => { if (actionName === 'up' || actionName === 'down') void handleMove(visIdx, actionName); }}
+              style={styles.dragHandle}
+            >
+              <GripVertical size={21} strokeWidth={2.2} color={brand.secondary} />
+            </Pressable>
+            <View style={styles.toolsGap} />
+            {/* Position arrows (accessible fallback) */}
             <Pressable
               onPress={() => handleMove(visIdx, 'up')}
               disabled={visIdx === 0}
-              hitSlop={6}
               accessibilityRole="button" accessibilityLabel={`Move destination ${visIdx + 1} up`}
-              style={({ pressed }) => [styles.arrowBtn, pressed && { opacity: 0.6 }, visIdx === 0 && { opacity: 0.25 }]}
+              style={({ pressed }) => [styles.tool, pressed && styles.pressed, visIdx === 0 && styles.toolOff]}
             >
-              <ChevronUp size={14} color={color.mute} />
+              <ChevronUp size={21} strokeWidth={2.3} color={brand.ink} />
             </Pressable>
             <Pressable
               onPress={() => handleMove(visIdx, 'down')}
               disabled={visIdx === visible.length - 1}
-              hitSlop={6}
               accessibilityRole="button" accessibilityLabel={`Move destination ${visIdx + 1} down`}
-              style={({ pressed }) => [styles.arrowBtn, pressed && { opacity: 0.6 }, visIdx === visible.length - 1 && { opacity: 0.25 }]}
+              style={({ pressed }) => [styles.tool, pressed && styles.pressed, visIdx === visible.length - 1 && styles.toolOff]}
             >
-              <ChevronDown size={14} color={color.mute} />
+              <ChevronDown size={21} strokeWidth={2.3} color={brand.ink} />
             </Pressable>
-          </View>
-
-          {/* City + date pickers */}
-          <View style={styles.fields}>
+            {/* Remove button — always shown; the row comes back if the server refused */}
             <Pressable
-              style={styles.pickerField}
-              onPress={() => setPlacePickerKey(entry.key)}
-              accessibilityRole="button" accessibilityLabel={`Pick city for stop ${visIdx + 1}`} accessibilityValue={spokenValue(hasCity && [entry.city, entry.country].filter(Boolean).join(', '))} accessibilityState={{ busy: isBusy }}
+              onPress={() => { void handleRemove(entry.key); }}
+              accessibilityRole="button" accessibilityLabel={`Remove stop ${visIdx + 1}`}
+              style={({ pressed }) => [styles.tool, pressed && styles.pressed]}
+              testID={`remove-dest-${visIdx}`}
             >
-              {isBusy
-                ? <ActivityIndicator size="small" color={color.signal} style={{ marginRight: space.sm }} />
-                : <MapPin size={14} color={hasCity ? color.signal : color.mute} />}
-              <Text style={[styles.pickerText, !hasCity && styles.pickerPlaceholder]} numberOfLines={1}>
-                {hasCity ? (entry.country ? `${entry.city}, ${entry.country}` : entry.city) : 'Add city…'}
-              </Text>
+              <Trash2 size={19} strokeWidth={2.2} color={brand.ink} />
             </Pressable>
-
-            {/* Date picker — shown for all rows; server rows PATCH immediately. */}
-            <View style={styles.datePicker}>
-              <Pressable style={[styles.datePicker, { flex: 1 }]} accessibilityRole="button"
-                onPress={() => setCalPickerKey(entry.key)}
-                accessibilityLabel={`Pick dates for stop ${visIdx + 1}`} accessibilityValue={spokenValue(startD && endD ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}` : startD ? `From ${formatDisplayDate(startD)}` : undefined)}
-              >
-                <CalendarDays size={12} color={(entry.arrivalDate || entry.departureDate) ? color.signal : color.mute} />
-                <Text style={[styles.dateText, !(entry.arrivalDate || entry.departureDate) && styles.pickerPlaceholder]} numberOfLines={1}>
-                  {startD && endD
-                    ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}`
-                    : startD
-                    ? `From ${formatDisplayDate(startD)}`
-                    : 'Dates (optional)'}
-                </Text>
-              </Pressable>
-              {(entry.arrivalDate || entry.departureDate) && (
-                <Pressable
-                  hitSlop={6}
-                  onPress={() => handleDateChange(entry.key, null, null)}
-                  accessibilityRole="button" accessibilityLabel={`Clear dates for stop ${visIdx + 1}`}
-                >
-                  <X size={12} color={color.mute} />
-                </Pressable>
-              )}
-            </View>
           </View>
-
-          {/* Remove button — always shown; the row comes back if the server refused */}
-          <Pressable
-            onPress={() => { void handleRemove(entry.key); }}
-            hitSlop={8}
-            accessibilityRole="button" accessibilityLabel={`Remove stop ${visIdx + 1}`}
-            style={({ pressed }) => [styles.removeBtn, pressed && { opacity: 0.6 }]}
-            testID={`remove-dest-${visIdx}`}
-          >
-            <Trash2 size={15} color={color.mute} />
-          </Pressable>
         </View>
       </ScaleDecorator>
     );
@@ -352,25 +354,25 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
 
       {/* Add button */}
       <Pressable
-        style={({ pressed }) => [styles.addBtn, pressed && { opacity: 0.7 }]}
+        style={({ pressed }) => [styles.addBtn, pressed && styles.pressed]}
         onPress={handleAdd}
         accessibilityRole="button" accessibilityLabel="Add destination"
         testID="add-destination"
       >
-        <Plus size={14} color={color.signal} />
+        <Plus size={20} strokeWidth={2.4} color={brand.paper} />
         <Text style={styles.addBtnText}>Add stop</Text>
       </Pressable>
 
       {/* §24 Paste Intelligence (GII-F08): a list, a map link or coordinates,
           reviewed before anything is added. */}
       <Pressable
-        style={({ pressed }) => [styles.pasteBtn, pressed && { opacity: 0.7 }]}
+        style={({ pressed }) => [styles.pasteBtn, pressed && styles.pressed]}
         onPress={() => setPasteOpen(true)}
         accessibilityRole="button"
         accessibilityLabel="Paste a list, map link or coordinates"
         testID="paste-destinations"
       >
-        <ClipboardPaste size={14} color={color.deep} />
+        <ClipboardPaste size={19} strokeWidth={2.2} color={brand.ink} />
         <Text style={styles.pasteBtnText}>Paste a list, link or coordinates</Text>
       </Pressable>
       <PasteReviewSheet
@@ -412,63 +414,28 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
 }
 
 const styles = StyleSheet.create({
-  container: { gap: space.sm },
-  list: { gap: space.sm },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.sm,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-  },
-  rowActive: {
-    borderColor: color.signal,
-    opacity: 0.95,
-  },
-  dragHandle: {
-    paddingTop: 2,
-    paddingRight: 2,
-    cursor: 'grab',
-  } as any,
-  arrows: { gap: 2, alignItems: 'center', paddingTop: 2 },
-  arrowBtn: { padding: 2 },
-  fields: { flex: 1, gap: space.xs },
-  pickerField: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  datePicker: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-  },
-  pickerText: { flex: 1, ...t.body, color: color.ink },
-  pickerPlaceholder: { color: color.mute },
-  dateText: { flex: 1, ...t.small, color: color.ink },
-  removeBtn: { paddingTop: 2 },
-  addBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    borderWidth: 1,
-    borderColor: color.signal,
-    borderStyle: 'dashed',
-    borderRadius: radius.md,
-    paddingVertical: space.sm,
-    backgroundColor: `${color.signal}08`,
-  },
-  addBtnText: { ...t.small, color: color.signal, fontWeight: '700' },
-  pasteBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    paddingVertical: space.xs,
-  },
-  pasteBtnText: { ...t.small, color: color.deep, fontWeight: '600' },
+  container: { gap: 10 },
+  list: { gap: 10 },
+  pressed: { opacity: 0.8, transform: [{ scale: 0.975 }] },
+  row: { backgroundColor: brand.soft, borderRadius: corner.tile, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 10, marginBottom: 10 },
+  // Lifted off the list while it is dragged.
+  rowActive: { backgroundColor: brand.tint },
+  rowHead: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  number: { ...voice.code, minWidth: 26, color: brand.ink, fontVariant: ['tabular-nums'] },
+  pickerField: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 },
+  pickerText: { ...voice.card, flex: 1, color: brand.ink },
+  pickerPlaceholder: { color: brand.secondary },
+  datePicker: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  dateOpen: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
+  dateText: { flex: 1, fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
+  clearDates: { width: avatar.s44, height: avatar.s44, alignItems: 'center', justifyContent: 'center' },
+  tools: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  toolsGap: { flex: 1 },
+  dragHandle: { width: avatar.s44, height: avatar.s44, marginLeft: -12, alignItems: 'center', justifyContent: 'center', cursor: 'grab' } as any,
+  tool: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: brand.paper, alignItems: 'center', justifyContent: 'center' },
+  toolOff: { opacity: 0.4 },
+  addBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 54, borderRadius: 27, backgroundColor: brand.ink, paddingHorizontal: 20, paddingVertical: 14 },
+  addBtnText: { ...voice.button, color: brand.paper },
+  pasteBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12, paddingVertical: 8 },
+  pasteBtnText: { ...voice.button, fontSize: 15, color: brand.ink, flexShrink: 1, textAlign: 'center' },
 });

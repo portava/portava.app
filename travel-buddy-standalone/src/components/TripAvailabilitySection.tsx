@@ -21,14 +21,17 @@ import {
 import { router } from 'expo-router';
 import { usePrivateSurfaceKey, usePrivateFocusEffect } from '../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
-import { CalendarClock, ChevronDown, ChevronUp, Zap, X } from 'lucide-react-native';
+import { CalendarCheck, CalendarX, Check, ChevronDown, ChevronUp, Eraser, X } from 'lucide-react-native';
 import {
   getTripAvailability, patchTripOpenDays,
   type MemberAvailability, type TimeBlock,
 } from '../services/availability.ts';
 import { AvailabilityGrid, type CellStatus } from './AvailabilityGrid.tsx';
 import { BestDaysBanner } from './BestDaysBanner.tsx';
-import { color, space, radius, type as t, shadow } from '../theme/tokens.ts';
+import { avatar } from '../theme/tokens.ts';
+import { brand, corner, voice } from '../theme/brand.ts';
+import { SIDE, tripCard } from '../features/trips/shared/tripLook.tsx';
+import { sheet } from './ui/formKit.tsx';
 import { localDateKey } from '../utils/localDate.ts';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -78,35 +81,35 @@ interface CellEditSheetProps {
 function CellEditSheet({ date, currentStatus, onChoose, onClose }: CellEditSheetProps) {
   if (!date) return null;
 
-  const options: { key: 'free' | 'busy' | 'clear'; label: string; active: boolean }[] = [
-    { key: 'free',  label: '🟢  Mark as Free',  active: currentStatus === 'free' },
-    { key: 'busy',  label: '⚫  Mark as Busy',  active: currentStatus === 'unknown' },
-    { key: 'clear', label: '✕  Clear',          active: currentStatus === 'nodata' },
+  const options: { key: 'free' | 'busy' | 'clear'; label: string; Icon: typeof CalendarCheck; active: boolean }[] = [
+    { key: 'free',  label: 'Mark as Free',  Icon: CalendarCheck, active: currentStatus === 'free' },
+    { key: 'busy',  label: 'Mark as Busy',  Icon: CalendarX,     active: currentStatus === 'unknown' },
+    { key: 'clear', label: 'Clear',         Icon: Eraser,        active: currentStatus === 'nodata' },
   ];
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessible={false} style={ts.overlay} onPress={onClose}>
-        <Pressable accessible={false} style={ts.sheet} onPress={() => {}}>
-          <View style={ts.handle} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Close availability editor" style={ts.closeBtn} onPress={onClose} hitSlop={9}>
-            <X size={18} color={color.mute} />
+      <Pressable accessible={false} tabIndex={-1} style={ts.overlay} onPress={onClose}>
+        <Pressable accessible={false} tabIndex={-1} style={ts.sheet} onPress={() => {}}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close availability editor" style={ts.closeBtn} onPress={onClose}>
+            <X size={21} strokeWidth={2.3} color={brand.ink} />
           </Pressable>
 
-          <Text style={ts.sheetTitle}>{formatShortDate(date)}</Text>
+          <Text accessibilityRole="header" style={ts.sheetTitle}>{formatShortDate(date)}</Text>
           <Text style={ts.sheetSub}>Update your availability for this day</Text>
 
           {options.map((opt) => (
             <Pressable
-              key={opt.key} accessibilityRole="radio" accessibilityState={{checked:opt.active}}
+              key={opt.key} accessibilityRole="radio" accessibilityState={{checked:opt.active}} aria-checked={opt.active}
               accessibilityLabel={opt.key === 'free' ? 'Mark as Free' : opt.key === 'busy' ? 'Mark as Busy' : 'Clear'}
-              style={[ts.optionRow, opt.active && ts.optionRowActive]}
+              style={({ pressed }) => [ts.optionRow, opt.active && ts.optionRowActive, pressed && { opacity: 0.85 }]}
               onPress={() => { onChoose(opt.key); onClose(); }}
             >
+              <opt.Icon size={23} strokeWidth={2.2} color={opt.active ? brand.paper : brand.ink} />
               <Text style={[ts.optionLabel, opt.active && ts.optionLabelActive]}>
                 {opt.label}
               </Text>
-              {opt.active && <Text style={ts.checkmark}>✓</Text>}
+              {opt.active && <Check size={22} strokeWidth={2.6} color={brand.paper} />}
             </Pressable>
           ))}
         </Pressable>
@@ -237,11 +240,10 @@ function TripAvailability({
     return (
       <View style={s.wrap}>
         <View style={s.headRow}>
-          <CalendarClock size={15} color={color.deep} />
-          <Text style={s.heading}>Member Availability</Text>
+          <Text accessibilityRole="header" style={s.heading}>Member Availability</Text>
         </View>
         <View style={s.center}>
-          <ActivityIndicator color={color.signal} />
+          <ActivityIndicator color={brand.ink} />
         </View>
       </View>
     );
@@ -260,27 +262,23 @@ function TripAvailability({
   return (
     <View style={s.wrap}>
       {/* Header — tappable to collapse if large group */}
-      <Pressable accessibilityRole={canToggle ? "button" : "header"} disabled={!canToggle} accessibilityState={canToggle ? { expanded: !collapsed } : undefined}
+      <Pressable accessibilityRole={canToggle ? "button" : "header"} disabled={!canToggle} accessibilityState={canToggle ? { expanded: !collapsed } : undefined} aria-expanded={canToggle ? !collapsed : undefined}
         style={s.headRow}
         onPress={canToggle ? () => setCollapsed((v) => !v) : undefined}
         hitSlop={4}
       >
-        <CalendarClock size={15} color={color.deep} />
         <Text style={s.heading}>Member Availability</Text>
 
         {freeNow > 0 && (
           <View style={s.badge}>
-            <Zap size={10} color={color.signal} fill={color.signal} />
             <Text style={s.badgeText}>{freeNow} free now</Text>
           </View>
         )}
 
-        <View style={{ flex: 1 }} />
-
         {canToggle && (
           collapsed
-            ? <ChevronDown size={16} color={color.mute} />
-            : <ChevronUp   size={16} color={color.mute} />
+            ? <ChevronDown size={24} strokeWidth={2.3} color={brand.ink} />
+            : <ChevronUp   size={24} strokeWidth={2.3} color={brand.ink} />
         )}
       </Pressable>
 
@@ -316,14 +314,14 @@ function TripAvailability({
           )}
 
           <Pressable accessibilityRole="button" style={s.editBtn} onPress={() => router.push('/availability')}>
-            <Text style={s.editBtnText}>Update my availability →</Text>
+            <Text style={s.editBtnText}>Update my availability</Text>
           </Pressable>
         </View>
       )}
 
       {canToggle && collapsed && (
-        <Pressable accessibilityRole="button" onPress={() => setCollapsed(false)}>
-          <Text style={s.showAll}>Show all {members.length} members →</Text>
+        <Pressable accessibilityRole="button" style={s.editBtn} onPress={() => setCollapsed(false)}>
+          <Text style={s.editBtnText}>Show all {members.length} members</Text>
         </Pressable>
       )}
 
@@ -341,60 +339,26 @@ function TripAvailability({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  wrap:    { paddingHorizontal: space.lg, marginTop: space.xl, gap: space.md },
-  headRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  heading: { ...t.title, color: color.ink, fontSize: 18 },
-  badge: {
-    flexDirection: 'row', alignItems: 'center', gap: 3,
-    backgroundColor: '#FEF9C3',
-    paddingHorizontal: 8, paddingVertical: 3,
-    borderRadius: radius.pill, marginLeft: space.sm,
-  },
-  badgeText: { ...t.small, color: '#A16207', fontWeight: '700', fontSize: 11 },
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze,
-    padding: space.md,
-    gap: space.sm,
-    ...shadow.card,
-  },
-  center:      { height: 60, alignItems: 'center', justifyContent: 'center' },
-  noDates:     { ...t.small, color: color.mute, textAlign: 'center', paddingVertical: space.md },
-  editBtn:     { alignSelf: 'flex-start' },
-  editBtnText: { ...t.small, color: color.signal, fontWeight: '700' },
-  showAll:     { ...t.small, color: color.signal, fontWeight: '700' },
+  wrap:    { paddingHorizontal: SIDE, marginTop: 36, gap: 14 },
+  headRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 6 },
+  heading: { ...voice.section, color: brand.ink, flexGrow: 1, flexShrink: 1 },
+  badge: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 14, backgroundColor: brand.orange },
+  badgeText: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
+  card: { padding: 16, gap: 14, borderRadius: corner.card, backgroundColor: brand.soft },
+  center:      { height: 60, alignItems: 'flex-start', justifyContent: 'center' },
+  noDates:     tripCard.body,
+  editBtn:     { ...tripCard.button, backgroundColor: brand.ink },
+  editBtnText: { ...tripCard.buttonText, color: brand.paper },
 });
 
 const ts = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(17,17,15,0.48)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    padding: space.lg,
-    paddingTop: space.md,
-    paddingBottom: Platform.OS === 'ios' ? 40 : space.xl,
-  },
-  handle: {
-    width: 36, height: 4, borderRadius: 2,
-    backgroundColor: color.haze,
-    alignSelf: 'center', marginBottom: space.md,
-  },
-  closeBtn: { position: 'absolute', top: space.md + 4, right: space.lg, padding: 4 },
-  sheetTitle: { ...t.heading, color: color.ink, marginBottom: 2, paddingRight: 28 },
-  sheetSub:   { ...t.small, color: color.mute, marginBottom: space.lg },
-  optionRow: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingVertical: space.md, paddingHorizontal: space.sm,
-    borderRadius: radius.sm, marginBottom: 2,
-  },
-  optionRowActive: { backgroundColor: color.signal + '12' },
-  optionLabel:       { ...t.body, color: color.ink, flex: 1 },
-  optionLabelActive: { color: color.signal, fontWeight: '700' },
-  checkmark: { color: color.signal, fontWeight: '700', fontSize: 16 },
+  overlay: { flex: 1, backgroundColor: 'rgba(20,20,22,0.55)', justifyContent: 'flex-end' },
+  sheet: { ...sheet.body, paddingHorizontal: 20, paddingBottom: Platform.OS === 'ios' ? 40 : 28, gap: 10 },
+  closeBtn: { position: 'absolute', top: 18, right: 18, zIndex: 1, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  sheetTitle: { ...sheet.title, flex: undefined, paddingRight: 56 },
+  sheetSub:   { ...tripCard.body, color: brand.secondary, marginBottom: 8 },
+  optionRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60, paddingHorizontal: 20, paddingVertical: 14, borderRadius: 30, backgroundColor: brand.soft },
+  optionRowActive: { backgroundColor: brand.ink },
+  optionLabel:       { ...tripCard.title, flex: 1 },
+  optionLabelActive: { color: brand.paper },
 });

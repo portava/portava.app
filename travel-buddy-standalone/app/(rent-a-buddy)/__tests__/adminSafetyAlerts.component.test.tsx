@@ -91,7 +91,7 @@ describe('safety alerts', () => {
     expect(mockRequireAdmin).toHaveBeenCalled();
     expect(mockGet).toHaveBeenCalledWith(`${EVENTS}?status=open`);
     ui.getByText('“Safety concern: he followed me”');
-    ui.getAllByText('Reported by: Tess (Traveller)');
+    ui.getAllByText('Reported by: Tess (Traveler)');
     ui.getAllByText('Other person: Bo (Buddy)');
     ui.getAllByText(/Testville · 2026-12-20 · 10:00 local time · 3 h/);
     ui.getAllByText(/^5 min ago/);
@@ -187,12 +187,12 @@ describe('safety alerts', () => {
     const ui = await render(<AdminSafetyAlerts />);
     const card = async (id: string) => within(await ui.findByTestId(`alert-${id}`, {}, wait));
     const e1 = await card('e1');
-    expect(e1.getByText('Reported by: @lab_ana (Traveller)')).toBeTruthy();
+    expect(e1.getByText('Reported by: @lab_ana (Traveler)')).toBeTruthy();
     expect(e1.getByText('Other person: @ben_b (Buddy)')).toBeTruthy();
     expect(e1.getByLabelText('Contact @lab_ana')).toBeTruthy();
     expect(e1.getByText(/named another booking \(@cy_c, 2026-12-20\)/)).toBeTruthy();
     expect(e1.getByLabelText(/reported by @lab_ana$/)).toBeTruthy();
-    expect((await card('e2')).getByText('Reported by: No name (Traveller)')).toBeTruthy();
+    expect((await card('e2')).getByText('Reported by: No name (Traveler)')).toBeTruthy();
   });
 
   it('S1 says no more than is known of a booking that nobody started, and what the person chose', async () => {
@@ -398,7 +398,7 @@ describe('other administrator screens', () => {
   it('F1 says that escalating tells nobody', async () => {
     mockGet.mockResolvedValue({ ok: true, data: { total: 1, flags: [{ id: 'f1', category: 'harassment', severity: 'high', status: 'open', createdAt: '2026-12-18T10:00:00Z', sourceType: 'report' }] } });
     const ui = await render(<AdminFlags />);
-    await fireEvent.press(await ui.findByText(/^Escalate/, {}, wait));
+    await fireEvent.press(await ui.findByText('Escalate', {}, wait));
     await ui.findByText(/It does not send a message to anybody/, {}, wait);
     expect(ui.queryByText(/forwards/)).toBeNull();
   });
@@ -442,7 +442,7 @@ describe('other administrator screens', () => {
     expect(ui.queryByText(/could not be read\. There may be/)).toBeNull();
     expect(ui.queryByText('Suspend Buddy')).toBeNull();
     mockGet.mockResolvedValue(flags());
-    await fireEvent.press(ui.getByText('dismissed'));
+    await fireEvent.press(ui.getByText('Dismissed'));
     await ui.findByText('No dismissed flags.', {}, wait);
   });
 
@@ -450,7 +450,7 @@ describe('other administrator screens', () => {
     mockGet.mockImplementation(async (path: string) => flags(...(path.includes('status=escalated') ? [offApp({ status: 'escalated' })] : [])));
     const ui = await render(<AdminFlags />);
     await ui.findByText('No open flags.', {}, wait);
-    await fireEvent.press(ui.getByText('escalated'));
+    await fireEvent.press(ui.getByText('Escalated'));
     await ui.findByText('Buddy: Synthetic Buddy, Testville · active', {}, wait);
     for (const button of ['Suspend Buddy', 'Confirm', 'Dismiss']) expect(ui.getByText(button)).toBeTruthy();
     expect(ui.queryByText('Escalate')).toBeNull();
@@ -460,7 +460,7 @@ describe('other administrator screens', () => {
     const booking = (id: string, over: object) => ({ id, status: 'confirmed', city: 'Testville', category: 'city', bookingDate: '2026-12-20', totalUsd: 10, cashBalanceUsd: 0, createdAt: '2026-12-18T10:00:00Z', buddyId: 'b', travelerId: 't', ...over });
     mockGet.mockResolvedValue({ ok: true, data: { total: 1, bookings: [booking('own-12345', { safetyStatus: null, safetyStatusHidden: true })] } });
     const ui = await render(<AdminBookings />);
-    await fireEvent.press(await ui.findByText('Testville · city', {}, wait));
+    await fireEvent.press(await ui.findByText('Testville · City', {}, wait));
     await ui.findByText(/^Not shown, whatever it is/, {}, wait);
   });
 });

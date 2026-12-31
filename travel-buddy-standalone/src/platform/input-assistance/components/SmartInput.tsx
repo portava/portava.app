@@ -66,7 +66,9 @@ import {
 } from '../services/inputTelemetry.ts';
 import { recordSuggestionSelection } from '../services/selectionRecorder.ts';
 import { recordLocalSelection } from '../services/localZeroState.ts'; import { bindLocally } from '../services/entityResolution.ts';
-import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import { space } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
+import { field } from '../../../components/ui/formKit.tsx';
 
 export interface SmartInputProps extends Omit<TextInputProps, 'onChange'> {
   /** Registered field id (or a to-be-registered id used with `context`). */
@@ -453,8 +455,9 @@ export const SmartInput = forwardRef<TextInput, SmartInputProps>(function SmartI
         ref={attachInput}
         value={value}
         onChangeText={onChangeText}
-        style={[styles.input, style]}
-        placeholderTextColor={color.mute}
+        // The ring only on the field's own look: a caller that draws its own frame shows focus there.
+        style={[styles.input, !style && focused && field.on, style]}
+        placeholderTextColor={brand.secondary}
         accessibilityLabel={a11yLabel}
         accessibilityHint={mergedSessionAnnounce}
         // Suggestions come from the platform layer; suppress the OS autocomplete
@@ -540,17 +543,8 @@ const styles = StyleSheet.create({
   wrap: {
     position: 'relative',
   },
-  input: {
-    ...t.body, lineHeight: undefined, minHeight: 44,
-    color: color.ink,
-    backgroundColor: color.paperRaised,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-  },
+  input: { ...field.box, ...field.typed, flex: undefined },
   overlayHost: {
-    marginTop: space.xs,
+    marginTop: space.sm,
   },
 });

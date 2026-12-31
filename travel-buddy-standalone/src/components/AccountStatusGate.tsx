@@ -1,15 +1,9 @@
 import React, { useState, useEffect, type PropsWithChildren } from 'react';
-import {
-  View, Linking,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  ActivityIndicator,
-  ScrollView,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { color, space, type as typeTokens } from '../theme/tokens.ts';
+import { Linking, StyleSheet, Text } from 'react-native';
+import { CalendarClock, Mail } from 'lucide-react-native';
 import { useSession } from '../context/SessionContext.tsx';
+import { RoundButton } from './auth/RoundButton.tsx';
+import { GateError, GateNote, GatePage, GateSecond, GateSecondButton, GateText, GateWait } from './GatePage.tsx';
 import { reactivateAccount, cancelAccountDeletion } from '../services/profile.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { ACCOUNT_REVIEW_GUIDANCE, ACCOUNT_SUPPORT_EMAIL, accountAppealContact } from '../lib/accountAppealContact.ts';
 
 function formatDate(iso: string | null): string {
@@ -53,39 +47,30 @@ function RecoveryScreen({ kind, deadline }: { kind: 'deactivation' | 'deletion';
     } finally { setLoading(false); }
   }
 
+  const title = personal ? 'Reactivate my account' : 'Recover my profile';
   return (
-    <SafeAreaView style={styles.root}>
-      <ScrollView contentContainerStyle={styles.inner} bounces={false}>
-        <Text style={styles.heading}>{personal ? 'Your account is deactivated' : 'Your profile is deleted'}</Text>
-        <Text style={styles.body}>
-          {personal
-            ? 'Your profile stays hidden until you reactivate it. You can reactivate a personally deactivated account for one year.'
-            : 'Your profile is hidden. You can recover it for 90 days unless an admin permanently deletes it. Admin recovery remains available until permanent deletion.'}
-        </Text>
-        <Text style={styles.body}>
-          {available
-            ? `${personal ? 'Reactivate' : 'Recover your profile'} before ${formatDate(deadline)}. Your privacy settings still apply.`
-            : deadline
-              ? 'Your self-service recovery period has ended. Contact an admin for help. Your account is not automatically permanently deleted.'
-              : 'Self-service recovery is unavailable. Contact an admin to check whether your account can be recovered.'}
-        </Text>
-        {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
-        <TouchableOpacity
-          accessibilityLabel={personal ? 'Reactivate my account' : 'Recover my profile'}
-          accessibilityRole="button"
-          accessibilityState={{ busy: Boolean(loading), disabled: loading || !available }}
-          style={[styles.primaryBtn, (loading || !available) && styles.btnDisabled]}
-          onPress={handleRecovery}
-          disabled={loading || !available}
-          activeOpacity={0.8}
-        >
-          {loading ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.primaryBtnLabel}>{personal ? 'Reactivate my account' : 'Recover my profile'}</Text>}
-        </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={() => signOut()} activeOpacity={0.7}>
-          <Text style={styles.secondaryBtnLabel}>Sign out</Text>
-        </TouchableOpacity>
-      </ScrollView>
-    </SafeAreaView>
+    <GatePage
+      title={personal ? 'Your account is deactivated' : 'Your profile is deleted'}
+      hangs={personal}
+      foot={<>
+        {error ? <GateError>{error}</GateError> : null}
+        <RoundButton title={title} look={available ? 'main' : 'soft'} busy={loading} disabled={loading || !available} onPress={handleRecovery} />
+        <GateSecond><GateSecondButton title="Sign out" onPress={() => signOut()} /></GateSecond>
+      </>}
+    >
+      <GateText>
+        {personal
+          ? 'Your profile stays hidden until you reactivate it. You can reactivate a personally deactivated account for one year.'
+          : 'Your profile is hidden. You can recover it for 90 days unless an admin permanently deletes it. Admin recovery remains available until permanent deletion.'}
+      </GateText>
+      <GateNote icon={CalendarClock}>
+        {available
+          ? <>{personal ? 'Reactivate' : 'Recover your profile'} before <Text style={styles.date}>{formatDate(deadline)}</Text>. Your privacy settings still apply.</>
+          : deadline
+            ? 'Your self-service recovery period has ended. Contact an admin for help. Your account is not automatically permanently deleted.'
+            : 'Self-service recovery is unavailable. Contact an admin to check whether your account can be recovered.'}
+      </GateNote>
+    </GatePage>
   );
 }
 
@@ -93,18 +78,12 @@ function RecoveryScreen({ kind, deadline }: { kind: 'deactivation' | 'deletion';
 function DeletedScreen() {
   const { signOut } = useSession();
   return (
-    <SafeAreaView style={styles.root}>
-      <ScrollView contentContainerStyle={styles.inner} bounces={false}>
-        <Text style={styles.heading}>Your account was permanently deleted</Text>
-        <Text style={styles.body}>
-          It can no longer be recovered. Your sign-in is removed last, and that
-          can take a while. You do not have to do anything.
-        </Text>
-        <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={() => signOut()} activeOpacity={0.8}>
-          <Text style={styles.primaryBtnLabel}>Sign out</Text>
-        </TouchableOpacity>
-      </ScrollView>
-    </SafeAreaView>
+    <GatePage title="Your account was permanently deleted" foot={<RoundButton title="Sign out" look="ink" onPress={() => signOut()} />}>
+      <GateText>
+        It can no longer be recovered. Your sign-in is removed last, and that
+        can take a while. You do not have to do anything.
+      </GateText>
+    </GatePage>
   );
 }
 
@@ -119,15 +98,12 @@ function AccountReviewContact() {
   }
   return (
     <>
-      <Text style={styles.body}>{ACCOUNT_REVIEW_GUIDANCE}</Text>
-      <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={() => { void open(); }} activeOpacity={0.8}>
-        <Text style={styles.primaryBtnLabel}>{contact ? 'Request an account review' : `Email ${ACCOUNT_SUPPORT_EMAIL}`}</Text>
-      </TouchableOpacity>
       {failed ? (
-        <Text style={styles.error} accessibilityRole="alert">
+        <GateError>
           {contact ? 'Could not open the appeal service. Please try again.' : `Could not open your mail app. You can write to ${ACCOUNT_SUPPORT_EMAIL} from any device.`}
-        </Text>
+        </GateError>
       ) : null}
+      <RoundButton title={contact ? 'Request an account review' : `Email ${ACCOUNT_SUPPORT_EMAIL}`} onPress={() => { void open(); }} />
     </>
   );
 }
@@ -148,39 +124,26 @@ function StatusErrorScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.root}>
-      <ScrollView contentContainerStyle={styles.inner} bounces={false}>
-        <Text style={styles.icon}>⚠️</Text>
-        <Text style={styles.heading}>{restricted ? 'Your account is restricted' : "Couldn't verify your account"}</Text>
-        <Text style={styles.body} selectable={restricted}>
-          {signInRefused
-            ? 'Your sign-in is no longer valid. Please sign in again.'
-            : restricted
-            ? `You cannot use the app at the moment. If you have questions or think this is a mistake, ${accountAppealContact() ? 'ask for a review' : `write to ${ACCOUNT_SUPPORT_EMAIL}`}.`
-            : 'We were unable to confirm your account status. Please check your connection and try again.'}
-        </Text>
-        {signInRefused ? (
-          <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={() => signOut()} activeOpacity={0.8}>
-            <Text style={styles.primaryBtnLabel}>Sign in again</Text>
-          </TouchableOpacity>
-        ) : restricted ? <AccountReviewContact /> : null}
-        <TouchableOpacity
-          accessibilityLabel="Try again"
-          accessibilityState={{ busy: Boolean(retrying) }}
-          accessibilityRole="button"
-          style={[other ? styles.secondaryBtn : styles.primaryBtn, retrying && styles.btnDisabled]}
-          onPress={handleRetry}
-          disabled={retrying}
-          activeOpacity={0.8}
-        >
-          {retrying ? (
-            <ActivityIndicator color={other ? color.ink : color.onInk} />
-          ) : (
-            <Text style={other ? styles.secondaryBtnLabel : styles.primaryBtnLabel}>Try again</Text>
-          )}
-        </TouchableOpacity><TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={() => signOut()} activeOpacity={0.7}><Text style={styles.secondaryBtnLabel}>Sign out</Text></TouchableOpacity>
-      </ScrollView>
-    </SafeAreaView>
+    <GatePage
+      title={restricted ? 'Your account is restricted' : "Couldn't verify your account"}
+      foot={<>
+        {signInRefused ? <RoundButton title="Sign in again" onPress={() => signOut()} /> : restricted ? <AccountReviewContact /> : null}
+        {other ? null : <RoundButton title="Try again" busy={retrying} disabled={retrying} onPress={handleRetry} />}
+        <GateSecond>
+          {other ? <GateSecondButton title="Try again" busy={retrying} disabled={retrying} onPress={handleRetry} /> : null}
+          <GateSecondButton title="Sign out" onPress={() => signOut()} />
+        </GateSecond>
+      </>}
+    >
+      <GateText selectable={restricted}>
+        {signInRefused
+          ? 'Your sign-in is no longer valid. Please sign in again.'
+          : restricted
+          ? `You cannot use the app at the moment. If you have questions or think this is a mistake, ${accountAppealContact() ? 'ask for a review' : `write to ${ACCOUNT_SUPPORT_EMAIL}`}.`
+          : 'We were unable to confirm your account status. Please check your connection and try again.'}
+      </GateText>
+      {restricted ? <GateNote icon={Mail}>{ACCOUNT_REVIEW_GUIDANCE}</GateNote> : null}
+    </GatePage>
   );
 }
 
@@ -206,13 +169,7 @@ export function AccountStatusGate({ children }: PropsWithChildren) {
   }
 
   if (!accountStatusLoaded) {
-    return (
-      <SafeAreaView style={styles.root}>
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={color.ink} />
-        </View>
-      </SafeAreaView>
-    );
+    return <GateWait />;
   }
 
   // Status fetch failed — cannot confirm account is active; block and offer retry.
@@ -242,77 +199,4 @@ export function AccountStatusGate({ children }: PropsWithChildren) {
   return <StatusErrorScreen />;
 }
 
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  inner: {
-    flexGrow: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: space.xl,
-    paddingVertical: space.xxl,
-  },
-  icon: {
-    fontSize: 56,
-    marginBottom: space.lg,
-  },
-  heading: {
-    ...typeTokens.heading,
-    fontSize: 22,
-    textAlign: 'center',
-    color: color.ink,
-    marginBottom: space.md,
-  },
-  body: {
-    ...typeTokens.body,
-    fontSize: 15,
-    textAlign: 'center',
-    color: color.mute,
-    lineHeight: 22,
-    marginBottom: space.sm,
-  },
-  dateHighlight: {
-    color: color.ink,
-    fontWeight: '600',
-  },
-  error: {
-    fontSize: 13,
-    color: color.signal,
-    textAlign: 'center',
-    marginBottom: space.md,
-  },
-  primaryBtn: {
-    backgroundColor: color.ink,
-    borderRadius: 12,
-    paddingVertical: 14,
-    paddingHorizontal: space.xl,
-    alignItems: 'center',
-    width: '100%',
-    marginTop: space.lg,
-  },
-  btnDisabled: {
-    opacity: 0.5,
-  },
-  primaryBtnLabel: {
-    color: color.onInk,
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  secondaryBtn: {
-    marginTop: space.md,
-    paddingVertical: 12,
-    alignItems: 'center',
-    width: '100%',
-  },
-  secondaryBtnLabel: {
-    color: color.mute,
-    fontSize: 15,
-  },
-  loadingContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+const styles = StyleSheet.create({ date: { fontWeight: '800' } });

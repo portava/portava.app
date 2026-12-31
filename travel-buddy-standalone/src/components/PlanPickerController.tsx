@@ -12,19 +12,22 @@ import React, {
   createContext, useContext, useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo,
 } from 'react';
 import {
-  View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet, Animated,
+  View, Text, Pressable, ScrollView, StyleSheet, Animated,
 } from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { X, Check, MapPin, ChevronLeft, Plus } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow, layout, avatar } from '../theme/tokens.ts';
+import { Check, KeyRound, Luggage, Ticket, WifiOff } from 'lucide-react-native';
+import { space, radius, shadow } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
+import { SHEET_PAD, SheetButton, SheetEnd, SheetFoot, SheetHandle, SheetHeader, SheetLabel, SheetMessage, SheetSkeleton, sheetLook } from './ui/SheetParts.tsx';
+import { SheetNewTicket, SheetTicket } from './ui/SheetTicket.tsx';
 import { fetchPlanEditableTrips, createPlanItem, addMeetupToPlan, addPlaceToPlan } from '../features/trips/planning/tripPlan.ts';
 import type { EditableTripRow } from '../features/trips/planning/tripPlan.ts';
 import type { TripPlanCategory, TripPlanLockType } from '../types/models.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { useRankOutcome, type RankSurface } from '../hooks/useRankOutcome.ts';
 import { DatePickerField } from './DateTimePickerField'; import { DAY_NEEDED, whenOf } from '../lib/planTime.ts'; import { showMeetupDayTime } from '../lib/meetupTime.ts';
-import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts'; import { TryAgain } from './ui/TryAgain.tsx';
+import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 // ── Source descriptor ─────────────────────────────────────────────────────────
 
@@ -287,7 +290,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
           return next;
         });
         if (onScreen()) close();
-        showToast(`Already in "${selectedTrip.title}" — no duplicate added`);
+        showToast(`Already in "${selectedTrip.title}". No duplicate added.`);
       } else if (onScreen()) {
         setError(errorCopy(e, 'Could not add item. Please try again.', UNCONFIRMED_CHANGE));
       } else {
@@ -313,95 +316,49 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
         animationType="slide"
         onRequestClose={close}
       >
-        <Pressable accessible={false} style={s.backdrop} onPress={close} />
-        <View style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
-          <View style={s.grab} />
+        <Pressable accessible={false} tabIndex={-1} style={sheetLook.scrim} onPress={close} />
+        <View style={[sheetLook.page, sheetLook.pageAtFoot, s.sheet]}>
+          <SheetHandle />
+          <SheetHeader
+            title="Add to Trip Plan"
+            subtitle={source ? [source.title, source.city].filter(Boolean).join(', ') : null}
+            onClose={close} closeLabel="Close plan picker"
+            onBack={step === 'pick_time' ? () => setStep('pick_trip') : undefined} backLabel="Back to trip selection"
+          />
 
-          {/* Header */}
-          <View style={s.head}>
-            {step === 'pick_time' ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="Back to trip selection" onPress={() => setStep('pick_trip')} hitSlop={layout.hitSlop} style={s.backBtn}>
-                <ChevronLeft size={18} color={color.ink} />
-              </Pressable>
-            ) : null}
-            <Text style={s.title}>Add to Trip Plan</Text>
-            <View style={{ flex: 1 }} />
-            <Pressable accessibilityRole="button" accessibilityLabel="Close plan picker" onPress={close} hitSlop={layout.hitSlop} style={s.xBtn}>
-              <X size={18} color={color.ink} />
-            </Pressable>
-          </View>
-
-          {/* Source preview */}
-          {source && (
-            <View style={s.preview}>
-              <View style={s.previewIcon}><MapPin size={16} color={color.onInk} /></View>
-              <View style={{ flex: 1 }}>
-                <Text style={s.previewTitle} numberOfLines={1}>{source.title}</Text>
-                <Text style={s.previewMeta} numberOfLines={1}>
-                  {[source.category, source.city].filter(Boolean).join(' · ') || 'Place'}
-                </Text>
-              </View>
-            </View>
-          )}
-
-          {error ? <Text style={s.error}>{error}</Text> : null}
+          {error ? <Text accessibilityRole="alert" style={s.error}>{error}</Text> : null}
 
           {!isAuthed ? (
-            <View style={s.emptyWrap}>
-              <Text style={s.emptyText}>Sign in to add items to a trip plan.</Text>
-            </View>
+            <SheetMessage icon={KeyRound} title="Sign in to add items to a trip plan." />
           ) : step === 'pick_trip' ? (
             /* ── Step 1: pick a trip ── */
             loadingTrips ? (
-              <ActivityIndicator color={color.signal} style={{ marginVertical: space.xl }} />
+              <SheetSkeleton rows={3} round={false} face={64} label="Loading your trips" />
             ) : tripsLoadError ? (
-              <View style={s.emptyWrap}>
-                <Text style={s.emptyText}>{tripsLoadError}</Text>
-                <TryAgain onPress={() => setTripsAttempt((n) => n + 1)} />
-              </View>
+              <SheetMessage icon={WifiOff} failed title={tripsLoadError} action={{ label: 'Try again', onPress: () => setTripsAttempt((n) => n + 1) }} />
             ) : trips.length === 0 ? (
-              <View style={s.emptyWrap}>
-                <Text style={s.emptyText}>
-                  No trips with edit access yet. Create a trip or ask the trip owner to grant you edit permission.
-                </Text>
-              </View>
+              <SheetMessage icon={Luggage} title="No trips with edit access yet." text="Create a trip or ask the trip owner to grant you edit permission." />
             ) : (
-              <ScrollView style={{ maxHeight: 320 }} contentContainerStyle={{ gap: space.sm }}>
-                <Text style={s.pickerLabel}>Pick a trip</Text>
+              <ScrollView style={s.body} showsVerticalScrollIndicator={false}>
+                <SheetLabel style={s.first}>Pick a trip</SheetLabel>
                 {trips.map((trip) => (
-                  <Pressable accessibilityRole="button"
-                    key={trip.id}
-                    style={({ pressed }) => [s.tripRow, pressed && { opacity: layout.pressedOpacity }]}
+                  <SheetTicket
+                    key={trip.id} state="go" cover={trip.coverUrl}
+                    title={trip.title} sub={trip.destinationCity || null}
                     onPress={() => handlePickTrip(trip)}
-                  >
-                    <View style={s.tripIcon}><MapPin size={14} color={color.deep} /></View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={s.tripTitle} numberOfLines={1}>{trip.title}</Text>
-                      {trip.destinationCity ? (
-                        <Text style={s.tripMeta} numberOfLines={1}>{trip.destinationCity}</Text>
-                      ) : null}
-                    </View>
-                  </Pressable>
+                  />
                 ))}
-
-                <Pressable accessibilityRole="button"
-                  style={({ pressed }) => [s.createRow, pressed && { opacity: layout.pressedOpacity }]}
-                  onPress={handleCreateTrip}
-                >
-                  <View style={s.createIcon}>
-                    <Plus size={14} color={color.onInk} />
-                  </View>
-                  <Text style={s.createText}>Create new trip</Text>
-                </Pressable>
+                <SheetNewTicket label="Create new trip" onPress={handleCreateTrip} />
               </ScrollView>
             )
           ) : (
             /* ── Step 2: day / time + confirm ── */
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.sm }}>
+            <>
+            <ScrollView style={s.body} keyboardShouldPersistTaps="handled" contentContainerStyle={s.fields} showsVerticalScrollIndicator={false}>
               {selectedTrip && (
-                <View style={s.selectedTripChip}>
-                  <MapPin size={12} color={color.signal} />
-                  <Text style={s.selectedTripText} numberOfLines={1}>{selectedTrip.title}</Text>
+                <View style={s.chosen}>
+                  <Ticket size={20} color={brand.ink} strokeWidth={2.2} />
+                  <Text style={s.chosenText} numberOfLines={1}>{selectedTrip.title}</Text>
                 </View>
               )}
 
@@ -435,22 +392,13 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
 
               <Text style={s.fieldLabel}>Autopilot handling</Text>
               <LockTypeSelector value={lockType} onChange={setLockType} />
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Add to Plan"
-                accessibilityState={{ busy: Boolean(submitting) }}
-                style={[s.confirmBtn, submitting && s.confirmBtnDisabled]}
-                onPress={handleConfirm}
-                disabled={submitting}
-              >
-                {submitting
-                  ? <ActivityIndicator size="small" color={color.onInk} />
-                  : <Text style={s.confirmBtnText}>Add to Plan</Text>
-                }
-              </Pressable>
             </ScrollView>
+            <SheetFoot>
+              <SheetButton label="Add to Plan" busy={submitting} disabled={submitting} onPress={handleConfirm} />
+            </SheetFoot>
+            </>
           )}
+          <SheetEnd />
         </View>
       </Modal>
 
@@ -459,7 +407,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
           style={[s.toast, { transform: [{ translateY: toastY }], bottom: insets.bottom + 84 }]}
           pointerEvents="none"
         >
-          <Check size={16} color={color.onInk} />
+          <Check size={20} color={brand.accent} strokeWidth={2.6} />
           <Text style={s.toastText}>{toast}</Text>
         </Animated.View>
       ) : null}
@@ -475,50 +423,16 @@ export function usePlanPicker(): PlanPickerContextValue {
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(17,17,15,0.4)' },
-  sheet: {
-    position: 'absolute', bottom: 0, left: 0, right: 0,
-    backgroundColor: color.paper,
-    borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg,
-    padding: space.lg, gap: space.md, ...shadow.float,
-  },
-  grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: color.haze },
-  head: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title: { ...t.title, color: color.ink, fontSize: 19 },
-  backBtn: { width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze },
-  xBtn: { width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze },
-  preview: { flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.sm },
-  previewIcon: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center' },
-  previewTitle: { ...t.bodyStrong, color: color.ink },
-  previewMeta: { ...t.small, color: color.mute, fontSize: 11 },
-  error: { ...t.small, color: color.signalStrong, fontWeight: '600' },
-  pickerLabel: { ...t.small, fontWeight: '700', color: color.mute, letterSpacing: 0.5, textTransform: 'uppercase', fontSize: 10 },
-  tripRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md },
-  tripIcon: { width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2, backgroundColor: '#E2EDF0', alignItems: 'center', justifyContent: 'center' },
-  tripTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  tripMeta: { ...t.small, color: color.mute, fontSize: 11 },
-  emptyWrap: { paddingVertical: space.xl, alignItems: 'center' },
-  emptyText: { ...t.body, color: color.mute, textAlign: 'center' },
-  createRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    borderRadius: radius.md, borderWidth: 1.5,
-    borderColor: color.signal + '50', borderStyle: 'dashed',
-    padding: space.md,
-  },
-  createIcon: {
-    width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2,
-    backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center',
-  },
-  createText: { ...t.bodyStrong, color: color.signalStrong, fontSize: 14 },
+  sheet: { maxHeight: '90%' },
+  body: { flexGrow: 0, flexShrink: 1 },
+  first: { paddingTop: 0, paddingBottom: space.md },
+  error: { fontSize: 15, lineHeight: 21, fontWeight: '600', color: brand.strong, paddingHorizontal: SHEET_PAD, paddingBottom: space.md },
+  fields: { gap: space.sm, paddingHorizontal: SHEET_PAD, paddingBottom: space.xs },
+  chosen: { flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'flex-start', maxWidth: '100%', minHeight: 44, borderRadius: 22, backgroundColor: brand.tint, paddingHorizontal: 16, marginBottom: 4 },
+  chosenText: { flexShrink: 1, fontSize: 16, lineHeight: 21, fontWeight: '800', letterSpacing: -0.35, color: brand.ink },
+  fieldLabel: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, marginTop: space.sm },
+  fieldOpt: { fontWeight: '400', color: brand.secondary },
 
-  selectedTripChip: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', backgroundColor: color.signal + '12', borderRadius: radius.pill, borderWidth: 1, borderColor: color.signal + '40', paddingHorizontal: space.md, paddingVertical: 5 },
-  selectedTripText: { ...t.small, color: color.signalStrong, fontWeight: '700', fontSize: 12 },
-  fieldLabel: { ...t.small, fontWeight: '700', color: color.ink, marginTop: 2 },
-  fieldOpt: { fontWeight: '400', color: color.mute },
-  confirmBtn: { marginTop: space.sm, backgroundColor: color.signalStrong, borderRadius: radius.md, paddingVertical: 14, alignItems: 'center', justifyContent: 'center', minHeight: 48 },
-  confirmBtnDisabled: { opacity: 0.6 },
-  confirmBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 15 },
-
-  toast: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: color.ink, paddingHorizontal: space.lg, paddingVertical: space.md, borderRadius: radius.pill, ...shadow.float },
-  toastText: { ...t.bodyStrong, color: color.onInk },
+  toast: { position: 'absolute', alignSelf: 'center', maxWidth: '92%', flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: brand.ink, paddingHorizontal: space.xl, paddingVertical: 14, borderRadius: radius.pill, ...shadow.float },
+  toastText: { flexShrink: 1, fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.paper },
 });

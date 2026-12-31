@@ -108,7 +108,7 @@ const pt = StyleSheet.create({
   },
   media: { flex: 1, backgroundColor: color.deep },
   noImage: { backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center', padding: space.md, gap: 8 },
-  noImageText: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.onInk, letterSpacing: 1, textAlign: 'center' },
+  noImageText: { fontVariant: ['tabular-nums'], fontSize: 10, fontWeight: '700', color: color.onInk, letterSpacing: 1, textAlign: 'center' },
   playBadge: {
     position: 'absolute', top: '50%', left: '50%',
     transform: [{ translateX: -14 }, { translateY: -14 }],
@@ -118,10 +118,10 @@ const pt = StyleSheet.create({
     borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.85)', borderStyle: 'dashed',
     paddingHorizontal: 5, paddingVertical: 2, borderRadius: 3,
   },
-  dateText: { fontFamily: 'Courier', fontSize: 8, fontWeight: '700', color: color.onInk, letterSpacing: 1 },
+  dateText: { fontVariant: ['tabular-nums'], fontSize: 8, fontWeight: '700', color: color.onInk, letterSpacing: 1 },
   footer: { backgroundColor: color.paper, padding: space.md, gap: 2, borderTopWidth: 1, borderTopColor: color.haze },
   locRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  loc: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.deep, letterSpacing: 0.5 },
+  loc: { fontVariant: ['tabular-nums'], fontSize: 10, fontWeight: '700', color: color.deep, letterSpacing: 0.5 },
   caption: { ...t.small, color: color.ink, fontSize: 12 },
 
   wall: { flexDirection: 'row', gap: space.md, paddingHorizontal: space.md, maxWidth: 600, alignSelf: 'center', width: '100%' },

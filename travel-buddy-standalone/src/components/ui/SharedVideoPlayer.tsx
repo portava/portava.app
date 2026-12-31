@@ -34,10 +34,10 @@ import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { usePostPlaybackLayer } from '../../hooks/usePostPlaybackLayer.ts';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 import { Video, ResizeMode, type AVPlaybackStatus } from 'expo-av';
-import { Play, Volume2, VolumeX, Maximize2, X } from 'lucide-react-native';
+import { Volume2, VolumeX, Maximize2, X } from 'lucide-react-native';
 import { color, radius, avatar } from '../../theme/tokens.ts';
 import { useSmartVideoFit } from '../../hooks/useSmartVideoFit.ts';
-import { VideoBlurBackdrop } from './VideoBlurBackdrop.tsx';
+import { VideoBlurBackdrop } from './VideoBlurBackdrop.tsx'; import { playerFeet, PlaySign, useRoom } from './PlaySign.tsx';
 import { useHydratedMedia } from '../../services/mediaUrl.ts'; import { playbackUriState } from '../../services/playbackUri.ts';
 import { DisplayMediaImage } from './DisplayMediaImage.tsx';
 import { MediaCaptionControls } from '../media/MediaCaptionControls.tsx';
@@ -128,7 +128,7 @@ function SharedVideoSession({
   const [errorSource, setErrorSource] = useState<string | null>(null); // the SOURCE that failed: a new source (a late or refreshed signature) starts clean
   const [captionStatus, setCaptionStatus] = useState<{ version: number; status: AVPlaybackStatus } | null>(null);
   const captionsEnabled = useFeatureFlags().isEnabled('media_captions_enabled');
-  const [containerSize, setContainerSize] = useState({ w: 0, h: 0 });
+  const [containerSize, setContainerSize] = useState({ w: 0, h: 0 }); const room = useRoom(), { userId } = useSession();
 
   // Private-bucket references resolve to signed URLs here, and NO player is mounted until one is loadable
   // (2026-10-24: a bare ref handed to <Video> failed at once and latched "Video unavailable", so the signed URL
@@ -297,6 +297,7 @@ function SharedVideoSession({
     );
   }
 
+  const feet = playerFeet(fullscreen && progress.duration > 0 ? room.sizes.seek : undefined, dubbing.enabled);
   const content = (
     <View
       style={[s.container, fullscreen ? s.fullscreenPlayer : style]}
@@ -343,17 +344,17 @@ function SharedVideoSession({
       <Pressable style={StyleSheet.absoluteFill} onPress={togglePlay} disabled={waitingForWebResume} accessibilityState={{ disabled: waitingForWebResume }} accessibilityRole="button" accessibilityLabel={isPlaying ? 'Pause video' : 'Play video'} />
 
       {/* Play overlay when paused; while the source is still being signed, a loading state over the poster */}{sourceState.state === 'resolving' ? (<View style={s.playOverlay} pointerEvents="none"><ActivityIndicator accessible testID="video-resolving" accessibilityLabel="Loading video" color="#fff" /></View>) : null}
+      {/* Nothing lies on the sign: it stands in the middle, or on the nearest place that captions, buttons and messages leave free */}
       {!isPlaying && sourceState.state === 'ready' && (
-        <View style={s.playOverlay} pointerEvents="none">
-          <View style={s.playBtn}>
-            <Play size={28} color="#fff" fill="#fff" />
-          </View>
-        </View>
+        <PlaySign
+          box={{ width: containerSize.w, height: containerSize.h }}
+          sizes={{ ...room.sizes, alert: viewError || audioError ? room.sizes.alert : undefined, retry: viewError ? room.sizes.retry : undefined }} fullscreen={fullscreen} signedIn={!!userId} dubbing={dubbing.enabled}
+        />
       )}
 
       {/* Mute toggle — bottom right */}
       <Pressable
-        style={[s.muteBtn, fullscreen && { bottom: 100 }]}
+        style={[s.muteBtn, fullscreen && { bottom: undefined, top: 10 }]}
         onPress={toggleMute}
         accessibilityRole="button"
         accessibilityLabel={isMuted ? 'Unmute' : 'Mute'}
@@ -366,15 +367,15 @@ function SharedVideoSession({
         )}
       </Pressable>
       {!fullscreen && <Pressable style={s.expandBtn} onPress={onRequestFullscreen ?? (() => void changeFullscreen(true))} accessibilityRole="button" accessibilityLabel="View video full screen"><Maximize2 size={22} color="#fff" /></Pressable>}
-      {fullscreen && progress.duration > 0 ? <View style={s.seekBar}>
+      {fullscreen && progress.duration > 0 ? <View style={s.seekBar} onLayout={e => room.tell('seek', e.nativeEvent.layout)}>
         <Text style={s.time}>{formatTime(progress.position)} / {formatTime(progress.duration)}</Text>
         <Slider testID="fullscreen-video-seek" accessibilityLabel="Video position" minimumValue={0} maximumValue={progress.duration} value={progress.position} onSlidingComplete={seek} minimumTrackTintColor="#fff" maximumTrackTintColor="#777" thumbTintColor="#fff" />
       </View> : null}
-      {viewError ? <Text accessibilityRole="alert" style={s.audioError}>{viewError}</Text> : null}
-      {viewError && pendingResume.current !== null ? <Pressable accessibilityRole="button" accessibilityLabel="Retry playback position" onPress={() => void restorePosition()} style={s.resumeRetry}><Text style={s.textRetry}>Retry playback position</Text></Pressable> : null}
-      {audioError ? <Text accessibilityRole="alert" style={s.audioError}>Sound could not be changed. Try again.</Text> : null}
-      <MediaCaptionControls source={captionSource ?? uri} status={captionStatus?.version === playbackVersion ? captionStatus.status : null} onSourceChanged={dubbing.invalidate} />
-      <MediaDubbingSession session={dubbing} />
+      {viewError ? <Text accessibilityRole="alert" style={[s.audioError, { bottom: feet.alert }]} onLayout={e => room.tell('alert', e.nativeEvent.layout)}>{viewError}</Text> : null}
+      {viewError && pendingResume.current !== null ? <Pressable accessibilityRole="button" accessibilityLabel="Retry playback position" onPress={() => void restorePosition()} style={[s.resumeRetry, { bottom: feet.retry }]} onLayout={e => room.tell('retry', e.nativeEvent.layout)}><Text style={s.textRetry}>Retry playback position</Text></Pressable> : null}
+      {audioError ? <Text accessibilityRole="alert" style={[s.audioError, { bottom: feet.alert }]} onLayout={e => room.tell('alert', e.nativeEvent.layout)}>Sound could not be changed. Try again.</Text> : null}
+      <MediaCaptionControls source={captionSource ?? uri} status={captionStatus?.version === playbackVersion ? captionStatus.status : null} onSourceChanged={dubbing.invalidate} tell={room.tell} foot={feet.cue} />
+      <MediaDubbingSession session={dubbing} foot={feet.audio} />
     </View>
   );
   return frame(content);
@@ -411,13 +412,6 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  playBtn: {
-    width: avatar.s56, height: avatar.s56,
-    borderRadius: avatar.s56 / 2,
-    backgroundColor: 'rgba(17,17,15,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   muteBtn: {
     position: 'absolute',
     bottom: 10,
@@ -428,7 +422,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  audioError: { position: 'absolute', bottom: 50, left: 10, right: 10, backgroundColor: '#111', color: '#fff', padding: 8, fontSize: 13 },
-  resumeRetry: { position: 'absolute', bottom: 150, alignSelf: 'center', padding: 12, borderRadius: 12, backgroundColor: '#222' },
+  audioError: { position: 'absolute', left: 10, right: 10, backgroundColor: '#111', color: '#fff', padding: 8, fontSize: 13 },
+  resumeRetry: { position: 'absolute', alignSelf: 'center', padding: 12, borderRadius: 12, backgroundColor: '#222' },
   textRetry: { color: '#fff', fontSize: 14 },
 });

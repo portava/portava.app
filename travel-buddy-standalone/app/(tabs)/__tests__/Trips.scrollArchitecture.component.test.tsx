@@ -60,8 +60,9 @@ const mockList: {id: string; title: string; tripNotes?: string}[] = [];
 let mockLoading = false;
 
 // NOTE: Exercise the list and its real cache boundary independently of card animation.
-jest.mock('../../../src/components/cards/TripCard', () => ({
-  TripCard: ({title}: {title: string}) => require('react').createElement(require('react-native').Text, {}, title),
+jest.mock('../../../src/components/trips/TripPass', () => ({
+  TripPassSkeleton: () => null, sceneFor: () => 'coast',
+  TripPass: ({title}: {title: string}) => require('react').createElement(require('react-native').Text, {}, title),
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/hooks/useScreenTiming', () => ({

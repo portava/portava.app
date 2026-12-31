@@ -18,8 +18,10 @@
  */
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
-import { Info, CheckCircle, Camera, User, Sparkles, TriangleAlert, X } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { Info, CheckCircle, Camera, Sparkles, TriangleAlert, X } from 'lucide-react-native';
+import { radius, space } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
+import { choice, sheet } from '../ui/formKit.tsx';
 import { IMAGE_LABEL_STRINGS, shortLabelText, type PlaceImageSourceLabel } from '../../lib/imageLabelUtils.ts';
 import { ImageReportSheet } from './ImageReportSheet.tsx';
 
@@ -44,37 +46,16 @@ function LabelIcon({ label, size, col }: { label: PlaceImageSourceLabel; size: n
   switch (label) {
     case 'official_photo':
     case 'venue_provided':
-      return <CheckCircle size={size} color={col} />;
+      return <CheckCircle size={size} strokeWidth={2.3} color={col} />;
     case 'traveler_photo':
-      return <Camera size={size} color={col} />;
+      return <Camera size={size} strokeWidth={2.3} color={col} />;
     case 'reference_ai':
-      return <Sparkles size={size} color={col} />;
+      return <Sparkles size={size} strokeWidth={2.3} color={col} />;
     case 'illustrative':
-      return <TriangleAlert size={size} color={col} />;
+      return <TriangleAlert size={size} strokeWidth={2.3} color={col} />;
     default:
-      return <Info size={size} color={col} />;
+      return <Info size={size} strokeWidth={2.3} color={col} />;
   }
-}
-
-// ── Pill colour scheme ────────────────────────────────────────────────────────
-
-interface Scheme { pill: string; border: string; text: string }
-
-function pillScheme(label: PlaceImageSourceLabel, disclaimerRequired: boolean): Scheme {
-  if (label === 'illustrative' || (disclaimerRequired && label !== null)) {
-    // Warning treatment for illustrative / generic fallback images
-    return {
-      pill:   'rgba(180, 83, 9, 0.14)',
-      border: 'rgba(180, 83, 9, 0.35)',
-      text:   '#92400E',
-    };
-  }
-  // Neutral informational treatment for trusted sources
-  return {
-    pill:   'rgba(10, 61, 74, 0.10)',
-    border: 'rgba(10, 61, 74, 0.25)',
-    text:   '#0A3D4A',
-  };
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -96,32 +77,25 @@ export function ImageSourceBadge({
   // Render nothing when there's no label and no disclaimer to surface.
   if (!labelText && !disclaimerRequired) return null;
 
-  const scheme = pillScheme(sourceLabel, disclaimerRequired);
   const displayText = labelText ?? IMAGE_LABEL_STRINGS.illustrative_short;
 
   return (
     <>
       <Pressable
         onPress={() => setInfoOpen(true)}
-        style={[
-          bs.pill,
-          {
-            backgroundColor: scheme.pill,
-            borderColor: scheme.border,
-          },
-          style,
-        ]}
+        // One that has something to explain stands on the tint of the brand, with the mark beside it.
+        style={[bs.pill, (disclaimerRequired || sourceLabel === 'illustrative') && bs.pillNote, style]}
         hitSlop={8}
         accessibilityRole="button"
         accessibilityLabel={`Image source: ${displayText}. Tap for details.`}
         testID={testID ?? 'image-source-badge'}
       >
-        <LabelIcon label={sourceLabel} size={10} col={scheme.text} />
-        <Text style={[bs.pillText, { color: scheme.text }]} numberOfLines={1}>
+        <LabelIcon label={sourceLabel} size={14} col={brand.ink} />
+        <Text style={bs.pillText} numberOfLines={1}>
           {displayText}
         </Text>
         {disclaimerRequired && (
-          <Info size={9} color={scheme.text} />
+          <Info size={14} strokeWidth={2.3} color={brand.ink} />
         )}
       </Pressable>
 
@@ -136,15 +110,17 @@ export function ImageSourceBadge({
         <View style={bs.sheet} testID="image-info-sheet">
           {/* Header */}
           <View style={bs.sheetHead}>
-            <LabelIcon label={sourceLabel} size={18} col={color.ink} />
-            <Text style={bs.sheetTitle}>{IMAGE_LABEL_STRINGS.info_sheet_title}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close image information" onPress={() => setInfoOpen(false)} hitSlop={13} testID="image-info-close">
-              <X size={18} color={color.mute} />
+            <Text accessibilityRole="header" style={sheet.title}>{IMAGE_LABEL_STRINGS.info_sheet_title}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close image information" onPress={() => setInfoOpen(false)} style={({ pressed }) => [sheet.close, pressed && choice.pressed]} hitSlop={8} testID="image-info-close">
+              <X size={21} strokeWidth={2.3} color={brand.ink} />
             </Pressable>
           </View>
 
           {/* Source label */}
-          <Text style={bs.sheetLabel}>{displayText}</Text>
+          <View style={bs.sheetSource}>
+            <LabelIcon label={sourceLabel} size={20} col={brand.ink} />
+            <Text style={bs.sheetLabel}>{displayText}</Text>
+          </View>
 
           {/* Full disclaimer text (when present) */}
           {disclaimerText ? (
@@ -154,7 +130,7 @@ export function ImageSourceBadge({
           {/* Report action — only when a place ID is provided */}
           {placeId && imageUrl ? (
             <Pressable accessibilityRole="button"
-              style={bs.reportBtn}
+              style={({ pressed }) => [sheet.second, pressed && choice.pressed]}
               onPress={() => {
                 setInfoOpen(false);
                 // Small delay so the info sheet closes first
@@ -162,8 +138,8 @@ export function ImageSourceBadge({
               }}
               testID="image-info-report-btn"
             >
-              <TriangleAlert size={14} color={color.mute} />
-              <Text style={bs.reportBtnText}>{IMAGE_LABEL_STRINGS.report_action_label}</Text>
+              <TriangleAlert size={19} strokeWidth={2.3} color={brand.ink} />
+              <Text style={sheet.secondText}>{IMAGE_LABEL_STRINGS.report_action_label}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -186,73 +162,20 @@ export function ImageSourceBadge({
 
 const bs = StyleSheet.create({
   pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    borderWidth: 1,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    alignSelf: 'flex-start',
+    flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start',
+    backgroundColor: brand.paper, paddingHorizontal: 11, paddingVertical: 6, borderRadius: radius.pill,
   },
-  pillText: {
-    fontSize: 10,
-    lineHeight: 14,
-    fontWeight: '600',
-    flexShrink: 1,
-  },
+  pillNote: { backgroundColor: brand.tint },
+  pillText: { fontSize: 13, lineHeight: 17, fontWeight: '700', letterSpacing: -0.15, color: brand.ink, flexShrink: 1 },
 
   // ── Info sheet ──────────────────────────────────────────────────────────────
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
+  backdrop: { ...sheet.shade },
   sheet: {
-    position: 'absolute',
-    left: 20,
-    right: 20,
-    bottom: 60,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    padding: space.lg,
-    gap: space.sm,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 12,
-    elevation: 8,
+    position: 'absolute', left: space.md, right: space.md, bottom: 40, maxWidth: 520, marginHorizontal: 'auto',
+    backgroundColor: brand.paper, borderRadius: corner.card, padding: 20, gap: space.md,
   },
-  sheetHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  sheetTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    flex: 1,
-  },
-  sheetLabel: {
-    ...t.body,
-    color: color.ink,
-    fontWeight: '600',
-  },
-  sheetBody: {
-    ...t.body,
-    color: color.mute,
-    lineHeight: 20,
-  },
-  reportBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    marginTop: space.xs,
-    paddingTop: space.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: color.haze,
-  },
-  reportBtnText: {
-    ...t.small,
-    color: color.mute,
-  },
+  sheetHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
+  sheetSource: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  sheetLabel: { flexShrink: 1, fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.45, color: brand.ink },
+  sheetBody: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.ink },
 });

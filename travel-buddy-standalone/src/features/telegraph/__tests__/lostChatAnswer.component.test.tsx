@@ -124,7 +124,7 @@ describe('the same words again after a lost answer', () => {
   const share = (minutes: number) => sendTypedFromChat('t', 'LOCATION', { label: 'x', precision: 'area', expiresAt: new Date(Date.now() + minutes * 60_000).toISOString() }, false);
   const note = (text: string, n: number) => sendTypedFromChat('t', 'MEMORY_NOTE', { memoryNoteId: `note-${n}`, authorId: 'me', text, mediaAssetIds: [] }, false);
   /** It may be running, so the words name its end and where it can be ended. */
-  const lostShare = (minutes: number) => `We could not confirm it. Your location may be shared in the chat now, until ${new Date(Date.now() + minutes * 60_000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} at the latest. Look in the chat before sending again. You can end it there with "End it".`;
+  const lostShare = (minutes: number) => `We could not confirm it. Your location may be shared in the chat now, until ${new Date(Date.now() + minutes * 60_000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} at the latest. Look in the chat before sending again. You can end it there with "End it".`;
   const status = (kind: string) => sendTypedMessage('t', 'SAFETY', { kind });
   beforeEach(() => { request.mockResolvedValue(answer(201, { id: 'm' })); });
 
@@ -222,7 +222,7 @@ describe('the same words again after a lost answer', () => {
 
   describe('other timed locations of the person that still run in the chat', () => {
     const ends = new Date(Date.now() + 40 * 60_000).toISOString();
-    const until = new Date(ends).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const until = new Date(ends).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     const first = { id: 'm1', label: 'An Thuong', expiresAt: ends };
     const changed = jest.fn();
     const pressEnd = () => act(async () => { alert.mock.calls[0][2][1].onPress(); });

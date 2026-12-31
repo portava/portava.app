@@ -23,7 +23,7 @@ export interface PlaceGovernanceRequest {
 export class PlaceGovernanceError extends Error {
   constructor(readonly status: number) {
     super(status === 409 ? 'Place or report changed. Reload before confirming a new place action.'
-      : status === 400 ? 'Enter a reason of 1–1000 characters.'
+      : status === 400 ? 'Enter a reason of 1 to 1000 characters.'
       : status === 401 || status === 403 ? 'A current admin session is required.'
       : status === 404 ? 'The canonical place is no longer available.'
       : 'Result unavailable. A sent place action may have committed. Retry the same operation to recover its result.');

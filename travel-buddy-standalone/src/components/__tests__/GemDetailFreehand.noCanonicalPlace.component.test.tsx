@@ -173,7 +173,7 @@ describe('GemDetailScreen — freehand gem (no canonicalPlaceId)', () => {
 
   it('does not load place reviews with a freehand gem id', async () => {
     await render(<GemDetailScreen />);
-    expect(screen.getByText('Hidden Waterfall Trail')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Hidden Waterfall Trail' })).toBeTruthy();
     expect(mockReviewProps).not.toHaveBeenCalled();
   });
 
@@ -199,7 +199,7 @@ describe('GemDetailScreen — freehand gem (no canonicalPlaceId)', () => {
   it('renders the gem name and category without crashing when canonicalPlaceId is absent', async () => {
     await render(<GemDetailScreen />);
     await waitFor(() =>
-      expect(screen.getByText('Hidden Waterfall Trail')).toBeTruthy(),
+      expect(screen.getByRole('header', { name: 'Hidden Waterfall Trail' })).toBeTruthy(),
     );
     expect(screen.getAllByText('Nature').length).toBeGreaterThan(0);
   });
@@ -207,7 +207,7 @@ describe('GemDetailScreen — freehand gem (no canonicalPlaceId)', () => {
   it('does not call getCanonicalPlace when canonicalPlaceId is absent', async () => {
     await render(<GemDetailScreen />);
     await waitFor(() =>
-      expect(screen.getByText('Hidden Waterfall Trail')).toBeTruthy(),
+      expect(screen.getByRole('header', { name: 'Hidden Waterfall Trail' })).toBeTruthy(),
     );
     expect(mockGetCanonicalPlace).not.toHaveBeenCalled();
   });
@@ -235,7 +235,7 @@ describe('GemDetailScreen — freehand gem (no canonicalPlaceId)', () => {
 
     await render(<GemDetailScreen />);
     await waitFor(() =>
-      expect(screen.getByText('Hidden Waterfall Trail')).toBeTruthy(),
+      expect(screen.getByRole('header', { name: 'Hidden Waterfall Trail' })).toBeTruthy(),
     );
     expect(mockGetCanonicalPlace).not.toHaveBeenCalled();
   });

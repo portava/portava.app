@@ -16,9 +16,9 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
-import { Users, MapPin } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { brand, voice } from '../../../theme/brand.ts';
+import { tripCard } from '../shared/tripLook.tsx';
 import { tripMoment } from '../shared/tripWords.ts';
 import { failureLine } from '../../live/liveApi.ts';
 import {
@@ -75,32 +75,33 @@ export function TripRegroupCard({ tripId, timezone = null }: { tripId: string; /
 
   return (
     <View style={s.wrap} testID="trip-regroup-card">
-      <View style={s.headRow}><Users size={16} color={color.deep} /><Text style={s.title}>Regroup</Text></View>
+      <Text accessibilityRole="header" style={s.title}>Regroup</Text>
 
-      {list === undefined ? <ActivityIndicator size="small" color={color.signal} testID="trip-regroup-loading" />
+      {list === undefined ? <ActivityIndicator size="small" color={brand.ink} style={s.waiting} testID="trip-regroup-loading" />
         : list.state === 'failed' ? (
           <View testID="trip-regroup-failed">
             <Text style={s.error}>{failureLine(list.call, 'the meeting places')}</Text>
-            <Pressable accessibilityRole="button" onPress={() => void load()} testID="trip-regroup-retry"><Text style={s.action}>Try again</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={() => void load()} testID="trip-regroup-retry" style={s.again}><Text style={s.action}>Try again</Text></Pressable>
           </View>
         ) : list.value.length === 0 && !refreshFailed ? <Text style={s.detail} testID="trip-regroup-none">Nobody has called the crew together.</Text>
         : list.value.map((cp) => (
           <View key={cp.id} style={s.checkpoint} testID={`trip-checkpoint-${cp.id}`}>
-            <Text style={s.cpTitle}><MapPin size={12} color={color.deep} /> {cp.label}{cp.meetAt ? ` · ${tripMoment(cp.meetAt, timezone)}` : ''}</Text>
+            <Text style={s.cpTitle}>{cp.label}</Text>
+            {cp.meetAt ? <Text style={s.when}>{tripMoment(cp.meetAt, timezone)}</Text> : null}
             {cp.participants.length > 0 ? <Text style={s.detail}>{cp.pendingCount === 0 ? 'Everyone expected is here.' : `${cp.pendingCount} still expected`}</Text> : null}
             <Text style={s.meta} testID={`trip-checkpoint-${cp.id}-states`}>{arrivalSummary(cp)}</Text>
             <View style={s.chips}>
               {(['en_route', 'arrived', 'late'] as ArrivalState[]).map((st) => (
-                <Pressable key={st} accessibilityRole="button" style={s.chip} disabled={busy} testID={`trip-checkpoint-${cp.id}-${st}`}
+                <Pressable key={st} accessibilityRole="button" style={({ pressed }) => [s.chip, pressed && s.pressed]} disabled={busy} testID={`trip-checkpoint-${cp.id}-${st}`}
                   onPress={() => void run(`arrival:${cp.id}:${st}`, (k) => setArrival(tripId, cp.id, st, k), `Marked you as ${ARRIVAL_WORDS[st]}.`)}>
                   <Text style={s.chipText}>{ARRIVAL_CHIPS[st]}</Text>
                 </Pressable>
               ))}
-              <Pressable accessibilityRole="button" style={s.chip} disabled={busy} testID={`trip-checkpoint-${cp.id}-met`}
-                onPress={() => void run(`close:${cp.id}:met`, (k) => closeCheckpoint(tripId, cp.id, 'met', k), 'Closed — everyone met.')}>
+              <Pressable accessibilityRole="button" style={({ pressed }) => [s.chip, pressed && s.pressed]} disabled={busy} testID={`trip-checkpoint-${cp.id}-met`}
+                onPress={() => void run(`close:${cp.id}:met`, (k) => closeCheckpoint(tripId, cp.id, 'met', k), 'Closed. Everyone met.')}>
                 <Text style={s.chipText}>We met</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" style={s.chip} disabled={busy} testID={`trip-checkpoint-${cp.id}-cancel`}
+              <Pressable accessibilityRole="button" style={({ pressed }) => [s.chip, pressed && s.pressed]} disabled={busy} testID={`trip-checkpoint-${cp.id}-cancel`}
                 onPress={() => void run(`close:${cp.id}:cancelled`, (k) => closeCheckpoint(tripId, cp.id, 'cancelled', k), 'Meeting cancelled.')}>
                 <Text style={s.chipText}>Cancel it</Text>
               </Pressable>
@@ -108,7 +109,7 @@ export function TripRegroupCard({ tripId, timezone = null }: { tripId: string; /
           </View>
         ))}
 
-      {refreshFailed && list?.state === 'ok' ? <View testID="trip-regroup-stale"><Text style={s.error}>Could not refresh the meeting places. They may have changed.</Text><Pressable accessibilityRole="button" onPress={() => void load()}><Text style={s.action}>Try again</Text></Pressable></View> : null}
+      {refreshFailed && list?.state === 'ok' ? <View testID="trip-regroup-stale"><Text style={s.error}>Could not refresh the meeting places. They may have changed.</Text><Pressable accessibilityRole="button" onPress={() => void load()} style={s.again}><Text style={s.action}>Try again</Text></Pressable></View> : null}
       {point ? (
         <View style={s.point} testID="trip-meeting-point">
           {point.recommended ? (
@@ -119,7 +120,7 @@ export function TripRegroupCard({ tripId, timezone = null }: { tripId: string; /
           ) : <Text style={s.detail} testID="trip-meeting-point-none">No meeting point could be worked out.</Text>}
           {point.unplaced.length > 0 ? <Text style={s.meta}>{point.unplaced.length} of the crew {point.unplaced.length === 1 ? 'does' : 'do'} not share a location, so their way was not counted.</Text> : null}
           {point.recommended ? (
-            <Pressable accessibilityRole="button" style={s.goBtn} disabled={busy} testID="trip-regroup-here"
+            <Pressable accessibilityRole="button" style={({ pressed }) => [s.goBtn, pressed && s.pressed]} disabled={busy} testID="trip-regroup-here"
               onPress={() => void run(`regroup:${point.recommended!.candidateId}`, (k) => callRegroup(tripId, { candidateId: point.recommended!.candidateId, idempotencyKey: k }), `Regroup called at ${point.recommended!.name}.`)}>
               <Text style={s.goText}>Regroup here</Text>
             </Pressable>
@@ -127,12 +128,12 @@ export function TripRegroupCard({ tripId, timezone = null }: { tripId: string; /
         </View>
       ) : null}
 
-      <View style={s.chips}>
-        <Pressable accessibilityRole="button" style={s.chip} disabled={busy} onPress={() => void suggest()} testID="trip-meeting-point-ask"><Text style={s.chipText}>Where should we meet?</Text></Pressable>
-        <Pressable accessibilityRole="button" style={s.chip} disabled={busy} testID="trip-regroup-call"
+      <View style={s.foot}>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [s.callBtn, pressed && s.pressed, busy && s.waits]} disabled={busy} testID="trip-regroup-call"
           onPress={() => void run('regroup:recommended', (k) => callRegroup(tripId, { idempotencyKey: k }), 'Regroup called. The crew can see where to meet.')}>
-          <Text style={s.chipText}>Call a regroup</Text>
+          <Text style={s.goText}>Call a regroup</Text>
         </Pressable>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [s.askBtn, pressed && s.pressed, busy && s.waits]} disabled={busy} onPress={() => void suggest()} testID="trip-meeting-point-ask"><Text style={s.chipText}>Where should we meet?</Text></Pressable>
       </View>
       {note ? <Text style={s.note} testID="trip-regroup-note">{note}</Text> : null}
     </View>
@@ -140,22 +141,29 @@ export function TripRegroupCard({ tripId, timezone = null }: { tripId: string; /
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: space.xs, ...shadow.card },
-  headRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  title: { ...t.bodyStrong, color: color.ink },
-  checkpoint: { paddingVertical: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze, gap: 2 },
-  cpTitle: { ...t.bodyStrong, color: color.ink },
-  point: { paddingVertical: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze, gap: 2 },
-  detail: { ...t.small, color: color.ink },
-  meta: { ...t.stamp, color: color.mute },
-  error: { ...t.small, color: color.warn },
-  note: { ...t.small, color: color.deep },
-  action: { ...t.stamp, color: color.deep, fontWeight: '600' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs },
-  chip: { paddingVertical: space.xs, paddingHorizontal: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  chipText: { ...t.stamp, color: color.ink },
-  goBtn: { alignSelf: 'flex-start', marginTop: space.xs, paddingVertical: space.xs, paddingHorizontal: space.md, borderRadius: radius.pill, backgroundColor: color.deep },
-  goText: { ...t.stamp, color: color.onInk, fontWeight: '700' },
+  wrap: { ...tripCard.wrap, paddingVertical: 20, paddingHorizontal: 20 },
+  title: { ...voice.section, color: brand.ink },
+  waiting: { alignSelf: 'flex-start', marginTop: 14 },
+  checkpoint: { marginTop: 14, padding: 18, borderRadius: 20, backgroundColor: brand.paper },
+  cpTitle: { ...voice.card, color: brand.ink },
+  when: { ...voice.card, fontVariant: ['tabular-nums'], color: brand.strong, marginTop: 1 },
+  point: { marginTop: 14, padding: 18, borderRadius: 20, backgroundColor: brand.paper },
+  detail: { ...tripCard.body, marginTop: 6 },
+  meta: tripCard.detail,
+  error: { ...tripCard.body, color: brand.strong, marginTop: 8 },
+  note: { ...tripCard.body, fontWeight: '600', marginTop: 12 },
+  again: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
+  action: { ...tripCard.link, color: brand.ink, textDecorationLine: 'underline' },
+  chips: { ...tripCard.buttons, marginTop: 14 },
+  chip: { ...tripCard.button, backgroundColor: brand.soft, paddingHorizontal: 14 },
+  chipText: tripCard.buttonText,
+  foot: { ...tripCard.buttons, marginTop: 16 },
+  askBtn: { ...tripCard.button, maxWidth: '100%', minHeight: 50, borderRadius: 25 },
+  callBtn: { ...tripCard.button, minHeight: 50, borderRadius: 25, backgroundColor: brand.ink },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  waits: { opacity: 0.6 },
+  goBtn: { ...tripCard.button, minHeight: 50, borderRadius: 25, marginTop: 14, backgroundColor: brand.ink },
+  goText: { ...tripCard.buttonText, color: brand.paper },
 });
 
 /**

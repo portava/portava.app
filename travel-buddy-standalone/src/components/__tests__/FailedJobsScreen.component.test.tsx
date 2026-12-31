@@ -310,7 +310,7 @@ describe('FailedJobsScreen — re-queue flow', () => {
     // Wait for the error Alert to be shown (second Alert call after the confirmation one).
     await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(2));
     const errorCall = alertSpy.mock.calls[1];
-    expect(errorCall[0]).toBe('Error');
+    expect(errorCall[0]).toBe('There was a problem');
     expect(errorCall[1]).toBe('DB write failed');
     // Wait for setBusyId(null) to commit — Re-queue buttons return to enabled.
     // Without this, the uncommitted fiber update fires outside act() during
@@ -325,7 +325,7 @@ describe('FailedJobsScreen — re-queue flow', () => {
     await screen.findByText('Paris Eiffel');
 
     // Both jobs are loaded — the count badge should show 2.
-    expect(screen.getByText('2')).toBeTruthy();
+    expect(screen.getByText('2 in this list')).toBeTruthy();
 
     // Re-queue JOB_A (first Re-queue button = first job row).
     const buttons = screen.getAllByText('Re-queue');
@@ -334,9 +334,9 @@ describe('FailedJobsScreen — re-queue flow', () => {
 
     // JOB_A is removed from state; count badge must now read 1.
     await waitFor(() => expect(screen.queryByText('Paris Eiffel')).toBeNull());
-    expect(screen.getByText('1')).toBeTruthy();
+    expect(screen.getByText('1 in this list')).toBeTruthy();
     // Sanity-check: "2" must no longer appear as the badge value.
-    expect(screen.queryByText('2')).toBeNull();
+    expect(screen.queryByText('2 in this list')).toBeNull();
   });
 
   /**
@@ -565,7 +565,7 @@ describe('FailedJobsScreen — orphaned-files badge', () => {
     await render(<FailedJobsScreen />);
     await waitFor(() => screen.getByText('Rome Colosseum'));
 
-    expect(screen.getByText('1 orphaned file need manual removal')).toBeTruthy();
+    expect(screen.getByText('1 orphaned file needs manual removal')).toBeTruthy();
   });
 });
 

@@ -27,8 +27,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { space, radius, type as t } from '../../../theme/tokens.ts';
+import { ShieldAlert } from 'lucide-react-native'; import { say, pressedLook } from '../ui/look.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { StripPlace } from '../ui/StripPlace.tsx';
 import { showAlert } from '../../../lib/showAlert.ts';
 import { captureObservedOwnerSnapshot, currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
 import { ANONYMOUS_VIEWER } from '../../../services/discoveryViewerScope.ts';
@@ -91,6 +92,14 @@ export interface SafetyModeBarProps {
 
 export function SafetyModeBar(props: SafetyModeBarProps) {
   return <SafetyBarWithSheets key={props.threadId} {...props} />;
+}
+
+/**
+ * A call for help is read by itself. So it stands above a conversation also when only the messages could not be read,
+ * with everything in it that needs nothing else of that page.
+ */
+export function SafetyWithoutMessages({ threadId }: { threadId: string }) {
+  return <StripPlace urgent safety={<SafetyModeBar threadId={threadId} />}>{null}</StripPlace>;
 }
 
 /** Holds both sheets apart from the bar: an open one stays until the person closes it, whatever the mode becomes. */
@@ -268,7 +277,7 @@ function ConversationSafetyBar({
   );
   const waiting = safeReturnChecking ? (
     <View style={styles.waiting} accessibilityLiveRegion="polite">
-      <ActivityIndicator size="small" color={palette.attention} />
+      <ActivityIndicator size="small" color={palette.attentionText} />
       <Text style={styles.reason}>{SAFE_RETURN_CHECKING}</Text>
     </View>
   ) : null;
@@ -284,7 +293,7 @@ function ConversationSafetyBar({
         <View style={styles.row}>
           {emergencyHelp}
           {safeReturn}
-          <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={() => setStatusError(null)} style={styles.chip}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={() => setStatusError(null)} style={({ pressed }) => [styles.chip, pressed && pressedLook]}>
             <Text style={styles.chipText}>Dismiss</Text>
           </Pressable>
         </View>
@@ -338,7 +347,7 @@ function ConversationSafetyBar({
 
   return (
     <View style={styles.wrap} testID="telegraph-safety-mode-bar" accessibilityRole="summary">
-      <Text style={styles.title}>{title}</Text>
+      <View style={styles.head}><ShieldAlert size={21} strokeWidth={2.3} color={palette.attentionText} /><Text style={styles.title}>{title}</Text></View>
       <Text style={styles.reason}>{data.reason}</Text>
       <View style={styles.row}>{controls}</View>
       {waiting}
@@ -370,7 +379,7 @@ function Chip({
       accessibilityState={{ disabled, busy: disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={[styles.chip, attention ? styles.chipAttention : null]}
+      style={({ pressed }) => [styles.chip, attention ? styles.chipAttention : null, disabled && styles.chipOff, pressed && pressedLook]}
     >
       <Text style={[styles.chipText, attention ? styles.chipTextAttention : null]}>{label}</Text>
     </Pressable>
@@ -380,24 +389,17 @@ function Chip({
 function makeStyles(p: TelegraphPalette) {
   return StyleSheet.create({
     // §11.1: the attention colour is RESERVED for safety. This is safety.
-    wrap: {
-      backgroundColor: p.surfaceRaised,
-      borderLeftWidth: 3,
-      borderLeftColor: p.attention,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: p.hairline,
-      paddingHorizontal: space.lg,
-      paddingVertical: space.sm,
-      gap: 6,
-    },
-    title: { ...t.body, color: p.attention, fontWeight: '800' },
-    reason: { ...t.small, color: p.mute },
-    row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-    chip: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: p.chipFill },
-    waiting: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    wrap: { marginHorizontal: 12, marginBottom: 8, borderRadius: 22, backgroundColor: p.attentionSoft, paddingHorizontal: 14, paddingVertical: 13, gap: 8 },
+    head: { flexDirection: 'row', alignItems: 'flex-start', gap: 9 },
+    title: { ...say.name, fontSize: 18, lineHeight: 23, color: p.recvText, flex: 1 },
+    reason: { ...say.body, fontSize: 14, lineHeight: 19, color: p.recvText },
+    row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
+    chip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 15, paddingVertical: 10, borderRadius: 22, backgroundColor: p.surfaceRaised },
+    chipOff: { opacity: 0.55 },
+    waiting: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     chipAttention: { backgroundColor: p.attention },
-    chipText: { ...t.small, color: p.recvText },
-    chipTextAttention: { color: p.attentionOn, fontWeight: '700' },
+    chipText: { ...say.button, color: p.recvText },
+    chipTextAttention: { color: p.attentionOn },
   });
 }
 

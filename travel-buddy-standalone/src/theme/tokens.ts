@@ -6,14 +6,14 @@
 import type { TextStyle } from 'react-native';
 
 export const color = {
-  ink: '#11110F', // near-black text + immersive surfaces
-  paper: '#FAF9F6', // base background
+  ink: '#141416', // near-black text + immersive surfaces
+  paper: '#FFFFFF', // base background
   paperRaised: '#FFFFFF', // cards on paper
   signal: '#FF4D2E', // vermilion — primary action + live pulse only
   signalDim: '#E5391C', signalStrong: '#C43B23', // signalStrong: vermilion at AA on light grounds (signal ×0.77, same hue) — vermilion TEXT on paper, paperRaised or a signal tint, a state mark where signal misses 3:1, and the fill under onInk text; signal stays the brand fill, mark and live pulse (census-media §33)
   deep: '#0A3D4A', // teal-ink — destination accents
-  haze: '#E8E5DE', // dividers, card edges
-  mute: '#696660', muteStrong: '#696660', // secondary text, 4.55:1 on haze, the darkest light ground; `mute` was #6B6862, 4.41:1 there, and is one shade with muteStrong now (census-media §33)
+  haze: '#E8E9EC', // dividers, card edges
+  mute: '#65656C', muteStrong: '#65656C', // secondary text, at least 4.5:1 on haze, the darkest light ground; `mute` was #6B6862, 4.41:1 there, and is one shade with muteStrong now (census-media §33)
   faint: '#9C988F', // tertiary text, placeholders — as text it clears AA only on dark grounds (2.3–2.9:1 on paper, paperRaised and haze), so text on a light ground that must meet AA takes mute (census-media §33)
   scrimTop: 'rgba(17,17,15,0)',
   scrimBottom: 'rgba(17,17,15,0.78)',
@@ -44,7 +44,7 @@ export const radius = {
  * Type roles:
  *  - display: condensed grotesque feel, tight, big editorial titles
  *  - body: humanist sans for reading
- *  - stamp: monospace for tags, distances, dates, costs (passport-stamp device)
+ *  - stamp: small bold print for tags, distances, dates, costs
  *
  * Using system fonts now so the shell runs with zero font-loading.
  * Swap `display`/`stamp` for loaded faces later (e.g. Archivo, IBM Plex Mono).
@@ -52,7 +52,7 @@ export const radius = {
 export const font = {
   display: undefined as string | undefined, // system bold, condensed via letterSpacing
   body: undefined as string | undefined,
-  stamp: 'Courier' as string, // monospace, available on iOS/Android
+  stamp: undefined as string | undefined, // was Courier. Small print is the same grotesque as everything else
 } as const;
 
 export const type = {
@@ -62,7 +62,7 @@ export const type = {
   body: { fontSize: 15, lineHeight: 22, fontWeight: '400' },
   bodyStrong: { fontSize: 15, lineHeight: 22, fontWeight: '600' },
   small: { fontSize: 13, lineHeight: 18, fontWeight: '400' },
-  stamp: { fontSize: 11, lineHeight: 13, fontWeight: '700', letterSpacing: 0.5 },
+  stamp: { fontSize: 11, lineHeight: 13, fontWeight: '700', letterSpacing: 0 },
 } satisfies Record<string, TextStyle>;
 
 export const shadow = {

@@ -9,6 +9,7 @@ import { captureMessagingOwnerRequest } from '../../../src/services/messagingOwn
  */
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, Pressable, Alert, ActivityIndicator, StyleSheet } from 'react-native';
+import { brand, corner, voice } from '../../../src/theme/brand.ts';
 import { router } from 'expo-router';
 import { LogOut, Mail, Download } from 'lucide-react-native';
 import { supabase } from '../../../src/lib/supabase';
@@ -17,7 +18,7 @@ import {
   SettingsScreen, SettingsSection, SettingsRow, SettingsDivider,
 } from '../../../src/components/settings/SettingsUI';
 import { PP } from '../../../src/theme/passportTokens';
-import { space, radius, type as t } from '../../../src/theme/tokens';
+import { space, radius } from '../../../src/theme/tokens';
 import {
   getAccountStatus, deactivateAccount, reactivateAccount, requestAccountDeletion,
   type AccountStatus,
@@ -78,7 +79,7 @@ function ViewerSettings() {
               await signOut('everywhere'); // the server ends no login itself, and another device would go on as before
               if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
             } else {
-              Alert.alert('Error', errorCopy(res.message, 'Could not deactivate. Try again.', UNCONFIRMED_CHANGE));
+              Alert.alert('There was a problem', errorCopy(res.message, 'Could not deactivate. Try again.', UNCONFIRMED_CHANGE));
             }
           },
         },
@@ -105,7 +106,7 @@ function ViewerSettings() {
               const msg = res.errorKind === 'forbidden'
                 ? 'This account cannot be self-reactivated. Please contact support.'
                 : errorCopy(res.message, 'Could not reactivate. Try again.');
-              Alert.alert('Error', msg);
+              Alert.alert('There was a problem', msg);
             }
           },
         },
@@ -139,7 +140,7 @@ function ViewerSettings() {
                     if (res.ok) {
                       Alert.alert('Request submitted', 'Your profile is hidden. You can recover it in Settings for 90 days unless an admin permanently deletes it.');
                     } else {
-                      Alert.alert('Error', errorCopy(res.message, 'Could not submit request. Try again.', UNCONFIRMED_CHANGE));
+                      Alert.alert('There was a problem', errorCopy(res.message, 'Could not submit request. Try again.', UNCONFIRMED_CHANGE));
                     }
                   },
                 },
@@ -175,7 +176,7 @@ function ViewerSettings() {
   if (loading) {
     return (
       <SettingsScreen title="Account">
-        <View style={styles.loading}><ActivityIndicator color={PP.ink} size="large" /></View>
+        <View style={styles.loading}><ActivityIndicator accessible color={brand.ink} size="large" accessibilityLabel="Loading" /></View>
       </SettingsScreen>
     );
   }
@@ -184,7 +185,7 @@ function ViewerSettings() {
     <SettingsScreen title="Account" subtitle="Email, status & danger zone">
       <SettingsSection title="Sign In">
         <SettingsRow
-          icon={<Mail size={18} color={PP.ink} />}
+          icon={<Mail size={20} color={brand.ink} strokeWidth={2.2} />}
           title="Email"
           subtitle={email ?? 'Not available'}
           chevron={false}
@@ -199,12 +200,12 @@ function ViewerSettings() {
               Your download includes any safety reports, alerts and Safe Return sessions you have made. Save it where only you can open it.
             </Text>
             <SettingsRow
-              icon={<Download size={18} color={PP.ink} />}
+              icon={<Download size={20} color={brand.ink} strokeWidth={2.2} />}
               title="Download your data"
               subtitle="A copy of your profile, posts, trips, follows and settings, as a file"
               onPress={handleDownloadData}
               disabled={exporting} accessibilityState={{ busy: exporting }}
-              right={exporting ? <ActivityIndicator size="small" color={PP.ink} /> : undefined}
+              right={exporting ? <ActivityIndicator size="small" color={brand.ink} /> : undefined}
               chevron={!exporting}
               testID="account-download-data"
             />
@@ -234,7 +235,7 @@ function ViewerSettings() {
             )}
             <SettingsDivider />
             <SettingsRow
-              icon={<LogOut size={18} color={PP.seal} />}
+              icon={<LogOut size={20} color={PP.seal} strokeWidth={2.2} />}
               title="Log out"
               danger
               onPress={handleLogout}
@@ -242,19 +243,21 @@ function ViewerSettings() {
             />
           </SettingsSection>
 
-          <View style={styles.dangerCard}>
-            <Text style={styles.dangerTitle}>Danger Zone</Text>
-            <Text style={styles.dangerDesc}>
-              Your profile will be hidden. You can recover it in Settings for 90 days, unless an admin permanently deletes it.
-            </Text>
-            <Pressable
-              style={({ pressed }) => [styles.dangerBtn, pressed && { opacity: 0.8 }]}
-              onPress={handleRequestDeletion}
-              accessibilityRole="button"
-              accessibilityLabel="Delete account"
-            >
-              <Text style={styles.dangerBtnText}>Delete account</Text>
-            </Pressable>
+          <View style={styles.danger}>
+            <Text accessibilityRole="header" style={styles.dangerTitle}>Danger Zone</Text>
+            <View style={styles.dangerCard}>
+              <Text style={styles.dangerDesc}>
+                Your profile will be hidden. You can recover it in Settings for 90 days, unless an admin permanently deletes it.
+              </Text>
+              <Pressable
+                style={({ pressed }) => [styles.dangerBtn, pressed && styles.pressed]}
+                onPress={handleRequestDeletion}
+                accessibilityRole="button"
+                accessibilityLabel="Delete account"
+              >
+                <Text style={styles.dangerBtnText}>Delete account</Text>
+              </Pressable>
+            </View>
           </View>
         </>
       )}
@@ -263,22 +266,16 @@ function ViewerSettings() {
 }
 
 const styles = StyleSheet.create({
-  loading: { paddingVertical: space.xxxl, alignItems: 'center' },
-  dangerCard: {
-    backgroundColor: PP.sealLight,
-    borderRadius: radius.md,
-    borderWidth: 1.5, borderColor: PP.seal,
-    padding: space.lg, gap: space.sm,
-  },
-  dangerTitle: {
-    fontFamily: 'Courier', fontSize: 11, fontWeight: '700',
-    color: PP.seal, letterSpacing: 1.4, textTransform: 'uppercase',
-  },
-  dataNote: { ...t.small, color: PP.ink, fontSize: 12, lineHeight: 17, paddingHorizontal: space.lg, paddingTop: space.md },
-  dangerDesc: { ...t.small, color: PP.ink, fontSize: 12, lineHeight: 17 },
+  loading: { paddingVertical: 80, alignItems: 'center' },
+  dataNote: { fontSize: 14, lineHeight: 20, color: brand.secondary, paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.xs },
+  danger: { gap: space.sm },
+  dangerTitle: { ...voice.card, color: brand.ink },
+  dangerCard: { backgroundColor: PP.sealLight, borderRadius: corner.tile, padding: space.lg, gap: space.lg },
+  dangerDesc: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.ink },
   dangerBtn: {
-    marginTop: space.xs, backgroundColor: PP.seal, borderRadius: radius.pill,
-    paddingVertical: 12, alignItems: 'center', justifyContent: 'center', minHeight: 44,
+    backgroundColor: PP.seal, borderRadius: radius.pill, minHeight: 52,
+    paddingHorizontal: space.xl, paddingVertical: space.md, alignItems: 'center', justifyContent: 'center',
   },
-  dangerBtnText: { ...t.bodyStrong, color: PP.paper, fontWeight: '700' },
+  dangerBtnText: { ...voice.button, color: brand.paper },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.975 }] },
 });

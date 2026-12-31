@@ -15,7 +15,7 @@ import { act, render, screen } from '@testing-library/react-native';
 import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { APP_ROOT, rootStack, type Options } from './rootStack.ts';
-import { backWhenAlone } from '../../src/components/ui/RouteBackButton.tsx';
+import { headerBack } from '../../src/components/RoundHeaderBack.tsx';
 
 const { screenOptions, screens } = rootStack();
 
@@ -109,7 +109,7 @@ describe("the phone's own title bar", () => {
         <Stack.Navigator screenOptions={{ headerShown: false }}>
           <Stack.Screen name="(tabs)">{() => null}</Stack.Screen>
           <Stack.Screen name="intel/trail" options={screens.get('intel/trail')}>{() => null}</Stack.Screen>
-          <Stack.Screen name="roam/calendar" options={{ ...screens.get('roam/calendar'), headerLeft: backWhenAlone('/(tabs)/media') }} component={Page} />
+          <Stack.Screen name="roam/calendar" options={{ ...screens.get('roam/calendar'), headerLeft: headerBack('/(tabs)/media') }} component={Page} />
         </Stack.Navigator>
       </NavigationContainer>,
     );
@@ -127,7 +127,7 @@ describe("the phone's own title bar", () => {
       <NavigationContainer ref={nav}>
         <Stack.Navigator initialRouteName={first} screenOptions={{ headerShown: false }}>
           <Stack.Screen name="(tabs)">{() => null}</Stack.Screen>
-          <Stack.Screen name="roam/calendar" options={{ title: 'Roam calendar', headerShown: true, headerLeft: backWhenAlone('/(tabs)/media') }}>{() => null}</Stack.Screen>
+          <Stack.Screen name="roam/calendar" options={{ title: 'Roam calendar', headerShown: true, headerLeft: headerBack('/(tabs)/media') }}>{() => null}</Stack.Screen>
         </Stack.Navigator>
       </NavigationContainer>,
     );

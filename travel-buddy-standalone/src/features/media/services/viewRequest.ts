@@ -218,16 +218,16 @@ export function refusalMessage(reason: ViewRequestRefusalReason): string {
     case 'disabled':
       return 'Requesting a view isn’t available here right now.';
     case 'rate_limited':
-      return 'Plenty of interest already — give it a little while before asking again.';
+      return 'Plenty of interest already. Give it a little while before asking again.';
     case 'duplicate':
-      return 'Someone already asked for a fresh view here — hang tight.';
+      return 'Someone already asked for a fresh view here. Hang tight.';
     case 'protected_location':
       return 'A fresh view can’t be requested for this place.'; // not why: "kept quiet" would point at a hidden gem
     case 'invalid':
       return 'That request couldn’t be sent. Please try again.';
     case 'server':
     default:
-      return 'Couldn’t ask right now — please try again in a moment.';
+      return 'Couldn’t ask right now. Please try again in a moment.';
   }
 }
 
@@ -244,11 +244,11 @@ export function refusalMessage(reason: ViewRequestRefusalReason): string {
 export function viewRequestOutcomeLine(outcome: ViewRequestOutcome): string {
   if (!outcome.ok) return outcome.message;
   if (outcome.recipientCount > 0) {
-    return 'Asked nearby contributors — fresh perspectives will appear here as they arrive.';
+    return 'Asked nearby contributors. Fresh perspectives will appear here as they arrive.';
   }
   return outcome.recipientsDetermined
-    ? 'Noted. No contributors are nearby yet — we’ll ask as soon as someone can help.'
-    : 'Noted. We couldn’t check who’s nearby just now — we’ll ask as soon as someone can help.';
+    ? 'Noted. No contributors are nearby yet. We’ll ask as soon as someone can help.'
+    : 'Noted. We couldn’t check who’s nearby just now. We’ll ask as soon as someone can help.';
 }
 
 /**

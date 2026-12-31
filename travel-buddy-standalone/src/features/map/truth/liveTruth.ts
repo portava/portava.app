@@ -512,7 +512,7 @@ export type ClosureState = (typeof CLOSURE_STATES)[number];
 export const CLOSURE_LABELS: Record<ClosureState, string> = {
   open: 'Open',
   temporarily_closed: 'Temporarily closed',
-  closed_for_private_event: 'Closed — private event',
+  closed_for_private_event: 'Closed, private event',
   permanently_closed: 'Permanently closed',
 };
 
@@ -776,7 +776,7 @@ export function createContribution(
  * how they felt about it rather than what is in front of them.
  */
 export const CONTRIBUTION_FRAMING =
-  'This is an observation of right now — not a rating.';
+  'This is an observation of right now, not a rating.';
 
 /**
  * §22 / §37: rewards may drive participation and must never be presented as

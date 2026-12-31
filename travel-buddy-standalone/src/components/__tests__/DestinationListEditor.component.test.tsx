@@ -24,7 +24,7 @@ import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
 
 import React, { useState } from 'react';
 import { Alert } from 'react-native';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { DestinationListEditor, type DestinationEntry } from '../trip/DestinationListEditor.tsx';
 
 // NOTE: intentionally exhaustive — react-native-safe-area-context has native internals.
@@ -178,6 +178,19 @@ describe('DestinationListEditor', () => {
     expect(mockReorder).not.toHaveBeenCalled();
   });
 
+  it('the handle is a button named with its stop, and a screen reader moves the stop with it instead of dragging', async () => {
+    await render(<Wrapper tripId="trip-abc" initialDestinations={[
+      { key: 'k1', id: 'dest-1', city: 'Tokyo', country: 'Japan' }, { key: 'k2', id: 'dest-2', city: 'Paris', country: 'France' }, { key: 'k3', id: 'dest-3', city: 'Rome', country: 'Italy' },
+    ]} />);
+    await screen.findByText('Tokyo, Japan');
+    const handle = (name: string) => screen.getByRole('button', { name });
+    const moves = (name: string) => handle(name).props.accessibilityActions.map((a: { label: string }) => a.label);
+    expect([moves('Drag to reorder stop 1, Tokyo'), moves('Drag to reorder stop 2, Paris'), moves('Drag to reorder stop 3, Rome')]).toEqual([['Move down'], ['Move up', 'Move down'], ['Move up']]);
+    await fireEvent(handle('Drag to reorder stop 3, Rome'), 'accessibilityAction', { nativeEvent: { actionName: 'up' } });
+    await waitFor(() => expect(mockReorder).toHaveBeenCalledWith('trip-abc', ['dest-1', 'dest-3', 'dest-2']));
+    expect(handle('Drag to reorder stop 2, Rome')).toBeTruthy();
+  });
+
   it('calls reorderDestinations after reorder in edit mode', async () => {
     const initialDests: DestinationEntry[] = [
       { key: 'k1', id: 'dest-1', city: 'Tokyo', country: 'Japan' },
@@ -316,7 +329,7 @@ describe('DestinationListEditor', () => {
       { key: 'k1', id: 'dest-1', city: 'Lisbon', country: 'Portugal' },
       { key: 'k2', id: 'dest-2', city: 'Paris', country: 'France' },
     ];
-    const cities = () => screen.getAllByLabelText(/^Pick city for stop/).map((row) => (row.children[1] as { children: unknown[] }).children.join(''));
+    const cities = () => screen.getAllByLabelText(/^Pick city for stop/).map((row) => (row.children[0] as { children: unknown[] }).children.join(''));
     let said: jest.SpyInstance;
     beforeEach(() => { said = jest.spyOn(Alert, 'alert').mockImplementation(() => {}); });
     afterEach(() => { said.mockRestore(); });
@@ -355,6 +368,32 @@ describe('DestinationListEditor', () => {
       await fireEvent.press(screen.getByTestId('remove-dest-0'));
       await waitFor(() => expect(said).toHaveBeenCalledWith('Could not remove this stop', expect.any(String)));
       expect(cities()).toEqual(['Lisbon, Portugal', 'Paris, France']);
+    });
+
+    it('two quick moves are judged by the last answer: a first one that was lost does not undo a second one that was saved', async () => {
+      const answer: ((saved: boolean) => void)[] = [];
+      mockReorder.mockImplementation(() => new Promise<boolean>((done) => { answer.push(done); }));
+      await render(<Wrapper tripId="t" initialDestinations={[
+        { key: 'k1', id: 'd1', city: 'Tokyo' }, { key: 'k2', id: 'd2', city: 'Paris' }, { key: 'k3', id: 'd3', city: 'Rome' },
+      ]} />);
+      const order = () => screen.getAllByRole('button', { name: /^Drag to reorder/ }).map((b) => String(b.props.accessibilityLabel).split(', ')[1]);
+      const move = (which: string) => act(async () => { void fireEvent.press(screen.getByLabelText(`Move destination ${which}`)); }); // not waited for: the answer comes later
+      await move('3 up'); await move('2 up');
+      expect(order()).toEqual(['Rome', 'Tokyo', 'Paris']);
+      await act(async () => { answer[1]!(true); });
+      await act(async () => { answer[0]!(false); });
+      expect(order()).toEqual(['Rome', 'Tokyo', 'Paris']);
+      expect(said).not.toHaveBeenCalled();
+      await move('1 down'); await move('2 down');
+      await act(async () => { answer[2]!(true); });
+      await act(async () => { answer[3]!(false); });
+      expect(order()).toEqual(['Tokyo', 'Rome', 'Paris']); // what the server has: the first of the two
+      expect(said).toHaveBeenCalledTimes(1);
+      await move('1 down'); await move('2 down');
+      await act(async () => { answer[4]!(false); });
+      await act(async () => { answer[5]!(false); });
+      expect(order()).toEqual(['Tokyo', 'Rome', 'Paris']); // neither was saved
+      expect(said).toHaveBeenCalledTimes(2);
     });
 
     it('an order that was refused goes back', async () => {

@@ -189,11 +189,11 @@ const refundOf = async (ui: Awaited<ReturnType<typeof render>>, n: number, sum: 
 it('the traveller has the money of a refund that failed by bank transfer: the payment and the question say so, and the request says how much, also when it is asked about again', async () => {
   payments = [payment(1, { alreadyHasMinor: 0 }), payment(2, { remainingMinor: 2800, paidOutsideMinor: 1600, confirmedOutsideMinor: 1100, perhapsTwiceMinor: 0, alreadyHasMinor: 1100, failedRefunds: [failedOnce({ alreadyHasMinor: 1100 })] })];
   const ui = await render(<BookingRefundPanel bookingId="b1" />);
-  expect(await ui.findByText('A refund of $11.00 failed, but the traveller has that money by bank transfer.')).toBeTruthy();
+  expect(await ui.findByText('A refund of $11.00 failed, but the traveler has that money by bank transfer.')).toBeTruthy();
   expect(ui.getByText('Repaid another way: $11.00 confirmed, $5.00 entered but not confirmed')).toBeTruthy(); // the $5.00 for another refund, which Finance closed
-  const before = ' A refund of $11.00 failed before, but the traveller has that money by bank transfer.';
+  const before = ' A refund of $11.00 failed before, but the traveler has that money by bank transfer.';
   expect((await refundOf(ui, 1, '5')).endsWith(before)).toBe(true); // the other payment has nothing of it
-  expect((await refundOf(ui, 2, '5')).endsWith(`${before} This refund comes on top of the $11.00 that the traveller already has by bank transfer.`)).toBe(true);
+  expect((await refundOf(ui, 2, '5')).endsWith(`${before} This refund comes on top of the $11.00 that the traveler already has by bank transfer.`)).toBe(true);
   refund = () => { throw new Error('Network error'); };
   await confirm();
   await ui.unmount();
@@ -214,18 +214,18 @@ it('the server refuses because the traveller has money that the list did not sho
   refund = () => { payments = [payment(1, { paidOutsideMinor: 800, confirmedOutsideMinor: 800, alreadyHasMinor: 800, remainingMinor: 3600, failedRefunds: [failedOnce({ alreadyHasMinor: 800, refundedElsewhereSinceMinor: 200 })] })]; return answer(409, { error: 'already_has_money', message: words, hadMinor: 800, refundIds: ['f1'] }); };
   await confirm();
   expect(ui.getByText(words)).toBeTruthy();
-  await waitFor(() => expect(ui.getByText('A refund of $11.00 failed. The traveller has $8.00 of it by bank transfer, and the rest may still be owed. $2.00 was refunded on another payment since.')).toBeTruthy());
+  await waitFor(() => expect(ui.getByText('A refund of $11.00 failed. The traveler has $8.00 of it by bank transfer, and the rest may still be owed. $2.00 was refunded on another payment since.')).toBeTruthy());
   expect(ui.queryByTestId('ask-again')).toBeNull();
   refund = () => answer(202, { message: 'Refund issued.' });
   await fireEvent.press(ui.getByTestId('refund-payment'));
-  expect(alert.mock.calls.at(-1)![1]).toContain('and the rest may still be owed, and $2.00 was refunded on another payment since, perhaps in its place. This refund comes on top of the $8.00 that the traveller already has by bank transfer.');
+  expect(alert.mock.calls.at(-1)![1]).toContain('and the rest may still be owed, and $2.00 was refunded on another payment since, perhaps in its place. This refund comes on top of the $8.00 that the traveler already has by bank transfer.');
   await confirm();
   await waitFor(() => expect(ui.getByText('Refund issued.')).toBeTruthy());
   expect(refunds().map((r) => [r.body.alreadyHasMinor, r.body.seenRemainingMinor])).toEqual([[0, 4400], [800, 3600]]);
 });
 
 it('what was repaid another way is shown by what is known of it, also where an older server does not say', async () => {
-  const twice = '$3.00 that the traveller may have twice, because that refund went through after all';
+  const twice = '$3.00 that the traveler may have twice, because that refund went through after all';
   payments = [payment(1, { paidOutsideMinor: 1200, confirmedOutsideMinor: 400, perhapsTwiceMinor: 300 }), payment(2, { paidOutsideMinor: 300, confirmedOutsideMinor: 0, perhapsTwiceMinor: 300 }),
     payment(3, { paidOutsideMinor: 700, confirmedOutsideMinor: 700, perhapsTwiceMinor: 0 }), payment(4, { paidOutsideMinor: 900 })];
   const ui = await render(<BookingRefundPanel bookingId="b1" />);
@@ -263,7 +263,8 @@ it('a booking of the administrator: the payments are shown, the reason is given,
 it('payments that cannot be read are an error, not a booking without payments', async () => {
   mockFetch.mockImplementation(async () => answer(503, { message: 'Could not be read.' }));
   const ui = await render(<BookingRefundPanel bookingId="b1" />);
-  expect(await ui.findByText('Could not be read. Tap to try again.')).toBeTruthy();
+  expect(await ui.findByText('Could not be read.')).toBeTruthy();
+  expect(ui.getByText('Try again')).toBeTruthy();
   expect(ui.queryByText('No payment was taken.')).toBeNull();
 });
 

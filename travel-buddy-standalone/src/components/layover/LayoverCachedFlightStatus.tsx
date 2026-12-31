@@ -11,7 +11,7 @@
  */
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { color, type as t } from '../../theme/tokens.ts';
+import { lay, Notice } from './layoverKit.tsx';
 import type { LayoverOfflineFlightStatus, OfflineCapability } from '../../services/layover.ts';
 import { describeRecordedFlight, noRecordedFlightSentence } from './layoverRecordedFlight.ts';
 
@@ -27,14 +27,14 @@ export function LayoverCachedFlightStatus({ cap, timezone, nowMs }: {
   }
   const copy = describeRecordedFlight(cap.value, { timezone, nowMs, staleAfter: cap.value.staleAfter });
   return (
-    <View testID="layover-cached-plan-flight">
-      {copy.lines.map((l, i) => <Text key={i} style={styles.line} testID={`layover-cached-plan-flight-${i}`}>{l}</Text>)}
-      {copy.staleLine ? <Text style={styles.stale} testID="layover-cached-plan-flight-stale">{copy.staleLine}</Text> : null}
+    <View testID="layover-cached-plan-flight" style={styles.box}>
+      {copy.lines.map((l, i) => <Text key={i} style={i === 0 ? lay.lead : styles.line} testID={`layover-cached-plan-flight-${i}`}>{l}</Text>)}
+      {copy.staleLine ? <Notice testID="layover-cached-plan-flight-stale">{copy.staleLine}</Notice> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  line:  { ...t.small, color: color.mute, flexShrink: 1 },
-  stale: { ...t.small, color: color.warn, fontWeight: '700' },
+  box:  { ...lay.inset, gap: 7 },
+  line: { ...lay.body, flexShrink: 1 },
 });

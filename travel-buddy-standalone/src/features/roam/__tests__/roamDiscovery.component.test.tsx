@@ -90,6 +90,7 @@ it("lists the next set of communities and refreshes after a follow", async () =>
   await screen.findByText("Final community");
   expect(screen.queryByText("Community 0")).toBeNull();
   expect(request.mock.calls[1][0]).toBe("/api/roam/communities?after=49");
+  expect(screen.getByRole("button", { name: "Follow, Final community" })).toBeTruthy(); // fifty of them would sound the same
   await act(async () => fireEvent.press(screen.getByText("Follow")));
   await waitFor(() => expect(screen.getByText("Unfollow")).toBeTruthy());
   expect(request.mock.calls[2][1]).toEqual(
@@ -102,14 +103,30 @@ it("asks before a community stops publishing, because its followers are lost", a
   const group = { id: "mine", name: "Harbour walkers", owned: true, published: true, following: false };
   request.mockResolvedValue(response({ communities: [group] }));
   await render(<Communities />);
-  await act(async () => fireEvent.press(await screen.findByText("Stop publishing and remove subscriptions")));
+  await act(async () => fireEvent.press(await screen.findByText("Stop publishing and remove followers")));
   expect(request).toHaveBeenCalledTimes(1); // only the list so far
-  const [title, , choices] = ask.mock.calls[0]!;
+  const [title, what, choices] = ask.mock.calls[0]!;
   expect(title).toBe("Stop publishing Harbour walkers?");
+  // What the server deletes with it (migration 4252): every follow and every shared post, but no post and no community.
+  expect(what).toMatch(/everyone who follows it stops following it\. Your posts stay, but they are no longer shared to it\. .*without followers and without posts\./);
   expect(choices!.map((c) => c.text)).toEqual(["Keep it", "Stop publishing"]);
   await act(async () => { choices![1]!.onPress!(); });
   expect(request.mock.calls[1]).toEqual(["/api/roam/communities/mine", expect.objectContaining({ body: { action: "disable" } })]);
   ask.mockRestore();
+});
+
+it("tells a list that could not be read from a follow that is not confirmed", async () => {
+  request.mockResolvedValueOnce(response({}, 503));
+  await render(<Communities />);
+  expect(await screen.findByText("This could not be loaded. Please try again.")).toBeTruthy();
+  request.mockResolvedValueOnce(response({ communities: [{ id: "one", name: "Harbour walkers", owned: false, published: true, following: false }] }));
+  await act(async () => fireEvent.press(screen.getByText("Refresh")));
+  request.mockResolvedValueOnce(response({}, 503));
+  await act(async () => fireEvent.press(await screen.findByText("Follow")));
+  expect(await screen.findByText("We could not confirm this. Refresh to see how it stands.")).toBeTruthy();
+  request.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await act(async () => fireEvent.press(screen.getByText("Refresh")));
+  expect(await screen.findByText("This could not be loaded. Check your connection and try again.")).toBeTruthy();
 });
 
 it("can continue past an Activity page whose notices were all withdrawn", async () => {

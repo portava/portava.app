@@ -174,7 +174,7 @@ describe('the poll takes the whole meetup', () => {
     expect(screen.getByText('Cancel')).toBeTruthy();
     mockGet.mockResolvedValue(answer({ status: 'cancelled' }));
     await poll();
-    expect(screen.getByText('CANCELLED')).toBeTruthy();
+    expect(screen.getByText('Cancelled')).toBeTruthy();
     expect(screen.queryByText('Cancel')).toBeNull();
   });
 });
@@ -286,7 +286,7 @@ describe('the same field was changed by somebody else meanwhile', () => {
     mockGet.mockResolvedValue({ ok: false, data: null, message: 'We could not load this meetup right now' });
     await press(screen.getByLabelText('Save'));
     expect(mockUpdate).not.toHaveBeenCalled();
-    expect(alert).toHaveBeenCalledWith('Error', 'We could not load this meetup right now');
+    expect(alert).toHaveBeenCalledWith('There was a problem', 'We could not load this meetup right now');
     expect(screen.getByPlaceholderText('Where?').props.value).toBe('My Bar');
   });
 
@@ -324,16 +324,19 @@ describe('the same field was changed by somebody else meanwhile', () => {
 
 describe('the hour is the one the people chose, wherever the phone is', () => {
   const day = (d: number) => new Date(2031, 4, d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const clock = (h: number, m: number) => new Date(2031, 4, 10, h, m).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const clock = (h: number, m: number) => new Date(2031, 4, 10, h, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-  it('is shown so in the banner and the details', async () => {
+  // The ticket prints the day and the hour large and apart, and says them in one line.
+  it('is shown so on the ticket', async () => {
     await open({ status: 'confirmed', startsAt: '2031-05-10T19:30:00+00:00', timeBlock: null });
-    expect(screen.getAllByText(`${day(10)} · ${clock(19, 30)}`)).toHaveLength(2);
+    expect(screen.getByLabelText(`${day(10)} · ${clock(19, 30)}`)).toBeTruthy();
+    expect(screen.getByText('10')).toBeTruthy();
+    expect(screen.getByText(/^0?7:30/)).toBeTruthy();
   });
 
   it('a day without an hour is that day', async () => {
     await open({ timeOptions: [option('o1', 0)] });
-    expect(screen.getByText(`${day(1)} · Morning (8–12)`)).toBeTruthy();
+    expect(screen.getByLabelText(`${day(1)} · Morning (8 to 12)`)).toBeTruthy();
     expect(screen.getByText(day(1))).toBeTruthy();
   });
 
@@ -343,7 +346,7 @@ describe('the hour is the one the people chose, wherever the phone is', () => {
     await press(screen.getByText('pick 19:30'));
     mockUpdate.mockImplementation(async (_id, patch) => ({ ok: true, data: { ...meetup(), ...patch, startsAt: `${patch.startsAt}+00:00` } }));
     await press(screen.getByLabelText('Save'));
-    expect(screen.getByText(`${day(1)} · ${clock(19, 30)}`)).toBeTruthy();
+    expect(screen.getByLabelText(`${day(1)} · ${clock(19, 30)}`)).toBeTruthy();
     await press(screen.getByText('Edit'));
     await press(screen.getByLabelText('Save'));
     expect(mockUpdate).toHaveBeenCalledTimes(1);
@@ -384,7 +387,7 @@ describe('an exact time needs a date', () => {
     expect(screen.getByRole('button', { name: 'Evening' }).props.accessibilityState).toMatchObject({ selected: true });
     await press(screen.getByLabelText('Save'));
     expect(mockUpdate).not.toHaveBeenCalled();
-    expect(screen.getByText('Evening (17–22) · date TBD')).toBeTruthy();
+    expect(screen.getByLabelText('Evening (17 to 22) · date TBD')).toBeTruthy();
   });
 
   it('with the date chosen as well it is saved', async () => {
@@ -417,7 +420,8 @@ describe("an hour this phone's clocks skip", () => {
 
   it('is shown, and stays when only the day is changed', async () => {
     await open(held);
-    expect(screen.getAllByText(/14.*\b0?2:30/)).toHaveLength(2);
+    expect(screen.getByLabelText(/14.*\b0?2:30/)).toBeTruthy();
+    expect(screen.getByText(/^0?2:30/)).toBeTruthy();
     await press(screen.getByText('Edit'));
     await press(screen.getByText('pick 12 May'));
     await press(screen.getByLabelText('Save'));
@@ -452,7 +456,7 @@ describe('Add to Calendar', () => {
     expect(alert).toHaveBeenCalledTimes(2);
     await act(async () => { alert.mock.calls[1][2].find((b: any) => b.text === 'Add anyway').onPress(); });
     expect(mockAddToCalendar.mock.calls).toEqual([[expect.objectContaining({ id: 'm1' }), null, expect.any(Function)]]);
-    expect(screen.getByText('Added ✓')).toBeTruthy();
+    expect(screen.getByText('Added')).toBeTruthy();
   });
 
   describe('when the meetup changes before the entry is written', () => {
@@ -496,7 +500,7 @@ describe('Add to Calendar', () => {
       expect(alert.mock.calls[1][1]).toMatch(/is now on .*10 · 0?8:00/);
       await addAnyway();
       expect(written).toEqual([later.startsAt]);
-      expect(screen.getByText('Added ✓')).toBeTruthy();
+      expect(screen.getByText('Added')).toBeTruthy();
     });
 
     describe('while the phone asks for permission, when the app is inactive and its polls rest', () => {
@@ -533,7 +537,7 @@ describe('Add to Calendar', () => {
         await allow();
         expect(written).toEqual([]);
         expect(alert.mock.calls).toEqual([['Not added to your calendar', 'This meetup was cancelled.']]);
-        expect(screen.getByText('CANCELLED')).toBeTruthy();
+        expect(screen.getByText('Cancelled')).toBeTruthy();
       });
 
       it('unchanged: it is written without another word', async () => {
@@ -612,7 +616,7 @@ describe('Add to Calendar', () => {
         await wait(9_000);
         expect(written).toEqual([held.startsAt]);
         expect(alert.mock.calls).toEqual([['Added, but not checked', expect.stringMatching(/couldn't check.*10 · 0?7:00/)]]);
-        expect(screen.getByText('Added ✓')).toBeTruthy();
+        expect(screen.getByText('Added')).toBeTruthy();
         await act(async () => { late.resolve(answer({ ...later, title: 'Moved' })); });
         await wait(60_000);
         expect(screen.queryByText(/0?8:00/)).toBeNull();
@@ -672,7 +676,7 @@ describe('on web', () => {
     await press(screen.getAllByLabelText(/^Vote yes/)[0]);
     mockRsvp.mockResolvedValue(refused);
     await press(screen.getByLabelText('Going'));
-    expect(says.mock.calls).toEqual([['Error\nNot today'], ['Cannot join\nNot today']]);
+    expect(says.mock.calls).toEqual([['There was a problem\nNot today'], ['Cannot join\nNot today']]);
   });
 
   it('an age refusal is told, and its next step is taken on OK only', async () => {
@@ -706,7 +710,7 @@ describe('on web', () => {
     await press(screen.getByText('Cancel'));
     expect(asks.mock.calls).toEqual([[expect.stringMatching(/OK: Cancel meetup\nCancel: Keep$/)]]);
     expect(mockCancel.mock.calls).toEqual(yes ? [['m1']] : []);
-    expect(says.mock.calls).toEqual(yes ? [['Error\nNot today']] : []);
+    expect(says.mock.calls).toEqual(yes ? [['There was a problem\nNot today']] : []);
   });
 
   it('an unreadable meetup and a refused save are told', async () => {
@@ -718,6 +722,6 @@ describe('on web', () => {
     mockGet.mockResolvedValue(answer());
     mockUpdate.mockResolvedValue(refused);
     await press(screen.getByLabelText('Save'));
-    expect(says.mock.calls).toEqual([['Error\nNot today'], ['Error\nNot today']]);
+    expect(says.mock.calls).toEqual([['There was a problem\nNot today'], ['There was a problem\nNot today']]);
   });
 });

@@ -43,10 +43,12 @@
  *    not happen.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator, Pressable, StyleSheet } from 'react-native';
-import { Radio, CloudOff, EyeOff } from 'lucide-react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { CloudOff, EyeOff } from 'lucide-react-native';
+import { Avatar } from '../../../components/ui/Avatar.tsx';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { primaryIdentityText } from '../../../lib/displayIdentity.ts';
+import { brand, voice } from '../../../theme/brand.ts';
+import { CardWaiting, tripCard } from '../shared/tripLook.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { primaryIdentityText } from '../../../lib/displayIdentity.ts';
 import {
   fetchTripPresence, freshnessLabel, setMyPresence, clearMyPresence, commandWasApplied,
   type PresenceRead, type PresenceEntry, type PresenceState,
@@ -107,11 +109,11 @@ function PresenceRow({ entry, name }: { entry: PresenceEntry; name: string }) {
   const stale = !entry.isCurrent;
   return (
     <View style={s.row} testID={`presence-${entry.userId}`}>
-      <Radio size={14} color={stale ? color.mute : color.success} />
+      <Avatar uri={null} name={name} size={44} />
       <View style={{ flex: 1 }}>
-        <Text style={[s.name, stale && { color: color.mute }]}>{name}</Text>
+        <Text style={[s.name, stale && s.past]}>{name}</Text>
         <Text style={s.detail}>
-          {STATE_LABEL[entry.state] ?? entry.state}
+          <Text style={!stale && s.now}>{STATE_LABEL[entry.state] ?? entry.state}</Text>
           {' · '}
           {/* The label is the server's, and it is never dropped for a stale
               row — that would leave the state reading as current. */}
@@ -190,9 +192,7 @@ export function TripCrewPresenceCard({
 
   if (read === undefined) {
     return (
-      <View style={s.wrap} testID="trip-presence-loading">
-        <ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} />
-      </View>
+      <CardWaiting testID="trip-presence-loading" />
     );
   }
 
@@ -202,7 +202,7 @@ export function TripCrewPresenceCard({
     return (
       <View style={s.wrap} testID="trip-presence-unavailable">
         <View style={s.row}>
-          <CloudOff size={14} color={color.mute} />
+          <CloudOff size={22} strokeWidth={2.2} color={brand.ink} />
           <View style={{ flex: 1 }}>
             <Text style={s.name}>Crew presence unavailable</Text>
             <Text style={s.detail}>
@@ -226,10 +226,10 @@ export function TripCrewPresenceCard({
 
   return (
     <View style={s.wrap} testID="trip-presence-card">
-      <Text style={s.heading}>Where your crew are</Text>
+      <Text accessibilityRole="header" style={s.heading}>Where your crew are</Text>
 
       {sorted.length === 0 && noPresence.length === 0 && (
-        <Text style={s.detail}>This trip has no crew to show yet.</Text>
+        <Text style={[s.detail, s.pad]}>This trip has no crew to show yet.</Text>
       )}
 
       {sorted.map((e) => <PresenceRow key={e.userId} entry={e} name={nameOf(e)} />)}
@@ -240,7 +240,7 @@ export function TripCrewPresenceCard({
             key={o.state}
             disabled={writing}
             onPress={() => { void report(o.state); }}
-            style={({ pressed }) => [s.chip, pressed && { opacity: 0.6 }, writing && { opacity: 0.4 }]}
+            style={({ pressed }) => [s.chip, pressed && s.pressed, writing && { opacity: 0.5 }]}
             accessibilityRole="button"
             accessibilityLabel={`Tell your crew you are ${o.label}`}
             testID={`presence-set-${o.state}`}
@@ -251,18 +251,19 @@ export function TripCrewPresenceCard({
         <Pressable
           disabled={writing}
           onPress={() => { void report(null); }}
-          style={({ pressed }) => [s.chip, pressed && { opacity: 0.6 }, writing && { opacity: 0.4 }]}
+          style={({ pressed }) => [s.chip, pressed && s.pressed, writing && { opacity: 0.5 }]}
           accessibilityRole="button"
-          accessibilityLabel="Stop sharing where you are"
+          accessibilityLabel="Stop sharing my status"
           testID="presence-clear"
         >
-          <Text style={s.chipText}>Stop sharing</Text>
+          {/* Not only "Stop sharing": the button that ends a running location share, further down this chapter, says that. */}
+          <Text style={s.chipText}>Stop sharing my status</Text>
         </Pressable>
       </View>
 
-      {read.board.sharingPaused === true && <Text style={[s.detail, { paddingHorizontal: space.lg, paddingBottom: space.sm }]} testID="trip-presence-paused">Location sharing is paused or off in Settings, so your crew does not see what you set here.</Text>}
+      {read.board.sharingPaused === true && <Text style={[s.detail, s.pad]} testID="trip-presence-paused">Location sharing is paused or off in Settings, so your crew does not see what you set here.</Text>}
       {writeNote && (
-        <Text style={[s.detail, { paddingHorizontal: space.lg, paddingBottom: space.sm }]}
+        <Text style={[s.detail, s.pad]}
               testID="trip-presence-write-note">
           {writeNote}
         </Text>
@@ -270,9 +271,9 @@ export function TripCrewPresenceCard({
 
       {noPresence.length > 0 && (
         <View style={s.row} testID="trip-presence-not-sharing">
-          <EyeOff size={14} color={color.mute} />
+          <EyeOff size={22} strokeWidth={2.2} color={brand.ink} />
           <View style={{ flex: 1 }}>
-            <Text style={[s.name, { color: color.mute }]}>
+            <Text style={s.name}>
               {noPresence.length} not sharing
             </Text>
             {/* Never observed is not the same as having reported 'offline',
@@ -288,34 +289,17 @@ export function TripCrewPresenceCard({
 }
 
 const s = StyleSheet.create({
-  wrap: {
-    marginHorizontal: space.lg,
-    marginTop: space.md,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    ...shadow.card,
-    overflow: 'hidden',
-    paddingVertical: space.sm,
-  },
-  heading: {
-    ...t.small, fontWeight: '700', color: color.ink,
-    paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: 2,
-  },
-  row: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: space.sm,
-    paddingHorizontal: space.lg, paddingVertical: space.sm,
-  },
-  name: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2, paddingHorizontal: 0 },
-  controls: {
-    flexDirection: 'row', flexWrap: 'wrap', gap: space.sm,
-    paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xs,
-  },
-  chip: {
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm,
-    paddingHorizontal: space.sm, paddingVertical: 6,
-  },
-  chipText: { ...t.stamp, color: color.ink, fontWeight: '600' },
+  wrap: { ...tripCard.wrap, paddingVertical: 14 },
+  heading: { ...tripCard.heading, ...voice.section, paddingBottom: 8 },
+  row: { ...tripCard.row, alignItems: 'center', paddingVertical: 8 },
+  pad: { paddingHorizontal: 20, paddingVertical: 6 },
+  name: tripCard.title,
+  /** Last known, and never drawn like somebody who is there now. */
+  past: { color: brand.secondary, fontWeight: '500' },
+  detail: { ...tripCard.detail, marginTop: 1 },
+  now: { color: brand.ink, fontWeight: '700' },
+  controls: { ...tripCard.buttons, paddingHorizontal: 20, paddingVertical: 4 },
+  chip: { ...tripCard.button, paddingHorizontal: 15 },
+  chipText: tripCard.buttonText,
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
 });

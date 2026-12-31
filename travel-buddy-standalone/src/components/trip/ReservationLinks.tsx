@@ -1,8 +1,9 @@
 import {tripInstantLabel} from '../../features/trips/shared/tripLocalTime.ts';
 import {meetupWallUtc} from '../../lib/meetupTime.ts';
 import React,{useEffect,useRef,useState} from 'react';
-import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
-import {color,radius,space,type as t} from '../../theme/tokens.ts';
+import {StyleSheet,Text,View} from 'react-native';
+import {brand,corner} from '../../theme/brand.ts';
+import {PlanButton,PlanField} from '../../features/trips/planning/planKit.tsx';
 import {z} from 'zod';
 import {usePrivateSurfaceKey} from '../../hooks/usePrivateSurfaceKey.ts';
 import {captureMessagingOwnerRequest} from '../../services/messagingOwnerRequest.ts';
@@ -17,7 +18,7 @@ const notShown:Record<string,string>={more:'There are more linked bookings that 
 function when(shown:string|null|undefined,stored:string,zone?:string|null):string {
   const wall=meetupWallUtc(shown);
   if(!wall)return tripInstantLabel(stored,zone);
-  return wall.toLocaleString([],{month:'short',day:'numeric',...(shown?.length===10?{}:{hour:'2-digit',minute:'2-digit'}),timeZone:'UTC'});
+  return wall.toLocaleString([],{month:'short',day:'numeric',...(shown?.length===10?{}:{hour: 'numeric',minute:'2-digit'}),timeZone:'UTC'});
 }
 type Props={trip:string;zone?:string|null;reservation?:{id:string;version:number}};
 export function ReservationLinks(props:Props) {
@@ -52,29 +53,28 @@ function Links({trip,reservation,zone}:Props) {
     }catch{if(owner.isCurrent()){setChoices([]);setLinks([]);setMessage('Could not read the current links. Try again.');}}
     finally{if(owner.isCurrent())setBusy(false);}
   }
-  return <View style={[s.block,s.edge]}><LinkButton title={reservation?'Link booking to another trip':'Show bookings linked from other trips'} disabled={busy} onPress={()=>void load()}/>
+  return <View style={[s.block,!!reservation&&s.under]}><LinkButton own={!reservation} title={reservation?'Link booking to another trip':'Show bookings linked from other trips'} disabled={busy} onPress={()=>void load()}/>
     {message ? <Text style={s.text} accessibilityLiveRegion="polite">{message}</Text> : null}
     {choices.map(c=><View key={c.id} style={s.block}><Text style={s.title}>{c.title}</Text>
-      <TextInput style={s.input} placeholder="Note for this trip (optional)" placeholderTextColor={color.mute} accessibilityLabel={'Note for '+c.title} value={notes[c.id]??''} maxLength={1000} onChangeText={v=>setNotes(n=>({...n,[c.id]:v}))}/>
+      <PlanField style={s.input} placeholder="Note for this trip (optional)" accessibilityLabel={'Note for '+c.title} value={notes[c.id]??''} maxLength={1000} onChangeText={v=>setNotes(n=>({...n,[c.id]:v}))}/>
       <LinkButton title={c.linked?'Save trip note':'Share schedule with '+c.title} disabled={busy} onPress={()=>void load({action:'link',trip:c.id,version:reservation?.version,note:notes[c.id]??''})}/>
       {c.linked && <LinkButton title={'Remove link from '+c.title} disabled={busy} onPress={()=>void load({action:'unlink',trip:c.id})}/>}</View>)}
-    {links.map(r=><View key={r.id} style={s.block}><Text style={s.title}>{r.title} · {r.status.replace(/_/g,' ')}</Text>
-      {r.start && <Text style={s.text}>{when(r.shownStart,r.start,zone)}{r.end?' – '+when(r.shownEnd,r.end,zone):''}</Text>}
+    {links.map(r=><View key={r.id} style={s.linked}><Text style={s.title}>{r.title} · {r.status.replace(/_/g,' ')}</Text>
+      {r.start && <Text style={s.text}>{when(r.shownStart,r.start,zone)}{r.end?' to '+when(r.shownEnd,r.end,zone):''}</Text>}
       {!!r.note && <Text style={s.text}>{r.note}</Text>}</View>)}
   </View>;
 }
 
-function LinkButton({title,disabled,onPress}:{title:string;disabled:boolean;onPress:()=>void}) {
-  return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[s.button,disabled&&s.off]}><Text style={s.buttonText}>{title}</Text></Pressable>;
+/** `own`: straight on the page. Otherwise it lies on a ticket. */
+function LinkButton({title,disabled,onPress,own}:{title:string;disabled:boolean;onPress:()=>void;own?:boolean}) {
+  return <PlanButton label={title} disabled={disabled} onPress={onPress} tone={own?'soft':'paper'} wide={own}/>;
 }
 
 const s=StyleSheet.create({
-  block:{gap:space.xs,paddingVertical:space.xs},
-  edge:{paddingHorizontal:space.lg},
-  title:{...t.bodyStrong,color:color.ink},
-  text:{...t.small,color:color.ink},
-  input:{...t.small, lineHeight: undefined, minHeight: 44,color:color.ink,borderWidth:1,borderColor:color.haze,borderRadius:radius.md,paddingHorizontal:space.md,paddingVertical:space.sm,backgroundColor:color.paperRaised},
-  button:{alignSelf:'flex-start',paddingVertical:space.sm,paddingHorizontal:space.md,borderRadius:radius.pill,borderWidth:1,borderColor:color.haze},
-  off:{opacity:0.5},
-  buttonText:{...t.small,color:color.deep,fontWeight:'600'},
+  block:{gap:8},
+  under:{marginTop:12},
+  linked:{gap:3,borderRadius:corner.ticket,padding:18,backgroundColor:brand.soft},
+  title:{fontSize:17,lineHeight:22,fontWeight:'700',letterSpacing:-0.35,color:brand.ink},
+  text:{fontSize:15,lineHeight:21,letterSpacing:-0.15,color:brand.secondary},
+  input:{marginTop:0},
 });

@@ -1,6 +1,8 @@
 /** While the crew map asks again after a failure, the section says why the crew is not there, and that it is asking. */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
+import { brand } from '../../../../theme/brand.ts';
 import { CrewMapSection } from '../CrewMapSection.tsx';
 
 let mockMap = { members: [], totalCount: 0, featureEnabled: true, loading: true, error: null as string | null, refresh: jest.fn() };
@@ -25,6 +27,8 @@ it('keeps the reason on screen beside the spinner; a first load has only the spi
   const first = await render(<CrewMapSection tripId="t" />);
   expect(screen.getByLabelText('Loading crew')).toBeTruthy();
   expect(screen.queryByText(/Could not refresh/)).toBeNull();
+  expect(screen.getByText('Crew members')).toBeTruthy();
+  expect(screen.queryByText(/0 crew members/)).toBeNull(); // nobody was counted yet
   await first.unmount();
   mockMap = { ...mockMap, error: 'Could not refresh crew locations.' };
   await render(<CrewMapSection tripId="t" />);
@@ -43,5 +47,16 @@ it('says that it could not check who has arrived, and only then', async () => {
   mockMap = { ...known, arrivalsUnknown: true } as unknown as typeof mockMap;
   await render(<CrewMapSection tripId="t" />);
   expect(screen.getByText(text)).toBeTruthy();
+  mockMap = before;
+});
+
+it('a place that is only last known does not look like somebody who arrived', async () => {
+  const mate = { name: 'Mate', handle: null, avatarUrl: null, areaLabel: 'Baixa', planCheckInStatus: null, safeReturnActive: false, liveShareActive: false, liveShareExpiresAt: null, ghostMode: false, updatedAt: null };
+  const before = mockMap;
+  mockMap = { ...before, members: [{ ...mate, userId: 'a', statusLabel: 'arrived' }, { ...mate, userId: 'b', statusLabel: 'live_sharing_active', liveShareActive: true, freshnessClass: 'LAST_KNOWN', observedAt: '2026-09-13T10:00:00.000Z' }], totalCount: 2, loading: false } as unknown as typeof mockMap;
+  await render(<CrewMapSection tripId="t" />);
+  expect(screen.queryByTestId('crew-density-live')).toBeNull();
+  // White is an arrival, and pale grey beside it was taken for one.
+  expect(StyleSheet.flatten(screen.getByTestId('crew-density-last-known').props.style).backgroundColor).toBe(brand.secondary);
   mockMap = before;
 });

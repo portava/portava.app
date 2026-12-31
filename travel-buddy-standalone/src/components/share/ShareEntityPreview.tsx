@@ -35,7 +35,8 @@ import { MapPin, Route, Image as ImageIcon, Award, Users, Compass, Sparkles } fr
 import type { ShareableEntity, ShareEntityType } from '../../types/models.ts';
 import { CachedImage } from '../CachedImage.tsx';
 import { Avatar } from '../ui/Avatar.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { space } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
 
 /** The one place entity type affects presentation. */
 const MEDIA_SHAPE: Record<ShareEntityType, 'round' | 'rounded'> = {
@@ -65,7 +66,7 @@ const PLACEHOLDER: Record<ShareEntityType, React.ComponentType<{ size?: number; 
   buddy_profile: Sparkles, // unreachable — as above
 };
 
-const MEDIA_SIZE = 56;
+const MEDIA_SIZE = 64;
 
 export interface ShareEntityPreviewProps {
   entity: ShareableEntity;
@@ -107,7 +108,7 @@ export function ShareEntityPreview({ entity, meta, style, onDark = false, testID
       style={[s.media, s.mediaEmpty]}
       testID={testID ? `${testID}-media` : undefined}
     >
-      <Placeholder size={22} color={color.mute} />
+      <Placeholder size={26} color={brand.ink} />
     </View>
   );
 
@@ -132,12 +133,12 @@ export function ShareEntityPreview({ entity, meta, style, onDark = false, testID
           {entity.title}
         </Text>
         {entity.subtitle ? (
-          <Text style={[s.subtitle, onDark && s.onDark]} numberOfLines={1} ellipsizeMode="tail">
+          <Text style={[s.subtitle, onDark && s.onDarkQuiet]} numberOfLines={1} ellipsizeMode="tail">
             {entity.subtitle}
           </Text>
         ) : null}
         {meta ? (
-          <Text style={[s.meta, onDark && s.onDark]} numberOfLines={1} ellipsizeMode="tail">
+          <Text style={[s.meta, onDark && s.onDarkQuiet]} numberOfLines={1} ellipsizeMode="tail">
             {meta}
           </Text>
         ) : null}
@@ -157,15 +158,16 @@ const s = StyleSheet.create({
   media: {
     width: MEDIA_SIZE,
     height: MEDIA_SIZE,
-    borderRadius: radius.md,
-    backgroundColor: color.haze,
+    borderRadius: 18,
+    backgroundColor: brand.tint,
   },
   mediaEmpty: { alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, minWidth: 0 },
-  title: { ...t.bodyStrong, color: color.ink },
-  subtitle: { ...t.small, color: color.mute, marginTop: 1 },
-  meta: { ...t.small, color: color.mute, marginTop: 1 },
-  onDark: { color: color.onInk },
+  title: { fontSize: 17, lineHeight: 21, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
+  subtitle: { fontSize: 15, lineHeight: 20, letterSpacing: -0.15, color: brand.secondary, marginTop: 2 },
+  meta: { fontSize: 15, lineHeight: 20, letterSpacing: -0.15, color: brand.secondary, marginTop: 1 },
+  onDark: { color: brand.paper },
+  onDarkQuiet: { color: brand.onInk },
 });
 
 export default ShareEntityPreview;

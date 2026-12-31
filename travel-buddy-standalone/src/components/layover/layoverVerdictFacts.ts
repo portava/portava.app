@@ -50,7 +50,7 @@ export interface VerdictCopy {
 export const VERDICT_COPY: Record<LeaveVerdict, VerdictCopy> = {
   yes:              { label: 'Yes — you have time',              badge: 'You can go out',     tone: 'affirm' },
   tight:            { label: 'Tight — stay close',               badge: 'Tight — stay close', tone: 'caution' },
-  no:               { label: 'No — stay airside',                badge: 'Airport only',       tone: 'refuse' },
+  no:               { label: 'No — stay in the airport',                badge: 'Airport only',       tone: 'refuse' },
   // Not a time verdict. The clock allows the trip; what we could not confirm is
   // that this passport may enter this country. Cautionary rather than a
   // refusal, because it is an unknown and not a no.
@@ -190,7 +190,7 @@ export function describeLandsideBadge(input: {
 /** Why a plan that leaves the airport is not a plain "fits". One sentence per caution. */
 const CAUTION_COPY: Record<string, string> = {
   entry_unconfirmed: 'we could not confirm that your passport lets you into this country',
-  tight_window: 'your window is tight — any delay could make you miss your flight',
+  tight_window: 'your time is tight — any delay could make you miss your flight',
 };
 
 /** The server's cautions as sentences, in its order. An untaught caution is shown as its own code. */

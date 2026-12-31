@@ -19,14 +19,14 @@
  * can resolve, so the composer does not offer a place.
  */
 import React from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 
-import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import { Choice, Choices, Outcome, PlanButton, PlanField, planCard } from './planKit.tsx';
 import { ZonedTimeField } from '../shared/ZonedTimeField.tsx';
 import { CONFIDENCE_STEPS } from './tripStructureDetails.ts';
 import { stageBoundsDraft, commitmentDetailsDraft, type StageBoundsValue, type CommitmentDetailsValue } from './structureDetailDrafts.ts';
 
-const ZONE_NOTE: Record<string, string> = { stage: " (the stage's)", city: " (the city's)", trip: " (the trip's)", device: " (this phone's)" };
+const ZONE_NOTE: Record<string, string> = { stage: " (the stage's)", city: " (the city's)", trip: " (the trip's)", device: " (this device's)" };
 
 export function StageBoundsFields({ value, onChange, zone, zoneFrom }: {
   value: StageBoundsValue; onChange: (v: StageBoundsValue) => void; zone: string | null; zoneFrom: string | null;
@@ -35,11 +35,11 @@ export function StageBoundsFields({ value, onChange, zone, zoneFrom }: {
   const note = zoneFrom ? ZONE_NOTE[zoneFrom] ?? '' : '';
   return (
     <View testID="stage-bounds-fields">
-      <Text style={s.detail}>Dates (optional)</Text>
-      <ZonedTimeField label="Starts" zone={zone} zoneNote={note} value={value.starts} onChange={(starts) => onChange({ ...value, starts })} testID="stage-starts" />
-      <ZonedTimeField label="Ends" zone={zone} zoneNote={note} value={value.ends} onChange={(ends) => onChange({ ...value, ends })} testID="stage-ends" />
+      <Text style={s.question}>Dates (optional)</Text>
+      <ZonedTimeField onSoft label="Starts" zone={zone} zoneNote={note} value={value.starts} onChange={(starts) => onChange({ ...value, starts })} testID="stage-starts" />
+      <ZonedTimeField onSoft label="Ends" zone={zone} zoneNote={note} value={value.ends} onChange={(ends) => onChange({ ...value, ends })} testID="stage-ends" />
       {draft.where === 'group' ? (
-        <Text style={[s.detail, { color: color.signalStrong }]} testID="stage-bounds-problem">{draft.problem}</Text>
+        <Outcome testID="stage-bounds-problem">{draft.problem}</Outcome>
       ) : null}
     </View>
   );
@@ -49,12 +49,12 @@ const CONFIDENCE_LABEL: Record<number, string> = { 0.25: 'Unlikely (25%)', 0.5: 
 
 function MinutesField({ label, value, onChange, testID }: { label: string; value: string; onChange: (v: string) => void; testID: string }) {
   return (
-    <View style={s.row}>
-      <TextInput
-        value={value} onChangeText={onChange} keyboardType="number-pad" maxLength={5} placeholder="—" placeholderTextColor={color.mute}
-        style={[s.input, { minWidth: 56 }]} testID={testID} accessibilityLabel={`${label}, in minutes`}
+    <View style={s.minutes}>
+      <PlanField
+        value={value} onChangeText={onChange} keyboardType="number-pad" maxLength={5} placeholder="min"
+        style={s.number} testID={testID} accessibilityLabel={`${label}, in minutes`}
       />
-      <Text style={[s.detail, { marginTop: 0 }]}>{label} (minutes)</Text>
+      <Text style={s.minutesText}>{label} (minutes)</Text>
     </View>
   );
 }
@@ -69,43 +69,35 @@ export function CommitmentDetailsFields({ value, onChange, zone, zoneFrom, phone
   const note = zoneFrom ? ZONE_NOTE[zoneFrom] ?? '' : '';
   return (
     <View testID="commitment-details-fields">
-      <Text style={s.detail}>Timing (optional)</Text>
+      <Text style={s.question}>Timing (optional)</Text>
       {zone === null ? (
         <View testID="commitment-zone-missing">
-          <Text style={[s.detail, { color: color.signalStrong }]}>No time zone is known for this trip or stage, so times can&apos;t be set yet.</Text>
+          <Outcome>No time zone is known for this trip or stage, so times can&apos;t be set yet.</Outcome>
           {phoneZone ? (
-            <Pressable onPress={onUsePhoneZone} style={s.chip} testID="commitment-zone-device" accessibilityRole="button" accessibilityLabel={`Use this phone's time zone, ${phoneZone}`}>
-              <Text style={s.chipText}>Use this phone&apos;s: {phoneZone}</Text>
-            </Pressable>
+            <PlanButton label={`Use this device's: ${phoneZone}`} onPress={onUsePhoneZone} testID="commitment-zone-device" accessibilityLabel={`Use this device's time zone, ${phoneZone}`} style={s.phoneZone} />
           ) : null}
         </View>
       ) : null}
-      <ZonedTimeField label="Starts" zone={zone} zoneNote={note} value={value.starts} onChange={(starts) => onChange({ ...value, starts })} testID="commitment-starts" />
-      <ZonedTimeField label="Be there by" zone={zone} zoneNote={note} value={value.arriveBy} onChange={(arriveBy) => onChange({ ...value, arriveBy })} testID="commitment-arrive-by" />
+      <ZonedTimeField onSoft label="Starts" zone={zone} zoneNote={note} value={value.starts} onChange={(starts) => onChange({ ...value, starts })} testID="commitment-starts" />
+      <ZonedTimeField onSoft label="Be there by" zone={zone} zoneNote={note} value={value.arriveBy} onChange={(arriveBy) => onChange({ ...value, arriveBy })} testID="commitment-arrive-by" />
       <MinutesField label="Still fine if late by" value={value.lateness} onChange={(lateness) => onChange({ ...value, lateness })} testID="commitment-lateness" />
       <MinutesField label="Time needed to get ready" value={value.prep} onChange={(prep) => onChange({ ...value, prep })} testID="commitment-prep" />
-      {draft.where === 'group' ? <Text style={[s.detail, { color: color.signalStrong }]} testID="commitment-details-problem">{draft.problem}</Text> : null}
-      <Text style={s.detail}>How sure is it?</Text>
-      <View style={s.row}>
-        <Pressable onPress={() => onChange({ ...value, confidence: null })} style={[s.chip, value.confidence === null && s.chipOn]} testID="commitment-confidence-none" accessibilityRole="button" accessibilityState={{ selected: value.confidence === null }} accessibilityLabel="Not stated">
-          <Text style={[s.chipText, value.confidence === null && s.chipTextOn]}>Not stated</Text>
-        </Pressable>
+      {draft.where === 'group' ? <Outcome testID="commitment-details-problem">{draft.problem}</Outcome> : null}
+      <Text style={s.question}>How sure is it?</Text>
+      <Choices>
+        <Choice label="Not stated" accessibilityLabel="Not stated" on={value.confidence === null} onPress={() => onChange({ ...value, confidence: null })} testID="commitment-confidence-none" />
         {CONFIDENCE_STEPS.map((c) => (
-          <Pressable key={c} onPress={() => onChange({ ...value, confidence: c })} style={[s.chip, value.confidence === c && s.chipOn]} testID={`commitment-confidence-${c}`} accessibilityRole="button" accessibilityState={{ selected: value.confidence === c }} accessibilityLabel={CONFIDENCE_LABEL[c]}>
-            <Text style={[s.chipText, value.confidence === c && s.chipTextOn]}>{CONFIDENCE_LABEL[c]}</Text>
-          </Pressable>
+          <Choice key={c} label={CONFIDENCE_LABEL[c]} accessibilityLabel={CONFIDENCE_LABEL[c]} on={value.confidence === c} onPress={() => onChange({ ...value, confidence: c })} testID={`commitment-confidence-${c}`} />
         ))}
-      </View>
+      </Choices>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  detail: { ...t.stamp, color: color.mute, marginTop: space.xs },
-  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.xs, marginTop: space.xs },
-  input: { ...t.small, lineHeight: undefined, minHeight: 44, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs },
-  chip: { alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
-  chipOn: { backgroundColor: color.deep, borderColor: color.deep },
-  chipText: { ...t.small, color: color.ink },
-  chipTextOn: { color: '#fff' },
+  question: planCard.question,
+  minutes: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 10 },
+  number: { width: 84, marginTop: 0, textAlign: 'center', fontWeight: '700' },
+  minutesText: { ...planCard.body, flex: 1 },
+  phoneZone: { marginTop: 12 },
 });

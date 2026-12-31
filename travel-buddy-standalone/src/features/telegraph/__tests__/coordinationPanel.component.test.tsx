@@ -30,8 +30,8 @@
  *   All restored: 12/12.
  */
 import React from 'react';
-import { Alert } from 'react-native';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react-native';
+import { Alert, Text } from 'react-native';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react-native';
 
 // NOTE: intentional stub — coordinationApi reaches lib/supabase, which builds a
 // client at import time and fails outside an Expo runtime. The panel's own
@@ -67,6 +67,7 @@ jest.mock('../kinds/kindsApi.ts', () => ({
 
 import { CoordinationPanel } from '../coordination/CoordinationPanel.tsx';
 import { sendTypedMessage } from '../kinds/kindsApi.ts';
+import { StripPlace } from '../ui/StripPlace.tsx';
 import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import {
   fetchCoordination,
@@ -345,7 +346,7 @@ describe('the panel and the network', () => {
       />,
     );
     expect(screen.getByTestId('telegraph-coordination-rendezvous')).toBeTruthy();
-    expect(screen.getByText('Dragon bridge — second lamp')).toBeTruthy();
+    expect(screen.getByText('Dragon bridge, second lamp')).toBeTruthy();
     expect(screen.getByText('Fallback: the corner cafe')).toBeTruthy();
   });
 });
@@ -573,7 +574,7 @@ describe('a quick state tells what became of it', () => {
     await show();
     await fireEvent.press(chip('NEED_HELP'));
     const told = await screen.findByText(/was already in the conversation\. The first one had arrived.*nothing new was sent now.*press “Need help” again[^]*emergency services/);
-    expect(JSON.stringify(told.props.children)).toContain(new Date(createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    expect(JSON.stringify(told.props.children)).toContain(new Date(createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
     expect(screen.queryByText(SENT)).toBeNull();
   });
 
@@ -652,5 +653,79 @@ describe('a quick state tells what became of it', () => {
     expect(mockedQuick).toHaveBeenLastCalledWith('t1', 'NEED_HELP');
     await answer({ ok: true, data: { id: 'm1' } });
     expect(chip('ARRIVED').props.accessibilityState).toEqual({ disabled: false, busy: false });
+  });
+});
+
+describe('a page that draws the strips around the panel keeps the call for help apart from what scrolls', () => {
+  // As app/messages/[id].tsx does it. The strips scroll on a phone, and the plan is the last of them.
+  const strips = (outcome: React.ReactNode, ask: React.ReactNode, plan: React.ReactNode) => (
+    <StripPlace safety={<>{outcome}<Text>Safety bar</Text>{ask}</>}><Text>2 shared plans</Text>{plan}</StripPlace>
+  );
+  const show = (over: Partial<React.ComponentProps<typeof CoordinationPanel>> = {}) => (
+    <CoordinationPanel threadId="t1" initialResponse={response({ state: 'ACTIVE' })} {...over}>{strips}</CoordinationPanel>
+  );
+  const pinned = () => within(screen.getByTestId('telegraph-safety-place'));
+  const scrolled = () => within(screen.getByTestId('telegraph-strips'));
+  const HELP = 'telegraph-quick-state-NEED_HELP';
+
+  beforeEach(() => setDiscoveryViewerFromSession('owner-a'));
+  afterEach(async () => { await act(async () => { setDiscoveryViewerFromSession(null); }); });
+
+  it.each(['ACTIVE', 'RETURNING', 'DISRUPTED'] as const)('%s: "Need help" stands beside the safety bar, once, and the plan stays with the strips', async (state) => {
+    await render(show({ initialResponse: response({ state }) }));
+    expect(pinned().getByTestId(HELP)).toBeTruthy();
+    expect(screen.getAllByTestId(HELP)).toHaveLength(1);
+    expect(scrolled().getByTestId('telegraph-coordination-panel')).toBeTruthy();
+    expect(pinned().queryByTestId('telegraph-coordination-panel')).toBeNull();
+  });
+
+  it('it stays there while somebody writes, and the plan makes room', async () => {
+    await render(show({ writing: true }));
+    expect(pinned().getByTestId(HELP)).toBeTruthy();
+    expect(screen.queryByTestId('telegraph-coordination-panel')).toBeNull();
+    expect(scrolled().getByText('2 shared plans')).toBeTruthy();
+  });
+
+  it('it stays there when a later read of the plan fails', async () => {
+    mockedFetch.mockResolvedValueOnce({ ok: true, data: response({ state: 'ACTIVE' }) }).mockResolvedValueOnce({ ok: false, error: 'network' } as any);
+    const view = await render(show({ initialResponse: null, refreshKey: 'm1' }));
+    expect(await screen.findByTestId(HELP)).toBeTruthy();
+    await view.rerender(show({ initialResponse: null, refreshKey: 'm2' }));
+    expect(await scrolled().findByTestId('telegraph-coordination-failed')).toBeTruthy();
+    expect(pinned().getByTestId(HELP)).toBeTruthy();
+  });
+
+  it('what became of the call is told there too, before everything else', async () => {
+    mockedQuick.mockResolvedValueOnce({ ok: true, data: { id: 'm1' } });
+    await render(show());
+    await fireEvent.press(screen.getByTestId(HELP));
+    expect(await pinned().findByTestId('telegraph-help-request-outcome')).toBeTruthy();
+    expect(screen.getAllByTestId('telegraph-help-request')).toHaveLength(1);
+    expect(pinned().getByTestId('telegraph-help-request-emergency')).toBeTruthy();
+    const tree = JSON.stringify(screen.toJSON());
+    expect(tree.indexOf('telegraph-help-request-outcome')).toBeLessThan(tree.indexOf('Safety bar'));
+  });
+
+  it('under a raised safety bar, which asks "I need help" itself, it stands with the plan', async () => {
+    await render(show({ safetyRaised: true }));
+    expect(scrolled().getByTestId(HELP)).toBeTruthy();
+    expect(pinned().queryByTestId(HELP)).toBeNull();
+  });
+
+  it('a plan that asks for no help, and none at all, still draw the strips', async () => {
+    const view = await render(show({ initialResponse: response({ state: 'ASSEMBLING' }) }));
+    expect(screen.queryByTestId(HELP)).toBeNull();
+    expect(scrolled().getByText('2 shared plans')).toBeTruthy();
+    await view.rerender(show({ threadId: 't2', initialResponse: response({ state: null, coordinating: false, plan: null }) }));
+    expect(scrolled().getByText('2 shared plans')).toBeTruthy();
+    expect(pinned().getByText('Safety bar')).toBeTruthy();
+  });
+
+  it('the conversation hands both to the part that does not scroll', () => {
+    const { readFileSync } = require('node:fs');
+    const { join } = require('node:path');
+    const page: string = readFileSync(join(__dirname, '../../../../app/messages/[id].tsx'), 'utf8');
+    expect(page).toMatch(/safety=\{id \? <>\{outcome\}<SafetyModeBar [^\n]*\/>\{ask\}<\/> : null\}>/);
+    expect(page).toMatch(/<CoordinationPanel [^\n]*safetyRaised=\{safetyQuiet\}>\{strips\}<\/CoordinationPanel>/);
   });
 });

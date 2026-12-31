@@ -62,7 +62,7 @@ for (const zone of ['UTC', 'Asia/Ho_Chi_Minh', 'America/Los_Angeles', 'Asia/Kath
     inZone('is shown as written', () => {
       const at = '2031-05-10T19:30:00+00:00';
       const day = new Date(2031, 4, 10).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-      const clock = new Date(2031, 4, 10, 19, 30).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const clock = new Date(2031, 4, 10, 19, 30).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
       assert.deepEqual([showMeetupDay(at), showMeetupTime(at), showMeetupDayTime(at)], [day, clock, `${day} · ${clock}`]);
       assert.deepEqual([showMeetupDay('soon'), showMeetupTime(null), showMeetupDayTime(undefined)], ['', '', '']);
     });

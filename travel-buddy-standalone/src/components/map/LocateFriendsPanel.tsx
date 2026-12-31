@@ -49,7 +49,10 @@ import { View, Text, Pressable, ScrollView, StyleSheet, AppState } from 'react-n
 import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import { Users, Clock, WifiOff, LogOut, CircleSlash } from 'lucide-react-native';
 
-import { color, radius, space, typography, avatar, icon } from '../../theme/tokens.ts';
+import { color, radius, avatar } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { mapInk } from './mapLook.ts';
+import { MAP_SHEET_PAD, MapSheetButton, MapSheetGrip, MapSheetHeader, MapSheetMessage, mapSheet } from './MapSheetParts.tsx'; import { SheetEnd } from '../ui/SheetParts.tsx';
 import { MemberPresenceMarker } from './CheckpointPin.tsx';
 import {
   describeMember,
@@ -79,10 +82,6 @@ import {
   type LocateFriendsSync,
   type LocateFriendsTransport,
 } from '../../services/locateFriends.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
-
-const CHROME = '#0B1017';
-const CHROME_RAISED = '#131A24';
-const CHROME_EDGE = 'rgba(250,249,246,0.14)';
 
 /** How often the countdown re-renders. A minute-resolution label needs no more. */
 const TICK_MS = 15_000;
@@ -309,33 +308,19 @@ export function LocateFriendsPanel({
         : 'Start a temporary, group-only session to find each other. It expires on its own.';
     return (
       <View style={s.card} testID={testID}>
-        <View style={s.header}>
-          <Users size={icon.s18} color={color.onInk} strokeWidth={2.2} />
-          <Text style={s.title}>Locate My Friends</Text>
+        <MapSheetGrip />
+        <MapSheetHeader title="Locate My Friends" />
+        <MapSheetMessage style={s.pad} icon={Users} failed={live ? liveState.status === 'unavailable' : false} title={endedCopy} />
+        <View style={s.footer}>
+          {onStartSession && !live ? (
+            <MapSheetButton style={s.footerBtn} label="Start a session" onPress={onStartSession} accessibilityLabel="Start a Locate My Friends session" />
+          ) : null}
+          {/* Always reachable — see the file header. */}
+          {showLeave ? (
+            <MapSheetButton style={s.footerBtn} tone="quiet" icon={LogOut} label="Leave" onPress={leaveHandler} accessibilityLabel="Leave this session" />
+          ) : null}
         </View>
-        <Text style={s.emptyBody}>{endedCopy}</Text>
-        {onStartSession && !live ? (
-          <Pressable
-            onPress={onStartSession}
-            style={s.primaryButton}
-            accessibilityRole="button"
-            accessibilityLabel="Start a Locate My Friends session"
-          >
-            <Text style={s.primaryButtonLabel}>Start a session</Text>
-          </Pressable>
-        ) : null}
-        {/* Always reachable — see the file header. */}
-        {showLeave ? (
-          <Pressable
-            onPress={leaveHandler}
-            style={s.secondaryButton}
-            accessibilityRole="button"
-            accessibilityLabel="Leave this session"
-          >
-            <LogOut size={icon.s16} color={color.onInk} strokeWidth={2.2} />
-            <Text style={s.secondaryButtonLabel}>Leave</Text>
-          </Pressable>
-        ) : null}
+        <SheetEnd />
       </View>
     );
   }
@@ -345,21 +330,17 @@ export function LocateFriendsPanel({
   return (
     <View style={s.card} testID={testID}>
       {/* Header — who, and for how much longer. */}
-      <View style={s.header}>
-        <Users size={icon.s18} color={color.onInk} strokeWidth={2.2} />
-        <View style={s.headerText}>
-          <Text style={s.title} numberOfLines={1}>
-            {effectiveSession.label ?? 'Locate My Friends'}
-          </Text>
-          <Text style={s.subtitle}>
-            {effectiveSession.optedInMemberIds.length} sharing · group only
-          </Text>
-        </View>
-        <View style={s.timerChip} accessibilityLabel={remaining}>
-          <Clock size={icon.s14} color={color.onInk} strokeWidth={2.2} />
-          <Text style={s.timerLabel}>{remaining}</Text>
-        </View>
-      </View>
+      <MapSheetGrip />
+      <MapSheetHeader
+        title={effectiveSession.label ?? 'Locate My Friends'}
+        subtitle={`${effectiveSession.optedInMemberIds.length} sharing · group only`}
+        right={(
+          <View style={s.timerChip} accessibilityLabel={remaining}>
+            <Clock size={16} color={brand.ink} strokeWidth={2.5} />
+            <Text style={s.timerLabel}>{remaining}</Text>
+          </View>
+        )}
+      />
 
       {/*
         §28 degraded / offline indicator. Shown whenever a lower rung answers —
@@ -370,12 +351,12 @@ export function LocateFriendsPanel({
       */}
       {(isStale || anyDegraded || anyOffline || missingRungs.length > 0) && (
         <View style={s.degradedBanner} accessibilityRole="alert">
-          <WifiOff size={icon.s14} color={color.warn} strokeWidth={2.2} />
+          <WifiOff size={19} color={color.warn} strokeWidth={2.3} />
           <Text style={s.degradedText}>
             {isStale
-              ? 'Cannot reach the group right now — showing the last update received.'
+              ? 'Cannot reach the group right now. Showing the last update received.'
               : anyOffline
-                ? 'Some people are not reachable right now — showing their last known state.'
+                ? 'Some people are not reachable right now. Showing their last known state.'
                 : anyDegraded
                   ? 'Reduced accuracy: showing approximate positions and checkpoints.'
                   : `Unavailable on this device: ${missingRungs
@@ -392,9 +373,9 @@ export function LocateFriendsPanel({
         showsVerticalScrollIndicator={false}
       >
         {rows.length === 0 ? (
-          <Text style={s.emptyBody}>
+          <Text style={mapSheet.lead}>
             {isStale
-              ? 'No update yet — trying again.'
+              ? 'No update yet. Trying again.'
               : 'Nobody else has joined this session yet.'}
           </Text>
         ) : (
@@ -418,28 +399,13 @@ export function LocateFriendsPanel({
       */}
       <View style={s.footer}>
         {showLeave ? (
-          <Pressable
-            onPress={leaveHandler}
-            style={s.secondaryButton}
-            accessibilityRole="button"
-            accessibilityLabel="Leave this session"
-          >
-            <LogOut size={icon.s16} color={color.onInk} strokeWidth={2.2} />
-            <Text style={s.secondaryButtonLabel}>Leave</Text>
-          </Pressable>
+          <MapSheetButton style={s.footerBtn} tone="quiet" icon={LogOut} label="Leave" onPress={leaveHandler} accessibilityLabel="Leave this session" />
         ) : null}
         {onEndSession ? (
-          <Pressable
-            onPress={onEndSession}
-            style={s.dangerButton}
-            accessibilityRole="button"
-            accessibilityLabel="End this session for everyone"
-          >
-            <CircleSlash size={icon.s16} color={color.paper} strokeWidth={2.2} />
-            <Text style={s.dangerButtonLabel}>End for everyone</Text>
-          </Pressable>
+          <MapSheetButton style={s.footerBtn} tone="danger" icon={CircleSlash} label="End for everyone" onPress={onEndSession} accessibilityLabel="End this session for everyone" />
         ) : null}
       </View>
+      <SheetEnd />
     </View>
   );
 }
@@ -458,22 +424,21 @@ function MemberRow({
   const name = state.displayName ?? 'Group member';
   const body = (
     <View style={s.row}>
-      <MemberPresenceMarker member={state} size={avatar.s36} />
+      <MemberPresenceMarker member={state} size={avatar.s46} />
       <View style={s.rowText}>
-        <Text style={s.rowName} numberOfLines={1}>
+        <Text style={s.rowName}>
           {name}
           {isViewer ? ' (you)' : ''}
         </Text>
         <Text
           style={[s.rowState, display.kind === 'not_sharing' && s.rowStateMuted]}
-          numberOfLines={1}
         >
           {display.text}
         </Text>
       </View>
       {display.degraded && display.kind !== 'not_sharing' ? (
         <View style={s.rowBadge} accessibilityLabel="Reduced accuracy">
-          <Text style={s.rowBadgeLabel}>APPROX</Text>
+          <Text style={s.rowBadgeLabel}>Approx.</Text>
         </View>
       ) : null}
     </View>
@@ -492,107 +457,47 @@ function MemberRow({
 }
 
 const s = StyleSheet.create({
-  card: { zIndex: 25, // in front of the map's card of nearby places (10) and its zoom buttons (20)
-    backgroundColor: CHROME,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: CHROME_EDGE,
-    padding: space.lg,
-    gap: space.md,
-  },
-  header: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  headerText: { flex: 1, minWidth: 0 },
-  title: { ...typography.sectionTitle, color: color.onInk },
-  subtitle: { ...typography.metadata, color: color.onInkMute, marginTop: 2 },
+  card: { ...mapSheet.page, zIndex: 25 }, // in front of the map's card of nearby places (10) and its zoom buttons (20)
+  pad: { paddingHorizontal: MAP_SHEET_PAD },
   timerChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.sm,
-    paddingVertical: space.xs,
+    gap: 7,
+    minHeight: avatar.s36,
+    marginTop: 4,
+    paddingHorizontal: 13,
     borderRadius: radius.pill,
-    backgroundColor: CHROME_RAISED,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: CHROME_EDGE,
+    backgroundColor: mapInk.words,
   },
-  timerLabel: { ...typography.metadata, color: color.onInk },
+  timerLabel: { fontSize: 15, lineHeight: 20, fontWeight: '800', letterSpacing: -0.3, color: brand.ink },
 
   degradedBanner: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: space.sm,
-    padding: space.md,
-    borderRadius: radius.md,
-    backgroundColor: 'rgba(200,133,26,0.14)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(200,133,26,0.42)',
+    gap: 11,
+    marginHorizontal: MAP_SHEET_PAD,
+    marginBottom: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 18,
+    backgroundColor: 'rgba(200,133,26,0.18)',
   },
-  degradedText: { ...typography.caption, color: color.onInk, flex: 1 },
+  degradedText: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.15, color: mapInk.words, flex: 1 },
 
   list: { maxHeight: 320 },
-  listContent: { gap: space.sm },
+  listContent: { gap: 4, paddingHorizontal: MAP_SHEET_PAD },
 
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.sm,
-    borderRadius: radius.md,
-    backgroundColor: CHROME_RAISED,
-    minHeight: 56,
-  },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 64, paddingVertical: 8 },
   rowText: { flex: 1, minWidth: 0 },
-  rowName: { ...typography.cardTitle, color: color.onInk },
-  rowState: { ...typography.supporting, color: color.onInkMute, marginTop: 2 },
-  rowStateMuted: { color: 'rgba(250,249,246,0.45)' },
-  rowBadge: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: CHROME_EDGE,
-  },
-  rowBadgeLabel: { ...typography.metadata, color: color.onInkMute },
+  rowName: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.5, color: mapInk.words },
+  rowState: { ...mapSheet.text, marginTop: 1 },
+  /** Not sharing: quieter than a state, and still 4.5:1. */
+  rowStateMuted: { color: '#8D959F' },
+  rowBadge: { paddingHorizontal: 11, paddingVertical: 5, borderRadius: radius.pill, borderWidth: 1.5, borderStyle: 'dashed', borderColor: mapInk.quiet },
+  rowBadgeLabel: { fontSize: 13, lineHeight: 17, fontWeight: '700', letterSpacing: -0.1, color: mapInk.words },
 
-  footer: { flexDirection: 'row', gap: space.sm },
-  primaryButton: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: space.md,
-    borderRadius: radius.pill,
-    backgroundColor: color.signal,
-    minHeight: 48,
-  },
-  primaryButtonLabel: { ...typography.button, color: color.paper },
-  secondaryButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    paddingVertical: space.md,
-    borderRadius: radius.pill,
-    backgroundColor: CHROME_RAISED,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: CHROME_EDGE,
-    minHeight: 48,
-  },
-  secondaryButtonLabel: { ...typography.button, color: color.onInk },
-  dangerButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    paddingVertical: space.md,
-    borderRadius: radius.pill,
-    backgroundColor: color.signal,
-    minHeight: 48,
-  },
-  dangerButtonLabel: { ...typography.button, color: color.paper },
-
-  emptyBody: { ...typography.body, color: color.onInkMute },
+  footer: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: MAP_SHEET_PAD, paddingTop: 16 },
+  footerBtn: { flexGrow: 1, flexBasis: 130 },
 });
 
 export default LocateFriendsPanel;

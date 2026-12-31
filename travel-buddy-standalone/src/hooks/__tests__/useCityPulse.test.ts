@@ -67,6 +67,14 @@ function makeFakeResponse(ok: boolean, body: unknown, status = 200): Response {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 describe('mapApiEvent — response shape mapper', () => {
+  test('keeps the end of an event, and says null when the host named none', () => {
+    const raw = { id: 'ev1', title: 'Sunset mixer', startsAt: '2026-06-20T19:00:00Z' };
+    assert.equal(mapApiEvent({ ...raw, endsAt: '2026-06-20T22:00:00Z' }, 'Cebu City', 'cebu').endAt, '2026-06-20T22:00:00Z');
+    assert.equal(mapApiEvent({ ...raw, ends_at: '2026-06-20T22:00:00Z' }, 'Cebu City', 'cebu').endAt, '2026-06-20T22:00:00Z');
+    assert.equal(mapApiEvent({ ...raw, endsAt: null }, 'Cebu City', 'cebu').endAt, null);
+    assert.equal(mapApiEvent(raw, 'Cebu City', 'cebu').endAt, null);
+  });
+
   test('maps all required CityEvent fields from a full API response item', () => {
     const raw = {
       id:             'ev1',

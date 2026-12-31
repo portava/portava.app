@@ -29,21 +29,21 @@ is the amendment. It changes no code and closes no row by itself — see
 ## 2. What those five values are in this tree, checked rather than transcribed
 
 The ruling names five colours. They do not all live in one file, and saying so
-matters, because a reader who goes looking for `paper: '#FFFFFF'` in the shared
-tokens will not find it and may conclude the ruling was not applied.
+matters, because a reader who went looking for `paper: '#FFFFFF'` in the shared
+tokens that day did not find it and might conclude the ruling was not applied.
 
 | Ruling | Where it is | Exact value there |
 |---|---|---|
 | Vermilion `#FF4D2E` | `travel-buddy-standalone/src/theme/tokens.ts:12#signal` | `signal: '#FF4D2E'` — "primary action + live pulse only" |
 | Teal ink `#0A3D4A` | `travel-buddy-standalone/src/theme/tokens.ts:14#deep` | `deep: '#0A3D4A'` — "destination accents" |
-| Paper `#FFFFFF` | `travel-buddy-standalone/src/theme/tokens.ts:11#paperRaised` | `paperRaised: '#FFFFFF'` — cards on paper. The shared BASE background is `paper: '#FAF9F6'` (`:10`), a warm off-white, not pure white. |
-| Ink `#1C1C1A` | Passport's own palette, not the shared tokens | the shared token is `ink: '#11110F'` (`:9`), a near-black one step darker |
-| Seal red `#D32F2F` | Passport's own palette (`PP.seal`, used at e.g. `src/components/settings/SettingsUI.tsx:308`) | `#D32F2F` |
+| Paper `#FFFFFF` | `travel-buddy-standalone/src/theme/tokens.ts:11#paperRaised` | `paperRaised: '#FFFFFF'` — cards on paper. The shared BASE background is `paper: '#FFFFFF'` too (`:10`) since the December 2026 redesign; at the ruling it was `#FAF9F6`, a warm off-white. |
+| Ink `#1C1C1A` | Passport's own palette, not the shared tokens | the shared token is `ink: '#141416'` (`:9`; `#11110F` at the ruling), a near-black one step darker |
+| Seal red `#D32F2F` | Passport's own palette (`PP.seal`, used at e.g. `src/components/settings/SettingsUI.tsx:473`) | `#D32F2F` |
 
 **Two palettes, both ratified.** The ruling says "retain the existing Passport
 and Wall colour identities" — plural, deliberately. The shared theme tokens and
 the Passport document palette are not being merged by this decision, and the two
-near-identical pairs above (`#FFFFFF`/`#FAF9F6`, `#1C1C1A`/`#11110F`) are not
+near-identical pairs of that day (`#FFFFFF`/`#FAF9F6`, `#1C1C1A`/`#11110F`) are not
 errors to reconcile. Anyone unifying them is making a new design decision, not
 executing this one.
 

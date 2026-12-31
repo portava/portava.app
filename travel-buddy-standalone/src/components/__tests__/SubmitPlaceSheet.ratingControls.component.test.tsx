@@ -134,8 +134,26 @@ it('announces independent type, category and location state and supports escape'
   expect(screen.getByRole('radio', { name: 'Category, food', checked: true })).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Set exact location (optional)', expanded: false }));
   expect(screen.getByRole('button', { name: 'Hide exact location', expanded: true })).toBeTruthy();
-  await fireEvent(screen.getByText('Share a Place'), 'accessibilityEscape');
+  await fireEvent(screen.getByRole('header', { name: 'Share a Place' }), 'accessibilityEscape');
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+it('says under the name that it is missing, and takes that back once a name is typed', async () => {
+  await render(<SubmitPlaceSheet visible city="Paris" onClose={jest.fn()} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Submit Place' }));
+  expect(mockSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert')).toHaveTextContent('Place name is required.');
+  await fireEvent.changeText(screen.getByLabelText('Name'), 'Blue Door');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('says under the city that there is no destination, also with a name', async () => {
+  await render(<SubmitPlaceSheet visible city="" onClose={jest.fn()} />);
+  expect(screen.getByText('No destination yet')).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText('Name'), 'Blue Door');
+  await fireEvent.press(screen.getByRole('button', { name: 'Submit Place' }));
+  expect(mockSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert')).toHaveTextContent(/^Pick a destination first/);
 });
 
 it.each(['pending', 'completed'])('never closes a new draft after a %s submission was dismissed', async (phase) => {

@@ -18,7 +18,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
 const { Map: MLMap, Camera, GeoJSONSource, Layer } = _ml as typeof import('@maplibre/maplibre-react-native');
-import { avatar, color, icon, space } from '../../../theme/tokens.ts';
+import { avatar, color, icon } from '../../../theme/tokens.ts';
 import type { StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
 import {
   FALLBACK_MAP_STYLE_URL,
@@ -52,7 +52,7 @@ export function MediaMapCanvas({
   selectedPlaceId,
   onSelectCluster,
   onSelectGem,
-  height = 320,
+  height = 440,
 }: MediaMapCanvasProps) {
   // §46 night-first foundation: the same dark chain the Discovery map uses —
   // Portava's dark style object → the keyless dark URL → demotiles.
@@ -113,7 +113,7 @@ export function MediaMapCanvas({
           return (
             <SpokenMarker key={`cluster-${c.placeId}`} name={clusterPinName(c)} selected={selected} lngLat={[c.lng, c.lat]}>
               <Pressable
-                accessibilityState={{ selected: Boolean(selected) }}
+                accessibilityState={{ selected: Boolean(selected) }} {...webState({ selected: Boolean(selected) })}
                 testID={`media-map-cluster-${c.placeId}`}
                 onPress={() => onSelectCluster?.(c.placeId)}
                 accessibilityRole="button"
@@ -131,25 +131,20 @@ export function MediaMapCanvas({
 }
 
 const styles = StyleSheet.create({
-  wrap: {
-    marginHorizontal: space.lg,
-    borderRadius: 16,
-    overflow: 'hidden',
-    backgroundColor: '#1A1A17',
-  },
+  wrap: { overflow: 'hidden', backgroundColor: '#1A1A17' },
   bubble: {
-    minWidth: 30,
-    height: 30,
-    paddingHorizontal: 8,
-    borderRadius: 15,
-    backgroundColor: 'rgba(17,17,15,0.86)',
-    borderWidth: 1.5,
+    minWidth: 44,
+    height: 44,
+    paddingHorizontal: 11,
+    borderRadius: 22,
+    backgroundColor: 'rgba(20,20,22,0.92)',
+    borderWidth: 2.5,
     borderColor: color.onInk,
     alignItems: 'center',
     justifyContent: 'center',
   },
   bubbleSelected: { backgroundColor: color.onInk },
-  bubbleText: { color: color.onInk, fontSize: 12, fontWeight: '800' },
+  bubbleText: { color: color.onInk, fontSize: 17, fontWeight: '900', letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
   // §46.1 contoured gem marker: a geometric discovery marker with an edge glow.
   gemMarker: {
     width: icon.s26,
@@ -227,31 +222,31 @@ const tailStyles = StyleSheet.create({
   bubbleTextSelected: { color: color.ink },
   // A cluster with a cover: the image in a ringed circle, its count as a badge.
   coverBubble: {
-    width: avatar.s40,
-    height: avatar.s40,
-    borderRadius: avatar.s40 / 2,
-    borderWidth: 2,
+    width: avatar.s56,
+    height: avatar.s56,
+    borderRadius: avatar.s56 / 2,
+    borderWidth: 3,
     borderColor: color.onInk,
     backgroundColor: '#22221E',
   },
   // Selected: larger and heavier-ringed. Not the gem accent — green means a gem here.
-  coverBubbleSelected: { borderWidth: 3, transform: [{ scale: 1.15 }] },
-  coverImg: { width: '100%', height: '100%', borderRadius: avatar.s40 / 2 - 2 },
+  coverBubbleSelected: { borderWidth: 4, transform: [{ scale: 1.15 }] },
+  coverImg: { width: '100%', height: '100%', borderRadius: avatar.s56 / 2 - 3 },
   coverCount: {
     position: 'absolute',
     right: -6,
     bottom: -6,
-    minWidth: 20,
-    height: 20,
-    paddingHorizontal: 5,
-    borderRadius: 10,
-    backgroundColor: 'rgba(17,17,15,0.92)',
+    minWidth: 26,
+    height: 26,
+    paddingHorizontal: 7,
+    borderRadius: 13,
+    backgroundColor: 'rgba(20,20,22,0.92)',
     borderWidth: 1,
     borderColor: color.onInk,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  coverCountText: { color: color.onInk, fontSize: 11, fontWeight: '800' },
+  coverCountText: { color: color.onInk, fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
 });
 
 /** What a pin is called, for the marker and for the button in it. */
@@ -262,3 +257,4 @@ const clusterPinName = (c: PositionedCluster) => `${c.label}: ${c.perspectiveCou
 import { SpokenMarker } from '../../../components/map/SpokenMarker.tsx';
 import { CachedImage } from '../../../components/CachedImage.tsx';
 import { clusterCoverImage } from '../state/mediaMapCover.ts';
+import { webState } from '../../../lib/spokenOnWeb.ts';

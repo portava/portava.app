@@ -11,7 +11,7 @@ import { router, useLocalSearchParams } from 'expo-router'; import { returnToPre
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { firstParam } from '../src/lib/routeParams.ts';
 import { TrendingView } from '../src/features/discovery/trending/TrendingView.tsx';
-import { color } from '../src/theme/tokens';
+import { brand } from '../src/theme/brand.ts';
 
 export default function TrendingScreen() {
   const params = useLocalSearchParams<{ destination?: string | string[] }>();
@@ -23,4 +23,4 @@ export default function TrendingScreen() {
   );
 }
 
-const s = StyleSheet.create({ root: { flex: 1, backgroundColor: color.paper } });
+const s = StyleSheet.create({ root: { flex: 1, backgroundColor: brand.paper } });

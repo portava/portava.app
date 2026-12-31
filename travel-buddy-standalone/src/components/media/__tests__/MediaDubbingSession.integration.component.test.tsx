@@ -1,9 +1,9 @@
 import React from 'react';
 import { Text } from 'react-native';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { within, act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import type { AVPlaybackStatusToSet } from 'expo-av';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
-import { MediaDubbingSession, useMediaDubbingSession } from '../MediaDubbingSession.tsx';
+import { MediaDubbingSession, useMediaDubbingSession } from '../MediaDubbingSession.tsx'; import { WatchControls } from '../WatchVideoControls.tsx';
 import * as service from '../../../services/media/dubbing.ts';
 import { resolveCaptionSource } from '../../../services/media/captions.ts';
 import { LanguagePreferenceProvider, useLanguagePreference } from '../../../context/LanguagePreferenceContext.tsx';
@@ -83,9 +83,9 @@ const descriptor: service.DubbingOptions = { assetId, sourceVersion: 1, sourceKe
 const videoStatus = { isLoaded: true as const, isPlaying: true, isBuffering: false, positionMillis: 600, durationMillis: 2000, didJustFinish: false };
 const controller = { getStatusAsync: jest.fn(async () => videoStatus), setStatusAsync: jest.fn(async (_status: AVPlaybackStatusToSet) => videoStatus) };
 let session: ReturnType<typeof useMediaDubbingSession>;
-function Mounted({ source = 'original-a', active = true, shouldPlay = true }: { source?: string; active?: boolean; shouldPlay?: boolean }) {
+function Mounted({ source = 'original-a', active = true, shouldPlay = true, watch }: { source?: string; active?: boolean; shouldPlay?: boolean; watch?: string }) {
   session = useMediaDubbingSession({ source, active, controller: controller as never, controlSource: { shouldPlay, isMuted: false, volume: 0.7, rate: 1 } });
-  return <><Text testID="mute-original">{String(session.playback.muteOriginal)}</Text><MediaDubbingSession session={session} /></>;
+  return <><Text testID="mute-original">{String(session.playback.muteOriginal)}</Text><MediaDubbingSession session={session} watch={watch} /></>;
 }
 async function select() { await act(async () => { await session.playback.selectDubbed('en'); }); }
 function appState(state: string) { mockAppListeners.forEach(listener => listener(state)); }
@@ -368,4 +368,14 @@ it('keeps explicit Original across token refresh, metadata invalidation and back
   expect(session.playback.muteOriginal).toBe(false);
   expect(mockSounds).toHaveLength(1);
   expect(await readAutomaticDubbingPreference(mockActor)).toBe(true);
+});
+
+it('on Watch the button for the audio stands in the row by the words, and opens the same choice', async () => {
+  const mounted = await render(<><Mounted watch="v1" /><WatchControls id="v1" own={false} /></>);
+  await waitFor(() => expect(session.options).toEqual(descriptor));
+  const row = within(mounted.getByTestId('watch-video-controls'));
+  expect(mounted.getAllByLabelText('Audio language options')).toHaveLength(1);
+  await fireEvent.press(row.getByLabelText('Audio language options'));
+  expect(mounted.getByLabelText('English')).toBeTruthy();
+  expect(mockSounds).toHaveLength(0);
 });

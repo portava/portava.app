@@ -60,6 +60,7 @@ jest.mock('react-native', () => {
   const MockAnimated = Object.assign({}, actual.Animated, {
     timing: immediate,
     spring: immediate,
+    loop: immediate,
   });
   return new Proxy(actual, {
     get(target, prop, receiver) {

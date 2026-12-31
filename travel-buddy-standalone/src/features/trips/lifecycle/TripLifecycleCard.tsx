@@ -14,7 +14,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable, Alert, AccessibilityInfo } from 'react-native';
 import { Archive, Ban, Trash2, CheckCircle2, CloudOff, Flag, LogOut } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { color } from '../../../theme/tokens.ts';
+import { brand, voice } from '../../../theme/brand.ts';
+import { tripCard } from '../shared/tripLook.tsx';
 import { intentKey, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts'; import { TRAIL_PAYMENT_TEXT, TRAIL_PAYMENT_TITLE } from '../shared/trailPaymentNotice.ts';
 import {
   lifecycleActions, runLifecycleAction, fetchTripLifecycle, lifecycleLabel, ACTION_COPY,
@@ -92,18 +94,17 @@ export function TripLifecycleCard({
   return (
     <View style={s.wrap} testID="trip-lifecycle-card">
       <View style={s.row}>
-        <Flag size={14} color={color.deep} />
         <View style={{ flex: 1 }}>
           <Text style={s.title}>Trip status</Text>
           {read === undefined ? (
-            <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="trip-lifecycle-loading" />
+            <ActivityIndicator size="small" color={brand.ink} style={{ alignSelf: 'flex-start', marginTop: 10 }} testID="trip-lifecycle-loading" />
           ) : read.state === 'ok' ? (
             <Text style={s.detail} testID="trip-lifecycle-state">{lifecycleLabel(read.data)}</Text>
           ) : read.state === 'unavailable' ? (
             <View style={s.inline} testID="trip-lifecycle-unavailable">
-              <CloudOff size={12} color={color.mute} />
-              <Text style={[s.detail, { marginTop: 0, flex: 1 }]}>Couldn&apos;t read where this trip is in its life.</Text>
-              <Pressable onPress={() => void run()} testID="trip-lifecycle-retry" accessibilityRole="button"><Text style={s.link}>Retry</Text></Pressable>
+              <CloudOff size={19} strokeWidth={2.2} color={brand.ink} />
+              <Text style={[s.detail, { marginTop: 0, flex: 1 }]}>Couldn&apos;t read the status of this trip.</Text>
+              <Pressable onPress={() => void run()} hitSlop={12} testID="trip-lifecycle-retry" accessibilityRole="button"><Text style={s.link}>Retry</Text></Pressable>
             </View>
           ) : null}
 
@@ -116,14 +117,14 @@ export function TripLifecycleCard({
                     key={a}
                     disabled={busy !== null}
                     onPress={() => void send(a, false)}
-                    style={[s.button, (a === 'delete' || a === 'cancel') && s.buttonDanger, busy !== null && { opacity: 0.5 }]}
+                    style={({ pressed }) => [s.button, busy !== null && busy !== a && { opacity: 0.5 }, pressed && s.pressed]}
                     testID={`trip-lifecycle-${a}`}
                     accessibilityRole="button"
                     accessibilityLabel={ACTION_COPY[a].label}
                     accessibilityState={{ disabled: busy !== null, busy: busy === a }}
                   >
-                    {busy === a ? <ActivityIndicator size="small" color={color.signal} /> : <Icon size={13} color={a === 'delete' || a === 'cancel' ? color.signal : color.ink} />}
-                    <Text style={[s.buttonText, (a === 'delete' || a === 'cancel') && { color: color.signalStrong }]}>{ACTION_COPY[a].label}</Text>
+                    {busy === a ? <ActivityIndicator size="small" color={brand.ink} /> : <Icon size={19} strokeWidth={2.2} color={a === 'delete' || a === 'cancel' ? brand.strong : brand.ink} />}
+                    <Text style={[s.buttonText, (a === 'delete' || a === 'cancel') && { color: brand.strong }]}>{ACTION_COPY[a].label}</Text>
                   </Pressable>
                 );
               })}
@@ -132,18 +133,18 @@ export function TripLifecycleCard({
 
           {last?.result.state === 'done' ? (
             <View style={s.inline} testID={`trip-lifecycle-done-${last.action}`}>
-              <CheckCircle2 size={12} color={color.success} />
+              <CheckCircle2 size={19} strokeWidth={2.2} color={color.success} />
               <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>{ACTION_COPY[last.action].done}</Text>
-              {last.result.payment ? <Text style={[s.detail, { color: color.signalStrong, marginTop: 0, flex: 1 }]} testID="trip-lifecycle-payment">{TRAIL_PAYMENT_TEXT[last.result.payment]}</Text> : null}
+              {last.result.payment ? <Text style={[s.detail, { color: brand.strong, marginTop: 0, flex: 1 }]} testID="trip-lifecycle-payment">{TRAIL_PAYMENT_TEXT[last.result.payment]}</Text> : null}
             </View>
           ) : last?.result.state === 'refused' ? (
-            <Text style={[s.detail, { color: color.signalStrong }]} testID={`trip-lifecycle-refused-${last.action}`}>
-              {ACTION_COPY[last.action].label} was refused — {writeFailureText(last.result)}
+            <Text style={[s.detail, { color: brand.strong }]} testID={`trip-lifecycle-refused-${last.action}`}>
+              {ACTION_COPY[last.action].label} was refused. {writeFailureText(last.result)}
             </Text>
           ) : last?.result.state === 'unavailable' ? (
             <View testID={`trip-lifecycle-unreached-${last.action}`}>
-              <Text style={[s.detail, { color: color.signalStrong }]}>{writeFailureText(last.result)}</Text>
-              <Pressable onPress={() => void send(last.action, true)} style={s.button} testID="trip-lifecycle-action-retry" accessibilityRole="button">
+              <Text style={[s.detail, { color: brand.strong }]}>{writeFailureText(last.result)}</Text>
+              <Pressable onPress={() => void send(last.action, true)} style={({ pressed }) => [s.button, s.again, pressed && s.pressed]} testID="trip-lifecycle-action-retry" accessibilityRole="button">
                 <Text style={s.buttonText}>Try again</Text>
               </Pressable>
             </View>
@@ -155,14 +156,15 @@ export function TripLifecycleCard({
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden' },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
-  link: { ...t.stamp, color: color.signalStrong, fontWeight: '600' },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.sm },
-  button: { flexDirection: 'row', alignItems: 'center', gap: space.xs, alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
-  buttonDanger: { borderColor: color.signal },
-  buttonText: { ...t.small, color: color.ink },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
+  wrap: { ...tripCard.wrap, paddingVertical: 14 },
+  row: tripCard.row,
+  title: { ...voice.card, color: brand.ink },
+  detail: { ...tripCard.body, marginTop: 4 },
+  link: { ...tripCard.link, color: brand.ink, textDecorationLine: 'underline' },
+  buttons: { ...tripCard.buttons, marginTop: 16 },
+  button: tripCard.button,
+  again: { marginTop: 12 },
+  buttonText: tripCard.buttonText,
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  inline: { ...tripCard.inline, marginTop: 12 },
 });

@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { Text, View } from 'react-native';
-import { TextBox } from '../ui/TextBox.tsx';
+import { View } from 'react-native';
+import { FieldLabel, SettingsButton, TextField } from '../settings/SettingsUI.tsx';
+import { OfferRow, Panel, Words } from './BookingKit.tsx';
 import { router } from 'expo-router';
 import { recurringDates } from '../../lib/rentBuddyRecurrence.ts';
 import { appointmentCivilTime, appointmentDay } from '../../lib/rentBuddyAppointmentTime.ts';
 import { showClock, zoneWords } from '../../lib/meetupTime.ts';
 import type { BuddyBooking } from '../../services/rentABuddy.ts';
-import { SmallButton } from '../ui/SmallButton.tsx';
 
 export function RecurringDatesPanel({
   anchor,
@@ -47,36 +47,42 @@ export function RecurringDatesPanel({
     };
   });
   return (
-    <View style={{ gap: 8 }}>
-      <Text>
+    <Panel style={{ marginHorizontal: 0, marginTop: 4 }}>
+      <Words as="strong">
         Recurring service · {showClock(civil.time, 'numeric')} ({zoneWords(zone)})
-      </Text>
-      <SmallButton
+      </Words>
+      <SettingsButton tone="paper"
         label={unit === 'week' ? 'Repeat by week' : 'Repeat by day'}
         onPress={() => setUnit(unit === 'week' ? 'day' : 'week')}
       />
-      <Text>Repeat every {unit === 'week' ? 'number of weeks' : 'number of days'}</Text>
-      <TextBox
+      <View style={{ gap: 7 }}>
+      <FieldLabel>Repeat every {unit === 'week' ? 'number of weeks' : 'number of days'}</FieldLabel>
+      <TextField
         accessibilityLabel="Recurrence interval"
         value={step}
         keyboardType="number-pad"
         onChangeText={setStep}
       />
-      <Text>Number of dates, including {appointmentDay(civil.date)}</Text>
-      <TextBox
+      </View>
+      <View style={{ gap: 7 }}>
+      <FieldLabel>Number of dates, including {appointmentDay(civil.date)}</FieldLabel>
+      <TextField
         accessibilityLabel="Number of service dates"
         value={count}
         keyboardType="number-pad"
         onChangeText={setCount}
       />
+      </View>
       {items.map(({ date, offers, picked }) => (
-        <View key={date}>
-          <Text>
+        <View key={date} style={{ gap: 8 }}>
+          <Words as="strong">
             {appointmentDay(date)} · {showClock(civil.time, 'numeric')}
-          </Text>
+          </Words>
           {offers.map((b) => (
-            <SmallButton
+            <OfferRow
+              onPanel
               key={b.id}
+              chosen={picked?.id === b.id}
               label={
                 (picked?.id === b.id ? 'Selected · ' : '') +
                 ('Buddy ' + b.buddyId) +
@@ -87,7 +93,7 @@ export function RecurringDatesPanel({
             />
           ))}
           {offers.length === 0 && (
-            <SmallButton
+            <SettingsButton tone="paper"
               label={'Find an exact offer for ' + date}
               onPress={() =>
                 router.push({
@@ -109,11 +115,11 @@ export function RecurringDatesPanel({
           )}
         </View>
       ))}
-      <SmallButton
+      <SettingsButton tone="ink"
         label="Review these dated offers"
         disabled={!items.length || items.some((x) => !x.picked)}
         onPress={() => onSelect(items.map((x) => x.picked!.id))}
       />
-    </View>
+    </Panel>
   );
 }

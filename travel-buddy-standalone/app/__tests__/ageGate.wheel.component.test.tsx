@@ -28,6 +28,8 @@ beforeEach(() => { (globalThis as { __DEV__?: boolean }).__DEV__ = false; (updat
 afterEach(async () => { await cleanup(); globalThis.Date = RealDate; (globalThis as { __DEV__?: boolean }).__DEV__ = dev; });
 
 const press = (text: string) => act(async () => { fireEvent.press(screen.getByText(text)); });
+/** The way out of the wheel is the round button in its head, which is named and draws no word. */
+const cancel = () => act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Cancel' })); });
 const REFUSED = 'You must be at least 18 years old to use this app.';
 
 /** It is 23:30 on 24 December 2026 there. The person turns the wheel to their birth date and confirms it. */
@@ -39,7 +41,7 @@ async function giveBirthDate(place: string, now: string, born: string) {
   await act(async () => { turnWheel(mockWheel!, zone, born); });
   await press('Done');
 }
-const openedAgain = async (words: string) => { await press(words); const shown = wheelShows(mockWheel!, zone).slice(0, 10); await press('Cancel'); return shown; };
+const openedAgain = async (words: string) => { await press(words); const shown = wheelShows(mockWheel!, zone).slice(0, 10); await cancel(); return shown; };
 
 describe.each([
   ['Europe/Istanbul', '2026-12-24T20:30:00Z'], // an hour behind its clock of today when they were born

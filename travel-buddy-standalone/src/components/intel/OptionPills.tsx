@@ -9,7 +9,9 @@
 import React from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { color, space, radius, typography } from '../../theme/tokens.ts';
+import { space, radius } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
 export interface OptionPillsProps {
   options: readonly string[];
@@ -23,6 +25,8 @@ export interface OptionPillsProps {
   /** Map raw option → display label (defaults to the option with a capital). */
   labelFor?: (option: string) => string;
   testIDPrefix?: string;
+  /** The answers to the question of the screen: two in a row, each as large as a thumb. */
+  large?: boolean;
 }
 
 export function OptionPills({
@@ -33,6 +37,7 @@ export function OptionPills({
   disabled,
   labelFor = (option) => option.charAt(0).toUpperCase() + option.slice(1),
   testIDPrefix = 'intel-option',
+  large,
 }: OptionPillsProps) {
   const anyBusy = !!busyOption;
   return (
@@ -47,7 +52,7 @@ export function OptionPills({
             testID={`${testIDPrefix}-${opt}`}
             accessibilityRole="button"
             accessibilityLabel={labelFor(opt)}
-            accessibilityState={{ disabled: isDisabled, busy, selected }}
+            accessibilityState={{ disabled: isDisabled, busy, selected }} {...webState({ disabled: isDisabled, busy, selected })}
             disabled={isDisabled}
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -55,16 +60,15 @@ export function OptionPills({
             }}
             style={({ pressed }) => [
               styles.pill,
-              busy && styles.pillBusy,
-              selected && styles.pillSelected,
-              isDisabled && !busy && styles.pillDisabled,
+              large && styles.pillLarge,
+              (busy || selected) && styles.pillOn,
               pressed && !isDisabled && styles.pillPressed,
             ]}
           >
-            {busy ? <ActivityIndicator size="small" color={color.onInk} /> : null}
+            {busy ? <ActivityIndicator size="small" color={brand.paper} /> : null}
             <Text
-              style={[styles.pillText, busy && styles.pillTextBusy, selected && styles.pillTextSelected]}
-              numberOfLines={1}
+              style={[styles.pillText, large && styles.pillTextLarge, isDisabled && !busy && styles.pillTextOff, (busy || selected) && styles.pillTextOn]}
+              numberOfLines={2}
             >
               {labelFor(opt)}
             </Text>
@@ -80,20 +84,20 @@ const styles = StyleSheet.create({
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: space.sm,
     paddingHorizontal: space.lg,
     paddingVertical: 10,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
+    backgroundColor: brand.soft,
     minHeight: 44,
+    maxWidth: '100%',
   },
-  pillPressed: { backgroundColor: color.paper, borderColor: color.faint },
-  pillBusy: { backgroundColor: color.ink, borderColor: color.ink },
-  pillSelected: { backgroundColor: color.signal + '14', borderColor: color.signal },
-  pillDisabled: { opacity: 0.4 },
-  pillText: { ...typography.button, color: color.ink },
-  pillTextBusy: { color: color.onInk },
-  pillTextSelected: { color: color.signalDim },
+  pillLarge: { flexBasis: '46%', flexGrow: 1, minHeight: 72, borderRadius: 36, paddingHorizontal: space.xl },
+  pillPressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  pillOn: { backgroundColor: brand.ink },
+  pillText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink, flexShrink: 1 },
+  pillTextLarge: { fontSize: 20, lineHeight: 25, fontWeight: '800', letterSpacing: -0.55, textAlign: 'center' },
+  pillTextOff: { color: brand.secondary },
+  pillTextOn: { color: brand.paper },
 });

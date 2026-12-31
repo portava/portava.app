@@ -207,7 +207,7 @@ const vs = StyleSheet.create({
     justifyContent: 'center',
   },
   title: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 8,
     fontWeight: '800',
     color: VERIFY_TEAL,
@@ -221,7 +221,7 @@ const vs = StyleSheet.create({
     letterSpacing: 1,
   },
   since: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 7,
     color: 'rgba(13,155,111,0.7)',
     letterSpacing: 0.4,
@@ -242,7 +242,7 @@ const dc = StyleSheet.create({
     overflow: 'hidden',
   },
   label: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 9,
     fontWeight: '800',
     color: '#FAF9F6',
@@ -264,7 +264,7 @@ const dc = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.25)',
   },
   date: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 7,
     color: 'rgba(250,249,246,0.55)',
     textAlign: 'center',
@@ -291,7 +291,7 @@ const cc = StyleSheet.create({
     letterSpacing: -0.5,
   },
   label: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 8,
     color: color.mute,
     textAlign: 'center',

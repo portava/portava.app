@@ -32,6 +32,18 @@ test('disabled availability or Ghost Mode cannot start Bluetooth',async()=>{
  mockAvailable.mockResolvedValue(false);const view=await await render(<TripNearbyCard tripId="11111111-1111-4111-8111-111111111111"/>);await screen.findByText('Nearby Bluetooth is not available for this trip or app build.');expect(screen.queryByText('Opt in for 5 minutes')).toBeNull();await view.rerender(<TripNearbyCard tripId="11111111-1111-4111-8111-111111111111" hidden/>);expect(screen.getByText('Nearby sharing is off while Ghost Mode is on.')).toBeTruthy();expect(mockStart).not.toHaveBeenCalled();
 });
 
+test('settings that were not read keep it off, and Ghost Mode is not called on',async()=>{
+ await render(<TripNearbyCard tripId="11111111-1111-4111-8111-111111111111" hidden unread/>);
+ expect(screen.getByText('Nearby sharing is off until your location settings are read.')).toBeTruthy();
+ expect(screen.queryByText(/Ghost Mode/)).toBeNull();expect(screen.queryByText('Opt in for 5 minutes')).toBeNull();
+});
+
+test('somebody who is only invited is told that it is for members, and not to wait for settings that are never read',async()=>{
+ await render(<TripNearbyCard tripId="11111111-1111-4111-8111-111111111111" hidden unread joined={false}/>);
+ expect(screen.getByText('Nearby sharing is for people who have joined this trip.')).toBeTruthy();
+ expect(screen.queryByText(/location settings are read|Ghost Mode/)).toBeNull();expect(screen.queryByText('Opt in for 5 minutes')).toBeNull();expect(mockStart).not.toHaveBeenCalled();
+});
+
 test('callbacks from a replaced controller cannot clear the current session or overwrite its state',async()=>{
  const view=await render(<TripNearbyCard tripId="11111111-1111-4111-8111-111111111111"/>);
  await screen.findByText('Opt in for 5 minutes');await fireEvent.press(screen.getByText('Opt in for 5 minutes'));await waitFor(()=>expect(mockRuns).toHaveLength(1));

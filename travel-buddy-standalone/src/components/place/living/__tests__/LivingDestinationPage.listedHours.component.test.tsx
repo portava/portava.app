@@ -17,6 +17,9 @@ import { LivingDestinationPage } from '../LivingDestinationPage.tsx';
 import type { PlaceLivingResponse } from '../../../../types/placeLiving.ts';
 import type { CanonicalPlace } from '../../../../types/canonicalPlace.ts';
 
+// The page lies under the clock and asks how tall that is.
+jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
+
 // NOTE: intentionally exhaustive — expo-linear-gradient pulls a native gradient
 // module that is unavailable under jest-expo; a plain View wrapper is sufficient.
 jest.mock('expo-linear-gradient', () => ({
@@ -114,5 +117,25 @@ describe('LivingDestinationPage — the status of the place', () => {
     await page.rerender(<LivingDestinationPage place={PLACE} living={open()} />);
     expect(page.queryByText('Temporarily closed')).toBeNull();
     expect(page.getByText('Open')).toBeTruthy();
+  });
+
+  it('gives the stored flag as listed, never as what is so right now', async () => {
+    const page = await render(<LivingDestinationPage place={PLACE} living={open()} />);
+    expect(page.getByLabelText('Open, as listed')).toBeTruthy();
+    expect(page.queryByText(/right now/i)).toBeNull();
+  });
+});
+
+describe('LivingDestinationPage — posts that could not be read', () => {
+  const unread = (): PlaceLivingResponse => ({ ...makeLiving(null), sparseMode: false, communityStatus: 'unavailable', buckets: [{ bucket: 'night', posts: [], postCount: 0, isThin: false }] as PlaceLivingResponse['buckets'] });
+
+  it('says so, and never that nobody shared anything', async () => {
+    const page = await render(<LivingDestinationPage place={PLACE} living={unread()} />);
+    expect(page.getByText('Community posts are temporarily unavailable. Reopen this place to retry.')).toBeTruthy();
+    expect(page.getByText('What was shared today could not be read.')).toBeTruthy();
+    expect(page.queryByText('No posts yet.')).toBeNull();
+    expect(page.queryByText('Nothing shared today yet.')).toBeNull();
+    await page.rerender(<LivingDestinationPage place={PLACE} living={{ ...unread(), communityStatus: 'ready' }} />);
+    expect(page.getByText('Nothing shared today yet.')).toBeTruthy();
   });
 });

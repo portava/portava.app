@@ -39,7 +39,7 @@ it("saves only the reviewed outing reference", async () => {
   api.mockResolvedValueOnce(reply({ linked: true }));
   await render(<Detail />);
   await fireEvent.press(await screen.findByText("Save to Roam calendar"));
-  expect(await screen.findByText(/Booking unchanged/)).toBeTruthy();
+  expect(await screen.findByText(/Nothing about your places has changed/)).toBeTruthy();
   expect(api).toHaveBeenCalledTimes(1);
   expect(api).toHaveBeenCalledWith("/api/roam/calendar", expect.objectContaining({ body: { action: "save", outing: "lake" } }));
 });

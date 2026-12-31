@@ -23,7 +23,7 @@ const show = async (planPreview: unknown[], compact = false) => {
     dismissalsApplied: true, suggestions: [], quickActions: [], planPreview,
   } }) }));
   await render(<DailyBriefCard tripId="11111111-2222-4333-8444-555555555555" compact={compact} />);
-  await screen.findByText(compact ? 'Full Brief' : "TODAY'S PLAN");
+  await screen.findByText(compact ? 'Full Brief' : "Today's plan");
 };
 
 it('shows each kind of hour as it is meant', async () => {

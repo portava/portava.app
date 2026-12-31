@@ -14,7 +14,8 @@ import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { View, Text, StyleSheet, Animated, ScrollView, Pressable } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Clock } from 'lucide-react-native';
-import { space, radius, type as t, icon } from '../theme/tokens.ts';
+import { icon } from '../theme/tokens.ts';
+import { pressedLook, say } from '../features/telegraph/ui/look.ts';
 import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
 import { TelegraphChatCard } from './TelegraphChatCard.tsx';
 import {
@@ -333,7 +334,7 @@ function CurrentTray({
 
   return (
     <Animated.View style={[styles.tray, { opacity }]}>
-      {issue ? <Text accessibilityRole="alert" style={styles.chipTextIdle}>{issue}</Text> : null}
+      {issue ? <Text accessibilityRole="alert" style={styles.issue}>{issue}</Text> : null}
       {stale && suggestions.length > 0 && (
         <View style={styles.staleRow}>
           <Clock size={icon.s14} color={palette.mute} />
@@ -357,7 +358,7 @@ function CurrentTray({
                   key={c}
                   onPress={() => toggleFilter(c)}
                   hitSlop={6}
-                  style={[styles.chip, active ? styles.chipActive : styles.chipIdle]}
+                  style={({ pressed }) => [styles.chip, active ? styles.chipActive : styles.chipIdle, pressed && pressedLook]}
                 >
                   <Text
                     style={[
@@ -374,7 +375,7 @@ function CurrentTray({
               <Pressable accessibilityRole="button"
                 onPress={clearFilters}
                 hitSlop={6}
-                style={[styles.chip, styles.chipClear]}
+                style={({ pressed }) => [styles.chip, styles.chipClear, pressed && pressedLook]}
               >
                 <Text style={[styles.chipText, styles.chipClearText]}>Clear</Text>
               </Pressable>
@@ -408,76 +409,22 @@ export async function clearTelegraphSuggestionsCache(threadId: string): Promise<
   await Promise.all(keys.map(key => AsyncStorage.removeItem(key).catch(() => {})));
 }
 
-// census T123/T124: the scheme's palette; a selected filter is ordinary emphasis (teal).
+// census T123/T124: the scheme's palette; a selected filter is ordinary emphasis (ink).
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
-  tray: {
-    paddingHorizontal: space.md,
-    paddingTop: space.sm,
-    paddingBottom: 4,
-    gap: space.sm,
-    borderTopWidth: 1,
-    borderTopColor: p.operational + '22',
-    backgroundColor: p.surface,
-  },
-  staleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    marginBottom: -space.xs,
-  },
-  staleLabel: {
-    ...t.stamp,
-    color: p.mute,
-    textTransform: 'uppercase',
-  },
-  filterSection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  filterScroll: {
-    flex: 1,
-  },
-  filterRow: {
-    gap: space.xs,
-    alignItems: 'center',
-    paddingRight: space.xs,
-  },
-  chip: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 5,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-  },
-  chipIdle: {
-    backgroundColor: 'transparent',
-    borderColor: p.haze,
-  },
-  chipActive: {
-    backgroundColor: p.operational,
-    borderColor: p.operational,
-  },
-  chipClear: {
-    backgroundColor: 'transparent',
-    borderColor: 'transparent',
-    paddingHorizontal: space.xs,
-  },
-  chipText: {
-    ...t.small,
-    fontWeight: '600',
-  },
-  chipTextIdle: {
-    color: p.mute,
-  },
-  chipTextActive: {
-    color: p.operationalOn,
-  },
-  chipClearText: {
-    color: p.operational,
-    fontWeight: '700',
-  },
-  countBadge: {
-    ...t.stamp,
-    color: p.mute,
-  },
+  tray: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 6, gap: 8, backgroundColor: p.surface },
+  issue: { ...say.body, color: p.recvText, paddingHorizontal: 4 },
+  staleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
+  staleLabel: { ...say.small, color: p.mute },
+  filterSection: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  filterScroll: { flex: 1 },
+  filterRow: { gap: 8, alignItems: 'center', paddingRight: 8 },
+  chip: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 15, borderRadius: 19 },
+  chipIdle: { backgroundColor: p.soft },
+  chipActive: { backgroundColor: p.main },
+  chipClear: { paddingHorizontal: 10 },
+  chipText: { ...say.button, fontSize: 14 },
+  chipTextIdle: { color: p.recvText },
+  chipTextActive: { color: p.mainOn },
+  chipClearText: { color: p.recvText, textDecorationLine: 'underline' },
+  countBadge: { ...say.small, color: p.mute, fontVariant: ['tabular-nums'] },
 });

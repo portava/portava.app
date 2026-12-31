@@ -32,6 +32,14 @@ it('the bar on the map is lifted above the keyboard, and says when it is in use'
   act(() => { tree.unmount(); });
 });
 
+it('takes no touch in the empty room below it, where the map has its credit and "Center map on my location"', () => {
+  const tree = drawn(<AskCompassBar onResults={jest.fn()} onClear={jest.fn()} city="Lisbon" bottomInset={34} />);
+  const frame = tree.root.findAllByProps({ testID: 'ask-compass-frame' })[0]!;
+  expect(StyleSheet.flatten(frame.props.style)).toMatchObject({ paddingBottom: 34 });
+  expect(frame.props.pointerEvents).toBe('box-none');
+  act(() => { tree.unmount(); });
+});
+
 it('takes the cursor when "Ask Compass" is chosen elsewhere on the map, once for each time', () => {
   jest.useFakeTimers();
   const bar = (askNow?: number) => <AskCompassBar onResults={jest.fn()} onClear={jest.fn()} city="Lisbon" askNow={askNow} />;

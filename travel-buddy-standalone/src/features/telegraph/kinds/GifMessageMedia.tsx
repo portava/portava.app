@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { Pressable, Text, View, type StyleProp, type ViewStyle, type TextStyle } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle, type TextStyle } from 'react-native';
+import { Pause, Play } from 'lucide-react-native';
+import { say } from '../ui/look.ts';
 import { ContentMedia } from '../../../components/ui/ContentMedia.tsx';
 import { useMediaSurfaceActivity } from '../../../hooks/useMediaSurfaceActivity.ts';
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
@@ -37,13 +39,21 @@ function ScopedGif({url,stillUrl,altText,reduceMotion,dataSaver,style,textStyle}
     {uri && activity.active
       ? <ContentMedia uri={uri} alt={altText ?? 'GIF'} style={style} />
       : <View style={[style,{alignItems:'center',justifyContent:'center'}]}><Text style={textStyle}>{source ? 'GIF paused' : 'GIF unavailable'}</Text></View>}
-    {!playing ? <Text style={textStyle} testID="telegraph-kind-gif-still">
+    {!playing ? <Text style={[textStyle, s.note]} testID="telegraph-kind-gif-still">
       {choice === false ? 'Animation paused' : reduceMotion ? 'Reduced motion is on' : 'Data saver is on'}
     </Text> : null}
     {source ? <Pressable accessibilityRole="button" accessibilityLabel={playing ? 'Pause GIF' : 'Play GIF'}
-      disabled={!activity.active} style={{minHeight:44,justifyContent:'center'}}
+      disabled={!activity.active} style={s.play}
       onPress={()=>{if(activity.isCurrent()) setChoice(!playing);}}>
-      <Text style={textStyle}>{playing ? 'Pause GIF' : 'Play GIF'}</Text>
+      {playing ? <Pause size={16} strokeWidth={2.4} color="#fff" fill="#fff" /> : <Play size={16} strokeWidth={2.4} color="#fff" fill="#fff" />}
+      <Text style={s.playText}>{playing ? 'Pause GIF' : 'Play GIF'}</Text>
     </Pressable> : null}
   </View>;
 }
+
+/** The control lies on the picture, on its own dark ground: a GIF can be any colour. */
+const s = StyleSheet.create({
+  note: { paddingHorizontal: 14, paddingTop: 10 },
+  play: { position: 'absolute', left: 10, top: 10, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 15, borderRadius: 22, backgroundColor: 'rgba(12,12,14,0.72)' },
+  playText: { ...say.button, fontSize: 14, color: '#fff' },
+});

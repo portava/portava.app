@@ -11,6 +11,9 @@
  *   - Filter state is owned here; the GridFilterBar controls it.
  *   - Pagination: loadMore is called from MasonryGrid's onScroll near-bottom.
  *
+ * The All view also weaves in what is on in the viewer's city (useRoamWeave): events and hidden gems, about one tile in
+ * four. The other filters stay pure. Without a post, those are the page.
+ *
  * Pull-to-refresh: RefreshControl wired through MasonryGrid.
  *
  * Scroll restoration:
@@ -29,35 +32,44 @@ import React, {
   useCallback,
   useLayoutEffect,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 import {
   View,
-  Pressable,
+  ScrollView,
   Text,
   StyleSheet,
+  useWindowDimensions,
 } from 'react-native';
 import { router } from 'expo-router';
-import { Film, WifiOff } from 'lucide-react-native';
-import { MasonryGrid, MasonryGridSkeleton, type MasonryGridHandle } from './MasonryGrid.tsx';
+import { RefreshCw, RotateCw, WifiOff } from 'lucide-react-native';
+import { MasonryGrid, MasonryGridSkeleton, type GridExtra, type MasonryGridHandle } from './MasonryGrid.tsx';
+import { RoamExtraTile, extraTileHeight } from './RoamExtraTile.tsx';
+import { RoamNowLine } from './RoamNowLine.tsx';
+import { placeExtras } from './roamWeave.ts';
+import { useRoamWeave } from './useRoamWeave.ts';
 import { GridFilterBar } from './GridFilterBar.tsx';
-import { EmptyState } from '../ui/EmptyState.tsx';
+import { RoamMessage } from './RoamMessage.tsx'; import { RoundButton } from '../auth/RoundButton.tsx';
 import { useGridFeed } from '../../hooks/useGridFeed.ts';
 import { useMediaStore } from '../../stores/mediaStore.ts';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { captureGridAudience, setViewerContext } from '../../lib/viewerContext.ts';
 import type { MediaGridItem, GridFilter } from '../../types/media.ts';
+import { brand } from '../../theme/brand.ts';
 import { color, typography } from '../../theme/tokens.ts';
+import { useLayoverAwareBottomInset } from '../../hooks/useBottomInset.ts';
 
 // ── GridFeed ──────────────────────────────────────────────────────────────────
 
-export function GridFeed() {
+/** `gems`: the Gems page is switched on, so its gems may stand between the posts. */
+export function GridFeed({ gems = false }: { gems?: boolean }) {
   const scope = usePrivateSurfaceKey();
-  return <GridForViewer key={scope} />;
+  return <GridForViewer key={scope} gems={gems} />;
 }
 
-function GridForViewer() {
+function GridForViewer({ gems }: { gems: boolean }) {
   const [current] = useState(captureGridAudience);
   const { getModeState, setModeState } = useMediaStore();
 
@@ -71,6 +83,35 @@ function GridForViewer() {
     loadMore,
     continuePage,
   } = useGridFeed();
+
+  // ── What else is on in the city (All only) ──────────────────────────────────
+  // Every other filter is what its name says: posts, and nothing between them.
+  const all = filter === 'all', { fontScale } = useWindowDimensions();
+  const weave = useRoamWeave({ wanted: all, gems });
+  const { extras: found, refresh: refreshWeave, now } = weave;
+  // What arrives while somebody reads further down would push the tile under their thumb away: it waits until they are
+  // back at the top. What has to go, goes at once.
+  const reading = useRef(false), latest = useRef(found);
+  const [laid, setLaid] = useState(found);
+  useLayoutEffect(() => {
+    latest.current = found;
+    if (!reading.current) setLaid(found);
+  }, [found]);
+  const complete = !continuePage && !error;
+  const extras = useMemo((): GridExtra[] => {
+    if (!all) return [];
+    const there = new Map(found.map((extra) => [extra.key, extra]));
+    const shown = laid.flatMap((extra) => there.get(extra.key) ?? []);
+    return placeExtras(shown, items.length, complete).map(({ before, extra }) => ({
+      key: extra.key, before,
+      height: (width) => extraTileHeight(extra, width, fontScale),
+      render: (width, height, near) => <RoamExtraTile extra={extra} width={width} height={height} fontScale={fontScale} now={now} near={near} />,
+    }));
+  }, [all, found, laid, items.length, complete, fontScale, now]);
+  // The first posts wait a moment for the rest of the city, so that no tile is pushed away right after it was drawn.
+  const [opened, setOpened] = useState(false);
+  const waiting = all && !error && !opened && !weave.settled;
+  useLayoutEffect(() => { if (items.length > 0 && !waiting) setOpened(true); }, [items.length, waiting]);
 
   // ── Pull-to-refresh ─────────────────────────────────────────────────────────
   const [refreshing, setRefreshing] = useState(false);
@@ -92,14 +133,16 @@ function GridForViewer() {
     cancelRestore();
     hasRestored.current = true;
     setModeState('grid', { scrollOffset: 0 });
+    reading.current = false;
     masonryRef.current?.scrollToOffset(0);
     setRefreshing(true);
+    refreshWeave();
     try {
       await loadFeed();
     } finally {
       setRefreshing(false);
     }
-  }, [cancelRestore, loadFeed, setModeState]);
+  }, [cancelRestore, loadFeed, refreshWeave, setModeState]);
 
   // ── Initial load ────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -108,8 +151,9 @@ function GridForViewer() {
 
   // ── Scroll restoration ──────────────────────────────────────────────────────
 
+  // While the first posts still wait there is no grid that could be moved.
   useEffect(() => {
-    if (items.length > 0 && !hasRestored.current) {
+    if (items.length > 0 && !waiting && !hasRestored.current) {
       hasRestored.current = true;
       const savedOffset = getModeState('grid').scrollOffset;
       if (savedOffset > 0) {
@@ -119,12 +163,14 @@ function GridForViewer() {
         }, 60);
       }
     }
-  }, [items.length, getModeState]);
+  }, [items.length, waiting, getModeState]);
 
   const handleScrollOffsetChange = useCallback(
     (offset: number) => {
       if (!current()) return;
       cancelRestore();
+      reading.current = offset > 8;
+      if (!reading.current) setLaid(latest.current);
       setModeState('grid', { scrollOffset: offset });
     },
     [cancelRestore, setModeState, current],
@@ -164,6 +210,8 @@ function GridForViewer() {
     (f: GridFilter, coords?: { lat: number; lng: number }) => {
       cancelRestore();
       hasRestored.current = false;
+      reading.current = false;
+      setLaid(latest.current);
       setModeState('grid', { scrollOffset: 0 });
       setFilter(f, coords);
     },
@@ -178,10 +226,17 @@ function GridForViewer() {
 
   // ── States ──────────────────────────────────────────────────────────────────
 
-  if (loading && items.length === 0) {
+  const top = (
+    <>
+      <GridFilterBar selectedFilter={filter} onFilterChange={handleFilterChange} />
+      {all && weave.words ? <RoamNowLine {...weave.words} /> : null}
+    </>
+  );
+
+  if ((loading && items.length === 0) || waiting) {
     return (
       <View style={styles.container}>
-        <GridFilterBar selectedFilter={filter} onFilterChange={handleFilterChange} />
+        {top}
         <MasonryGridSkeleton />
       </View>
     );
@@ -191,22 +246,22 @@ function GridForViewer() {
     const isNetworkError = error.toLowerCase().includes('network');
     return (
       <View style={styles.container}>
-        <GridFilterBar selectedFilter={filter} onFilterChange={handleFilterChange} />
-        <View style={styles.center}>
-          <EmptyState
-            icon={isNetworkError ? WifiOff : Film}
+        {top}
+        <GridMessage>
+          <RoamMessage ground="paper"
+            missing={isNetworkError ? WifiOff : RefreshCw}
             title={isNetworkError ? 'No connection' : "Couldn\u2019t load feed"}
-            description={isNetworkError
+            line={isNetworkError
               ? 'Check your connection and try again.'
               : 'Something went wrong on our end.'}
-            primaryAction={{ label: 'Try again', onPress: handlePageAction, fill: '#C43B23' /* census-media §31.13: onInk on it reads 4.99:1, on `signal` 3.14:1 */ }}
+            action={{ label: 'Try again', onPress: handlePageAction, icon: RotateCw }}
           />
-        </View>
+        </GridMessage>
       </View>
     );
   }
 
-  if (!loading && items.length === 0) {
+  if (!loading && items.length === 0 && extras.length === 0) {
     const emptyMessages: Record<GridFilter, { title: string; sub: string }> = {
       all:       { title: 'Nothing here yet', sub: 'Be the first to post something.' },
       videos:    { title: 'No videos yet', sub: 'Videos will appear here.' },
@@ -218,17 +273,16 @@ function GridForViewer() {
     const msg = emptyMessages[filter];
     return (
       <View style={styles.container}>
-        <GridFilterBar selectedFilter={filter} onFilterChange={handleFilterChange} />
-        <View style={styles.center}>
+        {top}
+        <GridMessage>
           {continuePage ? (
-            <EmptyState
-              icon={Film}
+            <RoamMessage ground="paper"
               title="No matches in this batch"
-              description="Check the next posts for this filter."
-              primaryAction={{ label: 'Show more posts', onPress: handlePageAction, fill: '#C43B23' }}
+              line="Check the next posts for this filter."
+              action={{ label: 'Show more posts', onPress: handlePageAction }}
             />
-          ) : <EmptyState icon={Film} title={msg.title} description={msg.sub} />}
-        </View>
+          ) : <RoamMessage ground="paper" title={msg.title} line={msg.sub} />}
+        </GridMessage>
       </View>
     );
   }
@@ -242,10 +296,11 @@ function GridForViewer() {
 
   return (
     <View style={styles.container}>
-      <GridFilterBar selectedFilter={filter} onFilterChange={handleFilterChange} />
+      {top}
       <MasonryGrid
         ref={masonryRef}
         items={items}
+        extras={extras}
         restoreOffset={getModeState('grid').scrollOffset}
         loading={loading}
         refreshing={refreshing}
@@ -256,23 +311,27 @@ function GridForViewer() {
             {error ? <Text accessibilityLiveRegion="polite" style={styles.notice}>
               {continuePage ? 'Couldn’t load more posts.' : 'Refresh posts to continue.'}
             </Text> : null}
-            <Pressable
-              accessibilityRole="button"
+            <RoundButton
+              title={pageLabel} look="ink"
               accessibilityLabel={pageLabel}
               accessibilityState={{ busy: loading, disabled: loading }}
               disabled={loading}
               style={styles.more}
               onPress={handlePageAction}
-            >
-              <Text style={styles.moreLabel}>{pageLabel}</Text>
-            </Pressable>
+            />
           </View>
-        ) : null}
+        ) : items.length === 0 ? <Text style={styles.first}>No posts yet. Be the first to post something.</Text> : null}
         onTilePress={handleTilePress}
         onScrollOffsetChange={handleScrollOffsetChange}
       />
     </View>
   );
+}
+
+/** In the middle of the page, above the tab bar. With large text it scrolls. */
+function GridMessage({ children }: { children: React.ReactNode }) {
+  const bottomInset = useLayoverAwareBottomInset();
+  return <ScrollView alwaysBounceVertical={false} contentContainerStyle={[styles.center, { paddingBottom: bottomInset + 12 }]}>{children}</ScrollView>;
 }
 
 // ── Styles ────────────────────────────────────────────────────────────────────
@@ -282,12 +341,12 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: color.paper,
   },
-  more: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  moreLabel: { ...typography.button, color: color.ink, textAlign: 'center' },
+  more: { marginHorizontal: 16, marginVertical: 12 },
+  first: { fontSize: 17, lineHeight: 24, letterSpacing: -0.25, color: brand.secondary, paddingHorizontal: 16, paddingVertical: 14, paddingRight: 88 },
   notice: { ...typography.body, color: color.ink, textAlign: 'center' },
   center: {
-    flex: 1,
-    alignItems: 'center',
+    flexGrow: 1,
     justifyContent: 'center',
+    paddingTop: 20,
   },
 });

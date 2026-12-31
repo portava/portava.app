@@ -95,7 +95,7 @@ describe('the availability editor', () => {
     expect(screen.queryByText('No weekly availability set yet.')).toBeNull();
 
     read.mockImplementation(async () => week({ fri: ['evening'] }, { openToMeet: true }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(isFree('Fri evening')).toBe(true));
     await fireEvent.press(cell('Sat morning'));
     await fireEvent.press(screen.getByText('Save'));
@@ -160,7 +160,7 @@ describe('another person on the same phone', () => {
     read.mockReturnValue(ben.promise);
     await signIn('ben');
     expect(screen.queryByText('Weekly rhythm')).toBeNull();
-    expect(screen.queryByText('Open to meet — shown on your Passport.')).toBeNull();
+    expect(screen.queryByText('Open to meet, shown on your Passport.')).toBeNull();
     expect(screen.getByLabelText(LOADING)).toBeTruthy();
 
     await act(async () => { ben.give(week({ mon: ['late'] })); });

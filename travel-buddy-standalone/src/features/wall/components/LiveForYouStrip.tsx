@@ -12,7 +12,8 @@
 import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { Radio, ChevronRight, MapPin } from 'lucide-react-native';
-import { color, space, radius, type as t, icon } from '../../../theme/tokens.ts';
+import { color, space, icon } from '../../../theme/tokens.ts';
+import { webName } from '../../../lib/spokenOnWeb.ts';
 import { trackLiveOpen, trackLiveShown } from '../services/wallAnalytics.ts';
 import { HideCardMenu } from '../../../components/compass/HideCardMenu.tsx';
 import { fromFeedback } from '../../../services/hiddenChoices.ts';
@@ -73,7 +74,6 @@ export function LiveForYouStrip({
     <View style={s.container} testID="wall-live-strip">
       <View style={s.head}>
         <View style={s.headLeft} accessible accessibilityRole="header">
-          <Radio size={icon.s16} color={color.signal} />
           <Text style={s.headTitle}>Live for you</Text>
         </View>
         <Pressable
@@ -85,7 +85,7 @@ export function LiveForYouStrip({
         >
           <View style={s.seeLive}>
             <Text style={s.seeLiveText}>See Live</Text>
-            <ChevronRight size={icon.s14} color={color.mute} />
+            <ChevronRight size={icon.s18} strokeWidth={2.4} color={color.ink} />
           </View>
         </Pressable>
       </View>
@@ -100,7 +100,7 @@ export function LiveForYouStrip({
           <View key={item.id} style={s.card}>
           <Pressable
             testID={`wall-live-item-${item.id}`}
-            style={s.cardBody}
+            style={({ pressed }) => [s.cardBody, pressed && s.pressed]}
             onPress={() => {
               trackLiveOpen(item);
               if (item.action) void runWallAction(item.action, liveActionCarrier(item), actionOptions);
@@ -121,7 +121,9 @@ export function LiveForYouStrip({
             accessibilityLabel={`${
               item.promotionLabel ? `${item.promotionLabel}. ` : ''
             }${item.label}. ${stateLabel(item)}. ${idx + 1} of ${bounded.length}`}
-            accessibilityHint="Opens this live item" accessibilityValue={spokenValue(item.subject?.name)}
+            accessibilityHint="Opens this live item" accessibilityValue={spokenValue(item.subject?.name)} {...webName(`${
+              item.promotionLabel ? `${item.promotionLabel}. ` : ''
+            }${item.label}. ${stateLabel(item)}. ${idx + 1} of ${bounded.length}`, item.subject?.name)}
           >
             {item.promotionLabel ? (
               // §37 label half. The separation half already happened on the
@@ -137,27 +139,31 @@ export function LiveForYouStrip({
                 {item.promotionLabel}
               </Text>
             ) : null}
-            <Text
-              style={[s.cardState, s.besideMenu]}
-              numberOfLines={1}
-              importantForAccessibility="no"
-              testID={`wall-live-state-${item.id}`}
-            >
-              {stateLabel(item)}
-            </Text>
-            <Text style={s.cardLabel} numberOfLines={2} importantForAccessibility="no">
+            <View style={[s.stateRow, s.besideMenu]}>
+              {/* Only what is seen right now has the mark of a live signal. The word beside it says the same. */}
+              {stateLabel(item) === 'Live now' ? <Radio size={icon.s18} strokeWidth={2.4} color={color.signal} /> : null}
+              <Text
+                style={s.cardState}
+                numberOfLines={1}
+                importantForAccessibility="no"
+                testID={`wall-live-state-${item.id}`}
+              >
+                {stateLabel(item)}
+              </Text>
+            </View>
+            <Text style={s.cardLabel} numberOfLines={3} importantForAccessibility="no">
               {item.label}
             </Text>
             {item.subject ? (
               <View style={s.cardPlace} importantForAccessibility="no-hide-descendants">
-                <MapPin size={icon.s14} color={color.mute} />
+                <MapPin size={icon.s16} strokeWidth={2.2} color={color.onInk} />
                 <Text style={s.cardPlaceText} numberOfLines={1}>
                   {item.subject.name}
                 </Text>
               </View>
             ) : null}
           </Pressable>
-          <HideCardMenu card={fromFeedback(item.feedback)} label={`Hide or mute from ${item.label}`} style={s.menu} />
+          <HideCardMenu card={fromFeedback(item.feedback)} label={`Hide or mute from ${item.label}`} style={s.menu} tint={color.onInk} />
           </View>
         ))}
       </ScrollView>
@@ -174,33 +180,26 @@ const s = StyleSheet.create({
     paddingHorizontal: space.lg,
     marginBottom: space.sm,
   },
-  headLeft: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  headTitle: { ...t.stamp, color: color.ink },
-  seeLive: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  seeLiveText: { ...t.small, color: color.mute, fontWeight: '700' },
-  scroll: { paddingHorizontal: space.lg, gap: space.md },
-  card: {
-    width: 168,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  cardBody: { flexGrow: 1, padding: space.md, gap: space.xs },
-  menu: { position: 'absolute', top: 0, right: 0 },
+  headLeft: { flexShrink: 1 },
+  headTitle: { fontSize: 25, lineHeight: 30, fontWeight: '800', letterSpacing: -0.9, color: color.ink },
+  seeLive: { flexDirection: 'row', alignItems: 'center', gap: 3, minHeight: 44 },
+  seeLiveText: { fontSize: 16, lineHeight: 21, letterSpacing: -0.25, color: color.ink, fontWeight: '700' },
+  scroll: { paddingHorizontal: space.lg, gap: space.sm },
+  card: { width: 216, minHeight: 148, backgroundColor: color.ink, borderRadius: space.xl },
+  cardBody: { flexGrow: 1, padding: space.lg, gap: space.sm },
+  pressed: { opacity: 0.85 },
+  menu: { position: 'absolute', top: space.xs, right: space.xs },
   besideMenu: { paddingRight: space.xxl }, // the menu stands in this corner
-  // §36 contrast. `signal` (#FF4D2E) is 3.31:1 on the card's white ground and
-  // `signalDim` only 4.26:1 — neither clears WCAG AA (4.5:1) for 11px text, and
-  // t.stamp is far below the large-text threshold. This is the ONE word on the
-  // card that says whether a state is live, scheduled or out of date, so it has
-  // to be readable: `deep` (teal-ink) is 11.80:1. Nothing is lost — §36 already
-  // forbids conveying live state by colour alone, and the word itself carries it.
-  cardState: { ...t.stamp, color: color.deep },
-  // `mute` on paperRaised, the same pairing the contrast suite pins for
-  // secondary text. Deliberately NOT the accent: a sponsored card must not
-  // be the most eye-catching thing in the strip (§35/§37).
-  cardPromotion: { ...t.stamp, color: color.mute },
-  cardLabel: { ...t.small, color: color.ink, fontWeight: '700' },
-  cardPlace: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: 2 },
-  cardPlaceText: { ...t.small, color: color.mute, flexShrink: 1 },
+  stateRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 24 },
+  // §36 contrast. This is the ONE word on the card that says whether a state is
+  // live, scheduled or out of date, so it has to be readable: near-white on ink.
+  // `signal` marks the live signal beside it and never the word itself. §36
+  // forbids conveying live state by colour alone, and the word carries it.
+  cardState: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.15, color: color.onInk, flexShrink: 1 },
+  // Quieter than the state word, still legible on ink, and deliberately NOT the accent: a sponsored
+  // card must not be the most eye-catching thing in the strip (§35/§37).
+  cardPromotion: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.15, color: color.onInkMute },
+  cardLabel: { fontSize: 20, lineHeight: 25, letterSpacing: -0.6, color: color.onInk, fontWeight: '800' },
+  cardPlace: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: 'auto' },
+  cardPlaceText: { fontSize: 15, lineHeight: 20, letterSpacing: -0.15, color: color.onInkMute, flexShrink: 1 },
 });

@@ -171,7 +171,7 @@ describe('§6.2 typed renderers', () => {
     await render(
       <TypedMessageRenderer msgType="safety" body={env('SAFETY', { kind: 'need_help', label: 'At the station' })} mine={false} />,
     );
-    expect(screen.getByText('NEEDS HELP')).toBeTruthy();
+    expect(screen.getByText('Needs help')).toBeTruthy();
     expect(screen.getByText('At the station')).toBeTruthy();
   });
 
@@ -179,7 +179,7 @@ describe('§6.2 typed renderers', () => {
     const assets = Array.from({ length: 6 }, (_, i) => ({ url: `https://x/${i}.jpg`, mediaType: 'image' }));
     await render(<TypedMessageRenderer msgType="media_album" body={env('MEDIA_ALBUM', { assets })} mine={false} />);
     expect(screen.getByTestId('telegraph-kind-album')).toBeTruthy();
-    expect(screen.getByText('ALBUM · 6')).toBeTruthy();
+    expect(screen.getByText('Album · 6')).toBeTruthy();
     expect(screen.getByText('+2 more')).toBeTruthy();
   });
 

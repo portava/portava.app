@@ -17,9 +17,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   View,
   FlatList,
-  Pressable,
   Image,
-  Text,
   ActivityIndicator,
   StyleSheet,
   useWindowDimensions,
@@ -28,7 +26,7 @@ import {
 import { captureObservedOwnerSnapshot } from '../../services/observedOwnerSnapshot.ts';
 import { getCurrentGps } from '../../services/location.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, space, type as t } from '../../theme/tokens.ts';
+import { color } from '../../theme/tokens.ts';
 import { getOverlayHeaderTotalHeight } from '../ui/AppHeader.tsx';
 import { useMediaStore, type GeoAreaMode, type GemCategory } from '../../stores/mediaStore.ts';
 import { useGemsFeed, type GemsFeedItem } from '../../hooks/useGemsFeed.ts';
@@ -45,8 +43,12 @@ import { showAlert } from '../../lib/showAlert.ts';
 import { CONNECTED_INSTEAD, followUser, unfollowUser } from '../../services/follows.ts';
 import { shareGemToTelegraph } from '../../services/hiddenGems.ts';
 import { ThreadPickerSheet } from '../ThreadPickerSheet.tsx';
+import { MapPin, RefreshCw, RotateCw } from 'lucide-react-native';
+import { RoundButton } from '../auth/RoundButton.tsx';
+import { BAR_GAP, roamBars } from './roamBars.ts';
+import { RoamMessage } from './RoamMessage.tsx';
 import { GemsFilterBar } from './GemsFilterBar.tsx';
-import { GemsItemOverlay } from './GemsItemOverlay.tsx';
+import { GemsItemOverlay } from './GemsItemOverlay.tsx'; import { useHeldByText } from './useHeldByText.ts';
 import { MediaCommentSheet } from './MediaCommentSheet.tsx';
 import { MediaMoreMenu } from './MediaMoreMenu.tsx'; import { isHiddenCard, useHiddenChoices, type HideableCard } from '../../services/hiddenChoices.ts';
 import { WhyThisSheet } from './WhyThisSheet.tsx';
@@ -69,6 +71,8 @@ export interface GemsFeedProps {
   nearMeEnabled?: boolean;
   /** Callbacks for item actions */
   onViewPlace?: (item: GemsFeedItem) => void;
+  /** The shade under the header of the page. It lies on the pictures and under the filters, which it dimmed. */
+  topShade?: React.ReactNode;
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -80,10 +84,17 @@ export function GemsFeed(props: GemsFeedProps) {
 
 function GemsFeedForViewer({
   nearMeEnabled = true,
-  onViewPlace,
+  onViewPlace, topShade,
 }: GemsFeedProps) {
-  const { height: screenHeight, width: screenWidth } = useWindowDimensions();
+  const { height: screenHeight, width: windowWidth, fontScale } = useWindowDimensions();
+  // Beside the menu of a wide window the feed is a column, narrower than the window.
+  const [columnWidth, setColumnWidth] = useState<number | null>(null);
+  const screenWidth = columnWidth ?? windowWidth;
   const insets = useSafeAreaInsets();
+  /** Below the overlay header and the mode selector: where the filter bar begins. */
+  const barsTop = getOverlayHeaderTotalHeight(insets.top) + 4 + roamBars(fontScale).mode + BAR_GAP;
+  const [filtersTall, setFiltersTall] = useState(FILTER_BAR_HEIGHT);
+  const list = useRef<FlatList<GemsFeedItem>>(null), [at, setAt] = useState(0), { held, onTextTouch } = useHeldByText(list, screenHeight * at);
   const { getGemsModeState, setGemsModeState } = useMediaStore();
   const session = useSession();
   const currentUserId = session?.userId ?? undefined;
@@ -218,7 +229,7 @@ function GemsFeedForViewer({
   const onViewableItemsChanged = useCallback(({ viewableItems }: any) => {
     const first = viewableItems[0];
     if (owner?.isCurrent() && first) {
-      setGemsModeState({ activeItemId: first.item.id });
+      setGemsModeState({ activeItemId: first.item.id }); setAt(first.index ?? 0);
     }
   }, [owner, setGemsModeState]);
 
@@ -253,85 +264,70 @@ function GemsFeedForViewer({
           isSaved={saveHook.isSaved(item.id)}
           onShare={handleShare}
           onMore={handleMore}
+          barsEnd={barsTop + filtersTall} onTextTouch={onTextTouch}
         />
       </View>
     );
-  }, [screenWidth, screenHeight, onViewPlace, handleFollow, followed, openCreator, handleSave, handleShare, handleMore, saveHook.isSaved]);
+  }, [screenWidth, screenHeight, onViewPlace, handleFollow, followed, openCreator, handleSave, handleShare, handleMore, saveHook.isSaved, barsTop, filtersTall, onTextTouch]);
 
   const keyExtractor = useCallback((item: GemsFeedItem) => item.id, []);
 
   const showAction = !loading && !loadingMore && errorKind !== 'unauthenticated'
     && (!!error || (hasMore && (manual || items.length === 0)));
   const actionLabel = errorKind === 'refresh' ? 'Refresh Gems' : error ? 'Retry' : 'Show more Gems';
-  const renderAction = useCallback(() => showAction ? (
-    <Pressable accessibilityRole="button" accessibilityLabel={actionLabel}
-      onPress={hasMore ? loadMore : refresh} style={styles.next}>
-      <Text style={styles.emptyTitle}>{actionLabel}</Text>
-    </Pressable>
-  ) : null, [showAction, actionLabel, hasMore, loadMore, refresh]);
+  const pageAction = useMemo(() => showAction
+    ? { label: actionLabel, onPress: () => { void (hasMore ? loadMore : refresh)(); }, icon: error ? RotateCw : undefined } : undefined,
+  [showAction, actionLabel, hasMore, loadMore, refresh, error]);
 
   const renderFooter = useCallback(() => {
     if (!items.length || (!loadingMore && !showAction)) return null;
     return (
       <View style={[styles.footerLoader, { width: screenWidth, height: screenHeight }]}>
-        {loadingMore ? <ActivityIndicator size="large" color={color.onInk} /> : renderAction()}
+        {loadingMore ? <ActivityIndicator size="large" color={color.onInk} />
+          : pageAction ? <RoundButton title={pageAction.label} icon={pageAction.icon} iconFirst accessibilityLabel={pageAction.label} onPress={pageAction.onPress} /> : null}
       </View>
     );
-  }, [items.length, loadingMore, showAction, renderAction, screenWidth, screenHeight]);
+  }, [items.length, loadingMore, showAction, pageAction, screenWidth, screenHeight]);
 
   // ── Empty / error states ──────────────────────────────────────────────────
   const renderEmpty = useCallback(() => {
     if (loading) return null;
     return (
-      <View style={[styles.emptyState, { width: screenWidth, height: screenHeight }]}>
-        {loadingMore || area.missing === 'loading' ? <ActivityIndicator size="large" color={color.onInk} /> : area.missing ? (
-          <>
-            <Text style={styles.emptyTitle}>{MISSING[area.missing].title}</Text>
-            <Text style={styles.emptyBody}>{MISSING[area.missing].body}</Text>
-            {area.missing === 'city' ? null : (
-              <Pressable accessibilityRole="button" style={styles.next} onPress={area.missing === 'trip' ? () => router.push('/trip/new') : area.retry}>
-                <Text style={styles.emptyTitle}>{area.missing === 'trip' ? 'Plan a trip' : 'Try again'}</Text>
-              </Pressable>
-            )}
-          </>
+      <View style={[styles.emptyState, { width: screenWidth, minHeight: screenHeight, paddingTop: barsTop + filtersTall, paddingBottom: insets.bottom + 88 }]}>
+        {loadingMore || area.missing === 'loading' ? <RoamMessage compact loading="Loading gems" /> : area.missing ? (
+          <RoamMessage compact missing={area.missing === 'trips_unread' ? RefreshCw : MapPin}
+            title={MISSING[area.missing].title} line={MISSING[area.missing].body}
+            action={area.missing === 'city' ? pageAction : area.missing === 'trip'
+              ? { label: 'Plan a trip', onPress: () => router.push('/trip/new') } : { label: 'Try again', onPress: area.retry, icon: RotateCw }} />
         ) : error ? (
-          <>
-            {/* Never render the server's own message. It is diagnostic text —
-                the gems tab used to explain itself to users with "Missing or
-                malformed Authorization header", which is both meaningless to
-                them and an internals leak. */}
-            <Text style={styles.emptyTitle}>
-              {errorKind === 'unauthenticated' ? 'Sign in to see hidden gems' : "Couldn't load gems"}
-            </Text>
-            <Text style={styles.emptyBody}>
-              {errorKind === 'unauthenticated'
-                ? 'Gems are shared by travellers you can follow once you have an account.'
-                : 'Try loading this page again.'}
-            </Text>
-          </>
-        ) : hasMore ? <Text style={styles.emptyTitle}>No Gems in this batch</Text> : (
-          <>
-            <Text style={styles.emptyTitle}>No gems here yet</Text>
-            <Text style={styles.emptyBody}>
-              Try a different area or category.
-            </Text>
-          </>
+          // Never render the server's own message. It is diagnostic text —
+          // the gems tab used to explain itself to users with "Missing or
+          // malformed Authorization header", which is both meaningless to
+          // them and an internals leak.
+          <RoamMessage compact missing={errorKind === 'unauthenticated' ? undefined : RefreshCw}
+            title={errorKind === 'unauthenticated' ? 'Sign in to see hidden gems' : "Couldn't load gems"}
+            line={errorKind === 'unauthenticated'
+              ? 'Gems are shared by travelers you can follow once you have an account.'
+              : 'Try loading this page again.'}
+            action={pageAction} />
+        ) : hasMore ? <RoamMessage compact title="No Gems in this batch" action={pageAction} /> : (
+          <RoamMessage compact title="No gems here yet" line="Try a different area or category." action={pageAction} />
         )}
-        {renderAction()}
       </View>
     );
-  }, [loading, loadingMore, hasMore, error, errorKind, renderAction, screenWidth, screenHeight, area.missing, area.retry]);
+  }, [loading, loadingMore, hasMore, error, errorKind, pageAction, screenWidth, screenHeight, barsTop, filtersTall, insets.bottom, area.missing, area.retry]);
 
   // ── Layout ────────────────────────────────────────────────────────────────
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={event => setColumnWidth(event.nativeEvent.layout.width)}>
       {/* Full-screen paging list */}
       {loading && items.length === 0 ? (
-        <View style={styles.initialLoader}>
-          <ActivityIndicator size="large" color={color.onInk} />
+        <View style={[styles.initialLoader, { paddingTop: barsTop + filtersTall, paddingBottom: insets.bottom + 88 }]}>
+          <RoamMessage compact loading="Loading gems" />
         </View>
       ) : (
         <FlatList
+          ref={list} scrollEnabled={!held}
           data={items}
           renderItem={renderItem}
           keyExtractor={keyExtractor}
@@ -360,9 +356,11 @@ function GemsFeedForViewer({
         />
       )}
 
+      {topShade}
       {/* Filter bar — floats above the list, cleared below the overlay header + mode selector */}
       <View
-        style={[styles.filterBarWrapper, { top: getOverlayHeaderTotalHeight(insets.top) + 4 + MODE_SELECTOR_HEIGHT + FILTER_BAR_GAP }]}
+        style={[styles.filterBarWrapper, { top: barsTop }]}
+        onLayout={event => setFiltersTall(event.nativeEvent.layout.height)}
         pointerEvents="box-none"
       >
         <GemsFilterBar
@@ -423,12 +421,8 @@ function GemsFeedForViewer({
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-// Must match MediaModeSelector's chip height (media.tsx) so the filter bar never
-// overlaps the mode-selector chips — a hardcoded platform guess drifted out of
-// sync with the real selector geometry and caused visual overlap + swallowed
-// taps on the mode chips underneath it.
-const MODE_SELECTOR_HEIGHT = 44;
-const FILTER_BAR_GAP = 8;
+/** Its two rows of chips, until it is measured: with large text the first row wraps. */
+const FILTER_BAR_HEIGHT = 96;
 
 const styles = StyleSheet.create({
   container: {
@@ -437,7 +431,6 @@ const styles = StyleSheet.create({
   },
   initialLoader: {
     flex: 1,
-    alignItems: 'center',
     justifyContent: 'center',
   },
   imageFallback: {
@@ -454,22 +447,8 @@ const styles = StyleSheet.create({
     backgroundColor: color.ink,
   },
   emptyState: {
-    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: space.xxl,
-    gap: space.sm,
     backgroundColor: color.ink,
-  },
-  next: { minHeight: 48, justifyContent: 'center', paddingHorizontal: space.md, borderRadius: 24, borderColor: color.onInk, borderWidth: 1 },
-  emptyTitle: {
-    ...t.heading,
-    color: color.onInk,
-    textAlign: 'center',
-  },
-  emptyBody: {
-    ...t.body,
-    color: color.onInkMute,
-    textAlign: 'center',
   },
 });
 

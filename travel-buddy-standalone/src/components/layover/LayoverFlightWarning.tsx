@@ -16,11 +16,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { AlertTriangle } from 'lucide-react-native';
 
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
+import { lay, press } from './layoverKit.tsx';
 import type { LayoverOverview } from '../../services/layover.ts';
 import type { CachedLayoverPlan } from '../../lib/layoverPlanCache.ts';
-import { airportHour, flightNews, linkedAgain, type FlightLink, type FlightNews } from '../../features/trips/layover/tripLayoverConnections.ts';
-import { NEW_TIME, type LayoverJourneyState } from '../../features/trips/layover/useLayoverJourney.ts';
+import { airportHour, flightNews, linkedAgain, type FlightLink, type FlightNews, type TripFlight } from '../../features/trips/layover/tripLayoverConnections.ts';
+import { NEW_TIME, type LayoverJourneyState } from '../../features/trips/layover/useLayoverJourney.ts'; import { overviewDisruptionOf } from './layoverDisruptionView.ts'; import { tripHasOldFlight } from './layoverNewFlight.ts';
 
 function announce(text: string): void {
   // A browser says what appears with the role "alert" by itself.
@@ -30,9 +31,11 @@ function announce(text: string): void {
 }
 
 /** What the old time still stands for on the page below. */
-function belowWords(news: FlightNews, counts: { departureTime: string | null }, zone: string | null, countdown: boolean, kept: boolean): string | null {
+function belowWords(news: FlightNews, counts: { departureTime: string | null }, zone: string | null, countdown: boolean, kept: boolean, /** The time below is that of the new flight, and the trip still has the old one. */ rebooked: boolean): string | null {
+  if (rebooked && news.leaves && !news.lands && !kept) return 'Your trip still has the time of your old flight.';
   if (news.later && !news.lands) return null; // it says both times itself, and neither is the old one
   if (kept) return 'The return time below is still from before that.';
+  if (rebooked && news.cancelled) return `A new flight is recorded here. ${countdown ? 'The countdown below runs' : 'This page counts'} to ${airportHour(counts.departureTime, zone)}.`;
   if (news.cancelled || news.missed) return `${countdown ? 'The countdown below still runs' : 'This page still counts'} to ${airportHour(counts.departureTime, zone)}.`;
   return `${countdown && news.leaves && !news.later ? 'The countdown below' : 'This page'} still uses the old time.`;
 }
@@ -59,9 +62,12 @@ export function useFlightWarning({ journey, overview, failure, kept, nowMs, say 
   const running = counts?.departureTime ? Date.parse(counts.departureTime) > nowMs : false;
   const theirs = failure?.reason !== 'gone' && !failure?.accessDenied && (status === undefined || status === 'active' || status === 'returning');
   // While the person's own word about the next flight is on its way to the trip, what the trip still says is no news.
-  const news = j && counts && running && theirs ? flightNews({ arrival: j.arrivalFlight, departure: journey.telling ? null : j.departureFlight }, counts, zone, nowMs, journey.untold) : null;
+  const rebooked = !!j && !!counts && tripHasOldFlight(overviewDisruptionOf(overview?.disruption), j.departureFlight) && Date.parse(counts.departureTime ?? '') !== Date.parse(j.departureFlight?.bestKnownDeparture.at ?? ''); // the person's own word is about another flight then, and the trip has nothing newer
+  const saidWith = (departure: TripFlight | null) => (j && counts && running && theirs ? flightNews({ arrival: j.arrivalFlight, departure }, counts, zone, nowMs, rebooked ? counts.departureTime : journey.untold) : null);
+  const first = saidWith(journey.telling ? null : j?.departureFlight ?? null), found = rebooked && first?.missed ? saidWith(null) : first; // the connection that was missed is the one to the old flight
+  const news = found && rebooked && !found.missed ? { ...found, urgent: false } : found; // the numbers below are the new flight's already
   // The server takes a flight's time over for an active layover, and not from a flight that has left.
-  const link = j && news && !news.cancelled && !news.gone && !news.missed && status !== 'returning' ? linkedAgain(j) : null;
+  const link = j && news && !news.cancelled && !news.gone && !news.missed && status !== 'returning' && !rebooked ? linkedAgain(j) : null; // it would bring back the hour of the old flight
   const mine = result?.by === NEW_TIME ? result : null;
   const saved = mine?.saved === true && link === null;
 
@@ -93,7 +99,7 @@ export function useFlightWarning({ journey, overview, failure, kept, nowMs, say 
   useEffect(() => { if (shown && reading) setOpen(true); }, [shown, reading]);
 
   // ── What is said once ──
-  const below = news && counts && (!failure || kept.returnTime) ? belowWords(news, counts, zone, status === 'active', failure !== null) : null;
+  const below = news && counts && (!failure || kept.returnTime) ? belowWords(news, counts, zone, status === 'active', failure !== null, rebooked) : null;
   const words = news ? [news.said, below].filter(Boolean).join(' ') : null;
   const told = useRef<string | null>(null);
   useEffect(() => {
@@ -139,47 +145,39 @@ interface Props {
 }
 
 function LayoverFlightWarning({ news, below, alert, link, sending, saved, problem, onUse }: Props) {
-  const text = news.urgent ? styles.onUrgent : styles.onCalm;
   return (
     <View style={[styles.card, news.urgent ? styles.urgent : styles.calm]} testID={news.urgent ? 'layover-flight-warning-urgent' : 'layover-flight-warning-calm'}>
       <View style={styles.row}>
-        <AlertTriangle size={20} color={news.urgent ? color.onInk : '#B07000'} />
+        <AlertTriangle size={28} strokeWidth={2.4} color={brand.ink} />
         <View style={styles.words}>
-          <Text style={[styles.said, text]} accessibilityRole={alert ? 'alert' : undefined}>{news.said}</Text>
-          {below ? <Text style={[styles.below, text]}>{below}</Text> : null}
+          <Text style={styles.said} accessibilityRole={alert ? 'alert' : undefined}>{news.said}</Text>
+          {below ? <Text style={styles.below}>{below}</Text> : null}
         </View>
       </View>
       {link ? (
         <Pressable
           accessibilityRole="button" accessibilityLabel={news.use} accessibilityState={{ disabled: sending !== null, busy: sending === NEW_TIME }} testID="layover-flight-warning-use"
-          style={[styles.btn, news.urgent ? styles.btnUrgent : styles.btnCalm]} disabled={sending !== null} onPress={() => onUse(link)}
+          style={press(lay.button)} disabled={sending !== null} onPress={() => onUse(link)}
         >
-          {sending === NEW_TIME ? <ActivityIndicator size="small" color={news.urgent ? color.ink : color.onInk} /> : <Text style={news.urgent ? styles.btnUrgentText : styles.btnCalmText}>{news.use}</Text>}
+          {sending === NEW_TIME ? <ActivityIndicator size="small" color={brand.paper} /> : <Text style={lay.buttonText}>{news.use}</Text>}
         </Pressable>
       ) : saved ? (
         <View style={styles.row} testID="layover-flight-warning-saved">
-          <ActivityIndicator size="small" color={news.urgent ? color.onInk : color.deep} />
-          <Text style={[styles.below, styles.words, text]}>Saved. Reading the new times for this page.</Text>
+          <ActivityIndicator size="small" color={brand.ink} />
+          <Text style={[styles.below, styles.words]}>Saved. Reading the new times for this page.</Text>
         </View>
       ) : null}
-      {problem ? <Text style={[styles.below, text]} accessibilityRole="alert" testID="layover-flight-warning-problem">{problem}</Text> : null}
+      {problem ? <Text style={styles.below} accessibilityRole="alert" testID="layover-flight-warning-problem">{problem}</Text> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card:          { borderRadius: radius.lg, padding: space.lg, gap: space.md, alignSelf: 'stretch' },
-  urgent:        { backgroundColor: color.signalStrong },
-  calm:          { backgroundColor: '#FFF4E5', borderWidth: 1, borderColor: color.warn },
-  row:           { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
-  words:         { flex: 1 },
-  said:          { ...t.bodyStrong },
-  below:         { ...t.small, marginTop: 2 },
-  onUrgent:      { color: color.onInk },
-  onCalm:        { color: color.ink },
-  btn:           { alignSelf: 'flex-start', minHeight: 44, minWidth: 64, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.lg },
-  btnUrgent:     { backgroundColor: color.paperRaised },
-  btnUrgentText: { ...t.bodyStrong, color: color.ink },
-  btnCalm:       { backgroundColor: color.deep },
-  btnCalmText:   { ...t.bodyStrong, color: color.onInk },
+  card:   { borderRadius: corner.card, padding: 20, gap: 16, alignSelf: 'stretch' },
+  urgent: { backgroundColor: brand.orange },
+  calm:   { backgroundColor: brand.tint },
+  row:    { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  words:  { flex: 1 },
+  said:   { fontSize: 20, lineHeight: 25, fontWeight: '800', letterSpacing: -0.5, color: brand.ink },
+  below:  { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.ink, marginTop: 4 },
 });

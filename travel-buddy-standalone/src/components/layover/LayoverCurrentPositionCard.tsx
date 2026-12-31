@@ -1,6 +1,8 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Pressable,Text,View} from 'react-native';
-import {color,space,radius,type as t} from '../../theme/tokens.ts';
+import {Pressable,StyleSheet,Text,View} from 'react-native';
+import {CircleDot,Circle} from 'lucide-react-native';
+import {brand} from '../../theme/brand.ts'; import { webState } from '../../lib/spokenOnWeb.ts';
+import {lay,press} from './layoverKit.tsx';
 import type {LayoverRecommendation} from '../../services/layover.ts';
 import {checkLayoverCurrentPosition,type CurrentPositionPreview} from '../../services/layoverCurrentPosition.ts';
 import {experienceRequestId} from '../../services/layoverExperiencePlans.ts';
@@ -21,10 +23,11 @@ export function LayoverCurrentPositionCard({sessionId,recs,timezone,enabled}:{se
     }catch{if(mine===generation.current)setMessage('The location check was unavailable. Your saved plan has not changed.');}finally{if(mine===generation.current){inFlight.current=false;setBusy(false);}}
   }
   if(!enabled||!candidate)return null;const fresh=preview&&Date.parse(preview.expiresAt)>now;
-  return <View testID="layover-current-position" style={{padding:space.md,gap:space.sm,borderRadius:radius.md,backgroundColor:color.paperRaised}}><Text style={{...t.bodyStrong,color:color.ink}}>Check an experience from here</Text><Text style={{...t.small,color:color.mute}}>Uses your location once to check driving there and returning. This temporary preview does not start or update your saved experience, which still starts at the airport.</Text>
-    {choices.map(c=><Pressable key={c.id} disabled={busy} accessibilityRole="radio" accessibilityState={{selected:c.id===candidate.id}} onPress={()=>setSelected(c.id!)}><Text style={{...t.small,color:c.id===candidate.id?color.deep:color.mute}}>{c.title}</Text></Pressable>)}
-    <Pressable testID="check-from-location" onPress={checkFromLocation} disabled={busy} accessibilityRole="button"><Text style={{...t.bodyStrong,color:color.deep}}>{busy?'Checking your location and routes…':'Check driving from my current location'}</Text></Pressable>
-    {message&&<Text accessibilityRole="alert" style={{...t.small,color:color.mute}}>{message}</Text>}
-    {fresh&&preview?<View testID="current-position-preview"><Text style={{...t.small,color:color.ink}}>{preview.outbound.conservativeMinutes} min there · {preview.activityMinutes} min experience · {preview.returnRoute.conservativeMinutes} min back</Text><Text style={{...t.small,color:color.ink}}>Risk remains {preview.riskBand.toLowerCase()}. Return by {fmtClock(preview.hardReturnBy,timezone)}. Current-location time window: {preview.window.usableMinutes} min.</Text><LayoverActivityTimingNote routing={{activityCommitment:preview.activityCommitment}}/><Text style={{...t.small,color:color.mute}}>Temporary check expires {fmtClock(preview.expiresAt,timezone)}. Recheck after moving.</Text></View>:preview?<Text accessibilityRole="alert" style={{...t.small,color:color.mute}}>This location check expired. Check again before relying on these times.</Text>:null}
+  return <View testID="layover-current-position" style={lay.panel}><Text accessibilityRole="header" style={lay.title}>Check an experience from here</Text><Text style={lay.quiet}>Uses your location once to check driving there and returning. This temporary preview does not start or update your saved experience, which still starts at the airport.</Text>
+    {choices.map(c=><Pressable key={c.id} disabled={busy} accessibilityRole="radio" accessibilityState={{selected:c.id===candidate.id}} {...webState({ selected:c.id===candidate.id }, 'radio')} onPress={()=>setSelected(c.id!)} style={press(lay.head,styles.choice)}>{c.id===candidate.id?<CircleDot size={24} strokeWidth={2.3} color={brand.ink}/>:<Circle size={24} strokeWidth={2} color="#85858D"/>}<Text style={[lay.lead,styles.words]}>{c.title}</Text></Pressable>)}
+    <Pressable testID="check-from-location" onPress={checkFromLocation} disabled={busy} accessibilityRole="button" style={press(lay.button,busy&&lay.off)}><Text style={lay.buttonText}>{busy?'Checking your location and routes…':'Check driving from my current location'}</Text></Pressable>
+    {message&&<Text accessibilityRole="alert" style={lay.quiet}>{message}</Text>}
+    {fresh&&preview?<View testID="current-position-preview" style={lay.inset}><Text style={lay.body}>{preview.outbound.conservativeMinutes} min there · {preview.activityMinutes} min experience · {preview.returnRoute.conservativeMinutes} min back</Text><Text style={lay.body}>Risk remains {preview.riskBand.toLowerCase()}. Return by {fmtClock(preview.hardReturnBy,timezone)}. From where you are, the clock leaves you {preview.window.usableMinutes} min.</Text><LayoverActivityTimingNote routing={{activityCommitment:preview.activityCommitment}}/><Text style={lay.quiet}>Temporary check expires {fmtClock(preview.expiresAt,timezone)}. Recheck after moving.</Text></View>:preview?<Text accessibilityRole="alert" style={lay.quiet}>This location check expired. Check again before relying on these times.</Text>:null}
   </View>;
 }
+const styles=StyleSheet.create({choice:{minHeight:48},words:{flex:1}});

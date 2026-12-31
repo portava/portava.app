@@ -52,6 +52,16 @@ jest.mock('../../../src/services/apiToken', () => ({
   freshToken: jest.fn(async () => 'test-token'),
 }));
 
+// NOTE: intentional stub — the phone's own date and time wheels need a native runtime. What the form hands to each field,
+// and what it does with a day or an hour that is chosen there, is what this file reads.
+type Field = { value: Date | null; onChange: (d: Date) => void; onClear?: () => void; minimumDate?: Date };
+const mockFields: Record<string, Field> = {};
+jest.mock('../../../src/components/DateTimePickerField', () => ({ DatePickerField: (props: Field & { label: string }) => { mockFields[props.label] = props; return null; } }));
+const shown = (label: string) => { const v = mockFields[label].value; return v && `${v.getFullYear()}-${v.getMonth() + 1}-${v.getDate()} ${v.getHours()}:${String(v.getMinutes()).padStart(2, '0')}`; };
+const pick = (label: string, d: Date) => act(async () => { mockFields[label].onChange(d); });
+/** The day and the hour it leaves, as the two fields give them: the day at midnight, the hour on any day. */
+const pickDeparture = async (day: [number, number, number], h: number, min: number) => { await pick('Day it leaves', new Date(day[0], day[1] - 1, day[2])); await pick('Time it leaves', new Date(2020, 0, 1, h, min)); };
+
 // ── Surfaces that must show the RE-READ certification: captured, not rendered ──
 // NOTE: intentional stub — the hero's props are what this file reads.
 jest.mock('../../../src/components/layover/LayoverHero', () => {
@@ -224,7 +234,8 @@ test('1. the disruption card is on the live layover screen, pre-filled with the 
   await mountLive();
   expect(screen.getByTestId('layover-disruption-controls')).toBeTruthy();
   await fireEvent.press(screen.getByTestId('layover-disruption-open-delay'));
-  expect(screen.getByTestId('layover-disruption-new-departure').props.value).toBe('2026-09-08 23:00');
+  expect(shown('Day it leaves')).toBe('2026-9-8 0:00');
+  expect(shown('Time it leaves')).toMatch(/ 23:00$/);
 });
 
 test('2. L149: after a delay report the screen RE-READS the overview, and the hero and map hold the NEW certification', async () => {
@@ -243,7 +254,7 @@ test('2. L149: after a delay report the screen RE-READS the overview, and the he
   const readsBefore = (getLayoverOverview as jest.Mock).mock.calls.length;
 
   await fireEvent.press(screen.getByTestId('layover-disruption-open-delay'));
-  await fireEvent.changeText(screen.getByTestId('layover-disruption-new-departure'), '2026-09-09 01:00');
+  await pickDeparture([2026, 9, 9], 1, 0);
   await fireEvent.press(screen.getByTestId('layover-disruption-send-new-departure'));
 
   await waitFor(() => expect(screen.getByTestId('layover-disruption-recompute')).toBeTruthy());

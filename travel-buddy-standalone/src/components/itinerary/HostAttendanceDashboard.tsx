@@ -5,11 +5,12 @@
  */
 import React, { useState, useEffect, useCallback } from 'react'; import { showAlert } from '../../lib/showAlert.ts';
 import {
-  View, Text, Pressable, ScrollView, StyleSheet,
-  ActivityIndicator, Alert,
+  View, Text, Pressable, ScrollView, StyleSheet, Alert,
 } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
-import { X, Users, CheckCircle2, Clock, XCircle, ChevronDown } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { primaryIdentityText, secondaryIdentityText } from '../../lib/displayIdentity.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { ChevronDown, ChevronUp, ShieldCheck, Users } from 'lucide-react-native';
+import { brand, corner } from '../../theme/brand.ts'; import { avatar } from '../../theme/tokens.ts';
+import { choice, people } from '../ui/formKit.tsx'; import { SheetButton, SheetEnd, SheetHandle, SheetHeader, SheetMessage, SheetSkeleton, sheetLook } from '../ui/SheetParts.tsx';
+import { ARRIVAL, ArrivalMark } from './planForm.tsx'; import { primaryIdentityText, secondaryIdentityText } from '../../lib/displayIdentity.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   getAttendance, overrideAttendance,
   type AttendanceData, type AttendeeStatus, type AttendanceStatus,
@@ -17,15 +18,8 @@ import {
 
 // ── Status config ─────────────────────────────────────────────────────────────
 
-const STATUS_CONFIG: Record<AttendanceStatus, { label: string; color: string; bg: string }> = {
-  not_checked_in: { label: 'Not checked in', color: color.mute,    bg: color.haze },
-  on_the_way:     { label: 'On the way',      color: '#B07000',     bg: '#FFF8E7' },
-  nearby:         { label: 'Nearby',          color: color.deep,    bg: '#E2EDF0' },
-  arrived:        { label: 'Arrived ✓',       color: color.success, bg: '#E3F1EA' },
-  late:           { label: 'Late arrival',    color: '#B07000',     bg: '#FFF8E7' },
-  no_show:        { label: 'No-show',         color: color.signal,  bg: '#FDEAEA' },
-  left:           { label: 'Left',            color: color.mute,    bg: color.haze },
-};
+/** Here somebody else is late, so the words differ from those one reads about oneself. */
+const statusWords = (status: AttendanceStatus) => (status === 'late' ? 'Late arrival' : (ARRIVAL[status] ?? ARRIVAL.not_checked_in).label);
 
 const OVERRIDE_OPTIONS: AttendanceStatus[] = ['arrived', 'late', 'no_show', 'on_the_way', 'left', 'not_checked_in'];
 
@@ -48,12 +42,12 @@ function AttendeeRow({
 }) {
   const [overrideOpen, setOverrideOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const cfg = STATUS_CONFIG[attendee.status as AttendanceStatus] ?? STATUS_CONFIG.not_checked_in;
+  const Arrow = overrideOpen ? ChevronUp : ChevronDown;
 
   const handleOverride = (newStatus: AttendanceStatus) => {
     Alert.alert(
       'Override attendance',
-      `Set ${primaryIdentityText(attendee)} to "${STATUS_CONFIG[newStatus].label}"?`,
+      `Set ${primaryIdentityText(attendee)} to "${statusWords(newStatus)}"?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -65,7 +59,7 @@ function AttendeeRow({
               onOverridden(attendee.userId, newStatus);
               setOverrideOpen(false);
             } catch (e: any) {
-              showAlert('Error', errorCopy(e, 'Override failed'));
+              showAlert('There was a problem', errorCopy(e, 'Override failed'));
             } finally {
               setSubmitting(false);
             }
@@ -76,42 +70,35 @@ function AttendeeRow({
   };
 
   return (
-    <View style={ar.wrap}>
-      <View style={ar.left}>
-        <Text style={ar.name}>{primaryIdentityText(attendee)}</Text>
-        {secondaryIdentityText(attendee) ? <Text style={ar.handle}>{secondaryIdentityText(attendee)}</Text> : null}
-        {attendee.checkedInAt && (
-          <Text style={ar.time}>
-            {new Date(attendee.checkedInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-          </Text>
-        )}
-      </View>
-
-      <View style={ar.right}>
-        <View style={[ar.statusChip, { backgroundColor: cfg.bg }]}>
-          <Text style={[ar.statusText, { color: cfg.color }]}>{cfg.label}</Text>
+    <View style={d.attendee}>
+      <View style={d.attendeeTop}>
+        <View style={people.words}>
+          <Text style={people.name}>{primaryIdentityText(attendee)}</Text>
+          {secondaryIdentityText(attendee) ? <Text style={people.more}>{secondaryIdentityText(attendee)}</Text> : null}
+          <View style={d.arrival}>
+            <ArrivalMark status={attendee.status as AttendanceStatus} label={statusWords(attendee.status as AttendanceStatus)} />
+            {attendee.checkedInAt && (
+              <Text style={people.more}>
+                {new Date(attendee.checkedInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+              </Text>
+            )}
+          </View>
         </View>
-        <Pressable hitSlop={12} accessibilityRole="button" accessibilityLabel={`Attendance options for ${primaryIdentityText(attendee, 'traveler')}`} accessibilityState={{ expanded: overrideOpen }} style={ar.overrideBtn} onPress={() => setOverrideOpen(!overrideOpen)}>
-          <ChevronDown size={13} color={color.mute} />
+        <Pressable accessibilityRole="button" accessibilityLabel={`Attendance options for ${primaryIdentityText(attendee, 'traveler')}`} accessibilityState={{ expanded: overrideOpen }} aria-expanded={overrideOpen} style={({ pressed }) => [d.more, pressed && choice.pressed]} onPress={() => setOverrideOpen(!overrideOpen)}>
+          <Arrow size={21} strokeWidth={2.4} color={brand.ink} />
         </Pressable>
       </View>
 
       {overrideOpen && (
-        <View style={ar.overrideList}>
-          <Text style={ar.overrideHeading}>Override to:</Text>
-          {OVERRIDE_OPTIONS.filter((s) => s !== attendee.status).map((s) => {
-            const c = STATUS_CONFIG[s];
-            return (
-              <Pressable accessibilityRole="button"
-                key={s}
-                style={[ar.overrideOption, { backgroundColor: c.bg }]}
-                onPress={() => handleOverride(s)}
-                disabled={submitting}
-              >
-                <Text style={[ar.overrideOptionText, { color: c.color }]}>{c.label}</Text>
+        <View style={d.override}>
+          <Text style={people.more}>Override to:</Text>
+          <View style={choice.row}>
+            {OVERRIDE_OPTIONS.filter((s) => s !== attendee.status).map((s) => (
+              <Pressable accessibilityRole="button" key={s} style={({ pressed }) => [choice.chip, pressed && choice.pressed]} onPress={() => handleOverride(s)} disabled={submitting}>
+                <Text style={choice.text}>{statusWords(s)}</Text>
               </Pressable>
-            );
-          })}
+            ))}
+          </View>
         </View>
       )}
     </View>
@@ -134,7 +121,7 @@ export function HostAttendanceDashboard({ tripId, visible, onClose }: HostAttend
         setAttendees(result.attendees);
       }
     } catch (e: any) {
-      showAlert('Error', errorCopy(e, 'Could not load attendance'));
+      showAlert('There was a problem', errorCopy(e, 'Could not load attendance'));
     } finally {
       setLoading(false);
     }
@@ -148,7 +135,7 @@ export function HostAttendanceDashboard({ tripId, visible, onClose }: HostAttend
     setAttendees((prev) =>
       prev.map((a) =>
         a.userId === userId
-          ? { ...a, status: newStatus, statusLabel: STATUS_CONFIG[newStatus]?.label ?? newStatus }
+          ? { ...a, status: newStatus, statusLabel: statusWords(newStatus) }
           : a,
       ),
     );
@@ -158,64 +145,50 @@ export function HostAttendanceDashboard({ tripId, visible, onClose }: HostAttend
 
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onClose}>
-      <View style={d.overlay} />
-      <View style={d.sheet}>
-        <View style={d.handle} />
-
-        <View style={d.header}>
-          <Users size={18} color={color.deep} />
-          <Text style={d.headerTitle}>Attendance</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close attendance dashboard" onPress={onClose} hitSlop={12} style={{ marginLeft: 'auto' }}>
-            <X size={20} color={color.mute} />
-          </Pressable>
-        </View>
+      <View style={sheetLook.scrimAround}>
+      <View style={[sheetLook.page, d.sheet]}>
+        <SheetHandle />
+        <SheetHeader title="Attendance" closeLabel="Close attendance dashboard" onClose={onClose} />
 
         {loading && !data ? (
-          <View style={d.center}>
-            <ActivityIndicator color={color.deep} />
-            <Text style={d.loadingText}>Loading attendance…</Text>
-          </View>
+          <SheetSkeleton label="Loading attendance" />
         ) : !data ? (
-          <View style={d.center}>
-            <Text style={d.emptyText}>No geofence configured for this trip.</Text>
-          </View>
+          <SheetMessage icon={Users} title="No check-in set up" text="This trip has no meeting place to check in at." />
         ) : (
           <ScrollView contentContainerStyle={d.body} showsVerticalScrollIndicator={false}>
 
-            {/* Totals */}
-            <View style={d.totalsRow}>
-              <TotalCard label="Accepted" value={data.totals.accepted} icon={<Users size={14} color={color.deep} />} />
-              <TotalCard label="Arrived" value={data.totals.checkedIn} icon={<CheckCircle2 size={14} color={color.success} />} color={color.success} />
-              <TotalCard label="No-show" value={data.totals.noShow} icon={<XCircle size={14} color={color.signal} />} color={color.signal} />
-            </View>
-            <View style={[d.totalsRow, { marginTop: 6 }]}>
-              <TotalCard label="On the way" value={data.totals.onTheWay} icon={<Clock size={14} color="#B07000" />} color="#B07000" />
-              <TotalCard label="Nearby" value={data.totals.nearby} icon={<Clock size={14} color={color.deep} />} color={color.deep} />
-              <TotalCard label="Not checked in" value={data.totals.notCheckedIn} icon={<Clock size={14} color={color.mute} />} />
+            {/* Totals: how many are there of those who said yes, then where the others are */}
+            <View style={d.sum}>
+              <Text style={d.sumText}>{data.totals.checkedIn}<Text style={d.sumOf}> of {data.totals.accepted}</Text></Text>
+              <Text style={d.sumLabel}>Arrived, of everyone accepted</Text>
+              <View style={d.totals}>
+                <Total label="On the way" value={data.totals.onTheWay} />
+                <Total label="Nearby" value={data.totals.nearby} />
+                <Total label="Not checked in" value={data.totals.notCheckedIn} />
+                <Total label="No-show" value={data.totals.noShow} />
+              </View>
             </View>
 
             {/* Check-in window */}
             {(data.checkInWindowStart || data.checkInWindowEnd) && (
-              <View style={d.windowCard}>
-                <Clock size={13} color={color.mute} />
-                <Text style={d.windowText}>
-                  Window:{' '}
-                  {data.checkInWindowStart ? new Date(data.checkInWindowStart).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'open'}
-                  {' → '}
-                  {data.checkInWindowEnd ? new Date(data.checkInWindowEnd).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'open'}
-                </Text>
-              </View>
+              <Text style={d.window}>
+                Check-in window:{' '}
+                {data.checkInWindowStart ? new Date(data.checkInWindowStart).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'open'}
+                {' to '}
+                {data.checkInWindowEnd ? new Date(data.checkInWindowEnd).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'open'}
+              </Text>
             )}
 
             {/* Privacy note */}
-            <View style={d.privacyNote}>
-              <Text style={d.privacyText}>Attendance statuses only — no GPS coordinates or map pins.</Text>
+            <View style={d.privacy}>
+              <ShieldCheck size={20} strokeWidth={2.2} color={brand.ink} />
+              <Text style={d.privacyText}>Attendance statuses only: no GPS coordinates or map pins.</Text>
             </View>
 
             {/* Attendee list */}
-            <Text style={d.sectionLabel}>Attendees ({attendees.length})</Text>
+            <Text accessibilityRole="header" style={people.section}>Attendees ({attendees.length})</Text>
             {attendees.length === 0 ? (
-              <Text style={d.emptyText}>No accepted members yet.</Text>
+              <Text style={people.more}>No accepted members yet.</Text>
             ) : (
               attendees.map((a) => (
                 <AttendeeRow
@@ -227,26 +200,23 @@ export function HostAttendanceDashboard({ tripId, visible, onClose }: HostAttend
               ))
             )}
 
-            <Pressable accessibilityRole="button" style={d.refreshBtn} onPress={load} disabled={loading}>
-              <Text style={d.refreshText}>{loading ? 'Refreshing…' : 'Refresh'}</Text>
-            </Pressable>
+            <SheetButton tone="quiet" label="Refresh" busy={loading} disabled={loading} onPress={() => { void load(); }} style={d.refresh} />
           </ScrollView>
         )}
+        <SheetEnd />
+      </View>
       </View>
     </Modal>
   );
 }
 
-// ── TotalCard ─────────────────────────────────────────────────────────────────
+// ── One of the totals ─────────────────────────────────────────────────────────
 
-function TotalCard({ label, value, icon, color: textColor }: {
-  label: string; value: number; icon: React.ReactNode; color?: string;
-}) {
+function Total({ label, value }: { label: string; value: number }) {
   return (
-    <View style={tc.card}>
-      {icon}
-      <Text style={[tc.value, textColor ? { color: textColor } : {}]}>{value}</Text>
-      <Text style={tc.label}>{label}</Text>
+    <View style={d.total}>
+      <Text style={d.totalValue}>{value}</Text>
+      <Text style={d.totalLabel}>{label}</Text>
     </View>
   );
 }
@@ -254,43 +224,23 @@ function TotalCard({ label, value, icon, color: textColor }: {
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const d = StyleSheet.create({
-  overlay:     { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.35)' },
-  sheet:       { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '90%' },
-  handle:      { width: 36, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginTop: 10, marginBottom: 4 },
-  header:      { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
-  headerTitle: { ...t.body, color: color.ink, fontWeight: '700', fontSize: 16 },
-  body:        { paddingHorizontal: space.lg, paddingBottom: 48, gap: 10 },
-  center:      { padding: 40, alignItems: 'center', gap: 10 },
-  loadingText: { ...t.body, color: color.mute },
-  emptyText:   { ...t.body, color: color.mute, textAlign: 'center' },
-  totalsRow:   { flexDirection: 'row', gap: 8 },
-  windowCard:  { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: color.haze, borderRadius: radius.sm, padding: 10 },
-  windowText:  { ...t.small, color: color.mute },
-  privacyNote: { backgroundColor: '#E2EDF0', borderRadius: radius.sm, padding: 10 },
-  privacyText: { ...t.small, color: color.deep },
-  sectionLabel:{ ...t.small, color: color.mute, fontWeight: '700', marginTop: 4 },
-  refreshBtn:  { alignItems: 'center', padding: 12, borderRadius: radius.md, backgroundColor: color.haze, marginTop: 8 },
-  refreshText: { ...t.body, color: color.ink, fontWeight: '600' },
-});
-
-const tc = StyleSheet.create({
-  card:  { flex: 1, backgroundColor: '#F8F7F4', borderRadius: radius.md, padding: 12, alignItems: 'center', gap: 4 },
-  value: { ...t.title, fontSize: 22, color: color.ink, fontWeight: '800' },
-  label: { ...t.small, color: color.mute, textAlign: 'center' },
-});
-
-const ar = StyleSheet.create({
-  wrap:              { backgroundColor: '#F8F7F4', borderRadius: radius.md, padding: 12, gap: 8 },
-  left:              { flex: 1 },
-  right:             { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  name:              { ...t.body, color: color.ink, fontWeight: '600' },
-  handle:            { ...t.small, color: color.mute },
-  time:              { ...t.small, color: color.mute },
-  statusChip:        { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
-  statusText:        { ...t.small, fontWeight: '700', fontSize: 11 },
-  overrideBtn:       { padding: 4, backgroundColor: color.haze, borderRadius: 6 },
-  overrideList:      { gap: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: color.haze },
-  overrideHeading:   { ...t.small, color: color.mute, fontWeight: '600' },
-  overrideOption:    { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 },
-  overrideOptionText:{ ...t.small, fontWeight: '600' },
+  sheet: { maxHeight: '90%' },
+  body: { paddingHorizontal: 20, paddingBottom: 8, gap: 12 },
+  sum: { borderRadius: corner.card, padding: 22, backgroundColor: brand.ink },
+  sumText: { fontSize: 64, lineHeight: 68, fontWeight: '900', letterSpacing: -2.8, color: brand.paper, fontVariant: ['tabular-nums'] },
+  sumOf: { fontSize: 30, letterSpacing: -1.2, color: brand.onInk },
+  sumLabel: { fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.25, color: brand.onInk },
+  totals: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginTop: 20, paddingTop: 18, borderTopWidth: 1, borderTopColor: brand.inkLine },
+  total: { flexGrow: 1, flexBasis: 120 },
+  totalValue: { fontSize: 28, lineHeight: 31, fontWeight: '900', letterSpacing: -1, color: brand.paper, fontVariant: ['tabular-nums'] },
+  totalLabel: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, color: brand.onInk },
+  window: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.ink, marginTop: 4 },
+  privacy: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  privacyText: { flex: 1, fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  attendee: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: brand.line },
+  attendeeTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  arrival: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, marginTop: 4 },
+  more: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  override: { gap: 10, paddingTop: 12, paddingBottom: 6 },
+  refresh: { marginTop: 8 },
 });

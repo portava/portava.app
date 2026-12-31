@@ -25,8 +25,10 @@ import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, ScrollView, ActivityIndicator, Alert, Linking, StyleSheet } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 import { router } from 'expo-router';
-import { Repeat, ListPlus, Navigation, MapPin, History } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import { ChevronRight, Repeat, ListPlus, Navigation, MapPin, History } from 'lucide-react-native';
+import { brand, voice } from '../../../theme/brand.ts';
+import { SheetEnd, SheetHandle, SheetHeader } from '../../../components/ui/SheetParts.tsx';
+import { album } from '../albumLook.ts';
 import { closeThenRun } from '../../../lib/deferredNavigate.ts';
 import { TripWishlistPicker } from '../../../components/discovery/TripWishlistPicker.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import {
@@ -61,7 +63,7 @@ const LABEL: Partial<Record<MemoryActionName, string>> = {
   VIEW_PLACE: 'View place',
   BRING_FORWARD_SAVED: 'Saved from that trip',
 };
-const ICON: Partial<Record<MemoryActionName, React.ComponentType<{ size?: number; color?: string }>>> = {
+const ICON: Partial<Record<MemoryActionName, React.ComponentType<{ size?: number; color?: string; strokeWidth?: number }>>> = {
   DO_AGAIN: Repeat, ADD_TO_TRIP: ListPlus, TAKE_ME_BACK: Navigation, VIEW_PLACE: MapPin, BRING_FORWARD_SAVED: History,
 };
 const SHOWN: readonly MemoryActionName[] = ['DO_AGAIN', 'ADD_TO_TRIP', 'TAKE_ME_BACK', 'VIEW_PLACE', 'BRING_FORWARD_SAVED'];
@@ -70,14 +72,14 @@ const LEFT_BEHIND_TEXT: Record<LeftBehind['reason'], string> = {
   PLACE_CLOSED: 'has closed',
   // Also a place Portava showed the person, but keeps outside the catalog. So it does not say why.
   PLACE_NOT_IN_CATALOG: 'cannot be brought forward',
-  ALREADY_EXPERIENCED: 'you already have a Memory there',
+  ALREADY_EXPERIENCED: 'is left out, because you already have a Memory there',
 };
 
 function formatWindow(beginsAt: string, endsAt: string): string {
   const b = new Date(beginsAt); const e = new Date(endsAt);
   const day = b.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const hm = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  return `${day}, ${hm(b)}–${hm(e)}`;
+  return `${day}, ${hm(b)} to ${hm(e)}`;
 }
 
 /** An action to start as soon as the menu says it is offered — e.g. from a Highlight's "Do this". */
@@ -164,14 +166,14 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
   }, [menu, autoAction, onPress, current, claimAction]);
 
   if (menu.state === 'loading') {
-    return <View style={s.wrap} testID="memory-actions-loading"><ActivityIndicator size="small" color={color.signal} /></View>;
+    return <View style={[album.panel, s.loading]} testID="memory-actions-loading"><ActivityIndicator size="small" color={brand.ink} /></View>;
   }
   if (menu.state === 'error') {
     return (
-      <View style={s.wrap} testID="memory-actions-error">
-        <Text style={s.note}>Could not check what you can do with this Memory. {menu.message}</Text>
-        <Pressable onPress={load} testID="memory-actions-retry" accessibilityRole="button" accessibilityLabel="Try again">
-          <Text style={s.link}>Try again</Text>
+      <View style={album.panel} testID="memory-actions-error">
+        <Text style={album.text}>Could not check what you can do with this Memory. {menu.message}</Text>
+        <Pressable onPress={load} testID="memory-actions-retry" accessibilityRole="button" accessibilityLabel="Try again" style={({ pressed }) => [album.button, album.own, album.ink, pressed && album.pressed]}>
+          <Text style={[album.buttonText, album.onInk]}>Try again</Text>
         </Pressable>
       </View>
     );
@@ -187,103 +189,109 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
   return (
     <View style={s.wrap} testID="memory-actions">
       {offeredActions.length > 0 ? (
-        <View style={s.row}>
-          {offeredActions.map((d) => {
+        <View style={album.buttons}>
+          {offeredActions.map((d, i) => {
             const Icon = ICON[d.action];
+            // The first one that is offered is what the page is for. It takes the whole line.
+            const first = i === 0;
             return (
               <Pressable
                 key={d.action}
-                style={[s.chip, busy === d.action && s.chipBusy]}
+                style={({ pressed }) => [album.button, first ? [album.main, s.first] : [album.soft, s.other], busy !== null && busy !== d.action && album.off, pressed && album.pressed]}
                 onPress={() => { void onPress(d, m); }}
                 disabled={busy !== null}
                 testID={`memory-action-${d.action}`}
                 accessibilityRole="button"
                 accessibilityLabel={LABEL[d.action]} accessibilityState={{ busy: busy === d.action }}
               >
-                {busy === d.action ? <ActivityIndicator size="small" color={color.deep} /> : Icon ? <Icon size={15} color={color.deep} /> : null}
-                <Text style={s.chipText}>{LABEL[d.action]}</Text>
+                {busy === d.action ? <ActivityIndicator size="small" color={brand.ink} /> : Icon ? <Icon size={first ? 21 : 19} color={brand.ink} strokeWidth={2.3} /> : null}
+                <Text style={album.buttonText}>{LABEL[d.action]}</Text>
               </Pressable>
             );
           })}
         </View>
       ) : null}
-      {caution ? <Text style={s.note} testID="memory-actions-caution">{CAUTION_TEXT[caution]}</Text> : null}
+      {caution ? <Text style={album.text} testID="memory-actions-caution">{CAUTION_TEXT[caution]}</Text> : null}
       {saidRefusal ? (
-        <View testID="memory-actions-note">
-          <Text style={s.note}>{errorCopy(saidRefusal.message, 'Some actions are not available here right now.')}</Text>
+        <View testID="memory-actions-note" style={album.panel}>
+          <Text style={album.text}>{errorCopy(saidRefusal.message, 'Some actions are not available here right now.')}</Text>
           {RETRYABLE_REFUSALS.has(String(saidRefusal.reason)) ? (
-            <Pressable onPress={load} testID="memory-actions-retry" accessibilityRole="button" accessibilityLabel="Try again">
-              <Text style={s.link}>Try again</Text>
+            <Pressable onPress={load} testID="memory-actions-retry" accessibilityRole="button" accessibilityLabel="Try again" style={({ pressed }) => [album.button, album.own, album.ink, pressed && album.pressed]}>
+              <Text style={[album.buttonText, album.onInk]}>Try again</Text>
             </Pressable>
           ) : null}
         </View>
       ) : null}
 
       <Modal visible={plan !== null} transparent animationType="slide" onRequestClose={() => setPlan(null)}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close" style={s.backdrop} onPress={() => setPlan(null)} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Close" style={album.shade} onPress={() => setPlan(null)} />
         {plan ? (
-          <View style={s.sheet} testID="do-again-sheet">
-            <ScrollView>
-              <Text style={s.title}>Do this again: {plan.place.name}</Text>
-              {plan.caution ? <Text style={s.note}>{CAUTION_TEXT[plan.caution]}</Text> : null}
-              <Text style={s.body} testID="do-again-historical">{plan.fusion.historical.claim}</Text>
-              <Text style={s.body} testID="do-again-current">
+          <View style={album.sheet} testID="do-again-sheet">
+            <SheetHandle />
+            <SheetHeader title={`Do this again: ${plan.place.name}`} onClose={() => setPlan(null)} closeLabel="Close this plan" />
+            <ScrollView contentContainerStyle={s.words} showsVerticalScrollIndicator={false}>
+              {plan.caution ? <Text style={album.text}>{CAUTION_TEXT[plan.caution]}</Text> : null}
+              <Text style={s.now} testID="do-again-current">
                 {plan.fusion.current.available ? plan.fusion.current.statement : 'Rumazi can\'t say whether it is open right now.'}
               </Text>
+              <Text style={album.quiet} testID="do-again-historical">{plan.fusion.historical.claim}</Text>
               <TripSection plan={plan} onPickTrip={(id) => { void runDoAgain(id); }} />
             </ScrollView>
-            <View style={s.row}>
+            <View style={s.sheetFoot}>
               <Pressable
-                style={s.chip}
+                style={({ pressed }) => [album.button, album.main, s.footMain, pressed && album.pressed]}
                 testID="do-again-add-to-trip"
                 accessibilityRole="button"
                 onPress={() => { const p = plan.addToTrip; closeThenRun(() => setPlan(null), () => setPickerPlace(p)); }}
               >
-                <ListPlus size={15} color={color.deep} /><Text style={s.chipText}>Add to a trip</Text>
+                <ListPlus size={20} color={brand.ink} strokeWidth={2.3} /><Text style={album.buttonText}>Add to a trip</Text>
               </Pressable>
               <Pressable
-                style={s.chip}
+                style={({ pressed }) => [album.button, album.soft, s.footSecond, pressed && album.pressed]}
                 testID="do-again-directions"
                 accessibilityRole="button"
                 onPress={() => { if (current()) Linking.openURL(directionsUrl(plan.navigation)).catch(() => fail('Your maps app could not be opened.')); }}
               >
-                <Navigation size={15} color={color.deep} /><Text style={s.chipText}>Directions</Text>
+                <Navigation size={19} color={brand.ink} strokeWidth={2.3} /><Text style={album.buttonText}>Directions</Text>
               </Pressable>
             </View>
+            <SheetEnd />
           </View>
         ) : null}
       </Modal>
 
       <Modal visible={forward !== null} transparent animationType="slide" onRequestClose={() => setForward(null)}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close" style={s.backdrop} onPress={() => setForward(null)} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Close" style={album.shade} onPress={() => setForward(null)} />
         {forward ? (
-          <View style={s.sheet} testID="bring-forward-sheet">
-            <ScrollView>
-              <Text style={s.title}>Saved on that trip</Text>
-              {forward.items.length === 0 ? <Text style={s.note}>Nothing you saved on that trip can be brought forward.</Text> : null}
+          <View style={album.sheet} testID="bring-forward-sheet">
+            <SheetHandle />
+            <SheetHeader title="Saved on that trip" onClose={() => setForward(null)} closeLabel="Close what was saved" />
+            <ScrollView contentContainerStyle={s.words} showsVerticalScrollIndicator={false}>
+              {forward.items.length === 0 ? <Text style={album.text}>Nothing you saved on that trip can be brought forward.</Text> : null}
               {forward.items.map((it) => (
-                <View key={it.addToTrip.id} style={s.itemRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={s.body}>{it.addToTrip.name}</Text>
-                    {it.caution ? <Text style={s.note}>{CAUTION_TEXT[it.caution]}</Text> : null}
+                <View key={it.addToTrip.id} style={album.row}>
+                  <View style={album.grow}>
+                    <Text style={album.strong}>{it.addToTrip.name}</Text>
+                    {it.caution ? <Text style={album.quiet}>{CAUTION_TEXT[it.caution]}</Text> : null}
                   </View>
                   <Pressable
-                    style={s.chip}
+                    style={({ pressed }) => [album.button, album.small, album.ink, pressed && album.pressed]}
                     testID={`bring-forward-add-${it.addToTrip.id}`}
                     accessibilityRole="button"
                     accessibilityLabel={`Add ${it.addToTrip.name} to a trip`}
                     onPress={() => { const p = it.addToTrip; closeThenRun(() => setForward(null), () => setPickerPlace(p)); }}
                   >
-                    <ListPlus size={15} color={color.deep} /><Text style={s.chipText}>Add</Text>
+                    <ListPlus size={18} color={brand.paper} strokeWidth={2.3} /><Text style={[album.buttonText, album.onInk]}>Add</Text>
                   </Pressable>
                 </View>
               ))}
               {forward.leftBehind.map((l, i) => (
-                <Text key={`${l.placeName}-${i}`} style={s.note} testID="bring-forward-left-behind">
-                  {l.placeName} — {LEFT_BEHIND_TEXT[l.reason]}.
+                <Text key={`${l.placeName}-${i}`} style={album.quiet} testID="bring-forward-left-behind">
+                  {l.placeName} {LEFT_BEHIND_TEXT[l.reason]}.
                 </Text>
               ))}
             </ScrollView>
+            <SheetEnd />
           </View>
         ) : null}
       </Modal>
@@ -300,15 +308,16 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
 
 function TripSection({ plan, onPickTrip }: { plan: DoAgainPlan; onPickTrip: (tripId: string) => void }) {
   const c = plan.tripChoice;
-  if (c.state === 'unreadable') return <Text style={s.note} testID="do-again-trips-unreadable">Your trips could not be read, so free time was not checked.</Text>;
-  if (c.state === 'no_trips') return <Text style={s.note} testID="do-again-no-trips">You have no upcoming trips. Add it to a new one.</Text>;
+  if (c.state === 'unreadable') return <Text style={album.text} testID="do-again-trips-unreadable">Your trips could not be read, so free time was not checked.</Text>;
+  if (c.state === 'no_trips') return <Text style={album.text} testID="do-again-no-trips">You have no upcoming trips. Add it to a new one.</Text>;
   if (c.state === 'none_matching') {
     return (
-      <View testID="do-again-pick-trip">
-        <Text style={s.note}>None of your upcoming trips goes to {plan.place.city ?? 'this place'}. Check free time on one:</Text>
+      <View testID="do-again-pick-trip" style={s.trip}>
+        <Text style={album.text}>None of your upcoming trips goes to {plan.place.city ?? 'this place'}. Check free time on one:</Text>
         {c.candidates.map((tr) => (
-          <Pressable key={tr.id} onPress={() => onPickTrip(tr.id)} testID={`do-again-trip-${tr.id}`} accessibilityRole="button">
-            <Text style={s.link}>{tr.title}</Text>
+          <Pressable key={tr.id} onPress={() => onPickTrip(tr.id)} testID={`do-again-trip-${tr.id}`} accessibilityRole="button" style={({ pressed }) => [album.row, pressed && album.pressed]}>
+            <Text style={[album.strong, s.tripName]}>{tr.title}</Text>
+            <ChevronRight size={22} color={brand.secondary} strokeWidth={2.2} />
           </Pressable>
         ))}
       </View>
@@ -316,36 +325,27 @@ function TripSection({ plan, onPickTrip }: { plan: DoAgainPlan; onPickTrip: (tri
   }
   const f = plan.freedom;
   return (
-    <View testID="do-again-trip">
-      <Text style={s.bodyStrong}>On {c.trip.title}</Text>
+    <View testID="do-again-trip" style={s.trip}>
+      <Text style={album.strong}>On {c.trip.title}</Text>
       {f.consulted ? (
         f.windows.length > 0 ? (
-          f.windows.map((w) => <Text key={w.id} style={s.body} testID="do-again-window">Free {formatWindow(w.beginsAt, w.endsAt)}</Text>)
-        ) : <Text style={s.note} testID="do-again-no-window">No free time of an hour or more was found on this trip.</Text>
-      ) : <Text style={s.note} testID="do-again-freedom-not-consulted">We could not check your free time on this trip.</Text>}
+          f.windows.map((w) => <Text key={w.id} style={album.text} testID="do-again-window">Free {formatWindow(w.beginsAt, w.endsAt)}</Text>)
+        ) : <Text style={album.text} testID="do-again-no-window">No free time of an hour or more was found on this trip.</Text>
+      ) : <Text style={album.text} testID="do-again-freedom-not-consulted">We could not check your free time on this trip.</Text>}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: { marginTop: space.sm, gap: space.xs },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.xs },
-  chip: {
-    flexDirection: 'row', alignItems: 'center', gap: space.xs,
-    paddingVertical: space.xs + 2, paddingHorizontal: space.md,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised,
-  },
-  chipBusy: { opacity: 0.6 },
-  chipText: { ...(t.small as object), color: color.deep, fontWeight: '600' },
-  note: { ...(t.small as object), color: color.mute },
-  link: { ...(t.small as object), color: color.deep, fontWeight: '600', textDecorationLine: 'underline', marginTop: space.xs },
-  backdrop: { flex: 1, backgroundColor: 'rgba(17,17,15,0.35)' },
-  sheet: {
-    backgroundColor: color.paper, padding: space.lg, gap: space.sm,
-    borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, maxHeight: '75%',
-  },
-  title: { ...(t.heading as object), color: color.ink, marginBottom: space.sm },
-  body: { ...(t.body as object), color: color.ink, marginTop: space.xs },
-  bodyStrong: { ...(t.bodyStrong as object), color: color.ink, marginTop: space.sm },
-  itemRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.xs },
+  wrap: { gap: 12 },
+  loading: { minHeight: 56, borderRadius: 28, paddingVertical: 14, alignItems: 'center', justifyContent: 'center' },
+  first: { flexBasis: '100%', minHeight: 56, borderRadius: 28 },
+  other: { flexGrow: 1 },
+  words: { paddingHorizontal: 20, paddingBottom: 18, gap: 12 },
+  now: { ...voice.card, color: brand.ink },
+  trip: { marginTop: 6, borderRadius: 24, padding: 20, gap: 8, backgroundColor: brand.soft },
+  tripName: { flex: 1 },
+  sheetFoot: { flexDirection: 'row', flexWrap: 'wrap', gap: 9, paddingHorizontal: 20, paddingTop: 6 },
+  footMain: { flexGrow: 1, minHeight: 56, borderRadius: 28 },
+  footSecond: { minHeight: 56, borderRadius: 28 },
 });

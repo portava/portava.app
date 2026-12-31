@@ -174,7 +174,7 @@ test('7. the cache stores the SERVER\'s staleness bound and does not extend it',
   // LAST CERTIFIED one, never a current one.
   const late = describeDeadline(asBundle, HARD_RETURN, CERTIFIED_MS + 60 * 60_000);
   expect(late.standing).toBe('stale');
-  expect(late.stalenessNotice).toMatch(/Last certified 60 min ago/);
+  expect(late.stalenessNotice).toMatch(/Last confirmed 60 min ago/);
 });
 
 test('8. an AsyncStorage that throws answers null on read and false on write — it never fabricates', async () => {

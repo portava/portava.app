@@ -95,10 +95,10 @@ describe('L148 — the reload shows the SERVER\'s memory', () => {
     expect(screen.getByTestId('layover-disruption-state-CANCELLED')).toBeTruthy();
     expect(screen.queryByTestId('layover-disruption-state-DELAYED')).toBeNull();
     expect(screen.queryByTestId('layover-disruption-remembered')).toBeNull();
-    expect(screen.getByTestId('layover-disruption-server-recorded').props.children).toMatch(/as Rumazi recorded it at 10:00(\s?AM)? — from this phone or any other/);
-    expect(screen.getByText('Source: your report. Rumazi has no flight feed.')).toBeTruthy();
+    expect(screen.getByTestId('layover-disruption-server-recorded').props.children).toMatch(/as Rumazi recorded it at 10:00(\s?AM)?, from this phone or any other/);
+    expect(screen.getByText('This is your own report. Rumazi gets no news from airlines.')).toBeTruthy();
     expect(screen.getByTestId('layover-disruption-recovery')).toBeTruthy();
-    expect(screen.getByText(/Rebooking: unavailable — Rumazi has no connection to any airline/)).toBeTruthy();
+    expect(screen.getByText(/Rebooking: unavailable\. Rumazi has no connection to any airline/)).toBeTruthy();
     expect(screen.getByTestId('layover-disruption-report-rebooking_offered')).toBeTruthy();
     expect(screen.queryByTestId('layover-disruption-controls')).toBeNull();
   });

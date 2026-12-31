@@ -110,6 +110,16 @@ beforeEach(() => {
   (router.back as jest.Mock).mockReset();
 });
 
+/** Every word on the page and every word it speaks. The drawings of the cover are full of decimals of their own, so a number is looked for in these. */
+function words(node: unknown): string {
+  if (typeof node === 'string') return node;
+  if (Array.isArray(node)) return node.map(words).join('\n');
+  if (!node || typeof node !== 'object') return '';
+  const { props = {}, children } = node as { props?: Record<string, unknown>; children?: unknown };
+  const value = props.accessibilityValue as { text?: string } | undefined;
+  return [props.accessibilityLabel, props.accessibilityHint, value?.text, props.placeholder, words(children)].filter(Boolean).join('\n');
+}
+
 describe('JourneysScreen', () => {
   it('renders the year → country → city → Trip hierarchy', async () => {
     mockGetJourneys.mockResolvedValue({ ok: true, data: { journeys: makeProjection(), restricted: false } });
@@ -195,7 +205,7 @@ describe('JourneysScreen', () => {
 
     // No decimal-coordinate-looking string anywhere in the rendered tree.
     const treeText = JSON.stringify(screen.toJSON());
-    expect(treeText).not.toMatch(/\d+\.\d{4,}/);
+    expect(words(screen.toJSON())).not.toMatch(/\d+\.\d{4,}/);
     expect(treeText).not.toContain('16.004567');
     expect(treeText).not.toContain('108.219123');
   });

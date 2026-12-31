@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import { TextBox } from '../ui/TextBox.tsx';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { FieldInput } from '../ui/formKit.tsx'; import { brand } from '../../theme/brand.ts'; import { webState } from '../../lib/spokenOnWeb.ts';
 import { objectiveIntentRequest, emptyObjectiveIntent, budgetAmount, displayBudget, type ObjectiveIntent } from '../../services/layoverObjectiveIntent.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { lay, press } from './layoverKit.tsx';
 interface Props { sessionId: string; places: Array<{ placeId?: string | null; title: string }>; editable: boolean; onChanged: () => void }
 export function LayoverObjectiveIntentCard(props: Props) { return <SessionIntentCard key={props.sessionId} {...props} />; }
 function SessionIntentCard({ sessionId, places, editable, onChanged }: Props) {
@@ -34,20 +34,22 @@ function SessionIntentCard({ sessionId, places, editable, onChanged }: Props) {
   };
   if (!available) return null;
   const unique = [...new Map(places.filter(p => p.placeId).map(p => [p.placeId!, p])).values()].slice(0, 20);
-  const choice = (label: string, selected: boolean, action: () => void) => <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected, disabled: !ready || !editable || busy }} disabled={!ready || !editable || busy} onPress={action} style={{ padding: space.sm, borderRadius: radius.sm, backgroundColor: selected ? color.deep : color.paper }}><Text style={{ ...t.small, color: selected ? color.paper : color.ink }}>{label}</Text></Pressable>;
-  return <View testID="objective-intent-card" style={{ backgroundColor: color.paperRaised, padding: space.lg, borderRadius: radius.md, gap: space.sm }}>
-    <Text style={{ ...t.bodyStrong, color: color.ink }}>What matters for this outing?</Text>
-    <Text style={{ ...t.small, color: color.mute }}>Your choices help order ideas that pass the safety checks. Cost is considered only with a complete, current quote in your budget’s currency.</Text>
-    <Text style={{ ...t.small, color: color.ink }}>Company</Text>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>{([['Quiet', 'quiet'], ['Social', 'social'], ['Either', 'either'], ['Not stated', null]] as const).map(([label, value]) => choice(label, intent.socialPreference === value, () => setIntent(i => ({ ...i, socialPreference: value }))))}</View>
-    <Text style={{ ...t.small, color: color.ink }}>Energy available</Text>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>{([['Low energy', 'low'], ['Some energy', 'medium'], ['Plenty of energy', 'high'], ['Energy not stated', null]] as const).map(([label, value]) => choice(label, intent.availableEnergy === value, () => setIntent(i => ({ ...i, availableEnergy: value }))))}</View>
-    <TextBox accessibilityLabel="Budget currency" placeholder="Currency code, e.g. SGD" value={currency} onChangeText={v => setCurrency(v.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3))} editable={ready && editable && !busy} autoCapitalize="characters" />
-    <TextBox accessibilityLabel="Outing budget" placeholder="Budget in that currency (optional)" value={amount} onChangeText={setAmount} editable={ready && editable && !busy} keyboardType="decimal-pad" />
-    {unique.length ? <Text style={{ ...t.small, color: color.mute }}>Places that would be personally meaningful to visit. This records your intention, not a past memory.</Text> : null}
+  const choice = (label: string, selected: boolean, action: () => void) => <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected, disabled: !ready || !editable || busy }} {...webState({ selected })} disabled={!ready || !editable || busy} onPress={action} style={press(lay.chip, selected && lay.chipOn)}><Text style={[lay.chipText, selected && lay.chipTextOn]}>{label}</Text></Pressable>;
+  return <View testID="objective-intent-card" style={lay.panel}>
+    <Text accessibilityRole="header" style={lay.title}>What matters for this outing?</Text>
+    <Text style={lay.quiet}>Your choices help order ideas that pass the safety checks. Cost is considered only with a complete, current quote in your budget’s currency.</Text>
+    <Text style={lay.label}>Company</Text>
+    <View style={lay.row}>{([['Quiet', 'quiet'], ['Social', 'social'], ['Either', 'either'], ['Not stated', null]] as const).map(([label, value]) => choice(label, intent.socialPreference === value, () => setIntent(i => ({ ...i, socialPreference: value }))))}</View>
+    <Text style={lay.label}>Energy available</Text>
+    <View style={lay.row}>{([['Low energy', 'low'], ['Some energy', 'medium'], ['Plenty of energy', 'high'], ['Energy not stated', null]] as const).map(([label, value]) => choice(label, intent.availableEnergy === value, () => setIntent(i => ({ ...i, availableEnergy: value }))))}</View>
+    <Text style={lay.label}>Budget</Text>
+    <FieldInput draft style={styles.input} accessibilityLabel="Budget currency" placeholder="Currency code, e.g. SGD" value={currency} onChangeText={v => setCurrency(v.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3))} editable={ready && editable && !busy} autoCapitalize="characters" />
+    <FieldInput draft style={styles.input} accessibilityLabel="Outing budget" placeholder="Budget in that currency (optional)" value={amount} onChangeText={setAmount} editable={ready && editable && !busy} keyboardType="decimal-pad" />
+    {unique.length ? <Text style={lay.quiet}>Places that would be personally meaningful to visit. This records your intention, not a past memory.</Text> : null}
     {unique.map(p => choice(`Meaningful to me: ${p.title}`, intent.meaningfulPlaces.some(v => v.placeId === p.placeId), () => setIntent(i => ({ ...i, meaningfulPlaces: i.meaningfulPlaces.some(v => v.placeId === p.placeId) ? i.meaningfulPlaces.filter(v => v.placeId !== p.placeId) : [...i.meaningfulPlaces, { placeId: p.placeId!, importance: 'high' }] }))))}
-    {message ? <Text accessibilityRole="alert" style={{ ...t.small, color: color.mute }}>{message}</Text> : null}
-    {!ready ? <Pressable accessibilityRole="button" onPress={() => setReadVersion(v => v + 1)}><Text style={{ ...t.bodyStrong, color: color.deep }}>Reload preferences</Text></Pressable> : null}
-    {editable ? <Pressable accessibilityRole="button" disabled={!ready || busy} onPress={() => { void save(); }}><Text style={{ ...t.bodyStrong, color: color.deep }}>{busy ? 'Saving preferences…' : 'Save preferences'}</Text></Pressable> : null}
+    {message ? <Text accessibilityRole="alert" style={lay.quiet}>{message}</Text> : null}
+    {!ready ? <Pressable accessibilityRole="button" onPress={() => setReadVersion(v => v + 1)} style={press(lay.second)}><Text style={lay.secondText}>Reload preferences</Text></Pressable> : null}
+    {editable ? <Pressable accessibilityRole="button" disabled={!ready || busy} onPress={() => { void save(); }} style={press(lay.button, (!ready || busy) && lay.off)}><Text style={lay.buttonText}>{busy ? 'Saving preferences…' : 'Save preferences'}</Text></Pressable> : null}
   </View>;
 }
+const styles = StyleSheet.create({ input: { backgroundColor: brand.paper } });

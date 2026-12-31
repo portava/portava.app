@@ -17,21 +17,12 @@
  * Map intelligence to propose real experiences (§19 / TABLE 19 / §35).
  */
 import React, { useEffect, useRef } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  Pressable,
-  ActivityIndicator,
-  StyleSheet,
-} from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../components/ui/RouteBackButton.tsx';
 import { useSocialVersion } from '../../hooks/useSocialVersion.ts';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { offerPassportPlan } from './passportPlanHandoff.ts';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft,
   Users,
   MapPin,
   Clock,
@@ -42,8 +33,17 @@ import {
   Navigation,
   Compass as CompassIcon,
   Heart,
+  RotateCcw,
+  TriangleAlert,
+  UserRound,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
+import { brand, displayText, corner, voice } from '../../theme/brand.ts';
+import { color } from '../../theme/tokens.ts';
+import { cityPhotoUri } from '../../lib/visuals/cityPhotos.ts';
+import { CityPhoto } from '../../components/ui/CityPhoto.tsx';
+import { PassportEmpty } from '../../components/passport/PassportEmpty.tsx';
+import { SettingsButton } from '../../components/settings/SettingsUI.tsx';
+import { BOOK_PAD, BookPage, BookRow, BookWaiting } from './book.tsx';
 import {
   useSharedContext,
   type UseSharedContextResult,
@@ -85,45 +85,39 @@ function factIcon(key: SharedContextFactKey) {
   }
 }
 
-// ── Fact row ─────────────────────────────────────────────────────────────────
+// ── Facts ─────────────────────────────────────────────────────────────────────
+
+/** A place both of them are in or on the way to, where the app has a photograph of it. */
+const placeOf = (fact: SharedContextFact) =>
+  (fact.key === 'both_in_city' || fact.key === 'both_going_to') && cityPhotoUri(fact.detail) ? fact.detail : null;
 
 function FactRow({ fact }: { fact: SharedContextFact }) {
-  const Glyph = factIcon(fact.key);
+  const place = placeOf(fact);
   return (
     <View
-      style={s.factRow}
+      accessible
       accessibilityRole="text"
       accessibilityLabel={`${fact.label}${fact.detail ? `, ${fact.detail}` : ''}`}
     >
-      <View style={s.factIcon}>
-        <Glyph size={icon.s18} color={color.deep} />
-      </View>
-      <View style={s.factText}>
-        <Text style={s.factLabel} numberOfLines={2}>
-          {fact.label}
-        </Text>
-        {fact.detail ? (
-          <Text style={s.factDetail} numberOfLines={2}>
-            {fact.detail}
-          </Text>
-        ) : null}
-      </View>
+      {place ? (
+        <CityPhoto city={place} width={1000} height={560} style={s.place}>
+          <Text style={s.placeWhat}>{fact.label}</Text>
+          <Text style={s.placeName}>{fact.detail}</Text>
+        </CityPhoto>
+      ) : <View style={s.fact}><BookRow icon={factIcon(fact.key)} title={fact.label} sub={fact.detail} /></View>}
     </View>
   );
 }
 
-// ── Summary card ─────────────────────────────────────────────────────────────
+// ── The statement on the cover ───────────────────────────────────────────────
 
-function SummaryCard({ ctx }: { ctx: SharedContextProjection }) {
+function Summary({ ctx }: { ctx: SharedContextProjection }) {
   return (
-    <View style={s.summaryCard} accessibilityLabel={`Shared context: ${ctx.summaryLabel}`}>
-      <View style={s.summaryIcon}>
-        <Users size={icon.s22} color={color.paper} />
-      </View>
+    <View style={s.summary} accessibilityLabel={`Shared context: ${ctx.summaryLabel}`}>
       {/* The qualitative label — NOT a numeric match score (§18 / TABLE 18). */}
       <Text style={s.summaryLabel}>{ctx.summaryLabel}</Text>
       <Text style={s.summarySub}>
-        Based on what you&apos;re both comfortable sharing — never a match score.
+        Based on what you&apos;re both comfortable sharing. Never a match score.
       </Text>
     </View>
   );
@@ -131,38 +125,20 @@ function SummaryCard({ ctx }: { ctx: SharedContextProjection }) {
 
 // ── State views ──────────────────────────────────────────────────────────────
 
-function LoadingView() {
-  return (
-    <View style={s.center}>
-      <ActivityIndicator color={color.signal} />
-      <Text style={s.centerText}>Finding what you share…</Text>
-    </View>
-  );
-}
+const State = ({ children }: { children: React.ReactNode }) => <View style={s.state}>{children}</View>;
 
 function ErrorView({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return (
-    <View style={s.center}>
-      <Users size={icon.s26} color={color.mute} />
-      <Text style={s.centerTitle}>Couldn&apos;t load shared context</Text>
-      <Text style={s.centerText}>{message}</Text>
-      <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
-        <Text style={s.retryText}>Tap to retry</Text>
-      </Pressable>
-    </View>
-  );
+  return <State><PassportEmpty icon={TriangleAlert} title="Couldn't load shared context" body={message} action={{ label: 'Tap to retry', onPress: onRetry, icon: RotateCcw }} /></State>;
 }
 
 function EmptyView() {
   return (
-    <View style={s.center}>
-      <Users size={icon.s26} color={color.mute} />
-      <Text style={s.centerTitle}>No shared context yet</Text>
-      <Text style={s.centerText}>
-        As you follow the same people, visit the same cities, or plan
-        overlapping trips, the context you two share will appear here.
-      </Text>
-    </View>
+    <State>
+      <PassportEmpty
+        icon={Users} scene="friends" title="No shared context yet"
+        body="As you follow the same people, visit the same cities, or plan overlapping trips, the context you two share will appear here."
+      />
+    </State>
   );
 }
 
@@ -187,7 +163,6 @@ function SharedContextView({
   userId,
   hookOverride,
 }: SharedContextScreenProps) {
-  const insets = useSafeAreaInsets();
   const real = useSharedContext(userId);
   const hook = hookOverride ?? real;
 
@@ -233,267 +208,67 @@ function SharedContextView({
     ? `You & ${hook.name.trim()}`
     : 'Shared Context';
 
+  const shown = !loading && !error && reason !== 'self' && hasOverlap ? data : null;
+
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={s.header}>
-        <Pressable
-          style={s.backBtn}
-          onPress={() => returnToPreviousScreen('/(tabs)/passport')}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <ArrowLeft size={icon.s20} color={color.ink} />
-        </Pressable>
-        <View style={s.titleRow}>
-          <Users size={icon.s16} color={color.deep} />
-          <Text style={s.title} numberOfLines={1}>
-            {headerTitle}
-          </Text>
-        </View>
-        <View style={s.backBtn} />
-      </View>
-
-      <ScrollView
-        style={s.scroll}
-        contentContainerStyle={[
-          s.scrollContent,
-          { paddingBottom: insets.bottom + space.xxl },
-        ]}
-        showsVerticalScrollIndicator={false}
-      >
-        <Text style={s.subtitle}>What you two have in common</Text>
-
-        {loading ? (
-          <LoadingView />
-        ) : error ? (
-          <ErrorView message={error} onRetry={hook.reload} />
-        ) : reason === 'self' ? (
-          <View style={s.center}>
-            <Users size={icon.s26} color={color.mute} />
-            <Text style={s.centerTitle}>This is your own passport</Text>
-            <Text style={s.centerText}>
-              Shared context is calculated between you and another traveler.
-            </Text>
+    <BookPage
+      name={headerTitle} lead="What you two" accent="share"
+      note={shown ? null : 'What you two have in common'}
+      onBack={() => returnToPreviousScreen('/(tabs)/passport')}
+      cover={shown ? <Summary ctx={shown} /> : null}
+      // §18 — See What You Could Do (Compass handoff)
+      foot={shown && canHandoff ? (
+        <SettingsButton
+          tone="main" icon={CompassIcon} label="See What You Could Do" accessibilityLabel="See what you could do, ask Compass"
+          onPress={openCompass}
+        />
+      ) : null}
+    >
+      {loading ? (
+        <BookWaiting label="Finding what you share" tall={0} rows={4} />
+      ) : error ? (
+        <ErrorView message={error} onRetry={hook.reload} />
+      ) : reason === 'self' ? (
+        <State>
+          <PassportEmpty
+            icon={UserRound} title="This is your own passport"
+            body="Shared context is calculated between you and another traveler."
+          />
+        </State>
+      ) : !shown ? (
+        <EmptyView />
+      ) : (
+        <>
+          {/* Explainable contributing facts (TABLE 17) */}
+          <View style={s.facts}>
+            {shown.facts.map((f) => (
+              <FactRow key={f.key} fact={f} />
+            ))}
           </View>
-        ) : !hasOverlap ? (
-          <EmptyView />
-        ) : (
-          <>
-            <SummaryCard ctx={data} />
 
-            {/* Explainable contributing facts (TABLE 17) */}
-            <View style={s.facts}>
-              {data.facts.map((f) => (
-                <FactRow key={f.key} fact={f} />
-              ))}
-            </View>
-
-            {/* §18 — See What You Could Do (Compass handoff) */}
-            {canHandoff ? (
-              <>
-                <Pressable
-                  style={s.ctaBtn}
-                  onPress={openCompass}
-                  accessibilityRole="button"
-                  accessibilityLabel="See what you could do — ask Compass"
-                >
-                  <CompassIcon size={icon.s18} color={color.paper} />
-                  <Text style={s.ctaText}>See What You Could Do</Text>
-                </Pressable>
-                <Text style={s.ctaHint}>
-                  Compass turns what you share into a few things you could do
-                  together.
-                </Text>
-              </>
-            ) : (
-              <Text style={s.ctaHint}>
-                When you&apos;re both free and open to plans, Compass can suggest
-                things to do together.
-              </Text>
-            )}
-          </>
-        )}
-      </ScrollView>
-    </View>
+          <Text style={s.hint}>
+            {canHandoff
+              ? 'Compass turns what you share into a few things you could do together.'
+              : "When you're both free and open to plans, Compass can suggest things to do together."}
+          </Text>
+        </>
+      )}
+    </BookPage>
   );
 }
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    gap: space.sm,
-  },
-  backBtn: {
-    width: avatar.s36,
-    height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  titleRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-  },
-  title: {
-    ...t.title,
-    fontSize: 17,
-    color: color.ink,
-  },
-  subtitle: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-    paddingVertical: space.xs,
-    paddingHorizontal: space.lg,
-  },
-  scroll: { flex: 1 },
-  scrollContent: { paddingTop: space.sm },
-
-  // Summary card
-  summaryCard: {
-    alignItems: 'center',
-    marginHorizontal: space.lg,
-    marginTop: space.md,
-    paddingVertical: space.xl,
-    paddingHorizontal: space.lg,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    gap: space.xs,
-  },
-  summaryIcon: {
-    width: avatar.s48,
-    height: avatar.s48,
-    borderRadius: avatar.s48 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: color.deep,
-    marginBottom: space.xs,
-  },
-  summaryLabel: {
-    ...t.title,
-    color: color.ink,
-    textAlign: 'center',
-  },
-  summarySub: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-    paddingHorizontal: space.md,
-  },
-
-  // Facts
-  facts: {
-    marginTop: space.lg,
-    paddingHorizontal: space.lg,
-    gap: space.sm,
-  },
-  factRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-  },
-  factIcon: {
-    width: avatar.s36,
-    height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: color.paper,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  factText: {
-    flex: 1,
-    gap: 2,
-  },
-  factLabel: {
-    ...t.bodyStrong,
-    color: color.ink,
-  },
-  factDetail: {
-    ...t.small,
-    color: color.mute,
-  },
-
-  // CTA
-  ctaBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    marginTop: space.xl,
-    paddingVertical: space.md,
-    borderRadius: radius.pill,
-    backgroundColor: color.signal,
-  },
-  ctaText: {
-    ...t.bodyStrong,
-    color: color.paper,
-    fontSize: 15,
-  },
-  ctaHint: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-    marginTop: space.sm,
-    paddingHorizontal: space.xl,
-  },
-
-  // States
-  center: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingTop: space.xxxl,
-    paddingHorizontal: space.xl,
-    gap: space.sm,
-  },
-  centerTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    marginTop: space.xs,
-    textAlign: 'center',
-  },
-  centerText: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-  },
-  retryBtn: {
-    marginTop: space.md,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  retryText: {
-    ...t.bodyStrong,
-    color: color.signal,
-    fontSize: 14,
-  },
+  state: { paddingTop: 22 },
+  // Teal is the color of what two travelers share, as it is of availability (AvailabilityScreen).
+  summary: { marginHorizontal: 16, marginTop: 16, padding: 18, gap: 8, borderRadius: corner.ticket, backgroundColor: color.deep },
+  summaryLabel: { ...voice.section, color: brand.paper },
+  summarySub: { fontSize: 16, lineHeight: 23, fontWeight: '500', letterSpacing: -0.25, color: '#E4E4E8', maxWidth: 460 },
+  facts: { paddingTop: 18, gap: 6 },
+  fact: { paddingHorizontal: BOOK_PAD },
+  place: { minHeight: 200, justifyContent: 'flex-end', marginHorizontal: 12, marginBottom: 8, padding: 20, borderRadius: corner.card },
+  placeWhat: { ...voice.card, fontSize: 18, color: brand.paper },
+  placeName: { ...displayText(46), color: brand.paper },
+  hint: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.secondary, paddingHorizontal: BOOK_PAD, marginTop: 22 },
 });

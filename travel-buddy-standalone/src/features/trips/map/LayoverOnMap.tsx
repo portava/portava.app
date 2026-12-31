@@ -10,7 +10,9 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { CloudOff, MapPinOff, Plane } from 'lucide-react-native';
 
 import { useOncePerVisit } from '../../../hooks/useOncePerVisit.ts';
-import { avatar, color, space, type as t } from '../../../theme/tokens.ts';
+import { avatar } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
+import { tripCard } from '../shared/tripLook.tsx';
 import type { TripLayoverPoint } from './tripLayoverPoints.ts';
 
 /**
@@ -18,10 +20,10 @@ import type { TripLayoverPoint } from './tripLayoverPoints.ts';
  * makes it a button, with the same words for a screen reader. With large text it grows only so far that its end, which
  * can be the day, still fits: the words beside the map are as large as the phone asks for.
  */
-export function LayoverPill({ title, tint = color.deep, testID }: { title: string; tint?: string; testID?: string }) {
+export function LayoverPill({ title, tint = brand.ink, testID }: { title: string; tint?: string; testID?: string }) {
   return (
     <View testID={testID} style={[s.pill, { backgroundColor: tint }]}>
-      <Plane size={12} color="#fff" />
+      <Plane size={16} strokeWidth={2.4} color={brand.paper} />
       <Text style={s.pillText} numberOfLines={2} maxFontSizeMultiplier={1.3}>{title}</Text>
     </View>
   );
@@ -33,10 +35,10 @@ export function LayoverOnMap({ layover, open, drawn = true }: { layover: TripLay
   const detail = [layover.underWay ? 'Under way now.' : '', drawn ? 'On the map at its airport.' : ''].filter(Boolean).join(' ');
   return (
     <Pressable
-      style={s.row} testID={`trip-map-layover-${layover.sessionId}`} onPress={() => once(() => open(layover.sessionId))}
+      style={({ pressed }) => [s.row, pressed && s.pressed]} testID={`trip-map-layover-${layover.sessionId}`} onPress={() => once(() => open(layover.sessionId))}
       accessibilityRole="button" accessibilityLabel={`${layover.title}${layover.underWay ? ', under way now' : ''}${drawn ? ', on the map at its airport' : ''}. Open layover`}
     >
-      <Plane size={14} color={color.deep} />
+      <Plane size={24} strokeWidth={2.1} color={brand.ink} />
       <View style={s.words}>
         <Text style={s.title}>{layover.title}</Text>
         {detail ? <Text style={s.detail}>{detail}</Text> : null}
@@ -49,7 +51,7 @@ export function LayoverOnMap({ layover, open, drawn = true }: { layover: TripLay
 export function LayoverNotOnMap({ title }: { title: string }) {
   return (
     <View style={s.row} testID="trip-map-layover-not-drawn">
-      <MapPinOff size={14} color={color.mute} />
+      <MapPinOff size={24} strokeWidth={2.1} color={brand.ink} />
       <View style={s.words}>
         <Text style={s.title}>{title} is not on the map</Text>
         <Text style={s.detail}>No position is known for its airport.</Text>
@@ -62,12 +64,12 @@ export function LayoverNotOnMap({ title }: { title: string }) {
 export function LayoverUnread({ retry }: { retry: () => void }) {
   return (
     <View style={s.row} testID="trip-map-layover-unread">
-      <CloudOff size={14} color={color.mute} />
+      <CloudOff size={24} strokeWidth={2.1} color={brand.ink} />
       <View style={s.words}>
         <Text style={s.title}>Your layover could not be placed on the map</Text>
         <Text style={s.detail}>Its airport could not be loaded.</Text>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Try to load your layover again" onPress={retry} hitSlop={8}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Try to load your layover again" onPress={retry} style={s.again}>
         <Text style={s.retry}>Try again</Text>
       </Pressable>
     </View>
@@ -76,29 +78,28 @@ export function LayoverUnread({ retry }: { retry: () => void }) {
 
 const s = StyleSheet.create({
   pill: {
-    minHeight: avatar.s32,
+    minHeight: avatar.s36,
     maxWidth: 220,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    borderRadius: avatar.s32 / 2,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    gap: 7,
+    borderRadius: avatar.s36 / 2,
+    paddingHorizontal: 13,
+    paddingVertical: 6,
     borderWidth: 2,
-    borderColor: '#fff',
+    borderColor: brand.paper,
     shadowColor: '#000',
     shadowOpacity: 0.2,
     shadowRadius: 3,
     shadowOffset: { width: 0, height: 1 },
     elevation: 3,
   },
-  pillText: { flexShrink: 1, color: '#fff', fontSize: 12, fontWeight: '700' },
-  row: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: space.sm,
-    paddingHorizontal: space.lg, paddingVertical: space.sm,
-  },
+  pillText: { flexShrink: 1, color: brand.paper, fontSize: 14, fontWeight: '700', letterSpacing: -0.2 },
+  row: tripCard.row,
+  pressed: { opacity: 0.7 },
   words: { flex: 1 },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
-  retry: { ...t.small, fontWeight: '600', color: color.deep },
+  title: tripCard.title,
+  detail: tripCard.detail,
+  again: { minHeight: 44, justifyContent: 'center' },
+  retry: { ...tripCard.link, color: brand.ink },
 });

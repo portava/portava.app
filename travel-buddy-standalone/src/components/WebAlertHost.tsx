@@ -4,9 +4,12 @@
  * is the phone's own.
  */
 import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, type AlertButton } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View, type AlertButton, type ViewStyle } from 'react-native';
+import { useReducedMotionSetting } from '../features/wall/hooks/useReducedMotionSetting.ts';
 import { answerWebAlert, currentWebAlert, onWebAlertChange, type WebAlertQuestion } from '../lib/webAlert.ts';
-import { color, radius, space, type as t } from '../theme/tokens.ts';
+import { brand, corner, voice } from '../theme/brand.ts';
+import { radius } from '../theme/tokens.ts';
+import { DANGER, DANGER_GROUND, choice } from './ui/formKit.tsx';
 
 export function WebAlertHost() {
   const question = useSyncExternalStore(onWebAlertChange, currentWebAlert, () => null);
@@ -14,6 +17,17 @@ export function WebAlertHost() {
 }
 
 const label = (button: AlertButton) => button.text || (button.style === 'cancel' ? 'Cancel' : 'OK');
+
+/**
+ * Ink is for the one plain answer of a question, or the "OK" of a notice. Of several plain answers none stands out:
+ * they are choices. What takes something away is red on pale red, so it is seen and does not invite.
+ */
+function look(button: AlertButton, buttons: readonly AlertButton[]) {
+  if (button.style === 'destructive') return { ground: s.red, words: s.redText };
+  // At the end of a list "Cancel" is no choice like the others, so it has no ground of its own there.
+  if (button.style === 'cancel') return { ground: buttons.length > 2 && button === buttons.at(-1) ? s.bare : s.soft, words: null };
+  return buttons.filter(({ style }) => !style || style === 'default').length === 1 ? { ground: s.ink, words: s.inkText } : { ground: s.soft, words: null };
+}
 
 function Question({ question }: { question: WebAlertQuestion }) {
   const { title, message, buttons, options } = question;
@@ -27,6 +41,7 @@ function Question({ question }: { question: WebAlertQuestion }) {
   const start = typing ? -1 : cancel >= 0 ? cancel : buttons.length === 1 && buttons[0].style !== 'destructive' ? 0 : -1;
   const first = useRef<View>(null);
   const [shown, setShown] = useState(false);
+  const still = useReducedMotionSetting();
 
   const choose = (button: AlertButton) => answerWebAlert(question, () => button.onPress?.());
   const dismiss = () => answerWebAlert(question, options.onDismiss);
@@ -53,19 +68,22 @@ function Question({ question }: { question: WebAlertQuestion }) {
     <Modal visible transparent animationType="none" onShow={() => setShown(true)} {...names}>
       <View style={s.screen}>
         {/* Not a control that can have the focus: the keyboard has Escape for it. */}
-        <View testID="web-alert-backdrop" style={StyleSheet.absoluteFill} {...{ onClick: options.cancelable ? dismiss : undefined }} />
-        <View ref={card} tabIndex={-1} style={s.card} testID="web-alert">
+        <View testID="web-alert-backdrop" style={[s.shade, !still && arrival.shade]} {...{ onClick: options.cancelable ? dismiss : undefined }} />
+        <View ref={card} tabIndex={-1} style={[s.card, arrival.noRing, !still && arrival.card]} testID="web-alert">
           <ScrollView style={s.words} contentContainerStyle={s.wordsInner}>
             {title ? <Text id={`${id}-title`} accessibilityRole="header" style={s.title}>{title}</Text> : null}
             {message ? <Text id={`${id}-message`} style={s.message}>{message}</Text> : null}
           </ScrollView>
-          <ScrollView style={[s.buttons, buttons.length > 2 ? s.list : s.fixed]} contentContainerStyle={sideBySide && s.sideBySide}>
-            {buttons.map((button, i) => (
-              <Pressable key={i} ref={i === start ? first : undefined} accessibilityRole="button"
-                onPress={() => choose(button)} style={[s.button, sideBySide && s.half]}>
-                <Text style={[s.buttonText, button.style === 'cancel' && s.cancel, button.style === 'destructive' && s.destructive]}>{label(button)}</Text>
-              </Pressable>
-            ))}
+          <ScrollView style={[s.buttons, buttons.length > 2 ? s.list : s.fixed]} contentContainerStyle={[s.buttonsInner, sideBySide && s.sideBySide]}>
+            {buttons.map((button, i) => {
+              const { ground, words } = look(button, buttons);
+              return (
+                <Pressable key={i} ref={i === start ? first : undefined} accessibilityRole="button"
+                  onPress={() => choose(button)} style={({ pressed }) => [s.button, ground, sideBySide && s.half, arrival.ring, pressed && choice.pressed]}>
+                  <Text style={[s.buttonText, words]}>{label(button)}</Text>
+                </Pressable>
+              );
+            })}
           </ScrollView>
         </View>
       </View>
@@ -156,21 +174,49 @@ function keepFocusInside(card: HTMLElement | null, escape: () => void): () => vo
   };
 }
 
+/** The least height of a button here, the gap between two of them, and the room around the words and the buttons. */
+const BUTTON = 52, GAP = 10, EDGE = 22;
+
 const s = StyleSheet.create({
-  screen: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.lg, backgroundColor: 'rgba(0,0,0,0.45)' },
-  card: { width: '100%', maxWidth: 400, maxHeight: '90%', backgroundColor: color.paperRaised, borderRadius: radius.lg, overflow: 'hidden' },
+  screen: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16 },
+  shade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(20,20,22,0.56)' },
+  card: {
+    width: '100%', maxWidth: 420, maxHeight: '100%', backgroundColor: brand.paper, borderRadius: corner.card, overflow: 'hidden',
+    boxShadow: '0 18px 48px rgba(20,20,22,0.3)',
+  },
   words: { flexGrow: 0, flexShrink: 1 },
   // In a low window a list of choices gives way before the words do, down to three rows, and scrolls.
-  list: { flexShrink: 100, minHeight: 3 * 48 },
+  list: { flexShrink: 100, minHeight: 3 * (BUTTON + GAP) },
   fixed: { flexShrink: 0 },
-  wordsInner: { padding: space.lg, gap: space.sm },
-  title: { ...t.heading, color: color.ink },
-  message: { ...t.body, color: color.ink },
-  buttons: { flexGrow: 0, borderTopWidth: 1, borderTopColor: color.haze },
-  sideBySide: { flexDirection: 'row' },
-  half: { flex: 1 },
-  button: { minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.md, paddingVertical: space.sm },
-  buttonText: { ...t.bodyStrong, color: color.deep, textAlign: 'center' },
-  cancel: { color: color.ink, fontWeight: '400' },
-  destructive: { color: '#B71C1C' },
+  wordsInner: { paddingHorizontal: EDGE, paddingTop: 26, paddingBottom: 14, gap: 10 },
+  title: { ...voice.section, color: brand.ink },
+  message: { fontSize: 17, lineHeight: 25, letterSpacing: -0.25, color: brand.ink },
+  buttons: { flexGrow: 0 },
+  buttonsInner: { paddingHorizontal: EDGE, paddingTop: 8, paddingBottom: EDGE, gap: GAP },
+  // Two answers stand beside each other as long as each keeps its words in one line, and one under the other when not.
+  sideBySide: { flexDirection: 'row', flexWrap: 'wrap' },
+  half: { flexGrow: 1, flexShrink: 1, minWidth: '46%', maxWidth: '100%' },
+  button: { minHeight: BUTTON, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill, paddingHorizontal: 20, paddingVertical: 14 },
+  soft: { backgroundColor: brand.soft },
+  bare: { backgroundColor: 'transparent' },
+  ink: { backgroundColor: brand.ink },
+  red: { backgroundColor: DANGER_GROUND },
+  buttonText: { ...voice.button, color: brand.ink, textAlign: 'center' },
+  inkText: { color: brand.paper },
+  redText: { color: DANGER },
 });
+
+/**
+ * What only a browser knows. The window comes up in a moment that nobody waits for: the buttons can be pressed and have
+ * the focus from the start. The ring of the focus is the browser's own, in ink; the window itself has none, since the
+ * focus lies there only when there is no answer to begin with.
+ */
+const arrival = StyleSheet.create({
+  shade: { animationKeyframes: { from: { opacity: 0 }, to: { opacity: 1 } }, animationDuration: '160ms' },
+  card: {
+    animationKeyframes: { from: { opacity: 0, transform: 'translateY(10px) scale(0.97)' }, to: { opacity: 1, transform: 'none' } },
+    animationDuration: '190ms', animationTimingFunction: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+  },
+  noRing: { outlineStyle: 'none' },
+  ring: { outlineColor: brand.ink, outlineOffset: 2, outlineWidth: 2 },
+} as unknown as Record<'shade' | 'card' | 'noRing' | 'ring', ViewStyle>);

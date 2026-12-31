@@ -238,7 +238,7 @@ describe('TripEntrySection', () => {
     const { findByText, queryByText } = await mountSection();
 
     // Status chip
-    await findByText('VISA-FREE');
+    await findByText('Visa-free');
 
     // Allowed stay
     await findByText(/90 days/);
@@ -270,7 +270,7 @@ describe('TripEntrySection', () => {
     await findByText(/Other travelers/);
 
     // VISA REQUIRED chip for OTHER_TRAVELER
-    await findByText('VISA REQUIRED');
+    await findByText('Visa required');
 
     // Passport-selected labels
     await waitFor(() => {
@@ -293,7 +293,7 @@ describe('TripEntrySection', () => {
     const { findByText } = await mountSection();
 
     // UNKNOWN chip
-    await findByText('UNKNOWN');
+    await findByText('Unknown');
 
     // unknownReason text
     await findByText(SELF_UNKNOWN.unknownReason!);

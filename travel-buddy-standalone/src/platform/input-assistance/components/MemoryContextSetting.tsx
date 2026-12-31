@@ -12,8 +12,11 @@
  * Mounted by app/settings/index.tsx behind `input_memory_context_enabled`.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, Switch, Pressable, StyleSheet } from 'react-native';
-import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { choice, field, people } from '../../../components/ui/formKit.tsx';
+import { SettingsSwitch } from '../../../components/settings/SettingsUI.tsx';
+import { space } from '../../../theme/tokens.ts';
+import { brand, corner } from '../../../theme/brand.ts';
 import {
   MEMORY_CONTEXT_BODY,
   MEMORY_CONTEXT_TITLE,
@@ -76,8 +79,8 @@ export function MemoryContextSetting({ read = defaultRead, write = defaultWrite 
       <View style={styles.card} testID="memory-context-unreadable">
         <Text style={styles.title}>{MEMORY_CONTEXT_TITLE}</Text>
         <Text style={styles.body}>This setting couldn’t be loaded.</Text>
-        <Pressable accessibilityRole="button" onPress={() => void load()} testID="memory-context-retry">
-          <Text style={styles.link}>Try again</Text>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [people.act, styles.quiet, pressed && choice.pressed]} onPress={() => void load()} testID="memory-context-retry">
+          <Text style={[people.actText, styles.quietText]}>Try again</Text>
         </Pressable>
       </View>
     );
@@ -89,7 +92,7 @@ export function MemoryContextSetting({ read = defaultRead, write = defaultWrite 
     <View style={styles.card} testID="memory-context-setting">
       <View style={styles.row}>
         <Text style={styles.title}>{MEMORY_CONTEXT_TITLE}</Text>
-        <Switch
+        <SettingsSwitch
           value={view.enabled || reviewing}
           disabled={busy}
           onValueChange={(next) => {
@@ -110,18 +113,18 @@ export function MemoryContextSetting({ read = defaultRead, write = defaultWrite 
         <View style={styles.section} testID="memory-context-disclosure">
           <Text style={styles.body}>{MEMORY_CONTEXT_BODY}</Text>
           <View style={styles.actions}>
-            <Pressable accessibilityRole="button" disabled={busy} onPress={() => setReviewing(false)} testID="memory-context-decline">
-              <Text style={styles.link}>Not now</Text>
+            <Pressable accessibilityRole="button" disabled={busy} style={({ pressed }) => [people.act, styles.quiet, pressed && choice.pressed]} onPress={() => setReviewing(false)} testID="memory-context-decline">
+              <Text style={[people.actText, styles.quietText]}>Not now</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" disabled={busy} onPress={() => void commit(true)} testID="memory-context-allow">
-              <Text style={styles.primary}>Allow</Text>
+            <Pressable accessibilityRole="button" disabled={busy} style={({ pressed }) => [people.act, pressed && choice.pressed]} onPress={() => void commit(true)} testID="memory-context-allow">
+              <Text style={people.actText}>Allow</Text>
             </Pressable>
           </View>
         </View>
       ) : null}
       {view.enabled ? (
         <View style={styles.section} testID="memory-context-inspect">
-          <Text style={styles.small}>What Compass may use</Text>
+          <Text style={field.hint}>What Compass may use</Text>
           {view.factsUnavailable ? (
             <Text style={styles.body} testID="memory-context-facts-unavailable">Your memories couldn’t be checked right now.</Text>
           ) : view.facts && view.facts.length > 0 ? (
@@ -131,12 +134,12 @@ export function MemoryContextSetting({ read = defaultRead, write = defaultWrite 
               </Text>
             ))
           ) : (
-            <Text style={styles.body} testID="memory-context-facts-empty">Nothing yet — no places in your memories.</Text>
+            <Text style={styles.body} testID="memory-context-facts-empty">Nothing yet. There are no places in your memories.</Text>
           )}
         </View>
       ) : null}
       {note ? (
-        <Text style={styles.small} accessibilityLiveRegion="polite" testID="memory-context-note">
+        <Text style={field.hint} accessibilityLiveRegion="polite" testID="memory-context-note">
           {note}
         </Text>
       ) : null}
@@ -145,20 +148,12 @@ export function MemoryContextSetting({ read = defaultRead, write = defaultWrite 
 }
 
 const styles = StyleSheet.create({
-  card: {
-    padding: space.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-    gap: space.sm,
-  },
+  card: { padding: space.lg, borderRadius: corner.tile, backgroundColor: brand.soft, gap: space.md },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
-  title: { ...t.bodyStrong, color: color.ink, flexShrink: 1 },
-  body: { ...t.body, color: color.ink },
-  small: { ...t.small, color: color.mute },
-  section: { gap: space.xs, paddingTop: space.sm },
-  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.xl },
-  link: { ...t.bodyStrong, color: color.deep },
-  primary: { ...t.bodyStrong, color: color.ink },
+  title: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink, flexShrink: 1 },
+  body: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.ink },
+  section: { gap: space.md },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  quiet: { alignSelf: 'flex-start', backgroundColor: brand.paper },
+  quietText: { color: brand.ink },
 });

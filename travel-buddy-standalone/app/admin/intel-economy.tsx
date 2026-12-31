@@ -13,5 +13,5 @@ import React from 'react';
 import IntelObservabilityDashboard from '../../src/components/IntelObservabilityDashboard';
 
 export default function IntelEconomyScreen() {
-  return <IntelObservabilityDashboard section="economy" title="Intel Economy" />;
+  return <IntelObservabilityDashboard section="economy" title="Intel economy" />;
 }

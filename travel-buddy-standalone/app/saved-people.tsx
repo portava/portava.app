@@ -12,18 +12,17 @@
  * fails and the row stays.
  */
 import React, { useCallback, useState } from 'react';
-import { View, Text, FlatList, Pressable, StyleSheet, ActivityIndicator, Alert } from 'react-native';
+import { View, FlatList, Alert } from 'react-native';
 import { useFocusEffect, router } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
-import { Bookmark, BookmarkX } from 'lucide-react-native';
+import { Bookmark } from 'lucide-react-native';
 import { AppHeader } from '../src/components/ui/AppHeader';
-import { Avatar } from '../src/components/ui/Avatar';
+import { PeopleCount, PeopleSkeleton, PersonRow, RoundAction, peopleList } from '../src/components/profile/PersonRow.tsx';
 import { EmptyState } from '../src/components/ui/EmptyState';
 import { ErrorState } from '../src/components/ui/ErrorState';
 import { useBlockedIds } from '../src/context/BlockedIdsContext';
 import { getMySavedProfiles, unsaveProfile, type SavedProfile } from '../src/services/saves';
 import { primaryIdentityText } from '../src/lib/displayIdentity';
-import { color, space, radius, type as t } from '../src/theme/tokens';
-import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy, UNCONFIRMED_CHANGE } from '../src/lib/errorCopy'; import { spokenValue } from '../src/lib/spokenValue.ts';
+import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy, UNCONFIRMED_CHANGE } from '../src/lib/errorCopy';
 
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'ok'; people: SavedProfile[] };
 
@@ -58,57 +57,52 @@ export default function SavedPeopleScreen() {
     : [];
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
+    <View style={peopleList.page}>
       <AppHeader variant="detail" title="Saved people" onBack={() => returnToPreviousScreen('/saved')} />
       {load.state === 'loading' ? (
-        <View style={s.center} testID="saved-people-loading"><ActivityIndicator color={color.signal} /></View>
+        <PeopleSkeleton label="Loading saved people" testID="saved-people-loading" />
       ) : load.state === 'error' ? (
-        <ErrorState message="We couldn't load your saved people." onRetry={() => { void fetchPeople(); }} />
+        <View style={peopleList.middle}><ErrorState message="We couldn't load your saved people." onRetry={() => { void fetchPeople(); }} /></View>
       ) : people.length === 0 ? (
-        <EmptyState
-          icon={Bookmark}
-          title="No saved people yet"
-          description="Tap Save profile in the menu on someone's profile to keep them here."
-        />
+        <View style={peopleList.middle}>
+          <EmptyState
+            icon={Bookmark}
+            title="No saved people yet"
+            description="Tap Save profile in the menu on someone's profile to keep them here."
+          />
+        </View>
       ) : (
         <FlatList
           data={people}
           keyExtractor={(p) => p.id}
-          contentContainerStyle={{ padding: space.lg, gap: space.sm }}
+          contentContainerStyle={peopleList.content}
           onScroll={navBarScrollHandler}
           scrollEventThrottle={16}
+          ListHeaderComponent={<PeopleCount>{people.length === 1 ? '1 person' : `${people.length} people`}</PeopleCount>}
           ListFooterComponent={<NavBarFiller />}
           renderItem={({ item }) => {
             const label = primaryIdentityText({ name: item.name, handle: item.handle });
             return (
-              <View style={s.row} testID={`saved-person-${item.id}`}>
-                <Pressable
-                  style={s.who}
-                  onPress={() => router.push(`/u/${encodeURIComponent(item.handle || item.id)}` as never)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Open ${label}'s profile`} accessibilityValue={spokenValue(item.handle && label !== `@${item.handle}` && `@${item.handle}`)}
-                >
-                  <Avatar uri={item.avatarUrl} name={label.replace(/^@/, '')} size={44} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={s.name} numberOfLines={1}>{label}</Text>
-                    {item.handle && label !== `@${item.handle}` ? (
-                      <Text style={s.handle} numberOfLines={1}>@{item.handle}</Text>
-                    ) : null}
-                  </View>
-                </Pressable>
-                <Pressable
-                  style={s.unsaveBtn} hitSlop={5}
-                  onPress={() => { void unsave(item); }}
-                  disabled={removing !== null}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove ${label} from saved people`} accessibilityState={{ busy: removing === item.id }}
-                  testID={`saved-person-remove-${item.id}`}
-                >
-                  {removing === item.id
-                    ? <ActivityIndicator size="small" color={color.signal} />
-                    : <BookmarkX size={16} color={color.signal} />}
-                </Pressable>
-              </View>
+              <PersonRow
+                testID={`saved-person-${item.id}`}
+                avatarUrl={item.avatarUrl}
+                initialsOf={label.replace(/^@/, '')}
+                name={label}
+                handle={item.handle && label !== `@${item.handle}` ? `@${item.handle}` : null}
+                onPress={() => router.push(`/u/${encodeURIComponent(item.handle || item.id)}` as never)}
+                spoken={`Open ${label}'s profile`}
+                spokenFacts={item.handle && label !== `@${item.handle}` ? `@${item.handle}` : ''}
+                action={
+                  <RoundAction
+                    label="Remove"
+                    spoken={`Remove ${label} from saved people`}
+                    onPress={() => { void unsave(item); }}
+                    busy={removing === item.id}
+                    disabled={removing !== null}
+                    testID={`saved-person-remove-${item.id}`}
+                  />
+                }
+              />
             );
           }}
         />
@@ -116,18 +110,3 @@ export default function SavedPeopleScreen() {
     </View>
   );
 }
-
-const s = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  row: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze,
-    borderRadius: radius.md, padding: space.md,
-  },
-  who: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md },
-  name: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  handle: { ...t.small, color: color.mute },
-  unsaveBtn: {
-    padding: 8, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper,
-  },
-});

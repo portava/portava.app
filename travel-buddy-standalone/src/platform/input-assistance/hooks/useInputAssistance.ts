@@ -97,7 +97,7 @@ export interface UseInputAssistanceResult {
    * back, so an impression still cannot be joined to the selection that
    * followed it." Returning it is the hook's half of closing that.
    */
-  requestId: string | null; /** census-discovery §80 — the serve's coverage (DV-83); null when it read everything. */ refusal: SuggestRefusal | null; /** §80 round 3 (D-W10-S1-4) — `policy` came from the authority; false while it is the conservative stand-in (never fetched, failed, expired, superseded, another account). */ policyAuthoritative: boolean; /** §80 round 4 (D-W10-S1-4) — the trimmed text whose SERVED answer (network or exact cache) is on screen; null when none is. A local-tier or zero-state list is not an answer. */ answeredText: string | null;
+  requestId: string | null; /** census-discovery §80 — the serve's coverage (DV-83); null when it read everything. */ refusal: SuggestRefusal | null; /** §80 round 3 (D-W10-S1-4) — `policy` came from the authority; false while it is the conservative stand-in (never fetched, failed, expired, superseded, another account). */ policyAuthoritative: boolean; /** §80 round 4 (D-W10-S1-4) — the trimmed text whose SERVED answer (network or exact cache) is on screen; null when none is. A local-tier or zero-state list is not an answer. */ answeredText: string | null; /** The request for this text was refused (401, 403) or failed: nobody looked, which is not the same as nothing found. */ failed: boolean;
 }
 
 // React compares external-store snapshots by reference. Keep each field's
@@ -138,7 +138,7 @@ export function useInputAssistance(
   // impression could never be joined to the selection that followed it. It is
   // now state: SmartInput puts it on the field's TelemetryField and every event
   // the field emits names the serve it belongs to.
-  const [requestId, setRequestId] = useState<string | null>(null); const [refusal, setRefusal] = useState<SuggestRefusal | null>(null); const [answeredText, setAnsweredText] = useState<string | null>(null); // §80; round 4: whose answer is shown
+  const [requestId, setRequestId] = useState<string | null>(null); const [refusal, setRefusal] = useState<SuggestRefusal | null>(null); const [answeredText, setAnsweredText] = useState<string | null>(null); const [failedText, setFailedText] = useState<string | null>(null); // §80; round 4: whose answer is shown
 
   // §48 — the capability signature is part of the cache identity. Two surfaces
   // sharing a fieldId but declaring different capabilities receive DIFFERENT
@@ -375,7 +375,7 @@ export function useInputAssistance(
           // Newer request in flight — do nothing (never flash empty).
         } else if (res.error === 'HTTP 401' || res.error === 'HTTP 403') {
           sharedSuggestionCache.clear();
-          setSuggestions([]); setRefusal(null); setAnsweredText(null); setRequestId(null);
+          setSuggestions([]); setRefusal(null); setAnsweredText(null); setRequestId(null); setFailedText(trimmed);
           setUnavailable(false);
           setLoading(false);
         } else if (res.unavailable) {
@@ -505,7 +505,7 @@ export function useInputAssistance(
           );
         } else {
           // Transient error: keep whatever is on screen, just stop the spinner.
-          setLoading(false);
+          setLoading(false); setFailedText(trimmed);
         }
       });
     }, policy.debounceMs);
@@ -520,7 +520,7 @@ export function useInputAssistance(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trimmed, enabled, authoritative, policy, fieldId, latKey, lngKey, sessionKey, aiKey, capKey, checkKey, tzKey, accountEpoch, resultScope, searchMinute]);
 
-  return { suggestions: scopeCurrent ? suggestions : [], loading, unavailable: scopeCurrent && unavailable, policy, requestId: scopeCurrent ? requestId : null, refusal: scopeCurrent ? refusal : null, policyAuthoritative: authoritative, answeredText: scopeCurrent ? answeredText : null };
+  return { suggestions: scopeCurrent ? suggestions : [], loading, unavailable: scopeCurrent && unavailable, policy, requestId: scopeCurrent ? requestId : null, refusal: scopeCurrent ? refusal : null, policyAuthoritative: authoritative, answeredText: scopeCurrent ? answeredText : null, failed: scopeCurrent && !loading && failedText === trimmed && answeredText !== trimmed };
 }
 
 // ── §23 census G149 — the pair a creation form asks the server to judge ──────

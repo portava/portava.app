@@ -9,17 +9,19 @@
  */
 import { MapPrivacySection } from '../../../src/components/map/MapPrivacySection.tsx';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, Pressable, Switch, ActivityIndicator, StyleSheet, Alert } from 'react-native';
+import { View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet, Alert } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useNavigation } from 'expo-router';
 import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import {
-  MapPin, Navigation, EyeOff, Users, ChevronRight, PauseCircle, PlayCircle, Eye,
+  MapPin, Navigation, EyeOff, Users, PauseCircle, Eye, ShieldCheck,
 } from 'lucide-react-native';
 import {
-  SettingsScreen, SettingsSection, SettingsRow, SettingsDivider, ToggleRow,
+  PanelMessage, RadioMark, SettingsButton, SettingsNote, SettingsScreen, SettingsSection, SettingsRow, SettingsDivider, SettingsSwitch, ToggleRow,
 } from '../../../src/components/settings/SettingsUI';
-import { PP } from '../../../src/theme/passportTokens';
-import { space, radius, type as t, icon, dot} from '../../../src/theme/tokens';
+import { Modal } from '../../../src/components/ui/Modal.tsx';
+import { brand, corner, voice } from '../../../src/theme/brand.ts';
+import { space } from '../../../src/theme/tokens';
 import {
   getMyLocationPrivacy,
   type CrewShareInView,
@@ -80,8 +82,8 @@ const ORDERED_VISIBILITY: LocationVisibility[] = ['city_only', 'neighborhood', '
 
 const CONTEXT_OPTIONS: Array<{ value: ContextSharingDefault; label: string; sub: string }> = [
   { value: 'off', label: 'Off', sub: 'You will not appear in circles for this type' },
-  { value: 'status_only', label: 'Status only', sub: 'Co-travelers see your status (e.g. Active) — no location' },
-  { value: 'approximate_area', label: 'Approximate area', sub: 'Co-travelers see a neighbourhood label you set' },
+  { value: 'status_only', label: 'Status only', sub: 'Co-travelers see your status (e.g. Active), no location' },
+  { value: 'approximate_area', label: 'Approximate area', sub: 'Co-travelers see a neighborhood label you set' },
   { value: 'venue_checkin', label: 'Venue check-in', sub: 'Co-travelers see your venue name when you check in' },
 ];
 
@@ -143,68 +145,66 @@ function useLocationPrefs() {
 
 interface OptionItem { key: string; label: string; desc: string; selected: boolean; }
 
+/** In a window of its own. Drawn as the last thing on this long page it opened far below the row that was pressed. */
 function OptionSheet({
   title, options, onSelect, onClose,
 }: { title: string; options: OptionItem[]; onSelect: (k: string) => void; onClose: () => void }) {
+  const insets = useSafeAreaInsets();
   return (
-    <View style={sx.sheetOverlay} accessibilityViewIsModal>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} />
-      <View style={sx.sheet}>
-        <Text style={sx.sheetTitle} accessibilityRole="header">{title}</Text>
-        {options.map((opt, i) => (
-          <React.Fragment key={opt.key}>
-            {i > 0 && <View style={sx.sheetDivider} />}
-            <Pressable
-              style={sx.sheetRow}
-              onPress={() => onSelect(opt.key)}
-              accessibilityRole="radio"
-              accessibilityLabel={`${opt.label}: ${opt.desc}`}
-              accessibilityState={{ checked: opt.selected }}
-            >
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={[sx.sheetOptionLabel, opt.selected && sx.sheetOptionSelected]}>{opt.label}</Text>
-                <Text style={sx.sheetOptionDesc}>{opt.desc}</Text>
-              </View>
-              {opt.selected && <View style={sx.checkDot} />}
-            </Pressable>
-          </React.Fragment>
-        ))}
-        <Pressable style={sx.sheetRow} accessibilityRole="button" onPress={onClose}>
-          <Text style={sx.sheetOptionLabel}>Close</Text>
-        </Pressable>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={sx.sheetOverlay} accessibilityViewIsModal>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} />
+        <View style={sx.sheet}>
+          <ScrollView contentContainerStyle={[sx.sheetBody, { paddingBottom: Math.max(insets.bottom, space.lg) + space.sm }]}>
+            <Text style={sx.sheetTitle} accessibilityRole="header">{title}</Text>
+            <View style={sx.sheetPanel}>
+              {options.map((opt, i) => (
+                <React.Fragment key={opt.key}>
+                  {i > 0 && <SettingsDivider />}
+                  <ChoiceRow label={opt.label} detail={opt.desc} chosen={opt.selected} onPress={() => onSelect(opt.key)} />
+                </React.Fragment>
+              ))}
+            </View>
+            <SettingsButton label="Close" onPress={onClose} />
+          </ScrollView>
+        </View>
       </View>
-    </View>
+    </Modal>
   );
 }
 
-// ── Circle default picker (chip-style radio, re-skinned) ─────────────────────
+/** One of several to choose from: read out as "name: what it does". */
+function ChoiceRow({ label, detail, chosen, onPress, disabled }: {
+  label: string; detail: string; chosen: boolean; onPress: () => void; disabled?: boolean;
+}) {
+  return (
+    <SettingsRow
+      title={label}
+      subtitle={detail}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="radio"
+      accessibilityLabel={`${label}: ${detail}`}
+      accessibilityState={{ checked: chosen }}
+      right={<RadioMark on={chosen} />}
+    />
+  );
+}
+
+// ── Circle default picker ────────────────────────────────────────────────────
 
 function DefaultPicker({
   value, onChange, disabled,
 }: { value: ContextSharingDefault; onChange: (v: ContextSharingDefault) => void; disabled: boolean }) {
   return (
-    <View style={{ gap: space.sm }}>
-      {CONTEXT_OPTIONS.map((opt) => {
-        const active = value === opt.value;
-        return (
-          <Pressable
-            key={opt.value}
-            style={[sx.radioRow, active && sx.radioRowActive]}
-            onPress={() => onChange(opt.value)}
-            disabled={disabled}
-            accessibilityRole="radio"
-            accessibilityLabel={`${opt.label}: ${opt.sub}`}
-            accessibilityState={{ checked: active }}
-          >
-            <View style={[sx.radio, active && sx.radioChecked]} />
-            <View style={{ flex: 1 }}>
-              <Text style={sx.radioLabel}>{opt.label}</Text>
-              <Text style={sx.radioSub}>{opt.sub}</Text>
-            </View>
-          </Pressable>
-        );
-      })}
-    </View>
+    <>
+      {CONTEXT_OPTIONS.map((opt, i) => (
+        <React.Fragment key={opt.value}>
+          {i > 0 && <SettingsDivider />}
+          <ChoiceRow label={opt.label} detail={opt.sub} chosen={value === opt.value} onPress={() => onChange(opt.value)} disabled={disabled} />
+        </React.Fragment>
+      ))}
+    </>
   );
 }
 
@@ -257,7 +257,7 @@ function LocationAvailabilityScreenInner() {
     setCircleSaving(false);
     if (res.ok) setSettings(res.data);
     else if (res.status === 409) loadCircle();
-    else Alert.alert('Error', 'Could not save. Please try again.');
+    else Alert.alert('There was a problem', 'Could not save. Please try again.');
   }
 
   async function handleGlobalToggle(value: boolean) {
@@ -292,21 +292,21 @@ function LocationAvailabilityScreenInner() {
       const res = await pauseAllCircleSharing();
       setCircleSaving(false);
       if (res.ok) setSettings(res.data);
-      else Alert.alert('Error', 'Could not pause sharing. Try again.');
+      else Alert.alert('There was a problem', 'Could not pause sharing. Try again.');
     } else {
       await applyPatch({ isPaused: false });
     }
   }
 
   const savingIndicator = (locSaving || circleSaving)
-    ? <ActivityIndicator size="small" color={PP.ink} />
+    ? <ActivityIndicator size="small" color={brand.ink} />
     : null;
 
   if (locLoading || circleLoading) {
     return (
       <SettingsScreen title="Location & Availability" subtitle="Location sharing, Find Your Circle">
-        <View style={{ paddingVertical: space.xxxl, alignItems: 'center' }}>
-          <ActivityIndicator color={PP.ink} />
+        <View style={sx.loading}>
+          <ActivityIndicator accessible color={brand.ink} size="large" accessibilityLabel="Loading" />
         </View>
       </SettingsScreen>
     );
@@ -323,16 +323,9 @@ function LocationAvailabilityScreenInner() {
           switch positions the server never asserted. */}
       {!prefs && (
         <SettingsSection title="Location Sharing">
-          <View style={{ padding: space.lg, gap: space.md, alignItems: 'center' }}>
-            <Text style={sx.errorText}>
-              {unsure === 'lost' ? PAUSE_UNKNOWN : locLoadError ? 'Failed to load settings.' : 'Sign in to manage location sharing.'}
-            </Text>
-            {(locLoadError || unsure === 'lost') && (
-              <Pressable accessibilityRole="button" style={sx.retryBtn} onPress={reloadLocationPrefs}>
-                <Text style={sx.retryText}>Try again</Text>
-              </Pressable>
-            )}
-          </View>
+          <PanelMessage onRetry={locLoadError || unsure === 'lost' ? reloadLocationPrefs : undefined}>
+            {unsure === 'lost' ? PAUSE_UNKNOWN : locLoadError ? 'Failed to load settings.' : 'Sign in to manage location sharing.'}
+          </PanelMessage>
         </SettingsSection>
       )}
 
@@ -428,35 +421,28 @@ function LocationAvailabilityScreenInner() {
                 (MyCircleMembersPanel) already invites and removes circle members. */}
             <SettingsDivider />
             <SettingsRow
-              icon={<Users size={18} color={PP.ink} />}
+              icon={<Users size={20} color={brand.ink} strokeWidth={2.2} />}
               title="Manage your trusted circle"
               subtitle="See, invite, or remove the people in your circle"
               onPress={() => router.push('/circle' as any)}
             />
           </SettingsSection>
 
-          <Text style={sx.note}>
-            Your exact GPS coordinates are never shared publicly. All public surfaces show only city,
-            neighborhood, or approximate distance.
-          </Text>
+          <SettingsNote icon={ShieldCheck}>
+            Your exact GPS coordinates are never shared publicly. A place you add to a post can be
+            shown by its name.
+          </SettingsNote>
         </>
       )}
 
       {/* Find Your Circle */}
       {!live ? (
         <SettingsSection title="Find Your Circle">
-          <View style={{ padding: space.lg }}>
-            <Text style={sx.errorText}>Sign in to manage Find Your Circle.</Text>
-          </View>
+          <PanelMessage>Sign in to manage Find Your Circle.</PanelMessage>
         </SettingsSection>
       ) : circleLoadError || !settings ? (
         <SettingsSection title="Find Your Circle">
-          <View style={{ padding: space.lg, gap: space.md, alignItems: 'center' }}>
-            <Text style={sx.errorText}>Failed to load settings.</Text>
-            <Pressable accessibilityRole="button" style={sx.retryBtn} onPress={() => { void loadCircle(); }}>
-              <Text style={sx.retryText}>Try again</Text>
-            </Pressable>
-          </View>
+          <PanelMessage onRetry={() => { void loadCircle(); }}>Failed to load settings.</PanelMessage>
         </SettingsSection>
       ) : (
         <>
@@ -466,9 +452,9 @@ function LocationAvailabilityScreenInner() {
               subtitle={
                 settings.globalEnabled
                   ? (settings.isPaused
-                    ? 'Paused — no one can see you right now'
-                    : 'On — co-travelers in your trips and events can see you')
-                  : 'Off — no one can see your status in any circle'
+                    ? 'Paused. No one can see you right now'
+                    : 'On. Co-travelers in your trips and events can see you')
+                  : 'Off. No one can see your status in any circle'
               }
               value={settings.globalEnabled}
               onValueChange={handleGlobalToggle}
@@ -479,31 +465,25 @@ function LocationAvailabilityScreenInner() {
           {settings.globalEnabled && (
             <>
               {settings.isPaused && (
-                <View style={sx.pauseBanner}>
-                  <PauseCircle size={16} color={PP.gold} />
-                  <Text style={sx.pauseBannerText}>
-                    All sharing paused. No co-traveler can see you right now.
-                  </Text>
-                </View>
+                <SettingsNote tone="on" icon={PauseCircle}>
+                  All sharing paused. No co-traveler can see you right now.
+                </SettingsNote>
               )}
 
               <SettingsSection title="Sharing Pause">
                 <SettingsRow
-                  icon={settings.isPaused
-                    ? <PlayCircle size={18} color={PP.gold} />
-                    : <PauseCircle size={18} color={PP.inkMuted} />}
-                  title={settings.isPaused ? 'Resume sharing' : 'Pause all sharing'}
+                  icon={<PauseCircle size={20} color={brand.ink} strokeWidth={2.2} />}
+                  // One name in both states: "Resume sharing" beside a switch that is on read as if sharing were on.
+                  title="Pause all sharing"
                   subtitle={settings.isPaused
-                    ? 'Become visible again in all your circles'
+                    ? 'On. Switch it off to become visible again in all your circles'
                     : 'Instantly hide yourself from all circles'}
                   right={
-                    <Switch
+                    <SettingsSwitch
                       accessibilityState={{ checked: settings.isPaused, disabled: circleSaving }}
                       accessibilityLabel="Pause sharing in all circles"
                       value={settings.isPaused}
                       onValueChange={handlePauseToggle}
-                      trackColor={{ true: PP.gold, false: PP.paperShadow }}
-                      thumbColor="#FFFFFF"
                       disabled={circleSaving}
                     />
                   }
@@ -514,26 +494,22 @@ function LocationAvailabilityScreenInner() {
                 title="Trip Sharing Default"
                 subtitle="Default level of detail shared in trip circles. Can be overridden per trip."
               >
-                <View style={{ padding: space.md }}>
-                  <DefaultPicker
-                    value={settings.tripSharingDefault}
-                    onChange={(v) => applyPatch({ tripSharingDefault: v })}
-                    disabled={circleSaving}
-                  />
-                </View>
+                <DefaultPicker
+                  value={settings.tripSharingDefault}
+                  onChange={(v) => applyPatch({ tripSharingDefault: v })}
+                  disabled={circleSaving}
+                />
               </SettingsSection>
 
               <SettingsSection
                 title="Event Sharing Default"
                 subtitle="Default level of detail shared in event circles. Can be overridden per event."
               >
-                <View style={{ padding: space.md }}>
-                  <DefaultPicker
-                    value={settings.eventSharingDefault}
-                    onChange={(v) => applyPatch({ eventSharingDefault: v })}
-                    disabled={circleSaving}
-                  />
-                </View>
+                <DefaultPicker
+                  value={settings.eventSharingDefault}
+                  onChange={(v) => applyPatch({ eventSharingDefault: v })}
+                  disabled={circleSaving}
+                />
               </SettingsSection>
             </>
           )}
@@ -544,17 +520,17 @@ function LocationAvailabilityScreenInner() {
       {/* Who Can See Me — screen stays */}
       <SettingsSection title="Visibility">
         <SettingsRow
-          icon={<Users size={18} color={PP.ink} />}
+          icon={<Users size={20} color={brand.ink} strokeWidth={2.2} />}
           title="Who Can See Me"
           subtitle="See who in each trip and event can view your status"
           onPress={() => router.push('/profile/edit/who-can-see-me' as any)}
         />
       </SettingsSection>
 
-      <Text style={sx.note}>
+      <SettingsNote icon={ShieldCheck}>
         Your Circle only includes people already in the same trip or event as you.
         Followers and other users cannot see your status. Your exact GPS coordinates are never shared.
-      </Text>
+      </SettingsNote>
 
       {/* Sheets */}
       {showModeSheet && (
@@ -624,65 +600,26 @@ function LocationAvailabilityScreenInner() {
 }
 
 function ModeIcon({ mode }: { mode: LocationMode }) {
-  const c = mode === 'off' ? PP.inkMuted : PP.ink;
-  if (mode === 'off') return <EyeOff size={18} color={c} />;
-  if (mode === 'city_only') return <MapPin size={18} color={c} />;
-  if (mode === 'trusted_circle_live') return <Users size={18} color={c} />;
-  if (mode === 'live_during_activity' || mode === 'nearby') return <Navigation size={18} color={c} />;
-  return <Eye size={18} color={c} />;
+  const c = mode === 'off' ? brand.secondary : brand.ink;
+  if (mode === 'off') return <EyeOff size={20} color={c} strokeWidth={2.2} />;
+  if (mode === 'city_only') return <MapPin size={20} color={c} strokeWidth={2.2} />;
+  if (mode === 'trusted_circle_live') return <Users size={20} color={c} strokeWidth={2.2} />;
+  if (mode === 'live_during_activity' || mode === 'nearby') return <Navigation size={20} color={c} strokeWidth={2.2} />;
+  return <Eye size={20} color={c} strokeWidth={2.2} />;
 }
 
 const sx = StyleSheet.create({
-  note: {
-    ...t.small, color: PP.inkMuted, fontSize: 11, lineHeight: 15,
-    textAlign: 'center', paddingHorizontal: space.md,
-  },
-  errorText: { ...t.body, color: PP.inkMuted, textAlign: 'center' },
-  invisibleNotice: { ...t.small, color: PP.ink, paddingHorizontal: space.lg, paddingBottom: space.md },
-  retryBtn: {
-    paddingHorizontal: space.xl, paddingVertical: space.sm,
-    backgroundColor: PP.ink, borderRadius: radius.pill,
-  },
-  retryText: { ...t.bodyStrong, color: PP.paper, fontSize: 14 },
+  loading: { paddingVertical: 80, alignItems: 'center' },
+  invisibleNotice: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: brand.ink, paddingHorizontal: space.lg, paddingBottom: space.lg },
 
-  pauseBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    backgroundColor: PP.goldLight, borderRadius: radius.md,
-    borderWidth: 1, borderColor: PP.gold + '40',
-    paddingHorizontal: space.lg, paddingVertical: space.md,
-  },
-  pauseBannerText: { ...t.small, color: PP.gold, flex: 1, lineHeight: 17 },
-
-  radioRow: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: space.md,
-    backgroundColor: '#FFFDF7', borderWidth: 1, borderColor: PP.borderLight,
-    borderRadius: radius.md, padding: space.md,
-  },
-  radioRowActive: { borderColor: PP.ink, backgroundColor: PP.paperDeep },
-  radio: {
-    width: icon.s18, height: icon.s18, borderRadius: icon.s18 / 2, borderWidth: 2,
-    borderColor: PP.border, marginTop: 2, flexShrink: 0,
-  },
-  radioChecked: { borderColor: PP.ink, backgroundColor: PP.ink },
-  radioLabel: { ...t.bodyStrong, color: PP.ink, fontSize: 14 },
-  radioSub: { ...t.small, color: PP.inkMuted, marginTop: 1, lineHeight: 17 },
-
-  sheetOverlay: {
-    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end',
-  },
+  sheetOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end', alignItems: 'center' },
   sheet: {
-    backgroundColor: PP.paper,
-    borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg,
-    paddingTop: space.lg, paddingBottom: space.xxxl, paddingHorizontal: space.lg,
+    width: '100%', maxWidth: 560, maxHeight: '88%', backgroundColor: brand.paper,
+    borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card, overflow: 'hidden',
   },
-  sheetTitle: { ...t.bodyStrong, color: PP.ink, fontSize: 15, fontWeight: '700', marginBottom: space.md },
-  sheetDivider: { height: StyleSheet.hairlineWidth, backgroundColor: PP.borderLight },
-  sheetRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: space.md, gap: space.md },
-  sheetOptionLabel: { ...t.body, color: PP.ink, fontSize: 14, fontWeight: '600' },
-  sheetOptionSelected: { color: PP.inkLight },
-  sheetOptionDesc: { ...t.small, color: PP.inkMuted, fontSize: 12, lineHeight: 16 },
-  checkDot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, backgroundColor: PP.inkLight },
+  sheetBody: { paddingHorizontal: space.xl, paddingTop: space.xl, gap: space.lg },
+  sheetTitle: { ...voice.section, color: brand.ink },
+  sheetPanel: { backgroundColor: brand.soft, borderRadius: corner.tile, overflow: 'hidden' },
 });
 
 /** Compass Preferences changes the same setting. When this screen comes back, it shows what is stored now. */

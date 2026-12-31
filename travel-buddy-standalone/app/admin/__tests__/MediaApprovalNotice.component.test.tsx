@@ -118,7 +118,7 @@ describe('N4 CONTROL: nothing is said', () => {
 
   it('after a report was approved, which decides nothing about the post', async () => {
     answer = { status: 200, body: { ok: true, id: REPORT, action: 'approve', target: 'report', audit: 'recorded' } };
-    await press('Handled', 'synthetic reason', 'Reported');
+    await press('Handled', 'Synthetic reason', 'Reported');
     expect(sent[0]!.body.target).toBe('report');
     await closedWithoutAWord();
   });
@@ -130,7 +130,7 @@ describe('a report about a post', () => {
   const open = async (reason = 'synthetic') => {
     await render(<AdminMedia />);
     await fireEvent.press(await screen.findByText('Reported'));
-    await fireEvent.press(await screen.findByText('synthetic reason'));
+    await fireEvent.press(await screen.findByText('Synthetic reason'));
     await fireEvent.changeText(sheet()!, reason);
     listsRead = 0;
   };
@@ -143,7 +143,7 @@ describe('a report about a post', () => {
 
   it('"Dismiss" closes the report and does not touch the post', async () => {
     answer = ok;
-    await press('Dismiss', 'synthetic reason', 'Reported');
+    await press('Dismiss', 'Synthetic reason', 'Reported');
     expect(sent).toEqual([{ path: `${REPORT}/moderate`, body: { action: 'reject', target: 'report', reason: 'synthetic' } }]);
     await closedWithoutAWord();
   });
@@ -195,7 +195,7 @@ it('N5 CONTROL: a refused approval says why, keeps the sheet, and is not called 
   answer = { status: 409, body: { error: 'conflict', message: why } };
   await press('Approve');
   await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
-  expect(alert.mock.calls[0]!.slice(0, 2)).toEqual(['Error', why]);
+  expect(alert.mock.calls[0]!.slice(0, 2)).toEqual(['There was a problem', why]);
   expect(sheet()).not.toBeNull();
   expect(listsRead).toBe(0);
 });

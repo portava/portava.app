@@ -37,8 +37,8 @@ it('a half is rounded up in the budget, in its categories and in the estimate', 
 
   const ui = await render(<TripBudgetSection tripId="t1" isOwnerOrCohost isOwner />);
   expect(await ui.findByText('$3')).toBeTruthy();
-  expect(ui.getByText('$81 – $201')).toBeTruthy();
-  expect(ui.getByText('$243 – $603')).toBeTruthy();
+  expect(ui.getByText('$81 to $201')).toBeTruthy();
+  expect(ui.getByText('$243 to $603')).toBeTruthy();
   await fireEvent.press(ui.getByText('Breakdown'));
   expect(ui.getByText('$1')).toBeTruthy();
   await fireEvent.press(ui.getByLabelText('Edit budget breakdown'));

@@ -109,7 +109,7 @@ describe.each(surfaces)('%s identity name and badge', (surface) => {
       (child) => React.isValidElement(child) && child.type === VerifiedBadge,
     );
     expect(React.isValidElement(badge) ? badge.props : null).toEqual({
-      badge: identityBadge, size: { passport: 18, buddy: 13, review: 12 }[surface],
+      badge: identityBadge, size: { passport: 18, buddy: 13, review: 17 }[surface],
     });
     expect(result.getAllByTestId('verified-badge-id_selfie')).toHaveLength(1);
     await fireEvent.press(result.getByText('Ana'));

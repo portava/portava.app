@@ -48,7 +48,7 @@ function toByline(
     id:          by.id,
     name:        communityBylineText(by),
     displayName: by.displayName ?? null,
-    avatarUrl:   by.avatarUrl ?? `https://i.pravatar.cc/120?u=${by.id}`,
+    avatarUrl:   by.avatarUrl ?? '', // none: the initials are drawn, never a picture of somebody else
     handle:      by.handle ?? null,
   };
 }
@@ -82,7 +82,7 @@ function toTravelerPick(item: CommunityPlaceItem): TravelerPick {
     id:     item.id,
     ...(item.recommendationId ? {recommendationId:item.recommendationId} : {}),
     user:   toByline(item.submittedBy)
-      ?? { name: 'Traveler', avatarUrl: 'https://i.pravatar.cc/120' },
+      ?? { name: 'Traveler', avatarUrl: '' },
     place:  item.name,
     note:   item.note ?? '',
     city:   item.city,

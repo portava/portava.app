@@ -13,6 +13,9 @@
  * search; a place's page carries its reviews and the Write a review button.
  * A row without a route still renders as a disabled "Soon" row, so a future
  * entry can never crash.
+ *
+ * What a person makes most often is a tile, each on a ground of its own, so it is
+ * found by its place; the two ways to contribute are rows.
  */
 import React from 'react';
 import {
@@ -21,6 +24,7 @@ import {
   Pressable,
   StyleSheet,
   ScrollView,
+  useWindowDimensions,
 } from 'react-native';
 import { Modal } from '../ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -34,7 +38,12 @@ import {
   Star,
   X,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow, avatar } from '../../theme/tokens.ts';
+import { avatar } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import type { SceneName } from '../../lib/visuals/cityPhotos.ts';
+import { CityPhoto } from '../ui/CityPhoto.tsx';
+import { TicketShape } from '../ui/Ticket.tsx';
+import { TiltHeading } from '../ui/TiltHeading.tsx';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import { useIsDesktop } from '../../hooks/useBreakpoint.ts';
 
@@ -45,7 +54,10 @@ interface HubEntry {
   label: string;
   sublabel: string;
   icon: React.ComponentType<{ size: number; color: string; strokeWidth?: number }>;
-  iconColor: string;
+  /** What its tile is made of: a colour of the brand, or a photograph. Entries that are drawn as a row have none. */
+  ground?: 'orange' | 'ink' | 'tint' | { scene: SceneName };
+  /** Takes the larger part of its line. */
+  wide?: boolean;
   /** Navigate to this route on tap. Omit or leave undefined for "coming soon". */
   route?: string;
 }
@@ -56,7 +68,8 @@ const SHARE_ENTRIES: HubEntry[] = [
     label: 'Post',
     sublabel: 'Share a text update, photo or moment',
     icon: PenLine,
-    iconColor: color.signal,
+    ground: 'orange',
+    wide: true,
     route: '/create',
   },
   {
@@ -64,7 +77,7 @@ const SHARE_ENTRIES: HubEntry[] = [
     label: 'Story',
     sublabel: 'Disappearing photo or short video',
     icon: Camera,
-    iconColor: color.warn,
+    ground: { scene: 'crowd' },
     route: '/stories', // testing mode WP-06 (PLAT-F32/F33): the viewer + composer live there
   },
   {
@@ -72,7 +85,7 @@ const SHARE_ENTRIES: HubEntry[] = [
     label: 'Memory',
     sublabel: 'A photo gallery from your trip',
     icon: BookImage,
-    iconColor: '#8B5CF6',
+    ground: { scene: 'coast' },
     route: '/memory/new',
   },
   {
@@ -80,7 +93,8 @@ const SHARE_ENTRIES: HubEntry[] = [
     label: 'Add a Gem',
     sublabel: 'Share a hidden gem with the community',
     icon: Gem,
-    iconColor: '#10B981',
+    ground: 'ink',
+    wide: true,
     route: '/gems/submit',
   },
 ];
@@ -91,7 +105,7 @@ const PLAN_ENTRIES: HubEntry[] = [
     label: 'Event',
     sublabel: 'Invite travelers to meet up',
     icon: CalendarDays,
-    iconColor: '#0891B2',
+    ground: 'tint',
     route: '/events/create',
   },
   {
@@ -99,7 +113,8 @@ const PLAN_ENTRIES: HubEntry[] = [
     label: 'Trip',
     sublabel: 'Plan or share a journey',
     icon: MapPin,
-    iconColor: '#059669',
+    ground: { scene: 'wing' },
+    wide: true,
     route: '/trip/new',
   },
 ];
@@ -110,7 +125,6 @@ const CONTRIBUTE_ENTRIES: HubEntry[] = [
     label: 'Review Place',
     sublabel: "Find somewhere you've been and rate it",
     icon: Star,
-    iconColor: '#F59E0B',
     route: '/search?type=places',
   },
   {
@@ -118,7 +132,6 @@ const CONTRIBUTE_ENTRIES: HubEntry[] = [
     label: 'Recommend Hidden Gem',
     sublabel: 'Nominate a hidden spot others should know',
     icon: Gem,
-    iconColor: '#10B981',
     route: '/gems/submit',
   },
 ];
@@ -151,6 +164,12 @@ export function CreateHubSheet({ visible, onClose }: CreateHubSheetProps) {
     closeThenNavigate(onClose, entry.route);
   }
 
+  const { fontScale } = useWindowDimensions();
+  // Two tiles beside each other leave large words no room.
+  const stacked = fontScale > 1.4;
+  const line = [styles.line, stacked && styles.lineStacked];
+  const tile = (entry: HubEntry) => <EntryTile key={entry.id} entry={entry} stacked={stacked} onPress={() => handleEntry(entry)} />;
+
   const content = (
     <ScrollView
       showsVerticalScrollIndicator={false}
@@ -158,23 +177,29 @@ export function CreateHubSheet({ visible, onClose }: CreateHubSheetProps) {
       keyboardShouldPersistTaps="handled"
     >
       {/* ── Share ── */}
-      <Text style={styles.sectionLabel}>Share</Text>
-      {SHARE_ENTRIES.map((entry) => (
-        <EntryRow key={entry.id} entry={entry} onPress={() => handleEntry(entry)} />
-      ))}
+      <Text accessibilityRole="header" style={[styles.sectionLabel, styles.sectionFirst]}>Share</Text>
+      <View style={line}>{SHARE_ENTRIES.slice(0, 2).map(tile)}</View>
+      <View style={line}>{SHARE_ENTRIES.slice(2).map(tile)}</View>
 
       {/* ── Plan ── */}
-      <Text style={styles.sectionLabel}>Plan</Text>
-      {PLAN_ENTRIES.map((entry) => (
-        <EntryRow key={entry.id} entry={entry} onPress={() => handleEntry(entry)} />
-      ))}
+      <Text accessibilityRole="header" style={styles.sectionLabel}>Plan</Text>
+      <View style={line}>{PLAN_ENTRIES.map(tile)}</View>
 
       {/* ── Contribute ── */}
-      <Text style={styles.sectionLabel}>Contribute</Text>
+      <Text accessibilityRole="header" style={styles.sectionLabel}>Contribute</Text>
       {CONTRIBUTE_ENTRIES.map((entry) => (
         <EntryRow key={entry.id} entry={entry} onPress={() => handleEntry(entry)} />
       ))}
     </ScrollView>
+  );
+
+  const header = (
+    <View style={styles.header}>
+      <TiltHeading accent="Create" size={Math.round(54 / Math.max(1, Math.min(fontScale, 1.4)))} accentColor={brand.ink} style={styles.headerTitle} />
+      <Pressable accessibilityRole="button" accessibilityLabel="Close create menu" onPress={onClose} style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}>
+        <X size={21} strokeWidth={2.3} color={brand.ink} />
+      </Pressable>
+    </View>
   );
 
   if (isDesktop) {
@@ -189,14 +214,7 @@ export function CreateHubSheet({ visible, onClose }: CreateHubSheetProps) {
 
         <View style={styles.dialogWrapper} pointerEvents="box-none">
           <View style={styles.dialog}>
-            {/* Header */}
-            <View style={styles.header}>
-              <Text style={styles.headerTitle}>Create</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Close create menu" onPress={onClose} hitSlop={8} style={styles.closeBtn}>
-                <X size={18} color={color.ink} />
-              </Pressable>
-            </View>
-
+            {header}
             {content}
           </View>
         </View>
@@ -213,68 +231,73 @@ export function CreateHubSheet({ visible, onClose }: CreateHubSheetProps) {
     >
       <Pressable accessible={false} style={styles.backdrop} onPress={onClose} />
 
-      <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
-        {/* Grab bar */}
-        <View style={styles.grab} />
-
-        {/* Header */}
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>Create</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close create menu" onPress={onClose} hitSlop={8} style={styles.closeBtn}>
-            <X size={18} color={color.ink} />
-          </Pressable>
-        </View>
-
+      <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        {header}
         {content}
       </View>
     </Modal>
   );
 }
 
-// ── EntryRow ──────────────────────────────────────────────────────────────────
+// ── Entries ───────────────────────────────────────────────────────────────────
 
-interface EntryRowProps {
+interface EntryProps {
   entry: HubEntry;
   onPress: () => void;
 }
 
-function EntryRow({ entry, onPress }: EntryRowProps) {
+/** What every entry says and does, whether it is drawn as a tile or as a row. */
+function entryButton({ entry, onPress }: EntryProps) {
+  const comingSoon = !entry.route;
+  return {
+    onPress: comingSoon ? undefined : onPress,
+    accessibilityRole: 'button',
+    accessibilityLabel: entry.label, accessibilityValue: { text: comingSoon ? `Soon, ${entry.sublabel}` : entry.sublabel },
+    accessibilityState: { disabled: comingSoon },
+  } as const;
+}
+
+const SoonBadge = () => <View style={styles.soonBadge}><Text style={styles.soonText}>Soon</Text></View>;
+
+function EntryTile({ entry, onPress, stacked }: EntryProps & { stacked: boolean }) {
+  const IconComponent = entry.icon;
+  const comingSoon = !entry.route;
+  const { ground = 'tint' } = entry;
+  const light = ground === 'ink' || typeof ground === 'object';
+  const words = light ? styles.wordsLight : null;
+  return (
+    <Pressable {...entryButton({ entry, onPress })}
+      style={({ pressed }) => [styles.tile, entry.wide && styles.tileWide, stacked && styles.tileStacked, typeof ground === 'string' && styles[ground], comingSoon && styles.soon, !comingSoon && pressed && styles.pressed]}
+    >
+      {typeof ground === 'object' && <CityPhoto scene={ground.scene} shade="even" width={600} height={420} style={StyleSheet.absoluteFill} />}
+      <View style={styles.tileTop}>
+        <IconComponent size={28} strokeWidth={2.1} color={light ? brand.paper : brand.ink} />
+        {comingSoon && <SoonBadge />}
+      </View>
+      <View style={styles.tileWords}>
+        <Text style={[styles.tileLabel, words]}>{entry.label}</Text>
+        <Text style={[styles.tileSub, words]}>{entry.sublabel}</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+function EntryRow({ entry, onPress }: EntryProps) {
   const IconComponent = entry.icon;
   const comingSoon = !entry.route;
   return (
-    <Pressable
-      style={({ pressed }) => [
-        styles.row,
-        comingSoon && styles.rowDisabled,
-        !comingSoon && pressed && styles.rowPressed,
-      ]}
-      onPress={comingSoon ? undefined : onPress}
-      accessibilityRole="button"
-      accessibilityLabel={entry.label} accessibilityValue={{ text: comingSoon ? `Soon, ${entry.sublabel}` : entry.sublabel }}
-      accessibilityState={{ disabled: comingSoon }}
+    <Pressable {...entryButton({ entry, onPress })}
+      style={({ pressed }) => [styles.row, comingSoon && styles.soon, !comingSoon && pressed && styles.pressed]}
     >
-      <View
-        style={[
-          styles.iconWrap,
-          { backgroundColor: `${entry.iconColor}18` },
-          comingSoon && styles.iconWrapDisabled,
-        ]}
-      >
-        <IconComponent size={20} color={entry.iconColor} strokeWidth={1.8} />
+      <View style={styles.rowIcon}>
+        <View style={StyleSheet.absoluteFill}><TicketShape width={50} height={36} tilted /></View>
+        <View><IconComponent size={20} color={brand.ink} strokeWidth={2.2} /></View>
       </View>
       <View style={styles.rowText}>
-        <View style={styles.rowLabelRow}>
-          <Text style={[styles.rowLabel, comingSoon && styles.rowLabelMuted]}>
-            {entry.label}
-          </Text>
-          {comingSoon && (
-            <View style={styles.soonBadge}>
-              <Text style={styles.soonText}>Soon</Text>
-            </View>
-          )}
-        </View>
-        <Text style={styles.rowSub} numberOfLines={1}>{entry.sublabel}</Text>
+        <Text style={styles.rowLabel}>{entry.label}</Text>
+        <Text style={styles.rowSub}>{entry.sublabel}</Text>
       </View>
+      {comingSoon && <SoonBadge />}
     </Pressable>
   );
 }
@@ -283,138 +306,43 @@ function EntryRow({ entry, onPress }: EntryRowProps) {
 
 const styles = StyleSheet.create({
   // Mobile: flex:1 backdrop participates in layout so the sheet sibling is pushed to the bottom
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(17,17,15,0.45)',
-  },
+  backdrop: { flex: 1, backgroundColor: 'rgba(20,20,22,0.62)' },
   // ── Desktop centered dialog ───────────────────────────────────────────────
   // Desktop: absolute fill backdrop sits behind the centered dialog wrapper
-  dialogBackdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(17,17,15,0.45)',
-  },
-  dialogWrapper: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dialog: {
-    backgroundColor: color.paper,
-    borderRadius: 16,
-    width: '100%',
-    maxWidth: 480,
-    maxHeight: '80%',
-    ...shadow.float,
-  },
+  dialogBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(20,20,22,0.62)' },
+  dialogWrapper: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  dialog: { width: '100%', maxWidth: 560, maxHeight: '92%', overflow: 'hidden', borderRadius: corner.card + 8, backgroundColor: brand.paper },
   // ── Mobile bottom sheet ───────────────────────────────────────────────────
-  sheet: {
-    backgroundColor: color.paper,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    maxHeight: '82%',
-    ...shadow.float,
-  },
-  grab: {
-    alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    marginTop: 10,
-    marginBottom: 4,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: 10,
-  },
-  headerTitle: {
-    ...t.heading,
-    color: color.ink,
-    flex: 1,
-  },
-  closeBtn: {
-    width: avatar.s32, height: avatar.s32,
-    borderRadius: avatar.s32 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  list: {
-    paddingHorizontal: space.lg,
-    paddingBottom: space.lg,
-    gap: 2,
-  },
-  sectionLabel: {
-    ...t.stamp,
-    color: color.mute,
-    fontWeight: '700',
-    fontSize: 11,
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
-    marginTop: 14,
-    marginBottom: 4,
-    paddingHorizontal: space.sm,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: space.sm + 2,
-    paddingHorizontal: space.sm,
-    borderRadius: radius.md,
-  },
-  rowDisabled: {
-    opacity: 0.55,
-  },
-  rowPressed: {
-    backgroundColor: color.haze,
-  },
-  iconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconWrapDisabled: {
-    opacity: 0.7,
-  },
-  rowText: {
-    flex: 1,
-    gap: 2,
-  },
-  rowLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  rowLabel: {
-    ...t.bodyStrong,
-    color: color.ink,
-  },
-  rowLabelMuted: {
-    color: color.mute,
-  },
-  rowSub: {
-    ...t.small,
-    color: color.mute,
-  },
-  soonBadge: {
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: 4,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-  },
-  soonText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: color.mute,
-    letterSpacing: 0.3,
-  },
+  sheet: { maxHeight: '92%', overflow: 'hidden', borderTopLeftRadius: corner.card + 8, borderTopRightRadius: corner.card + 8, backgroundColor: brand.paper },
+  header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, paddingLeft: 24, paddingRight: 16, paddingTop: 20 },
+  headerTitle: { flexShrink: 1 },
+  closeBtn: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.9 },
+  soon: { opacity: 0.55 },
+
+  list: { gap: 10, paddingHorizontal: 16, paddingBottom: 24 },
+  sectionLabel: { ...voice.card, color: brand.ink, marginTop: 20, marginHorizontal: 8 },
+  sectionFirst: { marginTop: 4 },
+  line: { flexDirection: 'row', gap: 10 },
+  lineStacked: { flexDirection: 'column' },
+
+  tile: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minHeight: 148, justifyContent: 'space-between', gap: 18, padding: 15, borderRadius: corner.tile, overflow: 'hidden' },
+  tileWide: { flexGrow: 1.22 },
+  tileStacked: { flexGrow: 0, flexBasis: 'auto' },
+  orange: { backgroundColor: brand.orange },
+  ink: { backgroundColor: brand.ink },
+  tint: { backgroundColor: brand.tint },
+  tileTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  tileWords: { gap: 3 },
+  tileLabel: { ...voice.card, color: brand.ink },
+  tileSub: { fontSize: 13.5, lineHeight: 18, fontWeight: '500', letterSpacing: -0.2, color: brand.ink },
+  wordsLight: { color: brand.paper },
+
+  row: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 78, paddingHorizontal: 18, paddingVertical: 14, borderRadius: corner.tile, backgroundColor: brand.soft },
+  rowIcon: { width: 50, height: 36, alignItems: 'center', justifyContent: 'center' },
+  rowText: { flex: 1, gap: 2 },
+  rowLabel: { ...voice.card, fontSize: 18, lineHeight: 22, letterSpacing: -0.4, color: brand.ink },
+  rowSub: { fontSize: 14, lineHeight: 19, letterSpacing: -0.2, color: '#5D5D64' },
+  soonBadge: { borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: brand.paper },
+  soonText: { ...voice.print, color: brand.ink },
 });

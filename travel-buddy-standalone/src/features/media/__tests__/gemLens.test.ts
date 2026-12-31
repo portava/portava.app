@@ -183,5 +183,5 @@ test('card copy: coarse area only, a name fallback that invents nothing specific
   assert.equal(c.title, 'Hidden gem');
   assert.equal(c.area, 'Son Tra · Da Nang');
   assert.equal(c.observationLabel, 'Worth the detour');
-  assert.equal(gemCardCopy(item('overcrowding_risk')).note, 'This small spot is getting busy — consider another time.');
+  assert.equal(gemCardCopy(item('overcrowding_risk')).note, 'This small spot is getting busy. Consider another time.');
 });

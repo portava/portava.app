@@ -1,20 +1,12 @@
 import React, { useCallback, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { FlatList, RefreshControl, Text } from 'react-native';
 import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
+import { Gamepad2, Megaphone, PencilLine, CalendarDays, ShieldCheck, type LucideIcon } from 'lucide-react-native';
+import { AdminEmpty, AdminError, AdminFilters, AdminLoading, AdminPage, AdminRow, AdminRowHead, StatusWord, adminLook, inWords } from '../../src/components/admin/AdminKit';
+import { brand } from '../../src/theme/brand';
 import { fetchReviews, type TrustReview } from '../../src/services/trustAdmin';
 import { ReportQueueGate, useReportQueue, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
-import type { OwnedApiContext } from '../../src/services/ownedApiRequest.ts';
+import type { OwnedApiContext } from '../../src/services/ownedApiRequest.ts'; import { dayOnly } from '../../src/lib/dateTime/dayTime.ts';
 
 const STATUS_FILTERS = ['all', 'open', 'in_progress', 'resolved', 'dismissed'] as const;
 const TYPE_FILTERS   = ['all', 'gaming_suspected', 'appeal', 'event_review', 'admin_override'] as const;
@@ -22,33 +14,23 @@ const TYPE_FILTERS   = ['all', 'gaming_suspected', 'appeal', 'event_review', 'ad
 type StatusFilter = (typeof STATUS_FILTERS)[number];
 type TypeFilter   = (typeof TYPE_FILTERS)[number];
 
-const STATUS_COLORS: Record<string, string> = {
-  open:        '#F59E0B',
-  in_progress: '#3B82F6',
-  resolved:    '#10B981',
-  dismissed:   '#9CA3AF',
+const TYPE_LABELS: Record<string, { words: string; icon: LucideIcon }> = {
+  gaming_suspected: { words: 'Gaming', icon: Gamepad2 },
+  appeal:           { words: 'Appeal', icon: Megaphone },
+  admin_override:   { words: 'Admin override', icon: PencilLine },
+  event_review:     { words: 'Event review', icon: CalendarDays },
 };
 
-const TYPE_LABELS: Record<string, string> = {
-  gaming_suspected: '🎮 Gaming',
-  appeal:           '📣 Appeal',
-  admin_override:   'Admin override',
-  event_review:     'Event review',
-};
+const COLUMNS = [{ label: 'Opened', share: 0.8 }] as const;
 
 function ReviewRow({ item, onPress }: { item: TrustReview; onPress: () => void }) {
-  const statusColor = STATUS_COLORS[item.status] ?? '#9CA3AF';
+  const type = TYPE_LABELS[item.review_type], Icon = type?.icon ?? ShieldCheck;
   return (
-    <Pressable accessibilityRole="button" style={styles.row} onPress={onPress} android_ripple={{ color: '#E5E7EB' }}>
-      <View style={styles.rowLeft}>
-        <Text style={styles.rowType}>{TYPE_LABELS[item.review_type] ?? item.review_type}</Text>
-        <Text style={styles.rowUserId} numberOfLines={1}>{item.user_id}</Text>
-        <Text style={styles.rowDate}>{new Date(item.created_at).toLocaleDateString()}</Text>
-      </View>
-      <View style={[styles.statusBadge, { backgroundColor: statusColor + '22', borderColor: statusColor }]}>
-        <Text style={[styles.statusText, { color: statusColor }]}>{item.status}</Text>
-      </View>
-    </Pressable>
+    <AdminRow
+      onPress={onPress} title={type?.words ?? inWords(item.review_type)} sub={<Text style={adminLook.code} numberOfLines={1}>{item.user_id}</Text>}
+      lead={<Icon size={22} color={brand.ink} strokeWidth={2.1} />} status={<StatusWord state={item.status} />}
+      cells={[{ ...COLUMNS[0], value: dayOnly(item.created_at) }]}
+    />
   );
 }
 
@@ -57,7 +39,6 @@ export default function TrustReviewsScreen() {
 }
 
 function ReviewQueue({ operator }: ReportQueueProps) {
-  const insets = useSafeAreaInsets();
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const category = useRef<TypeFilter>('all');
   const read = useCallback(async (
@@ -83,113 +64,27 @@ function ReviewQueue({ operator }: ReportQueueProps) {
   };
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => returnToPreviousScreen('/profile/edit/connected')} hitSlop={8}>
-          <ArrowLeft size={20} color="#111827" />
-        </Pressable>
-        <Text style={styles.title}>Trust Review Queue</Text>
-        <Text style={styles.subtitle}>{total} matching item{total !== 1 ? 's' : ''}</Text>
-      </View>
-
-      <View style={styles.filters}>
-        <FlatList
-          data={STATUS_FILTERS as unknown as StatusFilter[]}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          keyExtractor={(f) => `status-${f}`}
-          renderItem={({ item: f }) => (
-            <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: statusFilter === f }}
-              style={[styles.chip, statusFilter === f && styles.chipActive]}
-              onPress={() => setStatusFilter(f)}
-            >
-              <Text style={[styles.chipText, statusFilter === f && styles.chipTextActive]}>
-                {f === 'all' ? 'Active' : f.replace('_', ' ')}
-              </Text>
-            </TouchableOpacity>
-          )}
-          contentContainerStyle={{ paddingHorizontal: 16 }}
-        />
-      </View>
-
-      <View style={styles.filters}>
-        <FlatList
-          data={TYPE_FILTERS as unknown as TypeFilter[]}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          keyExtractor={(f) => `type-${f}`}
-          renderItem={({ item: f }) => (
-            <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: typeFilter === f }}
-              style={[styles.chip, typeFilter === f && styles.chipActive]}
-              onPress={() => selectCategory(f)}
-            >
-              <Text style={[styles.chipText, typeFilter === f && styles.chipTextActive]}>
-                {f === 'all' ? 'All Types' : TYPE_LABELS[f] ?? f}
-              </Text>
-            </TouchableOpacity>
-          )}
-          contentContainerStyle={{ paddingHorizontal: 16 }}
-        />
-      </View>
-
-      {loading && !refreshing ? (
-        <View style={styles.centered}>
-          <ActivityIndicator size="large" color="#3B82F6" />
-        </View>
-      ) : error ? (
-        <View style={styles.centered} testID="trust-reviews-error" accessibilityRole="alert" accessibilityLiveRegion="assertive">
-          <Text style={styles.errorText}>{error}</Text>
-          <TouchableOpacity accessibilityRole="button" style={styles.retryBtn} onPress={() => load(1)}>
-            <Text style={styles.retryText}>Retry</Text>
-          </TouchableOpacity>
-        </View>
-      ) : reviews.length === 0 ? (
-        <View style={styles.centered}>
-          <Text style={styles.emptyText}>No reviews match these filters</Text>
-        </View>
-      ) : (
+    <AdminPage
+      title="Trust review queue" subtitle={loading || error ? undefined : `${total} matching item${total !== 1 ? 's' : ''}`} onBack={() => returnToPreviousScreen('/profile/edit/connected')}
+      top={<>
+        <AdminFilters choices={STATUS_FILTERS.map((key) => ({ key, label: key === 'all' ? 'Active' : inWords(key) }))} value={statusFilter} onChange={setStatusFilter} />
+        <AdminFilters choices={TYPE_FILTERS.map((key) => ({ key, label: key === 'all' ? 'All types' : TYPE_LABELS[key]?.words ?? inWords(key) }))} value={typeFilter} onChange={selectCategory} />
+      </>}
+    >
+      {loading && !refreshing ? <AdminLoading label="Loading the reviews" />
+        : error ? <AdminError message={error} onRetry={() => load(1)} retryLabel="Retry" testID="trust-reviews-error" />
+        : reviews.length === 0 ? <AdminEmpty message="No reviews match these filters" /> : (
         <FlatList
           data={reviews}
           keyExtractor={(r) => r.id}
           renderItem={({ item }) => <ReviewRow item={item} onPress={() => onPressRow(item)} />}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={brand.orange} />}
           onEndReached={onLoadMore}
           onEndReachedThreshold={0.3}
-          ItemSeparatorComponent={() => <View style={styles.sep} />}
-          contentContainerStyle={{ paddingBottom: 32 }}
+          ListHeaderComponent={<AdminRowHead title="Review" cells={COLUMNS} status="Status" opens />}
+          contentContainerStyle={adminLook.table}
         />
       )}
-    </View>
+    </AdminPage>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F9FAFB' },
-  header:    { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 8 },
-  backBtn:   { padding: 4, marginBottom: 6 },
-  title:     { fontSize: 22, fontWeight: '700', color: '#111827' },
-  subtitle:  { fontSize: 13, color: '#6B7280', marginTop: 2 },
-
-  filters: { marginVertical: 4 },
-
-  chip:          { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, borderWidth: 1, borderColor: '#D1D5DB', marginRight: 8, backgroundColor: '#fff' },
-  chipActive:    { backgroundColor: '#3B82F6', borderColor: '#3B82F6' },
-  chipText:      { fontSize: 12, color: '#374151' },
-  chipTextActive:{ color: '#fff' },
-
-  row:      { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, backgroundColor: '#fff' },
-  rowLeft:  { flex: 1 },
-  rowType:  { fontSize: 14, fontWeight: '600', color: '#111827' },
-  rowUserId:{ fontSize: 12, color: '#6B7280', marginTop: 2, maxWidth: 240 },
-  rowDate:  { fontSize: 11, color: '#9CA3AF', marginTop: 1 },
-
-  statusBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, borderWidth: 1 },
-  statusText:  { fontSize: 11, fontWeight: '600' },
-
-  sep:       { height: 1, backgroundColor: '#F3F4F6' },
-  centered:  { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  errorText: { color: '#EF4444', textAlign: 'center', marginBottom: 12 },
-  retryBtn:  { backgroundColor: '#3B82F6', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 8 },
-  retryText: { color: '#fff', fontWeight: '600' },
-  emptyText: { color: '#9CA3AF', fontSize: 15 },
-});

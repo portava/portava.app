@@ -70,7 +70,7 @@ export const PRECISION_LABELS: Record<ContributionPrecision, string> = {
   venue: 'Show the place',
   city_only: 'City only',
   after_i_leave: 'After I leave',
-  hidden: 'No location', neighborhood: 'Neighbourhood only',
+  hidden: 'No location', neighborhood: 'Neighborhood only',
 };
 
 /** The place a contribution is bound to — the canonical record's own public fields. */
@@ -167,9 +167,9 @@ export function retryStartsAt(p: ContributionPhase): 'upload' | 'save' {
 
 /** The words for a finished contribution. A delayed one says WHEN it appears. */
 export function doneCopy(pending: boolean, precision: ContributionPrecision): string {
-  if (pending && precision === 'after_i_leave') return 'Saved — your perspective appears once you have left.';
-  if (pending) return 'Saved — your perspective appears shortly.';
-  return 'Thanks — your perspective is part of this place now.';
+  if (pending && precision === 'after_i_leave') return 'Saved. Your perspective appears once you have left.';
+  if (pending) return 'Saved. Your perspective appears shortly.';
+  return 'Thanks. Your perspective is part of this place now.';
 }
 
 /**

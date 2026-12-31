@@ -25,10 +25,11 @@
  *     with no `sourceTripVersion` says so.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator, StyleSheet } from 'react-native'; import { router } from 'expo-router';
+import { View, Text, StyleSheet } from 'react-native'; import { router } from 'expo-router';
 import { Layers, CloudOff, AlertTriangle, MapPinOff } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
+import { CardWaiting, tripCard } from '../shared/tripLook.tsx';
 import {
   fetchTripMapProjection, allPoints, unreadLayers, isAttributable, LAYER_LABEL,
   stagesNotDrawn, coarseStagePoints,
@@ -56,9 +57,7 @@ export function TripMapLayersCard({ tripId, load = fetchTripMapProjection, openL
 
   if (read === undefined) {
     return (
-      <View style={s.wrap} testID="trip-map-layers-loading">
-        <ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} />
-      </View>
+      <CardWaiting testID="trip-map-layers-loading" />
     );
   }
 
@@ -68,7 +67,7 @@ export function TripMapLayersCard({ tripId, load = fetchTripMapProjection, openL
     return (
       <View style={s.wrap} testID="trip-map-layers-unavailable">
         <View style={s.row}>
-          <CloudOff size={14} color={color.mute} />
+          <CloudOff size={22} strokeWidth={2.2} color={brand.ink} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>Map layers unavailable</Text>
             <Text style={s.detail}>
@@ -97,7 +96,7 @@ export function TripMapLayersCard({ tripId, load = fetchTripMapProjection, openL
   return (
     <View style={[s.wrap, missing.length > 0 && s.wrapWarn]} testID="trip-map-layers-card">
       <View style={s.row}>
-        <Layers size={14} color={color.signal} />
+        <Layers size={22} strokeWidth={2.2} color={brand.strong} />
         <View style={{ flex: 1 }}>
           <Text style={s.title}>
             {shown} thing{shown === 1 ? '' : 's'} on this trip&apos;s map
@@ -114,10 +113,10 @@ export function TripMapLayersCard({ tripId, load = fetchTripMapProjection, openL
       {layovers.map((l) => <LayoverOnMap key={l.sessionId} layover={l} open={openLayover} />)}{layoversAway.map((l) => <LayoverNotOnMap key={l.sessionId} title={l.title} />)}
       {coarse > 0 && (
         <View style={s.row} testID="trip-map-stages-coarse">
-          <Layers size={14} color={color.mute} />
+          <Layers size={22} strokeWidth={2.2} color={brand.ink} />
           <View style={{ flex: 1 }}>
             <Text style={s.detail}>
-              {coarse} stage{coarse === 1 ? ' is' : 's are'} drawn at {coarse === 1 ? 'its' : 'their'} city&apos;s centre, not at an exact spot.
+              {coarse} stage{coarse === 1 ? ' is' : 's are'} drawn at {coarse === 1 ? 'its' : 'their'} city&apos;s center, not at an exact spot.
             </Text>
           </View>
         </View>
@@ -127,7 +126,7 @@ export function TripMapLayersCard({ tripId, load = fetchTripMapProjection, openL
         // A stage whose anchor has no position is on the stage list and not on
         // the map. Without this line an absent pin reads as an absent stage.
         <View style={s.row} testID="trip-map-stages-not-drawn">
-          <MapPinOff size={14} color={color.mute} />
+          <MapPinOff size={22} strokeWidth={2.2} color={brand.ink} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>
               {notDrawn.length} stage{notDrawn.length === 1 ? '' : 's'} not on the map
@@ -143,11 +142,11 @@ export function TripMapLayersCard({ tripId, load = fetchTripMapProjection, openL
         // The load-bearing line. Without it, a map missing its saved places
         // looks exactly like a trip with none saved.
         <View style={s.row} testID="trip-map-layers-unread">
-          <AlertTriangle size={14} color={color.warn} />
+          <AlertTriangle size={22} strokeWidth={2.2} color={brand.strong} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>Some layers didn&apos;t load</Text>
             <Text style={s.detail}>
-              {missing.map((k) => LAYER_LABEL[k]).join(', ')} could not be read, so the map is
+              {missing.map((k) => LAYER_LABEL[k]).join(', ').replace(/^./, (first) => first.toUpperCase())} could not be read, so the map is
               showing less than this trip has.
             </Text>
           </View>
@@ -158,17 +157,9 @@ export function TripMapLayersCard({ tripId, load = fetchTripMapProjection, openL
 }
 
 const s = StyleSheet.create({
-  wrap: {
-    marginHorizontal: space.lg, marginTop: space.md,
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, ...shadow.card,
-    overflow: 'hidden', paddingVertical: space.sm,
-  },
-  wrapWarn: { borderColor: color.warn },
-  row: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: space.sm,
-    paddingHorizontal: space.lg, paddingVertical: space.sm,
-  },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
+  wrap: tripCard.wrap,
+  wrapWarn: tripCard.wrapAlarm,
+  row: tripCard.row,
+  title: tripCard.title,
+  detail: tripCard.detail,
 });

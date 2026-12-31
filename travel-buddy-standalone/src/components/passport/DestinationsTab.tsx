@@ -9,14 +9,12 @@
  * The List / Map toggle lives in an inline header row above the content.
  * A filter chip bar lets users narrow pins/cards by content type.
  */
-import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
   View, Text, FlatList, Pressable, StyleSheet,
   ActivityIndicator, useWindowDimensions, ScrollView,
 } from 'react-native';
-import { CachedImage } from '../CachedImage.tsx';
-import { router } from 'expo-router';
-import { MapPin, List, Map as MapIcon } from 'lucide-react-native';
+import { List, Map as MapIcon, MapPinOff } from 'lucide-react-native';
 import type { CameraRef, LngLat, LngLatBounds } from '@maplibre/maplibre-react-native';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
@@ -28,18 +26,18 @@ import type { PassportStamp, PassportPostcard } from '../../types/models.ts';
 import type { TripRow } from '../../services/trips.ts';
 import {
   groupByDestination,
-  encodeDestinationKey,
-  type DestinationGroup,
 } from '../../utils/destinationGrouping.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { batchGeocodeCities, preloadGeocodeCache } from '../../services/cityGeocode.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { DestinationCallout, DestinationCard, DestinationMark, NoDestinations, openDestination, type ContentFilter } from './destinationParts.tsx';
 import { SpokenMarker } from '../map/SpokenMarker.tsx';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type ViewMode = 'list' | 'map';
-type ContentFilter = 'all' | 'memories' | 'stamps' | 'postcards' | 'trips';
 
 interface CoordsMap {
   /** key → [lat, lng] — null when unresolvable */
@@ -87,9 +85,9 @@ function FilterBar({ active, onChange, counts }: FilterBarProps) {
         return (
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ selected: Boolean(isActive) }}
+            accessibilityState={{ selected: Boolean(isActive) }} {...webState({ selected: Boolean(isActive) })}
             key={value}
-            style={[f.chip, isActive && f.chipActive]}
+            style={({ pressed }) => [f.chip, isActive && f.chipActive, pressed && s.pressed]}
             onPress={() => onChange(value)}
             hitSlop={4}
           >
@@ -108,75 +106,6 @@ function FilterBar({ active, onChange, counts }: FilterBarProps) {
   );
 }
 
-// ── Chip helper ───────────────────────────────────────────────────────────────
-
-interface CountChipProps {
-  label: string;
-  count: number;
-}
-
-function CountChip({ label, count }: CountChipProps) {
-  if (count === 0) return null;
-  return (
-    <View style={s.chip}>
-      <Text style={s.chipText}>{count} {label}</Text>
-    </View>
-  );
-}
-
-// ── Destination card (list mode) ──────────────────────────────────────────────
-
-interface CardProps {
-  group: DestinationGroup;
-}
-
-function DestinationCard({ group }: CardProps) {
-  const handlePress = () => {
-    router.push({
-      pathname: '/destinations/[city]' as any,
-      params: { city: encodeDestinationKey(group.key) },
-    });
-  };
-
-  return (
-    <Pressable accessibilityRole="button" style={s.card} onPress={handlePress}>
-      {/* Hero image */}
-      {group.heroImageUrl ? (
-        <CachedImage source={{ uri: group.heroImageUrl }} style={s.hero} resizeMode="cover" />
-      ) : (
-        <View style={[s.hero, s.heroPlaceholder]}>
-          <MapPin size={28} color={color.mute} />
-        </View>
-      )}
-
-      {/* Card body */}
-      <View style={s.body}>
-        <View style={s.titleRow}>
-          <Text style={s.city} numberOfLines={1}>{group.city}</Text>
-          {group.country ? (
-            <Text style={s.country} numberOfLines={1}>{group.country}</Text>
-          ) : null}
-        </View>
-
-        {/* Content-type chips */}
-        <View style={s.chips}>
-          <CountChip label="memories" count={group.memories.length} />
-          <CountChip label="stamps" count={group.stamps.length} />
-          <CountChip label="postcards" count={group.postcards.length} />
-          <CountChip label="trips" count={group.trips.length} />
-        </View>
-
-        {/* Most recent date */}
-        <Text style={s.date}>
-          {group.mostRecentAt > new Date(0).toISOString()
-            ? new Date(group.mostRecentAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
-            : null}
-        </Text>
-      </View>
-    </Pressable>
-  );
-}
-
 // ── Map pin badge ─────────────────────────────────────────────────────────────
 
 interface PinBadgeProps {
@@ -190,81 +119,10 @@ function DestinationPinBadge({ label, selected, onPress }: PinBadgeProps) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ selected: Boolean(selected) }}
+      accessibilityState={{ selected: Boolean(selected) }} {...webState({ selected: Boolean(selected) })}
       onPress={onPress} hitSlop={12}>
-      <View style={[pin.wrap, selected && pin.selected]}>
-        <MapPin size={selected ? 14 : 12} color="#fff" />
-        <Text style={[pin.label, selected && pin.labelSelected]} numberOfLines={1}>
-          {label.length > 12 ? label.slice(0, 11) + '…' : label}
-        </Text>
-      </View>
+      <DestinationMark label={label} selected={selected} />
     </Pressable>
-  );
-}
-
-// ── Map callout ───────────────────────────────────────────────────────────────
-
-interface CalloutProps {
-  group: DestinationGroup;
-  activeFilter: ContentFilter;
-  onClose: () => void;
-  onOpen: () => void;
-}
-
-function DestinationCallout({ group, activeFilter, onClose, onOpen }: CalloutProps) {
-  // Build meta line reflecting only the filtered content type
-  const metaParts: string[] = [];
-  if (activeFilter === 'all' || activeFilter === 'memories') {
-    if (group.memories.length > 0) metaParts.push(`${group.memories.length} memory`);
-  }
-  if (activeFilter === 'all' || activeFilter === 'stamps') {
-    if (group.stamps.length > 0) metaParts.push(`${group.stamps.length} stamp`);
-  }
-  if (activeFilter === 'all' || activeFilter === 'postcards') {
-    if (group.postcards.length > 0) metaParts.push(`${group.postcards.length} postcard`);
-  }
-  if (activeFilter === 'all' || activeFilter === 'trips') {
-    if (group.trips.length > 0) metaParts.push(`${group.trips.length} trip`);
-  }
-
-  const metaStr = metaParts
-    .map((part, i, arr) =>
-      i < arr.length - 1
-        ? `${part}s · `
-        : `${part}${part.endsWith('s') ? '' : 's'}`,
-    )
-    .join('');
-
-  return (
-    <View style={s.callout}>
-      <View style={s.calloutLeft}>
-        <Text style={s.calloutCity}>{group.city}</Text>
-        {group.country ? (
-          <Text style={s.calloutCountry}>{group.country}</Text>
-        ) : null}
-        <Text style={s.calloutMeta}>{metaStr}</Text>
-      </View>
-      <Pressable accessibilityRole="button" onPress={onOpen} style={s.calloutOpen}>
-        <Text style={s.calloutOpenText}>View</Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close destination details" onPress={onClose} hitSlop={8} style={s.calloutClose}>
-        <Text style={s.calloutCloseText}>✕</Text>
-      </Pressable>
-    </View>
-  );
-}
-
-// ── Empty state ───────────────────────────────────────────────────────────────
-
-function EmptyState() {
-  return (
-    <View style={s.empty}>
-      <MapPin size={32} color={color.mute} />
-      <Text style={s.emptyTitle}>No destinations yet</Text>
-      <Text style={s.emptySub}>
-        Add memories, postcards, or trips to see your destinations here.
-      </Text>
-    </View>
   );
 }
 
@@ -387,13 +245,6 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
     });
   }, [coordsMap, viewMode, filteredGroups]);
 
-  const handleOpenDetail = useCallback((group: DestinationGroup) => {
-    router.push({
-      pathname: '/destinations/[city]' as any,
-      params: { city: encodeDestinationKey(group.key) },
-    });
-  }, []);
-
   const selectedGroup = filteredGroups.find((g) => g.key === selectedKey) ?? null;
 
   // Count destinations without coords for the fallback note (from filtered set)
@@ -407,38 +258,38 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
   const unmappedCount = filteredGroups.length - resolvedPins.length;
 
   if (groups.length === 0) {
-    return <EmptyState />;
+    return <NoDestinations />;
   }
 
   // ── Toggle header ─────────────────────────────────────────────────────────
 
   const toggleHeader = (
     <View style={s.toggleRow}>
-      <Text style={s.toggleLabel}>
+      <Text style={s.toggleLabel} accessibilityRole="header">
         {filteredGroups.length}{activeFilter !== 'all' ? `/${groups.length}` : ''}{' '}
         {filteredGroups.length === 1 ? 'destination' : 'destinations'}
       </Text>
       <View style={s.toggleBtns}>
         <Pressable
           accessibilityRole="button"
-          accessibilityState={{ selected: Boolean(viewMode === 'list') }}
-          style={[s.toggleBtn, viewMode === 'list' && s.toggleBtnActive]}
+          accessibilityState={{ selected: Boolean(viewMode === 'list') }} {...webState({ selected: Boolean(viewMode === 'list') })}
+          style={({ pressed }) => [s.toggleBtn, viewMode === 'list' && s.toggleBtnActive, pressed && s.pressed]}
           onPress={() => setViewMode('list')}
           hitSlop={6}
         >
-          <List size={15} color={viewMode === 'list' ? color.paper : color.mute} />
+          <List size={18} strokeWidth={2.3} color={viewMode === 'list' ? brand.paper : brand.ink} />
           <Text style={[s.toggleBtnText, viewMode === 'list' && s.toggleBtnTextActive]}>
             List
           </Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityState={{ selected: Boolean(viewMode === 'map') }}
-          style={[s.toggleBtn, viewMode === 'map' && s.toggleBtnActive]}
+          accessibilityState={{ selected: Boolean(viewMode === 'map') }} {...webState({ selected: Boolean(viewMode === 'map') })}
+          style={({ pressed }) => [s.toggleBtn, viewMode === 'map' && s.toggleBtnActive, pressed && s.pressed]}
           onPress={() => setViewMode('map')}
           hitSlop={6}
         >
-          <MapIcon size={15} color={viewMode === 'map' ? color.paper : color.mute} />
+          <MapIcon size={18} strokeWidth={2.3} color={viewMode === 'map' ? brand.paper : brand.ink} />
           <Text style={[s.toggleBtnText, viewMode === 'map' && s.toggleBtnTextActive]}>
             Map
           </Text>
@@ -466,7 +317,7 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
     const mapHeight = Math.min(Math.max(winHeight * 0.55, 340), 520);
 
     return (
-      <View style={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.xl }}>
+      <View style={s.listWrapper}>
         {toggleHeader}
         {filterBar}
 
@@ -507,7 +358,7 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
           {/* Geocoding progress overlay */}
           {geocoding && (
             <View style={s.geocodingOverlay} pointerEvents="none">
-              <ActivityIndicator size="small" color={color.signal} />
+              <ActivityIndicator size="small" color={brand.paper} />
               <Text style={s.geocodingText}>
                 Locating cities… {geocodedCount}/{groups.length}
               </Text>
@@ -517,7 +368,7 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
           {/* Empty overlay — no pins resolved for current filter */}
           {!geocoding && resolvedPins.length === 0 && (
             <View style={s.emptyMapOverlay} pointerEvents="none">
-              <Text style={s.emptyMapIcon}>🗺️</Text>
+              <MapPinOff size={30} strokeWidth={2.1} color={brand.accent} />
               <Text style={s.emptyMapTitle}>
                 {activeFilter === 'all'
                   ? 'Couldn\'t place any pins'
@@ -537,10 +388,11 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
           <DestinationCallout
             group={selectedGroup}
             activeFilter={activeFilter}
+            closeLabel="Close destination details"
             onClose={() => setSelectedKey(null)}
             onOpen={() => {
               setSelectedKey(null);
-              handleOpenDetail(selectedGroup);
+              openDestination(selectedGroup);
             }}
           />
         )}
@@ -585,292 +437,50 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-const pin = StyleSheet.create({
-  wrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 12,
-    backgroundColor: color.signal,
-    maxWidth: 120,
-    shadowColor: '#000',
-    shadowOpacity: 0.25,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 3,
-    elevation: 3,
-  },
-  selected: {
-    backgroundColor: color.deep,
-    shadowOpacity: 0.4,
-    elevation: 5,
-  },
-  label: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#fff',
-    flexShrink: 1,
-  },
-  labelSelected: {
-    fontSize: 12,
-  },
-});
-
 const f = StyleSheet.create({
-  scroll: {
-    marginBottom: space.md,
-    marginHorizontal: -space.xs,
-  },
-  row: {
-    flexDirection: 'row',
-    gap: space.xs,
-    paddingHorizontal: space.xs,
-  },
-  chip: {
-    paddingHorizontal: space.md,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    backgroundColor: color.haze,
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  chipActive: {
-    backgroundColor: color.ink,
-    borderColor: color.ink,
-  },
-  chipText: {
-    ...t.small,
-    fontWeight: '600',
-    color: color.mute,
-    fontSize: 13,
-  },
-  chipTextActive: {
-    color: color.paper,
-  },
+  // It runs to both edges of the page
+  scroll: { flexGrow: 0, marginBottom: 18, marginHorizontal: -16 },
+  row: { flexDirection: 'row', gap: 8, paddingHorizontal: 16 },
+  chip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 18, borderRadius: 22, backgroundColor: color.haze, },
+  chipActive: { backgroundColor: brand.ink },
+  chipText: { ...voice.button, fontSize: 15, color: brand.ink },
+  chipTextActive: { color: brand.paper },
   chipCount: {
-    fontWeight: '500',
     color: color.muteStrong,
-    fontSize: 12,
   },
-  chipCountActive: {
-    color: 'rgba(255,255,255,0.65)',
-  },
+  chipCountActive: { color: brand.onInk },
 });
 
 const s = StyleSheet.create({
+  pressed: { opacity: 0.92, transform: [{ scale: 0.975 }] },
   // ── Toggle row ──────────────────────────────────────────────────────────────
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: space.sm,
-  },
-  toggleLabel: {
-    ...t.small,
-    color: color.mute,
-    fontFamily: 'Courier',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  toggleBtns: {
-    flexDirection: 'row',
-    backgroundColor: color.haze,
-    borderRadius: radius.pill,
-    padding: 3,
-    gap: 2,
-  },
-  toggleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: space.sm,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-  },
-  toggleBtnActive: {
-    backgroundColor: color.ink,
-  },
-  toggleBtnText: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '600',
-    fontSize: 12,
-  },
-  toggleBtnTextActive: {
-    color: color.paper,
-  },
+  toggleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 16 },
+  toggleLabel: { ...voice.section, color: brand.ink, marginLeft: 4, flexShrink: 1 },
+  toggleBtns: { flexDirection: 'row', gap: 6 },
+  toggleBtn: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44, paddingHorizontal: 16, borderRadius: 22, backgroundColor: brand.soft },
+  toggleBtnActive: { backgroundColor: brand.ink },
+  toggleBtnText: { ...voice.button, fontSize: 15, color: brand.ink },
+  toggleBtnTextActive: { color: brand.paper },
 
   // ── Map ─────────────────────────────────────────────────────────────────────
-  mapWrap: {
-    borderRadius: radius.lg,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-    marginBottom: space.sm,
-  },
+  mapWrap: { borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.ink },
   mapView: { flex: 1 },
-
   geocodingOverlay: {
-    position: 'absolute',
-    bottom: 10,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
+    position: 'absolute', bottom: 12, left: 12, flexDirection: 'row', alignItems: 'center', gap: 9,
+    borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: 'rgba(20,20,22,0.86)',
   },
-  geocodingText: {
-    fontSize: 11,
-    color: '#fff',
-    fontWeight: '600',
-    textShadowColor: 'rgba(0,0,0,0.5)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
-  },
+  geocodingText: { ...voice.print, fontSize: 13.5, color: brand.paper },
+  emptyMapOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'flex-end', gap: 6, padding: 22, backgroundColor: 'rgba(20,20,22,0.8)' },
+  emptyMapTitle: { ...voice.section, color: brand.paper, marginTop: 8 },
+  emptyMapSub: { fontSize: 16, lineHeight: 22, letterSpacing: -0.25, color: '#E4E4E8' },
 
-  emptyMapOverlay: {
-    position: 'absolute',
-    top: 0, left: 0, right: 0, bottom: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(255,255,255,0.78)',
-  },
-  emptyMapIcon: { fontSize: 36 },
-  emptyMapTitle: { ...t.bodyStrong, color: color.mute },
-  emptyMapSub: { ...t.small, color: color.mute, textAlign: 'center', paddingHorizontal: space.xl },
-
-  // ── Callout ─────────────────────────────────────────────────────────────────
-  callout: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: color.paperRaised,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.md,
-    paddingVertical: 10,
-    marginBottom: space.sm,
-    gap: space.sm,
-  },
-  calloutLeft: { flex: 1 },
-  calloutCity: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
-  calloutCountry: { ...t.small, color: color.mute, fontFamily: 'Courier', marginTop: 1 },
-  calloutMeta: { ...t.small, color: color.mute, marginTop: 3 },
-  calloutOpen: {
-    paddingHorizontal: space.md,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    backgroundColor: color.signal,
-  },
-  calloutOpenText: { ...t.bodyStrong, color: '#fff', fontSize: 13 },
-  calloutClose: { padding: 4 },
-  calloutCloseText: { fontSize: 14, color: color.mute },
-
-  // ── Unmapped note ────────────────────────────────────────────────────────────
-  unmappedNote: {
-    marginTop: space.xs,
-    padding: space.sm,
-    borderRadius: radius.md,
-    backgroundColor: color.haze,
-  },
-  unmappedText: { ...t.small, color: color.mute, textAlign: 'center' },
+  unmappedNote: { marginTop: 12, paddingHorizontal: 18, paddingVertical: 14, borderRadius: 18, backgroundColor: brand.soft },
+  unmappedText: { fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: brand.ink },
 
   // ── List mode ────────────────────────────────────────────────────────────────
-  listWrapper: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    paddingBottom: space.xl,
-  },
-  list: {
-    paddingBottom: 0,
-  },
-  separator: { height: space.md },
-
-  filterEmpty: {
-    paddingVertical: space.xl,
-    alignItems: 'center',
-  },
-  filterEmptyText: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-  },
-
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    overflow: 'hidden',
-  },
-  hero: {
-    width: '100%',
-    height: 140,
-    backgroundColor: color.haze,
-  },
-  heroPlaceholder: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  body: {
-    padding: space.md,
-    gap: space.xs,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: space.sm,
-  },
-  city: {
-    ...t.heading,
-    color: color.ink,
-    flex: 1,
-  },
-  country: {
-    ...t.small,
-    color: color.mute,
-    fontFamily: 'Courier',
-  },
-  chips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.xs,
-    marginTop: 2,
-  },
-  chip: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: color.haze,
-  },
-  chipText: {
-    ...t.stamp,
-    fontFamily: 'Courier',
-    color: color.mute,
-    fontSize: 11,
-  },
-  date: {
-    ...t.small,
-    color: color.mute,
-    fontFamily: 'Courier',
-    marginTop: 2,
-  },
-
-  empty: {
-    marginHorizontal: space.lg,
-    marginTop: space.xl,
-    padding: space.xl,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: color.haze,
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  emptyTitle: { ...t.bodyStrong, color: color.ink },
-  emptySub: { ...t.small, color: color.mute, textAlign: 'center' },
+  listWrapper: { paddingHorizontal: 16, paddingBottom: 32 },
+  list: { paddingBottom: 0 },
+  separator: { height: 14 },
+  filterEmpty: { padding: 24, borderRadius: corner.tile, backgroundColor: brand.tint },
+  filterEmptyText: { ...voice.card, color: brand.ink },
 });

@@ -23,7 +23,6 @@ import {
   StyleSheet,
   Keyboard,
   Platform,
-  Image,
   ActivityIndicator,
   Alert,
   TextInput,
@@ -40,12 +39,14 @@ import Animated, {
   runOnJS,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { X, SendHorizonal, Trash2, CornerDownRight, Flag, Pencil } from 'lucide-react-native';
+import { ArrowUp, MessageCircle, Trash2, WifiOff, X } from 'lucide-react-native';
 import { StampIcon } from './stamps/StampIcon.tsx';
 import { ReportSheet } from './ReportSheet.tsx';
 import { blockUser } from '../services/blocks.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
 import { ProfilePreviewCard } from './ProfilePreviewCard.tsx'; import { avatarImageUri } from '../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
-import { color, space, radius, shadow, avatar } from '../theme/tokens.ts';
+import { color, space, avatar } from '../theme/tokens.ts';
+import { brand, corner } from '../theme/brand.ts';
+import { boxShowsFocus, SHEET_PAD, SHEET_WIDTH, SheetButton, SheetHandle, SheetHeader, SheetMessage, SheetSkeleton, sheetLook } from './ui/SheetParts.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion } from '../services/tagging.ts';
@@ -66,6 +67,7 @@ import { createSubmitGuard } from '../lib/commentSubmitGuard.ts';
 import { createLikeToggleGuard } from '../lib/likeToggleGuard.ts';
 import { EngagementUserListSheet } from './EngagementUserListSheet.tsx';
 import { primaryIdentityText } from '../lib/displayIdentity.ts';
+import { AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { TranslationToggle } from './TranslationToggle.tsx';
 import { useContentTranslation } from '../hooks/useContentTranslation.ts';
@@ -74,6 +76,7 @@ import { useCommentTyping } from '../hooks/useCommentTyping.ts';
 import { useLiveComments, type CommentMutation } from '../hooks/useLiveComments.ts';
 import { useScreenFocused } from '../hooks/useScreenFocused.ts';
 import { useCommentDraft } from '../hooks/useCommentDraft.ts';
+import { webState } from '../lib/spokenOnWeb.ts';
 
 // ── Shared contexts ───────────────────────────────────────────────────────────
 
@@ -116,6 +119,9 @@ interface Props {
   onCommentPosted?: () => void;
 }
 
+/** Faces: the person who writes, and the people who answer. */
+const FACE = avatar.s44, REPLY_FACE = avatar.s32;
+
 // ── Utility ───────────────────────────────────────────────────────────────────
 
 function timeAgo(iso: string): string {
@@ -128,33 +134,10 @@ function timeAgo(iso: string): string {
   return `${Math.floor(h / 24)}d`;
 }
 
-function AvatarFallback({ name, size = 32 }: { name: string; size?: number }) {
-  const initials = name
-    .replace(/^@/, '')
-    .split(' ')
-    .map((w) => w[0] ?? '')
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
-  return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ fontSize: size * 0.38, fontWeight: '700', color: color.onInk }}>{initials}</Text>
-    </View>
-  );
-}
-
-function CommentAvatar({ uri: rawUri, name, size = 32 }: { uri?: string | null; name: string; size?: number }) { const uri = avatarImageUri(rawUri); // PRIV-FIX-3: a commenter's avatar is Portava storage or initials
-  const [imgErr, setImgErr] = useState(false);
-  if (uri && !imgErr) {
-    return (
-      <Image
-        source={{ uri }}
-        style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color.haze }}
-        onError={() => setImgErr(true)}
-      />
-    );
-  }
-  return <AvatarFallback name={name} size={size} />;
+function CommentAvatar({ uri: rawUri, name, size = FACE }: { uri?: string | null; name: string; size?: number }) { const uri = avatarImageUri(rawUri); // PRIV-FIX-3: a commenter's avatar is Portava storage or initials
+  // The same portrait as in every other list: a stored picture is asked for by its signed address, and one that is
+  // missing or cannot be shown gives way to the initials.
+  return <AvatarImage uri={uri} user={{ displayName: name.replace(/^@/, '') }} size={size} bg={brand.ink} thumbnailWidth={size * 3} />;
 }
 
 // ── ReplyThread ───────────────────────────────────────────────────────────────
@@ -183,9 +166,10 @@ function ReplyThread({ replies, loaded, open, loading, error, onRetry, postId, o
         accessibilityRole="button"
         accessibilityLabel={!loaded || (!open && replies.length === 0) ? 'View replies' : open ? 'Hide replies' : `${replies.length} ${replies.length === 1 ? 'reply' : 'replies'}`}
         accessibilityState={{ busy: Boolean(loading) }}
-        style={s.repliesToggle} onPress={onToggle} hitSlop={4}>
+        style={({ pressed }) => [s.repliesToggle, pressed && s.pressed]} onPress={onToggle} hitSlop={6}>
+          <View style={s.thread} />
           {loading ? (
-            <ActivityIndicator size="small" color={color.signal} />
+            <ActivityIndicator size="small" color={brand.ink} />
           ) : (
             <Text style={s.repliesToggleText}>
               {!loaded || !open && replies.length === 0
@@ -197,7 +181,7 @@ function ReplyThread({ replies, loaded, open, loading, error, onRetry, postId, o
           )}
       </Pressable>
 
-      {error && <Pressable onPress={onRetry} accessibilityRole="button" accessibilityLabel="Retry replies"><Text style={s.liveNotice}>Replies could not refresh. Tap to retry.</Text></Pressable>}
+      {error && <Pressable style={[s.notice, s.repliesNotice]} onPress={onRetry} accessibilityRole="button" accessibilityLabel="Retry replies"><Text style={s.noticeText}>Replies could not refresh. Tap to retry.</Text></Pressable>}
       {open && (
         <View style={s.repliesContainer}>
           {replies.length > 0 ? (
@@ -285,7 +269,7 @@ function ReplyRow({
         setIsEditing(false);
         onEdit(reply.id, result.body, result.updatedAt);
       } else {
-        Alert.alert('Error', 'Could not save changes. Please try again.');
+        Alert.alert('There was a problem', 'Could not save changes. Please try again.');
       }
     } finally {
       if (mutation.isCurrent()) setEditSaving(false);
@@ -300,8 +284,7 @@ function ReplyRow({
   return (
     <>
       <View style={s.replyRow}>
-        <CornerDownRight size={12} color={color.mute} style={s.replyIcon} />
-        <CommentAvatar uri={reply.author.avatarUrl} name={primaryIdentityText({ name: reply.author.name, handle: reply.author.handle })} size={24} />
+        <CommentAvatar uri={reply.author.avatarUrl} name={primaryIdentityText({ name: reply.author.name, handle: reply.author.handle })} size={REPLY_FACE} />
         <View style={s.commentBody}>
           <View style={s.commentMeta}>
             <Pressable accessibilityRole="button" onPress={() => onAuthorPress(reply.author.handle)} hitSlop={4}>
@@ -323,22 +306,11 @@ function ReplyRow({
                 textAlignVertical="top"
               />
               <View style={s.inlineEditActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Save"
-                  accessibilityState={{ busy: Boolean(editSaving) }}
-                  testID={`reply-save-btn-${reply.id}`}
-                  onPress={handleEditSave}
-                  disabled={editSaving || !editText.trim()}
-                  style={[s.inlineEditBtn, s.inlineEditBtnSave]}
-                >
-                  {editSaving
-                    ? <ActivityIndicator size="small" color={color.onInk} />
-                    : <Text style={s.inlineEditBtnSaveText}>Save</Text>}
-                </Pressable>
-                <Pressable accessibilityRole="button" onPress={() => setIsEditing(false)} style={s.inlineEditBtn}>
-                  <Text style={s.inlineEditBtnText}>Cancel</Text>
-                </Pressable>
+                <SheetButton
+                  small label="Save" testID={`reply-save-btn-${reply.id}`}
+                  onPress={handleEditSave} busy={editSaving} disabled={editSaving || !editText.trim()}
+                />
+                <SheetButton small tone="quiet" label="Cancel" onPress={() => setIsEditing(false)} />
               </View>
             </View>
           ) : (
@@ -350,45 +322,47 @@ function ReplyRow({
               style={s.commentText} mentionColor={color.signalStrong}
             />
           )}
-        </View>
-        <View style={s.commentActions}>
-          <Pressable hitSlop={likeHitSlop} onPress={handleLike} disabled={liking} style={s.likeBtn}
-            accessibilityRole="button" accessibilityLabel={`Like ${whose}`} accessibilityState={{ selected: likedByMe, busy: liking }}>
-            <StampIcon size={12} active={likedByMe} color={likedByMe ? color.signal : color.mute} />
-          </Pressable>
-          {likeCount > 0 && (
-            <Pressable accessibilityRole="button" accessibilityLabel={`${likeCount} ${likeCount === 1 ? 'like' : 'likes'}`} onPress={() => setLikerReplyId(reply.id)} hitSlop={5} style={s.likeCountBtn}>
-              <Text style={[s.likeCount, likedByMe && s.likeCountActive]}>{likeCount}</Text>
+          <View style={s.commentActions}>
+            <View style={s.commentInlineButtons}>
+              {isOwner && !isEditing && (
+                <Pressable
+                  testID={`reply-edit-btn-${reply.id}`}
+                  hitSlop={8}
+                  onPress={() => { setEditText(reply.body); setIsEditing(true); }}
+                  style={({ pressed }) => [s.replyBtn, pressed && s.pressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit your reply"
+                >
+                  <Text style={s.replyBtnText}>Edit</Text>
+                </Pressable>
+              )}
+            </View>
+            {reply.canDelete && (
+              <Pressable
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={`Delete ${whose}`}
+                onPress={() =>
+                  Alert.alert('Delete reply?', 'This cannot be undone.', [
+                    { text: 'Cancel', style: 'cancel' },
+                    { text: 'Delete', style: 'destructive', onPress: () => onDelete(reply.id) },
+                  ])
+                }
+                style={({ pressed }) => [s.likeBtn, pressed && s.pressed]}
+              >
+                <Trash2 size={18} color={brand.secondary} strokeWidth={2.1} />
+              </Pressable>
+            )}
+            <Pressable hitSlop={likeHitSlop} onPress={handleLike} disabled={liking} style={({ pressed }) => [s.likeBtn, pressed && s.pressed]}
+              accessibilityRole="button" accessibilityLabel={`Like ${whose}`} accessibilityState={{ selected: likedByMe, busy: liking }} {...webState({ selected: likedByMe, busy: liking })}>
+              <StampIcon size={21} active={likedByMe} color={likedByMe ? brand.orange : brand.secondary} />
             </Pressable>
-          )}
-          {isOwner && !isEditing && (
-            <Pressable
-              testID={`reply-edit-btn-${reply.id}`}
-              hitSlop={8}
-              onPress={() => { setEditText(reply.body); setIsEditing(true); }}
-              style={s.deleteBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Edit your reply"
-            >
-              <Pencil size={12} color={color.mute} />
-            </Pressable>
-          )}
-          {reply.canDelete && (
-            <Pressable
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel={`Delete ${whose}`}
-              onPress={() =>
-                Alert.alert('Delete reply?', 'This cannot be undone.', [
-                  { text: 'Cancel', style: 'cancel' },
-                  { text: 'Delete', style: 'destructive', onPress: () => onDelete(reply.id) },
-                ])
-              }
-              style={s.deleteBtn}
-            >
-              <Trash2 size={12} color={color.mute} />
-            </Pressable>
-          )}
+            {likeCount > 0 && (
+              <Pressable accessibilityRole="button" accessibilityLabel={`${likeCount} ${likeCount === 1 ? 'like' : 'likes'}`} onPress={() => setLikerReplyId(reply.id)} hitSlop={LIKES_SLOP} style={s.likeCountBtn}>
+                <Text style={[s.likeCount, likedByMe && s.likeCountActive]}>{likeCount}</Text>
+              </Pressable>
+            )}
+          </View>
         </View>
       </View>
       {likerReplyId !== null && (
@@ -529,7 +503,7 @@ function CommentItem({
         setIsEditing(false);
         onEdit(comment.id, result.body, result.updatedAt);
       } else {
-        Alert.alert('Error', 'Could not save changes. Please try again.');
+        Alert.alert('There was a problem', 'Could not save changes. Please try again.');
       }
     } finally {
       if (mutation.isCurrent()) setEditSaving(false);
@@ -549,7 +523,7 @@ function CommentItem({
         accessible={false}
       >
         <View style={s.commentRow}>
-          <CommentAvatar uri={comment.author.avatarUrl} name={primaryIdentityText({ name: comment.author.name, handle: comment.author.handle })} size={32} />
+          <CommentAvatar uri={comment.author.avatarUrl} name={primaryIdentityText({ name: comment.author.name, handle: comment.author.handle })} />
           <View style={s.commentBody}>
             <View style={s.commentMeta}>
               <Pressable accessibilityRole="button" onPress={() => onAuthorPress(comment.author.handle)} hitSlop={4} style={s.commentAuthorRow}>
@@ -572,22 +546,11 @@ function CommentItem({
                   textAlignVertical="top"
                 />
                 <View style={s.inlineEditActions}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Save"
-                    accessibilityState={{ busy: Boolean(editSaving) }}
-                    testID={`comment-save-btn-${comment.id}`}
-                    onPress={handleEditSave}
-                    disabled={editSaving || !editText.trim()}
-                    style={[s.inlineEditBtn, s.inlineEditBtnSave]}
-                  >
-                    {editSaving
-                      ? <ActivityIndicator size="small" color={color.onInk} />
-                      : <Text style={s.inlineEditBtnSaveText}>Save</Text>}
-                  </Pressable>
-                  <Pressable accessibilityRole="button" onPress={() => setIsEditing(false)} style={s.inlineEditBtn}>
-                    <Text style={s.inlineEditBtnText}>Cancel</Text>
-                  </Pressable>
+                  <SheetButton
+                    small label="Save" testID={`comment-save-btn-${comment.id}`}
+                    onPress={handleEditSave} busy={editSaving} disabled={editSaving || !editText.trim()}
+                  />
+                  <SheetButton small tone="quiet" label="Cancel" onPress={() => setIsEditing(false)} />
                 </View>
               </View>
             ) : (
@@ -600,45 +563,47 @@ function CommentItem({
                   style={s.commentText} mentionColor={color.signalStrong}
                 />
                 <TranslationToggle tx={commentTx} />
-                <View style={s.commentInlineButtons}>
-                  <Pressable accessibilityRole="button" hitSlop={6} onPress={() => onReply(comment.id, primaryIdentityText({ name: comment.author.name, handle: comment.author.handle }))} style={s.replyBtn}>
-                    <Text style={s.replyBtnText}>Reply</Text>
-                  </Pressable>
-                  {isOwner && (
-                    <Pressable accessibilityRole="button" testID={`comment-edit-btn-${comment.id}`} hitSlop={6} onPress={() => { setEditText(comment.body); setIsEditing(true); }} style={s.replyBtn}>
-                      <Text style={s.replyBtnText}>Edit</Text>
-                    </Pressable>
-                  )}
-                </View>
               </>
             )}
-          </View>
-          <View style={s.commentActions}>
-            <Pressable hitSlop={likeHitSlop} onPress={handleLike} disabled={liking} style={s.likeBtn}
-              accessibilityRole="button" accessibilityLabel={`Like ${whose}`} accessibilityState={{ selected: likedByMe, busy: liking }}>
-              <StampIcon size={13} active={likedByMe} color={likedByMe ? color.signal : color.mute} />
-            </Pressable>
-            {likeCount > 0 && (
-              <Pressable accessibilityRole="button" accessibilityLabel={`${likeCount} ${likeCount === 1 ? 'like' : 'likes'}`} onPress={() => setLikerCommentId(comment.id)} hitSlop={5} style={s.likeCountBtn}>
-                <Text style={[s.likeCount, likedByMe && s.likeCountActive]}>{likeCount}</Text>
+            <View style={s.commentActions}>
+              <View style={s.commentInlineButtons}>
+                {!isEditing && (
+                  <Pressable accessibilityRole="button" hitSlop={8} onPress={() => onReply(comment.id, primaryIdentityText({ name: comment.author.name, handle: comment.author.handle }))} style={({ pressed }) => [s.replyBtn, pressed && s.pressed]}>
+                    <Text style={s.replyBtnText}>Reply</Text>
+                  </Pressable>
+                )}
+                {isOwner && !isEditing && (
+                  <Pressable accessibilityRole="button" testID={`comment-edit-btn-${comment.id}`} hitSlop={8} onPress={() => { setEditText(comment.body); setIsEditing(true); }} style={({ pressed }) => [s.replyBtn, pressed && s.pressed]}>
+                    <Text style={s.replyBtnText}>Edit</Text>
+                  </Pressable>
+                )}
+              </View>
+              {comment.canDelete && (
+                <Pressable
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete ${whose}`}
+                  onPress={() =>
+                    Alert.alert('Delete comment?', 'This cannot be undone.', [
+                      { text: 'Cancel', style: 'cancel' },
+                      { text: 'Delete', style: 'destructive', onPress: () => onDelete(comment.id) },
+                    ])
+                  }
+                  style={({ pressed }) => [s.likeBtn, pressed && s.pressed]}
+                >
+                  <Trash2 size={18} color={brand.secondary} strokeWidth={2.1} />
+                </Pressable>
+              )}
+              <Pressable hitSlop={likeHitSlop} onPress={handleLike} disabled={liking} style={({ pressed }) => [s.likeBtn, pressed && s.pressed]}
+                accessibilityRole="button" accessibilityLabel={`Like ${whose}`} accessibilityState={{ selected: likedByMe, busy: liking }} {...webState({ selected: likedByMe, busy: liking })}>
+                <StampIcon size={22} active={likedByMe} color={likedByMe ? brand.orange : brand.secondary} />
               </Pressable>
-            )}
-            {comment.canDelete && (
-              <Pressable
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel={`Delete ${whose}`}
-                onPress={() =>
-                  Alert.alert('Delete comment?', 'This cannot be undone.', [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: 'Delete', style: 'destructive', onPress: () => onDelete(comment.id) },
-                  ])
-                }
-                style={s.deleteBtn}
-              >
-                <Trash2 size={13} color={color.mute} />
-              </Pressable>
-            )}
+              {likeCount > 0 && (
+                <Pressable accessibilityRole="button" accessibilityLabel={`${likeCount} ${likeCount === 1 ? 'like' : 'likes'}`} onPress={() => setLikerCommentId(comment.id)} hitSlop={LIKES_SLOP} style={s.likeCountBtn}>
+                  <Text style={[s.likeCount, likedByMe && s.likeCountActive]}>{likeCount}</Text>
+                </Pressable>
+              )}
+            </View>
           </View>
         </View>
       </Pressable>
@@ -667,6 +632,129 @@ function CommentItem({
         />
       )}
     </View>
+  );
+}
+
+// ── What both show: the notices, the composer ─────────────────────────────────
+
+/** Above the comments: they could not refresh, or somebody wrote meanwhile. */
+function CommentNotices({ failed, onRetry, newCount, onSeen, inset }: { failed: boolean; onRetry: () => void; newCount: number; onSeen: () => void; inset: number }) {
+  return (
+    <>
+      {failed && <Pressable style={[s.notice, { marginHorizontal: inset }]} onPress={onRetry} accessibilityRole="button" accessibilityLabel="Retry comments"><Text style={s.noticeText}>Comments could not refresh. Tap to retry.</Text></Pressable>}
+      {newCount > 0 && <Pressable style={[s.notice, s.noticeNew, { marginHorizontal: inset }]} onPress={onSeen} accessibilityRole="button" accessibilityLabel="Dismiss new comment notice" accessibilityValue={{ text: `${newCount} new ${newCount === 1 ? 'comment' : 'comments'}` }}><Text accessibilityLiveRegion="polite" style={s.noticeText}>{newCount} new {newCount === 1 ? 'comment' : 'comments'}</Text></Pressable>}
+    </>
+  );
+}
+
+function NoComments({ failed }: { failed: boolean }) {
+  return <SheetMessage icon={failed ? WifiOff : MessageCircle} failed={failed} title={failed ? 'Comments are unavailable right now.' : 'No comments yet. Start the conversation.'} />;
+}
+
+interface ComposerProps {
+  inputRef: React.RefObject<MentionInputHandle | null>;
+  /** The room on both sides: none on a page that has its own. */
+  inset: number;
+  /** Under the box, above the home bar. */
+  foot: number;
+  disabled: boolean;
+  text: string;
+  onChangeText: (text: string) => void;
+  replyingTo: { authorName: string } | null;
+  onCancelReply: () => void;
+  suggestions: AnyMentionSuggestion[];
+  suggesting: boolean;
+  suggestionsVisible: boolean;
+  onSuggestionsChange: (items: AnyMentionSuggestion[], isLoading: boolean, trigger: unknown) => void;
+  draftError: string | null | undefined;
+  draftReady: boolean;
+  onDiscard: () => void;
+  typingCount: number;
+  submitting: boolean;
+  onSubmit: () => void;
+  onFocus?: () => void;
+}
+
+function Composer({
+  inputRef, inset, foot, disabled, text, onChangeText, replyingTo, onCancelReply, suggestions, suggesting, suggestionsVisible,
+  onSuggestionsChange, draftError, draftReady, onDiscard, typingCount, submitting, onSubmit, onFocus,
+}: ComposerProps) {
+  const room = { paddingHorizontal: inset };
+  const written = !!text.trim();
+  const [focused, setFocused] = useState(false);
+  return (
+    <>
+      {disabled && (
+        <View style={[s.disabledBanner, { marginHorizontal: inset }]}>
+          <Text style={s.disabledText}>Comments have been turned off.</Text>
+        </View>
+      )}
+
+      {replyingTo && (
+        <View style={[s.replyContext, room]}>
+          <Text style={s.replyContextText} numberOfLines={1}>
+            Replying to {replyingTo.authorName}
+          </Text>
+          <Pressable style={({ pressed }) => [s.replyCancel, pressed && s.pressed]} onPress={onCancelReply} hitSlop={8} accessibilityRole="button" accessibilityLabel="Cancel reply">
+            <X size={17} color={brand.ink} strokeWidth={2.4} />
+          </Pressable>
+        </View>
+      )}
+
+      {/* Mention suggestions, above the box. */}
+      <MentionSuggestionList
+        suggestions={suggestions}
+        loading={suggesting}
+        visible={suggestionsVisible}
+        onSelect={(sg) => inputRef.current?.insertTag(sg)}
+      />
+
+      {draftError && <Text accessibilityRole="alert" style={[s.draftError, room]}>{draftError}</Text>}
+      {typingCount > 0 && <Text accessibilityLiveRegion="polite" style={[s.typing, room]}>{typingCount === 1 ? 'Someone is typing…' : `${typingCount} people are typing…`}</Text>}
+      {!disabled && (
+        <View style={[s.inputRow, room, { paddingBottom: draftReady && written ? 0 : foot }]}>
+          <View style={[s.box, focused && s.boxOn]}>
+            <View style={s.boxInput}>
+              <MentionInput
+                ref={inputRef}
+                style={s.input}
+                value={text}
+                onChangeText={onChangeText}
+                placeholder={replyingTo ? `Reply to ${replyingTo.authorName}…` : 'Add a comment…'}
+                placeholderTextColor={brand.secondary}
+                multiline
+                maxLength={1000}
+                returnKeyType="default"
+                blurOnSubmit={false}
+                surface="comment"
+                onFocus={() => { setFocused(true); onFocus?.(); }}
+                onBlur={() => setFocused(false)}
+                onSuggestionsChange={onSuggestionsChange}
+              />
+            </View>
+            <Pressable
+              style={({ pressed }) => [s.sendBtn, (!written || submitting) && s.sendBtnDisabled, pressed && s.pressed]}
+              accessibilityRole="button" accessibilityLabel={replyingTo ? 'Send reply' : 'Send comment'}
+              accessibilityState={{ busy: submitting }}
+              onPress={onSubmit}
+              disabled={!draftReady || !written || submitting}
+              hitSlop={6}
+            >
+              {submitting ? (
+                <ActivityIndicator size="small" color={brand.ink} />
+              ) : (
+                <ArrowUp size={22} color={written ? brand.ink : brand.secondary} strokeWidth={2.6} />
+              )}
+            </Pressable>
+          </View>
+        </View>
+      )}
+      {draftReady && written && (
+        <Pressable style={({ pressed }) => [s.discard, { marginHorizontal: inset, marginBottom: Math.max(0, foot - 10) }, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel="Discard comment draft" disabled={submitting} onPress={onDiscard}>
+          <Text style={s.discardText}>Discard draft</Text>
+        </Pressable>
+      )}
+    </>
   );
 }
 
@@ -719,7 +807,7 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
       const result = await deleteComment(postId, replyId);
       if (!mutation.isCurrent()) return;
       if (result) setRepliesMap(prev => ({...prev, [commentId]: (prev[commentId] ?? []).filter(row => row.id !== replyId)}));
-      else Alert.alert('Error', 'Could not delete reply. Please try again.');
+      else Alert.alert('There was a problem', 'Could not delete reply. Please try again.');
     } finally { mutation.finish(); }
   }, [postId, beginMutation, setRepliesMap]);
 
@@ -855,8 +943,6 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
     submitGuardRef.current = createSubmitGuard();
   }, [screenFocused]);
 
-  const inputPlaceholder = replyingTo ? `Reply to ${replyingTo.authorName}…` : 'Add a comment…';
-
   return (
     <CommentMutationCtx.Provider value={beginMutation}>
     <LikeHitSlopCtx.Provider value={12}>
@@ -864,16 +950,11 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
         <CommentReportCtx.Provider value={{ onReport: (authorId, authorName, commentId) => setReportTarget({ subjectId: commentId, authorId, authorName }) }}>
         <Pressable onPress={() => Keyboard.dismiss()} accessible={false}>
           <View style={sec.wrap}>
-            {commentsFailed && <Pressable onPress={load} accessibilityRole="button" accessibilityLabel="Retry comments"><Text style={s.liveNotice}>Comments could not refresh. Tap to retry.</Text></Pressable>}
-            {newCount > 0 && <Pressable onPress={clearNewCount} accessibilityRole="button" accessibilityLabel="Dismiss new comment notice" accessibilityValue={{ text: `${newCount} new ${newCount === 1 ? 'comment' : 'comments'}` }}><Text accessibilityLiveRegion="polite" style={s.liveNotice}>{newCount} new {newCount === 1 ? 'comment' : 'comments'}</Text></Pressable>}
+            <CommentNotices inset={0} failed={commentsFailed} onRetry={load} newCount={newCount} onSeen={clearNewCount} />
             {loading ? (
-              <View style={sec.center}>
-                <ActivityIndicator color={color.signal} />
-              </View>
+              <View style={sec.bleed}><SheetSkeleton rows={3} face={FACE} label="Loading comments" /></View>
             ) : comments.length === 0 ? (
-              <View style={sec.center}>
-                <Text style={sec.empty}>{commentsFailed ? 'Comments are unavailable right now.' : 'No comments yet. Start the conversation.'}</Text>
-              </View>
+              <View style={sec.bleed}><NoComments failed={commentsFailed} /></View>
             ) : (
               <View style={sec.list}>
                 {comments.map((item) => (
@@ -900,70 +981,23 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
               </View>
             )}
 
-            {commentsDisabled && (
-              <View style={s.disabledBanner}>
-                <Text style={s.disabledText}>Comments have been turned off.</Text>
-              </View>
-            )}
-
-            {replyingTo && (
-              <View style={s.replyContext}>
-                <Text style={s.replyContextText} numberOfLines={1}>
-                  Replying to {replyingTo.authorName}
-                </Text>
-                <Pressable onPress={() => setReplyingTo(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Cancel reply">
-                  <X size={14} color={color.mute} />
-                </Pressable>
-              </View>
-            )}
-
-            <MentionSuggestionList
-              suggestions={mentionSuggestions}
-              loading={mentionLoading}
-              visible={mentionVisible}
-              onSelect={(sg) => mentionRef.current?.insertTag(sg)}
+            <Composer
+              inputRef={mentionRef}
+              inset={0} foot={0}
+              disabled={commentsDisabled}
+              text={text} onChangeText={setText}
+              replyingTo={replyingTo} onCancelReply={() => setReplyingTo(null)}
+              suggestions={mentionSuggestions} suggesting={mentionLoading} suggestionsVisible={mentionVisible}
+              onSuggestionsChange={(items, isLoading, trigger) => {
+                setMentionSuggestions(items);
+                setMentionLoading(isLoading);
+                setMentionVisible(!!trigger && (items.length > 0 || isLoading));
+              }}
+              draftError={draftError} draftReady={draftReady} onDiscard={() => void discard()}
+              typingCount={typingCount}
+              submitting={submitting} onSubmit={handleSubmit}
+              onFocus={onInputFocus}
             />
-
-            {draftError && <Text accessibilityRole="alert" style={s.liveNotice}>{draftError}</Text>}
-            {draftReady && !!text.trim() && <Pressable accessibilityRole="button" accessibilityLabel="Discard comment draft" disabled={submitting} onPress={() => void discard()}><Text style={s.liveNotice}>Discard draft</Text></Pressable>}
-            {typingCount > 0 && <Text accessibilityLiveRegion="polite" style={s.liveNotice}>{typingCount === 1 ? 'Someone is typing…' : `${typingCount} people are typing…`}</Text>}
-            {!commentsDisabled && (
-              <View style={s.inputRow}>
-                <MentionInput
-                  ref={mentionRef}
-                  style={s.input}
-                  value={text}
-                  onChangeText={setText}
-                  placeholder={inputPlaceholder}
-                  placeholderTextColor={color.mute}
-                  multiline
-                  maxLength={1000}
-                  returnKeyType="default"
-                  blurOnSubmit={false}
-                  surface="comment"
-                  onFocus={onInputFocus}
-                  onSuggestionsChange={(items, isLoading, trigger) => {
-                    setMentionSuggestions(items);
-                    setMentionLoading(isLoading);
-                    setMentionVisible(!!trigger && (items.length > 0 || isLoading));
-                  }}
-                />
-                <Pressable
-                  style={[s.sendBtn, (!text.trim() || submitting) && s.sendBtnDisabled]}
-                  accessibilityRole="button" accessibilityLabel={replyingTo ? 'Send reply' : 'Send comment'}
-                  accessibilityState={{ busy: submitting }}
-                  onPress={handleSubmit}
-                  disabled={!draftReady || !text.trim() || submitting}
-                  hitSlop={8}
-                >
-                  {submitting ? (
-                    <ActivityIndicator size="small" color={color.onInk} />
-                  ) : (
-                    <SendHorizonal size={18} color={color.onInk} />
-                  )}
-                </Pressable>
-              </View>
-            )}
           </View>
         </Pressable>
 
@@ -1150,7 +1184,7 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
       const result = await deleteComment(postId, replyId);
       if (!mutation.isCurrent()) return;
       if (result) setRepliesMap(prev => ({...prev, [commentId]: (prev[commentId] ?? []).filter(row => row.id !== replyId)}));
-      else Alert.alert('Error', 'Could not delete reply. Please try again.');
+      else Alert.alert('There was a problem', 'Could not delete reply. Please try again.');
     } finally { mutation.finish(); }
   }, [postId, beginMutation, setRepliesMap]);
 
@@ -1290,8 +1324,6 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
     submitGuardRef.current = createSubmitGuard();
   }, [visible, screenFocused, closing]);
 
-  const inputPlaceholder = replyingTo ? `Reply to ${replyingTo.authorName}…` : 'Add a comment…';
-
   // ── Animated styles ─────────────────────────────────────────────────────────
   const backdropAnimStyle = useAnimatedStyle(() => ({
     opacity: backdropAlpha.value * 0.50,
@@ -1305,9 +1337,9 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
   // Tablet: centre the sheet with rounded corners on all sides
   const sheetWideOverride: object | undefined = isWide
     ? {
-        left: Math.max((SCREEN_W - 560) / 2, 0),
-        right: Math.max((SCREEN_W - 560) / 2, 0),
-        borderRadius: 20,
+        left: Math.max((SCREEN_W - SHEET_WIDTH) / 2, 0),
+        right: Math.max((SCREEN_W - SHEET_WIDTH) / 2, 0),
+        borderRadius: corner.card,
       }
     : undefined;
 
@@ -1345,11 +1377,10 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
         />
 
         {/* ③ Animated sheet */}
-        <Animated.View style={[s.sheet, sheetAnimStyle, sheetWideOverride]}>
+        <Animated.View style={[sheetLook.page, s.sheet, sheetAnimStyle, sheetWideOverride]}>
 
           {/* Drag handle — tap to collapse (if expanded) or close (if at peek) */}
           <Pressable
-            style={s.handleWrap}
             onPress={() => {
               if (expanded.value) {
                 expanded.value = false;
@@ -1361,24 +1392,17 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
             hitSlop={14}
             accessible={false}
           >
-            <View style={s.handleBar} />
+            <SheetHandle />
           </Pressable>
 
-          {/* Header */}
-          <View style={s.header}>
-            <Text style={s.title}>Comments</Text>
-            <Pressable onPress={doClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close comments">
-              <X size={20} color={color.ink} />
-            </Pressable>
-          </View>
+          <SheetHeader title="Comments" onClose={doClose} closeLabel="Close comments" />
 
-          {commentsFailed && <Pressable onPress={load} accessibilityRole="button" accessibilityLabel="Retry comments"><Text style={s.liveNotice}>Comments could not refresh. Tap to retry.</Text></Pressable>}
-            {newCount > 0 && <Pressable onPress={clearNewCount} accessibilityRole="button" accessibilityLabel="Dismiss new comment notice" accessibilityValue={{ text: `${newCount} new ${newCount === 1 ? 'comment' : 'comments'}` }}><Text accessibilityLiveRegion="polite" style={s.liveNotice}>{newCount} new {newCount === 1 ? 'comment' : 'comments'}</Text></Pressable>}
+          <CommentNotices inset={SHEET_PAD} failed={commentsFailed} onRetry={load} newCount={newCount} onSeen={clearNewCount} />
 
           {/* Comment list */}
           {loading ? (
-            <View style={s.center}>
-              <ActivityIndicator color={color.signal} />
+            <View style={s.waiting}>
+              <SheetSkeleton rows={4} face={FACE} label="Loading comments" />
             </View>
           ) : (
             <AnimFlatList
@@ -1407,9 +1431,7 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
                 />
               )}
               ListEmptyComponent={
-                <View style={s.center}>
-                  <Text style={s.empty}>{commentsFailed ? 'Comments are unavailable right now.' : 'No comments yet. Start the conversation.'}</Text>
-                </View>
+                <View style={s.none}><NoComments failed={commentsFailed} /></View>
               }
               contentContainerStyle={s.listContent}
               showsVerticalScrollIndicator={false}
@@ -1419,73 +1441,22 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
             />
           )}
 
-          {/* Disabled banner */}
-          {commentsDisabled && (
-            <View style={s.disabledBanner}>
-              <Text style={s.disabledText}>Comments have been turned off.</Text>
-            </View>
-          )}
-
-          {/* Reply context bar */}
-          {replyingTo && (
-            <View style={s.replyContext}>
-              <Text style={s.replyContextText} numberOfLines={1}>
-                Replying to {replyingTo.authorName}
-              </Text>
-              <Pressable onPress={() => setReplyingTo(null)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Cancel reply">
-                <X size={14} color={color.mute} />
-              </Pressable>
-            </View>
-          )}
-
-          {/* Mention suggestions — rendered above input row */}
-          <MentionSuggestionList
-            suggestions={mentionSuggestions}
-            loading={mentionLoading}
-            visible={mentionVisible}
-            onSelect={(sg) => mentionRef.current?.insertTag(sg)}
+          <Composer
+            inputRef={mentionRef}
+            inset={SHEET_PAD} foot={insets.bottom > 0 ? insets.bottom : 12}
+            disabled={commentsDisabled}
+            text={text} onChangeText={setText}
+            replyingTo={replyingTo} onCancelReply={() => setReplyingTo(null)}
+            suggestions={mentionSuggestions} suggesting={mentionLoading} suggestionsVisible={mentionVisible}
+            onSuggestionsChange={(items, isLoading, trigger) => {
+              setMentionSuggestions(items);
+              setMentionLoading(isLoading);
+              setMentionVisible(!!trigger && (items.length > 0 || isLoading));
+            }}
+            draftError={draftError} draftReady={draftReady} onDiscard={() => void discard()}
+            typingCount={typingCount}
+            submitting={submitting} onSubmit={handleSubmit}
           />
-
-          {/* Input row — safe-area-aware bottom padding */}
-          {draftError && <Text accessibilityRole="alert" style={s.liveNotice}>{draftError}</Text>}
-            {draftReady && !!text.trim() && <Pressable accessibilityRole="button" accessibilityLabel="Discard comment draft" disabled={submitting} onPress={() => void discard()}><Text style={s.liveNotice}>Discard draft</Text></Pressable>}
-            {typingCount > 0 && <Text accessibilityLiveRegion="polite" style={s.liveNotice}>{typingCount === 1 ? 'Someone is typing…' : `${typingCount} people are typing…`}</Text>}
-          {!commentsDisabled && (
-            <View style={[s.inputRow, { paddingBottom: insets.bottom > 0 ? insets.bottom : 8 }]}>
-              <MentionInput
-                ref={mentionRef}
-                style={s.input}
-                value={text}
-                onChangeText={setText}
-                placeholder={inputPlaceholder}
-                placeholderTextColor={color.mute}
-                multiline
-                maxLength={1000}
-                returnKeyType="default"
-                blurOnSubmit={false}
-                surface="comment"
-                onSuggestionsChange={(items, isLoading, trigger) => {
-                  setMentionSuggestions(items);
-                  setMentionLoading(isLoading);
-                  setMentionVisible(!!trigger && (items.length > 0 || isLoading));
-                }}
-              />
-              <Pressable
-                style={[s.sendBtn, (!text.trim() || submitting) && s.sendBtnDisabled]}
-                accessibilityRole="button" accessibilityLabel={replyingTo ? 'Send reply' : 'Send comment'}
-                accessibilityState={{ busy: submitting }}
-                onPress={handleSubmit}
-                disabled={!draftReady || !text.trim() || submitting}
-                hitSlop={8}
-              >
-                {submitting ? (
-                  <ActivityIndicator size="small" color={color.onInk} />
-                ) : (
-                  <SendHorizonal size={18} color={color.onInk} />
-                )}
-              </Pressable>
-            </View>
-          )}
         </Animated.View>
 
         {/* Inside this sheet, and drawn only while open: iOS shows no sheet beside an open one. */}
@@ -1510,16 +1481,23 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
+/** The count stands close to the stamp: its touch area grows away from it. */
+const LIKES_SLOP = { top: 12, bottom: 12, left: 0, right: 12 };
+/** Where the words of a comment begin. */
+const WORDS = FACE + 12;
+
 const sec = StyleSheet.create({
   wrap: { gap: space.md },
-  center: { alignItems: 'center', paddingVertical: space.xl },
-  empty: { fontSize: 14, color: color.mute, textAlign: 'center' },
-  list: { gap: space.lg },
+  // The page around the section has its own room at the sides.
+  bleed: { marginHorizontal: -SHEET_PAD },
+  list: { gap: space.xl },
 });
 
 const s = StyleSheet.create({
+  pressed: { opacity: 0.6 },
+
   // ── Sheet chrome ─────────────────────────────────────────────────────────────
-  backdropFill: { backgroundColor: color.deep },
+  backdropFill: { backgroundColor: brand.ink },
 
   sheet: {
     position: 'absolute',
@@ -1527,139 +1505,73 @@ const s = StyleSheet.create({
     right: 0,
     // `bottom` is driven at runtime by the `kbOffset` shared value
     bottom: 0,
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
     overflow: 'hidden',
-    ...shadow.card,
+    width: undefined, maxWidth: undefined, alignSelf: undefined,
   },
-
-  handleWrap: {
-    alignItems: 'center',
-    paddingTop: 10,
-    paddingBottom: 6,
-  },
-  handleBar: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-  },
-
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingTop: 4,
-    paddingBottom: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  title: { fontSize: 16, fontWeight: '700', color: color.ink },
 
   list: { flex: 1 },
   listContent: {
     flexGrow: 1,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    gap: space.lg,
+    paddingHorizontal: SHEET_PAD,
+    paddingTop: space.xs,
+    paddingBottom: space.xl,
+    gap: space.xl,
   },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: space.xxxl },
-  empty: { fontSize: 14, color: color.mute, textAlign: 'center', paddingHorizontal: space.xl },
+  waiting: { flex: 1 },
+  none: { flex: 1, marginHorizontal: -SHEET_PAD },
 
   // ── Shared comment / reply / input styles ─────────────────────────────────────
-  disabledBanner: {
-    backgroundColor: color.haze,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.lg,
-    alignItems: 'center',
-  },
-  disabledText: { fontSize: 13, color: color.muteStrong, fontStyle: 'italic' },
-  replyContext: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.xs,
-    backgroundColor: color.paper,
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-  },
-  replyContextText: { fontSize: 12, color: color.mute, fontStyle: 'italic', flex: 1, marginRight: space.sm },
-  commentRow: { flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' },
-  replyRow: { flexDirection: 'row', gap: space.sm, alignItems: 'flex-start', paddingLeft: space.md, marginTop: space.xs },
-  replyIcon: { marginTop: 6 },
-  commentBody: { flex: 1, gap: 3 },
-  commentMeta: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  commentAuthorRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  commentAuthor: { fontSize: 13, fontWeight: '700', color: color.ink },
-  commentTime: { fontSize: 11, color: color.mute },
-  commentText: { fontSize: 14, color: color.ink, lineHeight: 20 },
-  replyBtn: { alignSelf: 'flex-start', marginTop: 3 },
-  replyBtnText: { fontSize: 12, fontWeight: '600', color: color.mute },
-  commentActions: { flexDirection: 'column', alignItems: 'center', gap: 6, paddingTop: 2 },
-  likeBtn: { alignItems: 'center', gap: 2, paddingHorizontal: 4 },
-  likeCountBtn: { alignItems: 'center', paddingHorizontal: 4 },
-  likeCount: { fontSize: 10, fontWeight: '700', color: color.mute },
+  notice: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.lg, paddingVertical: 10, marginBottom: space.sm, borderRadius: 18, backgroundColor: brand.soft },
+  noticeNew: { backgroundColor: brand.tint },
+  noticeText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  disabledBanner: { backgroundColor: brand.soft, borderRadius: 18, paddingVertical: 14, paddingHorizontal: space.lg, marginBottom: space.md },
+  disabledText: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.15, color: brand.ink },
+  replyContext: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingTop: space.sm },
+  replyContextText: { flex: 1, fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  replyCancel: { width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, backgroundColor: brand.soft, alignItems: 'center', justifyContent: 'center' },
+
+  commentRow: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  replyRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+  commentBody: { flex: 1 },
+  commentMeta: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: space.sm },
+  commentAuthorRow: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 },
+  commentAuthor: { fontSize: 16, lineHeight: 21, fontWeight: '800', letterSpacing: -0.35, color: brand.ink, flexShrink: 1 },
+  commentTime: { fontSize: 13, lineHeight: 18, color: brand.secondary, fontVariant: ['tabular-nums'] },
+  editedLabel: { fontSize: 13, lineHeight: 18, color: brand.secondary },
+  commentText: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.ink },
+  commentActions: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 2 },
+  commentInlineButtons: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 18, alignItems: 'center' },
+  replyBtn: { minHeight: 34, justifyContent: 'center' },
+  replyBtnText: { fontSize: 14, lineHeight: 19, fontWeight: '700', letterSpacing: -0.2, color: brand.secondary },
+  likeBtn: { minWidth: 28, minHeight: 34, alignItems: 'center', justifyContent: 'center' },
+  likeCountBtn: { minHeight: 34, justifyContent: 'center', marginLeft: -8 },
+  likeCount: { fontSize: 14, lineHeight: 19, fontWeight: '800', color: brand.secondary, fontVariant: ['tabular-nums'] },
   likeCountActive: { color: color.signalStrong },
-  deleteBtn: { paddingLeft: space.xs },
-  liveNotice: { color: color.signal, fontSize: 13, paddingHorizontal: 16, paddingVertical: 8 },
-  editedLabel: { fontSize: 10, color: color.mute, fontStyle: 'italic' },
-  commentInlineButtons: { flexDirection: 'row', gap: space.md, alignItems: 'center', marginTop: 3 },
-  inlineEditWrap: { marginTop: 4, gap: 6 },
+
+  inlineEditWrap: { marginTop: space.sm, marginBottom: space.xs, gap: 10 },
   inlineEditInput: {
-    borderWidth: 1.5,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    paddingHorizontal: space.sm,
-    paddingTop: 8,
-    paddingBottom: 8,
-    fontSize: 14,
-    color: color.ink,
-    backgroundColor: color.paper,
-    minHeight: 60,
+    backgroundColor: brand.soft, borderRadius: 20, paddingHorizontal: space.lg, paddingTop: 13, paddingBottom: 13,
+    fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.ink, minHeight: 84,
   },
   inlineEditActions: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
-  inlineEditBtn: {
-    paddingHorizontal: space.md,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    minWidth: 56,
-    alignItems: 'center',
-  },
-  inlineEditBtnSave: { backgroundColor: color.signalStrong, borderColor: color.signalStrong },
-  inlineEditBtnSaveText: { fontSize: 12, fontWeight: '700', color: color.onInk },
-  inlineEditBtnText: { fontSize: 12, fontWeight: '600', color: color.mute },
-  repliesToggle: { marginLeft: 44, paddingVertical: 4, alignSelf: 'flex-start' },
-  repliesToggleText: { fontSize: 12, fontWeight: '600', color: color.deep },
-  repliesContainer: { marginLeft: space.sm, gap: space.md, marginTop: space.xs },
-  repliesEmptyText: { marginLeft: 44, fontSize: 12, color: color.mute },
-  inputRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingTop: space.sm,
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-  },
-  input: {
-    flex: 1,
-    minHeight: 40,
-    maxHeight: 100,
-    borderWidth: 1.5,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
-    paddingTop: 10,
-    paddingBottom: 10,
-    fontSize: 14,
-    color: color.ink,
-    backgroundColor: color.paper,
-  },
-  sendBtn: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center' },
-  sendBtnDisabled: { backgroundColor: color.haze },
+
+  repliesToggle: { marginLeft: WORDS, minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'flex-start' },
+  // The short thread from a comment to its answers.
+  thread: { width: 22, height: 2, borderRadius: 1, backgroundColor: '#D3D4DA' },
+  repliesToggleText: { fontSize: 14, lineHeight: 19, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
+  repliesNotice: { marginLeft: WORDS, marginTop: space.xs, marginBottom: 0 },
+  repliesContainer: { marginLeft: WORDS, gap: space.lg, marginTop: space.sm },
+  repliesEmptyText: { fontSize: 15, lineHeight: 20, color: brand.secondary },
+
+  draftError: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: color.signalStrong, paddingTop: space.sm },
+  typing: { fontSize: 14, lineHeight: 20, color: brand.secondary, paddingTop: space.sm },
+  discard: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: space.lg },
+  discardText: { fontSize: 14, lineHeight: 19, fontWeight: '700', letterSpacing: -0.2, color: brand.secondary },
+  inputRow: { paddingTop: 10 },
+  box: { flexDirection: 'row', alignItems: 'flex-end', gap: space.xs, borderRadius: 28, borderWidth: 2, borderColor: 'transparent', backgroundColor: brand.soft, padding: 4 },
+  boxOn: { borderColor: brand.ink, backgroundColor: brand.paper },
+  boxInput: { flex: 1, minHeight: 44, justifyContent: 'center' },
+  input: { minHeight: 44, maxHeight: 132, paddingHorizontal: 14, paddingTop: 11, paddingBottom: 11, fontSize: 16, lineHeight: 22, letterSpacing: -0.2, color: brand.ink, ...boxShowsFocus },
+  sendBtn: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: brand.orange, alignItems: 'center', justifyContent: 'center' },
+  sendBtnDisabled: { backgroundColor: '#E6E7EC' },
 });

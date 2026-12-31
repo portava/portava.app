@@ -4,6 +4,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { observedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
 import UpdatePassword from '../update-password';
+import { moveTo, photoIsThere } from './photoGoesUp.ts';
 import { observeRecovery, presentRecovery, recoverySnapshot, submitRecovery } from '../../../src/services/passwordRecovery.ts';
 import { authedClient, supabase } from '../../../src/lib/supabase.ts';
 
@@ -153,7 +154,7 @@ it('expires at the original deadline even after a refresh for the same session',
   await act(async () => { jest.advanceTimersByTime(999); });
   expect(ui.getByLabelText('New password')).toBeTruthy();
   await act(async () => { jest.advanceTimersByTime(1); });
-  expect(ui.getByText('Link expired')).toBeTruthy();
+  expect(ui.getByRole('header', { name: 'Link expired' })).toBeTruthy();
   expect(update).not.toHaveBeenCalled();
 });
 
@@ -162,7 +163,7 @@ it('stops before submitting if session storage changed without an event', async 
   active = session('alex','other');
   await fireEvent.press(ui.getByLabelText('Update password'));
   expect(update).not.toHaveBeenCalled();
-  expect(ui.getByText('Link expired')).toBeTruthy();
+  expect(ui.getByRole('header', { name: 'Link expired' })).toBeTruthy();
 });
 
 it('does not submit to either account after switching during verification', async () => {
@@ -193,10 +194,10 @@ it('accepts only one pending submit and ignores its late acknowledgement after a
   expect(update).toHaveBeenCalledTimes(1);
   expect(auth.updateUser).not.toHaveBeenCalled();
   expect(ui.getByLabelText('Update password').props.accessibilityState.busy).toBe(true);
-  expect(ui.queryByText('Password updated!')).toBeNull();
+  expect(ui.queryByRole('header', { name: 'Password updated!' })).toBeNull();
   await act(async () => { emit('SIGNED_IN', session('sam')); finish(); await first; });
   expect(auth.signOut).not.toHaveBeenCalled();
-  expect(ui.queryByText('Password updated!')).toBeNull();
+  expect(ui.queryByRole('header', { name: 'Password updated!' })).toBeNull();
   expect(mockReplace).not.toHaveBeenCalled();
 });
 
@@ -204,7 +205,7 @@ it('withholds success on a mismatched acknowledgement', async () => {
   const ui = await filledForm();
   update.mockResolvedValueOnce({ data: { user: { id: 'sam' } }, error: null });
   await fireEvent.press(ui.getByLabelText('Update password'));
-  expect(ui.getByText('Link expired')).toBeTruthy();
+  expect(ui.getByRole('header', { name: 'Link expired' })).toBeTruthy();
   expect(auth.signOut).not.toHaveBeenCalled();
 });
 
@@ -212,7 +213,7 @@ it('retries sign-out separately, never resubmits, and cancels the redirect if a 
   const ui = await filledForm();
   auth.signOut.mockRejectedValueOnce(new Error('interrupted'));
   await fireEvent.press(ui.getByLabelText('Update password'));
-  expect(ui.getByText('Password updated!')).toBeTruthy();
+  expect(ui.getByRole('header', { name: 'Password updated!' })).toBeTruthy();
   await fireEvent.press(ui.getByText('Retry sign out'));
   expect(update).toHaveBeenCalledTimes(1);
   expect(auth.signOut).toHaveBeenCalledTimes(2);
@@ -227,7 +228,7 @@ it('requires a matching acknowledgement before signing out and returning to sign
   expect(ui.getByText(/not confirmed/)).toBeTruthy();
   expect(auth.signOut).not.toHaveBeenCalled();
   await fireEvent.press(ui.getByLabelText('Update password'));
-  expect(ui.getByText('Password updated!')).toBeTruthy();
+  expect(ui.getByRole('header', { name: 'Password updated!' })).toBeTruthy();
   expect(auth.signOut).toHaveBeenCalledTimes(1);
   await act(async () => { jest.advanceTimersByTime(2500); });
   expect(mockReplace).toHaveBeenCalledWith('/(auth)/sign-in');
@@ -237,7 +238,7 @@ it('invalidates a previous reset if a new recovery link is refused', async () =>
   const ui = await filledForm();
   await act(async () => { await recovery.handleLink('travelbuddy://update-password?error=access_denied'); });
   expect(ui.queryByLabelText('New password')).toBeNull();
-  expect(ui.getByText('Link expired')).toBeTruthy();
+  expect(ui.getByRole('header', { name: 'Link expired' })).toBeTruthy();
   expect(update).not.toHaveBeenCalled();
 });
 
@@ -311,4 +312,13 @@ it('provides separate full touch targets to show and hide each password', async 
     await fireEvent.press(ui.getByRole('button', { name: 'Hide ' + suffix }));
     expect(secret(field)).toBe(true);
   }
+});
+
+it('puts paper and a dark clock over the form once the photograph has gone up', async () => {
+  const ui = await filledForm();
+  await photoIsThere(ui);
+  await moveTo(ui.getByLabelText('New password'), 300);
+  expect(ui.queryByTestId('clock-ground')).toBeNull();
+  await moveTo(ui.getByLabelText('New password'), 301);
+  expect(ui.getByTestId('clock-ground')).toBeTruthy();
 });

@@ -24,7 +24,7 @@ it.each([
   ['Rumazi Official', <OfficialBadge key="a" />],
   ['Verified traveler', <VerifiedStamp key="b" />],
   ['Cover video', <VideoThumbnail key="c" posterUri={null} accessibilityLabel="Cover video" />],
-  [/^Porto — /, <UniversalStampArtwork key="d" stamp={stamp} activeArtworkUrl="https://example.com/a.png" size={40} />],
+  [/^Porto, /, <UniversalStampArtwork key="d" stamp={stamp} activeArtworkUrl="https://example.com/a.png" size={40} />],
 ])('%s: an element of its own on iOS, and none on Android', async (name, picture) => {
   for (const [os, own] of [['ios', true], ['android', false]] as const) {
     Platform.OS = os;

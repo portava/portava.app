@@ -155,10 +155,11 @@ function subtreeHasText(node: any, text: string): boolean {
   return (node.children ?? []).some((c: any) => subtreeHasText(c, text));
 }
 
-function subtreeHasType(node: any, type: string): boolean {
+/** The title is drawn as two words (TiltHeading), and the rows on their way as shapes: both say what they are. */
+function subtreeHasLabel(node: any, label: string): boolean {
   if (!node || typeof node !== 'object') return false;
-  if (node.type === type) return true;
-  return (node.children ?? []).some((c: any) => subtreeHasType(c, type));
+  if (node.props?.accessibilityLabel === label) return true;
+  return (node.children ?? []).some((c: any) => subtreeHasLabel(c, label));
 }
 
 function isScrollNode(node: any): boolean {
@@ -177,7 +178,7 @@ describe('ActivityCenter (Notifications) — scroll architecture', () => {
     expect(scrollViews.length).toBeGreaterThan(0);
 
     // The "Activity Center" title must appear within a ScrollView subtree.
-    const titleInScroll = scrollViews.some((sv) => subtreeHasText(sv, 'Activity Center'));
+    const titleInScroll = scrollViews.some((sv) => subtreeHasLabel(sv, 'Activity Center'));
     expect(titleInScroll).toBe(true);
   });
 
@@ -225,7 +226,7 @@ describe('ActivityCenter (Notifications) — scroll architecture', () => {
   it('loading branch — "Activity Center" header and spinner share the same non-scroll container', async () => {
     // Override the default mock: loading=true, notifications=[] triggers the
     // plain-View branch (lines ~278-284 of notifications.tsx), which wraps
-    // sharedHeader + ActivityIndicator in a single <View style={{ flex: 1 }}>.
+    // sharedHeader + PeopleSkeleton in a single <View style={{ flex: 1 }}>.
     mockUseNotifications.mockReturnValue({
       notifications:  [],
       loading:        true,
@@ -253,11 +254,11 @@ describe('ActivityCenter (Notifications) — scroll architecture', () => {
     expect(isScrollNode(firstChild)).toBe(false);
 
     // The "Activity Center" title must live somewhere inside this container.
-    expect(subtreeHasText(firstChild, 'Activity Center')).toBe(true);
+    expect(subtreeHasLabel(firstChild, 'Activity Center')).toBe(true);
 
-    // The ActivityIndicator (the loading spinner) must also live inside
+    // The PeopleSkeleton (the rows on their way) must also live inside
     // this same container — confirming header + spinner are co-located.
-    expect(subtreeHasType(firstChild, 'ActivityIndicator')).toBe(true);
+    expect(subtreeHasLabel(firstChild, 'Loading notifications')).toBe(true);
 
     // Guard: there must be NO scroll node that sits between the root container
     // and the header title — i.e. the title is not tucked inside a nested
@@ -270,9 +271,9 @@ describe('ActivityCenter (Notifications) — scroll architecture', () => {
       for (const child of (node.children ?? [])) {
         if (isScrollNode(child)) {
           // If the title is only under this scroll child, it crossed a boundary.
-          if (subtreeHasText(child, 'Activity Center') &&
+          if (subtreeHasLabel(child, 'Activity Center') &&
               !(node.children ?? []).some(
-                (c: any) => !isScrollNode(c) && subtreeHasText(c, 'Activity Center'),
+                (c: any) => !isScrollNode(c) && subtreeHasLabel(c, 'Activity Center'),
               )) {
             return true;
           }
@@ -290,7 +291,7 @@ describe('ActivityCenter (Notifications) — scroll architecture', () => {
     // branch (lines ~390-399 of notifications.tsx):
     //   <View style={{ flex: 1 }}>
     //     {headerComponent}
-    //     <View style={styles.center}><ActivityIndicator /></View>
+    //     <View style={styles.center}><PeopleSkeleton /></View>
     //   </View>
     mockUseRequests.mockReturnValue({
       incoming: [],
@@ -318,11 +319,11 @@ describe('ActivityCenter (Notifications) — scroll architecture', () => {
     expect(isScrollNode(firstChild)).toBe(false);
 
     // The "Activity Center" title must live somewhere inside this container.
-    expect(subtreeHasText(firstChild, 'Activity Center')).toBe(true);
+    expect(subtreeHasLabel(firstChild, 'Activity Center')).toBe(true);
 
-    // The ActivityIndicator (the loading spinner) must also live inside
+    // The PeopleSkeleton (the rows on their way) must also live inside
     // this same container — confirming header + spinner are co-located.
-    expect(subtreeHasType(firstChild, 'ActivityIndicator')).toBe(true);
+    expect(subtreeHasLabel(firstChild, 'Loading requests')).toBe(true);
 
     // Guard: the title must not be hidden behind a scroll boundary inside
     // the loading container — i.e. not tucked inside a nested FlatList/ScrollView.
@@ -332,9 +333,9 @@ describe('ActivityCenter (Notifications) — scroll architecture', () => {
       for (const child of (node.children ?? [])) {
         if (isScrollNode(child)) {
           if (
-            subtreeHasText(child, 'Activity Center') &&
+            subtreeHasLabel(child, 'Activity Center') &&
             !(node.children ?? []).some(
-              (c: any) => !isScrollNode(c) && subtreeHasText(c, 'Activity Center'),
+              (c: any) => !isScrollNode(c) && subtreeHasLabel(c, 'Activity Center'),
             )
           ) {
             return true;
@@ -383,7 +384,7 @@ describe('ActivityCenter (Notifications) — scroll architecture', () => {
     expect(isScrollNode(firstChild)).toBe(false);
 
     // The "Activity Center" title must live somewhere inside this container.
-    expect(subtreeHasText(firstChild, 'Activity Center')).toBe(true);
+    expect(subtreeHasLabel(firstChild, 'Activity Center')).toBe(true);
 
     // The empty-state message must also live inside this same container —
     // confirming header + empty-state are co-located in the same View.
@@ -397,9 +398,9 @@ describe('ActivityCenter (Notifications) — scroll architecture', () => {
       for (const child of (node.children ?? [])) {
         if (isScrollNode(child)) {
           if (
-            subtreeHasText(child, 'Activity Center') &&
+            subtreeHasLabel(child, 'Activity Center') &&
             !(node.children ?? []).some(
-              (c: any) => !isScrollNode(c) && subtreeHasText(c, 'Activity Center'),
+              (c: any) => !isScrollNode(c) && subtreeHasLabel(c, 'Activity Center'),
             )
           ) {
             return true;
@@ -448,7 +449,7 @@ describe('ActivityCenter (Notifications) — scroll architecture', () => {
     expect(isScrollNode(firstChild)).toBe(false);
 
     // "Activity Center" title must be co-located in this container.
-    expect(subtreeHasText(firstChild, 'Activity Center')).toBe(true);
+    expect(subtreeHasLabel(firstChild, 'Activity Center')).toBe(true);
 
     // Empty-state copy must also be in the same container.
     expect(subtreeHasText(firstChild, 'No pending requests')).toBe(true);
@@ -462,9 +463,9 @@ describe('ActivityCenter (Notifications) — scroll architecture', () => {
       for (const child of (node.children ?? [])) {
         if (isScrollNode(child)) {
           if (
-            subtreeHasText(child, 'Activity Center') &&
+            subtreeHasLabel(child, 'Activity Center') &&
             !(node.children ?? []).some(
-              (c: any) => !isScrollNode(c) && subtreeHasText(c, 'Activity Center'),
+              (c: any) => !isScrollNode(c) && subtreeHasLabel(c, 'Activity Center'),
             )
           ) {
             return true;
@@ -483,7 +484,7 @@ describe('ActivityCenter (Notifications) — scroll architecture', () => {
     // branch (lines ~390-399 of notifications.tsx):
     //   <View style={{ flex: 1 }}>
     //     {headerComponent}
-    //     <View style={styles.center}><ActivityIndicator /></View>
+    //     <View style={styles.center}><PeopleSkeleton /></View>
     //   </View>
     mockUseRequests.mockReturnValue({
       incoming: [],
@@ -517,11 +518,11 @@ describe('ActivityCenter (Notifications) — scroll architecture', () => {
     expect(isScrollNode(firstChild)).toBe(false);
 
     // "Activity Center" title must be co-located in this container.
-    expect(subtreeHasText(firstChild, 'Activity Center')).toBe(true);
+    expect(subtreeHasLabel(firstChild, 'Activity Center')).toBe(true);
 
-    // ActivityIndicator (spinner) must also be in the same container —
+    // PeopleSkeleton must also be in the same container —
     // confirming header + spinner are still co-located after re-focus.
-    expect(subtreeHasType(firstChild, 'ActivityIndicator')).toBe(true);
+    expect(subtreeHasLabel(firstChild, 'Loading requests')).toBe(true);
 
     // Guard: title must not be reachable only through a scroll boundary —
     // i.e. the header must not have been pushed into a nested FlatList/ScrollView
@@ -532,9 +533,9 @@ describe('ActivityCenter (Notifications) — scroll architecture', () => {
       for (const child of (node.children ?? [])) {
         if (isScrollNode(child)) {
           if (
-            subtreeHasText(child, 'Activity Center') &&
+            subtreeHasLabel(child, 'Activity Center') &&
             !(node.children ?? []).some(
-              (c: any) => !isScrollNode(c) && subtreeHasText(c, 'Activity Center'),
+              (c: any) => !isScrollNode(c) && subtreeHasLabel(c, 'Activity Center'),
             )
           ) {
             return true;
@@ -582,7 +583,7 @@ describe('ActivityCenter (Notifications) — scroll architecture', () => {
 
     // The "Activity Center" title must live inside a ScrollView subtree —
     // i.e. it is FlatList's ListHeaderComponent, not a pinned sibling View.
-    const titleInScroll = scrollViews.some((sv) => subtreeHasText(sv, 'Activity Center'));
+    const titleInScroll = scrollViews.some((sv) => subtreeHasLabel(sv, 'Activity Center'));
     expect(titleInScroll).toBe(true);
   });
 });

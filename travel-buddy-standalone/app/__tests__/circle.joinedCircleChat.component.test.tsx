@@ -65,6 +65,7 @@ jest.mock('../../src/context/SessionContext', () => ({
 jest.mock('../../src/context/BlockedIdsContext', () => ({ useBlockedIds: () => ({ blockedIds: new Set(['blocked']), blockerIds: new Set(), isBlocked: () => false }) }));
 // NOTE: intentional stub — header chrome is not under test.
 jest.mock('../../src/components/ui/AppHeader', () => ({ AppHeader: () => null }));
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 // NOTE: intentional stub — availability UI is not under test.
 jest.mock('../../src/components/AvailabilityGrid', () => ({ AvailabilityGrid: () => null }));
 // NOTE: intentional stub — availability UI is not under test.

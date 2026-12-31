@@ -142,11 +142,7 @@ jest.mock('../../../src/components/NotificationBell',         () => ({ Notificat
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/layover/LayoverModeSheet', () => ({ LayoverModeSheet:        () => null }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/cards/TripCard',           () => ({ TripCard:                () => null }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/loading/TripCardSkeleton', () => ({ TripCardSkeleton:        () => null }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/ui/EmptyState',            () => ({ EmptyState:              () => null }));
+jest.mock('../../../src/components/trips/TripPass',           () => ({ TripPass: () => null, TripPassSkeleton: () => null, sceneFor: () => 'coast' }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/CachedImage',              () => ({ CachedImage:             () => null }));
 // NOTE: intentional stub — not under test here.

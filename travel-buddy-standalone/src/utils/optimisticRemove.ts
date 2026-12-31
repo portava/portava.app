@@ -42,7 +42,7 @@ export async function withOptimisticRemoveBool<T>(
   opts: OptimisticRemoveBoolOpts<T>,
 ): Promise<void> {
   const { target, getItems, setItems, match, deleteOp, onError } = opts;
-  const errorMessage = opts.errorMessage ?? "Couldn't delete — please try again.";
+  const errorMessage = opts.errorMessage ?? "Couldn't delete. Please try again.";
   const prev = getItems();
   setItems(prev.filter((item) => !match(item, target)));
   const ok = await deleteOp(target);
@@ -64,7 +64,7 @@ export async function withOptimisticRemoveThrow<T>(
   opts: OptimisticRemoveThrowOpts<T>,
 ): Promise<void> {
   const { target, getItems, setItems, match, deleteOp, onError } = opts;
-  const errorMessage = opts.errorMessage ?? "Couldn't remove — please try again.";
+  const errorMessage = opts.errorMessage ?? "Couldn't remove. Please try again.";
   const prev = getItems();
   setItems(prev.filter((item) => !match(item, target)));
   try {

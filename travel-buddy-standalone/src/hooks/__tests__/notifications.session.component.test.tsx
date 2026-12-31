@@ -503,7 +503,7 @@ it('does not report an unreadable inbox as all caught up and supports retry', as
   await render(<ActivityCenter />);
   expect(screen.queryByText('All caught up')).toBeNull();
   reply = () => page('fresh');
-  await act(async () => { pressHandler('Retry')(); });
+  await act(async () => { pressHandler('Try again')(); });
   expect(screen.getByText('Private fresh')).toBeTruthy();
 });
 it('ignores retained card and featured consent actions after the session changes', async () => {
@@ -617,7 +617,7 @@ it.each(['switch','during-refresh','after-send'])('keeps the invitation and its 
   expect(requests.filter(url => url.endsWith('/invite'))).toHaveLength(kind === 'after-send' ? 1 : 0);
   expect(complete).not.toHaveBeenCalled();
   expect(screen.queryByText('Guest')).toBeNull();
-  expect(screen.queryByText(/Invite sent/)).toBeNull();
+  expect(screen.queryByText(/(Invite|Invitation) sent/)).toBeNull();
 });
 
 it.each(['invited','already_member','unconfirmed'])('uses the actual trip response for %s and sends once', async status => {
@@ -631,14 +631,14 @@ it.each(['invited','already_member','unconfirmed'])('uses the actual trip respon
   await act(async () => { invite(); invite(); });
   expect(requests.filter(url => url.endsWith('/invite'))).toHaveLength(1);
   expect(complete).not.toHaveBeenCalled();
-  expect(screen.queryByText(/Invite sent/)).toBeNull();
+  expect(screen.queryByText(/(Invite|Invitation) sent/)).toBeNull();
   await act(async () => { late.resolve(wire(status === 'already_member'
     ? {status, role:'member',idempotent:true} : status === 'invited' ? {status,tripId:first,userId:second} : {})); });
   await act(async () => { invite(); });
   expect(requests.filter(url => url.endsWith('/invite'))).toHaveLength(1);
   expect(complete).toHaveBeenCalledTimes(status === 'invited' ? 1 : 0);
-  if (status === 'invited') expect(screen.getByText('Invite sent ✈️')).toBeTruthy();
-  else expect(screen.queryByText(/Invite sent/)).toBeNull();
+  if (status === 'invited') expect(screen.getByText('Invitation sent')).toBeTruthy();
+  else expect(screen.queryByText(/(Invite|Invitation) sent/)).toBeNull();
   if (status === 'unconfirmed') expect(screen.getByText('Invitation not confirmed')).toBeTruthy();
 });
 

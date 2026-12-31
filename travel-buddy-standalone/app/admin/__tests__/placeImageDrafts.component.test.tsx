@@ -18,10 +18,12 @@ const mockRow = (id: string) => ({
   verified_by: null, verified_at: null, created_at: '2026-12-01T00:00:00Z', reportCount: 0, needsReview: true,
 });
 const mockReject = jest.fn();
+const mockAnswer = (id: string, source_provider: string | null = null) => ({ ok: true, data: { visual: { ...mockRow(id), source_provider }, place: null, userReports: [], needsReview: true } });
+const mockDetail = jest.fn(async (id: string) => mockAnswer(id));
 jest.mock('../../../src/services/adminPlaceImages', () => ({
   ...jest.requireActual('../../../src/services/adminPlaceImages'),
   getPlaceImageQueue: async () => ({ ok: true, data: { items: [mockRow('a'), mockRow('b')], pagination: { page: 1, limit: 50, total: 2, hasMore: false } } }),
-  getPlaceImageDetail: async (id: string) => ({ ok: true, data: { visual: mockRow(id), place: null, userReports: [], needsReview: true } }),
+  getPlaceImageDetail: (id: string) => mockDetail(id),
   rejectPlaceImage: (...a: unknown[]) => mockReject(...a),
 }));
 
@@ -37,10 +39,33 @@ it('a reason that was dropped is gone', async () => {
 
   await fireEvent.press(screen.getByText('place-b'));
   await screen.findByLabelText('Reject');
-  expect(screen.queryByLabelText('Confirm Reject')).toBeNull();
+  expect(screen.queryByLabelText('Confirm reject')).toBeNull();
   expect(screen.queryByDisplayValue('Shows a face')).toBeNull();
   await fireEvent.press(screen.getByLabelText('Close'));
   expect(alert).toHaveBeenCalledTimes(1);
   expect(mockReject).not.toHaveBeenCalled();
   alert.mockRestore();
+});
+
+/** The buttons stand still under the sheet and the forms open at its top: without the focus nothing is seen of them further down. */
+it('a form that opens takes the focus, so the sheet moves to it', async () => {
+  await render(<AdminPlaceImages />);
+  await fireEvent.press(await screen.findByText('place-a'));
+  await fireEvent.press(await screen.findByLabelText('Reject'));
+  expect(screen.getByLabelText('Reason for rejection (required)').props.autoFocus).toBe(true);
+  await fireEvent.press(screen.getByLabelText('Replace'));
+  expect(screen.getByLabelText('New image URL').props.autoFocus).toBe(true);
+});
+
+it('the late answer about one picture is not shown over the next one', async () => {
+  let late!: (answer: ReturnType<typeof mockAnswer>) => void;
+  mockDetail.mockImplementationOnce(() => new Promise((resolve) => { late = resolve; })).mockImplementationOnce(async (id) => mockAnswer(id, 'provider of b'));
+  await render(<AdminPlaceImages />);
+  await fireEvent.press(await screen.findByText('place-a'));
+  await fireEvent.press(screen.getByLabelText('Close'));
+  await fireEvent.press(screen.getByText('place-b'));
+  await screen.findByText('provider of b');
+  await act(async () => { late(mockAnswer('a', 'provider of a')); });
+  expect(mockDetail.mock.calls.slice(-2)).toEqual([['a'], ['b']]);
+  expect([screen.queryByText('provider of a'), !!screen.queryByText('provider of b')]).toEqual([null, true]);
 });

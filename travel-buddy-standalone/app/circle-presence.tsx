@@ -20,7 +20,7 @@ import {
 } from 'react-native';
 import { showAlert } from '../src/lib/showAlert.ts';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
-import { Settings, Radio, Users, Pause, WifiOff, AlertCircle, MapPin } from 'lucide-react-native';
+import { Clock, Settings, Radio, Users, Pause, WifiOff, MapPin, type LucideIcon } from 'lucide-react-native';
 
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { SafeReturnSetupSheet } from '../src/components/safeReturn/SafeReturnSetupSheet';
@@ -49,7 +49,7 @@ import {
 } from '../src/services/circle';
 
 import { useSession } from '../src/context/SessionContext';
-import { color, radius, type as t } from '../src/theme/tokens';
+import { brand, displayText } from '../src/theme/brand.ts'; import { TicketShape } from '../src/components/ui/Ticket.tsx'; import { circle, EDGE } from '../src/components/circle/circleLook.ts';
 import { usePlainBottomInset } from '../src/hooks/useBottomInset';
 
 type ScreenState =
@@ -256,8 +256,8 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
     return (
       <View style={g.screen}>
         <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
-        <View style={g.center}>
-          <ActivityIndicator size="large" color={color.signal} />
+        <View style={g.wait}>
+          <ActivityIndicator size="large" color={brand.ink} />
         </View>
       </View>
     );
@@ -268,11 +268,11 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       <View style={g.screen}>
         <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
         <View style={g.center}>
-          <AlertCircle size={40} color={color.mute} />
+          <Mark Icon={WifiOff} />
           <Text style={g.stateTitle}>Couldn't load Circle.</Text>
           <Text style={g.stateBody}>Check your connection and try again.</Text>
-          <Pressable accessibilityRole="button" style={g.actionBtn} onPress={() => load()}>
-            <Text style={g.actionText}>Try again</Text>
+          <Pressable accessibilityRole="button" style={({ pressed }) => [circle.main, g.first, pressed && circle.pressed]} onPress={() => load()}>
+            <Text style={circle.mainText}>Try again</Text>
           </Pressable>
         </View>
       </View>
@@ -284,7 +284,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       <View style={g.screen}>
         <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
         <View style={g.center}>
-          <Radio size={40} color={color.mute} />
+          <Mark Icon={Radio} />
           <Text style={g.stateTitle}>Find Your Circle disabled.</Text>
           <Text style={g.stateBody}>
             This feature isn't available yet. Check back later.
@@ -307,7 +307,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       <View style={g.screen}>
         <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
         <View style={g.center}>
-          <Users size={40} color={color.mute} />
+          <Mark Icon={Users} />
           <Text style={g.stateTitle}>{msg}</Text>
           <Text style={g.stateBody}>{body}</Text>
         </View>
@@ -322,7 +322,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       <View style={g.screen}>
         <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
         <View style={g.center}>
-          <Radio size={40} color={color.mute} />
+          <Mark Icon={Radio} />
           <Text style={g.stateTitle}>{msg}</Text>
           <Text style={g.stateBody}>Circle sharing is no longer active.</Text>
         </View>
@@ -335,13 +335,13 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       <View style={g.screen}>
         <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
         <View style={g.center}>
-          <WifiOff size={40} color={color.mute} />
+          <Mark Icon={WifiOff} />
           <Text style={g.stateTitle}>Find Your Circle is off.</Text>
           <Text style={g.stateBody}>
             Turn on Circle sharing in settings to see who's around.
           </Text>
-          <Pressable accessibilityRole="button" style={g.actionBtn} onPress={goToSettings}>
-            <Text style={g.actionText}>Open settings</Text>
+          <Pressable accessibilityRole="button" style={({ pressed }) => [circle.main, g.first, pressed && circle.pressed]} onPress={goToSettings}>
+            <Text style={circle.mainText}>Open settings</Text>
           </Pressable>{/* the server takes a call for help whatever the sharing is set to, and sends no place with it */}<CheckInActions helpOnly contextType={contextType} contextId={contextId} onNeedHelp={onNeedHelp} isHost={isHostParam} onHostAlerted={() => { void load(true); }} hostAlert={hostAlert} />
         </View>
       </View>
@@ -389,7 +389,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
           return d.toLocaleDateString(undefined, {
             month: 'short',
             day: 'numeric',
-            hour: '2-digit',
+            hour: 'numeric',
             minute: '2-digit',
           });
         })()
@@ -399,33 +399,33 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
     <View style={g.headerArea}>
       <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
       {globalPaused && (
-        <View style={g.pauseBanner}>
-          <Pause size={14} color={color.mute} />
+        <View style={circle.strip}>
+          <Pause size={20} strokeWidth={2.2} color={brand.ink} />
           <Text style={g.pauseText}>
             Sharing paused. Others can't see your status.
           </Text>
-          <Pressable accessibilityRole="button" onPress={goToSettings}>
-            <Text style={g.pauseLink}>Resume</Text>
+          <Pressable accessibilityRole="button" onPress={goToSettings} style={({ pressed }) => [circle.quietAct, circle.onSoft, pressed && circle.pressed]}>
+            <Text style={circle.quietActText}>Resume</Text>
           </Pressable>
         </View>
       )}
       {contextPaused && !globalPaused && (
-        <View style={g.pauseBanner}>
-          <Pause size={14} color={color.mute} />
+        <View style={circle.strip}>
+          <Pause size={20} strokeWidth={2.2} color={brand.ink} />
           <Text style={g.pauseText}>
             Sharing paused for this {contextType}.
           </Text>
-          <Pressable accessibilityRole="button" onPress={goToSettings}>
-            <Text style={g.pauseLink}>Resume</Text>
+          <Pressable accessibilityRole="button" onPress={goToSettings} style={({ pressed }) => [circle.quietAct, circle.onSoft, pressed && circle.pressed]}>
+            <Text style={circle.quietActText}>Resume</Text>
           </Pressable>
         </View>
       )}
 
       {locationPermBanner && (
-        <View style={g.locBanner}>
-          <MapPin size={14} color={color.mute} />
-          <Text style={g.locBannerText}>
-            Location permission is off — showing status only.
+        <View style={circle.strip}>
+          <MapPin size={20} strokeWidth={2.2} color={brand.ink} />
+          <Text style={g.pauseText}>
+            Location permission is off: showing status only.
           </Text>
         </View>
       )}
@@ -442,7 +442,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
 
       {eventEndDisplay && (
         <View style={g.eventTimingRow}>
-          <MapPin size={13} color={color.mute} />
+          <Clock size={18} strokeWidth={2.2} color={brand.ink} />
           <Text style={g.eventTimingText}>Event ends {eventEndDisplay}</Text>
         </View>
       )}
@@ -460,10 +460,10 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
           <CircleMemberRow member={viewerMember} isViewerRow />
         ) : (
           <View style={g.notSharingRow}>
-            <Radio size={16} color={color.mute} />
+            <Radio size={20} strokeWidth={2.2} color={brand.ink} />
             <Text style={g.notSharingText}>You aren't sharing yet.</Text>
-            <Pressable accessibilityRole="button" onPress={goToSettings}>
-              <Text style={g.pauseLink}>Settings</Text>
+            <Pressable accessibilityRole="button" onPress={goToSettings} style={({ pressed }) => [circle.quietAct, circle.onSoft, pressed && circle.pressed]}>
+              <Text style={circle.quietActText}>Settings</Text>
             </Pressable>
           </View>
         )}
@@ -480,9 +480,9 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       </View>
 
       <View style={g.sectionHeader}>
-        <Text style={g.sectionTitle}>Who's sharing</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={goToSettings} hitSlop={14}>
-          <Settings size={16} color={color.mute} />
+        <Text style={circle.section} accessibilityRole="header">Who's sharing</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={goToSettings} style={({ pressed }) => [circle.round, pressed && circle.pressed]}>
+          <Settings size={20} strokeWidth={2.2} color={brand.ink} />
         </Pressable>
       </View>
     </View>
@@ -497,9 +497,8 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
         ListHeaderComponent={listHeader}
         ListEmptyComponent={
           <View style={g.emptySection}>
-            <Users size={32} color={color.mute} />
-            <Text style={g.emptyTitle}>No one is sharing right now.</Text>
-            <Text style={g.emptyBody}>
+            <Text style={circle.title}>No one is sharing right now.</Text>
+            <Text style={circle.words}>
               Circle members who have sharing on will appear here.
             </Text>
           </View>
@@ -507,110 +506,43 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }
-        contentContainerStyle={{ paddingBottom: bottomInset }}
-        ItemSeparatorComponent={() => <View style={g.separator} />}
+        contentContainerStyle={[circle.column, { paddingBottom: bottomInset }]}
       />
     </View>
   );
 }
 
+/** The mark over a page that has nothing to show yet: its icon on the small ticket of the logo, in ink. */
+function Mark({ Icon }: { Icon: LucideIcon }) {
+  return (
+    <View style={g.mark} aria-hidden>
+      <View style={StyleSheet.absoluteFill}><TicketShape width={78} height={56} fill={brand.ink} tilted /></View>
+      <View><Icon size={28} strokeWidth={2.1} color={brand.paper} /></View>
+    </View>
+  );
+}
+
 const g = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fff' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 32 },
-  stateTitle: { ...t.title, fontSize: 18, color: color.ink, textAlign: 'center' },
-  stateBody: { ...t.body, color: color.mute, textAlign: 'center', maxWidth: 280 },
-  actionBtn: {
-    marginTop: 8,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-  },
-  actionText: { ...t.body, color: '#fff', fontWeight: '600' },
-  headerArea: { gap: 12, paddingTop: 12, paddingBottom: 4 },
+  screen: { flex: 1, backgroundColor: brand.paper },
+  wait: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  center: { flex: 1, width: '100%', maxWidth: 520, alignSelf: 'center', alignItems: 'flex-start', justifyContent: 'center', gap: 10, paddingHorizontal: 24, paddingBottom: 60 },
+  mark: { width: 78, height: 56, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
+  stateTitle: { ...displayText(31), lineHeight: 34, color: brand.ink },
+  stateBody: { fontSize: 17, lineHeight: 25, letterSpacing: -0.25, color: brand.secondary },
+  first: { marginTop: 12, marginBottom: 6 },
+  second: { minHeight: 50, borderRadius: 25 },
+  headerArea: { gap: 14, paddingBottom: 6 },
+  pauseText: { ...circle.small, color: brand.ink, flex: 1 },
 
-  pauseBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: color.haze,
-    marginHorizontal: 16,
-    borderRadius: radius.md,
-    padding: 10,
-  },
-  pauseText: { ...t.small, color: color.mute, flex: 1 },
-  pauseLink: { ...t.small, color: color.signal, fontWeight: '600' },
+  // Oneself: how the others see you, and what you can tell them
+  viewerSection: { ...circle.panel, gap: 18 },
+  notSharingRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  notSharingText: { ...circle.name, flex: 1 },
 
-  locBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#FFF8E1',
-    marginHorizontal: 16,
-    borderRadius: radius.md,
-    padding: 10,
-  },
-  locBannerText: { ...t.small, color: '#F57F17', flex: 1 },
-
-  viewerSection: {
-    gap: 0,
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-    paddingTop: 8,
-    marginTop: 4,
-  },
-
-  notSharingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: color.haze,
-    marginHorizontal: 16,
-    borderRadius: radius.md,
-    marginBottom: 8,
-  },
-  notSharingText: { ...t.small, color: color.mute, flex: 1 },
-
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-    marginTop: 4,
-  },
-  sectionTitle: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-
-  emptySection: {
-    alignItems: 'center',
-    paddingVertical: 40,
-    paddingHorizontal: 32,
-    gap: 10,
-  },
-  emptyTitle: { ...t.body, fontWeight: '600', color: color.ink, textAlign: 'center' },
-  emptyBody: { ...t.small, color: color.mute, textAlign: 'center', maxWidth: 260 },
-
-  eventTimingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 16,
-    paddingBottom: 4,
-  },
-  eventTimingText: { ...t.small, color: color.mute },
-
-  listContent: { paddingBottom: 40 },
-  separator: { height: 1, backgroundColor: color.haze, marginHorizontal: 16 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: EDGE, paddingTop: 16 },
+  emptySection: { paddingVertical: 14, paddingHorizontal: EDGE, gap: 6 },
+  eventTimingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: EDGE },
+  eventTimingText: { ...circle.small, color: brand.ink },
 });
 
 /** For somebody who is on the trip or going to the event while its circle is closed to them. */
@@ -621,14 +553,14 @@ function NotOpen({ title, onSafeReturn, goToSettings }: {
     <View style={g.screen}>
       <AppHeader variant="detail" title={title} onBack={() => returnToPreviousScreen('/')} />
       <View style={g.center}>
-        <Users size={40} color={color.mute} />
+        <Mark Icon={Users} />
         <Text style={g.stateTitle}>This Circle isn't open to you.</Text>
         <Text style={g.stateBody}>You can still set up a Safe Return and change your own sharing settings.</Text>
-        <Pressable style={g.actionBtn} accessibilityRole="button" onPress={onSafeReturn}>
-          <Text style={g.actionText}>Safe Return</Text>
+        <Pressable style={({ pressed }) => [circle.main, g.first, pressed && circle.pressed]} accessibilityRole="button" onPress={onSafeReturn}>
+          <Text style={circle.mainText}>Safe Return</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={goToSettings} hitSlop={8}>
-          <Text style={g.pauseLink}>Sharing settings</Text>
+        <Pressable accessibilityRole="button" onPress={goToSettings} style={({ pressed }) => [circle.quietAct, g.second, pressed && circle.pressed]}>
+          <Text style={circle.quietActText}>Sharing settings</Text>
         </Pressable>
       </View>
     </View>

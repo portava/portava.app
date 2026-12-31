@@ -7,12 +7,14 @@ import { currentSocialVersion, useSocialVersion } from '../../../hooks/useSocial
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
 import { SmallButton } from '../../../components/ui/SmallButton.tsx';
+import { ArrowLeft, LogIn } from 'lucide-react-native';
+import { AlbumClosed, AlbumEmpty } from '../album.tsx';
 
 type Content = (access: MemoryDetailAccess) => React.ReactNode;
 
 /** The route may name a person or place from a previous login. Bind the entire
  * view, including the title and header actions, to the session that opened it. */
-export function MemoryCollection({ children }: { children: Content }) {
+export function MemoryCollection({ page, children }: { /** It is a whole page and not a part of one. */ page?: boolean; children: Content }) {
   const { userId, loading } = useSession();
   const scope = usePrivateSurfaceKey();
   const social = useSocialVersion();
@@ -22,7 +24,10 @@ export function MemoryCollection({ children }: { children: Content }) {
   if (viewer?.ownerId === userId && viewer?.isCurrent() && !openedBy.current) openedBy.current = viewer;
   if (!viewer?.isCurrent() || userId !== viewer.ownerId || openedBy.current?.ownerId !== userId
     || openedBy.current.sessionId !== viewer.sessionId) {
-    return <SmallButton centered label="Go back and reopen Memories with your current account." onPress={() => returnToPreviousScreen('/(tabs)/passport')} />;
+    const label = 'Go back and reopen Memories with your current account.', onPress = () => returnToPreviousScreen('/(tabs)/passport');
+    return page
+      ? <AlbumClosed><AlbumEmpty icon={LogIn} title="This page is closed" failed action={{ label, onPress, icon: ArrowLeft }} /></AlbumClosed>
+      : <SmallButton centered label={label} onPress={onPress} />;
   }
   return <FocusedCollection key={JSON.stringify([scope, social])} viewer={viewer} social={social}>
     {children}

@@ -15,17 +15,17 @@
  * server did not confirm is reported and nothing changes locally.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, FlatList, Pressable, Alert, RefreshControl, TextInput, StyleSheet } from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../../../src/components/ui/Modal.tsx';
-import { color, space, radius, type as t } from '../../../src/theme/tokens';
+import { Alert, FlatList, RefreshControl, Text } from 'react-native';
+import { BadgeCheck, ShieldAlert } from 'lucide-react-native';
+import { AdminActions, AdminButton, AdminField, AdminFilters, AdminNotice, AdminRecord, AdminSheet, StatusWord, adminLook } from '../../../src/components/admin/AdminKit';
+import { brand } from '../../../src/theme/brand';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import {
   getAdminRiskReview, updateRiskStatus, updateUserVerification, type AdminRiskBuddy,
 } from '../../../src/services/rentABuddyAdmin';
-import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { staffErrorCopy } from '../../../src/lib/errorCopy.ts';
 import { changeNotice, ENTRY_KEPT, noReply } from '../../../src/services/rentABuddyBookingErrors';
-import { RabAdminScaffold, adminListState, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
+import { RabAdminScaffold, RabAdminStale, adminListState } from '../../../src/components/rentabuddy/RabAdminScaffold';
 
 const STATUSES = ['watch', 'limited', 'under_review', 'suspended', 'normal'] as const;
 type RiskStatus = typeof STATUSES[number];
@@ -74,79 +74,52 @@ function EditSheet({ editing, unanswered, onClose, onRisk, onVerify }: {
   // The Modal stays mounted and toggles `visible`: unmounting a visible Modal
   // can leave the native modal stuck on screen.
   return (
-    <Modal visible={editing !== null} transparent animationType="slide" onRequestClose={onClose}>
+    <AdminSheet visible={editing !== null} title={editing?.kind === 'verify' ? 'Record verification' : 'Set risk status'}
+      subtitle={editing ? `${editing.buddy.display_name ?? 'Buddy'} · ${editing.buddy.city}` : undefined} closeLabel="Close the form" onClose={onClose}
+      foot={editing ? <AdminActions>
+        <AdminButton dismiss large label="Cancel" onPress={onClose} style={{ flexGrow: 1 }} />
+        <AdminButton large tone={editing.kind === 'risk' && status === 'suspended' ? 'destroy' : 'main'} label="Save" disabled={!canSave} testID="risk-save" style={{ flexGrow: 1 }}
+          onPress={() => (editing.kind === 'risk'
+            ? onRisk(status, note.trim(), { status, note, idV, phoneV, ageV })
+            : onVerify({
+              ...(idV !== 'keep' ? { idVerified: idV === 'yes' } : {}),
+              ...(phoneV !== 'keep' ? { phoneVerified: phoneV === 'yes' } : {}),
+              ...(ageV !== 'keep' ? { ageVerified: ageV === 'yes' } : {}),
+              note: note.trim(),
+            }, { status, note, idV, phoneV, ageV }))} />
+      </AdminActions> : undefined}
+    >
       {editing ? (
-      <KeyboardSafeScrollView>
-        <View style={m.overlay}>
-          <View style={m.sheet}>
-            <Text style={m.title}>{editing.kind === 'risk' ? 'Set risk status' : 'Record verification'}</Text>
-            <Text style={m.sub}>{editing.buddy.display_name ?? 'Buddy'} · {editing.buddy.city}</Text>
-            {editing.kind === 'risk' ? (
-              <>
-                <View style={c.actions}>
-                  {STATUSES.map((s) => (
-                    <Pressable accessibilityRole="button" accessibilityState={{ selected: status === s }} key={s} style={[c.btn, status === s && c.btnPrimary]} onPress={() => setStatus(s)} testID={`risk-status-${s}`}>
-                      <Text style={status === s ? c.btnTextPrimary : c.btnText}>{LABEL[s]}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-                {status === 'suspended' ? (
-                  <Text style={m.warn}>Suspended also switches this person's Rent a Buddy access off. Only Normal switches it on again.</Text>
-                ) : null}
-              </>
-            ) : (
-              <>
-                <Text style={m.sub}>Record only what you have checked yourself. This is the manual admin decision; it sets the buddy's verification status that search and the high-risk booking check read. Fields left on "No change" are not touched.</Text>
-                {([
-                  ['ID', idV, setIdV, 'verify-id'],
-                  ['Phone', phoneV, setPhoneV, 'verify-phone'],
-                  ['Age', ageV, setAgeV, 'verify-age'],
-                ] as const).map(([label, value, set, id]) => (
-                  <View key={id} style={m.switchRow}>
-                    <Text style={m.switchLabel}>{label}</Text>
-                    <View style={c.actions}>
-                      {CHOICES.map(([k, l]) => (
-                        <Pressable accessibilityRole="button" accessibilityState={{ selected: value === k }} key={k} style={[c.btn, value === k && c.btnPrimary]} onPress={() => set(k)} testID={`${id}-${k}`}>
-                          <Text style={value === k ? c.btnTextPrimary : c.btnText}>{l}</Text>
-                        </Pressable>
-                      ))}
-                    </View>
-                  </View>
-                ))}
-              </>
-            )}
-            <DraftInput saved=""
-              style={m.input}
-              value={note}
-              onChangeText={setNote}
-              placeholder="Note for the admin log (required)" accessibilityLabel="Note for the admin log (required)"
-              placeholderTextColor={color.mute}
-              multiline
-              testID="risk-note"
-            />
-            <View style={c.actions}>
-              <DraftDismiss accessibilityRole="button" style={[c.btn, { flex: 1 }]} onPress={onClose}><Text style={c.btnText}>Cancel</Text></DraftDismiss>
-              <Pressable accessibilityRole="button"
-                style={[c.btn, c.btnPrimary, { flex: 1 }, !canSave && { opacity: 0.4 }]}
-                disabled={!canSave}
-                testID="risk-save"
-                onPress={() => (editing.kind === 'risk'
-                  ? onRisk(status, note.trim(), { status, note, idV, phoneV, ageV })
-                  : onVerify({
-                    ...(idV !== 'keep' ? { idVerified: idV === 'yes' } : {}),
-                    ...(phoneV !== 'keep' ? { phoneVerified: phoneV === 'yes' } : {}),
-                    ...(ageV !== 'keep' ? { ageVerified: ageV === 'yes' } : {}),
-                    note: note.trim(),
-                  }, { status, note, idV, phoneV, ageV }))}
-              >
-                <Text style={c.btnTextPrimary}>Save</Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </KeyboardSafeScrollView>
+        <>
+          {editing.kind === 'risk' ? (
+            <>
+              <AdminFilters wrap label="Status" choices={STATUSES.map((key) => ({ key, label: LABEL[key], testID: `risk-status-${key}` }))} value={status} onChange={setStatus} />
+              {status === 'suspended' ? (
+                <AdminNotice tone="stop">Suspended also switches this person's Rent a Buddy access off. Only Normal switches it on again.</AdminNotice>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <Text style={adminLook.body}>Record only what you have checked yourself. This is the manual admin decision; it sets the buddy's verification status that search and the high-risk booking check read. Fields left on "No change" are not touched.</Text>
+              {([
+                ['ID', idV, setIdV, 'verify-id'],
+                ['Phone', phoneV, setPhoneV, 'verify-phone'],
+                ['Age', ageV, setAgeV, 'verify-age'],
+              ] as const).map(([label, value, set, id]) => (
+                <AdminFilters key={id} wrap label={label} choices={CHOICES.map(([key, words]) => ({ key, label: words, testID: `${id}-${key}` }))} value={value} onChange={set} />
+              ))}
+            </>
+          )}
+          <AdminField draft saved="" label="Note for the admin log"
+            value={note}
+            onChangeText={setNote}
+            placeholder="Note for the admin log (required)" accessibilityLabel="Note for the admin log (required)"
+            multiline
+            testID="risk-note"
+          />
+        </>
       ) : null}
-    </Modal>
+    </AdminSheet>
   );
 }
 
@@ -203,30 +176,26 @@ export default function AdminRiskReview() {
 
   return (
     <RabAdminScaffold title="Risk review" tabs={TABS} activeTab={tab} onTab={(k) => setTab(k as RiskStatus)}>
-      <StaleNote show={stale} onRetry={() => { void load(true); }} />
+      <RabAdminStale inPage show={stale} onRetry={() => { void load(true); }} />
       {state ?? (
         <FlatList
           data={rows}
           keyExtractor={(r) => r.id}
-          contentContainerStyle={c.list}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(true); setRefreshing(false); }} />}
+          contentContainerStyle={adminLook.list}
+          refreshControl={<RefreshControl refreshing={refreshing} tintColor={brand.orange} onRefresh={async () => { setRefreshing(true); await load(true); setRefreshing(false); }} />}
           renderItem={({ item }) => (
-            <View style={c.card} testID={`risk-${item.id}`}>
-              <View style={c.row}>
-                <Text style={c.title}>{item.display_name ?? 'Unnamed buddy'}</Text>
-                <Text style={c.pill}>{LABEL[item.risk_review_status as RiskStatus] ?? item.risk_review_status}</Text>
-              </View>
-              <Text style={c.meta}>{item.city}</Text>
-              {item.risk_review_note ? <Text style={c.body}>{item.risk_review_note}</Text> : null}
-              <View style={c.actions}>
-                <Pressable accessibilityRole="button" style={[c.btn, c.btnPrimary]} onPress={() => setEditing({ kind: 'risk', buddy: item })} testID={`risk-set-${item.id}`}>
-                  <Text style={c.btnTextPrimary}>Set risk status</Text>
-                </Pressable>
-                <Pressable accessibilityRole="button" style={c.btn} onPress={() => setEditing({ kind: 'verify', buddy: item })} testID={`risk-verify-${item.id}`}>
-                  <Text style={c.btnText}>Verification…</Text>
-                </Pressable>
-              </View>
-            </View>
+            <AdminRecord
+              testID={`risk-${item.id}`} title={item.display_name ?? 'Unnamed buddy'} meta={item.city}
+              status={<StatusWord state={item.risk_review_status} label={LABEL[item.risk_review_status as RiskStatus]} />}
+              actions={
+                <AdminActions>
+                  <AdminButton tone="primary" icon={ShieldAlert} label="Set risk status" accessibilityLabel={`Set risk status. ${item.display_name ?? 'Unnamed buddy'}, ${item.city}`} onPress={() => setEditing({ kind: 'risk', buddy: item })} testID={`risk-set-${item.id}`} />
+                  <AdminButton icon={BadgeCheck} label="Verification…" accessibilityLabel={`Verification. ${item.display_name ?? 'Unnamed buddy'}, ${item.city}`} onPress={() => setEditing({ kind: 'verify', buddy: item })} testID={`risk-verify-${item.id}`} />
+                </AdminActions>
+              }
+            >
+              {item.risk_review_note ? <Text style={adminLook.body}>{item.risk_review_note}</Text> : null}
+            </AdminRecord>
           )}
         />
       )}
@@ -246,14 +215,3 @@ export default function AdminRiskReview() {
     </RabAdminScaffold>
   );
 }
-
-const m = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: color.paper, padding: space.lg, gap: space.md, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
-  title: { ...t.title, color: color.ink },
-  sub: { ...t.small, color: color.mute },
-  warn: { ...t.small, color: color.signal },
-  switchRow: { gap: space.xs },
-  switchLabel: { ...t.body, color: color.ink },
-  input: { minHeight: 70, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, color: color.ink, textAlignVertical: 'top' },
-});

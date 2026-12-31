@@ -78,7 +78,7 @@ const PAGE_2_REFUSED = {
     refusal: { class: 'transient_db', code: 'discovery_assembly_failed', route: 'GET /discovery', coverage: 'nothing' as const },
   },
 };
-const REFUSED_COPY = "We couldn't load places just now — this is on our side, not your filters.";
+const REFUSED_COPY = "We couldn't load places just now. This is on our side, not your filters.";
 
 async function renderWithPage1() {
   mockGetDiscoveryPlaces.mockResolvedValueOnce(PAGE_1);

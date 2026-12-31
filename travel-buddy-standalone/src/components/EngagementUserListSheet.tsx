@@ -35,11 +35,12 @@ import {
 } from 'react-native';
 import { Modal } from './ui/Modal.tsx';
 import { Avatar } from './ui/Avatar.tsx';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { notDone } from '../lib/notDone.ts';
-import { X } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
+import { UsersRound, WifiOff } from 'lucide-react-native';
+import { avatar, radius, space } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
+import { SHEET_PAD, SheetEnd, SheetHandle, SheetHeader, SheetMessage, SheetSkeleton, sheetLook } from './ui/SheetParts.tsx';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { getLikers, type LikeTargetType, type LikerUser } from '../services/engagementLikers.ts';
 import { followUser, unfollowUser } from '../services/follows.ts';
@@ -108,7 +109,7 @@ function LikerRow({ user, onClose }: LikerRowProps) {
   return (
     // The row keeps its whole-row touch target and ripple, but is not itself an
     // accessibility element: a screen reader reaches Profile and Follow as two stops.
-    <Pressable style={s.row} onPress={handlePress} android_ripple={{ color: color.haze }} accessible={false}>
+    <Pressable style={s.row} onPress={handlePress} android_ripple={{ color: brand.soft }} accessible={false}>
       <View
         style={s.identity}
         accessible
@@ -130,17 +131,13 @@ function LikerRow({ user, onClose }: LikerRowProps) {
           </View>
           <View style={s.handleRow}>
             {secondary ? <Text style={s.handle} numberOfLines={1}>{secondary}</Text> : null}
-            {showsFollowsYou && (
-              <View style={s.followsYouBadge}>
-                <Text style={s.followsYouText}>Follows you</Text>
-              </View>
-            )}
+            {showsFollowsYou && <Text style={s.followsYouText}>Follows you</Text>}
           </View>
         </View>
       </View>
 
       <Pressable
-        style={[s.followBtn, (isFollowing || connected) && s.followingBtn]}
+        style={({ pressed }) => [s.followBtn, (isFollowing || connected) && s.followingBtn, pressed && s.pressed]}
         onPress={handleToggle}
         hitSlop={4}
         accessibilityRole="button"
@@ -151,7 +148,7 @@ function LikerRow({ user, onClose }: LikerRowProps) {
         {toggling ? (
           <ActivityIndicator
             size="small"
-            color={isFollowing ? color.mute : color.onInk}
+            color={isFollowing ? brand.ink : brand.paper}
           />
         ) : connected || isFollowing ? (
           <Text style={s.followingText}>
@@ -193,7 +190,6 @@ export function EngagementUserListSheet({
   onClose,
   onDismissBeforeNavigate,
 }: Props) {
-  const insets = useSafeAreaInsets();
   const [users, setUsers] = useState<LikerUser[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -264,37 +260,23 @@ export function EngagementUserListSheet({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
-      <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        <View style={s.grab} />
-
-        <View style={s.head}>
-          <Text style={s.title}>{titleWithCount}</Text>
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close list">
-            <X size={18} color={color.ink} />
-          </Pressable>
-        </View>
+      <Pressable accessible={false} style={s.around} onPress={onClose} />
+      <View style={[sheetLook.page, s.sheet]}>
+        <SheetHandle />
+        <SheetHeader title={titleWithCount} onClose={onClose} closeLabel="Close list" />
 
         {loading ? (
-          <View style={s.center}>
-            <ActivityIndicator size="small" color={color.signal} />
-          </View>
+          <SheetSkeleton rows={5} face={AVATAR_SIZE} />
         ) : error ? (
-          <View style={s.center}>
-            <Text style={s.emptyText}>Couldn't load. Tap to retry.</Text>
-            <Pressable accessibilityRole="button" style={s.retryBtn} onPress={loadFirst}>
-              <Text style={s.retryText}>Retry</Text>
-            </Pressable>
-          </View>
+          <SheetMessage icon={WifiOff} failed title="Couldn't load. Tap to retry." action={{ label: 'Retry', onPress: loadFirst }} />
         ) : users.length === 0 ? (
-          <View style={s.center}>
-            <Text style={s.emptyText}>No results yet.</Text>
-          </View>
+          <SheetMessage icon={UsersRound} title="No results yet." />
         ) : (
           <FlatList
             data={users}
             keyExtractor={(item) => item.id}
             renderItem={({ item }) => <LikerRow user={item} onClose={onDismissBeforeNavigate ?? onClose} />}
+            style={s.scroll}
             contentContainerStyle={s.list}
             showsVerticalScrollIndicator={false}
             onEndReached={loadMore}
@@ -303,13 +285,14 @@ export function EngagementUserListSheet({
               loadingMore ? (
                 <ActivityIndicator
                   size="small"
-                  color={color.signal}
+                  color={brand.ink}
                   style={{ paddingVertical: 12 }}
                 />
               ) : null
             }
           />
         )}
+        <SheetEnd />
       </View>
     </Modal>
   );
@@ -317,145 +300,26 @@ export function EngagementUserListSheet({
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-const AVATAR_SIZE = 42;
+const AVATAR_SIZE = avatar.s56;
 
 const s = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(17,17,15,0.4)',
-  },
-  sheet: {
-    backgroundColor: color.paper,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    maxHeight: '72%',
-    ...shadow.float,
-  },
-  grab: {
-    alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    marginTop: 10,
-    marginBottom: 4,
-  },
-  head: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  title: {
-    flex: 1,
-    ...t.heading,
-    color: color.ink,
-    fontSize: 16,
-  },
-  closeBtn: {
-    width: avatar.s32, height: avatar.s32,
-    borderRadius: avatar.s32 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  center: {
-    padding: space.xxl,
-    alignItems: 'center',
-    gap: space.md,
-  },
-  emptyText: {
-    ...t.body,
-    color: color.mute,
-    textAlign: 'center',
-  },
-  retryBtn: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    backgroundColor: color.signalStrong,
-    borderRadius: radius.pill,
-  },
-  retryText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-    fontSize: 14,
-  },
-  list: {
-    paddingTop: space.sm,
-    paddingBottom: space.md,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    gap: space.md,
-  },
-  // Avatar and name block: same spacing the row gave them, so the layout is unchanged.
-  identity: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-  },
-  nameRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 3 },
-  info: {
-    flex: 1,
-    gap: 2,
-  },
-  name: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 14,
-  },
-  handleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flexWrap: 'wrap',
-  },
-  handle: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 12,
-  },
-  followsYouBadge: {
-    backgroundColor: color.haze,
-    borderRadius: radius.pill,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-  },
-  followsYouText: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: color.muteStrong,
-  },
-  followBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    backgroundColor: color.signalStrong,
-    minWidth: 82,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  followingBtn: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  followText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-    fontSize: 13,
-  },
-  followingText: {
-    ...t.bodyStrong,
-    color: color.mute,
-    fontSize: 13,
-  },
+  // Above the page and not behind it: the taps between them stay apart.
+  around: { flex: 1, backgroundColor: 'rgba(20,20,22,0.56)', marginBottom: -28 },
+  sheet: { maxHeight: '80%' },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  list: { paddingBottom: space.md },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: SHEET_PAD, paddingVertical: 9 },
+  // Avatar and name block, one stop for a screen reader.
+  identity: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  info: { flex: 1, gap: 1 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  name: { fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.4, color: brand.ink, flexShrink: 1 },
+  handleRow: { flexDirection: 'row', alignItems: 'center', columnGap: space.sm, flexWrap: 'wrap' },
+  handle: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: brand.secondary },
+  followsYouText: { fontSize: 14, lineHeight: 19, fontWeight: '700', letterSpacing: -0.15, color: brand.ink },
+  followBtn: { minHeight: 44, minWidth: 92, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.lg, borderRadius: radius.pill, backgroundColor: brand.ink },
+  followingBtn: { backgroundColor: brand.soft },
+  followText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.paper },
+  followingText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
 });

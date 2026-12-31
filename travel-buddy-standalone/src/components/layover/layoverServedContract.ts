@@ -30,13 +30,13 @@ export function compassFallbackSentence(a: CompassAssistantState | undefined | n
   if (!a || a.status !== 'fallback') return null;
   const why: Record<string, string> = {
     rate_limited: 'it is busy right now',
-    certification_mismatch: 'its answer did not match your certified plan',
+    certification_mismatch: 'its answer did not match your confirmed plan',
     model_error: 'it could not be reached',
     model_timeout: 'it took too long',
     model_empty: 'it returned nothing',
-    boundary_violation: 'its answer went beyond what your certified plan allows',
-    nothing_admitted: 'none of its answer could be checked against your certified plan',
+    boundary_violation: 'its answer went beyond what your confirmed plan allows',
+    nothing_admitted: 'none of its answer could be checked against your confirmed plan',
   };
   const reason = a.fallbackReason ? why[a.fallbackReason] : undefined;
-  return `The assistant did not shape this answer${reason ? ` (${reason})` : ''}. This is your certified answer on its own.`;
+  return `The assistant did not shape this answer${reason ? ` (${reason})` : ''}. This answer comes from your confirmed plan alone.`;
 }

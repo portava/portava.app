@@ -146,7 +146,7 @@ export function feasibilityHeadline(report: FeasibilityReport): string {
       const short = report.worstSlackMinutes;
       return short === null || short >= 0
         ? "This schedule doesn't work"
-        : `This schedule doesn't work — you're ${Math.abs(short)} min short`;
+        : `This schedule doesn't work: you're ${Math.abs(short)} min short`;
     }
     case 'FEASIBLE_UNVERIFIED':
       return 'Nothing here is impossible on paper';

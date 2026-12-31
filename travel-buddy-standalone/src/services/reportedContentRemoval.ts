@@ -27,7 +27,7 @@ export interface ContentRemovalRequest {
 export class ContentRemovalError extends Error {
   constructor(readonly status: number) {
     super(status === 409 ? 'Content or report changed. Reload before confirming a new removal.'
-      : status === 400 ? 'Enter a reason of 1–1000 characters.'
+      : status === 400 ? 'Enter a reason of 1 to 1000 characters.'
       : status === 401 || status === 403 ? 'A current admin session is required.'
       : status === 404 ? 'The reported content is no longer available.'
       : 'Result unavailable. A sent removal may have committed. Retry the same operation to recover its result.');

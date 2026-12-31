@@ -33,20 +33,21 @@ const RealDate = Date;
 afterEach(async () => { await cleanup(); globalThis.Date = RealDate; });
 
 describe.each([
-  ['America/Asuncion', { startDate: '2024-06-01', endDate: '2024-07-01' }, ['Jun 1 – Jul 1', 'Jun 2024 – Jul 2024', 'Jun 2024'], ['2024-06-04', 'Tue, Jun 4', 'Day 4 — Jun 4']],
-  ['Europe/Istanbul', { startDate: '2015-12-01', endDate: '2016-01-01' }, ['Dec 1 – Jan 1', 'Dec 2015 – Jan 2016', 'Dec 2015'], ['2015-12-04', 'Fri, Dec 4', 'Day 4 — Dec 4']],
-  ['Asia/Ho_Chi_Minh', { startDate: '2024-06-01', endDate: '2024-07-01' }, ['Jun 1 – Jul 1', 'Jun 2024 – Jul 2024', 'Jun 2024'], ['2024-06-04', 'Tue, Jun 4', 'Day 4 — Jun 4']],
+  ['America/Asuncion', { startDate: '2024-06-01', endDate: '2024-07-01' }, ['Jun 1 – Jul 1', 'Jun 2024 – Jul 2024', 'Jun 2024'], ['2024-06-04', 'Tue, Jun 4', 'Day 4, Jun 4']],
+  ['Europe/Istanbul', { startDate: '2015-12-01', endDate: '2016-01-01' }, ['Dec 1 – Jan 1', 'Dec 2015 – Jan 2016', 'Dec 2015'], ['2015-12-04', 'Fri, Dec 4', 'Day 4, Dec 4']],
+  ['Asia/Ho_Chi_Minh', { startDate: '2024-06-01', endDate: '2024-07-01' }, ['Jun 1 – Jul 1', 'Jun 2024 – Jul 2024', 'Jun 2024'], ['2024-06-04', 'Tue, Jun 4', 'Day 4, Jun 4']],
 ] as const)('on a phone in %s', (zone, dates, [days, months, month], [day, itsName, inTheTrip]) => {
   beforeEach(() => { globalThis.Date = phoneDate(zone); });
 
   it('a trip is named by its days and months', async () => {
     const trip = { ...mockTripDetail, ...dates, id: 'old', title: 'Lisbon', status: 'completed' as const };
     await render(<TripHero trip={trip} />);
-    expect(screen.getByText(new RegExp(`${days}, 20`))).toBeTruthy();
+    expect(screen.getByLabelText(new RegExp(`^${days.replace(' – ', ' to ')}, 20`))).toBeTruthy(); // read out as one range
+    for (const end of days.split(' – ')) expect(screen.getByText(end)).toBeTruthy(); // on its boarding pass, one at each end
     await cleanup();
     await render(<TripsTab trips={[trip, { ...trip, id: 'older', startDate: '2010-03-10', endDate: '2010-03-14' }] as unknown as TripRow[]} isOwner />);
-    expect(screen.getByText(new RegExp(days))).toBeTruthy(); // on its card
-    expect(screen.getByText(months)).toBeTruthy(); // in the row of all trips
+    for (const end of days.split(' – ')) expect(screen.getByText(new RegExp(`${end}$`))).toBeTruthy(); // on its boarding pass, either side of the line
+    expect(screen.getByText(months.replace(' – ', ' to '))).toBeTruthy(); // in the row of all trips
   });
 
   it('a day of its plan is named as that day', () => {

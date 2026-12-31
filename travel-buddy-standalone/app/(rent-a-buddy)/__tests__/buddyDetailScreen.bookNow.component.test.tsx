@@ -135,6 +135,7 @@ jest.mock('../../../src/lib/awayDates', () => ({
 
 const mockMenu = jest.fn();
 import BuddyProfileScreen from '../buddy/[id]';
+import { getBuddyProfile } from '../../../src/services/rentABuddy';
 
 beforeEach(() => {
   routerPush.mockClear();
@@ -187,6 +188,24 @@ describe('buddy/[id].tsx — PackageCard "Book This Package" button', () => {
         }),
       }),
     );
+  });
+});
+
+describe('buddy/[id].tsx — what is said about the check of the person', () => {
+  const answer = (verified: boolean) => ({ ok: true, data: { buddy: { ...BUDDY, verified }, packages: [], addons: [], availability: [], reviews: [], savedByMe: false } });
+
+  it('never writes "ID verified" about a Buddy who was not verified', async () => {
+    (getBuddyProfile as jest.Mock).mockResolvedValueOnce(answer(false));
+    const { getByText, queryByText } = await render(<BuddyProfileScreen />);
+    await waitFor(() => getByText('ID not verified'));
+    expect(queryByText('ID verified')).toBeNull();
+  });
+
+  it('writes "ID verified" when the data say so', async () => {
+    (getBuddyProfile as jest.Mock).mockResolvedValueOnce(answer(true));
+    const { getByText, queryByText } = await render(<BuddyProfileScreen />);
+    await waitFor(() => getByText('ID verified'));
+    expect(queryByText('ID not verified')).toBeNull();
   });
 });
 

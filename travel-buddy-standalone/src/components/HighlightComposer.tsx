@@ -7,7 +7,7 @@
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, Switch,
+  View, Text, Pressable, StyleSheet,
   Image, ActivityIndicator,
 } from 'react-native'; import { Modal, DraftChoices, DraftDismiss } from './ui/Modal.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
@@ -15,11 +15,14 @@ import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion } from '../services/tagging.ts';
 import type * as ImagePickerTypes from 'expo-image-picker';
 import { Video, ResizeMode } from 'expo-av';
-import { X, Video as VideoIcon, MapPin } from 'lucide-react-native';
+import { X, MapPin } from 'lucide-react-native';
 import { useMediaComposer } from '../hooks/useMediaComposer.ts';
 import { MediaPickerButton } from './ui/MediaPickerButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
+import { color, space, avatar } from '../theme/tokens.ts';
+import { brand, corner } from '../theme/brand.ts';
+import { choice, DANGER, DANGER_GROUND, field, sheet } from './ui/formKit.tsx';
+import { SettingsSwitch } from './settings/SettingsUI.tsx';
 import { usePrivateSurfaceKey } from '../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { newPostDestinationOperation } from '../services/postDestinations.ts';
@@ -266,13 +269,12 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
     <Modal dirty={submitting ? false /* closing stops the sharing, and must do so at once */ : Boolean(caption) || undefined} visible={visible} transparent animationType="slide" onRequestClose={close}>
       <DraftChoices now={[vis, expiresInHours, loc]} saved={['public', 24, { source: 'none' }]} />
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-        <DraftDismiss style={StyleSheet.absoluteFill} onPress={close} accessible={false} importantForAccessibility="no" />
-        <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-          <View style={s.grab} />
-          <View style={s.head}>
-            <Text style={s.headTitle}>New Highlight</Text>
-            <DraftDismiss onPress={close} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close new highlight">
-              <X size={18} color={color.ink} />
+        <DraftDismiss style={sheet.shade} onPress={close} accessible={false} importantForAccessibility="no" />
+        <View style={[sheet.body, s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+          <View style={sheet.head}>
+            <Text accessibilityRole="header" style={sheet.title}>New Highlight</Text>
+            <DraftDismiss onPress={close} hitSlop={8} style={sheet.close} accessibilityRole="button" accessibilityLabel="Close new highlight">
+              <X size={21} strokeWidth={2.3} color={brand.ink} />
             </DraftDismiss>
           </View>
 
@@ -287,7 +289,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
           >
             {/* Media picker */}
             <View style={s.field}>
-              <Text style={s.fieldLabel}>Media <Text style={{ color: color.signal }}>*</Text></Text>
+              {mediaUri ? null : <Text style={field.label}>Media <Text style={{ color: DANGER }}>*</Text></Text>}
               {mediaUri ? (
                 <View style={s.mediaPreviewWrap}>
                   {isVideo && !isLoadablePlaybackUri(mediaUri) ? null : isVideo ? (
@@ -303,8 +305,8 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
                   ) : (
                     <Image source={{ uri: mediaUri }} style={s.mediaPreview} resizeMode="cover" />
                   )}
-                  <Pressable style={s.mediaRemove} disabled={submitting} onPress={() => { setMediaUri(null); uploadReceipt.current = null; publishIntent.current = null; }} hitSlop={8} accessibilityRole="button" accessibilityLabel="Remove selected media">
-                    <X size={14} color="#fff" />
+                  <Pressable style={({ pressed }) => [s.mediaRemove, pressed && choice.pressed]} disabled={submitting} onPress={() => { setMediaUri(null); uploadReceipt.current = null; publishIntent.current = null; }} hitSlop={8} accessibilityRole="button" accessibilityLabel="Remove selected media">
+                    <X size={21} strokeWidth={2.3} color={brand.paper} />
                   </Pressable>
                   {isVideo && videoDuration != null && (
                     <View style={s.durationBadge}>
@@ -314,6 +316,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
                 </View>
               ) : (
                 <MediaPickerButton
+                  variant="area" label="Add media"
                   composer={{ ...mediaComposer, onPickResult: handlePickedAsset }}
                   sheetTitle="Add Highlight Media"
                 />
@@ -323,7 +326,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
 
             {/* Caption */}
             <View style={s.field}>
-              <Text style={s.fieldLabel}>Caption</Text>
+              <Text style={field.label}>Caption</Text>
               <MentionSuggestionList
                 suggestions={mentionSuggestions}
                 loading={mentionLoading}
@@ -332,9 +335,9 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
               />
               <MentionInput
                 ref={mentionRef}
-                style={[s.input, s.multiline]}
+                style={[field.box, field.typed, field.many, s.caption]}
                 placeholder="Add a caption…"
-                placeholderTextColor={color.mute}
+                placeholderTextColor={brand.secondary}
                 multiline
                 value={caption}
                 onChangeText={setCaption}
@@ -352,48 +355,47 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
 
             {/* Location */}
             <View style={s.field}>
-              <Text style={s.fieldLabel}>Location</Text>
+              <Text style={field.label}>Location</Text>
               <View style={[s.locPickerBtn, loc.source !== 'none' && s.locPickerBtnActive]}>
                 <Pressable style={[s.locChoose, loc.source !== 'none' && s.locChooseBesideClear]} onPress={() => setPlacePickerOpen(true)}
                   disabled={submitting}
                   accessibilityRole="button" accessibilityLabel={locLabel ? `Change location, ${locLabel}` : 'Add a location'}>
-                  <MapPin size={14} color={loc.source !== 'none' ? color.signal : color.mute} />
+                  <MapPin size={22} strokeWidth={2.2} color={loc.source !== 'none' ? brand.accent : brand.ink} />
                   <Text style={[s.locPickerText, loc.source === 'none' && s.locPickerPlaceholder]} numberOfLines={1}>
                     {locLabel ?? 'Add a location…'}
                   </Text>
                 </Pressable>
                 {loc.source !== 'none' && (
                   <Pressable style={s.locClear} disabled={submitting} hitSlop={{ top: 8, right: 11, bottom: 8, left: 8 }} onPress={() => setLoc({ source: 'none' })} accessibilityRole="button" accessibilityLabel="Clear location">
-                    <X size={13} color={color.mute} />
+                    <X size={19} strokeWidth={2.4} color={brand.paper} />
                   </Pressable>
                 )}
               </View>
               {placeHeld ? (
                 <View style={s.placeNow}>
-                  <Text style={s.placeNowText}><Text style={{ color: color.ink, fontWeight: '700' }}>Show the place now{'\n'}</Text>
+                  <Text style={s.placeNowText}><Text style={s.placeNowName}>Show the place now{'\n'}</Text>
                     {showPlaceNow ? 'The place is shown as soon as you share this.'
                       : delayed === 'on' ? 'You use delayed posting. A Highlight cannot wait, so it is shared without the place.'
                       : 'Your setting for delayed posting could not be read, so this is shared without the place.'}
                   </Text>
-                  <Switch accessibilityLabel="Show the place now" value={showPlaceNow} onValueChange={setShowPlaceNow} disabled={submitting}
-                    trackColor={{ false: color.haze, true: color.signal + '88' }} />
+                  <SettingsSwitch accessibilityLabel="Show the place now" value={showPlaceNow} onValueChange={setShowPlaceNow} disabled={submitting} />
                 </View>
               ) : null}
             </View>
 
             {/* Visibility */}
             <View style={s.field}>
-              <Text style={s.fieldLabel}>Who can see this?</Text>
-              <View style={s.chipRow}>
+              <Text style={field.label}>Who can see this?</Text>
+              <View style={choice.row}>
                 {VISIBILITIES.map(({ value, label }) => (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityState={{ selected: Boolean(vis === value) }}
+                    accessibilityState={{ selected: Boolean(vis === value) }} {...webState({ selected: Boolean(vis === value) })}
                     key={value}
-                    style={[s.chip, vis === value && s.chipOn]}
+                    style={({ pressed }) => [choice.chip, vis === value && choice.on, pressed && choice.pressed]}
                     disabled={submitting} onPress={() => setVis(value)}
                   >
-                    <Text style={[s.chipText, vis === value && s.chipTextOn]}>{label}</Text>
+                    <Text style={[choice.text, vis === value && choice.textOn]}>{label}</Text>
                   </Pressable>
                 ))}
               </View>
@@ -403,17 +405,17 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
 
             {/* Duration */}
             <View style={s.field}>
-              <Text style={s.fieldLabel}>Expires in</Text>
-              <View style={s.chipRow}>
+              <Text style={field.label}>Expires in</Text>
+              <View style={choice.row}>
                 {DURATIONS.map(({ hours, label }) => (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityState={{ selected: Boolean(expiresInHours === hours) }}
+                    accessibilityState={{ selected: Boolean(expiresInHours === hours) }} {...webState({ selected: Boolean(expiresInHours === hours) })}
                     key={hours}
-                    style={[s.chip, expiresInHours === hours && s.chipOn]}
+                    style={({ pressed }) => [choice.chip, expiresInHours === hours && choice.on, pressed && choice.pressed]}
                     disabled={submitting} onPress={() => setExpiresInHours(hours)}
                   >
-                    <Text style={[s.chipText, expiresInHours === hours && s.chipTextOn]}>{label}</Text>
+                    <Text style={[choice.text, expiresInHours === hours && choice.textOn]}>{label}</Text>
                   </Pressable>
                 ))}
               </View>
@@ -431,13 +433,13 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
               accessibilityRole="button"
               accessibilityLabel="Share Highlight"
               accessibilityState={{ busy: Boolean(submitting) }}
-              style={[s.submitBtn, !canSubmit && s.submitDisabled]}
+              style={({ pressed }) => [sheet.main, !canSubmit && !submitting && sheet.mainOff, pressed && choice.pressed]}
               onPress={handleSubmit}
               disabled={!canSubmit}
             >
               {submitting
-                ? <ActivityIndicator size="small" color={color.onInk} />
-                : <Text style={s.submitText}>Share Highlight</Text>}
+                ? <ActivityIndicator size="small" color={brand.ink} />
+                : <Text style={[sheet.mainText, !canSubmit && sheet.mainTextOff]}>Share Highlight</Text>}
             </Pressable>
           </View>
         </View>
@@ -474,55 +476,34 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
 }
 
 const s = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(17,17,15,0.45)' },
+  // The surface of the sheet, in the colour of the page; its shape is formKit's.
   sheet: {
     backgroundColor: color.paper,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    maxHeight: '90%',
-    ...shadow.float,
+    maxHeight: '92%',
   },
-  grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: color.haze, marginTop: 10, marginBottom: 4 },
-  head: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: 10 },
-  headTitle: { ...t.heading, color: color.ink, flex: 1 },
-  closeBtn: { width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze },
   form: { flexGrow: 0, flexShrink: 1 },
-  scroll: { paddingHorizontal: space.lg, paddingBottom: space.lg, gap: space.md },
-  field: { gap: 6 },
-  fieldLabel: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 0.8, textTransform: 'uppercase' },
-  mediaBtns: { flexDirection: 'row', gap: space.md },
-  mediaBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.paperRaised, borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.md },
-  mediaBtnText: { ...t.small, fontWeight: '700', color: color.ink },
-  mediaHint: { ...t.small, color: color.mute, fontSize: 11 },
-  mediaPreviewWrap: { position: 'relative' },
-  mediaPreview: { width: '100%', height: 220, borderRadius: radius.md, backgroundColor: color.haze },
-  videoPlayOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
-  mediaRemove: { position: 'absolute', top: 8, right: 8, width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2, backgroundColor: 'rgba(17,17,15,0.6)', alignItems: 'center', justifyContent: 'center' },
-  durationBadge: { position: 'absolute', bottom: 8, left: 8, backgroundColor: 'rgba(17,17,15,0.6)', paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm },
-  durationText: { fontFamily: 'Courier', fontSize: 11, color: '#fff', fontWeight: '700' },
-  input: { ...t.body, color: color.ink, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10 },
-  multiline: { height: 80, paddingTop: 10 },
-  locLabel: { ...t.small, color: color.success, fontWeight: '600' },
-  locPickerBtn: { flexDirection: 'row', borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, backgroundColor: color.paperRaised },
+  scroll: { paddingHorizontal: 20, paddingBottom: space.xl, gap: 22 },
+  field: { gap: 10 },
+  mediaHint: { ...field.hint },
+  mediaPreviewWrap: { borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.ink },
+  mediaPreview: { width: '100%', height: 380, backgroundColor: brand.ink },
+  mediaRemove: { position: 'absolute', top: 12, right: 12, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: 'rgba(20,20,22,0.72)', alignItems: 'center', justifyContent: 'center' },
+  durationBadge: { position: 'absolute', bottom: 14, left: 14, backgroundColor: 'rgba(20,20,22,0.72)', paddingHorizontal: 13, paddingVertical: 7, borderRadius: 16 },
+  durationText: { fontVariant: ['tabular-nums'], fontSize: 15, lineHeight: 19, color: brand.paper, fontWeight: '700', letterSpacing: -0.2 },
+  caption: { minHeight: 104, fontSize: 18, lineHeight: 24, fontWeight: '600' },
+  locPickerBtn: { flexDirection: 'row', borderRadius: 18, backgroundColor: brand.soft },
   // The row's padding lives in its two actions, so the whole field stays pressable and nothing in it moves.
-  locChoose: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: space.md, paddingVertical: 12 },
+  locChoose: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58, paddingHorizontal: 18, paddingVertical: 14 },
   locChooseBesideClear: { paddingRight: 8 },
-  placeNow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  placeNowText: { ...t.small, color: color.mute, flex: 1 },
-  locClear: { justifyContent: 'center', paddingRight: space.md },
-  locPickerBtnActive: { borderColor: color.signal },
-  locPickerText: { flex: 1, ...t.body, color: color.ink },
-  locPickerPlaceholder: { color: color.mute },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: { paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  chipOn: { backgroundColor: color.signal, borderColor: color.signal },
-  chipText: { ...t.small, fontWeight: '700', color: color.ink, fontSize: 12 },
-  chipTextOn: { color: color.onInk },
-  errorBox: { backgroundColor: '#FEF2F2', borderRadius: radius.md, padding: space.md },
-  errorText: { ...t.small, color: color.signal, fontWeight: '600' },
-  footer: { paddingHorizontal: space.lg, paddingTop: space.md },
-  submitBtn: { backgroundColor: color.ink, borderRadius: radius.md, paddingVertical: 14, alignItems: 'center' },
-  submitDisabled: { opacity: 0.4 },
-  submitText: { ...t.bodyStrong, color: color.onInk },
+  placeNow: { flexDirection: 'row', alignItems: 'center', gap: space.lg, borderRadius: 20, backgroundColor: brand.soft, padding: 18 },
+  placeNowName: { fontSize: 17, lineHeight: 23, color: brand.ink, fontWeight: '700', letterSpacing: -0.35 },
+  placeNowText: { ...field.hint, flex: 1 },
+  locClear: { justifyContent: 'center', minHeight: 44, paddingLeft: 8, paddingRight: 18 },
+  locPickerBtnActive: { backgroundColor: brand.ink },
+  locPickerText: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.paper },
+  locPickerPlaceholder: { color: brand.ink },
+  errorBox: { backgroundColor: DANGER_GROUND, borderRadius: 20, padding: 16 },
+  errorText: { ...field.error, fontSize: 15, lineHeight: 21 },
+  footer: { paddingHorizontal: 20, paddingTop: 12 },
 });
-import { isLoadablePlaybackUri } from '../services/playbackUri.ts'; // 2026-10-24 video playback: the one playback rule
+import { isLoadablePlaybackUri } from '../services/playbackUri.ts'; import { webState } from '../lib/spokenOnWeb.ts'; // 2026-10-24 video playback: the one playback rule

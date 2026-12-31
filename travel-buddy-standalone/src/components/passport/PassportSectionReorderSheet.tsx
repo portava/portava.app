@@ -21,8 +21,7 @@ import {
   resolveHiddenSections,
   type PassportSectionKey,
 } from './passportSections.ts';
-import { PP } from '../../theme/passportTokens.ts';
-import { space, radius, type as t } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
 import { PassportReorderRowIndex } from './PassportReorderRowIndex.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 const ROW_HEIGHT = 56;
@@ -159,7 +158,7 @@ function SectionEditor({ visible, initialOrder, initialHidden, onClose, onSaved,
           Use the arrows or drag to reorder. Tap the eye to show or hide a section. Visitors always see the classic layout.
         </Text>
 
-        <View style={{ height: ROW_HEIGHT * order.length, marginTop: space.md }}>
+        <View style={{ height: ROW_HEIGHT * order.length, marginTop: 14 }}>
           {order.map((key, index) => {
             const isDragging = dragKey === key;
             const isHidden = hidden.has(key);
@@ -173,8 +172,8 @@ function SectionEditor({ visible, initialOrder, initialHidden, onClose, onSaved,
                   isDragging && {
                     transform: [{ translateY: dragY }],
                     zIndex: 10, elevation: 6,
-                    shadowColor: PP.ink, shadowOpacity: 0.18, shadowRadius: 10,
-                    backgroundColor: PP.paper,
+                    shadowColor: brand.ink, shadowOpacity: 0.18, shadowRadius: 10,
+                    backgroundColor: brand.tint,
                   },
                 ]}
               >
@@ -201,7 +200,7 @@ function SectionEditor({ visible, initialOrder, initialHidden, onClose, onSaved,
         <View style={rs.footer}>
           <Pressable style={rs.resetBtn} onPress={handleReset} disabled={saving}
             accessibilityRole="button" accessibilityLabel="Reset to classic layout">
-            <RotateCcw size={14} color={PP.inkMuted} />
+            <RotateCcw size={17} strokeWidth={2.2} color={brand.ink} />
             <Text style={rs.resetText}>Reset</Text>
           </Pressable>
           <Pressable
@@ -213,7 +212,7 @@ function SectionEditor({ visible, initialOrder, initialHidden, onClose, onSaved,
             accessibilityState={{ busy: saving, disabled: saving }}
           >
             {saving
-              ? <ActivityIndicator size="small" color={PP.paper} />
+              ? <ActivityIndicator size="small" color={brand.ink} />
               : <Text style={rs.saveText}>Save layout</Text>}
           </Pressable>
         </View>
@@ -223,44 +222,36 @@ function SectionEditor({ visible, initialOrder, initialHidden, onClose, onSaved,
 }
 
 const rs = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.32)' },
+  overlay: { flex: 1, backgroundColor: 'rgba(20,20,22,0.55)' },
   sheet: {
-    backgroundColor: PP.paper,
-    borderTopLeftRadius: 28, borderTopRightRadius: 28,
-    paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 36,
+    backgroundColor: brand.paper,
+    borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card,
+    paddingHorizontal: 16, paddingTop: 10, paddingBottom: 36,
   },
-  handle: {
-    width: 40, height: 4, borderRadius: 2,
-    backgroundColor: PP.borderLight, alignSelf: 'center', marginBottom: space.md,
-  },
-  title: { ...t.bodyStrong, color: PP.ink, fontSize: 17, fontWeight: '700', textAlign: 'center' },
-  subtitle: {
-    ...t.small, color: PP.inkMuted, textAlign: 'center',
-    marginTop: 4, lineHeight: 17, paddingHorizontal: space.md,
-  },
+  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: brand.line, alignSelf: 'center', marginBottom: 18 },
+  title: { ...voice.section, color: brand.ink, marginHorizontal: 6 },
+  subtitle: { fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary, marginTop: 4, marginHorizontal: 6 },
   row: {
     position: 'absolute', left: 0, right: 0, height: ROW_HEIGHT,
     flexDirection: 'row', alignItems: 'center', gap: 2,
-    paddingHorizontal: 4,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: PP.borderLight,
-    backgroundColor: PP.paper,
+    paddingHorizontal: 6,
+    borderBottomWidth: 1, borderBottomColor: brand.line,
+    backgroundColor: brand.paper,
   },
-  rowHidden: { opacity: 0.45 },
+  // The words and the crossed-out eye say that it is hidden; they still have to be read.
+  rowHidden: { backgroundColor: brand.soft },
 
-  rowLabel: { ...t.bodyStrong, color: PP.ink, fontSize: 15, flex: 1 },
-  rowLabelHidden: { color: PP.inkMuted },
-  footer: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.lg,
-  },
+  rowLabel: { ...voice.button, fontSize: 17, lineHeight: 21, color: brand.ink, flex: 1, marginLeft: 8 },
+  rowLabelHidden: { color: brand.secondary },
+  footer: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 20 },
   resetBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: space.md, paddingVertical: 12,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: PP.borderLight,
+    flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 54, paddingHorizontal: 20, paddingVertical: 14,
+    borderRadius: 27, backgroundColor: brand.soft,
   },
-  resetText: { ...t.small, color: PP.inkMuted, fontWeight: '600' },
+  resetText: { ...voice.button, color: brand.ink },
   saveBtn: {
-    flex: 1, backgroundColor: PP.ink, borderRadius: radius.pill,
-    paddingVertical: 13, alignItems: 'center',
+    flex: 1, minHeight: 54, backgroundColor: brand.orange, borderRadius: 27,
+    paddingHorizontal: 16, paddingVertical: 14, alignItems: 'center', justifyContent: 'center',
   },
-  saveText: { ...t.bodyStrong, color: PP.paper, fontWeight: '700' },
+  saveText: { ...voice.button, fontSize: 17, lineHeight: 21, color: brand.ink },
 });

@@ -10,10 +10,12 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLatestRead } from '../shared/latestRead.ts';
-import { View, Text, ActivityIndicator, StyleSheet, Pressable, TextInput, Switch, Alert } from 'react-native';
+import { View, Text, ActivityIndicator, StyleSheet, Pressable, TextInput, Switch, Alert } from 'react-native'; import { WebSwitchStyle, webSwitch } from '../../../components/ui/webSwitch.tsx';
 import { StickyNote, FileText, ListChecks, Bell, Activity, CloudOff, Plus, Square, SquareCheck, Trash2, Lock } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { avatar } from '../../../theme/tokens.ts';
+import { brand, voice } from '../../../theme/brand.ts';
+import { switchLook, tripCard } from '../shared/tripLook.tsx';
 import { WhenInput } from '../shared/PlainInputs.tsx';
 import { mayBeStored, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
 import * as api from './tripSharedContent.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
@@ -53,15 +55,15 @@ function useWriteError(run: () => Promise<void>) {
 }
 
 function Loading({ id }: { id: string }) {
-  return <ActivityIndicator size="small" color={color.signal} style={{ margin: space.md }} testID={id} />;
+  return <ActivityIndicator size="small" color={brand.ink} style={s.waiting} testID={id} />;
 }
 function Failed({ id, what, detail, onRetry }: { id: string; what: string; detail: string; onRetry: () => void }) {
   return (
     <View style={s.stateRow} testID={id}>
-      <CloudOff size={13} color={color.mute} />
+      <CloudOff size={22} strokeWidth={2.2} color={brand.ink} />
       <View style={{ flex: 1 }}>
         <Text style={s.detail}>Couldn&apos;t load {what}. This is not an empty list. {errorCopy(detail, '')}</Text>
-        <Pressable onPress={onRetry} style={s.smallBtn} accessibilityRole="button" testID={`${id}-retry`}><Text style={s.smallBtnText}>Try again</Text></Pressable>
+        <Pressable onPress={onRetry} style={[s.smallBtn, s.retry]} accessibilityRole="button" testID={`${id}-retry`}><Text style={s.smallBtnText}>Try again</Text></Pressable>
       </View>
     </View>
   );
@@ -71,7 +73,7 @@ function Empty({ id, text }: { id: string; text: string }) {
 }
 function WriteError({ w }: { w: ApiWrite<unknown> | null }) {
   if (!w || w.state === 'done') return null;
-  return <Text style={[s.detail, s.pad, { color: color.signalStrong }]} testID="shared-write-error">{writeFailureText(w)}</Text>;
+  return <Text style={[s.detail, s.pad, { color: brand.strong }]} testID="shared-write-error">{writeFailureText(w)}</Text>;
 }
 
 // ── Notes ───────────────────────────────────────────────────────────────────
@@ -96,13 +98,13 @@ function NotesTab({ tripId, client }: { tripId: string; client: typeof api }) {
   return (
     <View>
       <View style={s.form}>
-        <TextInput value={text} onChangeText={setText} accessibilityLabel="Note for the crew" placeholder="Write a note for the crew…" placeholderTextColor={color.mute} style={s.input} multiline testID="shared-note-input" />
+        <TextInput value={text} onChangeText={setText} accessibilityLabel="Note for the crew" placeholder="Write a note for the crew…" placeholderTextColor={brand.secondary} style={s.input} multiline testID="shared-note-input" />
         <View style={s.formRow}>
-          <Lock size={12} color={color.mute} />
-          <Text style={[s.detail, { marginTop: 0, flex: 1 }]}>Only me and the owner</Text>
-          <Switch accessibilityLabel="Only me and the owner, note" value={priv} onValueChange={setPriv} testID="shared-note-private" />
+          <Lock size={18} strokeWidth={2.3} color={brand.ink} />
+          <Text style={s.private}>Only me and the owner</Text>
+          <WebSwitchStyle /><Switch {...switchLook} {...webSwitch} accessibilityLabel="Only me and the owner, note" value={priv} onValueChange={setPriv} testID="shared-note-private" />
           <Pressable onPress={() => void add()} disabled={busy || !text.trim()} style={[s.smallBtn, s.primary, (busy || !text.trim()) && { opacity: 0.5 }]} testID="shared-note-add" accessibilityRole="button">
-            <Text style={[s.smallBtnText, { color: '#fff' }]}>{busy ? 'Saving…' : 'Add note'}</Text>
+            <Text style={[s.smallBtnText, s.primaryText]}>{busy ? 'Saving…' : 'Add note'}</Text>
           </Pressable>
         </View>
         <WriteError w={err} />
@@ -115,7 +117,7 @@ function NotesTab({ tripId, client }: { tripId: string; client: typeof api }) {
           <View key={n.id} style={s.item} testID={`shared-note-${n.id}`}>
             {n.title ? <Text style={s.title}>{n.title}</Text> : null}
             <Text style={s.body}>{n.content}</Text>
-            <Text style={s.detail}>{n.is_private ? 'Private · ' : ''}{new Date(n.created_at).toLocaleDateString()}</Text>
+            <Text style={s.detail}>{n.is_private ? 'Private, ' : ''}{dayTime(n.created_at)}</Text>
           </View>
         ))}
     </View>
@@ -152,21 +154,21 @@ function DocumentsTab({ tripId, client }: { tripId: string; client: typeof api }
   return (
     <View>
       <View style={s.form}>
-        <TextInput value={title} onChangeText={setTitle} accessibilityLabel="Title" placeholder="Title (e.g. Flight TP 123)" placeholderTextColor={color.mute} style={s.input} testID="shared-doc-title" />
-        <TextInput value={content} onChangeText={setContent} accessibilityLabel="Booking reference, seat, times" placeholder="Booking reference, seat, times…" placeholderTextColor={color.mute} style={s.input} multiline testID="shared-doc-content" />
+        <TextInput value={title} onChangeText={setTitle} accessibilityLabel="Title" placeholder="Title (e.g. Flight TP 123)" placeholderTextColor={brand.secondary} style={s.input} testID="shared-doc-title" />
+        <TextInput value={content} onChangeText={setContent} accessibilityLabel="Booking reference, seat, times" placeholder="Booking reference, seat, times…" placeholderTextColor={brand.secondary} style={s.input} multiline testID="shared-doc-content" />
         <View style={s.chips}>
           {api.DOCUMENT_TYPES.map((d) => (
             <Pressable key={d} onPress={() => setType(d)} style={[s.chip, type === d && s.chipOn]} testID={`shared-doc-type-${d}`} accessibilityRole="button" accessibilityState={{ selected: type === d }}>
-              <Text style={[s.chipText, type === d && { color: '#fff' }]}>{api.DOCUMENT_TYPE_LABEL[d]}</Text>
+              <Text style={[s.chipText, type === d && s.primaryText]}>{api.DOCUMENT_TYPE_LABEL[d]}</Text>
             </Pressable>
           ))}
         </View>
         <View style={s.formRow}>
-          <Lock size={12} color={color.mute} />
-          <Text style={[s.detail, { marginTop: 0, flex: 1 }]}>Only me and the owner</Text>
-          <Switch accessibilityLabel="Only me and the owner, document" value={priv} onValueChange={setPriv} testID="shared-doc-private" />
+          <Lock size={18} strokeWidth={2.3} color={brand.ink} />
+          <Text style={s.private}>Only me and the owner</Text>
+          <WebSwitchStyle /><Switch {...switchLook} {...webSwitch} accessibilityLabel="Only me and the owner, document" value={priv} onValueChange={setPriv} testID="shared-doc-private" />
           <Pressable onPress={() => void add()} disabled={busy || !title.trim()} style={[s.smallBtn, s.primary, (busy || !title.trim()) && { opacity: 0.5 }]} testID="shared-doc-add" accessibilityRole="button">
-            <Text style={[s.smallBtnText, { color: '#fff' }]}>{busy ? 'Saving…' : 'Add document'}</Text>
+            <Text style={[s.smallBtnText, s.primaryText]}>{busy ? 'Saving…' : 'Add document'}</Text>
           </Pressable>
         </View>
         <Text style={s.detail}>Documents are text: keep the reference here, not the file.</Text>
@@ -181,10 +183,10 @@ function DocumentsTab({ tripId, client }: { tripId: string; client: typeof api }
           return (
             <Pressable key={d.id} style={s.item} onPress={() => void toggle(d.id)} testID={`shared-doc-${d.id}`} accessibilityRole="button">
               <Text style={s.title}>{d.title}</Text>
-              <Text style={s.detail}>{api.DOCUMENT_TYPE_LABEL[d.document_type as api.DocumentType] ?? d.document_type}{d.is_private ? ' · Private' : ''}</Text>
+              <Text style={s.detail}>{api.DOCUMENT_TYPE_LABEL[d.document_type as api.DocumentType] ?? d.document_type}{d.is_private ? ', private' : ''}</Text>
               {o === 'loading' ? <Text style={s.detail}>Opening…</Text>
                 : o?.state === 'ok' ? <Text style={s.body} testID={`shared-doc-body-${d.id}`}>{o.data.content || 'No text in this document.'}</Text>
-                : o?.state === 'unavailable' ? <Text style={[s.detail, { color: color.signalStrong }]}>{errorCopy(o.detail, "Couldn't open it.")}</Text>
+                : o?.state === 'unavailable' ? <Text style={[s.detail, { color: brand.strong }]}>{errorCopy(o.detail, "Couldn't open it.")}</Text>
                 : null}
             </Pressable>
           );
@@ -227,8 +229,8 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
   return (
     <View>
       <View style={[s.form, s.formRow]}>
-        <TextInput value={newList} onChangeText={setNewList} accessibilityLabel="Name of the new checklist" placeholder="New checklist (e.g. Packing)" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} testID="shared-checklist-title" />
-        <Pressable hitSlop={{ top: 11, right: 6, bottom: 11, left: 8 }} accessibilityLabel="Add checklist" onPress={() => void addList()} style={[s.smallBtn, s.primary]} testID="shared-checklist-add" accessibilityRole="button"><Plus size={14} color="#fff" /></Pressable>
+        <TextInput value={newList} onChangeText={setNewList} accessibilityLabel="Name of the new checklist" placeholder="New checklist (e.g. Packing)" placeholderTextColor={brand.secondary} style={[s.input, { flex: 1 }]} testID="shared-checklist-title" />
+        <Pressable accessibilityLabel="Add checklist" onPress={() => void addList()} style={[s.round, s.primary]} testID="shared-checklist-add" accessibilityRole="button"><Plus size={22} strokeWidth={2.4} color={brand.paper} /></Pressable>
       </View>
       <WriteError w={err} />
       {read === undefined ? <Loading id="shared-checklists-loading" />
@@ -241,13 +243,13 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
             <Text style={s.detail}>{api.checklistProgress(c)}</Text>
             {c.items.map((i) => (
               <Pressable key={i.id} onPress={() => void tick(c, i)} style={s.check} testID={`shared-checklist-item-${i.id}`} accessibilityRole="checkbox" accessibilityState={{ checked: i.is_done }}>
-                {i.is_done ? <SquareCheck size={15} color={color.success} /> : <Square size={15} color={color.mute} />}
-                <Text style={[s.body, i.is_done && { textDecorationLine: 'line-through', color: color.mute }]}>{i.label}</Text>
+                {i.is_done ? <SquareCheck size={24} strokeWidth={2.2} color={brand.ink} /> : <Square size={24} strokeWidth={2.2} color={brand.ink} />}
+                <Text style={[s.body, { flex: 1 }, i.is_done && { textDecorationLine: 'line-through', color: brand.secondary }]}>{i.label}</Text>
               </Pressable>
             ))}
             <View style={s.formRow}>
-              <TextInput value={newItem[c.id] ?? ''} onChangeText={(v) => setNewItem((m) => ({ ...m, [c.id]: v }))} accessibilityLabel={`New item for ${c.title}`} placeholder="Add an item" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} testID={`shared-checklist-item-input-${c.id}`} />
-              <Pressable hitSlop={{ top: 4, right: 6, bottom: 16, left: 8 }} accessibilityLabel={`Add item to ${c.title}`} onPress={() => void addItem(c)} style={s.smallBtn} testID={`shared-checklist-item-add-${c.id}`} accessibilityRole="button"><Plus size={14} color={color.ink} /></Pressable>
+              <TextInput value={newItem[c.id] ?? ''} onChangeText={(v) => setNewItem((m) => ({ ...m, [c.id]: v }))} accessibilityLabel={`New item for ${c.title}`} placeholder="Add an item" placeholderTextColor={brand.secondary} style={[s.input, { flex: 1 }]} testID={`shared-checklist-item-input-${c.id}`} />
+              <Pressable accessibilityLabel={`Add item to ${c.title}`} onPress={() => void addItem(c)} style={s.round} testID={`shared-checklist-item-add-${c.id}`} accessibilityRole="button"><Plus size={22} strokeWidth={2.4} color={brand.ink} /></Pressable>
             </View>
           </View>
         ))}
@@ -287,12 +289,12 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
   return (
     <View>
       <View style={s.form}>
-        <TextInput value={title} onChangeText={setTitle} accessibilityLabel="Remind me to" placeholder="Remind me to… (e.g. Check in online)" placeholderTextColor={color.mute} style={s.input} testID="shared-reminder-title" />
-        <WhenInput label="When" value={when} set={setWhen} testID="shared-reminder-when" />
+        <TextInput value={title} onChangeText={setTitle} accessibilityLabel="Remind me to" placeholder="Remind me to… (e.g. Check in online)" placeholderTextColor={brand.secondary} style={s.input} testID="shared-reminder-title" />
+        <View style={s.when}><WhenInput label="When" value={when} set={setWhen} testID="shared-reminder-when" /></View>
         <View style={s.formRow}>
-          <Pressable onPress={() => void add()} style={[s.smallBtn, s.primary]} testID="shared-reminder-add" accessibilityRole="button"><Text style={[s.smallBtnText, { color: '#fff' }]}>Add</Text></Pressable>
+          <Pressable onPress={() => void add()} style={[s.smallBtn, s.primary]} testID="shared-reminder-add" accessibilityRole="button"><Text style={[s.smallBtnText, s.primaryText]}>Add</Text></Pressable>
         </View>
-        {formErr ? <Text style={[s.detail, { color: color.signalStrong }]}>{formErr}</Text> : null}
+        {formErr ? <Text style={[s.detail, { color: brand.strong }]}>{formErr}</Text> : null}
         <Text style={s.detail}>Your trip reminders follow your account; each rings on the device you set it on.</Text>
         <WriteError w={err} />
         {/* The alert is set only on the server's answer, so this one has none anywhere. */}
@@ -307,10 +309,10 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
           <View key={r.id} style={[s.item, s.formRow]} testID={`shared-reminder-${r.id}`}>
             <View style={{ flex: 1 }}>
               <Text style={s.title}>{r.title}</Text>
-              <Text style={s.detail}>{dayTime(r.remind_at)}{Date.parse(r.remind_at) <= Date.now() ? '' : here.has(r.id) ? ' · rings on this device' : ' · does not ring on this device'}</Text>
+              <Text style={s.detail}>{dayTime(r.remind_at)}{Date.parse(r.remind_at) <= Date.now() ? '' : here.has(r.id) ? '. Rings on this device' : '. Does not ring on this device'}</Text>
             </View>
             <Pressable onPress={() => remove(r)} hitSlop={15} testID={`shared-reminder-delete-${r.id}`} accessibilityRole="button" accessibilityLabel={`Delete reminder ${r.title}`}>
-              <Trash2 size={14} color={color.mute} />
+              <Trash2 size={20} strokeWidth={2.2} color={brand.ink} />
             </Pressable>
           </View>
         ))}
@@ -349,14 +351,14 @@ export function TripSharedContentSection({ tripId, isHost, client = api }: Props
   const [tab, setTab] = useState<Tab>('notes');
   return (
     <View style={s.wrap} testID="trip-shared-content">
-      <Text style={s.heading}>Trip notes, documents & lists</Text>
+      <Text accessibilityRole="header" style={s.heading}>Trip notes, documents & lists</Text>
       <View style={s.tabs}>
         {tabs.map((k) => {
           const Icon = TAB_ICON[k];
           return (
             <Pressable key={k} onPress={() => setTab(k)} style={[s.tab, tab === k && s.tabOn]} testID={`shared-tab-${k}`} accessibilityRole="tab" accessibilityState={{ selected: tab === k }}>
-              <Icon size={12} color={tab === k ? '#fff' : color.ink} />
-              <Text style={[s.tabText, tab === k && { color: '#fff' }]}>{TAB_LABEL[k]}</Text>
+              <Icon size={17} strokeWidth={2.3} color={tab === k ? brand.paper : brand.ink} />
+              <Text style={[s.tabText, tab === k && s.primaryText]}>{TAB_LABEL[k]}</Text>
             </Pressable>
           );
         })}
@@ -370,28 +372,37 @@ export function TripSharedContentSection({ tripId, isHost, client = api }: Props
   );
 }
 
+const field = { fontSize: 16, letterSpacing: -0.2, color: brand.ink, backgroundColor: brand.paper, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 13, minHeight: 50 } as const;
+
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden', paddingBottom: space.sm },
-  heading: { ...t.small, fontWeight: '700', color: color.ink, paddingHorizontal: space.lg, paddingTop: space.md },
-  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, paddingHorizontal: space.lg, paddingVertical: space.sm },
-  tab: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.sm, paddingVertical: 4, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  tabOn: { backgroundColor: color.deep, borderColor: color.deep },
-  tabText: { ...t.stamp, color: color.ink },
-  form: { paddingHorizontal: space.lg, gap: space.xs },
-  formRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  input: { ...t.small, lineHeight: undefined, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs, minHeight: 36 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
-  chip: { paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  chipOn: { backgroundColor: color.deep, borderColor: color.deep },
-  chipText: { ...t.stamp, color: color.ink },
-  item: { paddingHorizontal: space.lg, paddingVertical: space.sm, borderTopWidth: 1, borderTopColor: color.haze },
-  check: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 4 },
-  stateRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm },
-  pad: { paddingHorizontal: space.lg, paddingVertical: space.sm },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  body: { ...t.small, color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
-  smallBtn: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.sm, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
-  smallBtnText: { ...t.small, color: color.ink },
-  primary: { backgroundColor: color.signalStrong, borderColor: color.signalStrong },
+  wrap: { ...tripCard.wrap, paddingTop: 20, paddingBottom: 12 },
+  heading: { ...voice.section, color: brand.ink, paddingHorizontal: 20 },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 18 },
+  tab: { ...tripCard.button, gap: 7, paddingHorizontal: 14 },
+  tabOn: tripCard.buttonInk,
+  tabText: tripCard.buttonText,
+  form: { paddingHorizontal: 20, paddingBottom: 16, gap: 10 },
+  /** The fields of a date have the colour of this card, so they stand on white. */
+  when: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 12, borderRadius: 18, backgroundColor: brand.paper },
+  formRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 10 },
+  private: { ...tripCard.detail, marginTop: 0, flexGrow: 1, flexShrink: 1, flexBasis: 110 },
+  input: field,
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { ...tripCard.button, paddingHorizontal: 14 },
+  chipOn: tripCard.buttonInk,
+  chipText: tripCard.buttonText,
+  item: { marginHorizontal: 20, paddingVertical: 14, borderTopWidth: 1, borderTopColor: brand.line },
+  check: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingVertical: 6 },
+  stateRow: tripCard.row,
+  waiting: { alignSelf: 'flex-start', margin: 20 },
+  pad: { paddingHorizontal: 20, paddingVertical: 12 },
+  title: tripCard.title,
+  body: tripCard.body,
+  detail: tripCard.detail,
+  smallBtn: { ...tripCard.button, alignSelf: 'center' },
+  retry: { alignSelf: 'flex-start', marginTop: 10 },
+  round: { width: avatar.s46, height: avatar.s46, borderRadius: avatar.s46 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.paper },
+  smallBtnText: tripCard.buttonText,
+  primary: tripCard.buttonInk,
+  primaryText: tripCard.buttonInkText,
 });

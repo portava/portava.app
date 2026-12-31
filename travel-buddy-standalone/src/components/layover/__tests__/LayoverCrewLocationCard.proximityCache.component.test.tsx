@@ -61,7 +61,7 @@ describe('L154 crew proximity cached for offline, with crew-location expiry hono
     await waitFor(() => expect(screen.getByTestId('layover-crew-proximity-offline')).toBeTruthy());
     expect(screen.getByTestId('layover-crew-proximity-offline-u-ben')).toBeTruthy();
     expect(screen.getByText(/Ben: Night market north gate · close by/)).toBeTruthy();
-    expect(screen.getByText(/Offline — as of/)).toBeTruthy();
+    expect(screen.getByText(/Offline, as of/)).toBeTruthy();
   });
 
   it('3. EXPIRY OFFLINE: a share whose end has passed is not drawn, the one still running is', async () => {

@@ -13,7 +13,9 @@ import {
   View, Text, Pressable, StyleSheet, ActivityIndicator,
 } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { X, TriangleAlert, CircleCheckBig } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { space } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { choice, field, people, sheet } from '../ui/formKit.tsx';
 import { IMAGE_LABEL_STRINGS } from '../../lib/imageLabelUtils.ts';
 import { freshToken } from '../../services/apiToken.ts'; import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
 
@@ -109,7 +111,7 @@ export function ImageReportSheet({
       setStep('done');
     } else {
       // Surface the error but keep the sheet open so the user can retry.
-      setError('Could not submit — please try again.');
+      setError('Could not submit. Please try again.');
     }
   }
 
@@ -121,51 +123,51 @@ export function ImageReportSheet({
       onRequestClose={handleClose}
     >
       <Pressable accessible={false} style={rs.backdrop} onPress={handleClose} />
-      <View style={rs.sheet} testID="image-report-sheet">
-        <View style={rs.handle} />
+      <View style={[sheet.body, rs.sheet]} testID="image-report-sheet">
 
         {step === 'choose' ? (
           <>
             {/* Header */}
-            <View style={rs.header}>
-              <Text style={rs.title}>{IMAGE_LABEL_STRINGS.report_action_label}</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Close image report" onPress={handleClose} hitSlop={12} testID="image-report-close">
-                <X size={20} color={color.ink} />
+            <View style={sheet.head}>
+              <Text accessibilityRole="header" style={sheet.title}>{IMAGE_LABEL_STRINGS.report_action_label}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close image report" onPress={handleClose} style={({ pressed }) => [sheet.close, pressed && choice.pressed]} hitSlop={8} testID="image-report-close">
+                <X size={21} strokeWidth={2.3} color={brand.ink} />
               </Pressable>
             </View>
 
             {/* Single reason option */}
-            <Pressable accessibilityRole="button" accessibilityLabel={IMAGE_LABEL_STRINGS.report_reason_label} accessibilityState={{ busy: submitting }}
-              style={rs.option}
+            <Pressable accessibilityRole="button" accessibilityLabel={IMAGE_LABEL_STRINGS.report_reason_label} accessibilityState={{ busy: submitting, disabled: submitting || alreadyDone }}
+              style={({ pressed }) => [choice.tile, rs.option, alreadyDone && rs.optionDone, pressed && choice.pressed]}
               onPress={handleSubmit}
               disabled={submitting || alreadyDone}
               testID="image-report-reason-btn"
             >
-              <TriangleAlert size={16} color={color.mute} style={rs.optionIcon} />
-              <Text style={rs.optionText}>{IMAGE_LABEL_STRINGS.report_reason_label}</Text>
+              {alreadyDone ? <CircleCheckBig size={24} strokeWidth={2.2} color={brand.secondary} /> : <TriangleAlert size={24} strokeWidth={2.2} color={brand.ink} />}
+              <Text style={[rs.optionText, alreadyDone && rs.optionTextDone]}>{IMAGE_LABEL_STRINGS.report_reason_label}</Text>
               {submitting ? (
-                <ActivityIndicator size="small" color={color.signal} />
+                <ActivityIndicator size="small" color={brand.ink} />
               ) : null}
             </Pressable>
 
+            {alreadyDone ? <Text style={[field.hint, rs.error]}>You already reported this picture. Thank you.</Text> : null}
             {error ? (
-              <Text style={rs.errorText}>{error}</Text>
+              <Text style={[field.error, rs.error]}>{error}</Text>
             ) : null}
 
-            <Pressable accessibilityRole="button" style={rs.cancelBtn} onPress={handleClose} testID="image-report-cancel">
-              <Text style={rs.cancelText}>{IMAGE_LABEL_STRINGS.report_cancel}</Text>
+            <Pressable accessibilityRole="button" style={({ pressed }) => [sheet.second, rs.foot, pressed && choice.pressed]} onPress={handleClose} testID="image-report-cancel">
+              <Text style={sheet.secondText}>{IMAGE_LABEL_STRINGS.report_cancel}</Text>
             </Pressable>
           </>
         ) : (
           /* Confirmation step */
           <>
-            <View style={rs.doneWrap} testID="image-report-confirmation">
-              <CircleCheckBig size={40} color={color.signal} />
-              <Text style={rs.doneTitle}>{IMAGE_LABEL_STRINGS.report_confirm_title}</Text>
-              <Text style={rs.doneBody}>{IMAGE_LABEL_STRINGS.report_confirm_body}</Text>
+            <View style={people.state} testID="image-report-confirmation">
+              <CircleCheckBig size={52} strokeWidth={2} color={brand.orange} />
+              <Text style={people.stateTitle}>{IMAGE_LABEL_STRINGS.report_confirm_title}</Text>
+              <Text style={[people.stateText, rs.doneBody]}>{IMAGE_LABEL_STRINGS.report_confirm_body}</Text>
             </View>
-            <Pressable accessibilityRole="button" style={rs.doneBtn} onPress={handleClose} testID="image-report-done">
-              <Text style={rs.doneBtnText}>Done</Text>
+            <Pressable accessibilityRole="button" style={({ pressed }) => [sheet.main, rs.foot, pressed && choice.pressed]} onPress={handleClose} testID="image-report-done">
+              <Text style={sheet.mainText}>Done</Text>
             </Pressable>
           </>
         )}
@@ -177,104 +179,14 @@ export function ImageReportSheet({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const rs = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
-  sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    padding: space.lg,
-    paddingBottom: 40,
-    gap: space.md,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
-    elevation: 12,
-  },
-  handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    alignSelf: 'center',
-    marginBottom: space.xs,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  title: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 16,
-  },
-  option: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: 14,
-    paddingHorizontal: space.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  optionIcon: {
-    flexShrink: 0,
-  },
-  optionText: {
-    ...t.body,
-    color: color.ink,
-    flex: 1,
-  },
-  errorText: {
-    ...t.small,
-    color: '#DC2626',
-    textAlign: 'center',
-  },
-  cancelBtn: {
-    alignItems: 'center',
-    paddingVertical: space.sm,
-  },
-  cancelText: {
-    ...t.body,
-    color: color.mute,
-  },
-
-  // ── Done state ──────────────────────────────────────────────────────────────
-  doneWrap: {
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.md,
-  },
-  doneTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 16,
-    textAlign: 'center',
-  },
-  doneBody: {
-    ...t.body,
-    color: color.mute,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  doneBtn: {
-    backgroundColor: color.deep,
-    borderRadius: radius.md,
-    paddingVertical: 13,
-    alignItems: 'center',
-  },
-  doneBtnText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-  },
+  backdrop: { ...sheet.shade },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, marginHorizontal: 'auto', paddingBottom: 40 },
+  option: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: 14, marginHorizontal: 20 },
+  optionText: { flex: 1, fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  /** Reported: no longer something to press, so without the ground of a button. */
+  optionDone: { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: brand.soft },
+  optionTextDone: { color: brand.secondary },
+  error: { marginHorizontal: 20, marginTop: space.md },
+  foot: { marginHorizontal: 20, marginTop: space.md },
+  doneBody: { paddingHorizontal: 20 },
 });

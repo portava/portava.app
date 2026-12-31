@@ -92,6 +92,7 @@ jest.mock('../../../src/services/rentABuddy', () => ({
 // NOTE: intentionally exhaustive — the real module imports Supabase.
 jest.mock('../../../src/services/follows', () => ({
   followUser: jest.fn().mockResolvedValue({ ok: true }),
+  getMutualFollows: jest.fn().mockResolvedValue([]),
 }));
 
 // NOTE: intentionally exhaustive — the real module calls Supabase messaging.
@@ -147,7 +148,7 @@ const Null = () => null;
 // NOTE: intentional stub — pulls the passport document design (heavy SVG + fonts).
 jest.mock('../../passport/[username]', () => ({ __esModule: true, default: Null }));
 // NOTE: intentional stub — not under test; real component pulls native image/maps.
-jest.mock('../../../src/components/PassportHero', () => ({ PassportHero: Null }));
+jest.mock('../../../src/components/PassportHero', () => ({ PassportHero: ({ children }: { children?: React.ReactNode }) => children ?? null }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/HighlightViewer', () => ({ HighlightViewer: Null }));
 // NOTE: intentional stub — not under test here.

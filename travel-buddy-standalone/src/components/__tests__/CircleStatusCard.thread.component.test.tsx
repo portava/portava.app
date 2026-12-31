@@ -65,7 +65,7 @@ const LOADING = 'Checking your circle…';
 let answer: (member: boolean) => void = () => {};
 /** The button that is the card. A disabled one is no "button" to getByRole, so it is found from its text. */
 function card() {
-  let n = screen.getByText('CIRCLE').parent;
+  let n = screen.getByText(/^Circle( · .+)?$/).parent;
   while (n && n.props.accessibilityRole !== 'button') n = n.parent;
   return n!;
 }
@@ -90,13 +90,13 @@ afterEach(async () => {
 it('says in words that it is still loading, and has no label or state that would silence them', () => {
   expect(checkCircleMembership).toHaveBeenCalledWith('trip', 'trip-1');
   expect(within(card()).getByText('Shared a Circle update.')).toBeTruthy();
-  expect(within(card()).queryByText('View Circle →')).toBeNull();
+  expect(within(card()).queryByText('View Circle')).toBeNull();
   expect(within(card()).getByText(LOADING)).toBeTruthy();
   expect(card().props.accessibilityLabel).toBeUndefined();
   expect(card().props.accessibilityState?.busy).toBeFalsy(); // Android would say "busy" in place of the words
 });
 
-it.each([[true, 'View Circle →', 'Arrived at the destination'], [false, 'Shared a Circle update.', 'Shared a Circle update.']])('takes the words back when the answer is %s', async (member, ...shown) => {
+it.each([[true, 'View Circle', 'Arrived at the destination'], [false, 'Shared a Circle update.', 'Shared a Circle update.']])('takes the words back when the answer is %s', async (member, ...shown) => {
   await act(async () => { answer(member); });
   for (const text of shown) expect(within(card()).getByText(text)).toBeTruthy();
   expect(within(card()).queryByText(LOADING)).toBeNull();

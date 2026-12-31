@@ -103,7 +103,7 @@ jest.mock('../../../src/context/SessionContext', () => ({
 const mockInvites: object[]=[];
 let mockInviteCurrent=true;
 const mockInviteReload=jest.fn();
-const mockAvailableTrips: { id: string; title: string }[] = [];
+const mockAvailableTrips: { id: string; title: string; [field: string]: unknown }[] = [];
 // NOTE: Screen fixture controls the inbox and session lifetime. The service suite exercises the real hook.
 jest.mock('../../../src/hooks/useBackend', () => ({
   useMyTrips:            () => ({ data: mockAvailableTrips, loading: false, error: null, reload: jest.fn() }),
@@ -171,16 +171,13 @@ jest.mock('../../../src/components/NotificationBell',         () => ({ Notificat
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/layover/LayoverModeSheet', () => ({ LayoverModeSheet:  () => null }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/cards/TripCard',           () => ({
-  TripCard: ({ title, onPress }: { title: string; onPress: () => void }) => {
+jest.mock('../../../src/components/trips/TripPass',           () => ({
+  TripPassSkeleton: () => null, sceneFor: () => 'coast',
+  TripPass: ({ title, onPress }: { title: string; onPress: () => void }) => {
     const { Text } = require('react-native');
     return <Text onPress={onPress}>{title}</Text>;
   },
 }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/loading/TripCardSkeleton', () => ({ TripCardSkeleton:  () => null }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/ui/EmptyState',            () => ({ EmptyState:        () => null }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/CachedImage',              () => ({ CachedImage:       () => null }));
 // NOTE: intentional stub — not under test here.
@@ -487,4 +484,26 @@ it('waits for an acknowledged invitation in the same session before navigating',
     mockInvites.length=0;
     mockInviteCurrent=true;
   }
+});
+
+
+describe('how far away the next trip is', () => {
+  const { AppState } = require('react-native');
+  afterEach(() => { mockAvailableTrips.length = 0; jest.useRealTimers(); });
+
+  it('counts in the days of the place it goes to, and again after a night with the app open', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-30T20:39:00Z') }); // already the 31st in Tokyo
+    mockAvailableTrips.push({ id: 't', title: 'Tokyo', destinationCity: 'Tokyo', startDate: '2027-01-02', endDate: '2027-01-09', timezone: 'Asia/Tokyo', status: 'upcoming' });
+    let resume = (_: string) => {};
+    const listen = jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, then: typeof resume) => { const before = resume; resume = (state) => { before(state); then(state); }; return { remove: () => {} }; }) as any);
+    try {
+      await render(<Trips />);
+      expect(screen.getByText('2 days to go')).toBeTruthy();
+      await act(async () => { jest.setSystemTime(new Date('2026-12-31T20:39:00Z')); resume('active'); });
+      expect(screen.getByText('It starts tomorrow')).toBeTruthy();
+      await act(async () => { jest.setSystemTime(new Date('2027-01-01T20:39:00Z')); resume('active'); }); // the first day: it is on, also before the list is read again
+      expect(screen.queryByText(/It starts|to go/)).toBeNull();
+      expect(screen.getByText('Enjoy')).toBeTruthy();
+    } finally { listen.mockRestore(); }
+  });
 });

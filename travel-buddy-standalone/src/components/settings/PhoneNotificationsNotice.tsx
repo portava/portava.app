@@ -8,8 +8,8 @@ import { AppState, Linking, StyleSheet, Text, View } from 'react-native';
 
 import { getPermissionsAsync, requestPermissionsAsync } from '../../lib/safeNotifications.ts';
 import { requestPushRegistration } from '../../services/pushTokenService.ts';
-import { PP } from '../../theme/passportTokens.ts';
-import { space, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { space } from '../../theme/tokens.ts';
 import { SmallButton } from '../ui/SmallButton.tsx';
 import { SettingsSection } from './SettingsUI.tsx';
 
@@ -53,5 +53,5 @@ export function PhoneNotificationsNotice() {
 
 const s = StyleSheet.create({
   row: { padding: space.lg, gap: space.sm },
-  text: { ...t.small, color: PP.inkMuted },
+  text: { fontSize: 14, lineHeight: 19, color: brand.secondary },
 });

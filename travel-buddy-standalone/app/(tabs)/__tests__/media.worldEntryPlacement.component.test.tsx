@@ -48,7 +48,7 @@ jest.mock('../../../src/context/FeatureFlagsContext.tsx', () => ({
 // NOTE: intentional stubs — only the tab shell's choice of surface is under test.
 jest.mock('../../../src/components/media/WatchFeed.tsx', () => {
   const { View: V } = require('react-native');
-  return { WatchFeed: () => <V testID="watch-feed" /> };
+  return { WatchFeed: ({ topShade }: { topShade?: React.ReactNode }) => <V testID="watch-feed">{topShade ? <V testID="shade-in-feed" /> : null}</V> };
 });
 jest.mock('../../../src/components/media/GridFeed.tsx', () => {
   const { View: V } = require('react-native');
@@ -106,6 +106,14 @@ function ancestorWith(node: any, want: Record<string, unknown>): any {
   return null;
 }
 
+/** The row of the mode selector and the selector in it, measured. */
+async function measured(row: number, modes: number) {
+  const selector = ancestorWith(screen.getByLabelText('Grid'), { alignSelf: 'center', maxWidth: '100%' });
+  const layout = (width: number) => ({ nativeEvent: { layout: { x: 0, y: 0, width, height: 44 } } });
+  await act(async () => { fireEvent(ancestorWith(selector, ROW), 'layout', layout(row)); fireEvent(selector, 'layout', layout(modes)); });
+}
+const ROW = { position: 'absolute', left: 0, right: 0 };
+
 describe('Media tab — the World entry is never under the overlay header', () => {
   beforeEach(() => jest.clearAllMocks());
 
@@ -129,8 +137,34 @@ describe('Media tab — the World entry is never under the overlay header', () =
 
   it('Grid (no overlay header): the labelled pill, top-left under the safe area', async () => {
     await open({ ...MODES_ON, ...SHELL }, 'grid');
+    await measured(750, 238); // room for the word beside the mode selector
     const btn = screen.getByRole('button', WORLD);
     expect(within(btn).getByText('World')).toBeTruthy();
     expect(ancestorWith(btn, { position: 'absolute', left: 16, top: 8 })).not.toBeNull(); // insets.top 0 + 8
+  });
+
+  it('Grid on a narrow phone: the round globe, clear of the mode selector', async () => {
+    await open({ ...MODES_ON, ...SHELL }, 'grid');
+    await measured(320, 238);
+    const btn = screen.getByRole('button', WORLD);
+    expect(within(btn).queryByText('World')).toBeNull();
+    const pill = StyleSheet.flatten(ancestorWith(btn, { width: 44, minHeight: 44 }).props.style);
+    const shift = StyleSheet.flatten(ancestorWith(screen.getByLabelText('Grid'), ROW).props.style).paddingLeft;
+    const modesFrom = shift + (320 - shift - 238) / 2 + 12; // the selector keeps 12 at its own sides
+    expect(modesFrom).toBeGreaterThanOrEqual(pill.left + 44 + 8);
+  });
+
+  it('Grid with large print: the selector makes room once, and does not move back and forth', async () => {
+    await open({ ...MODES_ON, ...SHELL }, 'grid');
+    const shift = () => StyleSheet.flatten(ancestorWith(screen.getByLabelText('Grid'), ROW).props.style).paddingLeft;
+    await measured(390, 390);
+    expect(shift()).toBe(48);
+    await measured(390, 342); // what is left of the row
+    expect(shift()).toBe(48);
+  });
+
+  it('Watch: the feed draws the shade below its own buttons', async () => {
+    await open({ ...MODES_ON, ...SHELL }, 'watch');
+    expect(screen.getByTestId('shade-in-feed')).toBeTruthy();
   });
 });

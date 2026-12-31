@@ -261,7 +261,7 @@ describe('the server refuses a stop when the route is created', () => {
     post.mockResolvedValue({ ok: false, status: 503, json: async () => ({ error: 'degraded_unavailable', message: 'Try again shortly.' }) });
     await render(sheet([museum, cafe]));
     await generate();
-    expect(alert.mock.calls).toEqual([['Error', 'Try again shortly.']]);
+    expect(alert.mock.calls).toEqual([['There was a problem', 'Try again shortly.']]);
     expect(readPlan).not.toHaveBeenCalled();
     expect(held()).toEqual(['Museum', 'Cafe']);
   });

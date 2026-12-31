@@ -1,9 +1,8 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react'; import { showAlert } from '../../src/lib/showAlert.ts';
-import { View, Text, TextInput, Pressable, ActivityIndicator, StyleSheet, Switch, Image } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+import { View, Text, StyleSheet, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
-import { CalendarDays, MapPin, X, Sparkles, ImagePlus } from 'lucide-react-native';
-import { AppHeader } from '../../src/components/ui/AppHeader';
+import { Sparkles } from 'lucide-react-native';
 import { useSession } from '../../src/context/SessionContext';
 import { createTrip, updateTrip } from '../../src/services/trips'; import { tripDestinationGeo } from '../../src/lib/tripDestinationGeo.ts'; import { intentKey } from '../../src/features/trips/shared/tripApi.ts';
 import { draftTripFromText } from '../../src/services/tripIntel';
@@ -11,7 +10,12 @@ import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalen
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
 import { DestinationListEditor, type DestinationEntry } from '../../src/components/trip/DestinationListEditor';
 import { addDestination } from '../../src/services/tripDestinations';
-import { color, space, radius, type as t } from '../../src/theme/tokens';
+import {
+  CoverChosen, CoverEmpty, DaysTicket, FormBlock, FormBody, FormFoot, MultiCityChoice, NameField, NotesField, PlaceAnswer, PlaceHero,
+  PageClock,
+} from '../../src/components/trip/TripFormParts.tsx';
+import { FieldHint, SettingsButton, TextField } from '../../src/components/settings/SettingsUI.tsx';
+import { brand, corner, voice } from '../../src/theme/brand.ts';
 import { formatDisplayDate, fromISODate } from '../../src/lib/dateTime/formatters';
 import type { Place } from '../../src/lib/location/placeTypes';
 // Global Input Intelligence — Phase 2 (Geographic Core). Pure helpers only
@@ -114,6 +118,8 @@ export default function NewTrip() {
   const [calOpen, setCalOpen] = useState(false);
   const [placeOpen, setPlaceOpen] = useState(false);
 
+  const page = useRef<ScrollView>(null);
+
   // Synchronous guard: prevents re-entry on a rapid double-tap before the
   // setBusy(true) state update has caused a re-render and updated the
   // Pressable's `disabled` prop. Unlike the React state flag, a ref update
@@ -158,7 +164,7 @@ export default function NewTrip() {
     try {
       const result = await draftTripFromText(text);
       if (!result) {
-        setNlError('Pre-fill is not available right now — fill the form manually or try again.');
+        setNlError('Pre-fill is not available right now. Fill the form manually or try again.');
         return;
       }
       const draft = result.draft as Record<string, unknown>;
@@ -205,6 +211,7 @@ export default function NewTrip() {
       if (typeof draft.endDate === 'string') setEndDate(draft.endDate);
       if (typeof draft.notes === 'string') setTripNotes(draft.notes);
       if (typeof draft.tripNotes === 'string') setTripNotes(draft.tripNotes);
+      page.current?.scrollTo?.({ y: 0, animated: true }); // what was filled in stands above the box that filled it
     } catch (err) {
       // AN OUTAGE IS NOT A VERDICT ON THE USER'S SENTENCE.
       // This catch used to set one message for everything, so a missing API
@@ -225,7 +232,7 @@ export default function NewTrip() {
       setNlError(
         code === 'invalid_payload'
           ? 'Could not generate a draft. Fill the form manually.'
-          : 'Pre-fill is unavailable right now — fill the form manually or try again.',
+          : 'Pre-fill is unavailable right now. Fill the form manually or try again.',
       );
     } finally {
       setNlBusy(false);
@@ -348,202 +355,111 @@ export default function NewTrip() {
   }, [title, place, destBinding, live, startDate, endDate, tripNotes, checkForNewStamps, multiCity, destinations, coverUrl]);
 
   const startD = startDate ? fromISODate(startDate) : null;
-  const endD = endDate ? fromISODate(endDate) : null; const datesText = startD && endD ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}` : startD ? `From ${formatDisplayDate(startD)}` : endD ? `Until ${formatDisplayDate(endD)}` : 'Add start & end dates';
+  const endD = endDate ? fromISODate(endDate) : null; const datesText = startD && endD ? `${formatDisplayDate(startD)} to ${formatDisplayDate(endD)}` : startD ? `From ${formatDisplayDate(startD)}` : endD ? `Until ${formatDisplayDate(endD)}` : 'Add start & end dates';
+
+  // What is missing is marked, and the form goes there: the button that found it stands at the foot of a long page.
+  const wrong = error === 'Add a trip name.' && !title.trim() ? 'name'
+    : (error === 'Add a destination.' && !place) || (error === 'Add at least one destination.' && !destinations.some((d) => !d.removed && d.city)) ? 'place' : null;
+  const nameAt = useRef(0), bodyAt = useRef(0); const [past, setPast] = useState(false);
+  useEffect(() => {
+    if (wrong) page.current?.scrollTo?.({ y: wrong === 'place' ? 0 : Math.max(0, bodyAt.current + nameAt.current - 24), animated: true });
+  }, [wrong]);
+  const stops = destinations.filter((d) => !d.removed && d.city).map((d) => d.city);
+  const cities = multiCity ? stops : place ? [place.city ?? place.name ?? place.displayName] : [];
 
   return (
-    <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="New trip" onBack={() => returnToPreviousScreen('/(tabs)/trips')} />
+    <KeyboardSafeScrollView style={{ backgroundColor: brand.paper }}>
+      <PageClock past={past} />
+      <FormScrollView ref={page} style={{ flex: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} scrollEventThrottle={32}
+        onScroll={(e: NativeSyntheticEvent<NativeScrollEvent>) => setPast(bodyAt.current > 0 && e.nativeEvent.contentOffset.y > bodyAt.current - 40)}>
+        {/* Destination: the one question a trip begins with. Single or multi-city. */}
+        <PlaceHero title="New trip" onBack={() => returnToPreviousScreen('/(tabs)/trips')} cities={cities} scene="wing"
+          onLayout={(e: LayoutChangeEvent) => { bodyAt.current = e.nativeEvent.layout.height; }}>
+          {multiCity ? null : (
+            <PlaceAnswer name={place ? place.displayName : null} wrong={wrong === 'place'}
+              onOpen={() => setPlaceOpen(true)} onClear={() => { setPlace(null); setDestBinding(null); }} />
+          )}
+          <MultiCityChoice value={multiCity} onChange={setMultiCity} testID="multi-city-toggle" />
+        </PlaceHero>
 
-      <FormScrollView
-        contentContainerStyle={{ padding: space.lg, gap: space.lg }}
-        keyboardShouldPersistTaps="handled"
-      >
-        {/* NL draft box — hidden when draftTripFromText is unavailable (service
-            returns null on 404 feature_disabled). Because draftTripFromText is
-            async, we always render the box and let handleNLDraft be a no-op
-            when the service is off; the box is hidden only when the feature
-            flag explicitly makes the function return null (tested by mocking). */}
-        <View style={styles.nlBox}>
-          <Text style={styles.label}>Describe your trip (optional)</Text>
-          <TextInput
-            style={[styles.input, styles.nlInput]}
-            placeholder="e.g. Two weeks in Japan in October, mix of Tokyo and Kyoto…" accessibilityLabel="Describe your trip (optional)"
-            placeholderTextColor={color.mute}
-            value={nlText}
-            onChangeText={setNlText}
-            multiline
-            numberOfLines={3}
-            textAlignVertical="top"
-            testID="nl-input"
-          />
-          {nlError ? <Text style={styles.error}>{nlError}</Text> : null}
-          <Pressable
-            style={[styles.nlBtn, (!nlText.trim() || nlBusy) && { opacity: 0.5 }]}
-            onPress={handleNLDraft}
-            disabled={!nlText.trim() || nlBusy}
-            testID="nl-submit"
-            accessibilityRole="button" accessibilityLabel="Generate trip draft from description" accessibilityState={{ busy: nlBusy }}
-          >
-            {nlBusy
-              ? <ActivityIndicator size="small" color={color.onInk} />
-              : <><Sparkles size={13} color={color.onInk} /><Text style={styles.nlBtnText}>Pre-fill form</Text></>}
-          </Pressable>
-        </View>
-
-        {/* Trip name */}
-        <Field label="Trip name" placeholder="Visayas, June" value={title} onChange={setTitle} />
-        <CreationAssist duplicates={titleAssist.duplicates} validation={titleAssist.validation} />
-        {/* §22 — opt-in, tap-to-insert AI title suggestions (secondary to the
-            §23 validation above; nothing auto-applied, degrades to nothing when off). */}
-        {title.trim().length >= 1 && aiWritingOn ? (
-          titleAiOptIn ? (
-            <>
-            <AiWritingAssist
-              proposals={titleAi.proposals}
-              loading={titleAi.loading}
-              heading="AI title ideas"
-              onInsert={(p) => { aiTitleInserted.current = p.insertText; setTitle(p.insertText); }}
-            />
-            {/* As the Compass tab does: an empty answer says so instead of the control silently vanishing. */}
-            {!titleAi.loading && titleAi.proposals.length === 0 ? <Text style={styles.aiTitleNote}>No AI suggestion right now.</Text> : null}
-            </>
-          ) : (
-            <Pressable
-              onPress={() => setTitleAiOptIn(true)}
-              style={styles.aiTitleBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Suggest a trip title with AI"
-            >
-              <Sparkles size={13} color={color.signal} />
-              <Text style={styles.aiTitleBtnText}>Suggest with AI</Text>
-            </Pressable>
-          )
-        ) : null}
-
-        {/* Destination — single or multi-city */}
-        <View>
-          <View style={styles.destinationHeader}>
-            <Text style={styles.label}>Destination</Text>
-            <View style={styles.multiCityRow}>
-              <Text style={styles.multiCityLabel}>Multi-city</Text>
-              <Switch
-                value={multiCity}
-                onValueChange={setMultiCity}
-                trackColor={{ true: color.signal, false: color.haze }}
-                thumbColor={color.paperRaised}
-                accessibilityLabel="Toggle multi-city mode"
-                testID="multi-city-toggle"
-              />
-            </View>
-          </View>
-
+        <FormBody>
           {multiCity ? (
-            <DestinationListEditor
-              destinations={destinations}
-              onChange={setDestinations}
+            <FormBlock title="Your stops" hint="In the order you travel.">
+              <DestinationListEditor
+                destinations={destinations}
+                onChange={setDestinations}
+              />
+            </FormBlock>
+          ) : null}
+
+          <FormBlock title="Trip dates" hint={startDate || endDate ? undefined : 'Optional. You can pick them later.'}>
+            <DaysTicket start={startDate} end={endDate} text={datesText} onOpen={() => setCalOpen(true)}
+              onClear={() => { setStartDate(null); setEndDate(null); }} />
+          </FormBlock>
+
+          <FormBlock title="Trip name" onLayout={(e) => { nameAt.current = e.nativeEvent.layout.y; }}>
+            <NameField placeholder="Visayas, June" accessibilityLabel="Trip name" value={title} onChangeText={setTitle} wrong={wrong === 'name'} />
+            <CreationAssist duplicates={titleAssist.duplicates} validation={titleAssist.validation} />
+            {/* §22 — opt-in, tap-to-insert AI title suggestions (secondary to the
+                §23 validation above; nothing auto-applied, degrades to nothing when off). */}
+            {title.trim().length >= 1 && aiWritingOn ? (
+              titleAiOptIn ? (
+                <>
+                <AiWritingAssist
+                  proposals={titleAi.proposals}
+                  loading={titleAi.loading}
+                  heading="AI title ideas"
+                  onInsert={(p) => { aiTitleInserted.current = p.insertText; setTitle(p.insertText); }}
+                />
+                {/* As the Compass tab does: an empty answer says so instead of the control silently vanishing. */}
+                {!titleAi.loading && titleAi.proposals.length === 0 ? <FieldHint>No AI suggestion right now.</FieldHint> : null}
+                </>
+              ) : (
+                <SettingsButton small tone="quiet" icon={Sparkles} label="Suggest with AI" accessibilityLabel="Suggest a trip title with AI" onPress={() => setTitleAiOptIn(true)} />
+              )
+            ) : null}
+          </FormBlock>
+
+          {/* NL draft box — hidden when draftTripFromText is unavailable (service
+              returns null on 404 feature_disabled). Because draftTripFromText is
+              async, we always render the box and let handleNLDraft be a no-op
+              when the service is off; the box is hidden only when the feature
+              flag explicitly makes the function return null (tested by mocking). */}
+          <View style={styles.nlBox}>
+            <Text style={styles.nlTitle}>Describe your trip (optional)</Text>
+            <Text style={styles.nlText}>Write it in your own words and the fields above are filled in for you to check.</Text>
+            <TextField
+              style={styles.nlInput}
+              placeholder="e.g. Two weeks in Japan in October, mix of Tokyo and Kyoto…" accessibilityLabel="Describe your trip (optional)"
+              value={nlText}
+              onChangeText={setNlText}
+              multiline
+              numberOfLines={3}
+              textAlignVertical="top"
+              testID="nl-input"
             />
-          ) : (
-            <View style={styles.pickerField}>
-              <Pressable style={styles.pickerOpen} onPress={() => setPlaceOpen(true)} accessibilityRole="button" accessibilityLabel={`Destination: ${place ? place.displayName : 'Choose a city…'}`}>
-                <MapPin size={15} color={place ? color.signal : color.mute} />
-                <Text style={[styles.pickerText, !place && styles.pickerPlaceholder]} numberOfLines={1}>
-                  {place ? place.displayName : 'Choose a city…'}
-                </Text>
-              </Pressable>
-              {place && <Pressable style={styles.pickerClear} onPress={() => { setPlace(null); setDestBinding(null); }} accessibilityRole="button" accessibilityLabel="Clear destination">
-                <X size={14} color={color.mute} />
-              </Pressable>}
-            </View>
-          )}
-        </View>
-
-        {/* Cover photo */}
-        <View>
-          <Text style={styles.label}>Cover photo (optional)</Text>
-          {coverUrl ? (
-            <View style={styles.coverPreview}>
-              <Image source={{ uri: coverUrl }} style={styles.coverImg} resizeMode="cover" />
-              <View style={styles.coverActions}>
-                <Pressable
-                  style={styles.coverBtn}
-                  onPress={pickCover}
-                  disabled={coverUploading}
-                  accessibilityRole="button" accessibilityLabel="Change cover photo" accessibilityState={{ busy: coverUploading }}
-                >
-                  {coverUploading
-                    ? <ActivityIndicator size="small" color={color.signal} />
-                    : <Text style={styles.coverBtnText}>Change</Text>}
-                </Pressable>
-                <Pressable
-                  style={[styles.coverBtn, styles.coverBtnRemove]}
-                  onPress={() => setCoverUrl(null)}
-                  disabled={coverUploading}
-                  accessibilityRole="button" accessibilityLabel="Remove cover photo"
-                >
-                  <Text style={[styles.coverBtnText, { color: color.mute }]}>Remove</Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : (
-            <Pressable
-              style={styles.coverPicker}
-              onPress={pickCover}
-              disabled={coverUploading}
-              accessibilityRole="button" accessibilityLabel="Add cover photo" accessibilityState={{ busy: coverUploading }}
-              testID="cover-photo-picker"
-            >
-              {coverUploading
-                ? <ActivityIndicator size="small" color={color.signal} />
-                : (
-                  <>
-                    <ImagePlus size={18} color={color.mute} />
-                    <Text style={styles.coverPickerText}>Add a cover photo</Text>
-                  </>
-                )}
-            </Pressable>
-          )}
-        </View>
-
-        {/* Trip notes */}
-        <View>
-          <Text style={styles.label}>Notes (optional)</Text>
-          <TextInput
-            style={[styles.input, styles.notesInput]}
-            placeholder="Add notes, reminders, or a description…" accessibilityLabel="Notes (optional)"
-            placeholderTextColor={color.mute}
-            value={tripNotes}
-            onChangeText={setTripNotes}
-            multiline
-            numberOfLines={4}
-            textAlignVertical="top"
-          />
-        </View>
-
-        {/* Dates */}
-        <View>
-          <Text style={styles.label}>Trip Dates (optional)</Text>
-          <View style={styles.pickerField}>
-            <Pressable style={styles.pickerOpen} onPress={() => setCalOpen(true)} accessibilityRole="button" accessibilityLabel={`Trip dates: ${datesText}`}>
-              <CalendarDays size={15} color={(startDate || endDate) ? color.signal : color.mute} />
-              <Text style={[styles.pickerText, !(startDate || endDate) && styles.pickerPlaceholder]}>{datesText}</Text>
-            </Pressable>
-            {(startDate || endDate) && <Pressable style={styles.pickerClear} onPress={() => { setStartDate(null); setEndDate(null); }} accessibilityRole="button" accessibilityLabel="Clear trip dates">
-              <X size={14} color={color.mute} />
-            </Pressable>}
+            {nlError ? <FieldHint tone="error">{nlError}</FieldHint> : null}
+            <SettingsButton tone="ink" icon={Sparkles} label="Pre-fill form" accessibilityLabel="Generate trip draft from description"
+              onPress={handleNLDraft} busy={nlBusy} disabled={!nlText.trim() || nlBusy} testID="nl-submit" />
           </View>
-        </View>
 
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        {!live ? <Text style={styles.hint}>Sign in to save trips to your account.</Text> : null}
+          <FormBlock title="Cover photo" hint="Optional.">
+            {coverUrl ? (
+              <CoverChosen uri={coverUrl} onChange={pickCover} onRemove={() => setCoverUrl(null)} busy={coverUploading}
+                changeLabel="Change cover photo" removeLabel="Remove cover photo" />
+            ) : (
+              <CoverEmpty city={cities[0]} scene="coast" words="Add a cover photo" onPress={pickCover} busy={coverUploading}
+                accessibilityLabel="Add cover photo" testID="cover-photo-picker" />
+            )}
+          </FormBlock>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Create trip"
-          accessibilityState={{ busy: Boolean(busy) }}
-          style={[styles.create, busy && { opacity: 0.7 }]} onPress={create} disabled={busy}>
-          {busy ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.createText}>Create trip</Text>}
-        </Pressable>
+          <FormBlock title="Notes" hint="Optional.">
+            <NotesField placeholder="Add notes, reminders, or a description…" accessibilityLabel="Notes (optional)" value={tripNotes} onChangeText={setTripNotes} />
+          </FormBlock>
+        </FormBody>
       </FormScrollView>
+
+      <FormFoot error={error} hint={live ? null : 'Sign in to save trips to your account.'} label="Create trip" busy={busy} onPress={create} />
 
       {/* Calendar picker — range mode */}
       <GlobalCalendarPicker
@@ -579,85 +495,9 @@ export default function NewTrip() {
   );
 }
 
-function Field({
-  label, placeholder, value, onChange,
-}: { label: string; placeholder: string; value: string; onChange: (v: string) => void }) {
-  return (
-    <View>
-      <Text style={styles.label}>{label}</Text>
-      <TextInput
-        style={styles.input}
-        placeholder={placeholder} accessibilityLabel={label}
-        placeholderTextColor={color.mute}
-        value={value}
-        onChangeText={onChange}
-        autoCapitalize="words"
-      />
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  label: { ...t.stamp, fontFamily: 'Courier', color: color.mute, marginBottom: space.sm },
-  input: {
-    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink,
-    backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze,
-    borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md,
-  },
-  nlBox: { gap: space.sm },
-  nlInput: { height: 80, paddingTop: space.md },
-  nlBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm,
-    backgroundColor: color.ink, paddingVertical: space.sm, borderRadius: radius.md,
-  },
-  nlBtnText: { ...t.small, fontWeight: '700', color: color.onInk },
-  aiTitleBtn: {
-    flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', gap: 5,
-    paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: color.haze, backgroundColor: color.paperRaised,
-    marginTop: space.xs,
-  },
-  aiTitleBtnText: { ...t.small, fontWeight: '700', color: color.signal },
-  aiTitleNote: { ...t.small, color: color.mute, marginTop: space.xs },
-  destinationHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.sm },
-  multiCityRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  multiCityLabel: { ...t.small, color: color.mute, fontWeight: '600' },
-  pickerField: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze,
-    borderRadius: radius.md, minHeight: 50,
-  },
-  // Open and clear are siblings: each is its own 48pt target, and clearing never opens the picker.
-  pickerOpen: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: 48,
-  },
-  pickerClear: { width: 48, minHeight: 48, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
-  pickerText: { flex: 1, ...t.body, color: color.ink },
-  pickerPlaceholder: { color: color.mute },
-  notesInput: { height: 100, paddingTop: space.md },
-  coverPreview: { borderRadius: radius.md, overflow: 'hidden' },
-  coverImg: { width: '100%', height: 160 },
-  coverActions: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
-  coverBtn: {
-    flex: 1, paddingVertical: space.sm, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, alignItems: 'center',
-    backgroundColor: color.paperRaised,
-  },
-  coverBtnRemove: {},
-  coverBtnText: { ...t.small, color: color.ink, fontWeight: '600' },
-  coverPicker: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: space.sm, borderWidth: 1, borderColor: color.haze, borderStyle: 'dashed',
-    borderRadius: radius.md, paddingVertical: space.lg,
-    backgroundColor: color.paperRaised,
-  },
-  coverPickerText: { ...t.small, color: color.mute },
-  error: { ...t.small, color: color.signal, fontWeight: '600' },
-  hint: { ...t.small, color: color.mute },
-  create: {
-    backgroundColor: color.ink, paddingVertical: space.md,
-    borderRadius: radius.pill, alignItems: 'center', marginTop: space.sm,
-  },
-  createText: { ...t.body, fontWeight: '700', color: color.onInk },
+  nlBox: { gap: 14, backgroundColor: brand.soft, borderRadius: corner.card, padding: 20 },
+  nlTitle: { ...voice.card, color: brand.ink },
+  nlText: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary, marginTop: -8 },
+  nlInput: { minHeight: 96, paddingTop: 14 },
 });

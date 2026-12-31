@@ -86,7 +86,7 @@ export function EditMessageSheet({ visible, initialBody, onClose, onSubmit }: Ed
           accessibilityState={{ busy: Boolean(saving), disabled: !allowed }}
           testID="telegraph-edit-save"
         >
-          {saving ? <ActivityIndicator color={palette.operationalOn} /> : <Text style={sheet.btnLabel}>Save edit</Text>}
+          {saving ? <ActivityIndicator color={palette.mainOn} /> : <Text style={sheet.btnLabel}>Save edit</Text>}
         </Pressable>
         <DraftDismiss style={sheet.secondaryBtn} onPress={onClose} disabled={saving} accessibilityRole="button">
           <Text style={sheet.secondaryLabel}>Cancel</Text>

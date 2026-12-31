@@ -9,7 +9,7 @@ import NotFoundScreen from '../+not-found.tsx';
 
 it('a link that names no page says so, and leads to the start page', async () => {
   await render(<NotFoundScreen />);
-  expect(screen.getByText('Page not found')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Page not found' })).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Go to the start page' }));
   expect(mockReplace).toHaveBeenCalledWith('/');
 });

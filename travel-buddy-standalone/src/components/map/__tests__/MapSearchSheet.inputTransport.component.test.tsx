@@ -120,7 +120,7 @@ it('offline failure reports the original service error without replaying a prior
   await act(async () => { jest.advanceTimersByTime(300); });
   expect(mockFetch).toHaveBeenCalledTimes(2);
   expect(ui.queryByText('Prior saved museum')).toBeNull();
-  expect(ui.getByText('Network error — check your connection')).toBeTruthy();
+  expect(ui.getByText('Network error. Check your connection.')).toBeTruthy();
   expect(ui.queryByText(/Nothing matched/)).toBeNull();
 });
 

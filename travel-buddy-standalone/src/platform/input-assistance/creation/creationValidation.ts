@@ -48,7 +48,7 @@ export interface CreationValidationView {
 
 /** Default, §23-faithful copy per kind when the projection carries no message. */
 const DEFAULT_MESSAGE: Record<CreationValidationKind, string> = {
-  duplicate: 'This may already exist — check the matches below.',
+  duplicate: 'This may already exist. Check the matches below.',
   city_country_mismatch: 'That city may not be in that country.',
   date_conflict: 'These dates overlap another trip.',
   unresolved_address: "We couldn't pin that address.",

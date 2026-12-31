@@ -33,7 +33,7 @@ jest.mock('../TripWishlistPicker', () => ({
 
 import { PlaceCard } from '../PlaceCard.tsx';
 
-const ROOM = 390 - 2 * 16 - 2 - 4 - 2 * 12; // an iPhone 13 Pro less margins, border, colored strip and padding
+const ROOM = 320 - 2 * 16 - 2 * 4; // the narrowest phone less the margins of the card and of its words
 const place = {
   id: 'p1', name: 'Place 1', category: 'cafe', type: null, description: null, distanceKm: null, lat: 41.4, lng: 2.17, tags: [],
   address: null, website: null, phone: null, openingHours: null, rating: 4.2, isOpenNow: null,
@@ -59,8 +59,9 @@ it('the icons stay together and go to a row of their own when there is no room',
   expect(within(icons).queryByTestId('place-card-directions-p1')).toBeNull();
   const row = StyleSheet.flatten(icons.parent!.props.style);
   expect(row.flexWrap).toBe('wrap');
-  // What the three words take was measured on the phone: 59, 68 and 95 points with 8 at either side of each.
-  const { gap } = row, side = style('place-card-plan-p1').paddingHorizontal;
-  const words = 59 + 68 + 95 - 6 * (8 - side), three = 3 * style('place-card-save-p1').width;
-  expect(words + three + 5 * gap).toBeLessThanOrEqual(ROOM);
+  // The words take what they need, and a word that finds no room goes on below. The icons cannot shrink or part, so all
+  // of them have to fit a row, on the narrowest phone too: with less, "Not interested" is cut off again.
+  const three = 3 * style('place-card-save-p1').width;
+  expect(three).toBeLessThanOrEqual(ROOM);
+  expect(style('place-card-save-p1').width).toBeGreaterThanOrEqual(44);
 });

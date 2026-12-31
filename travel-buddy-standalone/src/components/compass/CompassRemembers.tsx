@@ -12,10 +12,15 @@
  * to.
  */
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
-import { Brain, GraduationCap, Pencil, Trash2, Check, X, Users } from 'lucide-react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { Pencil, Trash2, Check, X, Users } from 'lucide-react-native';
 import type { CompassMemory, CompassMemoryScope } from '../../services/compass.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { avatar, radius, space } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { SettingsButton, SettingsDivider, SettingsNote, TextField } from '../settings/SettingsUI.tsx';
+import { RowsWaiting } from './CompassPage.tsx';
+import { Pill } from './compassLook.tsx';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
 const SCOPE_LABELS: Record<string, string> = {
   long_term: 'Long-term preference',
@@ -46,6 +51,8 @@ export interface CompassCircleOption {
 }
 
 export interface CompassRemembersProps {
+  /** The page says "Compass Remembers" above it already. */
+  titled?: boolean;
   memories:  CompassMemory[];
   loading?:  boolean;
   teaching?: boolean;
@@ -70,7 +77,7 @@ export interface CompassRemembersProps {
 }
 
 export function CompassRemembers({
-  memories, loading, teaching, writing, scope, onScopeChange, circles, circleError, onRetryCircles,
+  titled, memories, loading, teaching, writing, scope, onScopeChange, circles, circleError, onRetryCircles,
   reviewRequired, onReview, teachConfirmation, loadError, onRetry, onTeach, onEdit, onForget,
 }: CompassRemembersProps) {
   const [teachText, setTeachTextState] = useState('');
@@ -153,267 +160,242 @@ export function CompassRemembers({
   }
 
   return (
-    <View style={{ gap: space.md }}>
+    <View style={styles.page}>
       {/* Teach My Compass */}
-      <View style={styles.teachCard} testID="teach-my-compass">
-        <View style={styles.head}>
-          <GraduationCap size={16} color={color.signal} />
-          <Text style={styles.headText}>Teach My Compass</Text>
-        </View>
-        <Text style={styles.teachHint}>
-          Tell Compass a preference in plain words — it becomes a structured memory you control.
+      <View style={styles.teach} testID="teach-my-compass">
+        <Text accessibilityRole="header" style={styles.heading}>Teach My Compass</Text>
+        <Text style={styles.words}>
+          Tell Compass a preference in plain words. It becomes a structured memory you control.
         </Text>
-        <View style={styles.teachRow}>
-          <TextInput
-            style={styles.teachInput}
-            testID="teach-input"
-            accessibilityLabel="Preference to remember"
-            placeholder={'e.g. "I\u2019m vegetarian" or "I prefer quiet places"'}
-            placeholderTextColor={color.mute}
-            value={teachText}
-            onChangeText={setTeachText}
-            onSubmitEditing={submitTeach}
-            editable={!teaching}
-            returnKeyType="done"
-          />
-          <Pressable
-            style={[styles.teachBtn, blocked && styles.btnDisabled]}
-            testID="teach-submit"
-            disabled={blocked}
-            onPress={submitTeach}
-            accessibilityRole="button"
-            accessibilityLabel="Remember"
-            accessibilityState={{ busy: !!teaching, disabled: blocked }}
-          >
-            {teaching ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={styles.teachBtnText}>Remember</Text>}
-          </Pressable>
-        </View>
-        {teachConfirmation ? (
-          <View style={styles.confirmRow} testID="teach-confirmation">
-            <Check size={13} color={color.signal} />
-            <Text style={styles.confirmText}>{teachConfirmation}</Text>
-          </View>
-        ) : null}
+        <TextField
+          style={styles.teachInput}
+          testID="teach-input"
+          accessibilityLabel="Preference to remember"
+          placeholder={'e.g. "I\u2019m vegetarian"'}
+          value={teachText}
+          onChangeText={setTeachText}
+          onSubmitEditing={submitTeach}
+          editable={!teaching}
+          returnKeyType="done"
+        />
         {circleError ? (
-          <View>
-            <Text accessibilityRole="alert" style={styles.teachHint}>Your circles could not be loaded.</Text>
-            <Pressable onPress={onRetryCircles} accessibilityRole="button" accessibilityLabel="Try loading circles again">
-              <Text style={styles.retry}>Try again</Text>
-            </Pressable>
+          <View style={styles.trouble}>
+            <Text accessibilityRole="alert" style={styles.words}>Your circles could not be loaded.</Text>
+            <SettingsButton small label="Try again" accessibilityLabel="Try loading circles again" onPress={() => onRetryCircles?.()} />
           </View>
         ) : null}
-        {needsTarget ? <Text accessibilityRole="alert" style={styles.teachHint}>Choose who this draft is for before saving.</Text> : null}
+        {needsTarget ? <Text accessibilityRole="alert" style={styles.strongWords}>Choose who this draft is for before saving.</Text> : null}
         {needsTarget || circles?.length ? (
           // One choice: who a new memory is for. Not a list filter.
-          <View style={styles.targetRow} testID="teach-target-row" accessibilityRole="radiogroup">
+          <View style={styles.chips} testID="teach-target-row" accessibilityRole="radiogroup">
             <Text style={styles.targetLabel}>Remember for:</Text>
             <Pressable
-              style={[styles.targetChip, teachTarget === null && styles.targetChipActive]}
+              style={[styles.chip, teachTarget === null && styles.chipOn]}
               testID="teach-target-me"
               onPress={() => setTeachCircleId(null)}
               accessibilityRole="radio"
               accessibilityLabel="Remember for just me"
               disabled={!!teaching}
-              accessibilityState={{ selected: teachTarget === null, disabled: !!teaching }}
+              accessibilityState={{ selected: teachTarget === null, disabled: !!teaching }} {...webState({ selected: teachTarget === null, disabled: !!teaching }, 'radio')}
             >
-              <Text style={[styles.targetChipText, teachTarget === null && styles.targetChipTextActive]}>Just me</Text>
+              <Text style={[styles.chipText, teachTarget === null && styles.chipTextOn]}>Just me</Text>
             </Pressable>
             {circles?.map((c) => (
               <Pressable
                 key={c.ownerId}
-                style={[styles.targetChip, teachTarget === c.ownerId && styles.targetChipActive]}
+                style={[styles.chip, teachTarget === c.ownerId && styles.chipOn]}
                 testID={`teach-target-${c.ownerId}`}
                 onPress={() => setTeachCircleId(c.ownerId)}
                 accessibilityRole="radio"
                 accessibilityLabel={`Remember for ${c.name}`}
                 disabled={!!teaching}
-                accessibilityState={{ selected: teachTarget === c.ownerId, disabled: !!teaching }}
+                accessibilityState={{ selected: teachTarget === c.ownerId, disabled: !!teaching }} {...webState({ selected: teachTarget === c.ownerId, disabled: !!teaching }, 'radio')}
               >
-                <Users size={12} color={teachTarget === c.ownerId ? color.onInk : color.mute} />
-                <Text style={[styles.targetChipText, teachTarget === c.ownerId && styles.targetChipTextActive]}>{c.name}</Text>
+                <Users size={16} strokeWidth={2.2} color={teachTarget === c.ownerId ? brand.paper : brand.ink} />
+                <Text style={[styles.chipText, teachTarget === c.ownerId && styles.chipTextOn]}>{c.name}</Text>
               </Pressable>
             ))}
+          </View>
+        ) : null}
+        <Pill tone="main" large label="Remember" accessibilityLabel="Remember" onPress={submitTeach} busy={!!teaching} disabled={blocked} accessibilityState={{ disabled: blocked, busy: !!teaching }} testID="teach-submit" />
+        {teachConfirmation ? (
+          <View style={styles.confirmRow} testID="teach-confirmation">
+            <Check size={19} strokeWidth={2.6} color={brand.ink} />
+            <Text style={styles.strongWords}>{teachConfirmation}</Text>
           </View>
         ) : null}
       </View>
 
       {/* Memory list */}
-      <View style={styles.head}>
-        <Brain size={16} color={color.signal} />
-        <Text style={styles.headText}>Compass Remembers</Text>
-      </View>
+      <View style={styles.list}>
+        {titled ? null : <Text accessibilityRole="header" style={styles.heading}>Compass Remembers</Text>}
 
-      {onScopeChange ? (
-        // Filters which memories are listed. Never chooses who a new memory is for.
-        <View style={styles.filterRow} testID="scope-filter-row" accessibilityRole="tablist">
-          {SCOPE_FILTERS.map((f) => {
-            const active = (scope ?? null) === f.key;
-            return (
-              <Pressable
-                key={f.key ?? 'all'}
-                style={[styles.filterChip, active && styles.filterChipActive]}
-                testID={`scope-filter-${f.key ?? 'all'}`}
-                onPress={() => onScopeChange(f.key)}
-                accessibilityRole="tab"
-                accessibilityLabel={f.a11yLabel}
-                accessibilityState={{ selected: active }}
-              >
-                <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>{f.label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : null}
+        {onScopeChange ? (
+          // Filters which memories are listed. Never chooses who a new memory is for.
+          <View style={styles.chips} testID="scope-filter-row" accessibilityRole="tablist">
+            {SCOPE_FILTERS.map((f) => {
+              const active = (scope ?? null) === f.key;
+              return (
+                <Pressable
+                  key={f.key ?? 'all'}
+                  style={[styles.chip, active && styles.chipOn]}
+                  testID={`scope-filter-${f.key ?? 'all'}`}
+                  onPress={() => onScopeChange(f.key)}
+                  accessibilityRole="tab"
+                  accessibilityLabel={f.a11yLabel}
+                  accessibilityState={{ selected: active }} {...webState({ selected: active }, 'tab')}
+                >
+                  <Text style={[styles.chipText, active && styles.chipTextOn]}>{f.label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
 
-      {reviewRequired ? (
-        <View>
-          <Text accessibilityRole="alert" style={styles.teachHint}>Check your saved memories before trying again.</Text>
-          <Pressable onPress={onReview} disabled={loading} accessibilityRole="button" accessibilityLabel="Check saved memories">
-            <Text style={styles.retry}>Check saved memories</Text>
-          </Pressable>
-        </View>
-      ) : null}
-      {loading ? (
-        <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.lg }} />
-      ) : loadError ? (
-        <View testID="memories-error" accessibilityRole="alert" style={{ gap: space.sm }}>
-          <Text style={styles.empty}>Your Compass memories could not be loaded.</Text>
-          {onRetry ? (
-            <Pressable onPress={onRetry} accessibilityRole="button" accessibilityLabel="Try loading memories again" hitSlop={8}>
-              <Text style={styles.retry}>Try again</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : memories.length === 0 ? (
-        <Text style={styles.empty} testID="memories-empty">
-          {(scope ?? null) !== null
-            ? 'Nothing remembered in this scope yet.'
-            : 'Nothing remembered yet. Teach Compass above, or just chat — durable preferences are distilled automatically.'}
-        </Text>
-      ) : (
-        memories.map((m, i) => (
-          <View key={m.id} style={styles.memCard} testID={`memory-${m.id}`}>
-            <Text style={styles.memMeta}>
-              {scopeMetaLabel(m).toUpperCase()}
-              {m.category && m.category !== 'general' ? ` · ${m.category.toUpperCase()}` : ''}
-            </Text>
-            {editingId === m.id ? (
-              <View style={{ gap: space.sm }}>
-                <Text style={styles.memContent}>{m.content}</Text>
-                <View style={styles.editRow}>
-                  <TextInput
-                    style={styles.editInput}
-                    testID={`edit-input-${m.id}`}
-                    value={editText}
-                    onChangeText={setEditText}
-                    editable={!writing}
-                    autoFocus
-                    multiline
-                    accessibilityLabel="Memory text"
-                  />
-                  {/* Names carry no memory text or id. The slop stays inside half the
-                      gap to the neighbouring control, so no tap lands on the wrong one;
-                      Save is 8 points wider than the icon button to reach 44. */}
-                  <Pressable
-                    style={styles.saveBtn}
-                    testID={`edit-save-${m.id}`}
-                    onPress={submitEdit}
-                    hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Save changes"
-                    disabled={locked || !editText.trim()}
-                    accessibilityState={{ disabled: locked || !editText.trim(), busy: writing?.action === 'edit' && writing.id === m.id }}
-                  >
-                    <Check size={16} color={color.signal} />
-                  </Pressable>
-                  <Pressable
-                    style={styles.iconBtn}
-                    testID={`edit-cancel-${m.id}`}
-                    onPress={() => setEditing(null)}
-                    disabled={!!writing}
-                    hitSlop={{ top: 8, bottom: 8, left: 4, right: 12 }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Cancel editing"
-                  >
-                    <X size={16} color={color.mute} />
-                  </Pressable>
+        {reviewRequired ? (
+          <View style={styles.trouble}>
+            <SettingsNote alert tone="on">Check your saved memories before trying again.</SettingsNote>
+            <SettingsButton small tone="ink" label="Check saved memories" disabled={loading} onPress={() => onReview?.()} />
+          </View>
+        ) : null}
+        <View style={styles.panel}>
+          {loading ? (
+            <RowsWaiting label="Loading your memories" />
+          ) : loadError ? (
+            <View testID="memories-error" accessibilityRole="alert" style={styles.message}>
+              <Text style={styles.strongWords}>Your Compass memories could not be loaded.</Text>
+              {onRetry ? <SettingsButton small tone="ink" label="Try again" accessibilityLabel="Try loading memories again" onPress={onRetry} /> : null}
+            </View>
+          ) : memories.length === 0 ? (
+            <View style={styles.message}>
+              <Text style={styles.strongWords} testID="memories-empty">
+                {(scope ?? null) !== null
+                  ? 'Nothing remembered in this scope yet.'
+                  : 'Nothing remembered yet. Teach Compass above, or just chat: durable preferences are distilled automatically.'}
+              </Text>
+            </View>
+          ) : (
+            memories.map((m, i) => (
+              <View key={m.id} testID={`memory-${m.id}`}>
+                {i ? <SettingsDivider /> : null}
+                <View style={styles.memory}>
+                  <View style={styles.memoryRow}>
+                    <View style={styles.memoryWords}>
+                      <Text style={styles.memoryText}>{m.content}</Text>
+                      <Text style={styles.memoryNote}>
+                        {scopeMetaLabel(m)}
+                        {m.category && m.category !== 'general' ? ` · ${m.category.replace(/_/g, ' ')}` : ''}
+                      </Text>
+                      <Text style={styles.memoryNote}>{writing?.id === m.id
+                        ? writing.action === 'edit' ? 'Saving changes…' : 'Forgetting…'
+                        : SOURCE_LABELS[m.source] ?? m.source}</Text>
+                    </View>
+                    {/* Names carry no memory text or id. */}
+                    {editingId !== m.id ? (
+                      <View style={styles.memoryActions}>
+                        <Pressable
+                          style={({ pressed }) => [styles.round, locked && styles.off, pressed && styles.pressed]}
+                          testID={`memory-edit-${m.id}`}
+                          onPress={() => startEdit(m)}
+                          disabled={locked}
+                          accessibilityState={{ disabled: locked }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Edit memory ${i + 1} of ${memories.length}`}
+                        >
+                          <Pencil size={18} strokeWidth={2.2} color={brand.ink} />
+                        </Pressable>
+                        <Pressable
+                          style={({ pressed }) => [styles.round, locked && styles.off, pressed && styles.pressed]}
+                          testID={`memory-forget-${m.id}`}
+                          onPress={() => onForget(m.id)}
+                          disabled={locked}
+                          accessibilityState={{ disabled: locked, busy: writing?.action === 'forget' && writing.id === m.id }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Forget memory ${i + 1} of ${memories.length}`}
+                        >
+                          <Trash2 size={18} strokeWidth={2.2} color={brand.ink} />
+                        </Pressable>
+                      </View>
+                    ) : null}
+                  </View>
+                  {editingId === m.id ? (
+                    <View style={styles.edit}>
+                      <TextField
+                        testID={`edit-input-${m.id}`}
+                        value={editText}
+                        onChangeText={setEditText}
+                        editable={!writing}
+                        autoFocus
+                        multiline
+                        accessibilityLabel="Memory text"
+                      />
+                      <View style={styles.editRow}>
+                        <Pressable
+                          style={({ pressed }) => [styles.save, (locked || !editText.trim()) && styles.saveOff, pressed && styles.pressed]}
+                          testID={`edit-save-${m.id}`}
+                          onPress={submitEdit}
+                          accessibilityRole="button"
+                          accessibilityLabel="Save changes"
+                          disabled={locked || !editText.trim()}
+                          accessibilityState={{ disabled: locked || !editText.trim(), busy: writing?.action === 'edit' && writing.id === m.id }}
+                        >
+                          <Text style={[styles.saveText, (locked || !editText.trim()) && styles.saveOffText]}>Save changes</Text>
+                        </Pressable>
+                        <Pressable
+                          style={({ pressed }) => [styles.round, styles.cancel, !!writing && styles.off, pressed && styles.pressed]}
+                          testID={`edit-cancel-${m.id}`}
+                          onPress={() => setEditing(null)}
+                          disabled={!!writing}
+                          accessibilityRole="button"
+                          accessibilityLabel="Cancel editing"
+                        >
+                          <X size={20} strokeWidth={2.3} color={brand.ink} />
+                        </Pressable>
+                      </View>
+                    </View>
+                  ) : null}
                 </View>
               </View>
-            ) : (
-              <Text style={styles.memContent}>{m.content}</Text>
-            )}
-            <View style={styles.memFoot}>
-              <Text style={styles.memSource}>{writing?.id === m.id
-                ? writing.action === 'edit' ? 'Saving changes…' : 'Forgetting…'
-                : SOURCE_LABELS[m.source] ?? m.source}</Text>
-              {editingId !== m.id ? (
-                <View style={{ flexDirection: 'row', gap: space.sm }}>
-                  <Pressable
-                    style={styles.iconBtn}
-                    testID={`memory-edit-${m.id}`}
-                    onPress={() => startEdit(m)}
-                    disabled={locked}
-                    accessibilityState={{ disabled: locked }}
-                    hitSlop={{ top: 9, bottom: 9, left: 13, right: 4 }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Edit memory ${i + 1} of ${memories.length}`}
-                  >
-                    <Pencil size={15} color={color.mute} />
-                  </Pressable>
-                  <Pressable
-                    style={styles.iconBtn}
-                    testID={`memory-forget-${m.id}`}
-                    onPress={() => onForget(m.id)}
-                    disabled={locked}
-                    accessibilityState={{ disabled: locked, busy: writing?.action === 'forget' && writing.id === m.id }}
-                    hitSlop={{ top: 9, bottom: 9, left: 4, right: 13 }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Forget memory ${i + 1} of ${memories.length}`}
-                  >
-                    <Trash2 size={15} color={color.mute} />
-                  </Pressable>
-                </View>
-              ) : null}
-            </View>
-          </View>
-        ))
-      )}
+            ))
+          )}
+        </View>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  head:         { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  headText:     { ...t.heading, color: color.ink },
-  teachCard:    { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.lg, padding: space.lg, gap: space.sm },
-  teachHint:    { ...t.small, color: color.mute },
-  teachRow:     { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
-  teachInput:   { flex: 1, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paper, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm },
-  teachBtn:     { paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: color.signal },
-  teachBtnText: { ...t.small, fontWeight: '700', color: color.onInk },
-  btnDisabled:  { opacity: 0.45 },
-  confirmRow:   { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  confirmText:  { ...t.small, color: color.signal, fontWeight: '700' },
-  targetRow:    { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
-  targetLabel:  { ...t.stamp, color: color.mute },
-  targetChip:   { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.sm, paddingVertical: 5, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper },
-  targetChipActive:     { backgroundColor: color.signal, borderColor: color.signal },
-  targetChipText:       { ...t.small, color: color.mute },
-  targetChipTextActive: { color: color.onInk, fontWeight: '700' },
-  filterRow:    { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  filterChip:   { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  filterChipActive:     { backgroundColor: color.signal, borderColor: color.signal },
-  filterChipText:       { ...t.small, color: color.mute },
-  filterChipTextActive: { color: color.onInk, fontWeight: '700' },
-  empty:        { ...t.small, color: color.mute, lineHeight: 19 },
-  retry:        { ...t.small, color: color.signal, fontWeight: '600' },
-  memCard:      { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, gap: 6 },
-  memMeta:      { ...t.stamp, fontFamily: 'Courier', color: color.signal },
-  memContent:   { ...t.body, color: color.ink },
-  memFoot:      { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  memSource:    { ...t.stamp, color: color.mute },
-  editRow:      { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  editInput:    { flex: 1, ...t.body, color: color.ink, backgroundColor: color.paper, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm },
-  iconBtn:      { padding: 6 },
-  saveBtn:      { paddingVertical: 6, paddingHorizontal: 10 },
+  page: { gap: space.xxxl },
+  heading: { ...voice.section, color: brand.ink },
+  words: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.secondary },
+  strongWords: { flexShrink: 1, fontSize: 17, lineHeight: 24, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
+  teach: { gap: space.md },
+  teachInput: { minHeight: 58 },
+  trouble: { gap: space.md, alignItems: 'flex-start' },
+  confirmRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  targetLabel: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, width: '100%' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44, maxWidth: '100%', paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: brand.soft },
+  chipOn: { backgroundColor: brand.ink },
+  chipText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, flexShrink: 1 },
+  chipTextOn: { color: brand.paper },
+  list: { gap: space.lg },
+  panel: { backgroundColor: brand.soft, borderRadius: corner.tile, overflow: 'hidden' },
+  message: { padding: space.xl, gap: space.lg, alignItems: 'flex-start' },
+  memory: { paddingLeft: space.lg, paddingRight: space.md, paddingVertical: space.lg, gap: space.md },
+  memoryRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
+  memoryWords: { flex: 1, gap: 2 },
+  memoryText: { fontSize: 19, lineHeight: 25, fontWeight: '700', letterSpacing: -0.45, color: brand.ink, marginBottom: 2 },
+  memoryNote: { fontSize: 15, lineHeight: 20, letterSpacing: -0.15, color: brand.secondary },
+  memoryActions: { flexDirection: 'row', gap: space.sm },
+  round: { width: avatar.s44, height: avatar.s44, borderRadius: radius.pill, backgroundColor: brand.paper, alignItems: 'center', justifyContent: 'center' },
+  cancel: { width: avatar.s48, height: avatar.s48 },
+  off: { opacity: 0.45 },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.95 }] },
+  edit: { gap: space.md, paddingRight: space.xs },
+  editRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  save: { alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill, backgroundColor: brand.ink, paddingVertical: 14, paddingHorizontal: 22 },
+  saveOff: { backgroundColor: brand.line },
+  saveOffText: { color: brand.secondary },
+  saveText: { fontSize: 16, lineHeight: 20, fontWeight: '700', letterSpacing: -0.3, color: brand.paper },
 });

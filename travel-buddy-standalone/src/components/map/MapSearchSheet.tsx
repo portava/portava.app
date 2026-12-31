@@ -26,11 +26,15 @@ import {
   ScrollView,
   ActivityIndicator,
   StyleSheet,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MapPin, Search as SearchIcon, X as XIcon } from 'lucide-react-native';
+import { Bookmark, CalendarDays, CircleAlert, Hash, Landmark, MapPin, Plane, Search as SearchIcon, Shapes, Sparkles, User, Users, X as XIcon, type LucideIcon } from 'lucide-react-native';
 import { mapChrome } from '../../theme/mapChrome.ts';
-import { space, radius, type as t } from '../../theme/tokens.ts';
+import { avatar, space, radius } from '../../theme/tokens.ts';
+import { displayWidth } from '../../theme/brand.ts';
+import { TiltHeading } from '../ui/TiltHeading.tsx';
+import { mapInk, mapLook } from './mapLook.ts'; import { MapSheetLabel, MapSheetMessage, mapSheet } from './MapSheetParts.tsx';
 import { postSearchSignal } from '../../services/discovery.ts';
 import { requestMapSearchPage } from '../../platform/input-assistance/services/inputAssistance.ts';
 import { createInputRequestScheduler, type InputRequest } from '../../platform/input-assistance/services/inputRequestScheduler.ts';
@@ -89,7 +93,7 @@ interface SearchNotice {
 }
 
 const NOTICE_ALL_REFUSED =
-  'Search couldn’t be run just now. This is not an empty result — try again in a moment.';
+  'Search couldn’t be run just now. This is not an empty result. Try again in a moment.';
 const NOTICE_PARTIAL = SEARCH_PARTIAL_NOTICE; // census-discovery §80: the ratified wording's one home
 const NOTICE_SAVED_REFUSED =
   'Your saved items couldn’t be read, so they are missing from these results.';
@@ -108,6 +112,11 @@ const NOTICE_SAVED_REFUSED =
  */
 const NOTICE_SAVED_PARTIAL =
   'Some of your saved items couldn’t be loaded, so this list may be missing a few.';
+
+/** The sign of each kind of result. */
+const RESULT_SIGN: Record<MapSearchResult['type'], LucideIcon> = {
+  place: Landmark, event: CalendarDays, trip: Plane, user: User, buddy: Users, hidden_gem: Sparkles, area: Shapes, hashtag: Hash, saved: Bookmark,
+};
 
 /** Join the lane notices into one line, dropping the absent ones. */
 function noticeFor(
@@ -149,7 +158,7 @@ export function MapSearchSheet({
   city,
   onSelect,
 }: MapSearchSheetProps) {
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(), { width, fontScale } = useWindowDimensions();
   const accountEpoch = useInputAccountEpoch();
   const renderedEpoch = useRef(accountEpoch);
   const scopeCurrent = renderedEpoch.current === accountEpoch;
@@ -275,34 +284,45 @@ export function MapSearchSheet({
 
   if (!visible) return null;
 
+  // The city's name on one line, whatever its length and the size of the text.
+  const startSize = Math.round(Math.min(56, Math.max(28, (Math.min(width, 560) - 60) / Math.max(5, displayWidth(city || 'map')))) / Math.max(1, fontScale / 1.1));
+
   return (
     <View style={[styles.sheet, { paddingTop: insets.top + space.sm }]}>
       <View style={styles.searchRow}>
-        <SearchIcon size={16} color={mapChrome.textOnDarkMute} />
+        <SearchIcon size={20} color={mapInk.words} strokeWidth={2.4} />
         <TextInput
           style={styles.input}
           value={query}
           onChangeText={setQuery}
           placeholder="Places, events, people, areas, #tags"
-          placeholderTextColor={mapChrome.textOnDarkFaint}
+          placeholderTextColor={mapInk.quiet}
           autoFocus
           returnKeyType="search"
           onSubmitEditing={() => scheduleSearch(0)}
           accessibilityLabel="Search the map"
         />
-        {loading ? <ActivityIndicator size="small" color={mapChrome.textOnDarkMute} /> : null}
+        {loading ? <ActivityIndicator size="small" color={mapInk.words} /> : null}
         <Pressable
+          style={({ pressed }) => [styles.close, pressed && mapLook.pressed]}
           onPress={onClose}
-          hitSlop={{ top: 13, bottom: 13, left: 8, right: 18 }}
+          hitSlop={{ top: 8, bottom: 8, right: 8 }}
           accessibilityRole="button"
           accessibilityLabel="Close search"
         >
-          <XIcon size={18} color={mapChrome.textOnDarkMute} />
+          <XIcon size={20} color={mapInk.words} strokeWidth={2.4} />
         </Pressable>
       </View>
 
-      <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
-        {scopeCurrent && error ? <Text style={styles.note}>{errorCopy(error, 'The search did not work. Please try again.')}</Text> : null}
+      <ScrollView style={styles.list} contentContainerStyle={{ paddingBottom: insets.bottom + 24 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        {/* Nothing asked yet: where it looks, and for what. */}
+        {!query.trim() && !loading && !groups.length && !error && !notice ? (
+          <View style={styles.start}>
+            <TiltHeading lead={city ? 'Find it in' : 'Find it on the'} accent={city || 'map'} size={startSize} color={mapInk.words} />
+            <Text style={mapSheet.text}>Places, events, people, areas and #tags.</Text>
+          </View>
+        ) : null}
+        {scopeCurrent && error ? <MapSheetMessage style={styles.message} failed icon={CircleAlert} title={errorCopy(error, 'The search did not work. Please try again.')} /> : null}
 
         {scopeCurrent && !error && notice ? (
           <Text style={styles.note} accessibilityLabel={notice.text}>
@@ -318,26 +338,27 @@ export function MapSearchSheet({
         !notice?.nothingServed && !tooShort &&
         query.trim().length >= MIN_QUERY_LENGTH &&
         groups.length === 0 ? (
-          <Text style={styles.note}>Nothing matched “{query.trim()}”.</Text>
+          <MapSheetMessage style={styles.message} icon={SearchIcon} title={`Nothing matched “${query.trim()}”.`} />
         ) : null}
 
         {groups.map((group) => (
           <View key={group.type} style={styles.group}>
-            <Text style={styles.groupLabel}>{group.label.toUpperCase()}</Text>
+            <MapSheetLabel style={styles.groupLabel}>{group.label}</MapSheetLabel>
             {group.results.map((r) => {
-              const geographic = isGeographic(r);
+              const geographic = isGeographic(r), Sign = RESULT_SIGN[r.type] ?? MapPin;
               return (
                 <Pressable
                   key={`${r.type}:${r.id}`}
-                  style={styles.row}
+                  style={({ pressed }) => [styles.row, pressed && mapLook.pressed]}
                   onPress={() => { if (currentDiscoveryScope().epoch === accountEpoch) onSelect(r, frameFor(r)); }}
                   accessibilityRole="button"
                   accessibilityLabel={
                     geographic ? `${r.title}, show on map` : `${r.title}, open details`
                   } accessibilityValue={spokenValue(r.subtitle)}
                 >
+                  <View style={styles.sign}><Sign size={20} color={mapInk.words} strokeWidth={2.2} /></View>
                   <View style={styles.rowText}>
-                    <Text style={styles.rowTitle} numberOfLines={1}>
+                    <Text style={styles.rowTitle} numberOfLines={2}>
                       {r.title}
                     </Text>
                     {r.subtitle ? (
@@ -350,7 +371,7 @@ export function MapSearchSheet({
                       camera. Its absence is not a missing icon — it means the
                       result has no geometry and tapping will navigate instead. */}
                   {geographic ? (
-                    <MapPin size={14} color={mapChrome.textOnDarkMute} />
+                    <MapPin size={19} color={mapInk.accent} strokeWidth={2.3} />
                   ) : null}
                 </Pressable>
               );
@@ -366,46 +387,41 @@ const styles = StyleSheet.create({
   sheet: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: mapChrome.surface,
-    paddingHorizontal: space.md,
+    paddingHorizontal: 12,
     zIndex: 40,
   },
+  // Where the field of the map stands, and as large as that.
   searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.md,
+    gap: 10,
+    minHeight: 52,
+    paddingLeft: 17,
+    paddingRight: 6,
+    borderRadius: radius.pill,
     backgroundColor: mapChrome.surfaceInset,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: mapChrome.hairline,
   },
   input: {
     flex: 1,
-    minHeight: 40,
-    color: mapChrome.textOnDark,
-    ...t.body, lineHeight: undefined,
+    minWidth: 0,
+    minHeight: 50,
+    color: mapInk.words,
+    fontSize: 17,
+    fontWeight: '600',
+    letterSpacing: -0.35,
   },
-  list: { marginTop: space.md },
-  group: { marginBottom: space.lg },
-  groupLabel: {
-    ...t.small,
-    color: mapChrome.textOnDarkMute,
-    letterSpacing: 0.8,
-    marginBottom: space.sm,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: mapChrome.hairlineFaint,
-  },
+  close: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, backgroundColor: '#323B45', alignItems: 'center', justifyContent: 'center' },
+  list: { marginTop: 6 },
+  start: { paddingHorizontal: 8, paddingTop: 34, gap: 10 },
+  message: { paddingHorizontal: 8, paddingTop: 30 },
+  group: { marginBottom: 6 },
+  groupLabel: { paddingHorizontal: 8, paddingBottom: 2 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 13, minHeight: 64, paddingHorizontal: 8, paddingVertical: 8 },
+  sign: { width: avatar.s46, height: avatar.s46, borderRadius: 16, backgroundColor: mapChrome.surfaceInset, alignItems: 'center', justifyContent: 'center' },
   rowText: { flex: 1 },
-  rowTitle: { ...t.body, color: mapChrome.textOnDark },
-  rowSubtitle: { ...t.small, color: mapChrome.textOnDarkMute },
-  note: { ...t.body, color: mapChrome.textOnDarkMute, marginTop: space.md },
+  rowTitle: { fontSize: 17, lineHeight: 21, fontWeight: '700', letterSpacing: -0.4, color: mapInk.words },
+  rowSubtitle: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: mapInk.quiet },
+  note: { ...mapSheet.text, fontWeight: '600', color: mapInk.words, marginTop: 14, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 18, backgroundColor: mapChrome.surfaceRaised, overflow: 'hidden' },
 });
 
 export default MapSearchSheet;

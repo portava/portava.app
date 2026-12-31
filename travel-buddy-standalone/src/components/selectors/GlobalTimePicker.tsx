@@ -15,12 +15,14 @@
  */
 import React, { useState, useEffect } from 'react'; import { useKeyboardAway } from '../../hooks/useKeyboardAway.ts';
 import {
-  View, Text, Pressable, StyleSheet, ScrollView, Platform,
+  View, Text, Pressable, StyleSheet, ScrollView, Platform, useWindowDimensions,
 } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
-import { X, Clock } from 'lucide-react-native';
+import { Clock } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { space, maxTextScale } from '../../theme/tokens.ts';
+import { brand, displayText } from '../../theme/brand.ts';
+import { SheetHead, WEB_FACE, choice, sheet } from '../ui/formKit.tsx';
 import { fromHHmm, toHHmm, formatDisplayTime } from '../../lib/dateTime/formatters.ts';
 
 export interface TimePreset {
@@ -51,7 +53,7 @@ interface Props {
 export function GlobalTimePicker({
   visible, value, onChange, onClose, title, presets, allowClear = false,
 }: Props) {
-  'use no memo'; const insets = useSafeAreaInsets();
+  'use no memo'; const insets = useSafeAreaInsets(), { fontScale } = useWindowDimensions();
   const list = presets ?? DEFAULT_PRESETS;
 
   const [showNative, setShowNative] = useState(false);
@@ -116,67 +118,47 @@ export function GlobalTimePicker({
     ? (() => { const d = fromHHmm(pendingValue); return d ? formatDisplayTime(d) : pendingValue; })()
     : null;
 
+  /** One time to pick: the clock in large digits, and what people call that hour under it. */
+  const tile = (key: string, words: string, clock: string | undefined, onPress: () => void, chosen?: boolean) => (
+    <Pressable key={key} accessibilityRole="button" accessibilityState={chosen === undefined ? undefined : { selected: chosen }} aria-pressed={chosen}
+      style={({ pressed }) => [choice.tile, s.tile, fontScale > 1.15 && s.half, chosen && choice.on, pressed && choice.pressed]} onPress={onPress}>
+      {/* On one line: "12:00 PM" is the widest of them, and a tile is a third of a phone. */}
+      {clock ? <Text style={[s.clock, chosen && choice.textOn]} maxFontSizeMultiplier={maxTextScale.tight} numberOfLines={1} adjustsFontSizeToFit>{clock.replace(' ', '\u00A0')}</Text> : null}
+      <Text style={[clock ? s.words : s.clock, chosen && (clock ? choice.smallOn : choice.textOn)]} maxFontSizeMultiplier={maxTextScale.control}>{words}</Text>
+    </Pressable>
+  );
+
   return (
     <Modal visible={shown} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <View style={s.overlay}>
-        <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
-        <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
-          <View style={s.header}>
-            <Text style={s.title}>{title ?? 'Select Time'}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close time picker" onPress={onClose} style={s.closeBtn} hitSlop={12}>
-              <X size={18} color={color.mute} />
-            </Pressable>
-          </View>
+      <View style={sheet.room}>
+        <Pressable accessible={false} style={sheet.shade} onPress={onClose} />
+        <View style={[sheet.body, s.sheet, { paddingBottom: insets.bottom + 16 }]}>
+          <SheetHead title={title ?? 'Select Time'} onClose={onClose} closeLabel="Close time picker" />
 
-          {selectedLabel && (
-            <View style={s.currentRow}>
-              <Clock size={14} color={color.signal} />
-              <Text style={s.currentText}>{selectedLabel}</Text>
-            </View>
+          {selectedLabel && !showNative && (
+            <Text style={s.current} accessibilityLiveRegion="polite" maxFontSizeMultiplier={maxTextScale.tight}>{selectedLabel}</Text>
           )}
 
           <ScrollView style={s.scroll} contentContainerStyle={s.list} showsVerticalScrollIndicator={false}>
-            {/* Now */}
-            <Pressable accessibilityRole="button" style={s.row} onPress={pickNow}>
-              <Text style={s.rowLabel}>Now</Text>
-              <Text style={s.rowSub}>{formatDisplayTime(new Date())}</Text>
+            {tile('now', 'Now', formatDisplayTime(new Date()), pickNow)}
+            {list.map((p) => tile(p.value, p.label, p.sub, () => pickPreset(p), pendingValue === p.value))}
+            <Pressable accessibilityRole="button" style={({ pressed }) => [choice.tile, s.wide, showNative && s.open, pressed && choice.pressed]} onPress={openCustom}>
+              <Clock size={24} color={brand.ink} strokeWidth={2.2} />
+              <View style={{ flex: 1 }}>
+                <Text style={choice.text}>Custom…</Text>
+                <Text style={s.words}>Choose any time</Text>
+              </View>
             </Pressable>
-
-            {/* Presets */}
-            {list.map((p) => (
-              <Pressable accessibilityRole="button" accessibilityState={{ selected: pendingValue === p.value }}
-                key={p.value}
-                style={[s.row, pendingValue === p.value && s.rowSelected]}
-                onPress={() => pickPreset(p)}
-              >
-                <Text style={[s.rowLabel, pendingValue === p.value && s.rowLabelSelected]}>
-                  {p.label}
-                </Text>
-                {p.sub && (
-                  <Text style={[s.rowSub, pendingValue === p.value && s.rowSubSelected]}>
-                    {p.sub}
-                  </Text>
-                )}
-              </Pressable>
-            ))}
-
-            {/* Custom */}
-            <Pressable accessibilityRole="button" style={s.row} onPress={openCustom}>
-              <Text style={s.rowLabel}>Custom…</Text>
-              <Text style={s.rowSub}>Choose any time</Text>
-            </Pressable>
-
-            {/* Clear */}
             {allowClear && (
-              <Pressable accessibilityRole="button" style={s.row} onPress={() => { onChange(null); onClose(); }}>
-                <Text style={[s.rowLabel, { color: color.mute }]}>No time</Text>
+              <Pressable accessibilityRole="button" style={({ pressed }) => [sheet.second, s.none, pressed && choice.pressed]} onPress={() => { onChange(null); onClose(); }}>
+                <Text style={sheet.secondText}>No time</Text>
               </Pressable>
             )}
           </ScrollView>
 
           {/* Web fallback: browser-native time input for custom */}
           {showNative && Platform.OS === 'web' && (
-            <View style={s.webPickerRow}>
+            <View style={s.custom}>
               <input
                 type="time"
                 value={toHHmm(nativeDate)}
@@ -189,15 +171,15 @@ export function GlobalTimePicker({
                 style={webInputStyle}
                 aria-label="Select time"
               />
-              <Pressable accessibilityRole="button" style={s.doneBtn} onPress={confirmCustom}>
-                <Text style={s.doneBtnText}>Done</Text>
+              <Pressable accessibilityRole="button" style={({ pressed }) => [sheet.main, pressed && choice.pressed]} onPress={confirmCustom}>
+                <Text style={sheet.mainText}>Done</Text>
               </Pressable>
             </View>
           )}
 
           {/* Native time picker for custom */}
           {showNative && Platform.OS !== 'web' && (
-            <>
+            <View style={s.custom}>
               <DateTimePicker
                 mode="time"
                 value={nativeDate}
@@ -205,11 +187,11 @@ export function GlobalTimePicker({
                 onChange={handleNativeChange}
               />
               {Platform.OS === 'ios' && (
-                <Pressable accessibilityRole="button" style={s.doneBtn} onPress={confirmCustom}>
-                  <Text style={s.doneBtnText}>Done</Text>
+                <Pressable accessibilityRole="button" style={({ pressed }) => [sheet.main, pressed && choice.pressed]} onPress={confirmCustom}>
+                  <Text style={sheet.mainText}>Done</Text>
                 </Pressable>
               )}
-            </>
+            </View>
           )}
         </View>
       </View>
@@ -218,58 +200,36 @@ export function GlobalTimePicker({
 }
 
 const webInputStyle: React.CSSProperties = {
-  flex: 1,
-  border: `1px solid ${color.haze}`,
-  borderRadius: radius.md,
-  background: color.paper,
-  fontSize: 15,
-  fontFamily: 'inherit',
-  color: color.ink,
-  padding: '8px 12px',
+  width: '100%',
+  boxSizing: 'border-box',
+  border: `2px solid ${brand.ink}`,
+  borderRadius: 20,
+  outline: 'none',
+  background: brand.paper,
+  accentColor: brand.ink,
+  fontFamily: WEB_FACE,
+  fontSize: 44,
+  fontWeight: 900,
+  letterSpacing: -1.6,
+  color: brand.ink,
+  padding: '10px 18px',
   minWidth: 0,
 };
 
 const s = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(17,17,15,0.5)' },
-  sheet: {
-    backgroundColor: color.paper,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    paddingTop: space.md,
-    maxHeight: '75%',
-  },
-  header: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: space.xl, paddingBottom: space.md,
-  },
-  title: { ...t.heading, color: color.ink, flex: 1 },
-  closeBtn: { padding: 4 },
-  currentRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    paddingHorizontal: space.xl, paddingBottom: space.md,
-  },
-  currentText: { ...t.bodyStrong, color: color.signal },
+  sheet: { maxHeight: '88%' },
+  current: { ...displayText(56), color: brand.ink, paddingHorizontal: 20, paddingBottom: space.lg, fontVariant: ['tabular-nums'] },
   // Content-sized, shrinking only past the sheet's maxHeight. `flex: 1` (basis 0) inside this content-sized sheet laid
   // out to 0pt on iOS: the sheet opened as a bare title with no presets and no "Custom…" — no time could be picked.
   scroll: { flexGrow: 0, flexShrink: 1 },
-  list: { paddingHorizontal: space.xl, paddingBottom: space.lg },
-  row: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze,
-  },
-  rowSelected: { backgroundColor: `${color.signal}10` },
-  rowLabel: { ...t.body, color: color.ink, fontWeight: '600' },
-  rowLabelSelected: { color: color.signal },
-  rowSub: { ...t.small, color: color.mute },
-  rowSubSelected: { color: color.signal },
-  webPickerRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    paddingHorizontal: space.xl, paddingVertical: space.md,
-  },
-  doneBtn: {
-    alignItems: 'flex-end', paddingHorizontal: space.xl, paddingVertical: space.md,
-  },
-  doneBtnText: { ...t.bodyStrong, color: color.signal, fontWeight: '700' },
+  list: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: 20, paddingBottom: space.sm },
+  tile: { flexGrow: 1, flexBasis: '30%', minWidth: 98, paddingHorizontal: 11 },
+  // With larger text "Afternoon" is wider than a third of a phone, and was broken inside the word.
+  half: { flexBasis: '45%' },
+  clock: { fontSize: 19, lineHeight: 25, fontWeight: '800', letterSpacing: -0.9, color: brand.ink, fontVariant: ['tabular-nums'] },
+  words: { ...choice.small },
+  wide: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: space.md, width: '100%', minHeight: 64 },
+  open: { backgroundColor: brand.tint },
+  none: { width: '100%' },
+  custom: { paddingHorizontal: 20, paddingTop: space.md, gap: space.md },
 });

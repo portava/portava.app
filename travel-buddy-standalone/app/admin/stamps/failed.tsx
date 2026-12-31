@@ -5,31 +5,22 @@
  * (resets status → queued, attempts → 0, auto-requeue counter → 0).
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Alert, FlatList, RefreshControl, Text } from 'react-native';
 import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
-import { ArrowLeft, RefreshCw, TriangleAlert, XCircle } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Eraser, ImageOff, RefreshCw } from 'lucide-react-native';
+import { AdminActions, AdminButton, AdminEmpty, AdminError, AdminFacts, AdminLoading, AdminNotice, AdminPage, AdminRecord, StatusWord, adminLook, inWords } from '../../../src/components/admin/AdminKit';
+import { brand } from '../../../src/theme/brand';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
-import { color, space, radius, type as t } from '../../../src/theme/tokens'; import { staffErrorCopy } from '../../../src/lib/errorCopy';
+import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
+import { staffErrorCopy } from '../../../src/lib/errorCopy';
 import {
   getAdminStampQueue,
   requeueFailedJob,
   clearCleanupError,
   type GenerationQueueJob,
-} from '../../../src/services/adminStamps';
+} from '../../../src/services/adminStamps'; import { dayTime } from '../../../src/lib/dateTime/dayTime.ts';
 
 export default function FailedJobsScreen() {
-  const insets = useSafeAreaInsets();
   useRequireAdmin();
 
   const [jobs, setJobs]             = useState<GenerationQueueJob[]>([]);
@@ -73,7 +64,7 @@ export default function FailedJobsScreen() {
                 )
               );
             } else {
-              Alert.alert('Error', staffErrorCopy((res as any).error, 'Failed to clear cleanup error'));
+              Alert.alert('There was a problem', staffErrorCopy((res as any).error, 'Failed to clear cleanup error'));
             }
           },
         },
@@ -97,7 +88,7 @@ export default function FailedJobsScreen() {
             if (res.ok) {
               setJobs((prev) => prev.filter((j) => j.id !== job.id));
             } else {
-              Alert.alert('Error', staffErrorCopy((res as any).error, 'Failed to re-queue job'));
+              Alert.alert('There was a problem', staffErrorCopy((res as any).error, 'Failed to re-queue job'));
             }
           },
         },
@@ -109,138 +100,57 @@ export default function FailedJobsScreen() {
     const cat = item.universal_stamp_catalog;
     const isPermanent = item.status === 'permanently_failed';
     return (
-      <View style={styles.row}>
-        <View style={styles.rowMeta}>
-          <View style={styles.rowNameLine}>
-            <Text style={styles.rowName} numberOfLines={1}>
-              {cat?.display_name ?? item.catalog_id}
-            </Text>
-            {isPermanent ? (
-              <View style={styles.permBadge}>
-                <Text style={styles.permBadgeText}>Permanently failed</Text>
-              </View>
-            ) : null}
-          </View>
-          {cat ? (
-            <Text style={styles.rowSub}>{cat.stamp_type} · {cat.country_code}</Text>
-          ) : null}
-          <Text style={styles.rowSub}>
-            {item.attempts}/{item.max_attempts} attempts · failed {new Date(item.updated_at).toLocaleString()}
-          </Text>
-          {item.last_error ? (
-            <Text style={styles.rowError} numberOfLines={2}>{item.last_error}</Text>
-          ) : null}
+      <AdminRecord
+        title={cat?.display_name ?? item.catalog_id}
+        status={isPermanent ? <StatusWord tone="bad" icon={ImageOff} label="Permanently failed" /> : <StatusWord tone="wait" label="Can be tried again" />}
+        meta={cat ? `${inWords(String(cat.stamp_type))} · ${cat.country_code}` : undefined}
+        side={<AdminFacts facts={[
+          ['Attempts', `${item.attempts} of ${item.max_attempts}`],
+          ['Failed', dayTime(item.updated_at)],
+        ]} />}
+        actions={<AdminActions>
+          <AdminButton tone="primary" icon={RefreshCw} label={busyId === item.id ? 'Re-queueing…' : 'Re-queue'} accessibilityLabel="Re-queue" busy={busyId === item.id} onPress={() => onRequeue(item)} disabled={busyId === item.id} />
           {item.cleanup_error ? (
-            <View style={styles.cleanupBadge} testID="row-cleanup-badge" accessibilityRole="alert" accessibilityLiveRegion="assertive">
-              <TriangleAlert size={11} color="#92400E" strokeWidth={2} />
-              <Text style={styles.cleanupBadgeTitle}>
-                {item.cleanup_error_paths && item.cleanup_error_paths.length > 0
-                  ? `${item.cleanup_error_paths.length} orphaned file${item.cleanup_error_paths.length !== 1 ? 's' : ''} need manual removal`
-                  : 'Orphaned storage files need manual removal'}
-              </Text>
-            </View>
+            <AdminButton icon={Eraser} label={clearingId === item.id ? 'Saving…' : 'Mark cleaned'} accessibilityLabel="Mark cleaned" busy={clearingId === item.id} onPress={() => onMarkCleaned(item)} disabled={clearingId === item.id} />
           ) : null}
-          {item.cleanup_error_paths && item.cleanup_error_paths.length > 0 ? (
-            <Text style={styles.cleanupPaths} numberOfLines={3}>
-              {item.cleanup_error_paths.join('\n')}
-            </Text>
-          ) : null}
-          {item.cleanup_error ? (
-            <Text style={styles.cleanupError} numberOfLines={2}>{item.cleanup_error}</Text>
-          ) : null}
-        </View>
-        <View style={styles.actions}>
-          {item.cleanup_error ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="Mark cleaned" accessibilityState={{ busy: clearingId === item.id }}
-              style={styles.cleanedBtn}
-              onPress={() => onMarkCleaned(item)}
-              disabled={clearingId === item.id}
-            >
-              {clearingId === item.id ? (
-                <ActivityIndicator size="small" color="#92400E" />
-              ) : (
-                <Text style={styles.cleanedText}>Mark cleaned</Text>
-              )}
-            </Pressable>
-          ) : null}
-          <Pressable accessibilityRole="button" accessibilityLabel="Re-queue" accessibilityState={{ busy: busyId === item.id }}
-            style={styles.requeueBtn}
-            onPress={() => onRequeue(item)}
-            disabled={busyId === item.id}
+        </AdminActions>}
+      >
+        {item.last_error ? (
+          <Text style={adminLook.error} numberOfLines={2}>{item.last_error}</Text>
+        ) : null}
+        {item.cleanup_error ? (
+          <AdminNotice tone="warn" alert testID="row-cleanup-badge" title={item.cleanup_error_paths && item.cleanup_error_paths.length > 0
+            ? `${item.cleanup_error_paths.length} orphaned ${item.cleanup_error_paths.length !== 1 ? 'files need' : 'file needs'} manual removal`
+            : 'Orphaned storage files need manual removal'}
           >
-            {busyId === item.id ? (
-              <ActivityIndicator size="small" color={color.onInk} />
-            ) : (
-              <>
-                <RefreshCw size={14} color={color.onInk} strokeWidth={2} />
-                <Text style={styles.requeueText}>Re-queue</Text>
-              </>
-            )}
-          </Pressable>
-        </View>
-      </View>
+            {item.cleanup_error_paths && item.cleanup_error_paths.length > 0 ? (
+              <Text style={adminLook.code} numberOfLines={3} selectable>
+                {item.cleanup_error_paths.join('\n')}
+              </Text>
+            ) : null}
+            <Text style={adminLook.meta} numberOfLines={2}>{item.cleanup_error}</Text>
+          </AdminNotice>
+        ) : null}
+      </AdminRecord>
     );
   };
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/admin/stamps')} hitSlop={{ top: 14, bottom: 8, left: 11, right: 11 }} style={styles.backBtn}>
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={styles.title}>Failed Generation Jobs</Text>
-        <Text style={styles.count}>{jobs.length}</Text>
-      </View>
-
-      {loading ? (
-        <View style={styles.center}><ActivityIndicator color={color.ink} /></View>
-      ) : (
+    <AdminPage title="Failed generation jobs" subtitle={loading || (failed && !jobs.length) ? undefined : `${jobs.length} in this list`} onBack={() => returnToPreviousScreen('/admin/stamps')}>
+      {loading ? <AdminLoading label="Loading the failed jobs" /> : (
         <FlatList
           testID="failed-jobs-list"
           data={jobs}
           keyExtractor={(item) => item.id}
           renderItem={renderJob}
-          contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          contentContainerStyle={adminLook.list}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={brand.orange} />}
           ListHeaderComponent={failed && jobs.length > 0 ? <ListNotRefreshed onRetry={onRefresh} /> : null}
-          ListEmptyComponent={failed ? <ErrorState message="The failed jobs could not be loaded." onRetry={() => { void load(); }} /> :
-            <View style={styles.emptyWrap}>
-              <XCircle size={28} color={color.mute} strokeWidth={1.5} />
-              <Text style={styles.empty}>No failed generation jobs</Text>
-            </View>
-          }
-          ItemSeparatorComponent={() => <View style={styles.sep} />}
+          ListEmptyComponent={failed
+            ? <AdminError inList message="The failed jobs could not be loaded." onRetry={() => { void load(); }} retryLabel="Retry" />
+            : <AdminEmpty inList message="No failed generation jobs" />}
         />
       )}
-    </View>
+    </AdminPage>
   );
 }
-
-const styles = StyleSheet.create({
-  root:        { flex: 1, backgroundColor: color.paper },
-  header:      { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn:     { marginRight: space.md },
-  title:       { ...t.heading, color: color.ink, flex: 1 },
-  count:       { ...t.small, color: color.mute },
-  center:      { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  row:         { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.md, gap: space.sm },
-  rowMeta:     { flex: 1 },
-  rowNameLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  rowName:     { ...t.body, color: color.ink, fontWeight: '600', flexShrink: 1 },
-  permBadge:   { backgroundColor: '#FEE2E2', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
-  permBadgeText: { fontSize: 10, fontWeight: '700', color: '#B91C1C' },
-  rowSub:      { ...t.small, color: color.mute },
-  rowError:    { ...t.small, color: '#DC2626', marginTop: 2 },
-  actions:          { flexDirection: 'column', alignItems: 'flex-end', gap: 6 },
-  requeueBtn:       { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: color.ink, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 8 },
-  requeueText:      { fontSize: 12, fontWeight: '700', color: color.onInk },
-  cleanedBtn:       { borderWidth: 1, borderColor: '#D97706', borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6 },
-  cleanedText:      { fontSize: 12, fontWeight: '700', color: '#92400E' },
-  sep:              { height: 1, backgroundColor: color.haze, marginLeft: space.md },
-  emptyWrap:        { alignItems: 'center', gap: space.xs, padding: space.xl },
-  empty:            { color: color.mute },
-  cleanupBadge:     { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FEF3C7', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3, marginTop: 4, alignSelf: 'flex-start' },
-  cleanupBadgeTitle: { fontSize: 10, fontWeight: '700', color: '#92400E' },
-  cleanupPaths:     { ...t.small, color: '#78350F', fontFamily: 'monospace', marginTop: 2, fontSize: 10 },
-  cleanupError:     { ...t.small, color: '#D97706', marginTop: 1 },
-});

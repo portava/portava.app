@@ -86,7 +86,7 @@ it('one that the map leaves out is said, also when there is nothing else to say'
 
 it('a layer that could not be read is named, and no layover is claimed or denied', async () => {
   await show(projection({ safetyPoints: { status: 'unread', reason: 'your layovers on this trip could not be read' } }));
-  expect(screen.getByText(/safety points could not be read/)).toBeTruthy();
+  expect(screen.getByText(/Safety points could not be read/)).toBeTruthy();
   expect(screen.queryByText(/layover/i)).toBeNull();
 });
 

@@ -12,11 +12,11 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  View, Text, Pressable, TextInput, ScrollView,
-  ActivityIndicator, StyleSheet, KeyboardAvoidingView, Platform,
-} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../ui/Modal.tsx';
-import { DollarSign, Sliders, X, ChevronDown, ChevronUp } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts'; import { typedNumber } from '../../lib/typedNumber.ts';
+  View, Text, Pressable, TextInput,   ActivityIndicator, StyleSheet, KeyboardAvoidingView, Platform, useWindowDimensions,
+} from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx'; import { Modal, DraftChoices } from '../ui/Modal.tsx';
+import { Sliders, ChevronDown, ChevronUp, Pencil } from 'lucide-react-native';
+import { brand, corner, displayText, displayWidth, voice } from '../../theme/brand.ts'; import { avatar } from '../../theme/tokens.ts'; import { FieldInput } from '../ui/formKit.tsx'; import { FormLabel } from '../itinerary/planForm.tsx';
+import { SheetButton, SheetEnd, SheetFoot, SheetHandle, SheetHeader, sheetLook } from '../ui/SheetParts.tsx'; import { typedNumber } from '../../lib/typedNumber.ts';
 import {
   fetchCostEstimate,
   fetchCostEstimateWithFx,
@@ -29,7 +29,7 @@ import {
   type SandboxResultAvailable,
   type ManualBudget,
   type ManualBudgetRead,
-} from '../../services/tripIntel.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
+} from '../../services/tripIntel.ts'; import { spokenValue } from '../../lib/spokenValue.ts'; import { dayOnly } from '../../lib/dateTime/dayTime.ts';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -57,7 +57,7 @@ interface TripBudgetSectionProps {
 function formatBand(low: number, high: number, currency: string): string {
   const fmt = (n: number) =>
     new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(Math.round(n));
-  return `${fmt(low)} – ${fmt(high)}`;
+  return `${fmt(low)} to ${fmt(high)}`;
 }
 
 function formatCurrency(amount: number, currency = 'USD'): string {
@@ -76,27 +76,30 @@ const PROTECTED_CATEGORY_OPTIONS = [
 // Sub-components
 // ---------------------------------------------------------------------------
 
-function ConfidenceChip({ confidence }: { confidence: string }) {
-  const bg =
-    confidence === 'high'   ? '#E8F5E9' :
-    confidence === 'medium' ? '#FFF8E1' :
-                              '#FBE9E7';
-  const fg =
-    confidence === 'high'   ? '#2E7D32' :
-    confidence === 'medium' ? '#F57F17' :
-                              '#BF360C';
+/** The share of a category in what is planned, as the length of a bar. The amounts beside it are the ones saved. */
+function BreakdownRows({ breakdown, currency }: { breakdown: [string, number][]; currency: string }) {
+  const most = Math.max(1, ...breakdown.map(([, amount]) => amount));
   return (
-    <View style={[styles.chip, { backgroundColor: bg }]}>
-      <Text style={[styles.chipText, { color: fg }]}>{confidence} confidence</Text>
+    <View style={styles.rows}>
+      {breakdown.map(([cat, amount]) => (
+        <View key={cat} style={styles.row}>
+          <View style={styles.rowWords}>
+            <Text style={styles.rowName}>{cat.charAt(0).toUpperCase() + cat.slice(1)}</Text>
+            <Text style={styles.rowSum}>{formatCurrency(amount, currency)}</Text>
+          </View>
+          <View aria-hidden style={styles.track}><View style={[styles.fill, { width: `${Math.max(0, Math.min(100, (amount / most) * 100))}%` }]} /></View>
+        </View>
+      ))}
     </View>
   );
 }
 
-function BandRow({ label, band, currency }: { label: string; band: { low: number; mid: number; high: number }; currency: string }) {
+/** A low and a high figure. `large` is for the one that the panel is about. */
+function BandRow({ label, band, currency, large }: { label: string; band: { low: number; mid: number; high: number }; currency: string; large?: boolean }) {
   return (
-    <View style={styles.bandRow}>
+    <View style={styles.band}>
       <Text style={styles.bandLabel}>{label}</Text>
-      <Text style={styles.bandValue}>{formatBand(band.low, band.high, currency)}</Text>
+      <Text style={large ? styles.bandLarge : styles.bandValue}>{formatBand(band.low, band.high, currency)}</Text>
     </View>
   );
 }
@@ -186,74 +189,65 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
     <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
       <DraftChoices now={selectedCategories} saved={[]} />
       <KeyboardAvoidingView
-        style={styles.sandboxOverlay}
+        style={sheetLook.scrimAround}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.sandboxSheet}>
-          {/* Header */}
-          <View style={styles.sandboxHeader}>
-            <Text style={styles.sandboxTitle}>What if…</Text>
-            <DraftDismiss accessibilityRole="button" onPress={handleClose} hitSlop={12} accessibilityLabel="Close">
-              <X size={20} color={color.ink} />
-            </DraftDismiss>
-          </View>
-          <Text style={styles.sandboxSub}>Adjust trip parameters and see how the cost estimate changes.</Text>
+        <View style={[sheetLook.page, styles.sheet]}>
+          <SheetHandle />
+          <SheetHeader title="What if…" subtitle="Adjust trip parameters and see how the cost estimate changes." onClose={handleClose} />
 
-          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <FormScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={styles.sheetBody}>
             {/* Inputs */}
-            <View style={styles.sandboxInputGroup}>
-              <Text style={styles.inputLabel}>Extra days</Text>
-              <DraftInput
-                style={styles.sandboxInput}
+            <View>
+              <FormLabel>Extra days</FormLabel>
+              <FieldInput draft
                 value={extraDays}
                 onChangeText={setExtraDays}
                 keyboardType={WITH_MINUS}
                 placeholder="e.g. 2"
-                placeholderTextColor={color.mute}
+                placeholderTextColor={brand.secondary}
                 accessibilityLabel="Extra days"
               />
             </View>
 
-            <View style={styles.sandboxInputGroup}>
-              <Text style={styles.inputLabel}>Daily spend override (amount)</Text>
-              <DraftInput
-                style={styles.sandboxInput}
+            <View>
+              <FormLabel>Daily spend override (amount)</FormLabel>
+              <FieldInput draft
                 value={dailyOverride}
                 onChangeText={setDailyOverride}
                 keyboardType="numeric"
                 placeholder="e.g. 150"
-                placeholderTextColor={color.mute}
+                placeholderTextColor={brand.secondary}
                 accessibilityLabel="Daily spend override"
               />
             </View>
 
-            <View style={styles.sandboxInputGroup}>
-              <Text style={styles.inputLabel}>Budget delta (positive = more, negative = less)</Text>
-              <DraftInput
-                style={styles.sandboxInput}
+            <View>
+              <FormLabel>Budget delta (positive = more, negative = less)</FormLabel>
+              <FieldInput draft
                 value={budgetDelta}
                 onChangeText={setBudgetDelta}
                 keyboardType={WITH_MINUS}
                 placeholder="e.g. -200"
-                placeholderTextColor={color.mute}
+                placeholderTextColor={brand.secondary}
                 accessibilityLabel="Budget delta"
               />
             </View>
 
-            <View style={styles.sandboxInputGroup}>
-              <Text style={styles.inputLabel}>Protected categories (won't be scaled)</Text>
-              <View style={styles.categoryRow}>
+            <View>
+              <FormLabel>Protected categories (won't be scaled)</FormLabel>
+              <View style={styles.picks}>
                 {PROTECTED_CATEGORY_OPTIONS.map((cat) => {
                   const active = selectedCategories.includes(cat);
                   return (
                     <Pressable
-                      accessibilityState={{ selected: Boolean(active) }}
+                      accessibilityState={{ selected: Boolean(active) }} aria-pressed={Boolean(active)}
                       key={cat}
-                      style={[styles.catChip, active && styles.catChipActive]}
+                      style={({ pressed }) => [styles.pick, active && styles.pickOn, pressed && styles.pressed]}
                       onPress={() => toggleCategory(cat)}
                       accessibilityRole="button"
                     >
-                      <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
+                      <Text style={[styles.pickText, active && styles.pickTextOn]}>
                         {cat}
                       </Text>
                     </Pressable>
@@ -264,8 +258,8 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
 
             {/* Result */}
             {result && (
-              <View style={styles.sandboxResult}>
-                <Text style={styles.sandboxResultTitle}>Scenario result</Text>
+              <View style={[styles.estimate, styles.result]}>
+                <Text accessibilityRole="header" style={styles.panelTitle}>Scenario result</Text>
                 {result.dailySpend && (
                   <BandRow
                     label="Per day"
@@ -281,35 +275,23 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
                   />
                 )}
                 {result.days != null && (
-                  <Text style={styles.sandboxResultNote}>
+                  <Text style={styles.quiet}>
                     Based on {String(result.days)} day{result.days === 1 ? '' : 's'}
                   </Text>
                 )}
                 {result.notes && result.notes.length > 0 && (
-                  <Text style={styles.sandboxResultNote}>{result.notes[0]}</Text>
+                  <Text style={styles.quiet}>{result.notes[0]}</Text>
                 )}
               </View>
             )}
 
             {error && (
-              <View style={styles.sandboxError}>
-                <Text style={styles.sandboxErrorText}>{error}</Text>
-              </View>
+              <Text accessibilityRole="alert" style={styles.wrong}>{error}</Text>
             )}
-          </ScrollView>
+          </FormScrollView>
 
-          <Pressable
-            accessibilityLabel="Run scenario"
-            accessibilityState={{ busy: Boolean(loading) }}
-            style={[styles.sandboxRunBtn, loading && { opacity: 0.6 }]}
-            onPress={handleRun}
-            disabled={loading}
-            accessibilityRole="button"
-          >
-            {loading
-              ? <ActivityIndicator color={color.onInk} size="small" />
-              : <Text style={styles.sandboxRunBtnText}>Run scenario</Text>}
-          </Pressable>
+          <SheetFoot><SheetButton label="Run scenario" busy={loading} disabled={loading} onPress={() => { void handleRun(); }} /></SheetFoot>
+          <SheetEnd />
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -388,45 +370,34 @@ function BreakdownEditSheet({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
-        style={styles.sandboxOverlay}
+        style={sheetLook.scrimAround}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.sandboxSheet}>
-          {/* Header */}
-          <View style={styles.sandboxHeader}>
-            <Text style={styles.sandboxTitle}>Budget breakdown</Text>
-            <DraftDismiss accessibilityRole="button" onPress={onClose} hitSlop={12} accessibilityLabel="Close">
-              <X size={20} color={color.ink} />
-            </DraftDismiss>
-          </View>
-          <Text style={styles.sandboxSub}>
-            Enter planned amounts per category. Leave blank to exclude a category.
-          </Text>
+        <View style={[sheetLook.page, styles.sheet]}>
+          <SheetHandle />
+          <SheetHeader title="Budget breakdown" subtitle="Enter planned amounts per category. Leave blank to exclude a category." onClose={onClose} />
 
-          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          <FormScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetBody}>
             {BREAKDOWN_CATEGORIES.map((cat) => (
-              <View key={cat} style={styles.sandboxInputGroup}>
-                <Text style={styles.inputLabel}>
-                  {cat.charAt(0).toUpperCase() + cat.slice(1)}
-                </Text>
-                <DraftInput
-                  style={styles.sandboxInput}
+              <View key={cat}>
+                <FormLabel>{cat.charAt(0).toUpperCase() + cat.slice(1)}</FormLabel>
+                <FieldInput draft
                   editable={!saving}
                   value={values[cat]}
                   onChangeText={(v) => handleChange(cat, v)}
                   keyboardType="numeric"
                   placeholder="e.g. 500"
-                  placeholderTextColor={color.mute}
+                placeholderTextColor={brand.secondary}
                   accessibilityLabel={`${cat} budget`}
                 />
               </View>
             ))}
 
             {total > 0 && (
-              <View style={styles.breakdownTotalRow}>
-                <Text style={styles.breakdownTotalLabel}>Total entered</Text>
-                <View style={styles.breakdownTotalRight}>
-                  <Text style={styles.breakdownTotalValue}>{fmt(total)}</Text>
+              <View style={styles.entered}>
+                <Text style={styles.rowNameInk}>Total entered</Text>
+                <View style={styles.enteredSum}>
+                  <Text style={styles.bandLarge}>{fmt(total)}</Text>
                   {currentTotal != null && (() => {
                     const delta = total - currentTotal;
                     const isMatch = Math.abs(delta) < 1;
@@ -434,34 +405,19 @@ function BreakdownEditSheet({
                       ? '= budget'
                       : delta > 0
                         ? `+${fmt(delta)} over`
-                        : `–${fmt(Math.abs(delta))} under`;
-                    const labelStyle = isMatch
-                      ? styles.deltaMatch
-                      : delta > 0
-                        ? styles.deltaOver
-                        : styles.deltaUnder;
+                        : `−${fmt(Math.abs(delta))} under`;
                     return (
-                      <Text style={[styles.deltaText, labelStyle]}>{label}</Text>
+                      <Text style={styles.delta}>{label}</Text>
                     );
                   })()}
                 </View>
               </View>
             )}
-          </ScrollView>
+          </FormScrollView>
 
-          {failed && <Text accessibilityRole="alert" style={styles.sandboxErrorText}>{SAVE_UNCONFIRMED}</Text>}
-          <Pressable
-            accessibilityLabel="Save breakdown"
-            accessibilityState={{ busy: Boolean(saving) }}
-            style={[styles.sandboxRunBtn, saving && { opacity: 0.6 }]}
-            onPress={handleSave}
-            disabled={saving}
-            accessibilityRole="button"
-          >
-            {saving
-              ? <ActivityIndicator color={color.onInk} size="small" />
-              : <Text style={styles.sandboxRunBtnText}>Save breakdown</Text>}
-          </Pressable>
+          {failed && <Text accessibilityRole="alert" style={[styles.wrong, styles.wrongAtFoot]}>{SAVE_UNCONFIRMED}</Text>}
+          <SheetFoot><SheetButton label="Save breakdown" busy={saving} disabled={saving} onPress={() => { void handleSave(); }} /></SheetFoot>
+          <SheetEnd />
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -505,53 +461,46 @@ function ManualBudgetRow({
   }
 
   const currency = budget?.currency ?? 'USD';
+  const { width, fontScale } = useWindowDimensions();
+  const sum = budget?.totalBudget != null ? formatCurrency(budget.totalBudget, currency) : null;
+  // The largest print that keeps the amount on one line.
+  const size = Math.max(30, Math.min(68, Math.floor((Math.min(width, 720) - (isOwner ? 152 : 92)) / displayWidth(sum ?? '$00,000') / Math.max(1, fontScale))));
 
   return (
     <>
-      <View style={styles.manualRow}>
-        <Text style={styles.manualLabel}>Budget</Text>
-        {isOwner ? (
-          editing ? (
-            <TextInput
-              ref={inputRef}
-              style={styles.manualInput}
-              value={value}
-              onChangeText={setValue}
-              keyboardType="numeric"
-              onBlur={handleBlur}
-              placeholder="Enter amount"
-              placeholderTextColor={color.mute}
-              accessibilityLabel="Trip budget amount"
-            />
-          ) : (
-            <Pressable
-              style={styles.manualValueBtn}
-              disabled={saving}
-              accessibilityState={{ busy: saving, disabled: saving }}
-              onPress={() => { setEditing(true); }}
-              accessibilityRole="button"
-              accessibilityLabel="Edit trip budget" accessibilityValue={spokenValue(budget?.totalBudget != null && formatCurrency(budget.totalBudget, currency))}
-            >
-              {saving
-                ? <ActivityIndicator size="small" color={color.mute} />
-                : (
-                  <Text style={styles.manualValue}>
-                    {budget?.totalBudget != null
-                      ? formatCurrency(budget.totalBudget, currency)
-                      : 'Tap to set budget'}
-                  </Text>
-                )}
-            </Pressable>
-          )
+      <Text style={styles.sumLabel}>Planned for the whole trip</Text>
+      {isOwner ? (
+        editing ? (
+          <TextInput
+            ref={inputRef}
+            style={styles.sumInput}
+            value={value}
+            onChangeText={setValue}
+            keyboardType="numeric"
+            onBlur={handleBlur}
+            placeholder="Enter amount"
+            placeholderTextColor={brand.onInk}
+            accessibilityLabel="Trip budget amount"
+          />
         ) : (
-          <Text style={styles.manualValue}>
-            {budget?.totalBudget != null
-              ? formatCurrency(budget.totalBudget, currency)
-              : '—'}
-          </Text>
-        )}
-      </View>
-      {failed && <Text accessibilityRole="alert" style={styles.sandboxErrorText}>{SAVE_UNCONFIRMED}</Text>}
+          <Pressable
+            style={({ pressed }) => [styles.sumRow, pressed && styles.pressed]}
+            disabled={saving}
+            accessibilityState={{ busy: saving, disabled: saving }}
+            onPress={() => { setEditing(true); }}
+            accessibilityRole="button"
+            accessibilityLabel="Edit trip budget" accessibilityValue={spokenValue(sum ?? false)}
+          >
+            {saving
+              ? <ActivityIndicator size="large" color={brand.paper} />
+              : <Text style={sum ? [styles.sum, displayText(size)] : styles.sumEmpty}>{sum ?? 'Tap to set budget'}</Text>}
+            {saving ? null : <View style={styles.pencil}><Pencil size={18} strokeWidth={2.3} color={brand.ink} /></View>}
+          </Pressable>
+        )
+      ) : (
+        <Text style={sum ? [styles.sum, displayText(size)] : styles.sumEmpty}>{sum ?? 'Not set yet'}</Text>
+      )}
+      {failed && <Text accessibilityRole="alert" style={[styles.wrong, styles.wrongOnInk]}>{SAVE_UNCONFIRMED}</Text>}
     </>
   );
 }
@@ -647,115 +596,100 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
 
   return (
     <View style={styles.section}>
-      {/* Section header */}
-      <View style={styles.sectionHeader}>
-        <DollarSign size={16} color={color.deep} />
-        <Text style={styles.sectionTitle}>Budget</Text>
-      </View>
+      <Text accessibilityRole="header" style={styles.title}>Budget</Text>
 
       {/* Only a successful read can establish that no budget has been set. */}
       {isOwnerOrCohost && read?.state === 'unavailable' && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Retry trip budget"
+          style={({ pressed }) => [styles.outage, pressed && styles.pressed]}
           onPress={() => { setRead(undefined); setAttempt(value => value + 1); }}
         >
-          <Text style={styles.unavailableText}>Couldn’t load the trip budget. Try again.</Text>
+          <Text style={styles.outageText}>Couldn’t load the trip budget. Try again.</Text>
         </Pressable>
       )}
       {isOwnerOrCohost && budget !== undefined && (
-        <>
+        <View style={styles.sumPanel}>
           <ManualBudgetRow budget={budget} isOwner={isOwner} onSave={handleSaveBudget} />
 
           {/* Spending breakdown — shown when breakdown data exists, or owner can create one */}
           {(budget?.breakdown && Object.keys(budget.breakdown).length > 0) ? (
-            <View style={styles.breakdownCard}>
-              <View style={styles.breakdownToggleRow}>
-                <Pressable accessibilityState={{ expanded: breakdownOpen }}
-                  style={styles.breakdownToggle}
+            <View style={styles.breakdown}>
+              <View style={styles.breakdownHead}>
+                <Pressable accessibilityState={{ expanded: breakdownOpen }} aria-expanded={breakdownOpen}
+                  style={({ pressed }) => [styles.breakdownToggle, pressed && styles.pressed]}
                   onPress={() => setBreakdownOpen((v) => !v)}
                   accessibilityRole="button"
                   accessibilityLabel={breakdownOpen ? 'Collapse breakdown' : 'Expand breakdown'}
                 >
-                  <Text style={styles.breakdownToggleText}>Breakdown</Text>
+                  <Text style={styles.breakdownTitle}>Breakdown</Text>
                   {breakdownOpen
-                    ? <ChevronUp size={14} color={color.mute} />
-                    : <ChevronDown size={14} color={color.mute} />}
+                    ? <ChevronUp size={22} strokeWidth={2.4} color={brand.paper} />
+                    : <ChevronDown size={22} strokeWidth={2.4} color={brand.paper} />}
                 </Pressable>
                 {isOwner && (
                   <Pressable
+                    style={({ pressed }) => [styles.breakdownEdit, pressed && styles.pressed]}
                     onPress={() => setBreakdownEditOpen(true)}
-                    hitSlop={8}
                     accessibilityRole="button"
                     accessibilityLabel="Edit budget breakdown"
                   >
-                    <Text style={styles.breakdownEditLink}>Edit</Text>
+                    <Text style={styles.breakdownEditText}>Edit</Text>
                   </Pressable>
                 )}
               </View>
 
               {breakdownOpen && (
-                <View style={styles.breakdownList}>
-                  {(Object.entries(budget.breakdown) as [string, number][])
-                    .filter(([, v]) => typeof v === 'number')
-                    .map(([cat, amount]) => (
-                      <View key={cat} style={styles.breakdownRow}>
-                        <Text style={styles.breakdownLabel}>
-                          {cat.charAt(0).toUpperCase() + cat.slice(1)}
-                        </Text>
-                        <Text style={styles.breakdownValue}>
-                          {formatCurrency(amount, budget.currency ?? 'USD')}
-                        </Text>
-                      </View>
-                    ))}
-                </View>
+                <BreakdownRows
+                  breakdown={(Object.entries(budget.breakdown) as [string, number][]).filter(([, v]) => typeof v === 'number')}
+                  currency={budget.currency ?? 'USD'}
+                />
               )}
             </View>
           ) : isOwner ? (
             <Pressable
-              style={styles.setBreakdownBtn}
+              style={({ pressed }) => [styles.setBreakdown, pressed && styles.pressed]}
               onPress={() => setBreakdownEditOpen(true)}
               accessibilityRole="button"
               accessibilityLabel="Set budget breakdown by category"
             >
-              <Text style={styles.setBreakdownBtnText}>+ Set breakdown by category</Text>
+              <Text style={styles.breakdownEditText}>+ Set breakdown by category</Text>
             </Pressable>
           ) : null}
-        </>
+        </View>
       )}
 
       {/* Cost estimate */}
       {estimate.available ? (
-        <View style={styles.estimateCard}>
-          <View style={styles.estimateHeader}>
-            <Text style={styles.estimateLabel}>AI cost estimate</Text>
-            {estimate.confidence ? <ConfidenceChip confidence={estimate.confidence} /> : null}
-          </View>
+        <View style={styles.estimate}>
+          <Text accessibilityRole="header" style={styles.panelTitle}>AI cost estimate</Text>
+          {estimate.confidence ? <Text style={styles.quiet}>{estimate.confidence.charAt(0).toUpperCase() + estimate.confidence.slice(1)} confidence</Text> : null}
 
+          {estimate.total && (
+            <BandRow large label="Total trip" band={estimate.total} currency={currency} />
+          )}
           {estimate.perDay && (
             <BandRow label="Per day" band={estimate.perDay} currency={currency} />
-          )}
-          {estimate.total && (
-            <BandRow label="Total trip" band={estimate.total} currency={currency} />
           )}
 
           {/* FX converted band — shown only when available; always subordinate
               to the source figure above. Never hides the source amounts. */}
           {converted && (
-            <View style={styles.fxBand}>
-              <Text style={styles.fxLabel}>
+            <View style={styles.fx}>
+              <Text style={styles.fxTitle}>
                 ~{converted.currency} equivalent
               </Text>
-              {converted.perDay && (
-                <BandRow label="Per day" band={converted.perDay} currency={converted.currency} />
-              )}
               {converted.total && (
                 <BandRow label="Total trip" band={converted.total} currency={converted.currency} />
               )}
-              <Text style={styles.fxDisclaimer}>{converted.disclaimer}</Text>
+              {converted.perDay && (
+                <BandRow label="Per day" band={converted.perDay} currency={converted.currency} />
+              )}
+              <Text style={styles.quiet}>{converted.disclaimer}</Text>
               {converted.rateDate && (
-                <Text style={styles.fxRateDate}>
-                  Rate: {new Date(converted.rateDate).toLocaleDateString()}
+                <Text style={styles.quiet}>
+                  Rate: {dayOnly(converted.rateDate)}
                 </Text>
               )}
             </View>
@@ -763,50 +697,43 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
 
           {/* Assumptions toggle */}
           {estimate.assumptions && estimate.assumptions.length > 0 && (
-            <Pressable accessibilityState={{ expanded: assumptionsOpen }}
-              style={styles.assumptionsToggle}
+            <Pressable accessibilityState={{ expanded: assumptionsOpen }} aria-expanded={assumptionsOpen}
+              style={({ pressed }) => [styles.assumptions, pressed && styles.pressed]}
               onPress={() => setAssumptionsOpen((v) => !v)}
               accessibilityRole="button"
             >
-              <Text style={styles.assumptionsToggleText}>Assumptions</Text>
+              <Text style={styles.assumptionsText}>Assumptions</Text>
               {assumptionsOpen
-                ? <ChevronUp size={14} color={color.mute} />
-                : <ChevronDown size={14} color={color.mute} />}
+                ? <ChevronUp size={20} strokeWidth={2.4} color={brand.ink} />
+                : <ChevronDown size={20} strokeWidth={2.4} color={brand.ink} />}
             </Pressable>
           )}
           {assumptionsOpen && estimate.assumptions && (
             <View style={styles.assumptionsList}>
               {estimate.assumptions.map((a, i) => (
-                <Text key={i} style={styles.assumptionItem}>· {a}</Text>
+                <Text key={i} style={styles.assumption}>{a}</Text>
               ))}
             </View>
           )}
 
           {/* Last verified */}
           {estimate.lastVerifiedAt && (
-            <Text style={styles.lastVerified}>
-              Last verified {new Date(estimate.lastVerifiedAt).toLocaleDateString()}
+            <Text style={styles.quiet}>
+              Last verified {dayOnly(estimate.lastVerifiedAt)}
             </Text>
           )}
 
-          <Text style={styles.disclaimer}>
+          <Text style={styles.quiet}>
             {estimate.disclaimer ?? 'Figures are estimates and may vary based on travel style and timing.'}
           </Text>
 
           {/* What if button */}
-          <Pressable
-            style={styles.whatIfBtn}
-            onPress={() => setSandboxOpen(true)}
-            accessibilityRole="button"
-          >
-            <Sliders size={14} color={color.signal} />
-            <Text style={styles.whatIfBtnText}>What if…</Text>
-          </Pressable>
+          <SheetButton small tone="ink" icon={Sliders} label="What if…" onPress={() => setSandboxOpen(true)} style={styles.whatIf} />
         </View>
       ) : (
         /* Unavailable state — show reason honestly */
-        <View style={styles.unavailableBox}>
-          <Text style={styles.unavailableText}>
+        <View style={styles.outage}>
+          <Text style={styles.outageText}>
             {NO_ESTIMATE[estimate.reason ?? ''] ?? 'No cost estimate available for this destination yet.'}
           </Text>
         </View>
@@ -836,424 +763,70 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
 // Styles
 // ---------------------------------------------------------------------------
 
+const number = { fontVariant: ['tabular-nums' as const] };
 const styles = StyleSheet.create({
-  section: {
-    marginHorizontal: space.lg,
-    marginTop: space.xl,
-    marginBottom: space.md,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginBottom: space.md,
-  },
-  sectionTitle: {
-    ...t.heading,
-    color: color.ink,
+  section: { marginHorizontal: 20, marginTop: 40, marginBottom: 12, gap: 12 },
+  title: { ...voice.section, color: brand.ink, marginBottom: 2 },
+  pressed: { opacity: 0.8, transform: [{ scale: 0.985 }] },
+
+  // What the trip may cost: the largest figure of the page, on ink.
+  sumPanel: { borderRadius: corner.card, paddingHorizontal: 24, paddingTop: 22, paddingBottom: 14, backgroundColor: brand.ink },
+  sumLabel: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, color: brand.onInk },
+  sumRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 72, marginTop: 4 },
+  sum: { ...number, color: brand.paper, paddingVertical: 6 },
+  sumEmpty: { ...displayText(32), color: brand.paper, paddingVertical: 14, flexShrink: 1 },
+  pencil: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.paper },
+  sumInput: {
+    fontSize: 42, fontWeight: '900', letterSpacing: -1.6, minHeight: 72, marginTop: 4, padding: 0, color: brand.paper,
+    borderBottomWidth: 3, borderBottomColor: brand.orange,
   },
 
-  // Manual budget
-  manualRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    marginBottom: space.md,
-    ...shadow.card,
-  },
-  manualLabel: {
-    ...t.bodyStrong,
-    color: color.ink,
-  },
-  manualValueBtn: {
-    paddingHorizontal: space.sm,
-    paddingVertical: space.xs,
-  },
-  manualValue: {
-    ...t.bodyStrong,
-    color: color.signal,
-  },
-  manualInput: {
-    ...t.bodyStrong, lineHeight: undefined, minHeight: 31,
-    color: color.ink,
-    borderBottomWidth: 1,
-    borderBottomColor: color.signal,
-    minWidth: 120,
-    textAlign: 'right',
-    paddingVertical: space.xs,
-  },
+  breakdown: { marginTop: 12, borderTopWidth: 1, borderTopColor: brand.inkLine },
+  breakdownHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  breakdownToggle: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 58 },
+  breakdownTitle: { ...voice.card, fontSize: 19, color: brand.paper },
+  breakdownEdit: { minHeight: 44, minWidth: 64, borderRadius: 22, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, backgroundColor: brand.inkLine },
+  breakdownEditText: { ...voice.button, fontSize: 15, color: brand.paper },
+  setBreakdown: { alignSelf: 'flex-start', minHeight: 48, borderRadius: 24, justifyContent: 'center', paddingHorizontal: 20, marginTop: 8, marginBottom: 10, backgroundColor: brand.inkLine },
+  rows: { gap: 18, paddingTop: 6, paddingBottom: 14 },
+  row: { gap: 9 },
+  rowWords: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', columnGap: 12 },
+  rowName: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.paper },
+  rowSum: { ...number, fontSize: 21, lineHeight: 25, fontWeight: '900', letterSpacing: -0.6, color: brand.paper },
+  track: { height: 6, borderRadius: 3, backgroundColor: brand.inkLine },
+  fill: { height: 6, borderRadius: 3, backgroundColor: brand.accent },
 
-  // Breakdown
-  breakdownCard: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    marginBottom: space.md,
-    ...shadow.card,
-  },
-  breakdownToggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  breakdownToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  breakdownToggleText: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '600',
-  },
-  breakdownEditLink: {
-    ...t.small,
-    color: color.signal,
-    fontWeight: '600',
-  },
-  breakdownList: {
-    gap: space.xs,
-    paddingTop: space.sm,
-  },
-  breakdownRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  breakdownLabel: {
-    ...t.body,
-    color: color.ink,
-  },
-  breakdownValue: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontVariant: ['tabular-nums'],
-  },
-  // "Set breakdown" button when no breakdown exists yet
-  setBreakdownBtn: {
-    alignSelf: 'flex-start',
-    marginBottom: space.md,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  setBreakdownBtnText: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '600',
-  },
-  // Breakdown edit sheet total row
-  breakdownTotalRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: space.md,
-    paddingTop: space.sm,
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-  },
-  breakdownTotalLabel: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '600',
-  },
-  breakdownTotalRight: {
-    alignItems: 'flex-end',
-    gap: 2,
-  },
-  breakdownTotalValue: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontVariant: ['tabular-nums'],
-  },
-  deltaText: {
-    fontSize: 11,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
-  deltaMatch: {
-    color: color.mute,
-  },
-  deltaOver: {
-    color: '#BF360C',
-  },
-  deltaUnder: {
-    color: '#2E7D32',
-  },
+  result: { marginTop: 24 },
+  estimate: { borderRadius: corner.card, padding: 22, backgroundColor: brand.soft },
+  panelTitle: { ...voice.card, color: brand.ink },
+  band: { marginTop: 14 },
+  bandLabel: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, color: brand.secondary },
+  bandLarge: { ...number, fontSize: 30, lineHeight: 34, fontWeight: '900', letterSpacing: -1.2, color: brand.ink },
+  bandValue: { ...number, fontSize: 21, lineHeight: 26, fontWeight: '800', letterSpacing: -0.6, color: brand.ink },
+  fx: { marginTop: 20, paddingTop: 18, borderTopWidth: 1, borderTopColor: '#DFE0E5' },
+  fxTitle: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  quiet: { fontSize: 14.5, lineHeight: 20, letterSpacing: -0.1, color: brand.secondary, marginTop: 8 },
+  assumptions: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 48, marginTop: 10 },
+  assumptionsText: { ...voice.button, color: brand.ink },
+  assumptionsList: { gap: 8, marginBottom: 6 },
+  assumption: { fontSize: 15.5, lineHeight: 22, letterSpacing: -0.2, color: brand.ink },
+  whatIf: { marginTop: 18 },
 
-  // Estimate card
-  estimateCard: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.lg,
-    gap: space.sm,
-    ...shadow.card,
-  },
-  estimateHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: space.xs,
-  },
-  estimateLabel: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
+  outage: { borderRadius: corner.tile, minHeight: 64, justifyContent: 'center', paddingHorizontal: 20, paddingVertical: 18, backgroundColor: brand.soft },
+  outageText: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
 
-  // Band row
-  bandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  bandLabel: {
-    ...t.body,
-    color: color.ink,
-  },
-  bandValue: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontVariant: ['tabular-nums'],
-  },
-
-  // Confidence chip
-  chip: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-  },
-  chipText: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.3,
-  },
-
-  // Assumptions
-  assumptionsToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: space.xs,
-  },
-  assumptionsToggleText: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '600',
-  },
-  assumptionsList: {
-    gap: 3,
-    paddingLeft: space.sm,
-  },
-  assumptionItem: {
-    ...t.small,
-    color: color.mute,
-  },
-
-  // Meta
-  lastVerified: {
-    ...t.stamp,
-    color: color.mute,
-    marginTop: space.xs,
-  },
-  disclaimer: {
-    ...t.small,
-    color: color.mute,
-    fontStyle: 'italic',
-    marginTop: space.xs,
-  },
-
-  // What if button
-  whatIfBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    alignSelf: 'flex-start',
-    marginTop: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
-    borderColor: color.signal,
-  },
-  whatIfBtnText: {
-    ...t.small,
-    fontWeight: '700',
-    color: color.signal,
-  },
-
-  // Unavailable
-  unavailableBox: {
-    padding: space.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: color.haze,
-  },
-  unavailableText: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-  },
-
-  // Sandbox sheet
-  sandboxOverlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(17,17,15,0.5)',
-  },
-  sandboxSheet: {
-    backgroundColor: color.paper,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    padding: space.xl,
-    maxHeight: '85%',
-    ...shadow.float,
-  },
-  sandboxHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: space.xs,
-  },
-  sandboxTitle: {
-    ...t.heading,
-    color: color.ink,
-  },
-  sandboxSub: {
-    ...t.small,
-    color: color.mute,
-    marginBottom: space.lg,
-  },
-  sandboxInputGroup: {
-    marginBottom: space.md,
-  },
-  inputLabel: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '600',
-    marginBottom: space.xs,
-  },
-  sandboxInput: {
-    ...t.body, lineHeight: undefined, minHeight: 44,
-    color: color.ink,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    backgroundColor: color.paperRaised,
-  },
-  categoryRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.sm,
-    marginTop: space.xs,
-  },
-  catChip: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  catChipActive: {
-    backgroundColor: color.signal,
-    borderColor: color.signal,
-  },
-  catChipText: {
-    ...t.small,
-    color: color.ink,
-    fontWeight: '600',
-  },
-  catChipTextActive: {
-    color: color.onInk,
-  },
-  sandboxRunBtn: {
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-    paddingVertical: space.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: space.lg,
-  },
-  sandboxRunBtnText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-  },
-  sandboxResult: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.lg,
-    gap: space.sm,
-    marginTop: space.md,
-    ...shadow.card,
-  },
-  sandboxResultTitle: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: space.xs,
-  },
-  sandboxResultNote: {
-    ...t.small,
-    color: color.mute,
-    marginTop: space.xs,
-  },
-  sandboxError: {
-    padding: space.md,
-    borderRadius: radius.sm,
-    backgroundColor: '#FBE9E7',
-    marginTop: space.md,
-  },
-  sandboxErrorText: {
-    ...t.small,
-    color: '#BF360C',
-  },
-  // ── FX converted band ──────────────────────────────────────────────────────
-  fxBand: {
-    marginTop: space.sm,
-    paddingTop: space.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: color.haze,
-    gap: 2,
-  },
-  fxLabel: {
-    ...t.small,
-    fontWeight: '700',
-    color: color.mute,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: space.xs,
-  },
-  fxDisclaimer: {
-    ...t.small,
-    color: color.mute,
-    fontStyle: 'italic',
-    marginTop: space.xs,
-  },
-  fxRateDate: {
-    ...t.small,
-    color: color.mute,
-  },
+  picks: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  pick: { minHeight: 48, borderRadius: 24, justifyContent: 'center', paddingHorizontal: 18, backgroundColor: brand.soft },
+  pickOn: { backgroundColor: brand.ink },
+  pickText: { ...voice.button, color: brand.ink, textTransform: 'capitalize' },
+  pickTextOn: { color: brand.paper },
+  entered: { marginTop: 24, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 8, borderRadius: corner.tile, padding: 20, backgroundColor: brand.soft },
+  rowNameInk: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  enteredSum: { alignItems: 'flex-end' },
+  delta: { ...number, fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: brand.ink, marginTop: 2 },
+  wrong: { fontSize: 15.5, lineHeight: 21, fontWeight: '600', letterSpacing: -0.2, color: '#B3261E', marginTop: 12 },
+  wrongAtFoot: { paddingHorizontal: 20 },
+  sheet: { maxHeight: '88%' },
+  sheetBody: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 8 },
+  wrongOnInk: { color: brand.accent, marginBottom: 8 },
 });

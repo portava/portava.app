@@ -146,7 +146,7 @@ describe('WatchFeed — MEDIA_FOLLOWING_ENABLED gate', () => {
     mockFlagsOn.add('MEDIA_FOLLOWING_ENABLED');
     Object.assign(mockFeed, { feedType: 'following', items: [], error: 'HTTP 500' });
     await render(<WatchFeed />);
-    expect(screen.getByText('Something went wrong')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Something went wrong' })).toBeTruthy();
     await fireEvent.press(screen.getByText('For You'));
     expect(mockFeed.setFeedType).toHaveBeenCalledWith('for_you');
   });

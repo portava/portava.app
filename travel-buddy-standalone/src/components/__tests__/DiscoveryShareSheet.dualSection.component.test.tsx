@@ -3,7 +3,7 @@
  *
  * Confirms that when a search query matches both existing threads and user
  * accounts, both sections are rendered together — thread rows appear first,
- * then a "PEOPLE" divider, then user result rows.  Neither section is hidden
+ * then a "People" divider, then user result rows.  Neither section is hidden
  * when the other has results.  The "no results" empty state only fires when
  * both sections are simultaneously empty.
  *
@@ -137,7 +137,7 @@ describe('DiscoveryShareSheet — dual-section search results', () => {
     );
   });
 
-  it('renders the PEOPLE divider when the query matches both sections', async () => {
+  it('renders the People divider when the query matches both sections', async () => {
     await render(
       <DiscoveryShareSheet visible={true} item={item} onClose={jest.fn()} />,
     );
@@ -147,7 +147,7 @@ describe('DiscoveryShareSheet — dual-section search results', () => {
     await act(async () => { await jest.advanceTimersByTimeAsync(350); });
 
     await waitFor(
-      () => expect(screen.queryByText('PEOPLE')).not.toBeNull(),
+      () => expect(screen.queryByText('People')).not.toBeNull(),
       { timeout: 3000 },
     );
   });

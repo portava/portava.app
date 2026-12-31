@@ -3,12 +3,13 @@
  * day with the time on this phone's clock, or minutes.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ZonedTimeField } from "./ZonedTimeField.tsx";
 import { readTypedTime, typedTimeOf, type TypedTime } from "./tripLocalTime.ts";
 import { deviceZone } from "./tripWords.ts";
 import { SmallButton } from "../../../components/ui/SmallButton.tsx";
-import { avatar, color, radius, space, type as t } from "../../../theme/tokens.ts";
+import { FieldInput, choice, field } from "../../../components/ui/formKit.tsx";
+import { avatar, space } from "../../../theme/tokens.ts";
 
 /** "" until the day and the time make one instant. */
 export function WhenInput({ label, value, set, testID }: {
@@ -29,7 +30,7 @@ export function WhenInput({ label, value, set, testID }: {
     sent.current = read.kind === "ok" ? new Date(read.iso).toISOString() : "";
     set(sent.current);
   };
-  return <ZonedTimeField label={label} zone={zone} zoneNote=" (this phone's)" value={typed} onChange={change} testID={testID} />;
+  return <ZonedTimeField label={label} zone={zone} zoneNote=" (this device's)" value={typed} onChange={change} testID={testID} />;
 }
 
 const minutesOf = (seconds: string) => (seconds.trim() && Number.isFinite(Number(seconds)) ? String(Number(seconds) / 60) : "");
@@ -50,9 +51,9 @@ export function MinutesInput({ label, value, set }: { label: string; value: stri
     set(sent.current);
   };
   return (
-    <View>
-      <Text style={s.label}>{label}</Text>
-      <TextInput accessibilityLabel={label} value={text} onChangeText={change} keyboardType="decimal-pad" style={s.input} />
+    <View style={s.field}>
+      <Text style={field.label}>{label}</Text>
+      <FieldInput accessibilityLabel={label} value={text} onChangeText={change} keyboardType="decimal-pad" />
     </View>
   );
 }
@@ -75,9 +76,9 @@ export function DollarsInput({ label, value, set }: { label: string; value: stri
     set(sent.current);
   };
   return (
-    <View>
-      <Text style={s.label}>{label}</Text>
-      <TextInput accessibilityLabel={label} value={text} onChangeText={change} keyboardType="decimal-pad" placeholder="0.00" placeholderTextColor={color.mute} style={s.input} />
+    <View style={s.field}>
+      <Text style={field.label}>{label}</Text>
+      <FieldInput accessibilityLabel={label} value={text} onChangeText={change} keyboardType="decimal-pad" placeholder="0.00" />
     </View>
   );
 }
@@ -88,16 +89,16 @@ export type Stop = { area: string; minutes: string };
 export function StopsInput({ label, stops, set }: { label: string; stops: Stop[]; set: (stops: Stop[]) => void }) {
   const change = (at: number, part: Partial<Stop>) => set(stops.map((stop, i) => (i === at ? { ...stop, ...part } : stop)));
   return (
-    <View style={{ gap: space.sm }}>
-      <Text style={s.label}>{label}</Text>
+    <View style={s.field}>
+      <Text style={field.label}>{label}</Text>
       {stops.map((stop, i) => (
         <View key={i} style={s.row}>
-          <TextInput accessibilityLabel={`${label}, stop ${i + 1}: area`} placeholder="Area" placeholderTextColor={color.mute}
-            value={stop.area} onChangeText={(area) => change(i, { area })} style={[s.input, { flex: 1 }]} />
-          <TextInput accessibilityLabel={`${label}, stop ${i + 1}: minutes with the way there`} placeholder="Minutes" placeholderTextColor={color.mute}
-            keyboardType="number-pad" value={stop.minutes} onChangeText={(minutes) => change(i, { minutes })} style={[s.input, { width: 90 }]} />
-          <Pressable accessibilityRole="button" accessibilityLabel={`${label}: remove stop ${i + 1}`} onPress={() => set(stops.filter((_, n) => n !== i))} style={s.remove}>
-            <Text style={s.label}>Remove</Text>
+          <FieldInput accessibilityLabel={`${label}, stop ${i + 1}: area`} placeholder="Area"
+            value={stop.area} onChangeText={(area) => change(i, { area })} style={s.area} />
+          <FieldInput accessibilityLabel={`${label}, stop ${i + 1}: minutes with the way there`} placeholder="Minutes"
+            keyboardType="number-pad" value={stop.minutes} onChangeText={(minutes) => change(i, { minutes })} style={s.minutes} />
+          <Pressable accessibilityRole="button" accessibilityLabel={`${label}: remove stop ${i + 1}`} onPress={() => set(stops.filter((_, n) => n !== i))} style={({ pressed }) => [s.remove, pressed && choice.pressed]}>
+            <Text style={choice.text}>Remove</Text>
           </Pressable>
         </View>
       ))}
@@ -107,8 +108,10 @@ export function StopsInput({ label, stops, set }: { label: string; stops: Stop[]
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: space.sm },
-  remove: { minHeight: avatar.s44, justifyContent: "center" },
-  label: { ...t.body, color: color.ink },
-  input: { ...t.body, lineHeight: undefined, minHeight: 44, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.sm, color: color.ink },
+  field: { gap: space.sm },
+  // Wraps, so that a place keeps room for its name on a narrow phone.
+  row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm },
+  area: { flexGrow: 1, flexBasis: 150, minWidth: 0 },
+  minutes: { width: 104 },
+  remove: { minHeight: avatar.s44, minWidth: avatar.s44, justifyContent: "center" },
 });

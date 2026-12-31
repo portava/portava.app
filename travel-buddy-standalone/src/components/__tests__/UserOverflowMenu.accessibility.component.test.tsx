@@ -219,7 +219,12 @@ describe.each(['ios', 'android'] as const)('focus return on %s', os => {
   const shownModal = () => [...mockMounted].find(entry => entry.props.visible)!;
   const exits: [string, () => Promise<unknown>][] = [
     ['Cancel', async () => fireEvent.press(button('Cancel'))],
-    ['the backdrop', async () => fireEvent.press(screen.getByRole('header').parent!.parent!)],
+    ['the backdrop', async () => {
+      // The page of the sheet is the part that holds the reader; the backdrop is around it.
+      let page = screen.getByRole('header');
+      while (!page.props.accessibilityViewIsModal) page = page.parent!;
+      await fireEvent.press(page.parent!);
+    }],
     ['system back', () => act(async () => { shownModal().props.onRequestClose(); })],
     ['screen reader escape', async () => fireEvent(screen.getByRole('header'), 'accessibilityEscape')],
   ];

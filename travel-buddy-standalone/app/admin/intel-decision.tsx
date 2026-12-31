@@ -13,5 +13,5 @@ import React from 'react';
 import IntelObservabilityDashboard from '../../src/components/IntelObservabilityDashboard';
 
 export default function IntelDecisionScreen() {
-  return <IntelObservabilityDashboard section="decision" title="Intel Decision" />;
+  return <IntelObservabilityDashboard section="decision" title="Intel decision" />;
 }

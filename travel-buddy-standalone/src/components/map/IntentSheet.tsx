@@ -41,8 +41,14 @@ import {
 } from 'react-native';
 import { Modal } from '../ui/Modal.tsx';
 import Slider from '@react-native-community/slider';
-import { X, Timer, RotateCcw } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
+import {
+  Timer, RotateCcw, Utensils, Footprints, Gift, Leaf, MapPin, Martini, Heart, Users, Zap, type LucideIcon,
+} from 'lucide-react-native';
+import { space } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
+import { mapChrome } from '../../theme/mapChrome.ts';
+import { mapInk, mapLook } from './mapLook.ts';
+import { MAP_SHEET_PAD, MapSheetButton, MapSheetGrip, MapSheetHeader, mapSheet } from './MapSheetParts.tsx';
 import {
   MAP_INTENT_KINDS,
   MAP_INTENT_LABELS,
@@ -61,17 +67,11 @@ import {
   type MapIntentKind,
   type TemporaryIntent,
 } from '../../features/map/intent/intentModel.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
-// ── Dark map-chrome palette (§4) ──────────────────────────────────────────────
-
-const SHEET_BG = '#0E1A1F';                        // near-black navy
-const SURFACE = 'rgba(255,255,255,0.07)';          // tile / control ground
-const SURFACE_BORDER = 'rgba(255,255,255,0.14)';
-const SELECTED_BORDER = color.signal;
-const SELECTED_BG = 'rgba(255,77,46,0.16)';
-const TRACK_INACTIVE = 'rgba(255,255,255,0.22)';
-const ON_DARK = color.onInk;
-const ON_DARK_MUTE = color.onInkMute;
+const INTENT_SIGN: Record<MapIntentKind, LucideIcon> = {
+  bored: Zap, eat: Utensils, party: Martini, explore: Footprints, meet_people: Users, date_night: Heart, chill: Leaf, local: MapPin, surprise_me: Gift,
+};
 
 /** How often the "clears in …" countdown re-renders while the sheet is open. */
 const TICK_MS = 30_000;
@@ -185,30 +185,17 @@ export function IntentSheet({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={s.backdrop} onPress={onClose} accessible={false} />
+      <Pressable style={mapSheet.scrim} onPress={onClose} accessible={false} />
 
-      <View style={[s.sheet, { paddingBottom: Math.max(bottomInset, space.xl) }]} pointerEvents="box-none">
-        <View style={s.handle} />
+      <View style={s.foot} pointerEvents="box-none">
+      <View style={[mapSheet.page, s.sheet, { paddingBottom: Math.max(bottomInset, space.xl) }]}>
+        <MapSheetGrip />
 
-        {/* Header */}
-        <View style={s.header}>
-          <View style={s.headerText}>
-            <Text style={s.title}>What do you want right now?</Text>
-            <Text style={s.subtitle}>
-              Intent is temporary. It shapes today&apos;s map and never changes your saved
-              preferences.
-            </Text>
-          </View>
-          <Pressable
-            onPress={onClose}
-            hitSlop={8}
-            style={s.closeBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-          >
-            <X size={icon.s18} color={ON_DARK_MUTE} />
-          </Pressable>
-        </View>
+        <MapSheetHeader
+          title="What do you want right now?"
+          subtitle="Intent is temporary. It shapes today's map and never changes your saved preferences."
+          onClose={onClose}
+        />
 
         <ScrollView
           style={s.scroll}
@@ -218,7 +205,7 @@ export function IntentSheet({
           {/* Nine primary intents */}
           <View style={s.grid} testID="intent-grid">
             {MAP_INTENT_KINDS.map((kind) => {
-              const selected = current?.kind === kind;
+              const selected = current?.kind === kind, Sign = INTENT_SIGN[kind];
               return (
                 <Pressable
                   key={kind}
@@ -227,10 +214,10 @@ export function IntentSheet({
                   style={({ pressed }) => [
                     s.tile,
                     selected && s.tileSelected,
-                    pressed && s.tilePressed,
+                    pressed && mapLook.pressed,
                   ]}
                   accessibilityRole="button"
-                  accessibilityState={{ selected }}
+                  accessibilityState={{ selected }} {...webState({ selected })}
                   accessibilityLabel={MAP_INTENT_LABELS[kind]}
                   accessibilityHint={
                     selected
@@ -240,10 +227,11 @@ export function IntentSheet({
                         )}.`
                   }
                 >
-                  <Text style={[s.tileLabel, selected && s.tileLabelSelected]} numberOfLines={1}>
+                  <Sign size={22} color={selected ? brand.ink : mapInk.words} strokeWidth={2.2} />
+                  <Text style={[s.tileLabel, selected && s.tileLabelSelected]}>
                     {MAP_INTENT_LABELS[kind]}
                   </Text>
-                  <Text style={s.tileHint} numberOfLines={2}>
+                  <Text style={[s.tileHint, selected && s.tileHintSelected]}>
                     {MAP_INTENT_HINTS[kind]}
                   </Text>
                 </Pressable>
@@ -279,30 +267,26 @@ export function IntentSheet({
         {/* TTL affordance + explicit clear */}
         <View style={s.footer}>
           <View style={s.ttlRow}>
-            <Timer size={icon.s14} color={current ? color.signal : ON_DARK_MUTE} />
-            <Text style={s.ttlText} testID="intent-ttl" numberOfLines={1}>
+            <Timer size={19} color={current ? brand.orange : mapInk.quiet} strokeWidth={2.3} />
+            <Text style={s.ttlText} testID="intent-ttl">
               {current ? `Clears in ${countdown}` : 'No intent set'}
             </Text>
           </View>
 
-          <Pressable
+          <MapSheetButton
             testID="intent-clear"
+            tone="quiet"
+            small
+            icon={RotateCcw}
+            label="Clear"
             onPress={onClear}
             disabled={!current}
-            style={({ pressed }) => [
-              s.clearBtn,
-              !current && s.clearBtnDisabled,
-              pressed && current && s.tilePressed,
-            ]}
-            accessibilityRole="button"
             accessibilityLabel="Clear intent"
             accessibilityState={{ disabled: !current }}
             accessibilityHint="Removes the temporary intent immediately."
-          >
-            <RotateCcw size={icon.s14} color={current ? ON_DARK : ON_DARK_MUTE} />
-            <Text style={[s.clearLabel, !current && s.clearLabelDisabled]}>Clear</Text>
-          </Pressable>
+          />
         </View>
+      </View>
       </View>
     </Modal>
   );
@@ -347,9 +331,9 @@ function ScaleControl({
         // committed change is emitted once, on release, so a drag is one event.
         onValueChange={onValueChange}
         onSlidingComplete={onSlidingComplete}
-        minimumTrackTintColor={color.signal}
-        maximumTrackTintColor={TRACK_INACTIVE}
-        thumbTintColor={ON_DARK}
+        minimumTrackTintColor={brand.orange}
+        maximumTrackTintColor="#4A535D"
+        thumbTintColor={mapInk.words}
         accessibilityLabel={`${title}: ${valueLabel}`}
       />
       <View style={s.controlEnds}>
@@ -363,192 +347,46 @@ function ScaleControl({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-  },
-  sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    // §32: Half snap point — the map must stay visible behind the sheet.
-    maxHeight: '78%',
-    backgroundColor: SHEET_BG,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    shadowColor: '#000',
-    shadowOpacity: 0.4,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: -6 },
-    elevation: 16,
-  },
-  handle: {
-    alignSelf: 'center',
-    marginTop: 10,
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.28)',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    paddingBottom: space.sm,
-  },
-  headerText: {
-    flex: 1,
-    minWidth: 0,
-  },
-  title: {
-    ...t.title,
-    fontSize: 18,
-    color: ON_DARK,
-  },
-  subtitle: {
-    ...t.small,
-    fontSize: 12,
-    lineHeight: 17,
-    color: ON_DARK_MUTE,
-    marginTop: 3,
-  },
-  closeBtn: {
-    width: avatar.s32,
-    height: avatar.s32,
-    borderRadius: avatar.s32 / 2,
-    backgroundColor: SURFACE,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scroll: {
-    flexGrow: 0,
-  },
-  scrollContent: {
-    paddingHorizontal: space.lg,
-    paddingBottom: space.md,
-  },
-  // Intent grid — three per row on a phone, wrapping gracefully when wider.
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.sm,
-  },
+  foot: { flex: 1, justifyContent: 'flex-end' },
+  // §32: Half snap point — the map must stay visible behind the sheet.
+  sheet: { maxHeight: '78%' },
+  scroll: { flexGrow: 0 },
+  scrollContent: { paddingHorizontal: MAP_SHEET_PAD, paddingBottom: 16 },
+  // Intent grid — two per row on a phone, wrapping gracefully when wider.
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   tile: {
-    flexBasis: '30%',
+    flexBasis: '40%',
     flexGrow: 1,
-    minHeight: 64,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.sm,
-    borderRadius: radius.md,
-    backgroundColor: SURFACE,
-    borderWidth: 1,
-    borderColor: SURFACE_BORDER,
-    justifyContent: 'center',
+    minWidth: 130,
+    minHeight: 104,
+    padding: 14,
+    borderRadius: corner.ticket,
+    backgroundColor: mapChrome.surfaceRaised,
   },
-  tileSelected: {
-    backgroundColor: SELECTED_BG,
-    borderColor: SELECTED_BORDER,
-  },
-  tilePressed: {
-    opacity: 0.7,
-  },
-  tileLabel: {
-    ...t.bodyStrong,
-    fontSize: 13,
-    color: ON_DARK,
-  },
-  tileLabelSelected: {
-    color: color.signal,
-  },
-  tileHint: {
-    ...t.small,
-    fontSize: 10,
-    lineHeight: 13,
-    color: ON_DARK_MUTE,
-    marginTop: 2,
-  },
+  tileSelected: { backgroundColor: mapInk.words },
+  tileLabel: { fontSize: 18, lineHeight: 22, fontWeight: '800', letterSpacing: -0.5, color: mapInk.words, marginTop: 10 },
+  tileLabelSelected: { color: brand.ink },
+  tileHint: { ...mapSheet.small, marginTop: 1 },
+  tileHintSelected: { color: '#4C535B' },
   // Sliders
-  control: {
-    marginTop: space.lg,
-  },
-  controlHead: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-  },
-  controlTitle: {
-    ...t.bodyStrong,
-    fontSize: 13,
-    color: ON_DARK,
-  },
-  controlValue: {
-    ...t.stamp,
-    fontSize: 10,
-    color: color.signal,
-  },
-  slider: {
-    width: '100%',
-    height: 36,
-  },
-  controlEnds: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: -4,
-  },
-  endLabel: {
-    ...t.small,
-    fontSize: 11,
-    color: ON_DARK_MUTE,
-  },
+  control: { marginTop: 26 },
+  controlHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 },
+  controlTitle: { fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.6, color: mapInk.words },
+  controlValue: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: mapInk.accent, flexShrink: 1, textAlign: 'right' },
+  slider: { width: '100%', height: 44 },
+  controlEnds: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -4 },
+  endLabel: { ...mapSheet.small },
   // Footer
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: SURFACE_BORDER,
+    gap: 12,
+    paddingHorizontal: MAP_SHEET_PAD,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: mapChrome.hairlineStrong,
   },
-  ttlRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flex: 1,
-    minWidth: 0,
-  },
-  ttlText: {
-    ...t.small,
-    fontSize: 12,
-    fontWeight: '600',
-    color: ON_DARK,
-    flexShrink: 1,
-  },
-  clearBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 44,
-    paddingHorizontal: space.md,
-    borderRadius: radius.pill,
-    backgroundColor: SURFACE,
-    borderWidth: 1,
-    borderColor: SURFACE_BORDER,
-  },
-  clearBtnDisabled: {
-    opacity: 0.45,
-  },
-  clearLabel: {
-    ...t.small,
-    fontSize: 12,
-    fontWeight: '700',
-    color: ON_DARK,
-  },
-  clearLabelDisabled: {
-    color: ON_DARK_MUTE,
-  },
+  ttlRow: { flexDirection: 'row', alignItems: 'center', gap: 9, flex: 1, minWidth: 0 },
+  ttlText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: mapInk.words, flexShrink: 1 },
 });

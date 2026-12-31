@@ -501,7 +501,7 @@ test('requestView: recipientsDetermined false is carried, not flattened into the
     json({ requestId: 'req-4', missionCandidateId: null, recipientCount: 0, recipientsDetermined: false }, 201));
   try {
     const r = await requestView({ placeId: PLACE, question: 'Show me' });
-    assert.equal(r.ok, true, 'still a graceful success — nothing failed for the traveller');
+    assert.equal(r.ok, true, 'still a graceful success — nothing failed for the traveler');
     assert.equal(r.ok && r.recipientCount, 0);
     assert.equal(r.ok && r.recipientsDetermined, false, 'the count was never taken');
   } finally {

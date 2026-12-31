@@ -42,7 +42,7 @@ const LABELS: Record<string, string> = {
   completed_pending_traveler_confirmation: 'Awaiting confirmation',
   completed: 'Completed',
   cancelled: 'Cancelled',
-  cancelled_by_traveler: 'Cancelled by traveller',
+  cancelled_by_traveler: 'Cancelled by traveler',
   cancelled_by_buddy: 'Cancelled by buddy',
   declined: 'Declined',
   disputed: 'Disputed',

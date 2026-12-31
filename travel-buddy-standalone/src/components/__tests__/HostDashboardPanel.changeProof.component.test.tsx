@@ -102,7 +102,7 @@ describe.each(CHANGES)('$name', ({ name, label, event, call, result, other }) =>
     expect(onRefresh).toHaveBeenCalledTimes(1);
   };
   const isUnconfirmed = () => {
-    expect(said()).toEqual([['Error', UNCONFIRMED_CHANGE]]);
+    expect(said()).toEqual([['There was a problem', UNCONFIRMED_CHANGE]]);
     expect(onRefresh).toHaveBeenCalledTimes(1);
   };
 
@@ -150,7 +150,7 @@ describe.each(CHANGES)('$name', ({ name, label, event, call, result, other }) =>
     onRefresh.mockReset();
     replies[call] = { status: 403, body: { message: 'Only the host can do this.' } };
     await press();
-    expect(said()).toEqual([['Error', 'Only the host can do this.']]);
+    expect(said()).toEqual([['There was a problem', 'Only the host can do this.']]);
     expect(onRefresh).not.toHaveBeenCalled();
   });
 
@@ -180,7 +180,7 @@ describe('publish', () => {
     ['no event', { ok: true }],
   ])('unconfirmed: %s comes back', async (_what, body) => {
     await publish(body);
-    expect(said()).toEqual([['Error', UNCONFIRMED_CHANGE]]);
+    expect(said()).toEqual([['There was a problem', UNCONFIRMED_CHANGE]]);
   });
 });
 
@@ -210,7 +210,7 @@ describe('pinned update', () => {
     ['an update that is not pinned', { ...row, ok: true, eventId: 'ev-1', pinned: false }],
   ])('unconfirmed, and the text is kept: %s', async (_what, body) => {
     expect(await post(ok(body))).toBe(' Gate moved ');
-    expect(said()).toEqual([['Error', UNCONFIRMED_CHANGE]]);
+    expect(said()).toEqual([['There was a problem', UNCONFIRMED_CHANGE]]);
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
   test('an older server: posted when the event’s updates show it, unconfirmed when they do not', async () => {
@@ -219,7 +219,7 @@ describe('pinned update', () => {
     expect(said()).toEqual(POSTED);
     alert.mockClear();
     await post(ok(row));
-    expect(said()).toEqual([['Error', UNCONFIRMED_CHANGE]]);
+    expect(said()).toEqual([['There was a problem', UNCONFIRMED_CHANGE]]);
   });
 });
 
@@ -234,7 +234,7 @@ describe('invite', () => {
     await settle();
     await act(async () => { fireEvent.press(view.getByRole('button', { name: 'Invite' })); });
     await settle();
-    const done = view.queryByText('Sent ✓') !== null;
+    const done = view.queryByText('Sent') !== null;
     await view.unmount();
     return done;
   }
@@ -248,7 +248,7 @@ describe('invite', () => {
     ['another person', { ...reply, ok: true, eventId: 'ev-1', userId: 'kim' }],
   ])('unconfirmed: %s', async (_what, body) => {
     expect(await invite(ok(body))).toBe(false);
-    expect(said()).toEqual([['Error', UNCONFIRMED_CHANGE]]);
+    expect(said()).toEqual([['There was a problem', UNCONFIRMED_CHANGE]]);
   });
   test('an older server: sent when the event’s record shows this invitation, unconfirmed when it does not', async () => {
     replies['GET /api/events/ev-1/activity'] = [
@@ -258,7 +258,7 @@ describe('invite', () => {
     expect(await invite(ok(reply))).toBe(true);
     expect(said()).toEqual([]);
     expect(await invite(ok(reply))).toBe(false);
-    expect(said()).toEqual([['Error', UNCONFIRMED_CHANGE]]);
+    expect(said()).toEqual([['There was a problem', UNCONFIRMED_CHANGE]]);
   });
 });
 
@@ -271,7 +271,7 @@ describe('an invitation without an answer', () => {
     await settle();
     await act(async () => { fireEvent.press(view.getByRole('button', { name: 'Invite' })); });
     await settle();
-    expect(said()).toEqual([['Error', UNCONFIRMED_CHANGE]]);
+    expect(said()).toEqual([['There was a problem', UNCONFIRMED_CHANGE]]);
     expect(onRefresh).not.toHaveBeenCalled();
     expect(view.getByText('Lou')).toBeTruthy();
   });
@@ -402,7 +402,7 @@ describe('taking a role back from somebody who is not in the list of the going',
     for (const other of [{ ...event, isHost: false, myRole: 'co_host' }, { goingAttendees: event.goingAttendees }]) {
       const view = await open('Attendees', other);
       expect(view.getByText('Ari')).toBeTruthy();
-      expect(view.queryByText(/^Mo/)).toBeNull();
+      expect(view.queryByText(/^Mo\b/)).toBeNull(); // the person, not the button "Moderator"
       await view.unmount();
     }
   });

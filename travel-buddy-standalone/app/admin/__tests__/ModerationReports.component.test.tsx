@@ -221,10 +221,10 @@ describe('User reports — the moderation_reports queue reaches a client', () =>
       comment: /the reported comment text/,
       message: /the reported message text/,
       event: /Night market crawl · Da Nang/,
-      review: /^1★ · the reported review text · 2 photos$/,
-      buddy_listing: /Nadia — Local food guide/,
+      review: /^1 of 5 stars · the reported review text · 2 photos$/,
+      buddy_listing: /Nadia · Local food guide/,
       media: /the reported caption/,
-      place: /Han Market — 119 Tran Phu, Da Nang/, story: /^the reported story text$/, story_without_words: /^A video without words\.$/, highlight: /^the reported highlight text$/, highlight_of_a_post: /^It leads to a post, which can be reported by itself\.$/, memory: /^Hoi An at night · the reported memory text$/, memory_removed: /^It was deleted or taken down, so its words are no longer available here\.$/, shared_moment: /^Lantern festival · the reported moment text$/,
+      place: /Han Market · 119 Tran Phu, Da Nang/, story: /^the reported story text$/, story_without_words: /^A video without words\.$/, highlight: /^the reported highlight text$/, highlight_of_a_post: /^It leads to a post, which can be reported by itself\.$/, memory: /^Hoi An at night · the reported memory text$/, memory_removed: /^It was deleted or taken down, so its words are no longer available here\.$/, shared_moment: /^Lantern festival · the reported moment text$/,
       not_found: /no longer exists/,
       unsupported: /No preview/,
       unavailable: /could not be read right now/,
@@ -275,7 +275,7 @@ describe('User reports — the moderation_reports queue reaches a client', () =>
     responder = () => ({ status: 200, body: { reports: [row(R1, { subject_type: 'buddy_listing', subject_snapshot: CONTRACT.buddy_listing.subject_snapshot })], total: 1, page: 1 } });
     await render(<ModerationReportsScreen />);
     await screen.findByTestId(`modq-row-${R1}`);
-    expect(screen.getByTestId(`modq-snapshot-${R1}`).props.children).toBe('Nadia — Local food guide');
+    expect(screen.getByTestId(`modq-snapshot-${R1}`).props.children).toBe('Nadia · Local food guide');
   });
 
   it("every status/state key the SERVER emits is shown with its value — the subject's own moderation state (VL5b N3)", () => {
@@ -393,9 +393,9 @@ for (const type of ['moderation', 'legacy'] as const) {
       await fireEvent.press(screen.getByTestId('reason-confirm-btn'));
       await waitFor(() => expect(posts()).toHaveLength(1));
       expect(posts()[0].init?.body).toContain('audit reason');
-      expect(screen.queryByText(modern ? 'actioned' : /resolved · reporter/)).toBeNull();
+      expect(screen.queryByText(modern ? 'actioned' : 'resolved')).toBeNull();
       await act(async () => { reply.resolve({status:200,body:{report:{id:R1,status:modern?'actioned':'resolved'},audit:'recorded'}}); });
-      await screen.findByText(modern ? 'actioned' : /resolved · reporter/);
+      await screen.findByText(modern ? 'actioned' : 'resolved');
       expect(posts()).toHaveLength(1);
     });
     it.each(['lost','wrong report','wrong status','missing receipt','missing audit','revoked','pending'])(
@@ -412,8 +412,9 @@ for (const type of ['moderation', 'legacy'] as const) {
         await render(<Queue />);
         await confirm();
         await screen.findByTestId(modern ? 'modq-error' : 'content-reports-error');
+        expect(screen.getByText('The decision is not confirmed')).toBeTruthy(); // and not that a list could not be loaded
         expect(screen.queryByTestId(button)).toBeNull();
-        expect(screen.queryByText(modern ? 'actioned' : /resolved · reporter/)).toBeNull();
+        expect(screen.queryByText(modern ? 'actioned' : 'resolved')).toBeNull();
         expect(screen.queryByText(/Private legacy detail|they keep posting this/)).toBeNull();
         expect(posts()).toHaveLength(1);
         if (problem!=='revoked') {
@@ -518,7 +519,7 @@ it.each(['skipped_no_owner','skipped_owner_lookup_failed'])('retains legacy clos
   await render(<ContentReportsScreen />);
   await fireEvent.press(await screen.findByTestId('dismiss-report-'+R1));
   await fireEvent.press(screen.getByTestId('reason-confirm-btn'));
-  await screen.findByText(/dismissed · reporter/);
+  await screen.findByText('dismissed');
   expect(Alert.alert).toHaveBeenCalledWith('Report closed without a user audit', expect.any(String));
   expect(posts()).toHaveLength(1);
 });
@@ -648,7 +649,7 @@ describe('the photos of a reported review', () => {
 
   it.each(['published', 'hidden', 'removed'])('%s: the row says that there are photos, and they open when the moderator asks', async (reviewState) => {
     await show({ reviewState });
-    expect([line(), screen.getByTestId(`modq-subject-state-${R1}`).props.children]).toEqual(['1★ · the reported review text · 2 photos', `Review: ${reviewState}`]);
+    expect([line(), screen.getByTestId(`modq-subject-state-${R1}`).props.children]).toEqual(['1 of 5 stars · the reported review text · 2 photos', `Review: ${reviewState}`]);
     expect([asked('review-photos'), pictures()]).toEqual([0, []]);
     await press('Show 2 photos of this review');
     expect(pictures()).toEqual([['Photo 1 of 2 of this review', URL(1)], ['Photo 2 of 2 of this review', URL(2)]]);
@@ -664,7 +665,7 @@ describe('the photos of a reported review', () => {
     await press('Show photo of this review');
     expect(pictures()).toEqual([['Photo of this review', URL(2)]]);
     await press('Show photo of this report');
-    expect(pictures()).toEqual([['Photo of this report', URL(1)], ['Photo of this review', URL(2)]]);
+    expect(pictures()).toEqual([['Photo of this review', URL(2)], ['Photo of this report', URL(1)]]);
   });
 
   it('a file that the author did not upload is said to be closed', async () => {
@@ -676,7 +677,7 @@ describe('the photos of a reported review', () => {
 
   it.each([['has none', 0], ['comes from an older server', undefined]])('a review that %s shows no button and no number', async (_what, photoCount) => {
     await show({ photoCount });
-    expect(line()).toBe('1★ · the reported review text');
+    expect(line()).toBe('1 of 5 stars · the reported review text');
     expect(screen.queryByTestId(`review-photos-${R1}`)).toBeNull();
   });
 
@@ -684,7 +685,7 @@ describe('the photos of a reported review', () => {
     const { state: _state, ...then } = CONTRACT.review.subject_snapshot;
     await show({ excerpt: null, rating: null, photoCount: 1 }, { captured_content: { state: 'captured', capture: { capture_state: 'ok', snapshot: then, captured_at: '2026-10-05T10:00:00.000Z' } } });
     expect(line()).toBe('1 photo');
-    expect(screen.getByTestId(`modq-captured-${R1}`).props.children).toBe('When reported: 1★ · the reported review text · 2 photos');
+    expect(screen.getByTestId(`modq-captured-${R1}`).props.children).toBe('When reported: 1 of 5 stars · the reported review text · 2 photos');
   });
 });
 

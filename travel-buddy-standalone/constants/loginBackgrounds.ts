@@ -16,13 +16,13 @@ export const LOGIN_BACKGROUNDS: LoginBackground[] = [
   { uri: 'https://images.unsplash.com/photo-1540959733332-eab4deabeeaf?auto=format&fit=crop&w=800&h=1400' },
   // Tropical beach with turquoise water
   { uri: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=800&h=1400' },
-  // Santorini white rooftops and sea views
+  // Manarola on the Italian coast
   { uri: 'https://images.unsplash.com/photo-1516483638261-f4dbaf036963?auto=format&fit=crop&w=800&h=1400' },
-  // Alpine mountain landscape at sunrise
+  // Snowy mountains above a spruce forest
   { uri: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=800&h=1400' },
-  // Narrow European cobblestone alley
-  { uri: 'https://images.unsplash.com/photo-1523906834658-6b0e951f5d27?auto=format&fit=crop&w=800&h=1400' },
-  // Desert dunes at golden hour
+  // A yellow tram in Lisbon
+  { uri: 'https://images.unsplash.com/photo-1585208798174-6cedd86e019a?auto=format&fit=crop&w=800&h=1400' },
+  // Monument Valley
   { uri: 'https://images.unsplash.com/photo-1509316785289-025f5b846b35?auto=format&fit=crop&w=800&h=1400' },
 ];
 

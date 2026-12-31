@@ -15,7 +15,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppHeader } from '../../src/components/ui/AppHeader.tsx';
 import { LiveShareRecipientView } from '../../src/components/safeReturn/LiveShareRecipientView.tsx';
-import { color, space, type as t } from '../../src/theme/tokens.ts';
+import { safety } from '../../src/components/safeReturn/safetyKit.tsx';
+import { brand } from '../../src/theme/brand.ts';
 
 export default function SafeReturnLiveShareScreen() {
   const insets = useSafeAreaInsets();
@@ -24,12 +25,12 @@ export default function SafeReturnLiveShareScreen() {
 
   return (
     <View style={[styles.container, { paddingBottom: insets.bottom }]}>
-      <AppHeader variant="detail" title="Live location" onBack={() => returnToPreviousScreen('/')} />
+      <AppHeader variant="detail" quiet title="Live location" onBack={() => returnToPreviousScreen('/')} />
       {id ? (
         <LiveShareRecipientView shareId={id} onOpenShare={(next) => router.replace(`/safe-return/${next}`)} />
       ) : (
         <View style={styles.center} testID="live-share-bad-link">
-          <Text style={styles.text}>This link is incomplete. Open the live share from your notification again.</Text>
+          <Text style={safety.chapter}>This link is incomplete. Open the live share from your notification again.</Text>
         </View>
       )}
     </View>
@@ -37,7 +38,6 @@ export default function SafeReturnLiveShareScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: color.paper },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
-  text: { ...t.body, color: color.mute, textAlign: 'center' },
+  container: { flex: 1, backgroundColor: brand.paper },
+  center: { ...StyleSheet.flatten(safety.column), flex: 1, justifyContent: 'center', padding: 24 },
 });

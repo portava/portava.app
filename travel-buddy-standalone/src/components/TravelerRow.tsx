@@ -126,7 +126,7 @@ export function TravelerRow({ user, isOwnProfile = false, onFollowed, onBlockSuc
           userId={user.id}
           handle={user.username}
           avatarUrl={user.avatarUrl}
-          size={48}
+          size={48} inRing={ringState?.hasActive}
         />
       </HighlightRing>
 
@@ -243,7 +243,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   handle: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 12,
     color: color.mute,
   },

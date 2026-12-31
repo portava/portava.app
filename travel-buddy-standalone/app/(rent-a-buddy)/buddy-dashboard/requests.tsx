@@ -1,28 +1,36 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, FlatList, StyleSheet, Pressable, Alert,
-  RefreshControl, ScrollView, AppState,
-} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
+  RefreshControl, AppState,
+} from 'react-native'; import { Modal, DraftChoices, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
-import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
-import { ArrowLeft, Star, X, Check, Edit2, AlertCircle } from 'lucide-react-native';
+import { useOnScreen } from '../../../src/hooks/useIsOnScreen.ts';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CalendarDays, Inbox, MapPin, PencilLine, ShieldCheck, Star, UserRound } from 'lucide-react-native';
 import { GlobalPlacePicker } from '../../../src/components/selectors/GlobalPlacePicker';
 import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
 import type { Place } from '../../../src/lib/location/placeTypes';
-import {
-  TravelButton, TravelCard, TravelLoadingState,
-  TravelErrorState, TravelEmptyState,
-} from '../../../src/components/primitives';
+import { TravelErrorState } from '../../../src/components/primitives';
+import { EmptyState } from '../../../src/components/ui/EmptyState.tsx';
+import { TicketTear } from '../../../src/components/ui/Ticket.tsx';
+import { FieldLabel, RadioMark, SettingsButton, SettingsSheetHeader } from '../../../src/components/settings/SettingsUI.tsx';
+import { PickField } from '../../../src/components/rentabuddy/BookingForm.tsx';
+import { Big, DayBlock, PAD, column } from '../../../src/components/rentabuddy/BookingKit.tsx';
+import { BuddyPageHeader } from '../../../src/components/rentabuddy/BuddyPageHeader';
+import { useMinuteClock } from '../../../src/components/pulse/useMinuteClock.ts';
+import { ServicePhoto, TimeLeft, WorkLoading, answerTime, bookingFacts } from '../../../src/components/buddyWork/WorkKit.tsx';
+import { countOf } from '../../../src/features/trips/shared/tripWords.ts';
 import { DatePickerField } from '../../../src/components/DateTimePickerField';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { formatISODay, toISODate, fromISODate } from '../../../src/lib/dateTime/formatters';
-import { color, space, radius, type as t, icon, avatar, dot } from '../../../src/theme/tokens';
+import { brand, corner, voice } from '../../../src/theme/brand.ts';
 import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyBooking } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, changeNotice, findLate, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { showClock } from '../../../src/lib/meetupTime.ts'; import { typedNumber } from '../../../src/lib/typedNumber.ts';
+import { webState } from '../../../src/lib/spokenOnWeb.ts';
 
 const DECLINE_REASONS = [
   'Unavailable on this date',
@@ -53,41 +61,35 @@ function DeclineSheet({
   const close = () => { clear(); onClose(); };
   return (
     <Modal visible={bookingId !== null} dirty={custom !== ''} draftFor={bookingId ?? undefined} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}><ClockRoom sheet />
-      <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
-        <View style={modal.header}>
-          <Text style={modal.title}>Decline booking</Text>
-          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={close} hitSlop={{ top: 19, bottom: 5, left: 12, right: 12 }}>
-            <X size={20} color={color.mute} />
-          </DraftDismiss>
-        </View>
-        <KeyboardSafeView offset={insets.top}>
+      <View style={[modal.wrap, { paddingBottom: insets.bottom + 16 }]}>
+        <SettingsSheetHeader title="Decline booking" onClose={close} />
+        <KeyboardSafeView offset={insets.top} contentContainerStyle={[column, modal.body]}>
           <Text style={modal.sub}>Help us improve by sharing why you're declining.</Text>
-          {DECLINE_REASONS.map((r) => (
-            <Pressable accessibilityRole="radio" accessibilityState={{ checked: reason === r }}
-              key={r}
-              style={modal.option}
-              onPress={() => setReason(r)}
-            >
-              <View style={[modal.radio, reason === r && modal.radioOn]}>
-                {reason === r && <View style={modal.radioDot} />}
-              </View>
-              <Text style={[modal.optionText, reason === r && modal.optionActive]}>{r}</Text>
-            </Pressable>
-          ))}
+          <View style={{ gap: 6 }}>
+            {DECLINE_REASONS.map((r) => (
+              <Pressable accessibilityRole="radio" accessibilityState={{ checked: reason === r }} {...webState({ checked: reason === r }, 'radio')}
+                key={r}
+                style={({ pressed }) => [modal.option, reason === r && modal.optionOn, pressed && modal.pressed]}
+                onPress={() => setReason(r)}
+              >
+                <Text style={[modal.optionText, reason === r && modal.optionTextOn]}>{r}</Text>
+                <RadioMark on={reason === r} />
+              </Pressable>
+            ))}
+          </View>
           {reason === 'Other' && (
             <DraftInput saved=""
-              style={modal.input}
+              style={[modal.input, modal.multiline]}
               value={custom}
               onChangeText={setCustom}
               placeholder="Tell us more (optional)…" accessibilityLabel="Tell us more (optional)"
-              placeholderTextColor={color.mute}
+              placeholderTextColor={brand.secondary}
               multiline
             />
           )}
-          <TravelButton
+          <SettingsButton
             label={reason ? 'Decline request' : 'Select a reason'}
-            variant={reason ? 'secondary' : 'ghost'}
-            full
+            tone={reason ? 'ink' : 'quiet'}
             onPress={() => {
               if (!reason) return;
               onConfirm(reason === 'Other' ? (custom || reason) : reason);
@@ -159,22 +161,15 @@ function SuggestSheet({
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
       <DraftChoices now={[date, time, location]} saved={[booking.bookingDate.slice(0, 10), booking.startTime ?? '', booking.meetingPlace ?? '']} />
-      <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
-        <View style={modal.header}>
-          <Text style={modal.title}>Suggest changes</Text>
-          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={{ top: 19, bottom: 5, left: 12, right: 12 }}>
-            <X size={20} color={color.mute} />
-          </DraftDismiss>
-        </View>
-        <KeyboardSafeView offset={insets.top}>
-          <Text style={modal.sub}>Propose alternative details. The traveller can accept or decline your suggestion.</Text>
+      <View style={[modal.wrap, { paddingBottom: insets.bottom + 16 }]}>
+        <SettingsSheetHeader title="Suggest changes" onClose={onClose} />
+        <KeyboardSafeView offset={insets.top} contentContainerStyle={[column, modal.body]}>
+          <Text style={modal.sub}>Propose alternative details. The traveler can accept or decline your suggestion.</Text>
 
-          <Text style={modal.fieldLabel}>Proposed date</Text>
-          <Pressable accessibilityRole="button" onPress={() => setDatePickerOpen(true)}>
-            <Text style={[modal.input, { marginBottom: space.lg }, !date && { color: color.mute }]} numberOfLines={1}>
-              {date ? dateLabel : 'Select date'}
-            </Text>
-          </Pressable>
+          <View style={modal.field}>
+            <FieldLabel>Proposed date</FieldLabel>
+            <PickField icon={CalendarDays} value={date ? dateLabel : null} empty="Select date" onPress={() => setDatePickerOpen(true)} />
+          </View>
           <GlobalCalendarPicker
             visible={datePickerOpen}
             mode="single"
@@ -187,9 +182,9 @@ function SuggestSheet({
             onCancel={() => setDatePickerOpen(false)}
           />
 
-          <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.lg }}>
-            <View style={{ flex: 1 }}>
-              <Text style={modal.fieldLabel}>Start time</Text>
+          <View style={modal.pair}>
+            <View style={[modal.field, modal.half]}>
+              <FieldLabel>Start time</FieldLabel>
               <DatePickerField
                 mode="time"
                 value={time ? new Date(`1970-01-01T${time.length === 5 ? time : time.slice(0,5)}:00`) : null}
@@ -197,25 +192,23 @@ function SuggestSheet({
                 label="Start time" placeholder="Select start time"
               />
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={modal.fieldLabel}>Duration (hours)</Text>
+            <View style={[modal.field, modal.half]}>
+              <FieldLabel>Duration (hours)</FieldLabel>
               <DraftInput saved={String(booking.durationH)}
                 style={modal.input}
                 value={duration}
                 onChangeText={setDuration}
                 placeholder="e.g. 3" accessibilityLabel="Duration (hours)"
-                placeholderTextColor={color.mute}
+                placeholderTextColor={brand.secondary}
                 keyboardType="numeric"
               />
             </View>
           </View>
 
-          <Text style={modal.fieldLabel}>Meetup location</Text>
-          <Pressable accessibilityRole="button" onPress={() => setLocationPickerOpen(true)}>
-            <Text style={[modal.input, { marginBottom: space.lg }, !location && { color: color.mute }]} numberOfLines={1}>
-              {location || 'A public place, such as a landmark'}
-            </Text>
-          </Pressable>
+          <View style={modal.field}>
+            <FieldLabel>Meetup location</FieldLabel>
+            <PickField icon={MapPin} value={location || null} empty="A public place, such as a landmark" onPress={() => setLocationPickerOpen(true)} />
+          </View>
           <GlobalPlacePicker
             visible={locationPickerOpen}
             onClose={() => setLocationPickerOpen(false)}
@@ -225,20 +218,21 @@ function SuggestSheet({
             usedFor="buddy_meetup_location"
           />
 
-          <Text style={modal.fieldLabel}>Message to traveller</Text>
-          <DraftInput saved=""
-            style={[modal.input, modal.multiline, { marginBottom: space.lg }]}
-            value={message}
-            onChangeText={setMessage}
-            placeholder="Explain the suggested change…" accessibilityLabel="Message to traveller"
-            placeholderTextColor={color.mute}
-            multiline
-          />
+          <View style={modal.field}>
+            <FieldLabel>Message to traveler</FieldLabel>
+            <DraftInput saved=""
+              style={[modal.input, modal.multiline]}
+              value={message}
+              onChangeText={setMessage}
+              placeholder="Explain the suggested change…" accessibilityLabel="Message to traveler"
+              placeholderTextColor={brand.secondary}
+              multiline
+            />
+          </View>
 
-          <TravelButton
+          <SettingsButton
             label={canSend() ? 'Send suggestion' : 'Enter a date to continue'}
-            variant={canSend() ? 'primary' : 'ghost'}
-            full
+            tone={canSend() ? 'main' : 'quiet'}
             onPress={() => {
               if (!canSend()) return;
               onConfirm({
@@ -262,114 +256,93 @@ const requestDay = (booking: BuddyBooking) => formatISODay(booking.bookingDate, 
 
 function RequestCard({
   booking,
+  now,
+  photo,
   onAccept,
   onDecline,
   onSuggest,
   looking, shut,
 }: {
   booking: BuddyBooking; /** An answer to one of the requests is on its way, or this one is being looked for. */ shut: boolean;
+  now: number;
+  /** The first request of a city shows it. The next ones of the same city are told apart by their words. */
+  photo: boolean;
   /** A suggestion got no reply, and the app is looking whether it arrived. */
   looking: boolean;
   onAccept: (id: string) => void;
   onDecline: (id: string) => void;
   onSuggest: (booking: BuddyBooking) => void;
 }) {
-  const dateStr = requestDay(booking);
-
-  const isCashPayment = false;
-  const cashBalanceDue = 0;
-
   return (
-    <TravelCard style={{ padding: space.lg }}>
-      {/* Traveller row */}
-      <View style={rc.topRow}>
-        <View style={rc.avatar}>
-          <Text style={rc.avatarText}>T</Text>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={rc.travelerName}>Traveller</Text>
-          <View style={rc.trustRow}>
-            <Star size={12} color={color.warn} fill={color.warn} />
-            <Text style={rc.trustScore}>Trust Score visible after approval</Text>
+    <View style={rc.pass}>
+      <View style={[rc.head, photo && rc.headPhoto]}>
+        {photo ? <ServicePhoto service={booking.category} city={booking.city} style={StyleSheet.absoluteFill} /> : null}
+        <TimeLeft time={answerTime(booking.answerBy, now)} />
+        <View style={rc.when}>
+          <DayBlock date={booking.bookingDate} tone="paper" />
+          <View style={rc.words}>
+            <Big byDay most={38} inset={24 + 36 + 14 + 70} style={rc.service}>{buddyServiceName(booking.category)}</Big>
+            <Text style={rc.facts}>{bookingFacts(booking)}</Text>
           </View>
         </View>
-        <View style={[rc.pill, { backgroundColor: '#EEF6FF' }]}>
-          <Text style={[rc.pillText, { color: color.deep }]}>{buddyServiceName(booking.category)}</Text>
-        </View>
       </View>
 
-      {/* Details grid */}
-      <View style={rc.details}>
-        {[
-          { label: 'Date', value: dateStr },
-          { label: 'Duration', value: `${booking.durationH}h` },
-          { label: 'Group size', value: `${booking.groupSize} ${booking.groupSize === 1 ? 'person' : 'people'}` },
-          { label: 'Location', value: booking.meetingPlace ?? booking.city },
-          ...(booking.startTime ? [{ label: 'Start time', value: showClock(booking.startTime, 'numeric') }] : []),
-        ].map(({ label, value }) => (
-          <View key={label} style={rc.detailRow}>
-            <Text style={rc.detailLabel}>{label}</Text>
-            <Text style={rc.detailValue}>{value}</Text>
+      <View style={rc.body}>
+        <Fact icon={MapPin}>{booking.meetingPlace ?? booking.city}</Fact>
+        <Fact icon={UserRound}>Traveler</Fact>
+        {booking.notes ? (
+          <View style={rc.notes}>
+            <Text style={rc.notesLabel}>Traveler notes</Text>
+            <Text style={rc.notesBody}>{booking.notes}</Text>
           </View>
-        ))}
-      </View>
-
-      {/* Cash balance callout */}
-      {cashBalanceDue > 0 && (
-        <View style={rc.cashBanner}>
-          <AlertCircle size={14} color={color.warn} />
-          <Text style={rc.cashText}>
-            Cash balance due: ${cashBalanceDue.toFixed(2)} — collect in person
-          </Text>
+        ) : null}
+        <View style={rc.policy}>
+          <ShieldCheck size={18} strokeWidth={2.2} color={brand.onInk} />
+          <Text style={rc.policyText}>Non-dating policy applies · Traveler has read safety guidelines</Text>
         </View>
-      )}
-
-      {/* Safety preferences summary */}
-      <View style={rc.safetyRow}>
-        <AlertCircle size={12} color={color.deep} />
-        <Text style={rc.safetyText}>Non-dating policy applies · Traveller has read safety guidelines</Text>
       </View>
 
-      {/* Earnings estimate */}
-      <View style={rc.totalRow}>
-        <Text style={rc.totalLabel}>You earn (estimated)</Text>
-        <Text style={rc.totalValue}>${(booking.totalUsd * 0.9).toFixed(2)}</Text>
-      </View>
+      <TicketTear ground={brand.paper} line="#6B6B73" />
 
-      {/* Traveller notes */}
-      {booking.notes ? (
-        <View style={rc.notesWrap}>
-          <Text style={rc.notesLabel}>TRAVELLER NOTES</Text>
-          <Text style={rc.notesBody}>{booking.notes}</Text>
+      <View style={rc.stub}>
+        <View style={rc.earn}>
+          <Text style={rc.earnLabel}>You earn (estimated)</Text>
+          <YourShare booking={booking} />
         </View>
-      ) : null}
 
-      {looking && <Text accessibilityRole="alert" style={rc.notesBody}>Rumazi did not answer. Checking whether your suggestion was sent. This can take a moment…</Text>}
+        {looking && <Text accessibilityRole="alert" style={rc.looking}>Rumazi did not answer. Checking whether your suggestion was sent. This can take a moment…</Text>}
 
-      {/* Actions */}
-      <View style={rc.actions}>
-        <TravelButton
-          label="Decline"
-          variant="secondary"
-          onPress={() => onDecline(booking.id)}
-          full disabled={shut}
-        />
-        {!booking.quoteVersion && <TravelButton
-          label="Suggest changes"
-          variant="ghost"
-          onPress={() => onSuggest(booking)}
-          full disabled={shut}
-          icon={<Edit2 size={13} color={color.ink} />}
-        />}
-        <TravelButton
-          label="Accept"
-          variant="primary"
-          onPress={() => onAccept(booking.id)}
-          full disabled={shut}
-          icon={<Check size={14} color={color.onInk} />}
-        />
+        <View style={rc.actions}>
+          <Answer label="Decline" tone="paper" disabled={shut} onPress={() => onDecline(booking.id)} />
+          <Answer label="Accept" tone="orange" wide disabled={shut} onPress={() => onAccept(booking.id)} />
+        </View>
+        {!booking.quoteVersion && <Answer label="Suggest changes" tone="ink" icon={<PencilLine size={18} strokeWidth={2.3} color={brand.paper} />} disabled={shut} onPress={() => onSuggest(booking)} />}
       </View>
-    </TravelCard>
+    </View>
+  );
+}
+
+function Fact({ icon: Icon, children }: { icon: typeof Star; children: string }) {
+  return (
+    <View style={rc.fact}>
+      <Icon size={21} strokeWidth={2.2} color={brand.paper} />
+      <View style={rc.words}>
+        <Text style={rc.factText}>{children}</Text>
+      </View>
+    </View>
+  );
+}
+
+const ANSWER = { orange: [brand.orange, brand.ink], paper: [brand.paper, brand.ink], ink: ['#2A2A2F', brand.paper] } as const;
+/** One of the answers to a request. While none can be given it looks shut. */
+function Answer({ label, tone, wide, icon, disabled, onPress }: { label: string; tone: keyof typeof ANSWER; wide?: boolean; icon?: React.ReactNode; disabled: boolean; onPress: () => void }) {
+  const [ground, words] = ANSWER[tone];
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+      style={({ pressed }) => [rc.answer, { backgroundColor: ground }, tone !== 'ink' && (wide ? rc.answerWide : rc.answerHalf), pressed && rc.pressed, disabled && rc.answerShut]}>
+      {icon}
+      <Text style={[rc.answerText, { color: words }]}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -394,7 +367,7 @@ const NO_LONGER_WAITING_COPY = 'This request is no longer waiting for your answe
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function BuddyRequests() {
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(), now = useMinuteClock(useOnScreen());
   const { decline } = useLocalSearchParams<{ decline?: string }>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -472,12 +445,12 @@ export default function BuddyRequests() {
       if (!res.ok) {
         if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
         if (noReply(res)) await load(true); // the server takes one answer only
-        Alert.alert(...changeNotice(res, 'Error', 'Could not accept booking.', WAITING_IF_LISTED));
+        Alert.alert(...changeNotice(res, 'There was a problem', 'Could not accept booking.', WAITING_IF_LISTED));
         return;
       }
       setRequests((prev) => prev.filter((r) => r.id !== id));
       if (booking?.quoteVersion) Alert.alert('Offer accepted', 'The traveler can now confirm this appointment.');
-      else Alert.alert('Booking accepted!', 'The traveller has been notified. Check upcoming bookings in your dashboard.');
+      else Alert.alert('Booking accepted!', 'The traveler has been notified. Check upcoming bookings in your dashboard.');
     } finally {
       actingLockRef.current = false;
       setActing(null);
@@ -498,7 +471,7 @@ export default function BuddyRequests() {
       if (!res.ok) {
         if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
         if (noReply(res)) await load(true);
-        Alert.alert(...changeNotice(res, 'Error', 'Could not decline booking.', WAITING_IF_LISTED));
+        Alert.alert(...changeNotice(res, 'There was a problem', 'Could not decline booking.', WAITING_IF_LISTED));
         return;
       }
       setRequests((prev) => prev.filter((r) => r.id !== id));
@@ -523,7 +496,7 @@ export default function BuddyRequests() {
     if (typeof found === 'string') {
       unsure.current.delete(id);
       setRequests((prev) => prev.filter((r) => r.id !== id));
-      Alert.alert('Suggestion sent', 'The traveller has been notified of your proposed changes.');
+      Alert.alert('Suggestion sent', 'The traveler has been notified of your proposed changes.');
       return;
     }
     if (found) {
@@ -555,12 +528,12 @@ export default function BuddyRequests() {
       if (!res.ok) {
         if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
         if (noReply(res)) { unsure.current.set(id, { payload, at, gaveUpAt: Date.now() }); void findSuggestion(booking); return; } // the look takes a while: other requests can be answered meanwhile
-        if (res.error === 'invalid_location') { unsent.current.set(id, payload); setSuggestBooking(booking); Alert.alert('Choose a public place', 'Nothing was sent. The meeting has to be at a public place, such as a hotel lobby, a landmark or a café.'); return; } Alert.alert('Error', bookingErrorCopy(res.error, 'Could not send suggestion.'));
+        if (res.error === 'invalid_location') { unsent.current.set(id, payload); setSuggestBooking(booking); Alert.alert('Choose a public place', 'Nothing was sent. The meeting has to be at a public place, such as a hotel lobby, a landmark or a café.'); return; } Alert.alert('There was a problem', bookingErrorCopy(res.error, 'Could not send suggestion.'));
         return;
       }
       unsent.current.delete(id);
       setRequests((prev) => prev.filter((r) => r.id !== id));
-      Alert.alert('Suggestion sent', 'The traveller has been notified of your proposed changes.');
+      Alert.alert('Suggestion sent', 'The traveler has been notified of your proposed changes.');
     } finally {
       actingLockRef.current = false;
       setActing(null);
@@ -569,49 +542,38 @@ export default function BuddyRequests() {
 
   return (
     <View style={s.wrap}>
-      <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} hitSlop={12}>
-          <ArrowLeft size={20} color={color.onInk} />
-        </Pressable>
-        <Text style={s.headerTitle}>Booking Requests</Text>
-        {requests.length > 0 && (
-          <View style={s.countBadge}>
+      <BuddyPageHeader inColumn title="Booking requests" onBack={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')}>
+        {requests.length > 0 ? (
+          <View accessible accessibilityLabel={`${countOf(requests.length, 'request')} waiting`} style={s.countBadge}>
             <Text style={s.countText}>{requests.length}</Text>
           </View>
-        )}
-      </View>
+        ) : null}
+      </BuddyPageHeader>
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
       {loading ? (
-        <TravelLoadingState label="Loading requests…" />
+        <WorkLoading label="Loading requests…" tall={360} rows={1} />
       ) : error ? (
         <TravelErrorState title="Couldn't load requests" sub={error} onRetry={() => load()} />
       ) : (
         <FlatList
           data={requests}
           keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
+          renderItem={({ item, index }) => (
             <RequestCard
-              booking={item}
+              booking={item} now={now} photo={requests.findIndex((r) => r.city === item.city) === index}
               onAccept={(id) => acting !== id && handleAccept(id)}
               onDecline={(id) => setDeclineId(id)}
               looking={looking.includes(item.id)} shut={acting !== null || looking.includes(item.id)}
               onSuggest={(bk) => { if (looking.includes(bk.id)) return; if (!unsure.current.has(bk.id)) setSuggestBooking(bk); else void findSuggestion(bk); }}
             />
           )}
-          contentContainerStyle={{
-            padding: space.lg,
-            paddingBottom: insets.bottom + 48,
-            gap: space.md,
-          }}
+          contentContainerStyle={[column, s.list, { paddingBottom: insets.bottom + 48 }]}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={color.signal} />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={brand.orange} />
           }
           ListEmptyComponent={
-            <TravelEmptyState
-              title="No pending requests"
-              sub="New booking requests from travellers will appear here."
-            />
+            <EmptyState icon={Inbox} title="No pending requests" description="New booking requests from travelers will appear here." />
           }
           showsVerticalScrollIndicator={false}
         />
@@ -634,85 +596,87 @@ export default function BuddyRequests() {
   );
 }
 
+/** A sum to show, or null when there is none to show. Nothing known is never written as $0.00. */
+const knownSum = (usd: number | null | undefined) => (typeof usd === 'number' && Number.isFinite(usd) && usd >= 0.01 ? `$${usd.toFixed(2)}` : null);
+
+/**
+ * What the server says this Buddy would earn, and what the traveller pays. Only the server knows the fee, so without its
+ * number (null, or an older server that sends none) there is no sum here: the page says so and works nothing out itself.
+ * It does not say when or how the fee is taken: a booking paid in cash is handed over whole, and is never charged in the app.
+ */
+function YourShare({ booking }: { booking: BuddyBooking }) {
+  const share = knownSum(booking.earningsEstimateUsd), price = knownSum(booking.totalUsd);
+  if (!share && !price) return <Text style={rc.earnUnknown}>No price is set for this request.</Text>;
+  const pays = price ? `The traveler pays ${price}. ` : '';
+  return (
+    <>
+      {share ? <Big most={44} inset={2 * PAD + 36} style={rc.earnSum}>{share}</Big> : <Text style={rc.earnUnknown}>We cannot show your share of this booking.</Text>}
+      <Text style={rc.factBelow}>{share ? `${pays}This is your part after our fee. Tips, refunds and taxes are not counted.` : `${pays}Your share is that price less our fee.`}</Text>
+    </>
+  );
+}
+
 const s = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: color.paper },
-  header: {
-    backgroundColor: color.ink, flexDirection: 'row',
-    alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.lg, paddingBottom: space.lg,
-  },
-  headerTitle: { ...t.heading, color: color.onInk, flex: 1 },
-  countBadge: {
-    minWidth: 26, height: 26, borderRadius: 13,
-    backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6,
-  },
-  countText: { fontFamily: 'Courier', fontSize: 12, fontWeight: '700', color: color.onInk },
+  wrap: { flex: 1, backgroundColor: brand.paper },
+  countBadge: { minWidth: 38, minHeight: 38, borderRadius: 19, backgroundColor: brand.orange, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 11 },
+  countText: { fontVariant: ['tabular-nums'], fontSize: 18, lineHeight: 23, fontWeight: '900', color: brand.ink },
+  list: { flexGrow: 1, paddingHorizontal: 12, paddingTop: 10, gap: 14 },
 });
 
 const rc = StyleSheet.create({
-  topRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.md },
-  avatar: {
-    width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2,
-    backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center',
-  },
-  avatarText: { ...t.bodyStrong, color: color.mute },
-  travelerName: { ...t.bodyStrong, color: color.ink },
-  trustRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  trustScore: { ...t.small, color: color.mute },
-  pill: { paddingHorizontal: space.sm, paddingVertical: 4, borderRadius: radius.pill },
-  pillText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', letterSpacing: 0.5 },
-  details: { gap: 6, marginBottom: space.md },
-  detailRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  detailLabel: { ...t.small, color: color.mute },
-  detailValue: { ...t.small, fontWeight: '600', color: color.ink },
-  cashBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    backgroundColor: '#FFF8ED', borderRadius: radius.sm,
-    padding: space.md, marginBottom: space.sm,
-    borderWidth: 1, borderColor: '#F5D090',
-  },
-  cashText: { ...t.small, color: color.warn, fontWeight: '600', flex: 1 },
-  safetyRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.xs,
-    marginBottom: space.md,
-  },
-  safetyText: { ...t.small, color: color.deep, flex: 1 },
-  totalRow: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingTop: space.md, borderTopWidth: 1, borderTopColor: color.haze, marginBottom: space.md,
-  },
-  totalLabel: { ...t.bodyStrong, color: color.mute },
-  totalValue: { ...t.heading, color: color.success },
-  notesWrap: { backgroundColor: color.paper, borderRadius: radius.sm, padding: space.md, marginBottom: space.md },
-  notesLabel: { fontFamily: 'Courier', fontSize: 9, color: color.mute, letterSpacing: 1, marginBottom: 4 },
-  notesBody: { ...t.small, color: color.ink, lineHeight: 18 },
-  actions: { flexDirection: 'row', gap: space.xs, marginTop: space.xs },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  words: { flex: 1, gap: 1 },
+  pass: { borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.ink },
+  head: { padding: 18, paddingBottom: 6, gap: 20, justifyContent: 'space-between' },
+  headPhoto: { minHeight: 248, paddingBottom: 14 },
+  when: { flexDirection: 'row', alignItems: 'flex-end', gap: 14 },
+
+  body: { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 8, gap: 15 },
+  service: { color: brand.paper },
+  facts: { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.paper },
+  fact: { flexDirection: 'row', gap: 12 },
+  factText: { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.paper },
+  factBelow: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.onInk },
+  notes: { borderRadius: 18, padding: 15, gap: 3, backgroundColor: '#26262B' },
+  notesLabel: { fontSize: 14, lineHeight: 19, fontWeight: '600', letterSpacing: -0.15, color: brand.onInk },
+  notesBody: { fontSize: 17, lineHeight: 24, fontWeight: '500', letterSpacing: -0.3, color: brand.paper },
+  policy: { flexDirection: 'row', gap: 10 },
+  policyText: { flex: 1, fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: brand.onInk },
+
+  stub: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 18, gap: 10 },
+  earn: { gap: 3, marginBottom: 6 },
+  earnUnknown: { fontSize: 19, lineHeight: 25, fontWeight: '700', letterSpacing: -0.4, color: brand.paper },
+  earnLabel: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, color: brand.onInk },
+  earnSum: { color: brand.accent, fontVariant: ['tabular-nums'] },
+  looking: { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.2, color: brand.paper },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  answer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, minHeight: 56, borderRadius: 28, paddingHorizontal: 20, paddingVertical: 12 },
+  answerHalf: { flexGrow: 1, flexBasis: 110 },
+  answerWide: { flexGrow: 2, flexBasis: 150 },
+  answerText: { ...voice.button, fontSize: 17, textAlign: 'center', flexShrink: 1 },
+  answerShut: { opacity: 0.45 },
 });
 
 const modal = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: color.paper, padding: space.xl },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.xs },
-  title: { ...t.heading, color: color.ink },
-  sub: { ...t.body, color: color.mute, marginBottom: space.lg, lineHeight: 22 },
+  wrap: { flex: 1, backgroundColor: brand.paper },
+  body: { paddingHorizontal: PAD, paddingBottom: 24, gap: 18 },
+  pressed: { opacity: 0.88 },
+  sub: { fontSize: 17, lineHeight: 25, letterSpacing: -0.3, color: '#5E5E65' },
   option: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze,
+    flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60,
+    borderRadius: 20, paddingHorizontal: 18, paddingVertical: 14, backgroundColor: brand.soft,
   },
-  optionText: { ...t.body, color: color.ink },
-  optionActive: { color: color.signal, fontWeight: '600' },
-  radio: {
-    width: icon.s20, height: icon.s20, borderRadius: icon.s20 / 2, borderWidth: 1.5,
-    borderColor: color.haze, alignItems: 'center', justifyContent: 'center',
-  },
-  radioOn: { borderColor: color.signal },
-  radioDot: { width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2, backgroundColor: color.signal },
+  optionOn: { backgroundColor: brand.ink },
+  optionText: { flex: 1, fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  optionTextOn: { color: brand.paper },
+  field: { gap: 7 },
+  pair: { flexDirection: 'row', flexWrap: 'wrap', gap: 14 },
+  half: { flexGrow: 1, flexBasis: 140 },
   input: {
-    borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.md,
-    paddingHorizontal: space.md, paddingVertical: space.md,
-    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
+    borderWidth: 1.5, borderColor: '#8A8A92', borderRadius: 16, paddingHorizontal: 16, paddingVertical: 12,
+    fontSize: 17, minHeight: 58, color: brand.ink, backgroundColor: brand.paper,
   },
-  multiline: { height: 80, textAlignVertical: 'top' },
-  fieldLabel: { ...t.bodyStrong, color: color.ink, fontSize: 13, marginBottom: space.xs },
+  multiline: { minHeight: 120, textAlignVertical: 'top' },
 });
 
 const WAITING_IF_LISTED = 'Rumazi did not answer, so your answer may or may not have arrived. If the request is still in this list, you can answer it again.';

@@ -6,6 +6,9 @@ import { invalidateDiscoveryCaches } from '../../../../services/discoveryViewerS
 import { TrailDetailView } from '../TrailDetailView.tsx';
 import { TrailLayoutEditor } from '../TrailLayoutEditor.tsx';
 
+// The library's own stand-in, with every other export kept.
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
+
 jest.mock('../../../../services/messagingOwnerRequest', () => ({
   ...jest.requireActual('../../../../services/messagingOwnerRequest'), captureMessagingOwnerRequest: jest.fn(),
 }));
@@ -36,7 +39,7 @@ it('publishes the chosen canonical places in order and reconciles a lost reply u
     .mockRejectedValueOnce(new Error('Connection lost'))
     .mockImplementationOnce(async () => response({ ...head, layout: (fetchLayout.mock.calls[2]![1]?.body as { id: string }).id }));
   await edit();
-  await fireEvent.press(screen.getByText('Remove stop 1'));
+  await fireEvent.press(screen.getByLabelText('Remove stop 1'));
   expect(screen.getByRole('button', { name: 'Publish Trail stops' })).toBeDisabled();
   await fireEvent.press(screen.getByText('Add a public place'));
   expect(screen.getByRole('button', { name: 'Find public places' })).toBeDisabled();
@@ -44,7 +47,7 @@ it('publishes the chosen canonical places in order and reconciles a lost reply u
   await fireEvent.press(screen.getByText('Find public places'));
   await fireEvent.press(await screen.findByText('Garden, Tokyo'));
   expect(fetchLayout.mock.calls[1]?.[0]).toBe('/api/v1/discovery/trails/' + id(9) + '/itinerary/stops?q=Garden');
-  await fireEvent.press(screen.getByText('Move stop 2 earlier'));
+  await fireEvent.press(screen.getByLabelText('Move stop 2 earlier'));
   await fireEvent.press(screen.getByText('Publish Trail stops'));
   expect(await screen.findByText('Trail stops published.')).toBeTruthy();
   expect(fetchLayout.mock.calls[2]).toEqual(['/api/v1/discovery/trails/'+id(9)+'/itinerary',expect.objectContaining({
@@ -57,7 +60,7 @@ it('reloads a conflicting or concealed itinerary and requires a fresh edit', asy
   fetchLayout.mockResolvedValueOnce(response(head)).mockResolvedValueOnce(response({},409))
     .mockResolvedValueOnce(response({...head,layout:id(8),editable_stops:null}));
   await edit();
-  await fireEvent.press(screen.getByText('Move stop 1 later'));
+  await fireEvent.press(screen.getByLabelText('Move stop 1 later'));
   await fireEvent.press(screen.getByText('Publish Trail stops'));
   expect(await screen.findByText('Review the current stops before editing again.')).toBeTruthy();
   await fireEvent.press(screen.getByText('Edit Trail stops'));
@@ -86,7 +89,7 @@ it('opens the editor from a focused Trail detail and revokes the old review choi
     loadTrail={jest.fn().mockResolvedValue({ state: 'ok', data: { trail, status: 'healthy', memberCount: 1 } })}
     loadFollow={jest.fn().mockResolvedValue({ state: 'ok', data: false })}/>);
   await fireEvent.press(await screen.findByText('Edit Trail stops'));
-  await fireEvent.press(screen.getByText('Move stop 1 later'));
+  await fireEvent.press(screen.getByLabelText('Move stop 1 later'));
   await fireEvent.press(screen.getByText('Publish Trail stops'));
   expect(await screen.findByText('Trail stops published.')).toBeTruthy();
   await waitFor(() => expect(fetchLayout.mock.calls.filter(([path]) => path.endsWith('/whole-selection'))).toHaveLength(2));
@@ -120,6 +123,6 @@ it('supports repeated visits and requires removing a stop before adding a sevent
   await edit();
   expect(screen.getByText('16. Market')).toBeTruthy();
   expect(screen.queryByText('Add a public place')).toBeNull();
-  await fireEvent.press(screen.getByText('Remove stop 1'));
+  await fireEvent.press(screen.getByLabelText('Remove stop 1'));
   expect(screen.getByText('Add a public place')).toBeTruthy();
 });

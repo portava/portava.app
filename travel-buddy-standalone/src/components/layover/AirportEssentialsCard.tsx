@@ -7,8 +7,9 @@
  */
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Banknote, Languages, ShieldCheck, Info } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { Banknote, HandCoins, Languages, ShieldCheck } from 'lucide-react-native';
+import { brand } from '../../theme/brand.ts';
+import { lay } from './layoverKit.tsx';
 
 interface AirportEssential {
   currency: string;
@@ -58,98 +59,45 @@ export function AirportEssentialsCard({ countryCode, countryName }: Props) {
   if (!data) return null;
 
   return (
-    <View style={styles.card}>
-      <Text style={styles.heading}>Airport essentials</Text>
-      {countryName ? <Text style={styles.subhead}>{countryName}</Text> : null}
+    <View style={lay.panel}>
+      <Text accessibilityRole="header" style={styles.heading}>Airport essentials</Text>
+      {countryName ? <Text style={lay.quiet}>{countryName}</Text> : null}
 
       <View style={styles.grid}>
-        <Row icon={<Banknote size={14} color={color.deep} />} label="Currency" value={`${data.currency} (${data.currencyCode})`} />
-        <Row icon={<Languages size={14} color={color.deep} />} label="Language" value={data.language} />
-        <Row icon={<Info size={14} color={color.deep} />} label="Tipping" value={data.tipping} />
+        <Row icon={<Banknote size={24} strokeWidth={2.1} color={brand.ink} />} label="Currency" value={`${data.currency} (${data.currencyCode})`} />
+        <Row icon={<Languages size={24} strokeWidth={2.1} color={brand.ink} />} label="Language" value={data.language} />
+        <Row icon={<HandCoins size={24} strokeWidth={2.1} color={brand.ink} />} label="Tipping" value={plain(data.tipping)} />
       </View>
 
       <View style={styles.safetyRow}>
-        <ShieldCheck size={13} color={color.success} />
-        <Text style={styles.safetyText}>{data.safetyTip}</Text>
+        <ShieldCheck size={24} strokeWidth={2.1} color={brand.ink} />
+        <Text style={styles.safetyText}>{plain(data.safetyTip)}</Text>
       </View>
     </View>
   );
 }
+
+/** The country notes above are written with dashes. A range reads "15 to 20%", and a second thought is a sentence of its own. */
+const plain = (note: string): string => note.replace(/(\d)–(\d)/g, '$1 to $2').replace(/ — (\w)/g, (_, first: string) => `. ${first.toUpperCase()}`);
 
 function Row({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
   return (
     <View style={styles.row}>
       <View style={styles.rowIcon}>{icon}</View>
       <View style={styles.rowBody}>
-        <Text style={styles.rowLabel}>{label}</Text>
-        <Text style={styles.rowValue}>{value}</Text>
+        <Text style={lay.quiet}>{label}</Text>
+        <Text style={lay.lead}>{value}</Text>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: space.sm,
-  },
-  heading: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 14,
-  },
-  subhead: {
-    ...t.small,
-    color: color.mute,
-    marginTop: -space.xs,
-  },
-  grid: {
-    gap: space.sm,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.sm,
-  },
-  rowIcon: {
-    width: 22,
-    alignItems: 'center',
-    marginTop: 1,
-  },
-  rowBody: {
-    flex: 1,
-    gap: 1,
-  },
-  rowLabel: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 11,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  rowValue: {
-    ...t.small,
-    color: color.ink,
-    lineHeight: 17,
-  },
-  safetyRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.xs,
-    backgroundColor: 'rgba(52,168,83,0.07)',
-    borderRadius: radius.sm,
-    padding: space.sm,
-    marginTop: space.xs,
-  },
-  safetyText: {
-    ...t.small,
-    color: color.ink,
-    flex: 1,
-    lineHeight: 17,
-  },
+  heading: { ...lay.title, flex: undefined },
+  grid: { gap: 16, marginTop: 6 },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
+  rowIcon: { width: 26, alignItems: 'center', marginTop: 9 },
+  rowBody: { flex: 1, minWidth: 0 },
+  safetyRow: { ...lay.inset, flexDirection: 'row', alignItems: 'flex-start', gap: 14, marginTop: 8 },
+  safetyText: { ...lay.body, flex: 1 },
 });

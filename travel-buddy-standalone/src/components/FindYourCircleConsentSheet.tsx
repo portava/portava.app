@@ -16,7 +16,8 @@ import {
 } from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Users, Eye, EyeOff, ToggleLeft } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { icon as iconSize, space } from '../theme/tokens.ts';
+import { brand, corner, displayText } from '../theme/brand.ts';
 
 interface Props {
   visible: boolean;
@@ -60,33 +61,29 @@ export function FindYourCircleConsentSheet({ visible, consentVersion, onAccept, 
           contentContainerStyle={s.scroll}
           showsVerticalScrollIndicator={false}
         >
-          <View style={s.icon}>
-            <Users size={36} color={color.deep} />
-          </View>
-
-          <Text style={s.title}>Find Your Circle</Text>
+          <Text style={s.title} accessibilityRole="header">Find Your Circle</Text>
           <Text style={s.subtitle}>
-            Coordinate with the people you're already traveling with — no strangers, no public tracking.
+            Coordinate with the people you're already traveling with: no strangers, no public tracking.
           </Text>
 
           <View style={s.bullets}>
             <Bullet
-              icon={<Users size={20} color={color.deep} />}
+              icon={<Users size={iconSize.s26} strokeWidth={2} color={brand.ink} />}
               title="Co-travelers only"
               body="Only people in the same trip or event as you can ever see your status. Followers and strangers cannot."
             />
             <Bullet
-              icon={<Eye size={20} color={color.deep} />}
+              icon={<Eye size={iconSize.s26} strokeWidth={2} color={brand.ink} />}
               title="You choose what's shared"
-              body="Status only (e.g. Active), approximate area (e.g. Makati CBD), or venue check-in — never live GPS by default."
+              body="Status only (e.g. Active), approximate area (e.g. Makati CBD), or venue check-in, never live GPS by default."
             />
             <Bullet
-              icon={<EyeOff size={20} color={color.deep} />}
+              icon={<EyeOff size={iconSize.s26} strokeWidth={2} color={brand.ink} />}
               title="You can stop anytime"
               body="Pause sharing instantly, turn off for a specific trip or event, or disable Find Your Circle entirely from Settings."
             />
             <Bullet
-              icon={<ToggleLeft size={20} color={color.deep} />}
+              icon={<ToggleLeft size={iconSize.s26} strokeWidth={2} color={brand.ink} />}
               title="Off by default per trip"
               body="Sharing is off until you actively publish your status for a trip or event. Opening settings does not start sharing."
             />
@@ -101,14 +98,14 @@ export function FindYourCircleConsentSheet({ visible, consentVersion, onAccept, 
 
         <View style={s.actions}>
           <Pressable accessibilityRole="button"
-            style={({ pressed }) => [s.btnPrimary, pressed && { opacity: 0.85 }]}
+            style={({ pressed }) => [s.btnPrimary, pressed && s.pressed]}
             onPress={() => onAccept(consentVersion)}
           >
             <Text style={s.btnPrimaryText}>Enable Find Your Circle</Text>
           </Pressable>
 
           <Pressable accessibilityRole="button"
-            style={({ pressed }) => [s.btnSecondary, pressed && { opacity: 0.7 }]}
+            style={({ pressed }) => [s.btnSecondary, pressed && s.pressed]}
             onPress={onDismiss}
           >
             <Text style={s.btnSecondaryText}>Not now</Text>
@@ -120,105 +117,22 @@ export function FindYourCircleConsentSheet({ visible, consentVersion, onAccept, 
 }
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: radius.pill,
-    backgroundColor: color.haze,
-    marginTop: space.md,
-    marginBottom: space.lg,
-  },
-  scroll: {
-    paddingHorizontal: space.xl,
-    paddingBottom: space.lg,
-  },
-  icon: {
-    width: 64,
-    height: 64,
-    borderRadius: radius.lg,
-    backgroundColor: '#EAF2F4',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: space.lg,
-  },
-  title: {
-    ...t.title,
-    color: color.ink,
-    marginBottom: space.sm,
-  },
-  subtitle: {
-    ...t.body,
-    color: color.mute,
-    marginBottom: space.xl,
-    lineHeight: 22,
-  },
-  bullets: {
-    gap: space.lg,
-    marginBottom: space.xl,
-  },
-  bullet: {
-    flexDirection: 'row',
-    gap: space.md,
-  },
-  bulletIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm,
-    backgroundColor: '#EAF2F4',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  bulletTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    marginBottom: 2,
-  },
-  bulletBody: {
-    ...t.small,
-    color: color.mute,
-    lineHeight: 18,
-  },
-  privacyNote: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    padding: space.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  privacyText: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-    lineHeight: 17,
-  },
-  actions: {
-    paddingHorizontal: space.xl,
-    paddingTop: space.md,
-    gap: space.sm,
-  },
-  btnPrimary: {
-    backgroundColor: color.deep,
-    borderRadius: radius.md,
-    paddingVertical: space.md + 2,
-    alignItems: 'center',
-  },
-  btnPrimaryText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-    fontSize: 16,
-  },
-  btnSecondary: {
-    paddingVertical: space.md,
-    alignItems: 'center',
-  },
-  btnSecondaryText: {
-    ...t.body,
-    color: color.mute,
-  },
+  root: { flex: 1, backgroundColor: brand.paper },
+  handle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: brand.line, marginTop: space.md, marginBottom: space.lg },
+  scroll: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 24, paddingBottom: space.lg },
+  title: { ...displayText(40), color: brand.ink, marginBottom: 12 },
+  subtitle: { fontSize: 17, lineHeight: 24, letterSpacing: -0.2, color: brand.secondary, marginBottom: 30 },
+  bullets: { gap: 24, marginBottom: 28 },
+  bullet: { flexDirection: 'row', gap: 16 },
+  bulletIcon: { width: iconSize.s26, paddingTop: 1, flexShrink: 0 },
+  bulletTitle: { fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.4, color: brand.ink, marginBottom: 3 },
+  bulletBody: { fontSize: 15, lineHeight: 21, letterSpacing: -0.1, color: brand.secondary },
+  privacyNote: { backgroundColor: brand.soft, borderRadius: corner.ticket, padding: 18 },
+  privacyText: { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.1, color: brand.ink },
+  actions: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 24, paddingTop: 12, gap: 6 },
+  btnPrimary: { minHeight: 56, borderRadius: 28, backgroundColor: brand.ink, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 },
+  btnPrimaryText: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.3, color: brand.paper, textAlign: 'center' },
+  btnSecondary: { minHeight: 50, alignItems: 'center', justifyContent: 'center' },
+  btnSecondaryText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  pressed: { opacity: 0.82, transform: [{ scale: 0.975 }] },
 });

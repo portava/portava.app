@@ -34,7 +34,7 @@ import { MapStoreProvider } from '../../../stores/mapStore.tsx';
 import { MapEntityCard } from '../MapCarousel.tsx';
 import { MapEntityPreviewCard } from '../MapEntityPreviewCard.tsx';
 import { useSharedValue } from 'react-native-reanimated';
-import type { MapEntity } from '../../../types/mapTypes.ts';
+import type { MapEntity } from '../../../types/mapTypes.ts'; import type { TripVisibility } from '../../../types/models.ts';
 import { mapObjectToEntity } from '../../../types/mapTypes.ts';
 import { projectCompassResult } from '../../../features/map/projection/clientProjection.ts';
 import {
@@ -168,7 +168,31 @@ describe('the reads that threw on a projected payload', () => {
   // `trip.visibility.replace('_', ' ')`
   it('carousel: a trip card renders its visibility without throwing', async () => {
     await renderCard(tripEntity({ visibility: 'buddies' }));
-    expect(screen.getByText('Buddies')).toBeTruthy();
+    expect(screen.getByText('Buddies only')).toBeTruthy();
+  });
+
+  it('carousel: a trip open by invitation says so in words, not with the stored value', async () => {
+    await renderCard(tripEntity({ visibility: 'invite' }));
+    expect(screen.getByText('Invite only')).toBeTruthy();
+    expect(screen.queryByText('Invite')).toBeNull();
+  });
+
+  it.each<[TripVisibility, string]>([['buddies', 'Buddies only'], ['invite', 'Invite only']])('preview: a trip that is "%s" says who sees it in the same words', async (visibility, words) => {
+    await renderPreview(tripEntity({ visibility }));
+    expect(screen.getByText(words)).toBeTruthy();
+  });
+
+  it('carousel: the button of every card says the name of the thing, also of a place and a country', async () => {
+    const place = { id: 'db/p1', name: 'Night market', category: 'food', lat: 16, lng: 108, tags: [] };
+    for (const [entity, name] of [
+      [{ type: 'places', id: 'db/p1', lat: 16, lng: 108, payload: place }, /^Night market, .*card\. Double-tap to view details\.$/],
+      [{ type: 'stamps', id: 'stamp:Japan', lat: 36, lng: 138, payload: { country: 'Japan', stampCount: 1, cities: ['Kyoto'] } }, /^Japan, .*card\. Double-tap to view details\.$/],
+      [tripEntity({}), /^.+, .*card\. Double-tap to view details\.$/],
+    ] as const) {
+      const view = await renderCard(entity as unknown as MapEntity);
+      expect(view.getByRole('button', { name })).toBeTruthy();
+      await view.unmount();
+    }
   });
 
   it('preview: a trip card renders its visibility without throwing', async () => {
@@ -237,6 +261,30 @@ describe('titles are the projector-supplied title, not a raw DTO field', () => {
       expect(screen.getAllByText(title).length).toBeGreaterThan(0);
     });
   }
+
+  it('a circle member card says how old the position is, as its pin does', async () => {
+    const friend = friendEntity();
+    const seen = (freshness: string, minutes: number) => ({ ...friend, payload: { ...(friend.payload as object), freshness, observedAt: new Date(Date.now() - minutes * 60_000).toISOString() } }) as MapEntity;
+    const view = await renderCard(seen('stale', 40));
+    expect(screen.getByText('Last confirmed 40m ago')).toBeTruthy();
+    await view.unmount();
+    await renderCard(seen('recent', 9));
+    expect(screen.getByText('9m ago')).toBeTruthy();
+  });
+
+  it('a circle member card does not say that they are open to meet, which the map is never told', async () => {
+    await renderCard(friendEntity());
+    expect(screen.getByText(/^Near /)).toBeTruthy();
+    expect(screen.queryByText('Open to meet')).toBeNull();
+  });
+
+  it('a gem given as an area says so on its card, and one at its place does not', async () => {
+    const view = await renderCard(gemEntity({ coordsPrecision: 'approximate' } as never));
+    expect(screen.getByText('Approximate area')).toBeTruthy();
+    await view.unmount();
+    await renderCard(gemEntity());
+    expect(screen.queryByText('Approximate area')).toBeNull();
+  });
 
   it('a circle member is named, not labelled "Friend"', async () => {
     // projectFriend used to read `loc.displayName ?? loc.handle`, neither of
@@ -321,18 +369,18 @@ describe('event LIVE state', () => {
   it('is on when the projector marked the event started and it has not expired', async () => {
     // eventDto starts before FIXTURE_NOW, so projectEventLocal sets hasStarted.
     await renderCard(eventEntity({ endsAt: '2099-01-01T00:00:00.000Z' }));
-    expect(screen.getByText('LIVE')).toBeTruthy();
+    expect(screen.getByText('Happening now')).toBeTruthy();
   });
 
   it('is off when the projector marked it not yet started', async () => {
     await renderCard(eventEntity({ startsAt: '2026-09-30T20:00:00.000Z' }));
-    expect(screen.queryByText('LIVE')).toBeNull();
+    expect(screen.queryByText('Happening now')).toBeNull();
   });
 
   it('is off once the object has expired, even though it did start', async () => {
     // §37: "Do not let stale claims remain visually live."
     await renderCard(eventEntity({ endsAt: '2026-08-31T23:00:00.000Z' }));
-    expect(screen.queryByText('LIVE')).toBeNull();
+    expect(screen.queryByText('Happening now')).toBeNull();
   });
 });
 

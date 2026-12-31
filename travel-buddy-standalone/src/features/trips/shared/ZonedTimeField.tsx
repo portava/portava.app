@@ -11,9 +11,11 @@
  * value and reads it with `readTypedTime`.
  */
 import React from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 
-import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import { FieldInput, choice, field } from '../../../components/ui/formKit.tsx';
+import { space } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
 import { readTypedTime, typedTimeProblem, offsetWords, dateWords, type TypedTime } from './tripLocalTime.ts';
 
 interface Props {
@@ -23,47 +25,47 @@ interface Props {
   zoneNote?: string;
   value: TypedTime;
   onChange: (v: TypedTime) => void;
-  testID: string;
+  testID: string; /** The field stands on a soft card, where its own soft box would not be seen. */ onSoft?: boolean;
 }
 
-export function ZonedTimeField({ label, zone, zoneNote = '', value, onChange, testID }: Props) {
+export function ZonedTimeField({ label, zone, zoneNote = '', value, onChange, testID, onSoft }: Props) {
   const r = readTypedTime(value, zone);
   const problem = typedTimeProblem(r, zone);
   const open = zone !== null;
   return (
-    <View testID={testID}>
-      <Text style={s.detail}>{label}{zone ? ` — ${zone}${zoneNote}` : ''}</Text>
+    <View testID={testID} style={s.field}>
+      <Text style={field.label}>{label}{zone ? <Text style={s.zone}>{`, ${zone}${zoneNote}`}</Text> : ''}</Text>
       <View style={s.row}>
-        <TextInput
+        <FieldInput
           value={value.date} editable={open} onChangeText={(date) => onChange({ ...value, date, pick: null })}
-          placeholder="YYYY-MM-DD" placeholderTextColor={color.mute} maxLength={10} autoCorrect={false}
-          style={[s.input, s.date, !open && s.closed]} testID={`${testID}-date`} accessibilityLabel={`${label}: date, as year-month-day`}
+          placeholder="YYYY-MM-DD" maxLength={10} autoCorrect={false}
+          wrong={!!problem} style={[s.input, onSoft && s.paper, s.date, !open && field.off]} testID={`${testID}-date`} accessibilityLabel={`${label}: date, as year-month-day`}
         />
-        <TextInput
+        <FieldInput
           value={value.time} editable={open} onChangeText={(time) => onChange({ ...value, time, pick: null })}
-          placeholder="HH:MM" placeholderTextColor={color.mute} maxLength={5} autoCorrect={false}
-          style={[s.input, s.time, !open && s.closed]} testID={`${testID}-time`} accessibilityLabel={`${label}: time, 24-hour`}
+          placeholder="HH:MM" maxLength={5} autoCorrect={false}
+          wrong={!!problem} style={[s.input, onSoft && s.paper, s.time, !open && field.off]} testID={`${testID}-time`} accessibilityLabel={`${label}: time, 24-hour`}
         />
         {value.date || value.time ? (
-          <Pressable onPress={() => onChange({ date: '', time: '', pick: null })} style={s.clear} testID={`${testID}-clear`} accessibilityRole="button" accessibilityLabel={`Clear ${label.toLowerCase()}`}>
-            <Text style={s.clearText}>Clear</Text>
+          <Pressable onPress={() => onChange({ date: '', time: '', pick: null })} style={({ pressed }) => [s.clear, pressed && choice.pressed]} testID={`${testID}-clear`} accessibilityRole="button" accessibilityLabel={`Clear ${label.toLowerCase()}`}>
+            <Text style={choice.text}>Clear</Text>
           </Pressable>
         ) : null}
       </View>
       {r.kind === 'ok' ? (
-        <Text style={s.detail} testID={`${testID}-reads`}>{dateWords(value.date.trim())}, {value.time.trim()} ({offsetWords(r.iso)})</Text>
+        <Text style={s.reads} testID={`${testID}-reads`}>{dateWords(value.date.trim())}, {value.time.trim()} ({offsetWords(r.iso)})</Text>
       ) : problem ? (
-        <Text style={[s.detail, { color: color.signalStrong }]} testID={`${testID}-problem`}>{problem}</Text>
+        <Text style={field.error} testID={`${testID}-problem`}>{problem}</Text>
       ) : null}
       {r.kind === 'twice' ? (
         <View style={s.row}>
           {(['earlier', 'later'] as const).map((which) => (
             <Pressable
-              key={which} onPress={() => onChange({ ...value, pick: which })} style={s.chip}
+              key={which} onPress={() => onChange({ ...value, pick: which })} style={({ pressed }) => [choice.chip, pressed && choice.pressed]}
               testID={`${testID}-pick-${which}`} accessibilityRole="button"
               accessibilityLabel={`The ${which === 'earlier' ? 'first' : 'second'} ${value.time.trim()}, ${offsetWords(which === 'earlier' ? r.earlier : r.later)}`}
             >
-              <Text style={s.chipText}>{which === 'earlier' ? 'First' : 'Second'} ({offsetWords(which === 'earlier' ? r.earlier : r.later)})</Text>
+              <Text style={choice.text}>{which === 'earlier' ? 'First' : 'Second'} ({offsetWords(which === 'earlier' ? r.earlier : r.later)})</Text>
             </Pressable>
           ))}
         </View>
@@ -73,14 +75,13 @@ export function ZonedTimeField({ label, zone, zoneNote = '', value, onChange, te
 }
 
 const s = StyleSheet.create({
-  detail: { ...t.stamp, color: color.mute, marginTop: space.xs },
-  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.xs, marginTop: space.xs },
-  input: { ...t.small, lineHeight: undefined, minHeight: 44, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs },
-  date: { minWidth: 112 },
-  time: { minWidth: 64 },
-  closed: { opacity: 0.5 },
-  clear: { paddingHorizontal: space.sm, paddingVertical: space.xs },
-  clearText: { ...t.small, color: color.mute },
-  chip: { alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  chipText: { ...t.small, color: color.ink },
+  field: { gap: space.sm, marginTop: space.sm },
+  zone: { fontWeight: '500', color: brand.secondary },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
+  // The digits are the answer: larger than the words of a form, and all of one width.
+  input: { fontSize: 18, fontWeight: '700', fontVariant: ['tabular-nums'] }, paper: { backgroundColor: brand.paper },
+  date: { flexGrow: 2, flexBasis: 146, minWidth: 0 },
+  time: { flexGrow: 1, flexBasis: 92, minWidth: 0 },
+  reads: { fontSize: 15, lineHeight: 21, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
+  clear: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
 });

@@ -243,12 +243,15 @@ describe('VoiceMessagePlayer — §6.3s three affordances over a PRIVATE bucket'
     expect(sound.calls).toContain('pause');
   });
 
-  it('the wave has a width of its own: the bubble is as wide as its content, and `flex: 1` would leave it none', async () => {
+  it('the wave has room: the bubble has a width of its own, so `flex: 1` gives the wave all that the button leaves', async () => {
     await render(<VoiceMessagePlayer url={URL_REF} durationSeconds={10} />);
     // Node lays nothing out, so the property that gives it room is what is checked.
     const wave = StyleSheet.flatten(screen.getByTestId('telegraph-voice-wave').props.style);
-    expect(wave.width).toBeGreaterThanOrEqual(100);
-    expect(wave.flex).toBeUndefined();
+    const bubble = StyleSheet.flatten(screen.getByTestId('telegraph-kind-voice').props.style);
+    const button = 44, gap = 10;
+    expect(Number(bubble.width) - 2 * Number(bubble.paddingHorizontal) - button - gap).toBeGreaterThanOrEqual(100);
+    expect(wave.flex).toBe(1);
+    expect(wave.minWidth).toBeGreaterThanOrEqual(60);
   });
 
   it('SEEKS to the tapped position', async () => {

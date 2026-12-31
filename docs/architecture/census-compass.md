@@ -125,10 +125,10 @@ construction that is inert in production; it counts as built, consistent with ev
 
 | id | Obligation | V | Evidence |
 |---|---|---|---|
-| CG-01 | `:8` Compass consumes the shared layer; no surface builds its own assistance engine | **W** | The client duplicates the server's starter set: `travel-buddy-standalone/src/…/compass/compassPrompt.ts` re-implements `buildCompassStarters` and `app/(tabs)/ai.tsx:402` calls the client one (census-input-intelligence G359 `W`). Client-side; recorded, not edited. **No longer true, noted 2026-09-27 (census-media §41.3):** e0d858f28 removed the client builder, and the screen now renders the server's starters (`travel-buddy-standalone/app/(tabs)/ai.tsx:483#starters={startersFromSuggestions(starterAssist.suggestions)}`). This row is not CG-01's last statement; §26.13 is. |
-| CG-02 | `:150-152` Compass prompt: contextual starters based on current surface | **C** | census-input-intelligence G88 `C` (`projection.ts:265-311`), confirmed by the client wiring at `travel-buddy-standalone/app/(tabs)/ai.tsx:482-494#<CompassStarters` (G364; corrected 2026-09-27, verdict unmoved: the same block was 398–410 until e0d858f28 moved it 14 lines down). |
+| CG-01 | `:8` Compass consumes the shared layer; no surface builds its own assistance engine | **W** | The client duplicates the server's starter set: `travel-buddy-standalone/src/…/compass/compassPrompt.ts` re-implements `buildCompassStarters` and `app/(tabs)/ai.tsx:455` calls the client one (census-input-intelligence G359 `W`). Client-side; recorded, not edited. **No longer true, noted 2026-09-27 (census-media §41.3):** e0d858f28 removed the client builder, and the screen now renders the server's starters (`travel-buddy-standalone/app/(tabs)/ai.tsx:523#starters={startersFromSuggestions(starterAssist.suggestions)}`). This row is not CG-01's last statement; §26.13 is. |
+| CG-02 | `:150-152` Compass prompt: contextual starters based on current surface | **C** | census-input-intelligence G88 `C` (`projection.ts:265-311`), confirmed by the client wiring at `travel-buddy-standalone/app/(tabs)/ai.tsx:522-534#<CompassStarters` (G364; corrected 2026-09-27, verdict unmoved: the same block was 398–410 until e0d858f28 moved it 14 lines down). |
 | CG-03 | `:160-163` Context carryover bounded to the task; Compass prompt carries Trip context; no silent preference rewrite | **C** | Trip context is attached server-side on every ask (`compass/CompassTripContext.ts:1-11`, called at `routes/compass.ts:1558-1562`) and as structured refs on starters (G364). Boundedness: `CompassTemporaryIntent.ts:14-20` *"reads no profile and writes nothing, so it CANNOT rewrite a preference"*; `compass/CompassSearchDecayService.ts:5-9` decays a search nudge so it *"doesn't permanently skew"* the feed. |
-| CG-04 | `:213` Compass: convert phrase into structured request/action with referenced entities | **C** | G137 `C` (`semanticIntent.ts:290-327` produces `open_compass` with the parse); the drop is on the *search bar's* client (G305), not Compass's — `travel-buddy-standalone/app/(tabs)/ai.tsx:150-164#if (handoff && handoff !== consumedHandoff.current` consumes `prefillMessage` (corrected 2026-09-27, verdict unmoved: 98–104 until e0d858f28 moved the effect 14 lines down). |
+| CG-04 | `:213` Compass: convert phrase into structured request/action with referenced entities | **C** | G137 `C` (`semanticIntent.ts:290-327` produces `open_compass` with the parse); the drop is on the *search bar's* client (G305), not Compass's — `travel-buddy-standalone/app/(tabs)/ai.tsx:181-198#if (handoff && handoff !== consumedHandoff.current` consumes `prefillMessage` (corrected 2026-09-27, verdict unmoved: 98–104 until e0d858f28 moved the effect 14 lines down). |
 | CG-05 | `:216-229` AI-assisted writing for Compass is opt-in, editable, never silently inserted | **C (gated)** | G138/G143 `C`; `compass_ai_writing_enabled` has **no row** in production `feature_flags` (verified 2026-09-07), and `aiWriting.ts:80-90` reads it fail-closed, so no AI writing has run. |
 
 ### 2.3 Trips spec — 13 rows
@@ -168,7 +168,7 @@ construction that is inert in production; it counts as built, consistent with ev
 | CP-01 | `:94` Weight explicit current intent above generic interests | **W** | **Corrects census-passport P42 / census-discovery A18 / registry P-05** (*"nothing consumes it"* / *COULD NOT ESTABLISH*): `compass/CompassTools.ts:929-953` reads both travellers' explicit windows through `readVisibleExplicitIntent` + `getActiveWindows` at the caller's permitted visibility and applies `explicitIntentBoost` — pinned by `test/compass-social.test.ts` D2. But that is **one of two** people-ranking surfaces: the traveler recommendation list at `routes/compass.ts:3536-3777` builds `sharedInterests` reason codes and reads no window (`grep -i intent` over `:3548-3628` → nothing). |
 | CP-02 | `:207-221` Compass consumes its Passport projection variant; §35 does not rebuild identity independently (P100, P169) | **W** | Half-closed since census-passport: `GET /compass/people/:userId/passport` (`routes/compass.ts:4517-4551`) serves `discovery_card` through `buildConsumerProjection` behind the fail-closed `allowDiscoveryPersonCard` gate (`services/passport/PassportConsumerAccess.ts:62-90`). But **no client calls it** (`grep -rn "compass/people/" travel-buddy-standalone/src` → nothing), and the traveler list still reads `profiles` directly — `routes/compass.ts:3536-3543` selects `username, display_name, name, avatar_url, …` — one of the two real direct person-identity readers in the tree (census-discovery C33). Owner decision D2 in §7. |
 | CP-03 | `:263` A Passport block propagates into Compass social recommendations | **C** | P120 `C`; re-verified at the two Compass legs: `routes/compass.ts:3472-3488` reads `blocks` **with** `blkErr` bound and answers `block_check_failed` with an empty list (fail-closed), and `CompassTools.ts:698#refreshHiddenUsers` re-resolves hidden users per social tool call. |
-| CP-04 | §18 Shared context → Compass handoff | **C** | P87 `C` (`SharedContextService.compassHandoff:40-61` → `travel-buddy-standalone/app/(tabs)/ai.tsx:150-164#if (handoff && handoff !== consumedHandoff.current`; corrected 2026-09-27, verdict unmoved: 98–104 until e0d858f28 moved it 14 lines down). |
+| CP-04 | §18 Shared context → Compass handoff | **C** | P87 `C` (`SharedContextService.compassHandoff:40-61` → `travel-buddy-standalone/app/(tabs)/ai.tsx:181-198#if (handoff && handoff !== consumedHandoff.current`; corrected 2026-09-27, verdict unmoved: 98–104 until e0d858f28 moved it 14 lines down). |
 | CP-05 | Universal display-name rule (`.agents/memory/display-name-privacy.md`): `@handle` unless opted in; self exempt; via `nameVisibilitySet` | **C** | `artifacts/api-server/src/routes/compass.ts:4481#buildConsumerProjection(sc, "discovery_card", s.id, user.id, { nowMs }, "identityOnly")` batched — the name rule moved out of this file into the Passport batch projection in §11.5 and the `nameVisibilitySet(sc, …)` call this row used to cite no longer exists here; `artifacts/api-server/src/routes/compass.ts:4523#title: projectedName` `title` = real name iff `nameOk` (`artifacts/api-server/src/routes/compass.ts:4477#allowDiscoveryPersonCard(sc, s.id)`), else the **bare** username (null for private non-followed); `data.displayName` null unless the projection presents one (`artifacts/api-server/src/routes/compass.ts:4537#displayName:     projectedName`). The list excludes the viewer (`artifacts/api-server/src/routes/compass.ts:4210#.neq("id", user.id)`), so the self-exemption cannot be violated here. The client renders `@` from the bare username (`components/compass/CompassTravelerRow.tsx:60-63` via `primaryIdentityText`). **The brief's "third shape, `title`=`@username`" is not what ships** — title is the bare username and this is the *same* shape census-discovery C19 found in Discovery search. |
 
 ### 2.6 Telegraph spec v1.1 — 9 rows
@@ -880,8 +880,8 @@ CT-02 (still exactly eleven `compass/` modules reading `.from("trip*")` directly
 (`artifacts/api-server/src/compass/CompassSocialEngine.ts:841#export async function sharesSocialContext`
 is still a fourth resolver; `grep -rn TelegraphRelationship` over `src/` returns **0** — the canonical
 model census-telegraph T379 asks for does not exist anywhere yet). CG-01 too: the client still calls
-its own `buildCompassStarters` at `app/(tabs)/ai.tsx:402`, and census-input-intelligence G359 is
-still W. *(No longer true, noted 2026-09-27, census-media §41.3: e0d858f28 removed the client builder and `travel-buddy-standalone/app/(tabs)/ai.tsx:483#startersFromSuggestions(starterAssist.suggestions)` renders the server's starters; CG-01 was re-graded in §26.13. This paragraph records the 2026-09-13 re-run (§12) and is kept as it was measured.)*
+its own `buildCompassStarters` at `app/(tabs)/ai.tsx:455`, and census-input-intelligence G359 is
+still W. *(No longer true, noted 2026-09-27, census-media §41.3: e0d858f28 removed the client builder and `travel-buddy-standalone/app/(tabs)/ai.tsx:523#startersFromSuggestions(starterAssist.suggestions)` renders the server's starters; CG-01 was re-graded in §26.13. This paragraph records the 2026-09-13 re-run (§12) and is kept as it was measured.)*
 
 ### 12.3 The residual, as a number: the four-way test over all 18 W rows
 
@@ -3276,8 +3276,8 @@ The server's set is the one set: `artifacts/api-server/src/lib/inputAssistance/p
 served through the ordinary gateway at zero characters, each row carrying its `starterId`. The
 client's own list and builder are gone; `travel-buddy-standalone/src/platform/input-assistance/compass/compassPrompt.ts:33#export function startersFromSuggestions`
 adapts served rows to chips and the screen reads them through the shared hook
-(`travel-buddy-standalone/app/(tabs)/ai.tsx:100#const starterAssist = useInputAssistance`,
-`travel-buddy-standalone/app/(tabs)/ai.tsx:483#starters={startersFromSuggestions(starterAssist.suggestions)}`).
+(`travel-buddy-standalone/app/(tabs)/ai.tsx:113#const starterAssist = useInputAssistance`,
+`travel-buddy-standalone/app/(tabs)/ai.tsx:523#starters={startersFromSuggestions(starterAssist.suggestions)}`).
 `travel-buddy-standalone/src/platform/input-assistance/compass/__tests__/compassPrompt.test.ts:74#the client carries NO curated starter list`
 pins the absence; the §35 writer guard exempts the screen with its reason
 (`travel-buddy-standalone/src/platform/input-assistance/services/__tests__/selectionWriterCoverage.test.ts:80#[join('app', '(tabs)', 'ai.tsx')]`:
@@ -3707,12 +3707,12 @@ suggestion's `…` menu → **Dismiss**; tap a quick action (**View plan**, **As
 
 - Quick actions call `POST /daily-brief/actions/:kind` and check the trip and action in the reply
   before moving to the existing plan or Telegraph controls
-  (`travel-buddy-standalone/src/components/DailyBriefCard.tsx:52#async function startAction(`).
+  (`travel-buddy-standalone/src/components/DailyBriefCard.tsx:54#async function startAction(`).
   `executeBriefAction` had no caller (`travel-buddy-standalone/src/services/intelligence.ts:85#export async function executeBriefAction(`);
   it now treats only the server's `ok: true` as executed and keeps the status, so a 403 says
   "Only accepted trip members can do that" and does not navigate.
 - A dismissal leaves the card only once the server recorded it
-  (`travel-buddy-standalone/src/components/DailyBriefCard.tsx:742#async function dismissSuggestion(`); it used to be removed
+  (`travel-buddy-standalone/src/components/DailyBriefCard.tsx:662#async function dismissSuggestion(`); it used to be removed
   optimistically even when the write failed.
 - **Server defect fixed.** The dismiss route answered `{ ok: true }` when its write failed ("best-effort");
   it now answers 503 (`artifacts/api-server/src/routes/dailyBrief.ts:1040#if (evtError) { briefLogger.warn(`).
@@ -3742,9 +3742,9 @@ gates; **Recent nudges** lists it, and **Check now** runs a check on demand.
   the app called it. `travel-buddy-standalone/src/features/live/useSenseAutoCheck.ts:38#export function useSenseAutoCheck(`
   asks on sign-in, on return to the foreground (≥ 10 min apart) and when the resolved location moves to
   another ~1 km cell or city (≥ 2 min apart); it is mounted beside the geofence monitor
-  (`travel-buddy-standalone/app/(tabs)/_layout.tsx:404#useGeofenceMonitor(); useSenseAutoCheck(`).
-- `travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:42#export function SenseNudgesPanel(` in the Sense section
-  (`travel-buddy-standalone/app/compass-preferences.tsx:260#<SenseNudgesPanel />`): **Check now** says what was
+  (`travel-buddy-standalone/app/(tabs)/_layout.tsx:406#useGeofenceMonitor(); useSenseAutoCheck(`).
+- `travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:47#export function SenseNudgesPanel(` in the Sense section
+  (`travel-buddy-standalone/app/compass-preferences.tsx:252#<SenseNudgesPanel />`): **Check now** says what was
   delivered and held back and why — never "nothing to nudge you about" — and **Recent nudges** opens
   each nudge's surface. A failed Sense settings read is now said with Try again instead of an
   invisible section.
@@ -3763,9 +3763,9 @@ GO SOON · WAIT · STAY · SWITCH · SKIP · RETURN with the server's sentence, 
 Start a session somewhere (§28 of census-sensing) and open another place to see STAY / SWITCH.
 
 - `travel-buddy-standalone/src/features/live/placeLive.ts:52#export async function fetchCompassDecision(` and the card in
-  `travel-buddy-standalone/src/features/live/PlaceLivePanel.tsx:56#export function PlaceLivePanel(`, mounted on
-  `travel-buddy-standalone/app/place/[id].tsx:494#<PlaceLivePanel placeId=` and
-  `travel-buddy-standalone/src/components/place/living/LivingDestinationPage.tsx:1726#<PlaceLivePanel placeId=`.
+  `travel-buddy-standalone/src/features/live/PlaceLivePanel.tsx:77#export function PlaceLivePanel(`, mounted on
+  `travel-buddy-standalone/app/place/[id].tsx:416#<PlaceLivePanel placeId=` and
+  `travel-buddy-standalone/src/components/place/living/LivingDestinationPage.tsx:772#<PlaceLivePanel placeId=`.
 - A WAIT that could not read live intelligence carries the line "Compass couldn't read live intelligence
   for this place, so it says Wait rather than guess" — never a bare WAIT.
 - **Server defect fixed.** A snapshot read that ERRORED was served as `no_live_evidence` with
@@ -3902,7 +3902,7 @@ had no client caller.
 
 - **Passport → Explore your passport → Compass remembers** (`travel-buddy-standalone/src/components/passport/PassportQuickLinks.tsx:115#key: 'remembers'`)
   opens `app/passport/remembers.tsx`, which mounts
-  `travel-buddy-standalone/src/features/passport/CompassRemembersScreen.tsx:34#export function CompassRemembersScreen`.
+  `travel-buddy-standalone/src/features/passport/CompassRemembersScreen.tsx:38#export function CompassRemembersScreen`.
   Every group the server returns is listed with its items. **Forget** confirms, then calls
   `travel-buddy-standalone/src/services/compassMemorySurfaces.ts:171#export function forgetRemembered`
   (a derived item by its projection id, a source item by its subject); **Correct** is offered only
@@ -3911,7 +3911,7 @@ had no client caller.
   The list changes only after the server accepted; a refusal is an alert and the item stays.
 - **Passport → Recaps & On this day** (`travel-buddy-standalone/src/components/passport/PassportQuickLinks.tsx:123#key: 'recaps'`)
   opens `app/passport/recaps.tsx` →
-  `travel-buddy-standalone/src/features/passport/MemoryRecapsScreen.tsx:56#export function MemoryRecapsScreen`:
+  `travel-buddy-standalone/src/features/passport/MemoryRecapsScreen.tsx:58#export function MemoryRecapsScreen`:
   an On this day card and a recap for This month / This year / last year.
   `memory_recaps` off (the server's inert answer, `enabled: false`) reads as "not turned on yet",
   never as "no memories".
@@ -3945,7 +3945,7 @@ Now (additive to the response; nothing removed):
 
 The client shows "Couldn't load this section" for an unavailable group and an error with
 **Try again** when every group failed or the request failed
-(`travel-buddy-standalone/src/features/passport/CompassRemembersScreen.tsx:114#} else if (load.surface.groups.length > 0`).
+(`travel-buddy-standalone/src/features/passport/CompassRemembersScreen.tsx:117#} else if (load.surface.groups.length > 0`).
 Edits inside the lines this census cites in that file (393 and 396-402) are
 line-neutral: those lines still hold the Memories read and its deleted/removed/hidden filter, so
 CC-16 and CH-03 read as they did.
@@ -4060,10 +4060,10 @@ PUT is the same class of defect and was closed with it.
 
 - `runSenseCheck` reads `failedSources` on a 200 and on a 503 — `liveRequest` now keeps a 5xx body
   (`travel-buddy-standalone/src/features/live/liveApi.ts:81#body: parsed ?? null`, `travel-buddy-standalone/src/features/live/senseNudges.ts:57#failedSources: named`).
-- **Check now**: a partial 200 shows `Some checks couldn't run: … Nothing from them is included above — this is not everything.`
-  beside what was delivered (`travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:128#sense-check-partial`, words from
+- **Check now**: a partial 200 shows `Some checks couldn't run: … Nothing from them is included above, so this is not everything.`
+  beside what was delivered (`travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:133#sense-check-partial`, words from
   `travel-buddy-standalone/src/features/live/senseNudges.ts:117#export const SENSE_SOURCE_WORDS`). A 503 is an error that names the checks, with
-  **Try again** (`travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:137#sense-check-retry`); it is never "nothing to nudge you about".
+  **Try again** (`travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:142#sense-check-retry`); it is never "nothing to nudge you about".
 - **Recent nudges**: verified, not changed — its 503 is already `unavailable` with Try again, pinned by §29.4's `senseNudges.component.test.tsx`.
 - **Auto-checks** never record a partial or failed check as clean (`travel-buddy-standalone/src/features/live/senseNudges.ts:143#export function senseCheckIsClean(`):
   after one, the next trigger may ask again after `travel-buddy-standalone/src/features/live/useSenseAutoCheck.ts:88#SENSE_RETRY_MIN_INTERVAL_MS = 60_000`
@@ -4071,8 +4071,8 @@ PUT is the same class of defect and was closed with it.
   Before this, the throttle was stamped at ask time, so a failed check hid itself for ten minutes.
 - **Compass Live** (`POST /compass/live/check`): `checkCompassLive` carries the keys
   (`travel-buddy-standalone/src/services/compass.ts:1302#partial: true, failedSources`); the live card names what a tick could not read
-  (`travel-buddy-standalone/src/components/compass/CompassLive.tsx:38#function checkIssueLine(`), and a failed tick, once silently dropped, is an
-  error with Try again (`travel-buddy-standalone/src/components/compass/CompassLive.tsx:80#setCheckIssue({ kind: 'failed'`).
+  (`travel-buddy-standalone/src/components/compass/CompassLive.tsx:43#function checkIssueLine(`), and a failed tick, once silently dropped, is an
+  error with Try again (`travel-buddy-standalone/src/components/compass/CompassLive.tsx:88#setCheckIssue({ kind: 'failed'`).
 
 ### 32.3 Tests, red first, and mutations
 
@@ -5925,7 +5925,7 @@ No census totals, owner decisions or `head_commit` change.
 The existing Heartbeat consumer preserves unknown status and unavailable input
 provenance rather than displaying a healthy all-clear. Its incomplete predicate
 controls both the status treatment and the explicit unavailable-information notice
-(`travel-buddy-standalone/src/components/compass/TripHeartbeatCard.tsx:107#const incomplete =`).
+(`travel-buddy-standalone/src/components/compass/TripHeartbeatCard.tsx:106#const incomplete =`).
 The healthy empty-result message requires a complete check as well as empty
 issues and risks. This changes display interpretation, not the service's risk
 policy, permissions, refresh lifecycle or underlying Trip completeness.
@@ -6151,9 +6151,9 @@ The synthetic Compass HTTP and streaming audit covers admission prices, opening 
 An explicit request to add an item to an identified trip now checks edit access before provider work. An unreadable permission check returns a retryable response. Authorized proposals still require confirmation. Ordinary queries overlap context loading with classification, and a short English itinerary with a named destination searches the city directly before requesting a model answer.
 ### 2026-11-12 handoff and account ownership review
 
-Compass consumes each new navigation handoff while its tab remains mounted. It queues a handoff received during an active reply, clears the consumed route parameters, and sends the queued prompt with its media identifier after that reply finishes. The same prompt can be submitted again through a later navigation. The handoff retains its originating viewer scope and the send checks that scope (`travel-buddy-standalone/app/(tabs)/ai.tsx:150-164#if (handoff && handoff !== consumedHandoff.current`).
+Compass consumes each new navigation handoff while its tab remains mounted. It queues a handoff received during an active reply, clears the consumed route parameters, and sends the queued prompt with its media identifier after that reply finishes. The same prompt can be submitted again through a later navigation. The handoff retains its originating viewer scope and the send checks that scope (`travel-buddy-standalone/app/(tabs)/ai.tsx:181-198#if (handoff && handoff !== consumedHandoff.current`).
 
-A viewer-scope change remounts the conversation so the previous account's transcript and cards leave the screen (`travel-buddy-standalone/app/(tabs)/ai.tsx:62#return <CompassConversation key={scope + ':' + epoch}`). Requests obtain a refreshed token through the scoped token helper (`travel-buddy-standalone/src/services/compass.ts:45#async function tokenForCompass(owner?`). Existing requirement grades remain historical pending broader product certification.
+A viewer-scope change remounts the conversation so the previous account's transcript and cards leave the screen (`travel-buddy-standalone/app/(tabs)/ai.tsx:72#return <CompassConversation key={scope + ':' + epoch}`). Requests obtain a refreshed token through the scoped token helper (`travel-buddy-standalone/src/services/compass.ts:45#async function tokenForCompass(owner?`). Existing requirement grades remain historical pending broader product certification.
 
 ## Review of the changed files (2026-12-27): statements that are out of date — NO ROW MOVES
 

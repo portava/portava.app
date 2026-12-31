@@ -7,12 +7,13 @@
  * immediate-save semantics like the Notifications screen.
  */
 import React, { useEffect, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, ActivityIndicator, Alert } from 'react-native';
-import { Check } from 'lucide-react-native';
-import { PP } from '../../../src/theme/passportTokens';
-import { space, radius, type as t } from '../../../src/theme/tokens'; import { errorCopy } from '../../../src/lib/errorCopy'; import { TryAgain } from '../../../src/components/ui/TryAgain';
+import { View, StyleSheet, ActivityIndicator, Alert } from 'react-native';
+import { PhoneIncoming } from 'lucide-react-native';
+import { brand } from '../../../src/theme/brand.ts';
+import { errorCopy } from '../../../src/lib/errorCopy';
+import { ErrorState } from '../../../src/components/ui/ErrorState.tsx';
 import {
-  SettingsScreen, SettingsSection, SettingsDivider, ToggleRow,
+  RadioMark, SettingsNote, SettingsRow, SettingsScreen, SettingsSection, SettingsDivider, SettingsState, ToggleRow,
 } from '../../../src/components/settings/SettingsUI';
 import {
   getCallPreferences, updateCallPreferences,
@@ -72,28 +73,23 @@ export default function CallingSettingsScreen() {
   return (
     <SettingsScreen title="Calling" subtitle="Who can call you and how">
       {loading ? (
-        <View style={s.center}><ActivityIndicator color={PP.ink} /></View>
+        <View style={s.center}><ActivityIndicator color={brand.ink} size="large" /></View>
       ) : loadError || !prefs ? (
-        <View style={s.center}><Text style={s.errText}>{loadError ?? 'Could not load calling settings.'}</Text><TryAgain onPress={() => setAttempt((n) => n + 1)} /></View>
+        <SettingsState><ErrorState message={loadError ?? 'Could not load calling settings.'} onRetry={() => setAttempt((n) => n + 1)} /></SettingsState>
       ) : (
         <>
           <SettingsSection title="Who can call me">
             {WHO_OPTIONS.map((opt, i) => (
               <React.Fragment key={opt.value}>
                 {i > 0 && <SettingsDivider />}
-                <Pressable
-                  style={s.option}
+                <SettingsRow
+                  title={opt.label}
+                  subtitle={opt.description}
                   onPress={() => { void apply({ whoCanCall: opt.value }); }}
                   accessibilityRole="radio"
-                  accessibilityState={{ selected: prefs.whoCanCall === opt.value }}
-                  accessibilityLabel={opt.label} accessibilityHint={opt.description}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={s.optionLabel}>{opt.label}</Text>
-                    <Text style={s.optionDesc}>{opt.description}</Text>
-                  </View>
-                  {prefs.whoCanCall === opt.value && <Check size={18} color={PP.ink} />}
-                </Pressable>
+                  accessibilityState={{ selected: prefs.whoCanCall === opt.value, checked: prefs.whoCanCall === opt.value }}
+                  right={<RadioMark on={prefs.whoCanCall === opt.value} />}
+                />
               </React.Fragment>
             ))}
           </SettingsSection>
@@ -123,13 +119,11 @@ export default function CallingSettingsScreen() {
             />
           </SettingsSection>
 
-          <View style={s.note}>
-            <Text style={s.noteText}>
-              While the app is open, incoming calls ring in-app. When the app is
-              in the background, you'll get a push notification instead — tap it
-              to answer. Calls can't wake the phone like the built-in dialer.
-            </Text>
-          </View>
+          <SettingsNote icon={PhoneIncoming}>
+            While the app is open, incoming calls ring in-app. When the app is
+            in the background, you'll get a push notification instead. Tap it
+            to answer. Calls can't wake the phone like the built-in dialer.
+          </SettingsNote>
         </>
       )}
     </SettingsScreen>
@@ -137,18 +131,5 @@ export default function CallingSettingsScreen() {
 }
 
 const s = StyleSheet.create({
-  center: { paddingVertical: 60, alignItems: 'center' },
-  errText: { ...t.body, color: PP.inkMuted, textAlign: 'center', paddingHorizontal: space.xl },
-  option: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingVertical: 12, paddingHorizontal: space.md,
-  },
-  optionLabel: { ...t.bodyStrong, color: PP.ink },
-  optionDesc: { ...t.small, color: PP.inkMuted, marginTop: 2 },
-  note: {
-    marginTop: space.lg, marginHorizontal: space.md,
-    padding: space.md, borderRadius: radius.md,
-    backgroundColor: PP.paperShadow + '55',
-  },
-  noteText: { ...t.small, color: PP.inkMuted, lineHeight: 18 },
+  center: { paddingVertical: 80, alignItems: 'center' },
 });

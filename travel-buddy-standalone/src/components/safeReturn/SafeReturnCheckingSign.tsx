@@ -1,6 +1,6 @@
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { color, radius, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
 
 /**
  * Says over the page that Safe Return is being checked, and blocks nothing. `text` is the `sign` of
@@ -10,7 +10,7 @@ export function SafeReturnCheckingSign({ text, bottom }: { text: string | null; 
   if (!text) return null;
   return (
     <View style={[styles.sign, { bottom }]} pointerEvents="none" accessibilityLiveRegion="polite">
-      <ActivityIndicator size="small" color={color.signal} />
+      <ActivityIndicator size="small" color={brand.orange} />
       <Text style={styles.text}>{text}</Text>
     </View>
   );
@@ -18,15 +18,8 @@ export function SafeReturnCheckingSign({ text, bottom }: { text: string | null; 
 
 const styles = StyleSheet.create({
   sign: {
-    position: 'absolute',
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: color.haze,
-    borderRadius: radius.md,
+    position: 'absolute', alignSelf: 'center', maxWidth: '88%', minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 11,
+    paddingHorizontal: 20, paddingVertical: 13, borderRadius: 25, backgroundColor: brand.ink,
   },
-  text: { ...t.small, color: color.ink, fontWeight: '600' },
+  text: { flexShrink: 1, fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.paper },
 });

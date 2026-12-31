@@ -41,7 +41,7 @@ async function invite() {
   await fireEvent.press(await screen.findByText('Beta'));
   await fireEvent.changeText(await screen.findByPlaceholderText('User ID'), 'me');
   await fireEvent.changeText(screen.getByPlaceholderText('City'), 'Testville');
-  await fireEvent.press(screen.getByText('Grant Access'));
+  await fireEvent.press(screen.getByText('Grant access'));
 }
 
 it('a refused invitation is shown with its reason, and what was typed stays', async () => {

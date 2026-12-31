@@ -82,7 +82,7 @@ const asset = (type: 'image' | 'video') => ({
 }) as ImagePickerNS.ImagePickerAsset;
 
 const PICK_COVER = 'Camera or Photo Library';
-const BANNER = 'Your details changed — update header?';
+const BANNER = 'Your details changed. Update header?';
 const button = (name: string) => screen.getByRole('button', { name });
 const noButton = (name: string | RegExp) => expect(screen.queryByRole('button', { name })).toBeNull();
 const expectNothingSaved = () => {

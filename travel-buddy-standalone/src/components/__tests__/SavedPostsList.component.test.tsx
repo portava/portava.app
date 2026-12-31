@@ -10,6 +10,7 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
+import { Dimensions, StyleSheet } from 'react-native';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { SavedPostsList } from '../SavedPostsList.tsx';
@@ -65,6 +66,24 @@ describe('SavedPostsList', () => {
     expect(view.queryByText('No saved posts yet')).toBeNull();
   });
 
+  it('puts two posts in a line, and one when the letters of the phone are large', async () => {
+    const { width, height, scale } = Dimensions.get('window'), screen = Dimensions.get('screen');
+    const letters = (fontScale: number) => Dimensions.set({ window: { width, height, scale, fontScale }, screen });
+    collections.getMySavedPostIds.mockResolvedValue({ ok: true, postIds: ['p1', 'p2'] });
+    posts.getPostById.mockImplementation(async (id: string) => post(id, `Post ${id}`, 'ana'));
+    const cell = async (fontScale: number) => {
+      letters(fontScale);
+      const view = await render(<SavedPostsList onBack={() => {}} />);
+      const { width: across, maxWidth } = StyleSheet.flatten((await view.findByTestId('saved-post-p1')).parent!.props.style) as { width?: string; maxWidth?: string };
+      await view.unmount();
+      return [across, maxWidth];
+    };
+    try {
+      expect(await cell(1)).toEqual([undefined, '49%']);
+      expect(await cell(2)).toEqual(['100%', undefined]);
+    } finally { letters(2); }
+  });
+
   it('a failed read is an error with a retry, never "No saved posts yet"', async () => {
     collections.getMySavedPostIds
       .mockResolvedValueOnce({ ok: false })
@@ -73,7 +92,7 @@ describe('SavedPostsList', () => {
     const view = await render(<SavedPostsList onBack={() => {}} />);
     await view.findByText("We couldn't load your saved posts.");
     expect(view.queryByText('No saved posts yet')).toBeNull();
-    await fireEvent.press(view.getByLabelText('Retry'));
+    await fireEvent.press(view.getByLabelText('Try again'));
     await waitFor(() => expect(collections.getMySavedPostIds).toHaveBeenCalledTimes(2));
   });
 

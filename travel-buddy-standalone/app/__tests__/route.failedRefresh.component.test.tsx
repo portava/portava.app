@@ -20,6 +20,9 @@ jest.mock('../../src/services/routePlan', () => ({
   leaveRoutePlan: async () => ({}),
 }));
 
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 // NOTE: exhaustive by design — map rendering needs native GL modules.
 jest.mock('../../src/components/RouteMinimapView', () => ({ RouteMinimapView: () => null }));
 // NOTE: exhaustive by design — modal pulls in the full map stack.

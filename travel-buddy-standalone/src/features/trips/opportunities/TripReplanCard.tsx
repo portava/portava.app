@@ -16,9 +16,11 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
-import { Shuffle, Radio } from 'lucide-react-native';
+import { Shuffle } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { brand, voice } from '../../../theme/brand.ts';
+import { dot } from '../../../theme/tokens.ts';
+import { tripCard } from '../shared/tripLook.tsx';
 import { failureLine } from '../../live/liveApi.ts';
 import {
   replanToday, simulateChange, previewChange, fetchTripPulse, changeOf, writeLine,
@@ -77,7 +79,7 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
     setBusy(true);
     const r = await replanToday(tripId, { createProposals: true,day:plan.value.day,reviewToken:plan.value.reviewToken,...(alternate?{alternate}:{}) });
     setBusy(false);
-    if (!r.ok) { setSent(writeLine(r)); return; }
+    if (!r.ok) { setSent(writeLine(r, 'We got no answer, so we cannot say whether the proposals were sent. Open this trip again and look under "Open votes" before you send them once more.')); return; }
     if (r.value.skipped) { setSent('Nothing was sent to the crew. Sending proposals from here is not available yet.'); return; }
     const made = r.value.created.filter((c) => c.proposalId).length;
     const refused = r.value.created.filter((c) => !c.proposalId);
@@ -88,43 +90,43 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
   if (pulse?.state === 'off') return null;
 
   return (
-    <View style={s.wrap} testID="trip-replan-card">
+    <View testID="trip-replan-card">
       {(
-        <View testID="trip-pulse">
-          <View style={s.headRow}><Radio size={16} color={color.deep} /><Text style={s.title}>Trip pulse</Text></View>
-          {pulse === undefined ? <ActivityIndicator size="small" color={color.signal} />
+        <View testID="trip-pulse" style={s.pulse}>
+          <Text accessibilityRole="header" style={s.title}>Trip pulse</Text>
+          {pulse === undefined ? <ActivityIndicator size="small" color={brand.ink} style={s.waiting} />
             : pulse.state === 'failed' ? (
               <View testID="trip-pulse-failed">
-                <Text style={s.error}>{failureLine(pulse.call, 'the trip pulse')}</Text>
-                <Pressable accessibilityRole="button" onPress={() => void loadPulse()} testID="trip-pulse-retry"><Text style={s.action}>Try again</Text></Pressable>
+                <Text style={s.error}>{failureLine(pulse.call, 'the trip pulse', 'nothing changed')}</Text>
+                <Pressable accessibilityRole="button" onPress={() => void loadPulse()} testID="trip-pulse-retry" style={s.again}><Text style={s.action}>Try again</Text></Pressable>
               </View>
             ) : (
               <>
                 <Text style={s.detail} testID="trip-pulse-counts">{pulse.value.signals === 0 ? 'Nothing new around your trip right now.' : pulse.value.news.length > 0 ? 'New around your trip:' : `${countOf(pulse.value.signals, 'thing')} changed around your trip.`}</Text>
-                {pulse.value.news.map((line) => <Text key={line} style={s.detail}>• {line}</Text>)}
+                {pulse.value.news.map((line) => <View key={line} style={s.news}><View style={s.newsDot} /><Text style={s.newsText}>{line}</Text></View>)}
                 {pulse.value.unreadSources.length > 0 ? <Text style={s.error} testID="trip-pulse-unread">We could not check {pulse.value.unreadSources.join(', ')}, so something may be missing here.</Text> : null}
               </>
             )}
         </View>
       )}
 
-      <View style={[s.headRow, { marginTop: space.sm }]}><Shuffle size={16} color={color.deep} /><Text style={s.title}>Replan today</Text></View>
-      <Text style={s.meta}>A suggestion only — nothing in your plan changes unless the crew accepts a proposal.</Text>
-      <DatePickerField label="Day to replan" value={day} disabled={busy} placeholder="Another day (today if left empty)" onChange={(v) => { setDay(v); setPlan(null); setChecks({}); setSent(null); }} />
-      <Pressable accessibilityRole="button" style={s.goBtn} disabled={busy} onPress={() => void replan()} testID="trip-replan"><Text style={s.goText}>{day?'Review this day':'Replan today'}</Text></Pressable>
-      {busy && !plan ? <ActivityIndicator size="small" color={color.signal} /> : null}
+      <View style={s.wrap}>
+      <Text accessibilityRole="header" style={s.title}>Replan today</Text>
+      <Text style={s.meta}>A suggestion only. Nothing in your plan changes unless the crew accepts a proposal.</Text>
+      <DatePickerField style={s.day} label="Day to replan" value={day} disabled={busy} placeholder="Another day (today if left empty)" onChange={(v) => { setDay(v); setPlan(null); setChecks({}); setSent(null); }} />
+      <Pressable accessibilityRole="button" accessibilityLabel={day ? 'Review this day' : 'Replan today'} accessibilityState={{ busy, disabled: busy }} style={({ pressed }) => [s.goBtn, busy && s.off, pressed && s.pressed]} disabled={busy} onPress={() => void replan()} testID="trip-replan">{busy && !plan ? <ActivityIndicator size="small" color={brand.paper} /> : <Shuffle size={19} strokeWidth={2.3} color={brand.paper} />}<Text style={s.goText}>{day?'Review this day':'Replan today'}</Text></Pressable>
       {plan && !plan.ok ? <Text style={s.error} testID="trip-replan-failed">{writeLine(plan)}</Text> : null}
       {plan?.ok ? (
         <View testID="trip-replan-diff">
           <Text style={s.detail} testID="trip-replan-summary">{replanWords(plan.value)}</Text>
           {tripZoneNote(plan.value.timezone) ? <Text style={s.meta} testID="trip-replan-zone">{tripZoneNote(plan.value.timezone)}</Text> : null}
-          {plan.value.entries.some((e) => e.planId) ? <DatePickerField label="Compare with another day" value={alternateDay} disabled={busy} placeholder="Compare with another day" onChange={setAlternateDay} /> : null}
-          {!!alternateDay && plan.value.entries.filter(e=>e.planId).map(e=><Pressable key={e.planId} accessibilityRole="button" disabled={busy} onPress={()=>void compareDate(e.planId!)}><Text style={s.action}>Try {e.title ?? 'this plan'} on {formatISODay(alternateDay, undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</Text></Pressable>)}
+          {plan.value.entries.some((e) => e.planId) ? <DatePickerField style={s.day} label="Compare with another day" value={alternateDay} disabled={busy} placeholder="Compare with another day" onChange={setAlternateDay} /> : null}
+          {!!alternateDay && plan.value.entries.filter(e=>e.planId).map(e=><Pressable key={e.planId} accessibilityRole="button" disabled={busy} onPress={()=>void compareDate(e.planId!)} style={s.again}><Text style={s.action}>Try {e.title ?? 'this plan'} on {formatISODay(alternateDay, undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</Text></Pressable>)}
           {alternate && plan.value.entries.filter(e=>e.planId===alternate.planId && e.op==='keep').map(e=><Text key={e.planId} style={s.meta}>{entryWords(e) || 'No other time was found on that day'}.</Text>)}
           {plan.value.unread.length > 0 ? <Text style={s.error} testID="trip-replan-unread">{unreadWords(plan.value.unread).join(' ')}</Text> : null}
           {plan.value.entries.map((e, i) => (e.op === 'keep' ? null : (
             <View key={`${e.op}-${e.planId ?? e.experienceId ?? i}`} style={s.entry} testID={`trip-replan-entry-${i}`}>
-              <Text style={s.optTitle}>{OP_WORDS[e.op] ?? e.op} {e.title ?? 'a plan'}{e.to?.startsAt ? ` → ${tripMoment(e.to.startsAt, plan.value.timezone, plan.value.day)}` : ''}</Text>
+              <Text style={s.optTitle}>{OP_WORDS[e.op] ?? e.op} {e.title ?? 'a plan'}{e.to?.startsAt ? ` to ${tripMoment(e.to.startsAt, plan.value.timezone, plan.value.day)}` : ''}</Text>
               <Text style={s.meta}>{[entryWords(e), e.sharedMutation ? 'The crew decides' : ''].filter(Boolean).join('. ')}.</Text>
               <View style={s.chips}>
                 <Pressable accessibilityRole="button" style={s.chip} onPress={() => void check(i, e, 'simulate')} testID={`trip-replan-entry-${i}-simulate`}><Text style={s.chipText}>Does it work?</Text></Pressable>
@@ -135,31 +137,41 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
             </View>
           )))}
           {plan.value.proposals > 0 ? (
-            <Pressable accessibilityRole="button" style={s.chip} disabled={busy} onPress={() => void propose()} testID="trip-replan-propose">
-              <Text style={s.chipText}>Send {countOf(plan.value.proposals, 'proposal')} to the crew</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Send ${countOf(plan.value.proposals, 'proposal')} to the crew`} accessibilityState={{ busy, disabled: busy }} style={({ pressed }) => [s.goBtn, busy && s.off, pressed && s.pressed]} disabled={busy} onPress={() => void propose()} testID="trip-replan-propose">
+              <Text style={s.goText}>Send {countOf(plan.value.proposals, 'proposal')} to the crew</Text>
             </Pressable>
           ) : null}
           {sent ? <Text style={s.note} testID="trip-replan-sent">{sent}</Text> : null}
         </View>
       ) : null}
+      </View>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: space.xs, ...shadow.card },
-  headRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  title: { ...t.bodyStrong, color: color.ink },
-  entry: { paddingVertical: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze, gap: 2 },
-  optTitle: { ...t.bodyStrong, color: color.ink },
-  detail: { ...t.small, color: color.ink },
-  meta: { ...t.stamp, color: color.mute },
-  error: { ...t.small, color: color.warn },
-  note: { ...t.small, color: color.deep },
-  action: { ...t.stamp, color: color.deep, fontWeight: '600' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
-  chip: { alignSelf: 'flex-start', paddingVertical: space.xs, paddingHorizontal: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  chipText: { ...t.stamp, color: color.ink },
-  goBtn: { alignSelf: 'flex-start', marginTop: space.xs, paddingVertical: space.xs, paddingHorizontal: space.md, borderRadius: radius.pill, backgroundColor: color.deep },
-  goText: { ...t.stamp, color: color.onInk, fontWeight: '700' },
+  pulse: { paddingHorizontal: 20, marginTop: 30 },
+  wrap: { ...tripCard.wrap, marginTop: 26, paddingVertical: 20, paddingHorizontal: 20 },
+  title: { ...voice.section, color: brand.ink },
+  waiting: { alignSelf: 'flex-start', marginTop: 14 },
+  /** The field has the colour of this card, so on it a field is white. */
+  day: { marginTop: 14, backgroundColor: brand.paper },
+  news: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginTop: 10 },
+  newsDot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, backgroundColor: brand.orange, marginTop: 7 },
+  newsText: { ...tripCard.body, flex: 1, fontWeight: '600' },
+  entry: { marginTop: 10, padding: 16, borderRadius: 20, backgroundColor: brand.paper },
+  optTitle: tripCard.title,
+  detail: { ...tripCard.body, marginTop: 8 },
+  meta: { ...tripCard.detail, marginTop: 6 },
+  error: { ...tripCard.body, color: brand.strong, marginTop: 8 },
+  note: { ...tripCard.body, fontWeight: '600', marginTop: 10 },
+  again: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
+  action: { ...tripCard.link, color: brand.ink, textDecorationLine: 'underline' },
+  chips: tripCard.buttons,
+  chip: { ...tripCard.button, backgroundColor: brand.soft, paddingHorizontal: 14 },
+  chipText: tripCard.buttonText,
+  off: { opacity: 0.5 },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  goBtn: { ...tripCard.button, alignSelf: 'stretch', minHeight: 52, borderRadius: 26, marginTop: 14, backgroundColor: brand.ink },
+  goText: { ...voice.button, color: brand.paper, flexShrink: 1, textAlign: 'center' },
 });

@@ -1,7 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Text, View} from 'react-native';
 import {z} from 'zod';
-import {Button, ui} from '../../eventMenu/controls.tsx';
+import {Button, Stack, Text, ds} from './trailKit.tsx';
 import {tripInstantLabel} from '../shared/tripLocalTime.ts';
 import {displayAmount} from '../../eventMenu/api.ts';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
@@ -79,17 +78,17 @@ export function CompassTrailPreview({head,names,departures,zone,paying,attending
       if(current.isCurrent()){setValue(answer);setMessage('');}
     } catch {if(current.isCurrent())setMessage('Could not verify this Compass view. Refresh the Trips review.');}
   }
-  return <View>
+  return <Stack>
     <Button label="View my Trail in Compass" onPress={()=>void read()}/>
     {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
     {value && <>
-      <Text style={ui.title}>Your proposed Trail</Text>
-      {value.stops.map(s=><Text key={s.stop}>{s.name}{s.end_name ? ' → '+s.end_name : ''} · {s.attending?'Attending':'Sponsoring'} · {time(s.start)} – {time(s.end)} · {value.currency} {displayAmount(s.share,value.currency)}</Text>)}
+      <Text style={ds.title}>Your proposed Trail</Text>
+      {value.stops.map(s=><Text key={s.stop}>{s.name}{s.end_name ? ' → '+s.end_name : ''} · {s.attending?'Attending':'Sponsoring'} · {time(s.start)} to {time(s.end)} · {value.currency} {displayAmount(s.share,value.currency)}</Text>)}
       {value.private_connection_unavailable && <Text accessibilityLiveRegion="polite">Your personal connection is no longer available. Review your private constraints to remove it or choose a current route. Existing bookings and payments keep their receipts.</Text>}
       {!value.private_connection_unavailable && value.private_start !== undefined && <Text>{value.private_start===null?'Your selected starting place needs a current route quote.':'Your reviewed starting place is '+value.private_start+'.'}</Text>}
       {value.private_walks?.map((w,i)=><Text key={i}>Your reviewed {w.mode ?? 'walk'} from {w.from_name} to {w.to_name} · {Math.ceil(w.seconds/60)} min{w.fare !== undefined && w.currency ? ' · '+w.currency+' '+displayAmount(w.fare,w.currency) : ''} · Valid until {time(w.until)}</Text>)}
       {value.legs.map((l,i)=><Text key={i}>{value.stops.find(s=>s.stop===l.from_stop)?.end_name ?? departures.get(l.from_stop) ?? 'Origin'} → {names.get(l.to_stop) ?? 'Return'} · {l.riding?l.mode:'Sponsoring fare'} ·
-        {' '}{time(l.depart_from)} – {time(l.depart_until)} · {value.currency} {displayAmount(l.share,value.currency)}</Text>)}
+        {' '}{time(l.depart_from)} to {time(l.depart_until)} · {value.currency} {displayAmount(l.share,value.currency)}</Text>)}
       <Text>Proposed total {value.currency} {displayAmount(value.proposed_total,value.currency)} · Return by {time(value.return_by)}</Text>
       {value.personal_window_reviewed && value.ready_at !== undefined && <Text>Your reviewed window starts {time(value.ready_at)}. Allow {Math.ceil((value.endpoint_prep ?? 0)/60)} {Math.ceil((value.endpoint_prep ?? 0)/60) === 1 ? 'minute' : 'minutes'} to prepare at the return point.</Text>}
       {value.personal_window_reviewed === false && <Text>Your personal availability has yet to be shared.</Text>}
@@ -99,7 +98,7 @@ export function CompassTrailPreview({head,names,departures,zone,paying,attending
       {value.fare_budget && <Text>After your proposed share, protected reserve and known fare obligations · {value.fare_budget.currency} {
         displayAmount(value.fare_budget.remaining_minor,value.fare_budget.currency)} remaining</Text>}
       {value.additional_fare_budgets?.map(b=><Text key={b.currency}>After your reserve and existing obligations · {b.currency} {displayAmount(b.remaining_minor,b.currency)} remaining</Text>)}
-      <Text style={ui.note}>{value.departure_ready?'Ready to depart with current bookings, funding and private calendar.':'Departure still needs confirmed bookings, funding and a feasible private day.'}</Text>
+      <Text style={ds.detail}>{value.departure_ready?'Ready to depart with current bookings, funding and private calendar.':'Departure still needs confirmed bookings, funding and a feasible private day.'}</Text>
     </>}
-  </View>;
+  </Stack>;
 }

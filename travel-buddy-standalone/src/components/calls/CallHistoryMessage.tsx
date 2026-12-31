@@ -7,7 +7,8 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Phone, PhoneMissed, PhoneOff, Video } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { useTelegraphTheme, type TelegraphPalette } from '../../features/telegraph/theme/telegraphTheme.ts';
+import { pressedLook, say } from '../../features/telegraph/ui/look.ts';
 
 export type CallHistorySubtype =
   | 'call_ended' | 'call_missed' | 'call_declined' | 'call_canceled' | 'call_failed';
@@ -25,6 +26,7 @@ export function CallHistoryMessage({
    */
   onCallBack?: (type: 'voice' | 'video') => void;
 }) {
+  const { palette, styles: s } = useTelegraphTheme(makeStyles);
   const label = body && body.trim().length > 0 ? body : 'Call';
   const isMissed = subtype === 'call_missed';
   const isVideo = /video/i.test(label);
@@ -32,23 +34,23 @@ export function CallHistoryMessage({
   const Icon = missedForViewer ? PhoneMissed
     : subtype === 'call_declined' || subtype === 'call_canceled' || subtype === 'call_failed' ? PhoneOff
     : isVideo ? Video : Phone;
-  const tone = missedForViewer ? '#DC2626' : color.mute;
+  const tone = missedForViewer ? palette.danger : palette.mute;
 
   return (
     <View style={s.wrap}>
       <View style={s.line}>
-        <Icon size={13} color={tone} />
+        <Icon size={16} strokeWidth={2.2} color={tone} />
         <Text style={[s.text, missedForViewer && s.missedText]}>{label}</Text>
       </View>
       {missedForViewer && onCallBack ? (
         <Pressable
-          style={s.callBackBtn}
+          style={({ pressed }) => [s.callBackBtn, pressed && pressedLook]}
           onPress={() => onCallBack(isVideo ? 'video' : 'voice')}
           accessibilityRole="button"
           accessibilityLabel="Call back" accessibilityValue={{ text: isVideo ? 'Video call' : 'Voice call' }}
           hitSlop={6}
         >
-          {isVideo ? <Video size={12} color={color.signal} /> : <Phone size={12} color={color.signal} />}
+          {isVideo ? <Video size={17} strokeWidth={2.2} color={palette.mainOn} /> : <Phone size={17} strokeWidth={2.2} color={palette.mainOn} />}
           <Text style={s.callBackText}>Call back</Text>
         </Pressable>
       ) : null}
@@ -56,20 +58,12 @@ export function CallHistoryMessage({
   );
 }
 
-const s = StyleSheet.create({
-  wrap: { alignItems: 'center', marginVertical: 8, gap: 6 },
-  line: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: space.md, paddingVertical: 5,
-    borderRadius: radius.pill, backgroundColor: color.paperRaised,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: color.haze,
-  },
-  text: { ...t.small, color: color.mute, fontSize: 12 },
-  missedText: { color: '#DC2626', fontWeight: '600' },
-  callBackBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 5,
-    paddingHorizontal: space.md, paddingVertical: 6,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: color.signal,
-  },
-  callBackText: { ...t.small, color: color.signal, fontWeight: '700', fontSize: 12 },
+// A line of the conversation, not a box in it; the way back to a missed call is the one button.
+const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
+  wrap: { alignItems: 'center', marginVertical: 10, gap: 8 },
+  line: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12 },
+  text: { ...say.small, color: p.mute },
+  missedText: { color: p.danger, fontWeight: '700' },
+  callBackBtn: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, borderRadius: 22, backgroundColor: p.main },
+  callBackText: { ...say.button, color: p.mainOn },
 });

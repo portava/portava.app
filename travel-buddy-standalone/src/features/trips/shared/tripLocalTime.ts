@@ -139,8 +139,8 @@ export function typedTimeProblem(r: TypedTimeReading, zone: string | null): stri
     case 'bad_date': return 'Enter the date as year-month-day, for example 2026-10-23.';
     case 'bad_time': return 'Enter the time as 24-hour hours:minutes, for example 19:00.';
     case 'no_zone': return "No time zone is known yet, so a time can't be set.";
-    case 'skipped': return `That time doesn't happen that day in ${zone ?? 'this time zone'} — the clocks go forward. Choose another time.`;
-    case 'twice': return `That time happens twice that day in ${zone ?? 'this time zone'} — the clocks go back. Choose which one.`;
+    case 'skipped': return `That time doesn't happen that day in ${zone ?? 'this time zone'}, because the clocks go forward. Choose another time.`;
+    case 'twice': return `That time happens twice that day in ${zone ?? 'this time zone'}, because the clocks go back. Choose which one.`;
   }
 }
 

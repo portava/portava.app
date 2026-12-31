@@ -45,7 +45,7 @@ it.each([['nobody', null], ['another account', 'ben']])('goes, with those that w
   await act(async () => { login(next); });
   expect(screen.queryByText(/Osaka|Kyoto/)).toBeNull();
   await act(async () => {});
-  expect(screen.queryByText('Passport Stamp Earned 🌍')).toBeNull();
+  expect(screen.queryByText('Passport Stamp Earned')).toBeNull();
 });
 
 it('an answer that comes after the account has changed is not shown', async () => {

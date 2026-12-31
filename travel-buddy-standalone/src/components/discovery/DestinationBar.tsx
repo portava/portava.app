@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Text, Pressable, StyleSheet } from 'react-native';
 import { MapPin, ChevronDown } from 'lucide-react-native';
-import { space, radius, type as t, maxTextScale } from '../../theme/tokens.ts';
-import { brand } from '../../theme/brand.ts';
+import { maxTextScale } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { GEO_FIELD_IDS } from '../../platform/input-assistance/geographic/geoFields.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
@@ -20,11 +20,11 @@ export function DestinationBar({ compact, destination, onSelectPlace }: Destinat
     <>
       <Pressable accessibilityRole="button" accessibilityLabel={destination ? `Change destination, ${destination}` : 'Pick a destination'}
         style={({ pressed }) => [styles.bar, pressed && styles.pressed]} onPress={() => setPickerVisible(true)}>
-        <MapPin size={17} color={brand.orange} />
+        <MapPin size={18} color={brand.ink} strokeWidth={2.4} />
         <Text style={styles.dest} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>
-          {destination || (compact ? 'City' : 'Choose city')}
+          {destination || (compact && 'City') || 'Choose city'}
         </Text>
-        <ChevronDown size={14} color={brand.ink} />
+        <ChevronDown size={17} color={brand.ink} strokeWidth={2.4} />
       </Pressable>
 
       {/* §14/§35 (G85) — THIS IS THE CITY PICKER. It is titled "Search
@@ -61,24 +61,21 @@ export function DestinationBar({ compact, destination, onSelectPlace }: Destinat
 }
 
 const styles = StyleSheet.create({
+  // White, for the photograph or the orange it stands on.
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: 2,
-    minHeight: 44,
-    paddingVertical: space.xs,
-    borderRadius: radius.pill,
+    gap: 8,
+    minHeight: 46,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 23,
     flexShrink: 1,
-    maxWidth: '52%',
+    maxWidth: '80%',
+    backgroundColor: brand.paper,
   },
-  pressed: { opacity: 0.75 },
-  dest: {
-    ...t.small,
-    color: brand.ink,
-    fontSize: 14, fontWeight: '600',
-    flexShrink: 1,
-  },
+  pressed: { transform: [{ scale: 0.97 }], opacity: 0.88 },
+  dest: { ...voice.button, color: brand.ink, flexShrink: 1 },
 });
 
 export default DestinationBar;

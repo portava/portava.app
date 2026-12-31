@@ -8,7 +8,7 @@
  *   - `EntityMapLayers` — renders all enabled layers from a flat MapEntity[].
  *
  * Clustering rule: ≥ 3 entities of the same type in the same grid cell
- * collapse to a count bubble in the layer's accent colour.
+ * collapse to a count bubble with a ring in the layer's accent colour.
  */
 import React, { createContext, useContext, useMemo, useRef } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
@@ -27,7 +27,7 @@ import {
   MapPin,
 } from 'lucide-react-native';
 import { VisibleProjectedRecommendation } from '../discovery/VisibleRecommendation.tsx';
-import { MAP_LAYER_CONFIG } from '../../types/mapTypes.ts';
+import { isApproximate, MAP_LAYER_CONFIG } from '../../types/mapTypes.ts';
 import type { MapEntity, MapEntityType, ToggleableEntityType } from '../../types/mapTypes.ts';
 import {
   buddyCardPayload,
@@ -35,7 +35,7 @@ import {
   objectOf,
   passportCardPayload,
 } from '../../types/mapCardPayloads.ts';
-import { avatar, dot, color } from '../../theme/tokens.ts'; import { clusterPinName, countryPinName, entityPinName } from './pinName.ts'; import { SpokenMarker } from './SpokenMarker.tsx';
+import { avatar, color, maxTextScale } from '../../theme/tokens.ts'; import { brand } from '../../theme/brand.ts'; import { mapChrome } from '../../theme/mapChrome.ts'; import { mapInk } from './mapLook.ts'; import { ClusterDisc, MapPinDisc, PinFoot } from './MapPinDisc.tsx'; import { useEventLive } from './eventLive.ts'; import { clusterPinName, countryPinName, entityPinName } from './pinName.ts'; import { SpokenMarker } from './SpokenMarker.tsx';
 import { mayRenderAsLive, type FreshnessState } from '../../types/mapObjects.ts';
 import { belowItsPlace, layoverMarker } from '../../features/trips/map/tripLayoverPoints.ts'; import { LayoverPill } from '../../features/trips/map/LayoverOnMap.tsx';
 
@@ -118,10 +118,8 @@ function ClusterBubble({
 }) {
   const cfg = MAP_LAYER_CONFIG[type];
   const body = (
-    <Pressable accessibilityRole="button" accessibilityLabel={clusterPinName(count, type)} accessibilityState={{ selected }} onPress={onPress} hitSlop={6}>
-      <View style={[bubble.wrap, { backgroundColor: cfg.color }]}>
-        <Text style={bubble.count}>{count}</Text>
-      </View>
+    <Pressable accessibilityRole="button" accessibilityLabel={clusterPinName(count, type)} accessibilityState={{ selected }} {...webState({ selected })} onPress={onPress} hitSlop={6}>
+      <ClusterDisc count={count} tint={cfg.color} />
     </Pressable>
   );
   // A selected entity can be INSIDE a cluster — it is still selected, and the
@@ -135,29 +133,6 @@ function ClusterBubble({
     </View>
   );
 }
-
-const bubble = StyleSheet.create({
-  wrap: {
-    minWidth: 38,
-    height: 38,
-    borderRadius: 19,
-    paddingHorizontal: 6,
-    borderWidth: 2.5,
-    borderColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.22,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 4,
-  },
-  count: {
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-});
 
 // ── The touch surface every marker shares ─────────────────────────────────────
 
@@ -207,7 +182,7 @@ function MarkerTouch({
     <Pressable
       testID={`entity-pin-${entity.id}`}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel} accessibilityState={{ selected }} accessibilityActions={onLongPress ? [{ name: 'longpress', label: 'More actions here' }] : undefined} onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') onLongPress?.(entity); }}
+      accessibilityLabel={accessibilityLabel} accessibilityState={{ selected }} {...webState({ selected })} accessibilityActions={onLongPress ? [{ name: 'longpress', label: 'More actions here' }] : undefined} onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') onLongPress?.(entity); }}
       hitSlop={6}
       onPress={() => {
         // Suppress the onPress that React Native fires after onLongPress.
@@ -232,6 +207,15 @@ function MarkerTouch({
   );
 }
 
+/**
+ * The point below a pin says that this is the place itself. What the server only gives as an area (a buddy, a protected
+ * gem) gets none: it is drawn near where it is, and must not look surer than that.
+ */
+function Foot({ entity, tint }: { entity: MapEntity; tint: string }) {
+  const obj = objectOf(entity);
+  return obj && isApproximate(obj.privacyClass) ? null : <PinFoot tint={tint} />;
+}
+
 // ── Buddy marker ──────────────────────────────────────────────────────────────
 
 function BuddyMarker({ entity, name, onPress, onLongPress }: { entity: MapEntity; name: string; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
@@ -244,14 +228,14 @@ function BuddyMarker({ entity, name, onPress, onLongPress }: { entity: MapEntity
   const coverPhotoUrl = buddyCardPayload(objectOf(entity))?.coverPhotoUrl ?? null;
   return (
     <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={name}>
-      <View style={[pin.wrap, { backgroundColor: cfg.color }]}>
-        {coverPhotoUrl ? (
-          <CachedImage source={{ uri: coverPhotoUrl }} style={pin.avatarImg} fallbackLabel="" />
-        ) : (
-          <Users size={12} color="#fff" />
-        )}
-      </View>
-      <View style={[pin.dot, { backgroundColor: cfg.color }]} />
+      {coverPhotoUrl ? (
+        <View style={[pin.photoWrap, { borderColor: cfg.color }]}>
+          <CachedImage source={{ uri: coverPhotoUrl }} thumbnailWidth={PIN_PICTURE} style={pin.photo} fallbackLabel="" />
+        </View>
+      ) : (
+        <MapPinDisc icon={Users} tint={cfg.color} />
+      )}
+      <Foot entity={entity} tint={cfg.color} />
     </MarkerTouch>
   );
 }
@@ -259,13 +243,11 @@ function BuddyMarker({ entity, name, onPress, onLongPress }: { entity: MapEntity
 // ── Event marker ──────────────────────────────────────────────────────────────
 
 function EventMarker({ entity, name, onPress, onLongPress }: { entity: MapEntity; name: string; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
-  const cfg = MAP_LAYER_CONFIG.events;
+  const cfg = MAP_LAYER_CONFIG.events, { live } = useEventLive(objectOf(entity));
   return (
     <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={name}>
-      <View style={[pin.wrap, { backgroundColor: cfg.color }]}>
-        <CalendarDays size={12} color="#fff" />
-      </View>
-      <View style={[pin.dot, { backgroundColor: cfg.color }]} />
+      <MapPinDisc icon={CalendarDays} tint={cfg.color} shape="square" live={live} />
+      <Foot entity={entity} tint={live ? brand.orange : cfg.color} />
     </MarkerTouch>
   );
 }
@@ -276,10 +258,8 @@ function GemMarker({ entity, name, onPress, onLongPress }: { entity: MapEntity; 
   const cfg = MAP_LAYER_CONFIG.gems;
   return (
     <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={name}>
-      <View style={[pin.wrap, { backgroundColor: cfg.color }]}>
-        <Sparkles size={12} color="#fff" />
-      </View>
-      <View style={[pin.dot, { backgroundColor: cfg.color }]} />
+      <MapPinDisc icon={Sparkles} tint={cfg.color} shape="point" />
+      <Foot entity={entity} tint={cfg.color} />
     </MarkerTouch>
   );
 }
@@ -296,10 +276,8 @@ function PlaceMarker({ entity, name, onPress, onLongPress }: { entity: MapEntity
   const cfg = MAP_LAYER_CONFIG.places;
   return (
     <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={name}>
-      <View testID="entity-pin-place" style={[pin.wrap, { backgroundColor: cfg.color }]}>
-        <MapPin size={12} color="#fff" />
-      </View>
-      <View style={[pin.dot, { backgroundColor: cfg.color }]} />
+      <MapPinDisc testID="entity-pin-place" icon={MapPin} tint={cfg.color} />
+      <Foot entity={entity} tint={cfg.color} />
     </MarkerTouch>
   );
 }
@@ -310,10 +288,8 @@ function TripMarker({ entity, name, onPress, onLongPress }: { entity: MapEntity;
   const cfg = MAP_LAYER_CONFIG.trips;
   return (
     <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={name}>
-      <View style={[pin.wrap, { backgroundColor: cfg.color }]}>
-        <Plane size={12} color="#fff" />
-      </View>
-      <View style={[pin.dot, { backgroundColor: cfg.color }]} />
+      <MapPinDisc icon={Plane} tint={cfg.color} />
+      <Foot entity={entity} tint={cfg.color} />
     </MarkerTouch>
   );
 }
@@ -344,7 +320,7 @@ function FriendMarker({ entity, name, onPress, onLongPress }: { entity: MapEntit
   const obj = objectOf(entity);
   const avatarUrl = friendCardPayload(obj)?.avatarUrl ?? null;
   const treatment = pinFreshnessTreatment(obj?.freshness);
-  const ringColor = treatment === 'live' ? color.signal : treatment === 'recent' ? cfg.color : color.mute;
+  const ringColor = treatment === 'live' ? brand.orange : treatment === 'recent' ? cfg.color : color.mute;
   return (
     <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={name}>
       <View
@@ -359,10 +335,10 @@ function FriendMarker({ entity, name, onPress, onLongPress }: { entity: MapEntit
         ]}
       >
         {avatarImageUri(avatarUrl) ? (
-          <CachedImage source={{ uri: avatarImageUri(avatarUrl) ?? undefined }} style={pin.friendImg} fallbackLabel="" />
+          <CachedImage source={{ uri: avatarImageUri(avatarUrl) ?? undefined }} thumbnailWidth={PIN_PICTURE} style={pin.friendImg} fallbackLabel="" />
         ) : (
-          <View style={[pin.friendFallback, { backgroundColor: cfg.color }]}>
-            <Heart size={11} color="#fff" />
+          <View style={pin.friendFallback}>
+            <Heart size={18} color={mapInk.words} strokeWidth={2.3} />
           </View>
         )}
       </View>
@@ -370,87 +346,83 @@ function FriendMarker({ entity, name, onPress, onLongPress }: { entity: MapEntit
   );
 }
 
+/** How many pixels of a picture a pin needs: a city full of them must not each load a whole cover. */
+const PIN_PICTURE = avatar.s38 * 3;
+
 const pin = StyleSheet.create({
-  wrap: {
-    width: avatar.s32, height: avatar.s32,
-    borderRadius: avatar.s32 / 2,
+  // A person or a buddy's cover: the photo is the pin, and the ring says which kind.
+  photoWrap: {
+    width: avatar.s46, height: avatar.s46,
+    borderRadius: avatar.s46 / 2,
+    borderWidth: 3,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#fff',
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 3,
-  },
-  dot: {
-    width: dot.s6,
-    height: dot.s6,
-    borderRadius: dot.s6 / 2,
     alignSelf: 'center',
-    marginTop: -1,
-    borderWidth: 1,
-    borderColor: '#fff',
+    backgroundColor: mapChrome.surfaceDeep,
+    shadowColor: '#000',
+    shadowOpacity: 0.45,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 5,
   },
-  avatarImg: {
-    width: avatar.s28, height: avatar.s28,
-    borderRadius: avatar.s28 / 2,
+  photo: {
+    width: avatar.s38, height: avatar.s38,
+    borderRadius: avatar.s38 / 2,
   },
   avatarWrapStale: { opacity: 0.55, borderStyle: 'dashed' },
   avatarWrap: {
-    width: avatar.s36, height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    borderWidth: 2.5,
+    width: avatar.s46, height: avatar.s46,
+    borderRadius: avatar.s46 / 2,
+    borderWidth: 3,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#fff',
+    backgroundColor: mapChrome.surfaceDeep,
     shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 3,
+    shadowOpacity: 0.45,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 5,
   },
   friendImg: {
-    width: avatar.s30, height: avatar.s30,
-    borderRadius: avatar.s30 / 2,
+    width: avatar.s38, height: avatar.s38,
+    borderRadius: avatar.s38 / 2,
   },
   friendFallback: {
-    width: avatar.s30, height: avatar.s30,
-    borderRadius: avatar.s30 / 2,
+    width: avatar.s38, height: avatar.s38,
+    borderRadius: avatar.s38 / 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  // Stamp count badge — sits top-right of the stamp pin circle
+  // How many stamps: top right of the pin, in ink on white.
   badge: {
     position: 'absolute',
-    top: -4,
-    right: -6,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    borderWidth: 1.5,
-    borderColor: '#fff',
+    top: -6,
+    right: -7,
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 2,
+    paddingHorizontal: 5,
+    backgroundColor: mapInk.words,
   },
   // Wider offset for double-digit counts (10–99) so the badge clears the pin icon
   badgeDouble: {
-    minWidth: 20,
-    right: -10,
-    paddingHorizontal: 3,
+    right: -12,
   },
   badgeText: {
-    color: '#fff',
-    fontSize: 9,
-    fontWeight: '700',
+    color: brand.ink,
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: '800',
+    letterSpacing: -0.3,
   },
 });
 
 // ── Stamp marker (passport mode) ──────────────────────────────────────────────
 
 import { StampArtwork } from '../StampArtwork.tsx';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
 function StampMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
   const cfg = MAP_LAYER_CONFIG.stamps;
@@ -461,27 +433,24 @@ function StampMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPr
   return (
     <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={countryPinName(card?.country, stampCount)}>
       {card?.cities[0] ? (
-        <StampArtwork size={36} stamp={{
+        <StampArtwork size={avatar.s44} stamp={{
           id: 'pin-' + card.country, kind: 'city', label: card.cities[0],
           city: card.cities[0], country: card.country, earnedAt: '',
         }} />
       ) : (
-        <View style={[pin.wrap, { backgroundColor: cfg.color }]}>
-          <Stamp size={12} color="#fff" />
-        </View>
+        <MapPinDisc icon={Stamp} tint={cfg.color} />
       )}
       {stampCount > 1 && (
         <View
           style={[
             pin.badge,
-            { backgroundColor: cfg.color },
             isDouble && pin.badgeDouble,
           ]}
         >
-          <Text style={pin.badgeText}>{stampCount}</Text>
+          <Text style={pin.badgeText} maxFontSizeMultiplier={maxTextScale.tight}>{stampCount}</Text>
         </View>
       )}
-      <View style={[pin.dot, { backgroundColor: cfg.color }]} />
+      <PinFoot tint={cfg.color} />
     </MarkerTouch>
   );
 }
@@ -495,20 +464,20 @@ function StampMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPr
  * so "selected" is one decision in one place. Every marker type gets the same
  * affordance, and a seventh marker added later inherits it without being told.
  *
- * The ring is a real visual change — a halo and an accent-coloured border in
- * the layer's own colour — not a testID. A selected pin has to be findable on a
- * map full of pins, and the colour ties it to the carousel card below it.
+ * The ring is a real visual change — the pin lies on white, as everything
+ * chosen on this map does, inside a ring in the colour of its layer — not a
+ * testID. A selected pin has to be findable on a map full of pins.
  */
 const sel = StyleSheet.create({
   ring: {
-    padding: 3,
+    padding: 5,
     borderRadius: 999,
-    borderWidth: 2,
-    backgroundColor: 'rgba(255,255,255,0.6)',
+    borderWidth: 3,
+    backgroundColor: mapInk.words,
     shadowColor: '#000',
-    shadowOpacity: 0.28,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.5,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
     elevation: 7,
   },
 });
@@ -695,7 +664,7 @@ function LayoverMarker({ entity, name, onPress, onLongPress }: { entity: MapEnti
   return (
     <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={name}>
       <LayoverPill title={name} tint={cfg.color} testID="entity-pin-layover" />
-      <View style={[pin.dot, { backgroundColor: cfg.color }]} />
+      <PinFoot tint={cfg.color} />
     </MarkerTouch>
   );
 }
