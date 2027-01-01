@@ -829,8 +829,8 @@ function hideableOf(card: ForYouItem | null, community: Community): HideableCard
   return [...community.gems, ...community.picks].find((one) => one.id === card.place.id)?.hideable ?? fromPlace(card.place);
 }
 
-/** The picks of Compass that this account sent away since the app started. Only Compass is told, and the list of places does
- *  not ask it, so the map leaves them out by itself, also after the tab was left, until Compass offers one again. */
+/** The picks of Compass that this account sent away since the app started. The server leaves them out of its next lists, but
+ *  not out of a page that is kept here, so the map does that itself, also after the tab was left, until Compass offers one again. */
 let gone: { viewer: unknown; ids: ReadonlySet<string> } = { viewer: undefined, ids: new Set() };
 function sentAway(): ReadonlySet<string> {
   return gone.viewer === currentDiscoveryScope().viewer ? gone.ids : new Set();
