@@ -159,10 +159,55 @@ export async function loadDismissedPlaceIds(
  * pays no allocation and no reordering. Order is never touched, so this cannot
  * disturb the ranking that produced the list.
  */
-export function withoutDismissed<T extends { id: string }>(
+export function withoutDismissed<T extends Named>(
   places: T[],
   dismissed: ReadonlySet<string>,
 ): T[] {
   if (dismissed.size === 0 || places.length === 0) return places;
-  return places.filter((p) => !dismissed.has(p.id));
+  const gone = new Set([...dismissed].map(placeKey)); return places.filter((p) => !namesOf(p).some((name) => gone.has(name)));
+}
+
+/**
+ * What the same person sent away in COMPASS: the second list of lasting dismissals.
+ *
+ * The menu on a card of For You is the one of Compass, also on a card that is a
+ * row of Discovery's own list. "Not interested", "Hide this" and "Already went"
+ * are kept there for good (compass/CompassFeedbackEngine.ts), in
+ * `compass_user_preferences.ignored_item_ids`; a reset of Compass empties the
+ * list, and the places are back with the next answer. "Not now" is kept
+ * elsewhere, for four hours, and is not asked for here: it is about the picks of
+ * this moment, and a tab that somebody opens is no pick.
+ *
+ * Only the lists ask for it. The ranking goes on reading Discovery's own list
+ * alone: Compass has lowered the weight of the category itself by then.
+ */
+export async function loadCompassDismissedIds(sc: any, userId: string | null | undefined): Promise<DismissedSet> {
+  if (!userId) return { ids: new Set(), degraded: false };
+  const unread: DismissedSet = { ids: new Set(), degraded: true };
+  if (!sc) return unread;
+  try {
+    const { data, error } = await sc.from("compass_user_preferences").select("ignored_item_ids").eq("user_id", userId).maybeSingle();
+    const ids: unknown = data?.ignored_item_ids ?? []; // no row yet: nothing was sent away
+    if (error || !Array.isArray(ids)) return unread;
+    return { ids: new Set(ids.filter((id): id is string => typeof id === "string" && id !== "")), degraded: false };
+  } catch {
+    return unread;
+  }
+}
+
+/** A row as a list holds it. A pick that was seeded from the map data carries the map's id as an internal tag. */
+interface Named { id: string; tag?: string | null; tags?: readonly string[] | null }
+
+/**
+ * One place, several spellings: the lists say `db/<uuid>`, a pick of Compass
+ * `place:<uuid>`, the community list the bare uuid and the app `comm/<uuid>` for
+ * the same row; the map data says `node/<n>` and a seeded pick `osm:node/<n>`.
+ * Any other prefix stays, so a gem (`gem:<uuid>`) is never taken for a place.
+ */
+function placeKey(id: string): string {
+  return id.replace(/^(?:db\/|place:|comm\/|osm[:/])/i, "").toLowerCase();
+}
+
+function namesOf({ id, tag, tags }: Named): string[] {
+  return [id, ...[tag, ...(tags ?? [])].filter((one): one is string => typeof one === "string" && /^osm[:/]/i.test(one))].map(placeKey);
 }

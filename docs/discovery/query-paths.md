@@ -59,7 +59,7 @@ The serve paths are the ones §47.2 of the census maps. "Rows examined" is the h
 
 ### QP-07 The viewer's "Not interested" set
 
-`lib/discoveryDismissed.ts`: `rank_events` for this viewer's `discovery` dismisses, newest 500. **Index:** `rank_events_discovery_dismissed` (2995, partial). Harness: Index Only Scan, 125 rows.
+`lib/discoveryDismissed.ts`: `rank_events` for this viewer's `discovery` dismisses, newest 500. **Index:** `rank_events_discovery_dismissed` (2995, partial). Harness: Index Only Scan, 125 rows. Since 2027-01-01 the same step also reads what this viewer sent away in Compass: one row of `compass_user_preferences` by `user_id`. **Index:** its primary key (0051). Not measured on the harness.
 
 ### QP-08 The viewer's recently-seen set (the PDE seen penalty)
 
