@@ -226,7 +226,7 @@ export function endedLocationText(p: { label?: unknown; expiresAt?: unknown } | 
 }
 
 function LocationMessage({ payload: p, mine }: { payload: Record<string, any>; mine: boolean }) {
-  const now = useDeadlineClock([typeof p.expiresAt === 'string' ? p.expiresAt : null]);
+  'use no memo'; const now = useDeadlineClock([typeof p.expiresAt === 'string' ? p.expiresAt : null]);
   if (locationEnded(p.expiresAt, now)) return <TicketNote mine={mine} dashed text={endedLocationText(p)} testID="telegraph-kind-location" />;
   // Asked again when it is pressed: the press can arrive after the end.
   const directions = () => { const destination = locationDestination(p); if (destination) void openMapsNavigation(destination); };
