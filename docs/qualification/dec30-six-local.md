@@ -832,6 +832,15 @@ No production changes were required. The local evidence directory is
 `.local/dec30/ios-quit-20270101/evidence/`. Run `python3 check-report.py`
 in the extracted evidence archive to verify the results offline.
 
+**After unlock.** Passport showed all four private entries. Settings
+confirmed Auto-Lock was back to **Never**. The fixture helper confirmed
+Low Power Mode was off and verified removal of the generated clip by
+its recorded Photos identifier. Rumazi Test build 28 opened to sign-in
+with the foreground keep-awake helper and the same JavaScript bundle.
+The temporary USB certificate handler and logger were removed. The local
+services were stopped. The regular app retained its version, build number
+and installation path. The census log prefix is `ios-quit-checked-`.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)
