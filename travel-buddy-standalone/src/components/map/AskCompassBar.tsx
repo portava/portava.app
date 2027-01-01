@@ -84,9 +84,9 @@ export interface AskCompassBarProps { /** Told when a question is sent; its answ
   onClear: () => void;
   /** Active city name — passed to the Compass API. */
   city: string;
-  /** User's current latitude — used for result coordinate fallback. */
+  /** User's current latitude — used only for the coarse cell of `compass_requested`. */
   userLat?: number | null;
-  /** User's current longitude — used for result coordinate fallback. */
+  /** User's current longitude — used only for the coarse cell of `compass_requested`. */
   userLng?: number | null;
   /** Bottom inset so the bar clears the safe area. */
   bottomInset?: number; /** Told when its text field comes into use, and when it no longer is. */ onAsking?: (asking: boolean) => void;
@@ -173,7 +173,7 @@ export function AskCompassBar({ onAsk,
       q: trimmed,
       city: city || undefined,
       surface: 'map',
-      limit: 30,
+      limit: 20, // the most the server gives: it refuses a question that asks for more
       ...(intentCtx.kind
         ? {
             intent: intentCtx.kind,
@@ -266,7 +266,7 @@ export function AskCompassBar({ onAsk,
             placeholderTextColor={mapInk.quiet}
             onSubmitEditing={() => submit(query)} onFocus={() => onAsking?.(true)} onBlur={() => onAsking?.(false)}
             returnKeyType="search"
-            maxLength={500}
+            maxLength={400}
             multiline={false}
             editable={!loading}
             selectionColor={mapInk.accent}

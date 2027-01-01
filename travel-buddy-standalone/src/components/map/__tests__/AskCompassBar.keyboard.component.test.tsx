@@ -1,4 +1,6 @@
 /** The Compass bar and "Meet here" hang at the bottom of the map. Without the room of the shared wrapper the keyboard covers them. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import React from 'react';
 import { Keyboard, Platform, StyleSheet, TextInput } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
@@ -54,6 +56,27 @@ it('takes the cursor when "Ask Compass" is chosen elsewhere on the map, once for
   act(() => { tree.update(bar(2)); }); wait(); expect(focus).toHaveBeenCalledTimes(2);
   act(() => { tree.update(bar(3)); tree.unmount(); }); wait(); expect(focus).toHaveBeenCalledTimes(2);
   jest.useRealTimers();
+});
+
+/** The most that the server takes of a field, read from its own rule. */
+function serverMost(field: 'limit' | 'q'): number {
+  const route = readFileSync(join(process.cwd(), '../artifacts/api-server/src/routes/compass.ts'), 'utf8');
+  const rule = route.slice(route.indexOf('const recommendationsQuerySchema')).split('\n').find((line) => line.trim().startsWith(`${field}:`));
+  const most = /\.max\((\d+)\)/.exec(rule ?? '');
+  if (!most) throw new Error(`No maximum for "${field}" in recommendationsQuerySchema (routes/compass.ts): read it anew here`);
+  return Number(most[1]);
+}
+
+it('asks for no more than the server gives or takes, which refuses the whole question otherwise', async () => {
+  const { fetchCompassRecommendations: request } = jest.requireMock('../../../services/compass.ts') as { fetchCompassRecommendations: jest.Mock };
+  request.mockClear(); request.mockResolvedValueOnce({ ok: true, data: { recommendations: [] } });
+  const tree = drawn(<AskCompassBar onResults={jest.fn()} onClear={jest.fn()} city="Lisbon" />);
+  act(() => { tree.root.findByType(TextInput).props.onChangeText('beaches'); });
+  await act(async () => { tree.root.findByType(TextInput).props.onSubmitEditing(); });
+  expect(request.mock.calls).toEqual([[expect.objectContaining({ q: 'beaches', city: 'Lisbon', surface: 'map', limit: 20 })]]);
+  expect(20).toBeLessThanOrEqual(serverMost('limit'));
+  expect(tree.root.findByType(TextInput).props.maxLength).toBeLessThanOrEqual(serverMost('q'));
+  act(() => { tree.unmount(); });
 });
 
 it('says that a question is sent before its answer comes', async () => {

@@ -717,6 +717,23 @@ describe('§25 long-press — on a result of Compass', () => {
     expect(menuMock().__holder.target).toMatchObject({ kind: 'object', object: { id: id === 'x' ? 'event:x' : id, payload: { compassPick: true } } });
     lookUp.mockRestore();
   });
+
+  it('offers on a result after the picks what a pick offers, and leaves every other pin as it is', async () => {
+    const own = { actions: ['view', 'report'] as MapObject['interaction']['actions'], contributable: true };
+    mockObjects = [{ ...EVENT, interaction: own }]; mockEntities = mapObjectsToEntities(mockObjects);
+    mockBarOn = true;
+    await render(<FullScreenMapScreen />);
+    const press = async (lng: number) => { await act(async () => { mapMock().__holder.onLongPressMap!({ lat: 14.5, lng, screenX: 180, screenY: 402 }); }); return menuMock().__holder.target as { object: MapObject }; };
+    expect((await press(120.9)).object.interaction).toEqual(own);
+    const bar = (jest.requireMock('../../../src/components/map/AskCompassBar') as { __holder: { onResults: (e: unknown[], q: string) => void } }).__holder;
+    const lookUp = jest.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200, json: async () => [] } as never);
+    await act(async () => { bar.onResults(mapObjectsToEntities(['a', 'b', 'c', 'd', 'e', 'f'].map((id, i) => ({ ...EVENT, id, title: id, geometry: point(14.5, 121.9 + i) }))), 'music'); });
+    const [pick, later] = [(await press(121.9)).object, (await press(126.9)).object];
+    expect([pick.payload, later.id, later.payload]).toEqual([expect.objectContaining({ compassPick: true }), 'f', EVENT.payload]);
+    expect(later.interaction).toMatchObject({ actions: pick.interaction!.actions, contributable: false });
+    lookUp.mockRestore();
+    mockObjects = [EVENT]; mockEntities = mapObjectsToEntities(mockObjects);
+  });
 });
 
 describe('§25 long-press — beside a bubble of Buddies', () => {

@@ -244,6 +244,28 @@ describe('DiscoveryCategoryTab — a page painted from the memory is not an answ
     expect(await screen.findByText('10 places found')).toBeTruthy();
   });
 
+  it('reads on by itself after the answer when the end was met before it: the list tells that only once', async () => {
+    mockGetCachedDiscoveryPlaces.mockReturnValue(PAGE_1.data);
+    let finish!: (value: object) => void;
+    mockGetDiscoveryPlaces.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockResolvedValueOnce(PAGE_2);
+    await render(<DiscoveryCategoryTab category="places" destination="Paris" onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} />);
+    await scrollToEnd();
+    await act(async () => { finish(PAGE_1); });
+    expect(await screen.findByText('10 places found')).toBeTruthy();
+    expect(mockGetDiscoveryPlaces.mock.calls.map(pageArg)).toEqual([1, 2]);
+  });
+
+  it('but asks for no second page when nobody was at the end, or only in the list before', async () => {
+    mockGetCachedDiscoveryPlaces.mockReturnValue(PAGE_1.data);
+    mockGetDiscoveryPlaces.mockResolvedValue({ ok: false, error: 'Offline' });
+    await render(<DiscoveryCategoryTab category="places" destination="Paris" onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} />);
+    await scrollToEnd();
+    mockGetDiscoveryPlaces.mockResolvedValue(PAGE_1);
+    await screen.rerender(<DiscoveryCategoryTab category="food" destination="Paris" onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} />);
+    await act(async () => {});
+    expect(mockGetDiscoveryPlaces.mock.calls.map((call) => [call[1], pageArg(call)])).toEqual([['places', 1], ['food', 1]]);
+  });
+
   it('the same when the tab changes from a longer list to a remembered one', async () => {
     await renderWithPage1();
     mockGetCachedDiscoveryPlaces.mockReturnValue({ ...PAGE_1.data, places: range(6, 8), total: 3 });

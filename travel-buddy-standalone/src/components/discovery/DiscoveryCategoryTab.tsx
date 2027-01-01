@@ -361,7 +361,7 @@ export function DiscoveryCategoryTab({
   const [page, setPage]             = useState(1);
   const [total, setTotal]           = useState(0);  const [moreRefused, setMoreRefused] = useState(false); const [partial, setPartial] = useState(false);  // DV-83: page ≥ 2 was REFUSED — see load(); §80: a page came back PARTIAL
   const [locationNudge, setLocationNudge] = useState(false); const [liveUnchecked, setLiveUnchecked] = useState(false);  // census-discovery §91 (A07): the served page's "now" claims were withheld (meta.liveSafety)
-  const loadingMore                 = useRef(false); const [remembered, setRemembered] = useState(false); // the list on the screen is from before: where it ends is not known until page 1 was read
+  const loadingMore                 = useRef(false); const [remembered, setRemembered] = useState(false); const endMet = useRef(false); // the list on the screen is from before: where it ends is not known until page 1 was read
   const loadIdRef = useRef(0); const pageRequest = useRef<AbortController | null>(null);  // the one read this list waits for
   const walk = useRef<string | null | undefined>(undefined);
   const [scopeRevision, setScopeRevision] = useState(0);
@@ -541,7 +541,7 @@ export function DiscoveryCategoryTab({
     } else {
       setPlaces([]);
     }
-    setPage(1); setRemembered(cachedResult !== null);
+    setPage(1); setRemembered(cachedResult !== null); endMet.current = false;
     load(1, filters, cachedResult === null); // reset=true (skeleton) only on miss
     return () => { loadIdRef.current += 1; pageRequest.current?.abort(); };
   }, [destination, category, filters, ageFilter, customMinAge, customMaxAge, load, scopeRevision]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -601,10 +601,10 @@ export function DiscoveryCategoryTab({
   const cards = useCardsInView(); useGivenPlaceRecheck(cards, destination || null, places, removeWithdrawn);
   const hidden = useHiddenChoices(); const shown = places.filter((place) => !isHiddenCard(hidden, fromPlace(place))); const reachedEnd = walk.current === undefined ? places.length >= total : walk.current === null; useContentTiming('Discovery', shown.length > 0);
   const hidHere = places.length > 0 || hidden.category.has(category); const handleLoadMore = () => {
-    if (loadingMore.current || remembered || reachedEnd) return;
+    if (remembered) endMet.current = true; if (loadingMore.current || remembered || reachedEnd) return;
     loadingMore.current = true;
     load(page + 1, filters, false);
-  };
+  }; useEffect(() => { if (remembered || !endMet.current) return; endMet.current = false; handleLoadMore(); }, [remembered]); // eslint-disable-line react-hooks/exhaustive-deps -- the list tells only once that its end is met
 
   const place = { top: listTopInset, bottom: mapBottomInset ?? bottomInset ?? 0, onListScroll, strips };
   if (!destination) {

@@ -16,6 +16,7 @@ import {
   buildWhyLines,
   carryLiveState,
   clampToSource,
+  offeredLikeAPick,
   selectCompassPicks,
   suppressNoise,
   toMapObjects,
@@ -247,4 +248,19 @@ test('suppressNoise drops low-priority clutter but keeps safety and crew', () =>
   assert.ok(!kept.includes('poi:1'));
   assert.ok(!kept.includes('saved:1'));
   assert.ok(kept.includes('safety:1'));
+});
+
+test('a result after the picks offers what a pick offers, and is none', () => {
+  for (const kind of ['place', 'hidden_gem', 'event'] as const) {
+    const [pick] = toMapObjects(selectCompassPicks([candidate({ id: 'x', kind, detailRoute: '/there' })]).picks);
+    const later = offeredLikeAPick({ ...pick, id: 'x', renderingPriority: 40, payload: undefined, interaction: { actions: ['view'], detailRoute: '/there', opensSheet: true } });
+    assert.deepEqual(later.interaction, pick.interaction);
+    assert.equal(later.interaction?.contributable, kind !== 'event');
+    // A saved event would be filed as a place that nobody can open. It is joined.
+    for (const [action, offered] of [['save', kind !== 'event'], ['view', kind === 'event'], ['join', kind === 'event'], ['add_to_trip', true]] as const) {
+      assert.equal(later.interaction!.actions.includes(action), offered, `${kind} ${action}`);
+    }
+    assert.equal(later.renderingPriority, 40);
+    assert.equal(later.payload, undefined);
+  }
 });
