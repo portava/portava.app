@@ -719,15 +719,54 @@ back produced the same SHA-256 as the assembled bytes. A container probe
 confirmed the duration and dimensions. Storage also returned the poster
 after a separate write. Passport showed one private publication per account.
 
-Neither of these transfers establishes locked-screen behavior. The remote
-lock gesture opened Siri setup and the phone remained unlocked. The next run
-requires a lock indication during the transfer and an independent reading of
-Low Power Mode. The wider OS matrix in §37.3 of the media census remains open.
+The remote lock gesture opened Siri setup. Both runs above used unlocked
+screens. The subsequent checks below used the same app bundle with a
+[foreground test helper](ios-uploads/README.md) linked only into Rumazi Test.
 
 The focused checks passed 131 service tests, 64 component tests, 67 API
 video tests and both TypeScript checks. The API tests used loopback networking.
 The local evidence and verifier are in
 `.local/dec30/ios-video-20270101/evidence/`.
+
+### Locked screen and Low Power Mode, 1 January
+
+The iPhone 13 Pro on iOS 27.2.1 finished a 54-second video upload while locked
+with Low Power Mode on. Storage accepted all 17 parts and the server recorded
+one new private publication. The client did not need a foreground transition.
+
+| Test | Low Power Mode | Lock evidence | Result |
+| --- | --- | --- | --- |
+| Build 21 | On | Unlocked throughout | 17 parts, one publication and a poster |
+| Build 22 | On | Locked through all 17 receipts and publication | 17 parts, one publication and a poster |
+
+Build 21 restored the draft after an in-place update. The USB sleep request
+returned successfully but the lock readings remained zero. Build 22 kept the
+screen awake during setup, then restored the normal idle timer for the upload.
+The test operator selected the generated clip in Library and verified **Only me**
+before publication. The test proxy delayed the first batch to allow time for
+Auto-Lock. The initial lock probe was unavailable, so the host sent the
+[one-shot signal](ios-uploads/README.md#run-a-locked-transfer) directly to
+the test container and sampled Xcode's passcode-required flag.
+
+On 1 January UTC, iOS signaled loss of protected data access at 06:02:35.807
+and background entry at 06:02:35.913. The lock samples stayed positive from
+06:02:36.032 through 06:02:58.580. The first and last storage receipts were at
+06:02:36.696 and 06:02:47.676. Six PUTs had started before lock. Eleven more
+began while locked, and the proxy read 47,678,935 of 70,780,375 bytes after
+lock confirmation. The app timer paused for 10.834 seconds. Low Power Mode
+remained on. The server verified the poster and recorded publication at
+06:02:49.886. Passport then fetched three private posts, up from two.
+
+The three 54-second exports had different MP4 hashes. Each stored object
+matched the bytes assembled for its own run. Decoding all 1,620 frames of
+each file produced the same SHA-256 over the visible luma and chroma planes,
+`0bd39051ab0b4acc94d09ba5018a25be28353ba037f0a7bcecdceb8a5d608da6`.
+
+These runs use local services. The locked run with Low Power Mode off,
+the other OS versions and the app-switcher force-quit case in §37.3 remain
+outside this result. The lock samples, app events and verification report
+are in `.local/dec30/ios-video-20270101/evidence/`. The census log prefix
+is `ios-video-locked-`.
 
 ### Supplemental database tests
 

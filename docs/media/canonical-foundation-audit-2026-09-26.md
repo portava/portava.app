@@ -147,8 +147,10 @@ upload. §40 covers the client upload service.
   [iPhone run](../qualification/dec30-six-local.md#iphone-background-upload-and-recovery-31-december)
   verified background transfer and restart recovery for a JPEG. The
   [video runs](../qualification/dec30-six-local.md#large-iphone-videos-1-january)
-  verified a 70.8 MB upload and expired-link recovery. The full device
-  matrix in the media census (§37.3) remains open.
+  verified a 70.8 MB upload and expired-link recovery. The
+  [locked iPhone run](../qualification/dec30-six-local.md#locked-screen-and-low-power-mode-1-january)
+  verified 17 part receipts and publication with Low Power Mode on. The
+  remaining device cases in the media census (§37.3) stay open.
 - **MD282.** N (§22.5): no video transcoding.
 
 **Risks**

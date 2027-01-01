@@ -18501,5 +18501,8 @@ The composer retains the resolved URI. The
 cover restoration, reuse, deletion and rejection of foreign and malformed paths.
 The [large video checks](../qualification/dec30-six-local.md#large-iphone-videos-1-january)
 verified a 70.8 MB export in 17 parts and recovery from expired links on a
-second clip. Both uploads used unlocked screens with Low Power Mode off.
-MD284 stays W. The locked-screen, power mode and OS matrix in §37.3 remains open.
+second clip. The [Low Power Mode runs](../qualification/dec30-six-local.md#locked-screen-and-low-power-mode-1-january)
+then verified the same clip on the iPhone 13 Pro with the screen unlocked
+and locked. Storage confirmed all 17 parts during the lock interval and the
+server published once before unlock. MD284 stays W pending the remaining
+device and lifecycle cases in §37.3.
