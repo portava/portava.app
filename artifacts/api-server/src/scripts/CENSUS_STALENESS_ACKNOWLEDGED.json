@@ -1182,7 +1182,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "a9c4e31dfa00139e828c8912c6d867afbc0ef48a",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "1558ecd5f626ef3ce8eef6dc89c6cd76a2201dc4",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "4c9784f75679241713a014ec41a0ba4824fd1fa6",
-        "artifacts/api-server/package.json": "7c7037e4883d1d1254988f3a7aa0e030b285bf7d",
+        "artifacts/api-server/package.json": "2517eaaffd6ebfffa1eeb4158dfaa98309fb79f0",
         "travel-buddy-standalone/app/search.tsx": "67fd2cbace9e0f233fa810f63581016abc123148",
         "artifacts/api-server/src/routes/compass.ts": "16a7b9c0ff12931f2982158e5195482c54812918",
         "artifacts/api-server/src/routes/discovery.ts": "06e300c01f5b0826f8007c1ab2f27ae9029b7bfd",
@@ -1583,7 +1583,8 @@
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the scope list takes the two native draft files into Media only. No verdict or count changes. The ledger was built again; only one line number in it moved.",
       "review20270101JoinRepairs": "Suggestions report an unread Rent a Buddy switch and unread Buddy accounts instead of only leaving the Buddies out; nobody more is offered. The city page asks the Buddy search for suggestions, so who switched recommendations off is not shown there. B03 and the launch leg stay as written.",
       "review20270101PlaceBackup": "Places while Overpass does not answer come from a backup on a server that says it is production or beta. Read against DV-83, section 126 and the table of section 47.2: \"overpass\" stays a failed source and the answer partial, also from a cache; counts never use such rows; they are kept ten minutes in memory and never stored. Listed hours come first in food when no order was asked for. The new section at the end says so. One cited call has a new name on the same line. No row moves. The two files of the backup and its test are new and are watched from here on: reading them is what this entry rests on.",
-      "review20270101LaunchPages": "Two tests of the launch pages were added to the test script. Nothing of Discovery is in them."
+      "review20270101LaunchPages": "Two tests of the launch pages were added to the test script. Nothing of Discovery is in them.",
+      "review20270101SafeReturnSetting": "One test of the Safe Return loop was added to the test script. Nothing of Discovery is in it."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -11626,7 +11627,7 @@
         "artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareService.ts": "29239f8d91efe142a0fee3eedbedd0dd8f04dcc7",
         "travel-buddy-standalone/src/components/layover/__tests__/layoverOverviewRead.component.test.tsx": "6d999e9d3d930156fb0d0736c092170047a68936",
         "artifacts/api-server/src/routes/notifications.ts": "36530e0198b2c11e08d57e959ed99630e3f540ae",
-        "artifacts/api-server/src/lib/safeReturnScheduler.ts": "c14f52f453aee1558818910f10b3e06dea8f5e7c",
+        "artifacts/api-server/src/lib/safeReturnScheduler.ts": "952fa1b761786d45d086cea65ebfe3d428b1ed62",
         "travel-buddy-standalone/app/(tabs)/passport.tsx": "9f3a0482d1d283a2ce09f251b21838ee18aa4409",
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "de2c2cb227b0fad1cfd4116334693b9f35768558",
         "travel-buddy-standalone/app/trip/[id].tsx": "ac6bb4bd3cda25077c0a34f76d252f55744e7973",
@@ -11972,7 +11973,8 @@
       "review20270101d8df80e3c1reason": "2027-01-01, what was sent away in Compass stays away in Discovery. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The lists and the counts now also leave out what the reader sent away for good in Compass, and say so when that list could not be read. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut, so a layover judges the places that are left. The counts still do not apply a layover, as before. NO ROW MOVES.\n\n2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut. NO ROW MOVES. 2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.\n\n2027-01-01, what was sent away is gone from the lists of trends and from the map too. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The function that reads what the reader sent away moved to lib/lastingDismissals.ts, with the same lists and the same names for what could not be read, and a list that hangs now ends after four seconds. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut. NO ROW MOVES.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
       "review20270101JoinRepairs": "The notification stream ends without a refusal when only its token ran out. The Buddy search has a suggestion mode for the city page. Two Layover tests look for the words that the page shows today. No Layover rule changes.",
-      "review20270101PlaceBackup": "The backup for places adds rows where the rows of Overpass enter. layoverGatedPlaces still runs on the whole list after that, on the page and in the feed, and the cited lines stand where they stood. No row moves."
+      "review20270101PlaceBackup": "The backup for places adds rows where the rows of Overpass enter. layoverGatedPlaces still runs on the whole list after that, on the page and in the feed, and the cited lines stand where they stood. No row moves.",
+      "review20270101SafeReturnSetting": "A new setting lets a SECOND server on the same database leave expired Safe Return timers to the main one. Without the setting, and with any value but off, false or 0, the loop does what it did. L272, L255 and L273 rest on markMissed and the check for shutdown before it, which are unchanged and on the same lines. No row moves."
     }
   ],
   "retired": [
