@@ -175,5 +175,7 @@ describe('a Passport stamp', () => {
     expect(pin.getByLabelText('Tokyo, Tokyo stamp', { includeHiddenElements: true })).toBeTruthy(); // the artwork of the city
     expect(pin.queryByTestId('icon-MapPin')).toBeNull();
     expect(screen.getByText('Saved / Memory')).toBeTruthy();
+    expect(screen.getByText('Places you saved')).toBeTruthy(); // the switch of that layer leaves the stamps alone
+    expect(screen.queryByText(/Passport/)).toBeNull();
   });
 });

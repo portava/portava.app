@@ -402,3 +402,13 @@ describe('FullScreenMapScreen — one venue, saved and in the list of places', (
     await waitFor(() => expect(markerIds()).toEqual([PLACE.id]));
   });
 });
+
+describe('FullScreenMapScreen — the Saved switch and the Passport', () => {
+  it('leaves the stamps on the map when saved places are switched off', async () => {
+    knobs.entities = [...STAMP_ENTITIES, ...mapObjectsToEntities([savedPlaceObject()])];
+    knobs.objects = [savedPlaceObject()];
+    knobs.layerPrefs = { saved: 'off' };
+    await mount();
+    await waitFor(() => expect(markerIds()).toEqual(['stamp:PH']));
+  });
+});

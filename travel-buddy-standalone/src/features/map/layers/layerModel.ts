@@ -609,7 +609,7 @@ export const LAYER_META: Record<MapLayerId, LayerMeta> = {
   saved: {
     id: 'saved',
     label: 'Saved',
-    description: 'Places you saved and Passport entries',
+    description: 'Places you saved',
     accent: '#D4A017',
     glyphs: ['gold_marker'],
   },
