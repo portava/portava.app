@@ -913,7 +913,7 @@ export async function getDiscoveryCategoryCounts(
   /** Called with the row so far after each category that was counted. The answer at the end stays the one that holds. */
   onCount?: (some: Partial<Record<DiscoveryCategory, number>>) => void, /** Called for a category whose page was refused, partial or not answered. The batch reads no page, so it names none. */ onShort?: (category: DiscoveryCategory) => void,
 ): Promise<Partial<Record<DiscoveryCategory, number>>> {
-  // The batch endpoint does not apply dismissal and layover gates. Keep
+  // The batch endpoint applies neither choices nor the layover gate. Keep
   // signed-in viewers on the same path as their tabs, even without filters.
   const viewer = currentDiscoveryScope().viewer;
   if (contextMode === 'in_city' && (!ageFilter || ageFilter === 'any') &&
