@@ -1182,7 +1182,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "a9c4e31dfa00139e828c8912c6d867afbc0ef48a",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "1558ecd5f626ef3ce8eef6dc89c6cd76a2201dc4",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "4c9784f75679241713a014ec41a0ba4824fd1fa6",
-        "artifacts/api-server/package.json": "04e44ba8c4e95904247547671f9e4ce3224efecb",
+        "artifacts/api-server/package.json": "7c7037e4883d1d1254988f3a7aa0e030b285bf7d",
         "travel-buddy-standalone/app/search.tsx": "67fd2cbace9e0f233fa810f63581016abc123148",
         "artifacts/api-server/src/routes/compass.ts": "16a7b9c0ff12931f2982158e5195482c54812918",
         "artifacts/api-server/src/routes/discovery.ts": "06e300c01f5b0826f8007c1ab2f27ae9029b7bfd",
@@ -1582,7 +1582,8 @@
       "review20261231MediaScope": "91ca5b7f3f. The shared freshness script adds the native postcard draft helper and its regression tests to the media scope. The Discovery scope, freshness rules and verdicts are unchanged.",
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the scope list takes the two native draft files into Media only. No verdict or count changes. The ledger was built again; only one line number in it moved.",
       "review20270101JoinRepairs": "Suggestions report an unread Rent a Buddy switch and unread Buddy accounts instead of only leaving the Buddies out; nobody more is offered. The city page asks the Buddy search for suggestions, so who switched recommendations off is not shown there. B03 and the launch leg stay as written.",
-      "review20270101PlaceBackup": "Places while Overpass does not answer come from a backup on a server that says it is production or beta. Read against DV-83, section 126 and the table of section 47.2: \"overpass\" stays a failed source and the answer partial, also from a cache; counts never use such rows; they are kept ten minutes in memory and never stored. Listed hours come first in food when no order was asked for. The new section at the end says so. One cited call has a new name on the same line. No row moves. The two files of the backup and its test are new and are watched from here on: reading them is what this entry rests on."
+      "review20270101PlaceBackup": "Places while Overpass does not answer come from a backup on a server that says it is production or beta. Read against DV-83, section 126 and the table of section 47.2: \"overpass\" stays a failed source and the answer partial, also from a cache; counts never use such rows; they are kept ten minutes in memory and never stored. Listed hours come first in food when no order was asked for. The new section at the end says so. One cited call has a new name on the same line. No row moves. The two files of the backup and its test are new and are watched from here on: reading them is what this entry rests on.",
+      "review20270101LaunchPages": "Two tests of the launch pages were added to the test script. Nothing of Discovery is in them."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2674,7 +2675,7 @@
         "travel-buddy-standalone/src/features/telegraph/components/__tests__/inboxHighlightAction.accessibility.component.test.tsx": "8c3c79837006f668dc5e80911b0be4b4199409e2",
         "travel-buddy-standalone/src/features/telegraph/requests/alreadyAccepted.ts": "5b1a5067561950ad74c75223444746c678e668ec",
         "travel-buddy-standalone/src/features/telegraph/sharing/savedConversations.ts": "5da7eac895c62ae5a2f8d067b41442e2a4290721",
-        "artifacts/api-server/src/app.ts": "e15c9558496674f0dca383510d569408b57e2893",
+        "artifacts/api-server/src/app.ts": "9f0a1da1674d65baa42a7c60bcd029aed4db666c",
         "artifacts/api-server/src/compass/CompassFallbackFeedBuilder.ts": "102475a3d1f5b813eefe4fe58f1b9bcd6006fee7",
         "artifacts/api-server/src/compass/CompassNotificationEngine.ts": "4c7b7e6558ae5553860737eb68e9e515955c996a",
         "artifacts/api-server/src/compass/CompassProfileService.ts": "ccb62c5eb9bd8cec5e149244072d590c673e5e77",
@@ -3129,7 +3130,8 @@
       "review20261231MediaScope": "91ca5b7f3f. The shared freshness script adds the native postcard draft helper and its regression tests to the media scope. The Telegraph scope, freshness rules and verdicts are unchanged.",
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the scope list takes the two native draft files into Media only. No verdict or count changes.",
       "review20270101JoinRepairs": "A deleted meetup, place, post or shared object in a chat says that it was deleted. The notification stream ends without a refusal when only its token ran out, so the app reconnects; an ended session is still refused. The Buddy search tests cover its suggestion mode.",
-      "review20270101PlaceBackup": "The inventory was derived again: one more migration file (4466, map tiles of Discovery) that names no messaging table. 77 files name one, as before."
+      "review20270101PlaceBackup": "The inventory was derived again: one more migration file (4466, map tiles of Discovery) that names no messaging table. 77 files name one, as before.",
+      "review20270101LaunchPages": "app.ts got one router after every /api route and after the built pages: the front page and six old landing pages lead to the launch site. The observability mount, the diagnostics router and the webhooks are unchanged and on the same lines."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -5549,7 +5551,7 @@
         "artifacts/api-server/src/lib/trailLiveIntel.ts": "400f8e993be6c869b0eca6e720468dfc03d5aa2e",
         "artifacts/api-server/src/lib/intelContracts.ts": "1d20c9c2bb30562fb82848fd0bbcbd23ae71e718",
         "artifacts/api-server/src/compass/CompassSafetyFilter.ts": "dbfcc8e32f47065dd586c9f3b5adcffd2d698f51",
-        "artifacts/api-server/src/app.ts": "e15c9558496674f0dca383510d569408b57e2893",
+        "artifacts/api-server/src/app.ts": "9f0a1da1674d65baa42a7c60bcd029aed4db666c",
         "artifacts/api-server/src/compass/CompassAutopilotEngine.ts": "5fa7356f843e60999961f53eb796915d11add563",
         "artifacts/api-server/src/compass/CompassNotificationEngine.ts": "4c7b7e6558ae5553860737eb68e9e515955c996a",
         "artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts": "c6839d1483d80222445c14e23d3cd198ea487ae5",
@@ -5673,7 +5675,8 @@
       "reviewDec31BackgroundUpload": "5185532c70. The root layout changed only the comment on MediaUploadResumeSetup. Sensing still installs the same capture hooks and observes the same permissions and retention rules.",
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the upload side changes only the comment on MediaUploadResumeSetup, in the layout of the redesign. No verdict or count changes.",
       "review20270101JoinRepairs": "Only the comment about the upload switch in the root layout changes.",
-      "review20270101PlaceBackup": "The backup for places enters before the live rank and the live claims are applied, and has the same ids as Overpass rows, so S68 treats both alike. Hours from the dated copy leave isOpenNow unknown and are no live claim. No row moves."
+      "review20270101PlaceBackup": "The backup for places enters before the live rank and the live claims are applied, and has the same ids as Overpass rows, so S68 treats both alike. Hours from the dated copy leave isOpenNow unknown and are no live claim. No row moves.",
+      "review20270101LaunchPages": "app.ts got one router after every /api route and after the built pages: the front page and six old landing pages lead to the launch site. S17 reads helmet() there, which is unchanged and on the same line."
     },
     {
       "review20261218PayoutReceipts": "Two new dispute and payout suites and five existing disposable fixture files changed at 0342ca619. The tests now check disputed payment display, refusal to roll back an unbooked loss and retention of the confirmed Trail reservation after chargeback. Proposal SQL remains outside active migrations. These additions do not establish live settlement or change the Trips census grades.",
@@ -9803,7 +9806,7 @@
         "artifacts/api-server/src/test/trustChainEndToEnd.test.ts": "704ad42524bd84a73dea8c3ea62964535c93a734",
         "travel-buddy-standalone/src/components/PassportVerificationStamp.tsx": "34623395602899ce5bc6c02f2e2dc11ec38359e7",
         "travel-buddy-standalone/src/components/VerificationLevelsRail.tsx": "31ed943caa1ef0e966fd4b0f2561b08f6aa1a28b",
-        "artifacts/api-server/src/app.ts": "e15c9558496674f0dca383510d569408b57e2893",
+        "artifacts/api-server/src/app.ts": "9f0a1da1674d65baa42a7c60bcd029aed4db666c",
         "artifacts/api-server/src/compass/CompassNotificationEngine.ts": "4c7b7e6558ae5553860737eb68e9e515955c996a",
         "artifacts/api-server/src/compass/CompassProfileService.ts": "ccb62c5eb9bd8cec5e149244072d590c673e5e77",
         "artifacts/api-server/src/compass/CompassTools.ts": "f242e8d62f3ca20d4f6787adb087893de833711a",
@@ -10039,7 +10042,8 @@
       "review20270101d8df80e3c1reason": "2027-01-01, what was sent away in Compass stays away in Discovery. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The lists and the counts now also leave out what the reader sent away for good in Compass, and say so when that list could not be read. What this census says of the file was checked in both versions: no date_of_birth and no loadTravelerIdentity in either, the same two calls of auth.getUser, and the same trust gate at line 3199. The new read is keyed to the signed-in reader, and one person's list changes nobody else's answer, which a test holds. NO ROW MOVES.\n\n2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. What this census says of the file was checked in both versions: no date_of_birth and no loadTravelerIdentity in either, the same two calls of auth.getUser, the same four of getGatedUser, the same use of lib/gateAge.ts, and the same trust gate at line 3199. No gate became weaker. NO ROW MOVES. 2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.\n\n2027-01-01, what was sent away is gone from the lists of trends and from the map too. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The function that reads what the reader sent away moved to lib/lastingDismissals.ts, with the same lists and the same names for what could not be read, and a list that hangs now ends after four seconds. What this census says of the file was checked in both versions: no date_of_birth and no loadTravelerIdentity in either, the same two calls of auth.getUser, the same four of getGatedUser, the same use of lib/gateAge.ts, and the same trust gate at line 3199. NO ROW MOVES.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
       "review20270101JoinRepairs": "The Buddy search has a suggestion mode that leaves out more people and answers 503 on unread state. Every other answer of the search is the same. No trust rule changes.",
-      "review20270101PlaceBackup": "The backup for places adds no read of a birth date or an identity. The gate for adult venues goes by the type of the place, which both sources fill from the same tag. No row moves."
+      "review20270101PlaceBackup": "The backup for places adds no read of a birth date or an identity. The gate for adult venues goes by the type of the place, which both sources fill from the same tag. No row moves.",
+      "review20270101LaunchPages": "app.ts got one router after every /api route and after the built pages: the front page and six old landing pages lead to the launch site. It reads no account. The verification webhook is unchanged and on the same line."
     },
     {
       "census": "census-wall.md",

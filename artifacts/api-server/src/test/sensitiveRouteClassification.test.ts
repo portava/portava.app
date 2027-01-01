@@ -329,7 +329,7 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
     "GET /users/:username/stamps/:stampId/print.png",
   ]],
   ["A public page outside /api; there is no sign-in", [
-    "GET (site) /open-rumazi.js",
+    "GET (site) /open-rumazi.js", "GET (site) /", "GET (site) /index.html", "GET (site) /photo-credits.html", "GET (site) /route-credits.html", "GET (site) /st-augustine", "GET (site) /st-augustine/index.html", "GET (site) /assets/brand/share.jpg",
     "GET (site) /.well-known/apple-app-site-association",
     "GET (site) /.well-known/assetlinks.json",
     "GET (site) /buddy/:id",
