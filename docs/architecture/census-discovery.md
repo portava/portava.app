@@ -18286,7 +18286,7 @@ These are the two defects that the section above names at its end. Neither drew 
 ### The full map draws the places of the list
 
 - With Compass picks on the page the map got the picks alone. They carry no position, so it read "0 places". It gets the places of the list and of the travelers as well, each place once (`travel-buddy-standalone/src/components/discovery/__tests__/ForYouTab.mapTopInset.component.test.tsx:209#hands over the picks and the places`).
-- What the traveler sent away or hid stays off the map. Compass alone is told about a pick that was sent away, so the app keeps that in mind for the account while it runs (`travel-buddy-standalone/src/components/discovery/ForYouTab.tsx:835#function sentAway()`). **Not closed:** the list of places does not ask for what was sent away in Compass. After the app was started again such a place can be on the map, as it can be in the lists today. That needs a change on the server.
+- What the traveler sent away or hid stays off the map. The app keeps what was sent away in Compass in mind for the account while it runs (`travel-buddy-standalone/src/components/discovery/ForYouTab.tsx:835#function sentAway()`). The lists of the server asked only for Discovery's own dismissals then, so after a new start of the app such a place could be back. That is closed: see the next section.
 - The list behind the picks is read again on a return while the map draws it, so nobody who was blocked meanwhile stays there.
 - A05 (line 12747) stays W. The picks are still asked without a mode. The places that the map now draws beside them were asked with it.
 
@@ -18296,3 +18296,29 @@ These are the two defects that the section above names at its end. Neither drew 
 - About sixty deliberate breaks, one at a time, are each noticed by a test. Twelve were not at first; they got a test, or showed code that was not needed.
 - Somebody who did not write the change read it and ran it against played answers. The first look found seven faults, two of them serious: the unread rest of a list that was opened again, and a place on the map that had been sent away in Compass. The second look found three small ones in the repairs, and the third one more. All are closed, and each has a test that fails without its repair. The last, one line, was repaired after the third look and was not looked at again.
 - The neighborhoods, the full map and the failed list were looked at in a browser, drawn by the real components with played answers and a stand-in for the map itself. Nothing was run on a device or on a hosted database.
+
+## What was sent away in Compass stays away in Discovery (2027-01-01): NO ROW MOVES
+
+A place that a traveler sent away in the menu of Compass came back in Discovery's own lists. The totals stay 117 C, 69 W, 2 N and 0 X of 188. DV-78 is the row that speaks of negative feedback. Its decision D-W10-O-6 says that hiding and "Not interested" are one thing on Discovery, and now that holds in both menus. The row stays W for what it waits on, which is the release and dwell. The sentence in the section above that called this open was corrected in place.
+
+### Which dismissals count
+
+- **Why this was a defect and no product choice.** A card of For You has the menu of Compass, also when the card is a row of Discovery's own list. The menu says "This item will be hidden". It is the only way to send that card away.
+- **Three answers last:** "Not interested", "Hide this" and "Already went". Compass keeps all three in one list, without the reason, so Discovery cannot tell them apart. **"Not now" does not count.** Compass keeps it elsewhere, for four hours. "Show less" and the like change a weight and remove nothing.
+- **Back again.** The reset of the personalization empties the list, and the places are in the next answer. A single dismissal cannot be taken back in Compass.
+
+### What the server does
+
+- **Both lists are read** for whoever is signed in (`artifacts/api-server/src/routes/discovery.ts:4799#async function lastingDismissals(`). That covers the four ways in which `GET /discovery` answers, the feed, the list of travelers' picks and the check of the cards on the screen. For somebody who is not signed in nothing is read and nothing changes. The ranking still reads Discovery's own list alone.
+- **One place has several ids,** and all of them are understood (`artifacts/api-server/src/lib/discoveryDismissed.ts:207#function placeKey(`). A hidden gem with the same number is no place and stays apart.
+- **One venue can be two rows.** The list shows the row of the map data and leaves out our own row of the same venue, but Compass knows our own row alone. Such a dismissal now removes the row that is shown (`artifacts/api-server/src/routes/discovery.ts:4814#function withoutDismissedVenues<`). A row that names its place on the map takes that one alone with it, so another branch of a chain stays. For a row without that name the rule of the merge decides: the same name within about a kilometer is the same venue.
+- **The counts agree with the lists.** `GET /discovery/counts` left out neither kind of dismissal before. It leaves out both now (`artifacts/api-server/src/routes/discovery.ts:2497#withoutDismissedVenues(governed.rows, dismissed.ids, catalog.places).length`). It still applies neither the travel choices nor a layover. The app knows that and counts for a signed-in reader with the lists themselves.
+- **Later pages agree too,** because the whole list is filtered before it is cut into pages. A place that is sent away between two pages starts the walk again, as Discovery's own dismissal already did.
+- **A list that could not be read** is said and not guessed. The places are served, `coverage` is `partial`, and `failedSources` names `compass_user_preferences` or `rank_events`. Counts are marked in the same way. The check of the cards on the screen decides nothing then.
+
+### How it was confirmed
+
+- `artifacts/api-server/src/test/discoveryCompassDismissal.test.ts:214#one venue under two ids` and the groups around it run the real feedback code and the real routes over a played database and played map data. On the old source 31 of 44 tests fail; with the change all 44 pass. Twenty deliberate breaks, one at a time, were each noticed.
+- Of the 145 server suites that mention the changed files 143 pass. One needs the database of the build and refused to start without it. One fails with and without this change: a line of `discoveryClientRouteE2E.test.ts` still expects that the app does not keep the first page of a walk, which the section above changed on purpose. Without that line its 14 tests pass.
+- **Known and left as it is.** The search by name shows a place that was sent away, because somebody asked for it by name. Compass keeps the last 500 dismissals of an account.
+- Nobody but the author has checked this change. Nothing was run on a device or on a hosted database.
