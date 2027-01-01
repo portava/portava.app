@@ -37,7 +37,7 @@ import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react-native';
 import FullScreenMapScreen from '../index.tsx';
 import { point, type MapObject } from '../../../src/types/mapObjects.ts';
-import { mapObjectsToEntities } from '../../../src/types/mapTypes.ts'; import { meetingPointObject, memoryObject, safetyNoticeObject, savedPlaceObject } from '../../../src/__fixtures__/mapEntities.ts';
+import { mapObjectsToEntities } from '../../../src/types/mapTypes.ts'; import { meetingPointObject, memoryObject, placeObject, safetyNoticeObject, savedPlaceObject } from '../../../src/__fixtures__/mapEntities.ts';
 
 // ── Shared test data ──────────────────────────────────────────────────────────
 // Real MapObjects, converted with the real `mapObjectsToEntities`, so the
@@ -377,5 +377,38 @@ describe('FullScreenMapScreen — safety, saved places, memories and meeting poi
   it('with the other layers off the safety notice stays', async () => {
     knobs.layerPrefs = { saved: 'off', trip: 'off', memories: 'off' };
     await drawn([SAFETY]);
+  });
+});
+
+// Owner decision, 2026-12-31: a saved place stays gold where an ordinary place stands at the same spot.
+describe('FullScreenMapScreen — one venue, saved and in the list of places', () => {
+  const SAVED = savedPlaceObject(), PLACE = placeObject({ geometry: SAVED.geometry, title: SAVED.title });
+  const both = async () => {
+    knobs.params = { zoom: '16' };
+    knobs.objects = [PLACE, SAVED];
+    knobs.entities = mapObjectsToEntities(knobs.objects);
+    await mount();
+  };
+
+  it('draws the gold pin, and both keep their card', async () => {
+    await both();
+    await waitFor(() => expect(markerIds()).toEqual([SAVED.id]));
+    expect(cardIds()).toEqual([PLACE.id, SAVED.id]);
+  });
+
+  it('draws the ordinary pin when saved places are switched off', async () => {
+    knobs.layerPrefs = { saved: 'off' };
+    await both();
+    await waitFor(() => expect(markerIds()).toEqual([PLACE.id]));
+  });
+});
+
+describe('FullScreenMapScreen — the Saved switch and the Passport', () => {
+  it('leaves the stamps on the map when saved places are switched off', async () => {
+    knobs.entities = [...STAMP_ENTITIES, ...mapObjectsToEntities([savedPlaceObject()])];
+    knobs.objects = [savedPlaceObject()];
+    knobs.layerPrefs = { saved: 'off' };
+    await mount();
+    await waitFor(() => expect(markerIds()).toEqual(['stamp:PH']));
   });
 });

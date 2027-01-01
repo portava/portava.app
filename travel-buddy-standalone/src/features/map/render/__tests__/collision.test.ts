@@ -777,3 +777,61 @@ test('an empty input yields an empty, well-formed result', () => {
   assert.equal(r.collisionDroppedCount, 0);
   assert.equal(r.band, 'street');
 });
+
+// ── A saved place stays gold (owner decision, 2026-12-31) ─────────────────────
+
+/** An object `dx` points to the right of the middle of the screen. */
+const at = (id: string, kind: MapObjectKind, dx = 0, over: Partial<MapObject> = {}) => {
+  const p = offsetByPixels(VIEWPORT.center.lat, VIEWPORT.center.lng, dx, 0);
+  return obj({ id, kind, geometry: point(p.lat, p.lng), ...over });
+};
+const drawn = (objects: MapObject[], promotion = {}) =>
+  prepareForRender(objects, { viewport: VIEWPORT, promotion }).kept.map((o) => o.id).sort();
+
+test('a saved place stays where an ordinary place stands at the same spot, or overlaps it', () => {
+  for (const dx of [0, 20]) {
+    const objects = [at('plc', 'place', 0, { distanceKm: 0.1 }), at('sav', 'saved_place', dx, { distanceKm: 9 })];
+    const r = prepareForRender(objects, { viewport: VIEWPORT });
+    assert.deepEqual(r.kept.map((o) => o.id), ['sav']);
+    assert.deepEqual(r.dropped.map((d) => [d.object.id, d.reason, d.occludedBy]), [['plc', 'collision', 'sav']]);
+    assert.deepEqual(drawn([...objects].reverse()), ['sav']);
+  }
+  assert.deepEqual(drawn([at('plc', 'place'), at('sav', 'saved_place', 200)]), ['plc', 'sav']);
+});
+
+test('the ladder itself is as §31 suggests: what stands above an ordinary place still hides a saved one', () => {
+  assert.ok(RENDERING_PRIORITY.relevant_place > RENDERING_PRIORITY.saved_place);
+  for (const kind of ['event', 'safety_notice', 'meeting_point', 'trip_stop'] as MapObjectKind[]) {
+    assert.deepEqual(drawn([at('sav', 'saved_place'), at('plc', 'place'), at('top', kind)]), ['top'], kind);
+  }
+  assert.deepEqual(drawn([at('sav', 'saved_place'), at('gem', 'hidden_gem')]), ['gem'], 'a gem alone at the spot');
+});
+
+test('a place that is chosen, a Compass pick or the goal of a route is not an ordinary one', () => {
+  const both = [at('sav', 'saved_place'), at('plc', 'place')];
+  assert.deepEqual(drawn(both, { selectedId: 'plc' }), ['plc']);
+  assert.deepEqual(drawn(both, { compassRecommendationIds: ['plc'] }), ['plc']);
+  assert.deepEqual(drawn(both, { navigationTargetId: 'plc' }), ['plc']);
+  assert.deepEqual(drawn(both, { selectedId: 'sav' }), ['sav']);
+});
+
+test('at one and the same spot the gold pin takes the turn of the ordinary one, and no other pin changes', () => {
+  const KINDS: MapObjectKind[] = ['hidden_gem', 'place', 'place', 'event', 'place', 'memory', 'buddy_zone', 'hidden_gem', 'place'];
+  const rest = Array.from({ length: 45 }, (_, i) => at(`r${i}`, KINDS[i % KINDS.length], i * 31 - 700, { distanceKm: (i * 7) % 11 }));
+  const before = drawn(rest);
+  const places = rest.filter((o) => o.kind === 'place');
+  assert.ok(places.filter((o) => before.includes(o.id)).length >= 5, 'the map has ordinary places to take a turn from');
+  assert.ok(places.some((o) => !before.includes(o.id)), 'and some that something else hides');
+  for (const ordinary of places) {
+    const saved = { ...ordinary, id: 'sav', kind: 'saved_place' as const, renderingPriority: RENDERING_PRIORITY.saved_place, distanceKm: 50 };
+    assert.deepEqual(drawn([...rest, saved]), before.map((id) => (id === ordinary.id ? 'sav' : id)).sort(), ordinary.id);
+  }
+});
+
+test('nothing is lost or doubled, and a saved place that cannot be drawn hides nothing', () => {
+  const objects = [at('a', 'place'), at('b', 'place', 30), at('s1', 'saved_place', 15), at('s2', 'saved_place', 15), at('blank', 'saved_place', 0, { title: ' ' })];
+  const r = prepareForRender(objects, { viewport: VIEWPORT });
+  assert.deepEqual([...r.kept.map((o) => o.id), ...r.dropped.map((d) => d.object.id)].sort(), ['a', 'b', 'blank', 's1', 's2']);
+  assert.deepEqual(r.kept.map((o) => o.id), ['s1']);
+  assert.deepEqual(drawn([at('a', 'place'), at('blank', 'saved_place', 0, { title: ' ' })]), ['a']);
+});

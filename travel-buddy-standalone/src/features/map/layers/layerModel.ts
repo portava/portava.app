@@ -555,7 +555,7 @@ export const LEGEND_MEANINGS: Record<LegendGlyph, string> = {
   ring: 'Approximate location',
   checkpoint_pin: 'Meeting point',
   shield: 'Safety context',
-  gold_marker: 'Saved / Passport / Memory',
+  gold_marker: 'Saved / Memory', // §6 names Passport here too. Owner, 2026-12-31: a Passport stamp is drawn as its stamp
   blue_dot: 'Current user',
 };
 
@@ -609,7 +609,7 @@ export const LAYER_META: Record<MapLayerId, LayerMeta> = {
   saved: {
     id: 'saved',
     label: 'Saved',
-    description: 'Places you saved and Passport entries',
+    description: 'Places you saved',
     accent: '#D4A017',
     glyphs: ['gold_marker'],
   },
