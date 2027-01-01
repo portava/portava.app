@@ -2749,7 +2749,7 @@
         "artifacts/api-server/src/test/telegraphNearbyObservationBudget.test.ts": "b0fe4be72efb2d08989e45f55b86615aeb141457",
         "artifacts/api-server/src/test/telegraphRlsAuthorizationMatrix.test.ts": "d41d5378e749c5352230f3b54833614581cfc716",
         "artifacts/api-server/src/test/telegraphShareFamilies.test.ts": "cd46f4be34567ffae7970e54a1b33d3e6de13b18",
-        "artifacts/api-server/src/test/telegraphSharedCardTruth.test.ts": "1c272f66fd9217f10d73d2a78062c64b71f355f2",
+        "artifacts/api-server/src/test/telegraphSharedCardTruth.test.ts": "cec3d33972614792009da2fdb51b416f4500ddbd",
         "artifacts/api-server/src/test/telegraphSharedContext.test.ts": "5fe278707983278b52cd524208cc20800c7daa7f",
         "travel-buddy-standalone/app/circle-presence.tsx": "6ba215733408e19511190b6e68b79ed4e23946f5",
         "travel-buddy-standalone/app/profile/edit/location.tsx": "b0100a20f277aaf23106742064c7241add84d883",
@@ -3125,7 +3125,8 @@
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the scope list takes the two native draft files into Media only. No verdict or count changes.",
       "review20270101JoinRepairs": "A deleted meetup, place, post or shared object in a chat says that it was deleted. The notification stream ends without a refusal when only its token ran out, so the app reconnects; an ended session is still refused. The Buddy search tests cover its suggestion mode.",
       "review20270101OwnerAnswerRefund": "2027-01-01: the sentence about cancelling on the card of a booking says what the owner decided (OD-PAY-5: a full refund before the service begins) and no longer names a fee. The server gives every booking card the sentence of today, also one that was stored with the old one; the other fields, who may read a card and its current status are as before, and the test of the cards holds it. NO ROW MOVES.",
-      "review20270101OwnerAnswerTrust": "2027-01-01: rentBuddyReliabilityRoutes.test.ts has one more test, for the order of Buddies without a measured trust value. Its tests of bookings and safety events are as before. NO ROW MOVES."
+      "review20270101OwnerAnswerTrust": "2027-01-01: rentBuddyReliabilityRoutes.test.ts has one more test, for the order of Buddies without a measured trust value. Its tests of bookings and safety events are as before. NO ROW MOVES.",
+      "review20270101OwnerAnswerLines": "2027-01-01: telegraphSharedCardTruth.test.ts has one assertion on the line before instead of on a line of its own, so that the cases cited after it stand on their lines again. NO ROW MOVES."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
