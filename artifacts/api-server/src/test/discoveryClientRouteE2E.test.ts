@@ -560,6 +560,10 @@ describe("DC-33 — continuing from the mobile service through the actual places
       const kept = (n: number) => getCachedDiscoveryPlaces("Miami", "for_you", 10, n, null, miami);
       assert.deepEqual(idsOf(kept(1)!), idsOf(first));
       assert.equal(kept(1)!.pageWalk, undefined);
+      for (const p of kept(1)!.places) {
+        assert.deepEqual([p.isOpenNow, p.rating, p.avgRating, p.worthItCount, p.reviewCount],
+          [null, null, null, null, null]);
+      }
       _injectTestCacheEntry(KEY, [...rows].reverse());
       const second = ok(await read(2, first.pageWalk), "page 2");
       assert.equal(second.places.length, 20);
@@ -583,9 +587,11 @@ describe("DC-33 — continuing from the mobile service through the actual places
       // A separate device changed the audience. No local invalidation notification.
       const stale = await read(2, first.pageWalk);
       assert.ok(!stale.ok && stale.restart);
+      assert.equal(kept(1), null, "a stale walk evicts the pre-dismissal preview");
       const newer = ok(await read(1, "start"), "restart");
       assert.equal(newer.total, 46);
       assert.ok(!idsOf(newer).includes(picked.id));
+      assert.deepEqual(idsOf(kept(1)!), idsOf(newer), "the restarted walk refreshes the preview");
       signedIn = BOB;
       setDiscoveryViewerFromSession(BOB);
       assert.ok(kept(1) === null);
