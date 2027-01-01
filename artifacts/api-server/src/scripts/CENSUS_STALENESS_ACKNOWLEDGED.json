@@ -2738,7 +2738,7 @@
         "artifacts/api-server/src/test/invisibleMode.test.ts": "f904c35a6ac03f2544e23e08a2d32df79c89074f",
         "artifacts/api-server/src/test/locationSharePurpose.test.ts": "44881d9cd9e4db2a5be9e429b890102113606841",
         "artifacts/api-server/src/test/mapTravelers.test.ts": "85db2daaf267b0f6363fc2161f9f6edccfe9a773",
-        "artifacts/api-server/src/test/rentBuddyReliabilityRoutes.test.ts": "af172e11c561102b06a537ac7b380c9ef5002ceb",
+        "artifacts/api-server/src/test/rentBuddyReliabilityRoutes.test.ts": "09b9f23d0e3a23838b255741d054f86a6b20b1d6",
         "artifacts/api-server/src/test/silentSchemaErrorCatches.test.ts": "5d28b2604d1b42fb71a1d6fffe6309a11b3c342a",
         "artifacts/api-server/src/test/telegraphConversationCapabilities.test.ts": "08dc43a164ab58e9e9b2d23fc58d9364e50b9b49",
         "artifacts/api-server/src/test/telegraphConversationMemoryBoundary.test.ts": "ca9361e54773ae87250c64343ecc44e263cee332",
@@ -3123,7 +3123,8 @@
       "review20261231MediaScope": "91ca5b7f3f. The shared freshness script adds the native postcard draft helper and its regression tests to the media scope. The Telegraph scope, freshness rules and verdicts are unchanged.",
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the scope list takes the two native draft files into Media only. No verdict or count changes.",
       "review20270101JoinRepairs": "A deleted meetup, place, post or shared object in a chat says that it was deleted. The notification stream ends without a refusal when only its token ran out, so the app reconnects; an ended session is still refused. The Buddy search tests cover its suggestion mode.",
-      "review20270101OwnerAnswerRefund": "2027-01-01: the sentence about cancelling on the card of a booking says what the owner decided (OD-PAY-5: a full refund before the service begins) and no longer names a fee. The server gives every booking card the sentence of today, also one that was stored with the old one; the other fields, who may read a card and its current status are as before, and the test of the cards holds it. NO ROW MOVES."
+      "review20270101OwnerAnswerRefund": "2027-01-01: the sentence about cancelling on the card of a booking says what the owner decided (OD-PAY-5: a full refund before the service begins) and no longer names a fee. The server gives every booking card the sentence of today, also one that was stored with the old one; the other fields, who may read a card and its current status are as before, and the test of the cards holds it. NO ROW MOVES.",
+      "review20270101OwnerAnswerTrust": "2027-01-01: rentBuddyReliabilityRoutes.test.ts has one more test, for the order of Buddies without a measured trust value. Its tests of bookings and safety events are as before. NO ROW MOVES."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -9819,7 +9820,7 @@
         "artifacts/api-server/src/routes/passport.ts": "41814a995b22f297156dda0364433b714083df95",
         "artifacts/api-server/src/routes/profile.ts": "8ef283e1de388955d005b428971d516317857ffb",
         "artifacts/api-server/src/routes/rentABuddy.ts": "5ed1b013750ed73abb41d4a00817f6f45138b6e3",
-        "artifacts/api-server/src/routes/rentABuddyMarketplace.ts": "246f41860e4379b98d69dba03d7675d15543beff",
+        "artifacts/api-server/src/routes/rentABuddyMarketplace.ts": "2f5a859e0dba9bde032f962258c41e51b563e95a",
         "artifacts/api-server/src/routes/rentABuddySpec.ts": "e431c871e67026389ab7ab08d12adf796dfa351a",
         "artifacts/api-server/src/routes/requests.ts": "a7d78c19a2efd1b2334c06c463528e33a2845739",
         "artifacts/api-server/src/routes/reviews.ts": "cd825bd4eedec9e3e1138a0ebe5c0b4cf12dc0ca",
@@ -9906,7 +9907,8 @@
         "travel-buddy-standalone/src/components/rentBuddy/SafetyPanel.tsx": "b4bfe12f671bed5be46d4247ef16bae0b3b53b58",
         "travel-buddy-standalone/src/navigation/portavaRoutes.ts": "24145a47760f40ffdab0fc30a16537f40239b2a9",
         "travel-buddy-standalone/src/services/__tests__/eventsFeedIsSavedUnknown.component.test.ts": "0d53cd575585c8519ee5dfec646e476af0d91b1f",
-        "travel-buddy-standalone/src/services/reportsAdmin.ts": "907893d15234bf2922df02c9ca3628908c69ccc6"
+        "travel-buddy-standalone/src/services/reportsAdmin.ts": "907893d15234bf2922df02c9ca3628908c69ccc6",
+        "artifacts/api-server/src/services/rentBuddy/CompatibilityScoreService.ts": "e2d3fb7a71e7024de4b58273429ae1e6db5f128e"
       },
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
       "review20261217Events": "Current manager rights now gate attendance decisions, RSVP changes and review at commit. The role-only co-host path remains supported. Failed writes grant no receipt. The no-show event name, trust weights, unscored-user fallback and trust readers remain unchanged. The waitlist tests exercise authoritative outcomes from the manager RPC.",
@@ -10033,7 +10035,8 @@
       "review20270101d8df80e3c1reason": "2027-01-01, what was sent away in Compass stays away in Discovery. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The lists and the counts now also leave out what the reader sent away for good in Compass, and say so when that list could not be read. What this census says of the file was checked in both versions: no date_of_birth and no loadTravelerIdentity in either, the same two calls of auth.getUser, and the same trust gate at line 3199. The new read is keyed to the signed-in reader, and one person's list changes nobody else's answer, which a test holds. NO ROW MOVES.\n\n2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. What this census says of the file was checked in both versions: no date_of_birth and no loadTravelerIdentity in either, the same two calls of auth.getUser, the same four of getGatedUser, the same use of lib/gateAge.ts, and the same trust gate at line 3199. No gate became weaker. NO ROW MOVES. 2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.\n\n2027-01-01, what was sent away is gone from the lists of trends and from the map too. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The function that reads what the reader sent away moved to lib/lastingDismissals.ts, with the same lists and the same names for what could not be read, and a list that hangs now ends after four seconds. What this census says of the file was checked in both versions: no date_of_birth and no loadTravelerIdentity in either, the same two calls of auth.getUser, the same four of getGatedUser, the same use of lib/gateAge.ts, and the same trust gate at line 3199. NO ROW MOVES.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
       "review20270101JoinRepairs": "The Buddy search has a suggestion mode that leaves out more people and answers 503 on unread state. Every other answer of the search is the same. No trust rule changes.",
-      "review20270101OwnerAnswerRefund": "2027-01-01: the sentence about cancelling on the card of a booking says what the owner decided (OD-PAY-5: a full refund before the service begins) and no longer names a fee. rentABuddy.ts changed in an import and in that one field. No read, rule or amount changed. NO ROW MOVES."
+      "review20270101OwnerAnswerRefund": "2027-01-01: the sentence about cancelling on the card of a booking says what the owner decided (OD-PAY-5: a full refund before the service begins) and no longer names a fee. rentABuddy.ts changed in an import and in that one field. No read, rule or amount changed. NO ROW MOVES.",
+      "review20270101OwnerAnswerTrust": "2027-01-01: the Buddy match in rentABuddyMarketplace.ts no longer puts 50 for a Buddy whose trust was never measured (owner decision Q1 of 2026-09-22). The value stays unknown, earns no points and comes after every measured one. The score still comes from getDisplayTrustScores, so A16 and A17 stand; this was the place in that file that open question 8 names. NO ROW MOVES."
     },
     {
       "census": "census-wall.md",

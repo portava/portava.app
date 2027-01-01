@@ -525,7 +525,7 @@ describe("report-no-show — alias URL reachability", () => {
 // columns exist with divergent values the canonical completed_count must win,
 // because that is the column the scorer (and the ranking tie-break) reads.
 
-function makeMatchFakeClient(buddyRow: Record<string, any>) {
+function makeMatchFakeClient(buddyRow: Record<string, any>, others: Record<string, any>[] = [], trust: Record<string, any>[] = []) {
   function makeBuilder(table: string): any {
     const b: any = {
       select:    () => b,
@@ -570,7 +570,7 @@ function makeMatchFakeClient(buddyRow: Record<string, any>) {
       then: (resolve: any, reject: any) => {
         // The match endpoint fetches rent_buddy_profiles as an array and
         // trust_profiles as an array. Everything else is a write or unused.
-        const data = table === "rent_buddy_profiles" ? [buddyRow] : [];
+        const data = table === "rent_buddy_profiles" ? [buddyRow, ...others] : table === "trust_profiles" ? trust : [];
         return Promise.resolve({ data, error: null }).then(resolve, reject);
       },
     };
@@ -1938,6 +1938,17 @@ describe("toBuddyScoringData — completed_count takes precedence over completed
       44,
       `scorer must use completed_count=7 (bkScore=44) not completed_bookings=3 (bkScore=36); got ${breakdown.completedBookings}`,
     );
+  });
+});
+
+describe("POST /rent-a-buddy/match: a Buddy whose trust was never measured", () => {
+  it("comes after an equal one with a low measured value, and no value is made up for them", async () => {
+    const row = (id: string, user_id: string) => ({ id, user_id, city: "Manila", status: "active", admin_status: "active", risk_hold: false, categories: ["city"], languages: ["English"], created_at: new Date().toISOString() });
+    const unmeasured = row("00000000-0000-4000-8000-0000000000a1", "00000000-0000-4000-8000-0000000000b1"), low = row("00000000-0000-4000-8000-0000000000a2", "00000000-0000-4000-8000-0000000000b2");
+    const res = await call("POST", "/api/rent-a-buddy/match", makeMatchFakeClient(unmeasured, [low], [{ user_id: low.user_id, overall_score: 20 }]), { city: "Manila" });
+    assert.equal(res.status, 200);
+    const { results } = (await res.json()) as any;
+    assert.deepEqual(results.map((r: any) => [r.id, r.scoreBreakdown.trustScore]), [[low.id, 20], [unmeasured.id, undefined]]);
   });
 });
 

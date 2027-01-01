@@ -302,7 +302,7 @@ function withoutBlocked<T>(rows: T[], blocked: Set<string>, userIdOf: (row: T) =
 
 // ── Build BuddyScoringData from DB row ────────────────────────────────────────
 
-function toBuddyScoringData(row: any, trustScore: number): BuddyScoringData {
+function toBuddyScoringData(row: any, trustScore: number | null): BuddyScoringData {
   return {
     buddyProfileId: row.id,
     buddyUserId: row.user_id,
@@ -779,10 +779,10 @@ router.post("/rent-a-buddy/match", async (req, res) => {
     afterId = nextId;
   }
 
-  // Score + rank. `?? 50` is retained ONLY for a user the map genuinely lacks —
-  // a buddy with no trust profile — which is a real state and not an outage.
+  // Score + rank. A Buddy the map lacks has no measured trust value, which is a
+  // real state and not an outage. Null says so; no value is made up (Q1 of 2026-09-22).
   const unlifted = await withoutLift(svc, rows.map((r) => ({ id: r.id, type: "buddy", personId: r.user_id }))); const scoringDataList = rows.map((r) => (unlifted.has(r.id) ? withoutBuddyLift(r) : r)).map((r: any) =>
-    toBuddyScoringData(r, trustMap.get(r.user_id) ?? 50)
+    toBuddyScoringData(r, trustMap.get(r.user_id) ?? null)
   );
   const scoringMap = new Map(scoringDataList.map((s) => [s.buddyProfileId, s]));
   const scored = scoringDataList.map((bd) =>
