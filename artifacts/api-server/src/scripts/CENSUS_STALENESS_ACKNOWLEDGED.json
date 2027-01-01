@@ -2603,7 +2603,7 @@
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "b2e379a62181fea16edf649ecb9b46618eabe0cd",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "86a330ee95f8d2542846d90ece66c6048571e85b",
-        "docs/architecture/telegraph-phase0-inventory.md": "f2260b5248f6f2c37652dde8442f0f762ed93343",
+        "docs/architecture/telegraph-phase0-inventory.md": "8710073a6232204b4100a347b070ee20d8c71039",
         "travel-buddy-standalone/app/messages/[id].tsx": "f8b9353160f5ada628fa17c6588620aef90970bd",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "2252a0b68907e6d6209e5eb54a05e11489b0e4c8",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "67ae7e29121f1b81dba6513a276e80e22a921c4f",
@@ -2779,7 +2779,7 @@
         "travel-buddy-standalone/src/components/CompassCardMessage.tsx": "e928e2208c6d7e4a00a8f1c860ccc96060a0b65d",
         "travel-buddy-standalone/src/components/MessageMediaBubble.tsx": "56d8bb2aef38a47e261e36fe10ea57c67bdeda07",
         "travel-buddy-standalone/src/components/PostCardMessage.tsx": "26b3ddad7d62d02f0c6f58c37a55a6fd35ac493e",
-        "travel-buddy-standalone/src/components/TelegraphInboxScreen.tsx": "9401e49ffc0328628892392a70ac0abe1caddf9b",
+        "travel-buddy-standalone/src/components/TelegraphInboxScreen.tsx": "760e70e62227fcdf7a15d49ea795d3522b7c9549",
         "travel-buddy-standalone/src/components/ThreadSafetySheet.tsx": "08c1c443c76ac6b1e961eda9248908614662e0d3",
         "travel-buddy-standalone/src/components/TranslationToggle.tsx": "fc7dc05f6acac869e9b9c733e748f224de6ac887",
         "travel-buddy-standalone/src/components/__tests__/ShareSheets.lifecycleFence.component.test.tsx": "7f00c084b2b96a53cbe10ca5668c307224fb7fe8",
@@ -2939,7 +2939,7 @@
         "travel-buddy-standalone/src/features/telegraph/inbox/InboxFollowingHighlights.tsx": "d713e3ccc7ff008423fcd4e20868c48404549266",
         "travel-buddy-standalone/src/features/telegraph/inbox/UnarchiveAction.tsx": "0395a8ccb67de5286a7ba3769f330617fc5fe866",
         "travel-buddy-standalone/src/features/telegraph/kinds/GifMessageMedia.tsx": "f6b0e6a1e74122ce65ff78b8e4681557fb7d1684",
-        "travel-buddy-standalone/src/features/telegraph/kinds/TypedMessageRenderer.tsx": "b0f0fb55d6b8f0035528ad34560403e0f8652795",
+        "travel-buddy-standalone/src/features/telegraph/kinds/TypedMessageRenderer.tsx": "135d3d7d72749f31bd9f5a9e054bc60c8bacc36d",
         "travel-buddy-standalone/src/features/telegraph/lifecycle/OwnMessageStatusRow.tsx": "ed399c8cab9587d2668310aa4f4d04356dc629ab",
         "travel-buddy-standalone/src/features/telegraph/media/__tests__/CompactPlaybackHost.component.test.tsx": "5d9d90d7d5385ba89b926db8c9dfb30bb0a439b3",
         "travel-buddy-standalone/src/features/telegraph/memory/OutcomeFeedback.tsx": "a3b09e4ef95704df018048b4794d033b0818fb4c",
@@ -3174,7 +3174,8 @@
       "review20270101StagingLink": "The test of link previews also asks that a link of the staging server is ours, so that no preview is fetched for it. Nothing else in the file changed.",
       "review20270101JoinedTests": "2027-01-01: three test files follow the joined code. The postcard of the share sheet is a group that is read out as one and can only load a failed picture again; it still has nothing to press. The clean-up of the payment tests takes the deleted entries out of the balances that stay. NO ROW MOVES.",
       "review20270101CircleExpiry": "Use the Circle changes from 93a7a86c2f. A help call preserves the last share time and withholds an expired place. The roster checks distinguish stale presence from sharing that ended after a day.",
-      "review20270101SharedStampPicture": "One call in the picture of a shared stamp changed in the passport routes. The two cited lines, on shared context and on availability, are unchanged and where they stood. No row moves."
+      "review20270101SharedStampPicture": "One call in the picture of a shared stamp changed in the passport routes. The two cited lines, on shared context and on availability, are unchanged and where they stood. No row moves.",
+      "review20270101ClockIntegration": "Include the 1,235-file Telegraph inventory and the clock and upload checks from 98a55ba88f. The request age and shared location end use live time. The upload test also checks the operation identifier."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -4817,7 +4818,7 @@
         "travel-buddy-standalone/src/components/ShareSheet.tsx": "1df2d727cfb4bab98d0d5a99c631e5a520f444b5",
         "travel-buddy-standalone/src/components/TranslationToggle.tsx": "fc7dc05f6acac869e9b9c733e748f224de6ac887",
         "travel-buddy-standalone/src/components/__tests__/CachedImage.fallbackBg.component.test.tsx": "21819658e1d4e803a56d7f36e70876f26f9174e9",
-        "travel-buddy-standalone/src/components/__tests__/PostcardComposer.videoPoster.component.test.tsx": "e05a9c281fd59333b00c48d1399087b6218fe511",
+        "travel-buddy-standalone/src/components/__tests__/PostcardComposer.videoPoster.component.test.tsx": "1dff8cfa432adce610c4ccdc519b540617832165",
         "travel-buddy-standalone/src/components/__tests__/PulseCreate.locationPrivacy.component.test.tsx": "6b155fec6f446f3d900f34d24daa371db5ea4c33",
         "travel-buddy-standalone/src/components/gems/GemContributeSection.tsx": "6bf848349a1e1e76f30ee446cd6ad19e54e96201",
         "travel-buddy-standalone/src/components/media/AddGemForm.tsx": "e840bafce1ff8e166897c402c369ad241e69cea5",
@@ -5302,7 +5303,8 @@
       "review20270101Device201": "lib/mediaAccess.ts: when the owner's posts that list a file cannot be read, the file is refused instead of asking the later branches. Every other answer is unchanged, nothing is written and nothing is deleted. NO ROW MOVES.",
       "review20270101DevicePiece6": "backgroundTransfer.ts, postcardUploadDevice.ts, postcardUploadQueue.ts, postcardUploadPipeline.ts and their tests: for a job that began while background uploads were on and runs with them off, a Cancel stored by Android's upload service is read once and ends the job, and parts that are all stored are put together also when the local file is gone. The service is not bound and sends nothing. Background uploads stay off. NO ROW MOVES.",
       "review20270101DevicePiece7": "Four notices of the app say 'There was a problem' again instead of 'Error' (availability, packages and requests of the Buddy dashboard, the copied link in ShareSheet.tsx), and names that nothing used left ShareSheet.tsx and app/messages/[id].tsx. What the list of a chat watches and how a sent message comes into view are unchanged. The line links moved with it. NO ROW MOVES.",
-      "review20270101SharedStampPicture": "One call in the picture of a shared stamp changed: it leaves the personal design out when the passport is not open to all. The rows on postcards and their media cite other functions of the file, unchanged and on the same lines. No row moves."
+      "review20270101SharedStampPicture": "One call in the picture of a shared stamp changed: it leaves the personal design out when the passport is not open to all. The rows on postcards and their media cite other functions of the file, unchanged and on the same lines. No row moves.",
+      "review20270101ClockIntegration": "Include the 1,235-file Telegraph inventory and the clock and upload checks from 98a55ba88f. The request age and shared location end use live time. The upload test also checks the operation identifier."
     },
     {
       "census": "census-sensing.md",
