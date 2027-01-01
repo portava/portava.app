@@ -644,7 +644,9 @@ async function decide(
       .overlaps("media_urls", urlForms).eq("author_id", owner)
       .order("created_at", { ascending: false }).limit(LISTED_POST_ROW_CAP);
     noteLookupFailure("3b posts.media_urls", postsErr, { bucket, path });
-    const listing = (posts as any[]) ?? [];
+    // A legacy removal may exist only in this list. A readable highlight cannot clear it.
+    if (postsErr || !Array.isArray(posts)) return false;
+    const listing = posts;
     for (const post of listing) {
       if (!(await mayReadAuthorPosts())) break;
       const v = postVisible(post, viewerId);
@@ -667,7 +669,7 @@ async function decide(
     // was taken down, nor when there are more than were read, because then one
     // that was taken down could be among the rest.
     if (listing.length >= LISTED_POST_ROW_CAP || !listing.every(postStands)) return false;
-  } catch { /* fall through */ }
+  } catch { return false; }
 
   // 3c. Message media → the SENDER owns the object, AND the viewer is in the thread.
   //     One upload can be sent to several chats, and twice into one. Each message

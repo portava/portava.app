@@ -668,14 +668,22 @@ describe("reading: every use of a file counts, and each for its own people", () 
     await eitherWay("stories", [story(gone), story({ state: "expired", expires_at: past() })], OTHER, true, "a story in their archive");
   });
 
-  it("a lookup that failed opens nothing, and does not close what another lookup shows", async () => {
+  it("an unreadable legacy post blocks other uses until the post lookup succeeds", async () => {
     const failed = { code: "57014", message: "timeout" };
     w.tables.posts = [post()];
     w.readErrors.posts = failed;
     assert.equal(await opens(VIEWER, file), false, "posts");
     w.tables.stories = [story()];
-    assert.equal(await opens(VIEWER, file), true, "a story that can be read");
+    assert.equal(await opens(VIEWER, file), false, "a readable story cannot clear an unreadable post");
+    w.tables.stories = [];
+    w.tables.posts = [post({ status: "removed" })];
+    w.tables.highlights = [highlight()];
+    assert.equal(await opens(VIEWER, file), false, "a public highlight cannot clear an unreadable legacy post");
     delete w.readErrors.posts;
+    assert.equal(await opens(VIEWER, file), false, "the post is still down");
+    w.tables.posts = [];
+    assert.equal(await opens(VIEWER, file), true, "a successful empty lookup permits the live highlight");
+    w.tables.highlights = [];
     Object.assign(w.tables, { posts: [], stories: [], messages: [message("b")], message_thread_members: [seat("b", VIEWER)] });
     assert.equal(await opens(VIEWER, file), true, "control");
     w.readErrors.message_thread_members = failed;

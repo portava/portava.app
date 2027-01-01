@@ -1249,7 +1249,7 @@
         "artifacts/api-server/src/lib/inputAssistance/telegraphActions.ts": "8ea79d5ad7500ba9000b225fa21e5c932924660d",
         "artifacts/api-server/src/lib/inputAssistance/zeroStatePlaces.ts": "b1b055e11ae116208e2c3f73ac5e9a8df3c6a298",
         "artifacts/api-server/src/lib/invisibleMode.ts": "73a038240ffa6591ff11237cde5c843cbd9e4945",
-        "artifacts/api-server/src/lib/mediaAccess.ts": "5808b16d6399472968b5973f398f2845e497f6db",
+        "artifacts/api-server/src/lib/mediaAccess.ts": "d72e2ecf2fdc641d0b9f31744fd7e28b4d750648",
         "artifacts/api-server/src/routes/admin.ts": "b2c31e95b29487e728e7d2793f381e0e109e6d0d",
         "artifacts/api-server/src/routes/airport.ts": "7f3559c7ea2173527d7535db839b042c5601b943",
         "artifacts/api-server/src/routes/discoveryOutputKinds.ts": "ea64f80d835f3ef246be77d017aaf4340b6a2111",
@@ -1575,7 +1575,8 @@
       "review20261231MediaScope": "91ca5b7f3f. The shared freshness script adds the native postcard draft helper and its regression tests to the media scope. The Discovery scope, freshness rules and verdicts are unchanged.",
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the scope list takes the two native draft files into Media only. No verdict or count changes. The ledger was built again; only one line number in it moved.",
       "review20270101JoinRepairs": "Suggestions report an unread Rent a Buddy switch and unread Buddy accounts instead of only leaving the Buddies out; nobody more is offered. The city page asks the Buddy search for suggestions, so who switched recommendations off is not shown there. B03 and the launch leg stay as written.",
-      "review20270101Device347": "routes/postcards.ts: a reservation that names the saved upload job gives the same slot on a repeat and renews it, and an unreadable count of slots refuses the reservation. Completion, publication, withdrawal and every read of a postcard are unchanged. NO ROW MOVES."
+      "review20270101Device347": "routes/postcards.ts: a reservation that names the saved upload job gives the same slot on a repeat and renews it, and an unreadable count of slots refuses the reservation. Completion, publication, withdrawal and every read of a postcard are unchanged. NO ROW MOVES.",
+      "review20270101Device201": "lib/mediaAccess.ts: when the owner's posts that list a file cannot be read, the file is refused instead of asking the later branches. Every other answer is unchanged, nothing is written and nothing is deleted. NO ROW MOVES."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2687,7 +2688,7 @@
         "artifacts/api-server/src/lib/exclusionSet.ts": "daba5db633b1e7a95718ce5f0ceb97a4a3f1f393",
         "artifacts/api-server/src/lib/invisibleMode.ts": "73a038240ffa6591ff11237cde5c843cbd9e4945",
         "artifacts/api-server/src/lib/mapTravelers.ts": "116632ba1e801f68a9a4e2c680f38b372caadc76",
-        "artifacts/api-server/src/lib/mediaAccess.ts": "5808b16d6399472968b5973f398f2845e497f6db",
+        "artifacts/api-server/src/lib/mediaAccess.ts": "d72e2ecf2fdc641d0b9f31744fd7e28b4d750648",
         "artifacts/api-server/src/lib/mediaEligibility.ts": "07654310566dbf7f232b0fe7d61c69ce62eada01",
         "artifacts/api-server/src/lib/messagingPermissions.ts": "b5aee9d245563ab29d4c19f1ba6b0f00cacd787b",
         "artifacts/api-server/src/lib/publicIdentity.ts": "fb63bf81e8d1999f9485e8d8a5e83f2a6dc8238a",
@@ -3121,7 +3122,8 @@
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
       "review20261231MediaScope": "91ca5b7f3f. The shared freshness script adds the native postcard draft helper and its regression tests to the media scope. The Telegraph scope, freshness rules and verdicts are unchanged.",
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the scope list takes the two native draft files into Media only. No verdict or count changes.",
-      "review20270101JoinRepairs": "A deleted meetup, place, post or shared object in a chat says that it was deleted. The notification stream ends without a refusal when only its token ran out, so the app reconnects; an ended session is still refused. The Buddy search tests cover its suggestion mode."
+      "review20270101JoinRepairs": "A deleted meetup, place, post or shared object in a chat says that it was deleted. The notification stream ends without a refusal when only its token ran out, so the app reconnects; an ended session is still refused. The Buddy search tests cover its suggestion mode.",
+      "review20270101Device201": "lib/mediaAccess.ts: when the owner's posts that list a file cannot be read, the file is refused instead of asking the later branches. Every other answer is unchanged, nothing is written and nothing is deleted. NO ROW MOVES."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -4678,7 +4680,7 @@
         "travel-buddy-standalone/src/features/media/components/LensStateView.tsx": "f36b3cfa8ee1478f4f83cf17d47c5a4fa71950c5",
         "travel-buddy-standalone/src/features/media/components/MediaTimeRail.tsx": "d545f30ed8c27505d45bb303df79a3daae87ba7b",
         "travel-buddy-standalone/src/features/media/types/mediaTimeline.ts": "f0adad2acc22dc8daab426c8f88c4b72e10ffa98",
-        "artifacts/api-server/src/lib/mediaAccess.ts": "5808b16d6399472968b5973f398f2845e497f6db",
+        "artifacts/api-server/src/lib/mediaAccess.ts": "d72e2ecf2fdc641d0b9f31744fd7e28b4d750648",
         "artifacts/api-server/src/routes/highlights.ts": "84fbc241d5ba6227bb1f6d965de71181a632555a",
         "artifacts/api-server/src/test/helpers/ownedFilesWorld.ts": "a5b9a960c198ba644d65b4bce7815de91cac2d84",
         "artifacts/api-server/src/test/highlightFileAudience.test.ts": "be63e7cf3cb35de07660fd91dab596cfef45fa24",
@@ -5238,7 +5240,8 @@
       "review20261231IosPostcardRecovery": "d201f0c05e. Native drafts resolve generated filenames under the current account after an iOS container move. The composer retains the resolved file for publication. The iPhone 13 Pro resumed a private JPEG after an interruption and in-place update, sending only the two missing parts. MD281 stays C and MD284 stays W pending the wider video and device matrix.",
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the stand-in phone offers the sign-in helper of one side and the native upload bridge of the other; the upload side changes only the comment on MediaUploadResumeSetup, in the layout of the redesign; the upload side changes one comment and keeps a moved native draft as the durable reference, in the redesigned composer; the previews of a browser keep the original one. No verdict or count changes.",
       "review20270101JoinRepairs": "Resumable parts and OS background transfer ship off again, by the owner\u2019s answer of 27 December; the tests switch them on for their own cases. \u00a737, the activation notes and the review of 31 December say so. MD282 and MD284 stay W. The Media preferences test looks for today\u2019s empty heading.",
-      "review20270101Device347": "routes/postcards.ts, postcardUploadPipeline.ts and their tests: a saved upload names its job when it reserves. A repeat after a lost answer or an expired URL gets its own slot back instead of a second one, also as the tenth picture; a repeat with another size, of a finished or of a removed slot is refused. An unreadable count of slots refuses the reservation. Line 18443 says it. Background uploads stay off. NO ROW MOVES."
+      "review20270101Device347": "routes/postcards.ts, postcardUploadPipeline.ts and their tests: a saved upload names its job when it reserves. A repeat after a lost answer or an expired URL gets its own slot back instead of a second one, also as the tenth picture; a repeat with another size, of a finished or of a removed slot is refused. An unreadable count of slots refuses the reservation. Line 18443 says it. Background uploads stay off. NO ROW MOVES.",
+      "review20270101Device201": "lib/mediaAccess.ts: when the owner's posts that list a file cannot be read, the file is refused instead of asking the later branches. Every other answer is unchanged, nothing is written and nothing is deleted. NO ROW MOVES."
     },
     {
       "census": "census-sensing.md",
@@ -10750,7 +10753,7 @@
         "artifacts/api-server/src/server/trips/projectionWorkers/tripReminderScheduler.ts": "4ea8c57c97fa33a805fe27a5b642d9449178552f",
         "travel-buddy-standalone/src/features/highlights/HighlightPrivacySheet.tsx": "e92a00785a4880f3afa23fc95c73432874c2ebdd",
         "travel-buddy-standalone/src/features/passport/MyWorldScreen.tsx": "a4e5f51ee5a669d48212fcc3b60314ab23e7c872",
-        "artifacts/api-server/src/lib/mediaAccess.ts": "5808b16d6399472968b5973f398f2845e497f6db",
+        "artifacts/api-server/src/lib/mediaAccess.ts": "d72e2ecf2fdc641d0b9f31744fd7e28b4d750648",
         "artifacts/api-server/src/routes/highlights.ts": "84fbc241d5ba6227bb1f6d965de71181a632555a",
         "artifacts/api-server/src/test/helpers/ownedFilesWorld.ts": "a5b9a960c198ba644d65b4bce7815de91cac2d84",
         "artifacts/api-server/src/test/highlightFileAudience.test.ts": "be63e7cf3cb35de07660fd91dab596cfef45fa24",
@@ -10998,7 +11001,8 @@
       "review20261227Incoming": "The four statements about a file whose Story is gone. Memories, events, gems and Buddy listings now decide by the rule of their own page, and a failed read closes the file. What changed in each of the 71 files read for this report, and which rows rest on it, stands in docs/qualification/census-review-20261227-files.csv.",
       "review20270101Combined": "Joined the December 30 integration reviews and the December 31 source census. The dated review at the end of the census records the updated counts. Device and provider tests remain separate.",
       "review20270101d8df80e3c1reason": "2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.\n\n2027-01-01, what was sent away is gone from the lists of trends and from the map too. routes/mapProjection.ts was read again from the version reviewed above to the version pinned here. One line changed: the place layer leaves out what the reader sent away for good, and it is not named as read when that could not be read. H86 rests on the protected locations that the route applies, and two sentences name the file as work on the map. The protection was not touched. NO ROW MOVES.",
-      "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test."
+      "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
+      "review20270101Device201": "lib/mediaAccess.ts and mediaFileOwnership.test.ts: branch 3b refuses a file while the owner's posts that list it cannot be read; before, a running story or a public highlight opened it, although the unread post could be one that was taken down. Line 10362 says it. Nothing is written or deleted. NO ROW MOVES."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",
