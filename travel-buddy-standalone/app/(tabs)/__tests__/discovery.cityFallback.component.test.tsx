@@ -519,6 +519,7 @@ describe('Category link', () => {
     answer().mockRejectedValueOnce(new Error('offline'));
     await renderHub();
     expect(mockCityPages.short).toEqual(expect.arrayContaining(['places', 'food', 'nightlife', 'activities', 'beaches', 'transport']));
+    expect(mockCityPages.counting).toBe(false); // broken off is over too, or the sections would wait for ever
     answer().mockResolvedValueOnce({ ...every, beaches: undefined }); // the numbers of a guest come without any page
     await act(async () => { mockCityPages.again(); });
     expect(mockCityPages.short).toEqual([]);
