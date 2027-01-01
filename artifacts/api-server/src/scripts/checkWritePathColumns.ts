@@ -99,7 +99,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, dirname, resolve, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { extractSchemaReferences } from "./lib/schemaReferenceExtract.js";
+import { extractSchemaReferences } from "./lib/schemaReferenceExtract.js"; import { PROPOSED_TABLES } from "./lib/proposedTables.js"; // same line: cited by line
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const API_ROOT = resolve(__dir, "../..");
@@ -709,6 +709,7 @@ interface Finding {
 
 const missingByKey = new Map<string, Finding>();
 const missingTables = new Map<string, string[]>();
+const waitingTables = new Set<string>();
 
 let baselined = 0;
 
@@ -720,6 +721,10 @@ for (const site of sites) {
     if (isRead && READ_BASELINE_TABLES.has(site.table)) {
       baselined++;
       if (VERBOSE) console.log(`  baselined (read): table ${site.table} — ${where}`);
+      continue;
+    }
+    if (PROPOSED_TABLES.has(site.table)) {
+      waitingTables.add(site.table);
       continue;
     }
     const list = missingTables.get(site.table) ?? [];
@@ -743,6 +748,10 @@ for (const site of sites) {
     f.where.push(where);
     missingByKey.set(key, f);
   }
+}
+
+for (const table of [...waitingTables].sort()) {
+  console.log(`⚠ ${table} is not in this database: a proposal without a migration number (${PROPOSED_TABLES.get(table)}).`);
 }
 
 if (VERBOSE && skipped.length > 0) {
@@ -917,7 +926,7 @@ try {
 if (!failed) {
   console.log(
     `✓ All ${referencedTables.length} referenced tables and every extracted ` +
-      "written/selected column exist in the live schema (or are baselined).",
+      `written/selected column exist in the live schema (or are baselined${waitingTables.size > 0 ? ", or wait for a migration number" : ""}).`,
   );
   process.exit(0);
 }

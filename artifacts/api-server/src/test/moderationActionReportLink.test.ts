@@ -124,7 +124,7 @@ function install(tables: Record<string, any[]>, opts: Install = {}) {
   const wrapped = {
     ...db,
     rpc: async (name: string, args: Record<string, unknown>) => name === 'withdraw_postcard_media'
-      ? adminPostcardWithdrawalReceipt(tables, args) : db.rpc(name, args),
+      ? adminPostcardWithdrawalReceipt(tables, args) : name === 'copy_profile_visibility' ? { data: null, error: { code: "PGRST202", message: `Could not find the function public.${name}` } } /* without 4484: copied step by step */ : db.rpc(name, args),
     from(t: string) {
       const b = db.from(t);
       if (t === "moderation_reports") counter.reads++;
