@@ -55,7 +55,7 @@ import { DiscoveryEventPostsRail } from './DiscoveryEventPostsRail.tsx'; import 
 
 /** The question under which the numbers of the tabs were counted. Its answers hold places of every category. */
 export interface CityPages {
-  radiusKm: number; /** The numbers of the finished round. A category without one was not read. Null while the round goes on. */ counts?: Partial<Record<(typeof CITY_PAGES)[number], number>> | null;
+  radiusKm: number; /** The categories whose page the last round could not read whole. It stays after such a page has left the cache. */ short?: readonly string[]; /** That round still goes on. */ counting?: boolean;
   options: NonNullable<Parameters<typeof getCachedDiscoveryPlaces>[5]>; /** Asks for every page once more. */ again?: () => void;
 }
 
@@ -262,7 +262,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
       ? CITY_PAGES.map(category => getCachedDiscoveryPlaces(destination, category, cityPages.radiusKm, 1, intentMode, cityPages.options)) : [];
     const areas = new Map(community.gems.map(gem => [`comm/${gem.id}`, gem.neighborhood]));
     const given = community.places.map(place => ({ ...place, neighborhood: areas.get(place.id) || null }));
-    return { cityPlaces: eachPlaceOnce(baseline.map(row => row.place), pages.flatMap(page => page?.places ?? []), given).filter(place => !isWithdrawn(place, withdrawn)), pagesShort: pages.some(page => isPartial(page?.refusal)) || (!!cityPages?.counts && CITY_PAGES.some(category => cityPages.counts?.[category] === undefined)) };
+    return { cityPlaces: eachPlaceOnce(baseline.map(row => row.place), pages.flatMap(page => page?.places ?? []), given).filter(place => !isWithdrawn(place, withdrawn)), pagesShort: pages.some(page => isPartial(page?.refusal)) || CITY_PAGES.some(category => !!cityPages?.short?.includes(category)) };
   }, [baseline, cityPages, community, destination, intentMode, withdrawn]); const cityPartial = pagesShort || osmPartial || baselineSource === 'refused' || placesError !== null || community.incomplete || community.refused; // DV-83: one of the lists behind the city sections did not come whole
   useGivenPlaceRecheck(cards, destination ?? null, [...baseline.map(row => row.place), ...communityRead.gems, ...communityRead.picks, ...cityPlaces], (ids) => {
     setItems(prev => prev.filter(row => !isWithdrawn(row.place, ids))); withdrawCommunityCards(ids);
@@ -382,7 +382,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           key={destination}
           places={mapPlaces}
           placesLoading={(loading && source !== 'compass') || community.loading}
-          placesError={placesError ?? (source === 'refused' || community.refused ? 'Places did not load' : null)}
+          placesError={placesError ?? (baselineSource === 'refused' || community.refused ? 'Places did not load' : null)}
           placesPartial={osmPartial || community.incomplete || community.refused}
           onRetryPlaces={handleRefresh}
           onSelectPlace={(p) => {
@@ -430,7 +430,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         {strips}
 
         {/* ── The city: each section asks when it comes near the screen, and its failure is only its own ── */}
-        <SectionErrorBoundary label="CityNeighborhoods"><CityNeighborhoods city={destination} places={cityPlaces} listed={listed} onOpen={openCityPlace} partial={cityPartial} waiting={loading || community.loading || cityPages?.counts === null} onRetry={cityPartial ? handleRefresh : undefined} /></SectionErrorBoundary>
+        <SectionErrorBoundary label="CityNeighborhoods"><CityNeighborhoods city={destination} places={cityPlaces} listed={listed} onOpen={openCityPlace} partial={cityPartial} waiting={loading || community.loading || !!cityPages?.counting} onRetry={cityPartial ? handleRefresh : undefined} /></SectionErrorBoundary>
         <NearScreen track={track} room={420}><SectionErrorBoundary label="CityOpenNow">
           <CityOpenNow city={destination} lat={lat} lng={lng} contextMode={contextMode} intentMode={intentMode} refreshKey={railRefreshKey} listed={listed} onOpen={openCityPlace} />
         </SectionErrorBoundary></NearScreen>

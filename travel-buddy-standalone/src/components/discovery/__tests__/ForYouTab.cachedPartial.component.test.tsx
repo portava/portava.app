@@ -264,12 +264,13 @@ describe('ForYouTab — the SWR replay keeps a partial page partial (§126)', ()
 describe('ForYouTab — the sections of the city say when a page behind them was incomplete (DV-83)', () => {
   const at = (id: string, name: string) => ({ ...PLACE, id, name, neighborhood: 'Alfama', lat: 38.71 + Number(id) / 100, lng: -9.13 - Number(id) / 100 });
   const ALFAMA = [at('1', 'Cafe A'), at('2', 'Cafe B')];
-  const WHOLE = { places: 2, food: 2, nightlife: 2, activities: 2, events: 2, beaches: 2, transport: 2 };
   const again = jest.fn();
-  /** What the cache holds for each category. The page of the list itself is whole unless a case says otherwise. */
-  const cached = (pages: Record<string, object | null>) => mockGetCachedDiscoveryPlaces.mockImplementation((_city: string, category: string) => pages[category] ?? null);
-  const tab = (counts: Record<string, number> | null = WHOLE) => (
-    <ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} cityPages={{ radiusKm: 10, options: {}, counts, again }} />
+  const OPTIONS = { minRating: 4, lat: 38.72, lng: -9.14 };
+  /** What the cache holds for each category. Like the real one it answers the whole question only: a page that was counted with other filters is another page. */
+  const cached = (pages: Record<string, object | null>) => mockGetCachedDiscoveryPlaces.mockImplementation((city: string, category: string, radiusKm: number, page: number, mode: unknown, options: unknown) => (
+    city === 'Lisbon' && radiusKm === 15 && page === 1 && mode === 'food' && JSON.stringify(options) === JSON.stringify(OPTIONS) ? pages[category] ?? null : null));
+  const tab = (short: string[] = [], counting = false) => (
+    <ForYouTab destination="Lisbon" intentMode={'food' as never} onAddToPlan={jest.fn()} cityPages={{ radiusKm: 15, options: OPTIONS, short, counting, again }} />
   );
   const said = () => [screen.queryByTestId('city-neighborhoods-partial') !== null, screen.queryByTestId('city-map-partial') !== null];
   beforeEach(() => { mockGetDiscoveryPlaces.mockResolvedValue({ ok: true, data: { ...COMPLETE_PAGE, places: [] } }); });
@@ -288,22 +289,34 @@ describe('ForYouTab — the sections of the city say when a page behind them was
     await act(async () => {});
     expect(screen.getByLabelText('Alfama, 2 places')).toBeTruthy();
     expect(said()).toEqual([false, false]);
-    await view.rerender(tab(null));
+    await view.rerender(tab([], true));
     expect(said()).toEqual([false, false]);
   });
 
-  it('N3 a category that the finished round left out is missing here too', async () => {
+  it('N3 a category that the round could not read whole is missing here too', async () => {
     cached({ food: { ...COMPLETE_PAGE, places: ALFAMA } });
-    const { beaches: _refused, ...rest } = WHOLE;
-    await render(tab(rest));
+    await render(tab(['beaches']));
     await act(async () => {});
     expect(said()).toEqual([true, true]);
   });
 
-  it('N4 events tell nothing about the parts of the city, so their missing number changes nothing', async () => {
+  it('N9 opening a category takes its page out of the cache, and the notice stays', async () => {
+    cached({ food: { ...COMPLETE_PAGE, places: [...ALFAMA, at('3', 'Cafe C')], refusal: PARTIAL_REFUSAL }, places: { ...COMPLETE_PAGE, places: ALFAMA } });
+    const view = await render(tab(['food']));
+    await act(async () => {});
+    expect(screen.getByLabelText('Alfama, 3 places')).toBeTruthy();
+    expect(said()).toEqual([true, true]);
+    await view.unmount(); // another tab was opened, and its list asked for the page anew
+    cached({ places: { ...COMPLETE_PAGE, places: ALFAMA } });
+    await render(tab(['food']));
+    await act(async () => {});
+    expect(screen.getByLabelText('Alfama, 2 places')).toBeTruthy();
+    expect(said()).toEqual([true, true]);
+  });
+
+  it('N4 events tell nothing about the parts of the city, so a short answer there changes nothing', async () => {
     cached({ food: { ...COMPLETE_PAGE, places: ALFAMA } });
-    const { events: _refused, ...rest } = WHOLE;
-    await render(tab(rest));
+    await render(tab(['events']));
     await act(async () => {});
     expect(said()).toEqual([false, false]);
   });
@@ -335,9 +348,22 @@ describe('ForYouTab — the sections of the city say when a page behind them was
 
   it('N8 while categories are still on their way, a missing neighborhood is no news', async () => {
     cached({ food: { ...COMPLETE_PAGE, places: [], refusal: PARTIAL_REFUSAL } });
-    const view = await render(tab(null));
+    const view = await render(tab([], true));
     await act(async () => {});
     expect(said()).toEqual([false, false]);
+    await view.rerender(tab());
+    expect(said()).toEqual([true, false]);
+  });
+
+  it.each(['the list', 'the traveler places'])('N10 the same while %s is on its way', async (which) => {
+    cached({ food: { ...COMPLETE_PAGE, places: [], refusal: PARTIAL_REFUSAL } });
+    const list = which === 'the list' ? pendingRefetch() : undefined;
+    if (!list) mockCommunityState.current = { ...mockCommunityState.current, loading: true };
+    const view = await render(tab());
+    await act(async () => {});
+    expect(said()).toEqual([false, false]);
+    mockCommunityState.current = { ...mockCommunityState.current, loading: false };
+    await act(async () => { list?.({ ok: true, data: { ...COMPLETE_PAGE, places: [] } }); });
     await view.rerender(tab());
     expect(said()).toEqual([true, false]);
   });

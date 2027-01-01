@@ -45,7 +45,7 @@ jest.mock('../../../src/services/ownedApiRequest.ts', () => ({
   fetchOwnedApi: jest.fn(),
 }));
 const tabProps: Array<{ destination?: string; lat?: number | null; lng?: number | null }> = [];
-let mockCityPages: { counts: object | null; again: () => void }; // what the For You tab was last told about the round of counting
+let mockCityPages: { short: string[]; counting: boolean; again: () => void }; // what the For You tab was last told about the round of counting
 
 // ── expo-router ───────────────────────────────────────────────────────────────
 jest.mock('expo-router', () => ({
@@ -424,7 +424,7 @@ describe('Category link', () => {
 
   it('counts from the same destination as the selected tab', async () => {
     await renderHub();
-    expect(counts()[0].slice(6)).toEqual([35.68, 139.69, expect.any(AbortSignal), expect.any(Function)]);
+    expect(counts()[0].slice(6)).toEqual([35.68, 139.69, expect.any(AbortSignal), expect.any(Function), expect.any(Function)]);
   });
 
   it('counts nothing again when another tab with the same sort is opened', async () => {
@@ -492,22 +492,37 @@ describe('Category link', () => {
     expect(screen.getByText('Nightlife')).toBeTruthy();
   });
 
-  it('tells the For You tab the numbers of a finished round only, and counts again when that tab asks', async () => {
+  it('tells the For You tab which categories came back short, keeps that while tabs change, and counts again when that tab asks', async () => {
     let finish!: (counts: object) => void;
-    const short = { ...every, beaches: undefined };
     answer().mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     await renderHub();
-    await act(async () => { counts()[0][9]({ food: 12 }); });
-    expect(mockCityPages.counts).toBeNull(); // still counting: nothing was left out yet
-    await act(async () => { finish(short); });
-    expect(mockCityPages.counts).toEqual(short);
-    answer().mockRejectedValueOnce(new Error('offline'));
+    const told = () => [mockCityPages.short, mockCityPages.counting];
+    expect(told()).toEqual([[], true]);
+    await act(async () => { counts()[0][10]('food'); });
+    expect(told()).toEqual([['food'], true]); // said at once, not at the end of the round
+    await act(async () => { counts()[0][10]('events'); finish(every); });
+    expect(told()).toEqual([['food', 'events'], false]);
+    await open(/^Food/); await open(/^For You/);
+    expect(counts()).toHaveLength(1);
+    expect(told()).toEqual([['food', 'events'], false]);
+    answer().mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     await act(async () => { mockCityPages.again(); });
     expect(counts()).toHaveLength(2);
-    expect(mockCityPages.counts).toEqual({}); // the round broke off: every category was left out
+    expect(told()).toEqual([[], true]); // a new round starts from nothing
+    await act(async () => { counts()[0][10]('beaches'); });
+    expect(told()).toEqual([[], true]); // the round before has nothing more to say
+    await act(async () => { finish(every); });
+    expect(told()).toEqual([[], false]);
+  });
+
+  it('says that every category is short when a round breaks off, and nothing for a number that a guest did not get', async () => {
+    answer().mockRejectedValueOnce(new Error('offline'));
+    await renderHub();
+    expect(mockCityPages.short).toEqual(expect.arrayContaining(['places', 'food', 'nightlife', 'activities', 'beaches', 'transport']));
+    answer().mockResolvedValueOnce({ ...every, beaches: undefined }); // the numbers of a guest come without any page
     await act(async () => { mockCityPages.again(); });
-    expect(counts()).toHaveLength(3);
-    expect(mockCityPages.counts).toEqual(every);
+    expect(mockCityPages.short).toEqual([]);
+    expect(mockCityPages.counting).toBe(false);
   });
 
   it('stops counting a city as soon as another one is chosen, and counts that one once it has settled', async () => {

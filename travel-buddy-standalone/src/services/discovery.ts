@@ -911,7 +911,7 @@ export async function getDiscoveryCategoryCounts(
   customMaxAge?: number | null,
   lat?: number | null, lng?: number | null, signal?: AbortSignal,
   /** Called with the row so far after each category that was counted. The answer at the end stays the one that holds. */
-  onCount?: (some: Partial<Record<DiscoveryCategory, number>>) => void,
+  onCount?: (some: Partial<Record<DiscoveryCategory, number>>) => void, /** Called for a category whose page was refused, partial or not answered. The batch reads no page, so it names none. */ onShort?: (category: DiscoveryCategory) => void,
 ): Promise<Partial<Record<DiscoveryCategory, number>>> {
   // The batch endpoint does not apply dismissal and layover gates. Keep
   // signed-in viewers on the same path as their tabs, even without filters.
@@ -942,7 +942,7 @@ export async function getDiscoveryCategoryCounts(
   await readInBackground(COUNTABLE_CATEGORIES, wanted, async (category) => {
     const result = await getDiscoveryPlaces(destination, category, filters, 1, contextMode, ageFilter,
       customMinAge, customMaxAge, lat, lng, undefined, undefined, false, undefined, { signal });
-    if (!result.ok) return;
+    if ((!result.ok || result.data.refusal) && wanted()) onShort?.(category); if (!result.ok) return;
     // `ok: true` IS NOT "the server counted". A refusal arrives as `ok: true`
     // with a `refusal` on the body and `total: 0`, so testing `ok` alone let a
     // category the server never read contribute a real-looking ZERO — and the
