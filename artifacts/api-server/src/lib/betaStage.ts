@@ -5,6 +5,22 @@ import { accountDeletionEnabled } from "../services/accountDeletion/deletionSwit
 
 export const RELEASE_DIGEST = "457352597dec39b5e4b4289d3ed9ca7fb369c1fd2760109b4cff29892ab23c92";
 
+// The environment must select ONE exact release. A known row count alone is
+// never enough. Changing the selection is a separate deployment decision.
+// The paired digests cover 4466 recorded in Supabase alone or in both ledgers.
+const PINNED_RELEASES = new Map<string, number>([
+  [RELEASE_DIGEST, 1171], // Existing beta
+  ["e787adcca8c918219663533853864ba2c647e0382e4ad8cb454a6c09a8548d32", 1172], // 4466 ledger reconciliation
+  ["548f089db362edfc251969866d17ff1b0fd35e925a945ab8a50b2bca8161d5b1", 1173], // 4455 and 4504
+  ["2df0af9f7c14cc49557cb81d643031b5df44c8ef866768dc45f1b5fb6db40f3d", 1174], // 4455 and 4504 with 4466
+  ["1c83351566bd1fa819c76616062c046c99f16a2302dd3427d99a483272a6b022", 1174], // 4460, 4491 and 4503
+  ["0830f2cd64ef50f798dbc0895b016f42206ea16588f0aca51b07e938aa48f199", 1175], // 4460, 4491 and 4503 with 4466
+  ["78cd1d93a5457d995012a780b0227e1a5059837d04dd3e754c03a109a336d139", 1179], // Eight invitation files
+  ["39e753805dc5125f6b910fb093f2ed3f6dcd8c71faff77f997ef3f892e0692ed", 1180], // Eight invitation files with 4466
+  ["c0014bd5ebe437123803ddaff279b03b67ef97aaeeadecfa1f05af75d9135ba8", 1184], // All thirteen additions
+  ["588ee198320735668c3441a9b29f3407edb986df92211a66ee76e955d5dc8b79", 1185], // All thirteen additions with 4466
+]);
+
 type Env = Record<string, string | undefined>;
 type Receipt = {filename: string; checksum: string; applied_by: string};
 
@@ -15,7 +31,7 @@ export function checkStage(env: Env): "maintenance" | "api" {
     throw new Error("Refusing unsafe staging environment");
   }
   if (!env.BETA_RELEASE_LEDGER_SHA256) return "maintenance";
-  if (env.BETA_RELEASE_LEDGER_SHA256 !== RELEASE_DIGEST) throw new Error("Invalid release digest");
+  if (!PINNED_RELEASES.has(env.BETA_RELEASE_LEDGER_SHA256)) throw new Error("Invalid release digest");
   return "api";
 }
 
@@ -29,11 +45,25 @@ export const closed: RequestListener = (req, res) => {
 };
 
 export function validateRelease(rows: Receipt[], trial: {enabled: boolean}[], expected: string) {
+  const size = PINNED_RELEASES.get(expected);
+  if (size === undefined) throw new Error("Invalid release digest");
+  verifyHistory(rows, trial, expected, size);
+}
+
+// Kept independent of deployment pins so unit tests can use synthetic rows.
+export function verifyHistory(rows: Receipt[], trial: {enabled: boolean}[], expected: string, size: number) {
   const files = new Map(rows.map(row => [row.filename, row]));
-  if (files.size !== 1171 || rows.length !== files.size || trial.length !== 1 || trial[0]?.enabled !== false)
+  if (files.size !== size || rows.length !== files.size || trial.length !== 1 || trial[0]?.enabled !== false)
     throw new Error("Incomplete release or unsafe fee setting");
   for (const file of ["4387_notification_cutover.sql","4395_trail_payment_cancellation.sql","4423_event_lists_lookup.sql"]) {
     if (!["ci","manual"].includes(files.get(file)?.applied_by ?? "")) throw new Error("Unproven release receipt");
+  }
+  // The canonical hash covers filenames and checksums, not who applied them.
+  // Every addition after the original beta cutoff must be proven.
+  for (const row of rows) {
+    if (row.filename.slice(0, 4) > "4423" && !["ci", "manual"].includes(row.applied_by)) {
+      throw new Error("Unproven release receipt");
+    }
   }
   const skip = files.get("4383_restore_service_grants.sql");
   if (skip?.applied_by !== "backfill" || skip.checksum !== "backfill") throw new Error("Unexpected permission change");

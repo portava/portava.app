@@ -232,7 +232,7 @@ describe("conversations the two already have", () => {
     const first = await api.accept();
     assert.equal(first.body.threadId, OLD_THREAD);
     await w.settle();
-    await w.gw.sql(`UPDATE message_threads SET last_message_at='2027-01-01T00:00:00.000Z' WHERE id='${first.body.threadId}'`);
+    await w.gw.sql(`UPDATE message_threads SET last_message_at='${new Date(Date.now() + 3_600_000).toISOString()}' WHERE id='${first.body.threadId}'`);
     const opened = await api.call(BEN, "POST", `/users/${ANA}/open-thread`);
     assert.deepEqual([opened.status, opened.body.threadId, opened.body.created], [200, first.body.threadId, false], names(opened));
   });
@@ -407,7 +407,7 @@ describe("the introduction, when an accept is repeated", () => {
 
   it("does not move the conversation back past a message sent since", async () => {
     const thread = await withoutIntroduction();
-    const later = "2027-01-01T00:00:00.000Z";
+    const later = new Date(Date.now() + 3_600_000).toISOString(); // a fixed date here has passed once
     await w.gw.insert("messages", { thread_id: thread, sender_id: BEN, body: "hello", created_at: later });
     await w.gw.sql(`UPDATE message_threads SET last_message_at='${later}' WHERE id='${thread}'`);
     await (await w.api()).accept();
