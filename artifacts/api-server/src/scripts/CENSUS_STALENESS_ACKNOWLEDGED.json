@@ -1206,7 +1206,7 @@
         "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
         "artifacts/api-server/src/routes/trips-expansion.ts": "7b85fce7cb4842b51d8801629e398c13ad2e2f5b",
         "artifacts/api-server/src/routes/wishlist.ts": "26cc8596c3a1d4a76bdb48dab5c131782111fd9d",
-        "artifacts/api-server/src/scripts/checkCensusFreshness.ts": "d178c9bf107f86f00a65c01133c0b5acd1d86b92",
+        "artifacts/api-server/src/scripts/checkCensusFreshness.ts": "331a01560e62c3ade358ca7796863ba1e27138e0",
         "artifacts/api-server/src/scripts/checkProductionDrift.ts": "1ddbddf1a4f7e0b3b134a28ca3272bbd9d9dc2a1",
         "artifacts/api-server/src/services/airport/LayoverNotificationService.ts": "1c41781afdadb9e51cbb6007f3020600a49ada86",
         "artifacts/api-server/src/services/airport/LayoverRecommendationService.ts": "1b4ddda35ccad1c4530473ff664bc5e9e5b7c21c",
@@ -1440,7 +1440,8 @@
       "reviewDec29Integration": "The admission handler preserves the role on repeated approval. The change does not alter Discovery ranking.",
       "reviewDec29Local160": "The cache revocation test now ages its profile relative to the run date. It still checks the same access boundaries.",
       "reviewDec29AdditionalInputs": "Outcome fixtures use a relative service window and serve isolation sets a minor profile age relative to the year of the run.",
-      "reviewDec30SixLocal": "35f338ef93..93f2b07203. DC-07 has a startup call. Retention and rebuild now enter shutdown tracking separately, alongside the other scheduled jobs. Stored recommendations refresh releases and Compass carries the read time. Fixture cleanup restores the initial database state, including absent flags. These changes preserve A13 eligibility and supply no new production measurements. The checker adds coverage for the Trips live reader, Telegraph badge hook, Discovery startup and database fixture cleanup. Grading rules are unchanged."
+      "reviewDec30SixLocal": "35f338ef93..93f2b07203. DC-07 has a startup call. Retention and rebuild now enter shutdown tracking separately, alongside the other scheduled jobs. Stored recommendations refresh releases and Compass carries the read time. Fixture cleanup restores the initial database state, including absent flags. These changes preserve A13 eligibility and supply no new production measurements. The checker adds coverage for the Trips live reader, Telegraph badge hook, Discovery startup and database fixture cleanup. Grading rules are unchanged.",
+      "review20261231MediaScope": "91ca5b7f3f. The shared freshness script adds the native postcard draft helper and its regression tests to the media scope. The Discovery scope, freshness rules and verdicts are unchanged."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2559,7 +2560,7 @@
         "artifacts/api-server/src/routes/telegraphStream.ts": "de44e8d04572d4ae502e8cb2b9c829f0f1818381",
         "artifacts/api-server/src/routes/trips-expansion.ts": "7b85fce7cb4842b51d8801629e398c13ad2e2f5b",
         "artifacts/api-server/src/routes/trips.ts": "9c6c6ae9780c86711d1cbec345e2a2d4aca7e34d",
-        "artifacts/api-server/src/scripts/checkCensusFreshness.ts": "d178c9bf107f86f00a65c01133c0b5acd1d86b92",
+        "artifacts/api-server/src/scripts/checkCensusFreshness.ts": "331a01560e62c3ade358ca7796863ba1e27138e0",
         "artifacts/api-server/src/services/groupChatSync.ts": "a85b7c405d6d51343b3e6dcb6d483a54a8c8291e",
         "artifacts/api-server/src/services/interactionPermissions.ts": "a919c075d14b5997d505ff39983916ed3a3884c8",
         "artifacts/api-server/src/services/media/MediaActionResolver.ts": "f5765e72ce34cd007e863d6eb6a62c271d14b361",
@@ -2874,7 +2875,8 @@
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. The hook is now watched for T289. Session-bound badge reads preserve degraded counts and cannot supply the missing nearby summary. T404 and T446 still render stored preview data, with session-aware browser retries on tap. Fresh releases for new cards, stream shutdown, tracked jobs and fixture cleanup preserve existing access and replay rules. The checker adds coverage for the Trips live reader, Telegraph badge hook, Discovery startup and database fixture cleanup. Grading rules are unchanged.",
       "reviewDec30BadgeBoundary": "The only reviewed writer of the shared poll remains useUnreadCounts. It owns last-reader disposal and publishes just four nonnegative integer counts. The browser's destination picker owns recipient details separately from Compass requests and browser settings. No new exceptions to T366 or changes to its historical grade.",
       "reviewDec30BrowserSink": "T446 now checks both Linking.openURL and the first argument of openInAppBrowser, including calls with source metadata. The same exact preview.url exemption is limited to a viewer tap in LinkPreviewCard. No new exemptions, network behavior or grade changes.",
-      "reviewDec30PlanTime": "Comparing the stored plan time on a retry or confirmation leaves trip chat membership, invitations and synchronization unchanged."
+      "reviewDec30PlanTime": "Comparing the stored plan time on a retry or confirmation leaves trip chat membership, invitations and synchronization unchanged.",
+      "review20261231MediaScope": "91ca5b7f3f. The shared freshness script adds the native postcard draft helper and its regression tests to the media scope. The Telegraph scope, freshness rules and verdicts are unchanged."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
