@@ -506,6 +506,41 @@ versions and installation timestamps. The device reports are in
 `.local/dec30/release-same-variant/evidence/galaxy-20261231-2123/`.
 The census log prefix is `same-release-galaxy-final-`.
 
+### Upload and Maestro inside both installed releases, 31 December
+
+The Galaxy A16 ran both suites on fresh installations of the signed
+`release-a.apk` and `release-b.apk` above. The same Android instrumentation
+runner checked the installed APK's SHA-256 before each suite and started
+the normal app in `com.passporttravelbuddy.qual.pairb55c.full`. The tests
+then imported the JavaScript modules from the running release. Both files
+still matched byte for byte after testing.
+
+| Full release | Upload cases | Bytes received after Home | Maestro steps | Flow time |
+| --- | ---: | ---: | ---: | ---: |
+| A | 6/6 | 3,973,120 | 28/28 | 53.831 s |
+| B | 6/6 | 3,989,504 | 28/28 | 53.873 s |
+
+The [upload cases](../../travel-buddy-standalone/modules/portava-background-upload/tests/device/DeviceHarness.tsx)
+used the release's transport and native upload service. The test clients
+trusted the local Storage certificate inside the instrumented process.
+Both cancellations from JavaScript left no stored object. Both background
+uploads delivered the complete 4 MiB file.
+
+The runner fixes separated the test assertion and module checks, imported
+the filesystem module directly and gave the synthetic Paris trip its own
+navigation stack. The [Maestro flow](../../travel-buddy-standalone/e2e/maestro/saved_places_filter_reset.yaml)
+kept each release process running at launch. All subsequent steps matched
+the original flow. The release's saved-places screen persisted Restaurants
+and reset to All after removal, including on reopening the map. This covers
+local trip data and local Storage. Hosted sign-in and live trips were outside
+the run.
+
+Cleanup removed the temporary packages, drivers and port mappings.
+The two existing apps retained their checksums, versions and installation
+timestamps. The runner, per-release logs and report are in
+`.local/dec30/release-same-variant/evidence/installed-20261231-2142/`.
+The census log prefix is `installed-pair-galaxy-final-`.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)
