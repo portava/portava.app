@@ -455,10 +455,10 @@ export async function requireTripMember(
 ): Promise<{ role: string } | null> {
   const { status = "accepted" } = options;
 
-  const members = options.liveAudience
-    ? client.from("trip_members").select("role, status, permissions")
-    : client.from("trip_members").select("role, status");
-  const { data, error } = await members
+  // `permissions` says whether the place is a full one or only the record of an
+  // ended trip; both kinds of caller need to know (recordStands, end of file).
+  const { data, error } = await client
+    .from("trip_members").select("role, status, permissions")
     .eq("trip_id", tripId)
     .eq("user_id", userId)
     .maybeSingle();
@@ -485,7 +485,7 @@ export async function requireTripMember(
   }
 
   const row = data as { role: string; status?: string | null; permissions?: {access?:string} | null };
-  if (options.liveAudience && row.permissions?.access === "retained_record_only") return null;
+  if (row.permissions?.access === "retained_record_only" && (options.liveAudience || ((status === "accepted" || isAcceptedMembership(row)) && !(await recordStands(client, tripId))))) return null;
 
   if (status === "accepted" && !isAcceptedMembership(row)) return null; if (["left", "declined", "removed"].includes(row.status ?? "")) return null;
 
@@ -755,3 +755,20 @@ export function requireIdempotencyKey(
 import { restrictedAccountMayUse } from "./restrictedAccountAccess.js";
 
 import { auditedLayoverClient, setLayoverAuditActor } from './layoverServiceAudit.js';
+
+import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
+
+type TripEnd = Parameters<typeof tripHasEnded>[0];
+
+/**
+ * A place that is only the record of an ended trip (owner's ruling of
+ * 2026-10-04) stands while that trip is over. A trip that got new dates is not
+ * the one the record is about: until it ends, its holder has no place on it.
+ * With `status: "any"` it is the same: such a place is one that ended. The
+ * holder comes back when they accept a new invitation, not by asking or a link.
+ */
+async function recordStands(client: SupabaseClient, tripId: string): Promise<boolean> {
+  const { data, error } = await client.from("trips").select("status, end_date, timezone").eq("id", tripId).maybeSingle();
+  if (error) throw new TripAccessUnavailableError("trips", describeReadError(error));
+  return data !== null && tripHasEnded(data as TripEnd);
+}

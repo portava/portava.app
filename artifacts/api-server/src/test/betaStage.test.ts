@@ -34,3 +34,46 @@ test("a proof of execution is required even when the added bytes and count match
   assert.throws(()=>validateRelease(added,ok,recorded), /Unverified release history/);
   assert.throws(()=>validateRelease(added,ok,RELEASE_DIGEST), /Incomplete release/);
 });
+
+import { invitationRecoveryEnabled } from "../lib/betaStage.js";
+import { scheduleInvitationRecovery } from "../lib/betaInvitationRecovery.js";
+
+test("beta recovery requires explicit selection of the verified batch and its exact 4427 receipt", () => {
+  const receipt = { filename: "4427_trip_record_invited_again.sql", checksum: "3426726b1251cfc1558f64a1812a7d72c55cf4e47c93bf39f4eec908c19b1a4e", applied_by: "manual" };
+  const env = { BETA_INVITATION_RECOVERY: "true", BETA_RELEASE_LEDGER_SHA256: "588ee198320735668c3441a9b29f3407edb986df92211a66ee76e955d5dc8b79" };
+  for (const setting of [undefined,"","false"]) assert.equal(invitationRecoveryEnabled({...env,BETA_INVITATION_RECOVERY:setting}, []), false);
+  assert.equal(invitationRecoveryEnabled(env, [receipt]), true);
+  assert.equal(invitationRecoveryEnabled(env, [{...receipt,applied_by:"ci"}]), true);
+  for (const list of [[], [{...receipt,checksum:"wrong"}], [{...receipt,applied_by:"backfill"}]]) {
+    assert.throws(() => invitationRecoveryEnabled(env,list));
+  }
+  assert.throws(() => invitationRecoveryEnabled({...env,BETA_RELEASE_LEDGER_SHA256:RELEASE_DIGEST},[receipt]));
+  assert.throws(() => invitationRecoveryEnabled({...env,BETA_INVITATION_RECOVERY:"yes"},[receipt]));
+});
+
+test("the beta task never overlaps, recovers after failure and stops admitting work during drain", async t => {
+  t.mock.timers.enable({apis:["setInterval"]});
+  const stop = new AbortController();
+  const pending: Promise<unknown>[] = [];
+  const drain = { signal:stop.signal, job: (run: () => Promise<unknown>) => { pending.push(run()); } };
+  let finish!: (n:number) => void;
+  let count = 0;
+  scheduleInvitationRecovery(async () => {
+    count++;
+    if (count === 1) throw new Error("offline");
+    return new Promise<number>(ok => { finish=ok; });
+  },drain);
+  await assert.rejects(pending[0]!,/offline/);
+  t.mock.timers.tick(3599999);
+  assert.equal(count,1);
+  t.mock.timers.tick(1);
+  t.mock.timers.tick(3600000);
+  assert.equal(count,2);
+  stop.abort();
+  finish(1);
+  await pending[1];
+  t.mock.timers.tick(7200000);
+  scheduleInvitationRecovery(async () => ++count,drain);
+  assert.equal(count,2);
+  assert.equal(pending.length,2);
+});

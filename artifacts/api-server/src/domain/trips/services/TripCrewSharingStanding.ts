@@ -202,3 +202,8 @@ async function takeOffTheGone(db: SupabaseClient, tripId: string, rows: any[]): 
   }
   return ended;
 }
+
+import { retainedAccessOf } from "../../../lib/tripRetainedRecordGuard.js";
+export function isOnlyTheRecord(row: any): boolean {
+  return retainedAccessOf(row ?? null) === "retained_record_only";
+}

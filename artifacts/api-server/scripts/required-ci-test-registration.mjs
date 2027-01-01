@@ -179,7 +179,7 @@ export function requiredCiTestFiles(scripts, workflow) {
 export function requiredLocalDatabaseTestFiles(scripts, workflow, runner, files) {
   if (scripts["test:db-local"] !== "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh") throw new Error("Required SQL command changed");
   requiredSQLJob(workflow);
-  if (createHash("sha256").update(runner).digest("hex") !== "14445f4cae0117796353285b6b9b98c8883da451fc9a69dcce3156065f33f859") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
+  if (createHash("sha256").update(runner).digest("hex") !== "e95e70c8e8f76c76ea0ec4dea2e20ac58ead2b10455dd7f96a340ad10df88f88") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
   requireEveryShard(workflow);
   if (!files.length || files.some(file => !/^src\/test\/db\/[A-Za-z0-9_.-]+\.db\.test\.ts$/.test(file))) throw new Error("Required SQL file inventory is invalid");
   return new Set(files);
@@ -213,6 +213,7 @@ export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunne
     "src/test/db/tripContinuity.db.test.ts",
     "src/test/db/tripContinuity.http.db.test.ts",
     "src/test/db/tripInviteResponse.db.test.ts",
+    "src/test/db/tripRecordInvitedAgain.db.test.ts",
     "src/test/db/tripReusableOuting.db.test.ts",
     "src/test/db/layoverStoredCohortRoundTrip.db.test.ts",
     "src/test/db/rabReviewReleaseEffects.db.test.ts",
@@ -240,6 +241,7 @@ export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunne
     // Recovery suites must remain present even if automatic discovery loses a file.
     "src/test/db/accountDeletionGeneratedMedia.db.test.ts",
     "src/test/db/accountDeletionInterruption.db.test.ts",
+    "src/test/db/accountDeletionRelease.db.test.ts",
     "src/test/db/accountDeletionLeftoverFiles.db.test.ts",
     "src/test/db/accountDeletionTargetCheck.db.test.ts",
     "src/test/db/accountDeletionWriteBlock.db.test.ts",

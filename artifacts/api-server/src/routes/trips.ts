@@ -503,13 +503,13 @@ router.get("/trips/:tripId/members", async (req, res) => {
 
   const { data: rows, error: rowsErr } = await sc
     .from("trip_members")
-    .select("user_id, role, status")
+    .select("user_id, role, status, permissions")
     .eq("trip_id", tripId)
     .in("role", ["owner", "co_host", "member", "viewer", "invited"]);
-  const { data: trip, error: tripErr } = await sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(); if (rowsErr ?? tripErr) { sendError(res, "db_error", (rowsErr ?? tripErr)!.message); return; }
+  const { data: trip, error: tripErr } = await sc.from("trips").select("owner_id, status, end_date, timezone").eq("id", tripId).maybeSingle(); if (rowsErr ?? tripErr) { sendError(res, "db_error", (rowsErr ?? tripErr)!.message); return; }
 
   const memberIds = (rows ?? [])
-    .filter(r => r.role !== "invited" && isAcceptedStatus(r))
+    .filter(r => r.role !== "invited" && isAcceptedStatus(r) && (r.permissions?.access !== "retained_record_only" || (trip != null && tripHasEnded(trip)))) // the record of a trip that goes on is no place on it
     .map((r: any) => r.user_id as string)
     .filter((id) => id !== user.id);
 
@@ -637,7 +637,7 @@ router.get("/trips/:tripId/invitable-users", async (req, res) => {
 
   const [{ data: memberRows, error: memberRowsErr }, { data: friendsAsA, error: friendsAErr }, { data: friendsAsB, error: friendsBErr }, blockedSet, { data: tripRow, error: tripRowErr }] = await Promise.all([
     sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId).in("role", ["owner", "co_host", "member", "viewer", "invited"]), sc.from("user_friendships").select("user_b").eq("user_a", user.id),
-    sc.from("user_friendships").select("user_a").eq("user_b", user.id), readBlockExclusions(sc, user.id), sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle()]);
+    sc.from("user_friendships").select("user_a").eq("user_b", user.id), readBlockExclusions(sc, user.id), sc.from("trips").select("owner_id, status, end_date, timezone").eq("id", tripId).maybeSingle()]);
   // §79: an unread crew list offered the trip's own crew as invitees and an unread friend list said "nobody to invite" — refuse.
   const rosterErr = memberRowsErr ?? friendsAErr ?? friendsBErr ?? tripRowErr; const ownerId = (tripRow as { owner_id?: string | null } | null)?.owner_id ?? null; // the organizer may have no trip_members row
   if (rosterErr) { req.log.error({ err: rosterErr }, "trips/invitable-users: roster unreadable"); sendError(res, "degraded_unavailable", "We could not load who you can invite right now. Please try again shortly."); return; }
@@ -661,9 +661,9 @@ router.get("/trips/:tripId/invitable-users", async (req, res) => {
   const crewIds = (memberRows ?? []).filter((r: any) => r.role !== "invited" && isAcceptedStatus(r)).map((r: any) => r.user_id as string); // accepted crew, requireTripMember's rule (§79)
   const groupMemberIds = [...new Set([...crewIds, ...(ownerId ? [ownerId] : [])])].filter((id) => id !== user.id && !recordOnly.has(id) && !isExcluded(blockedSet, id));
 
-  // Only a voluntary departure can receive a new invitation. Pending,
-  // removed and retained-only records are neither active crew nor candidates.
-  const unavailable = new Set([...(memberRows ?? []).filter(r => !mayInviteAgain(r)).map(r => r.user_id), ownerId]);
+  // Somebody who left can be invited again, and so can the holder of the record
+  // of a trip that goes on. Nobody else with a row is crew or a candidate.
+  const over = tripRow != null && tripHasEnded(tripRow), unavailable = new Set([...(memberRows ?? []).filter(r => !mayInviteAgain(r) || (over && recordOnly.has(r.user_id))).map(r => r.user_id), ownerId]);
   const otherFollowerIds = [
     ...(friendsAsA ?? []).map((r: any) => r.user_b as string),
     ...(friendsAsB ?? []).map((r: any) => r.user_a as string),
@@ -2321,7 +2321,7 @@ router.post("/trips/:tripId/members", async (req, res) => {
   if (existing?.status === "invited" && role !== "invited") {
     res.status(409).json({error:"acceptance_required",message:"The traveler must accept their invitation."}); return;
   }
-  if (existing && !isAcceptedStatus(existing) && !isPendingTripInvite(existing)) {
+  if (existing && (mayInviteAgain(existing) || (!isAcceptedStatus(existing) && !isPendingTripInvite(existing)))) {
     res.status(409).json({error:"membership_inactive",message:"This membership is no longer active."}); return;
   }
   if (existing && existing.role === role) { res.status(200).json({ status: "already_member", role, idempotent: true }); return; }

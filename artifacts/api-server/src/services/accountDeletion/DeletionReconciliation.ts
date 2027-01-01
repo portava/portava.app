@@ -6,7 +6,7 @@
  * the person's id, storage paths and vendor references stay out of the answer. */
 import { bookingsUnderway, ENDING_HOLDS, ERASURE_HOLD_FORBIDDEN, MEDIA_REFUSALS, openReportsAgainst, ownedIds, readErasureHolds, uncheckedRecords, type ERASURE_HOLD_UNREADABLE, type ErasureHold, type UncheckedRecord } from './erasureHolds.js';
 import { canBeCorrected, DAYS_TO_CORRECT, readRedactionRows, redactionStates, REFUSALS_TO_END, refusalsEnded, type RedactionState } from './identityRedactionJournal.js';
-import { earlierCounts, outcomesNotRecorded, readReceiptStamp, type ReceiptCaveat, type ReceiptStamp } from './receiptEvidence.js'; import { accountDeletionEnabled } from './deletionSwitch.js';
+import { earlierCounts, outcomesNotRecorded, readReceiptStamp, type ReceiptCaveat, type ReceiptStamp } from './receiptEvidence.js'; import { accountDeletionEnabled } from './deletionSwitch.js'; import { RELEASE_AFTER_MINUTES, releaseReady } from './interruptedRelease.js';
 
 export type DeletionPhase =
   | 'pending' | 'cancelled' | 'failed'
@@ -45,7 +45,7 @@ const RECEIPT = 'deletion_request_id, user_id, status, requested_at, completed_a
 const COUNTED = { deleted: ['posts', 'media_assets', 'media_events'], tombstoned: ['posts'] } as const;
 
 const DECISIONS = { off: 'Permanent deletion is switched off on this server, so no attempt can start here. Whoever runs the server decides that, not the app.',
-  claimed: 'An erasure attempt holds this request and never reported back. Nothing stored proves its worker has stopped. The owner has to decide who may release such a claim, on what proof, and how it binds to this one attempt. No release exists today.',
+  claimed: 'An erasure attempt holds this request and never reported back. Nothing stored proves its worker has stopped. An administrator could release it, but migration 4455 is not installed on this database, so it stays held.', running: `An erasure attempt holds this request. It began less than ${RELEASE_AFTER_MINUTES} minutes ago and may still be at work. If it never reports back, an administrator can release it after that.`, release: `An erasure attempt holds this request and never reported back. One administrator may release it, with a reason, ${RELEASE_AFTER_MINUTES} minutes after it began. The release erases nothing, and what was already erased stays erased. Going on then needs a new reviewed attempt.`,
   dispatched: 'The one identity deletion was recorded as dispatched. Whether it was sent is unknown, and the sign-in identity is still there. It is never sent again automatically. The owner has to decide whether an administrator may send it again, and on what proof that the first request is finished.',
   refused: 'The one identity deletion was recorded as dispatched. Whether it was sent is unknown, and the database refuses to remove the identity while the listed records exist. The owner has to decide what happens to those records, and then whether the identity deletion may be sent again.',
   disputeGoes: 'An unresolved dispute on one of their bookings disappears if that deletion goes through.',
@@ -200,7 +200,7 @@ export async function readDeletionReconciliation(sc: any, requestId: string, gen
     const asked = identity !== 'present' ? null : await read(async id => redactionStates(await readRedactionRows(sc, id)));
     const vendorUnrecorded = unrecorded || caveats.includes('identity-requests-unrecorded'), redactions = vendorUnrecorded ? null : asked;
     const vendorUnknown = asked?.some(({ state }) => state === 'dispatched') ?? false, vendorRefused = asked?.some(({ state }) => state === 'not_performed') ?? false;
-    const currentStartedAt = row.status === 'executing' ? await known(() => attemptStart(sc, row), reasons) : null;
+    const currentStartedAt = row.status === 'executing' ? await known(() => attemptStart(sc, row), reasons) : null, releasable = running && !row.execution_subject_id && await releaseReady(sc);
 
     for (const caveat of caveats) reasons.add(caveat);
     if (!untouched && row.status !== 'cancelled' && earlierCounts(row, stampOfLastFailure(row)) === 'unknown') reasons.add('earlier-counts-unknown');
@@ -257,7 +257,7 @@ export async function readDeletionReconciliation(sc: any, requestId: string, gen
         case 'dispatched_identity_unknown': return ['wait_then_refresh', null];
         case 'completed_unverified': return ['hold_for_decision', DECISIONS.legacy];
         case 'subject_missing': case 'unrecognised': return ['hold_for_decision', DECISIONS.unexplained];
-        default: return ['hold_for_decision', DECISIONS.claimed];
+        default: return !releasable ? ['hold_for_decision', DECISIONS.claimed] : Date.parse(currentStartedAt ?? row.execution_started_at ?? '') > Date.now() - RELEASE_AFTER_MINUTES * 60_000 ? ['wait_then_refresh', DECISIONS.running] : ['resolve_hold_then_review', all(DECISIONS.release, !accountDeletionEnabled() && DECISIONS.off)];
       }
     })();
 

@@ -1,6 +1,6 @@
 // Render staging only. Maintenance must be able to boot without importing any app or worker.
 import { createServer } from "node:http";
-import { checkStage, closed, validateRelease } from "./lib/betaStage.js";
+import { checkStage, closed, validateRelease, invitationRecoveryEnabled } from "./lib/betaStage.js";
 
 async function start() {
   const mode = checkStage(process.env);
@@ -26,7 +26,15 @@ async function start() {
   const { data, error } = await sc.from("feature_flags").select("enabled").eq("flag","rab_verified_booking_commission");
   if (error || !data) throw new Error("Cannot verify trial fee");
   validateRelease(rows, data, process.env.BETA_RELEASE_LEDGER_SHA256!);
+  const recover = invitationRecoveryEnabled(process.env, rows);
   const { default: app } = await import("./app.js");
-  app.listen(port, () => logger.info("Beta API ready with scheduled workers paused"));
+  const { apiShutdown } = await import("./lib/apiShutdown.js");
+  const { scheduleInvitationRecovery } = await import("./lib/betaInvitationRecovery.js");
+  const { returnUnansweredRecords } = await import("./domain/trips/commands/tripInviteResponse.js");
+  const server = app.listen(port, () => {
+    if (recover) scheduleInvitationRecovery(() => returnUnansweredRecords(sc), apiShutdown);
+    logger.info({ invitationRecovery: recover }, "Beta API ready with other scheduled workers paused");
+  });
+  apiShutdown.bind(server, () => logger.error("Beta invitation recovery failed"));
 }
 start().catch(() => { console.error("Beta startup refused"); process.exit(1); });

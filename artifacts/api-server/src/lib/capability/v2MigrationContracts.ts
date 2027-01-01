@@ -183,4 +183,5 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4419_booking_records_without_person.sql", "ee59005fb27d2e4de8ae626a2bea7b159c7b06fcfb24f29bf3b812a9ce4436fd", ["account_booking_records_ready()"]],
   ["4420_account_table_rulings.sql", "d58bf0416a8276f50374a974e94acd85e31dbc904834f5f64b2edf7074de0b76", ["account_table_rulings_ready()", "apply_account_table_ruling()"]],
   ["4421_account_table_doors.sql", "3618eef1caab3aadfc00b060a3705b4cf2a8742ce91a41c0a05dfecea0256f8b", ["account_table_doors_ready()"]],
+  ["4455_release_interrupted_account_deletion.sql", "5b0b8dae7555306ec43b157143daadb39be108c8b8a54c56d87641d73c85e44a", ["release_interrupted_account_deletion()"]],
 ];

@@ -36,6 +36,7 @@ if (process.env.EVENT_MENU_RANKING_MODE === "shadow") {
 // ── Security headers ──────────────────────────────────────────────────────────
 // Helmet must be the very first middleware so headers are set on every response.
 app.use(helmet()); app.use(layoverServiceAuditContext);
+if (process.env.PORTAVA_DEPLOYMENT_ENV === "beta") app.use(apiShutdown.admit);
 
 // ── CORS allowlist ────────────────────────────────────────────────────────────
 // Reads from ALLOWED_ORIGINS (comma-separated).  Requests with no Origin header
@@ -265,3 +266,5 @@ import { layoverServiceAuditContext } from './lib/layoverServiceAudit.js';
 import { trustProxyFromEnv } from "./lib/clientIp.js";
 import { publicRateLimit } from "./lib/publicRateLimit.js";
 import { replitDevOriginAllowed } from "./lib/corsOrigins.js";
+
+import { apiShutdown } from "./lib/apiShutdown.js";

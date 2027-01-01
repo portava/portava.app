@@ -20,7 +20,7 @@ import { recoverDeletedAccount, recoveryRefusalMessage } from '../services/accou
  *   POST /admin/venues/:id/moderate   — approve (→ verified) or reject (→ blocked)
  */
 import { commitSourceReview, readSourceReview, publishVisitReview } from "../lib/masterRanking/publish.js";
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { sendError } from "../lib/http"; import { isOwnStoredFile } from "../lib/mediaPathOwnership.js";
@@ -34,7 +34,7 @@ import {
 import { logger } from "../lib/logger";
 import { clearReminderDedup } from "../server/trips/projectionWorkers/tripReminderScheduler";
 import { invalidateCompassHomeCache } from "./compassHome.js";
-import { executeAccountDeletion, reconcileAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js"; import { erasureHoldRefusal, RECOVERY_CLOSED } from "../services/accountDeletion/erasureHolds.js"; import { receiptMarks } from "../services/accountDeletion/openReceipts.js"; import { accountDeletionEnabled } from "../services/accountDeletion/deletionSwitch.js";
+import { executeAccountDeletion, reconcileAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js"; import { erasureHoldRefusal, RECOVERY_CLOSED } from "../services/accountDeletion/erasureHolds.js"; import { receiptMarks } from "../services/accountDeletion/openReceipts.js"; import { releaseInterruptedDeletion, releaseReady } from "../services/accountDeletion/interruptedRelease.js"; import { accountDeletionEnabled } from "../services/accountDeletion/deletionSwitch.js";
 import { runSchemaDriftCheck, getCachedSchemaDriftResult } from "../lib/schemaDriftCheck";
 import { logAdminAccess, accessReason } from "../lib/adminAudit.js";
 import { resolveStoragePath } from "../lib/storagePath.js";
@@ -2552,9 +2552,9 @@ router.get("/admin/deletion-requests", async (req, res) => {
     .limit(limit);
 
   if (error) { sendError(res, "db_error", error.message); return; }
-  // The stable receipt survives the profile FK becoming NULL after Auth erase.
+  const neverReported = (r: any) => r.status === "executing" && !!r.user_id && !r.execution_subject_id, canRelease = (data ?? []).some(neverReported) && await releaseReady(sc); // The stable receipt survives the profile FK becoming NULL after Auth erase.
   const rows = (data ?? []).map(({ execution_subject_id, ...r }: any) => ({
-    ...r, id: r.deletion_request_id, can_reconcile: r.status === "executing" && !!execution_subject_id,
+    ...r, id: r.deletion_request_id, can_reconcile: r.status === "executing" && !!execution_subject_id, can_release: canRelease && neverReported({ ...r, execution_subject_id }),
   }));
   void logAdminAccess(sc, admin.userId, "profile", "list", "view", accessReason(req));
   res.json({ requests: rows, total: rows.length, deletion_enabled: accountDeletionEnabled() });
@@ -2573,14 +2573,14 @@ router.post('/admin/deletion-requests/:id/recover', async (req, res) => {
     userId: String(req.params.id), generation: body.data.generation });
 });
 
-/** Result reconciliation performs no provider or domain erase. */
+/** Result reconciliation performs no provider or domain erase. An attempt that never reported back is released here (4455). */
 router.post('/admin/deletion-requests/:id/reconcile', async (req, res) => {
   const admin = await requireAdmin(req, res, { withDisplayName: true }); if (!admin) return;
   const body = accountRecoveryCommand.safeParse(req.body);
   if (!body.success || !z.string().uuid().safeParse(req.params.id).success) { sendError(res, 'invalid_payload', 'Select the current receipt and enter a reconciliation reason.'); return; }
   const result = await reconcileAccountDeletion(admin.sc, String(req.params.id), {
     actorId: admin.userId, generation: body.data.generation, reason: body.data.reason,
-  });
+  }); if (!result.ok && result.error === 'terminal_dispatch_unverified' && await answeredByRelease(res, admin, String(req.params.id), body.data)) return;
   if (!result.ok) { sendError(res, 'conflict', 'Deletion remains on hold. Check the original receipt before taking further action.', { exposeDetail: true }); return; }
   res.json({ ok: true, completed: true, alreadyCompleted: result.alreadyCompleted, marks: await receiptMarks(admin.sc, String(req.params.id)),
     deletionRequestId: String(req.params.id), generation: body.data.generation });
@@ -3870,3 +3870,13 @@ router.get("/admin/moderation/reports/:id/photos", async (req, res) => {
   res.json({ photos });
 });
 import { openReportPhotos, photosOfReport } from "../lib/reportPhotos.js";
+
+/** The attempt never got as far as the sign-in identity, so there is no result to confirm. An administrator can
+ * give its claim back, which erases nothing. False: it was not, and the request stays on hold as before. */
+async function answeredByRelease(res: Response, admin: { sc: any; userId: string }, requestId: string, command: { generation: string; reason: string }): Promise<boolean> {
+  const release = await releaseInterruptedDeletion(admin.sc, requestId, { actorId: admin.userId, ...command });
+  if (release.kind === 'released') res.json({ ok: true, completed: false, released: true, alreadyReleased: release.alreadyReleased, deletionRequestId: requestId, generation: command.generation });
+  if (release.kind === 'refused') sendError(res, 'conflict', release.message);
+  if (release.kind === 'unconfirmed') sendError(res, 'upstream_error', release.message);
+  return release.kind !== 'held';
+}
