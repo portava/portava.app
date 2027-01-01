@@ -18507,5 +18507,9 @@ and locked. Storage confirmed all 17 parts during the lock interval and the
 server published once before unlock. The
 [force-quit and screen-lock checks](../qualification/dec30-six-local.md#app-switcher-recovery-and-lock-with-low-power-mode-off-1-january)
 also verified a locked upload with Low Power Mode off and a restart that
-reused the first 4 MiB after an app-switcher quit. MD284 stays W pending
-the two-second background timing and remaining device cases in §37.3.
+reused the first 4 MiB after an app-switcher quit. The
+[timing and passcode runs](../qualification/dec30-six-local.md#two-second-backgrounding-and-passcode-requirement-1-january)
+measured background entry at 1.462 seconds after touch-down. A separate
+upload completed all 17 parts and publication while Xcode reported a
+passcode requirement. MD284 stays W pending the remaining device and
+OS combinations in §37.3.

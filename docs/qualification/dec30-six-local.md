@@ -841,6 +841,74 @@ The temporary USB certificate handler and logger were removed. The local
 services were stopped. The regular app retained its version, build number
 and installation path. The census log prefix is `ios-quit-checked-`.
 
+### Two-second backgrounding and passcode requirement, 1 January
+
+**Background entry took 1.462 seconds.** Rumazi Test build 30 used the
+isolated checkout at `f01a6fbb2a`, the same iPhone 13 Pro and the private
+USB fixture. The tester picked the generated 54-second video in Library
+and selected **Only me**. Low Power Mode was off. A one-shot observer
+in the test app timestamped touch-down on Publish, then declined the
+gesture so the normal composer handled it.
+
+| Event | Time on 1 January, UTC | Source |
+| --- | --- | --- |
+| Publish touch-down | 07:36:27.719 | Test app |
+| Entered background | 07:36:29.181 | Test app |
+| First locked screen observation | 07:37:07.682 | iPhone UI service |
+| First and last of 17 verified parts | 07:37:18.574 to 07:37:23.249 | Storage proxy |
+| Private publication | 07:37:27.363 | Local server |
+| Last locked screen observation | 07:37:32.082 | iPhone UI service |
+
+The host opened Settings when the server created the private post.
+Both timing endpoints use the device clock. The proxy delayed the first
+batch for up to 47.7 seconds. Rumazi Test's half-second timer paused for
+54.237 seconds. All 17 parts, the poster and publication completed before
+the app returned to the foreground. The UI service reported 15 locked
+observations. Xcode's passcode-required flag stayed false, so this run
+establishes timing and screen lock only.
+
+The first attempt was excluded from the timing result. The launch command
+put the device argument after the bundle identifier and exited with code 64.
+The fallback switch took 22 seconds from touch-down. The corrected command
+puts all options before the bundle identifier.
+
+**Passcode-required lock.** The owner confirmed the timed run required
+a passcode to unlock. Xcode had returned false during that transfer.
+A separate upload therefore tested the requirement directly. The test
+released the foreground idle timer after the first signed PUT. iOS
+locked from Rumazi Test with Auto-Lock set to 30 seconds. The app entered
+the background 27.852 seconds after the tap. Low Power Mode stayed off.
+
+| Event | Time on 1 January, UTC |
+| --- | --- |
+| Protected data will become unavailable | 07:48:49.872 |
+| First confirmed passcode requirement | 07:48:49.964 |
+| First and last of 17 verified parts | 07:48:52.302 to 07:48:56.664 |
+| Private publication | 07:48:59.030 |
+| First sample with protected data unavailable | 07:49:00.321 |
+| Final passcode-required sample started | 07:49:03.776 |
+
+All 17 consecutive Xcode samples in that interval reported
+`passcodeRequired=true`. Eleven PUTs began after lock confirmation. The
+proxy read 70,682,071 of 70,780,375 bytes after that point. The app
+remained in the background. The sampled loss of protected data access
+came after publication, so this run does not establish whether assembly
+would finish with that data already unavailable.
+
+**Verification.** Each of the two target runs used one upload session.
+Storage readback matched the assembled bytes. Both exports matched the
+reference across all 1,620 decoded frames. Each produced one poster and
+one new private postcard. The offline checks rejected copies with a late
+background transition, no passcode requirement or a missing part. The
+focused checks passed 131 service, 64 component and 67 API tests, plus
+both TypeScript checks. No production upload changes were required.
+
+The local evidence archive is
+`.local/dec30/ios-timing-20270101/upload-checks.zip`. After extracting
+it, run `python3 check-report.py` for the measured results and
+`python3 test-verifier.py` for the negative tests. The census log prefix
+is `ios-timing-checked-`.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)

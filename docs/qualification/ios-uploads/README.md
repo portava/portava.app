@@ -37,6 +37,23 @@ remain under the owner's control. The helper requests no background time.
    Verify exactly one new private entry in Passport. Restore the
    original settings and remove only the generated fixture.
 
+## Measure background entry
+
+1. Use the device test target to record a one-shot timestamp at touch-down
+   on **Publish postcard**. Arm it only after checking the clip and visibility.
+   Leave handling of the gesture to the normal composer.
+2. Start a local watcher before the tap. When the API creates the private
+   postcard, switch to Settings with the pinned iPhone identifier. Put
+   `--device` and `--timeout` before `com.apple.Preferences` in the
+   `xcrun devicectl device process launch` command. Check the exit code.
+3. Compare the tap to the next `UIApplicationDidEnterBackgroundNotification`
+   in the same process. Use the app clock for both. Require at most two
+   seconds and check for a foreground return before the last receipt.
+   Record the first and last locked observations separately.
+4. For the passcode-required case, record Xcode's `passcodeRequired` samples
+   over the transfer. Check the protected data notifications too. A configured
+   passcode alone does not establish the state during an upload.
+
 ## Check recovery after a force-quit
 
 1. Start another private upload and wait for Storage to confirm a part.
@@ -50,4 +67,5 @@ remain under the owner's control. The helper requests no background time.
    tapping Publish again. Compare its requested parts with the server's
    missing list. Check the final bytes, poster and private entry count.
 
-[Device results](../dec30-six-local.md#app-switcher-recovery-and-lock-with-low-power-mode-off-1-january)
+[App-switcher recovery](../dec30-six-local.md#app-switcher-recovery-and-lock-with-low-power-mode-off-1-january)
+and [background timing and passcode results](../dec30-six-local.md#two-second-backgrounding-and-passcode-requirement-1-january)

@@ -152,8 +152,11 @@ upload. §40 covers the client upload service.
   verified 17 part receipts and publication with Low Power Mode on. The
   [force-quit and screen-lock checks](../qualification/dec30-six-local.md#app-switcher-recovery-and-lock-with-low-power-mode-off-1-january)
   verified the same outcome with Low Power Mode off and recovery of a
-  separate video after an app-switcher quit. The two-second background
-  timing and other device cases in the media census (§37.3) stay open.
+  separate video after an app-switcher quit. The
+  [timing and passcode runs](../qualification/dec30-six-local.md#two-second-backgrounding-and-passcode-requirement-1-january)
+  measured background entry at 1.462 seconds and separately verified
+  publication during a passcode-required lock. The other device and OS
+  combinations in the media census (§37.3) stay open.
 - **MD282.** N (§22.5): no video transcoding.
 
 **Risks**
