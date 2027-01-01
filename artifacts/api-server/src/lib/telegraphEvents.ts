@@ -163,7 +163,7 @@ export interface TelegraphEvent {
  * `resumed: false` is an instruction, not a status line: the gap was NOT closed
  * and a full poll is required. See `routes/telegraphStream.ts`.
  */
-type Subscriber = (event: TelegraphEvent) => void;
+type Subscriber = (event: TelegraphEvent) => unknown; // a PendingStreamWrite where the frame still waits for its session check
 
 /** userId -> set of subscriber callbacks (one per open SSE connection). */
 const subscribers = new Map<string, Set<Subscriber>>();
@@ -474,8 +474,8 @@ function publishToUsersLocalNoReceipt(userIds: Iterable<string>, event: Telegrap
     if (!set) continue;
     for (const cb of set) {
       try {
-        cb(event);
-        stats.delivered++;
+        // A frame that still waits for its session check counts once it is written.
+        void observeWrite(cb(event), () => { stats.delivered++; });
       } catch (err) {
         stats.subscriberErrors++;
         logger.warn(
@@ -498,6 +498,7 @@ export function publishToUsersLocal(
 ): void {
   const audience = new Set<string>();
   const deliveredTo = new Set<string>();
+  const pending: Promise<void>[] = [];
   for (const uid of userIds) {
     if (!uid) continue;
     audience.add(uid);
@@ -505,9 +506,8 @@ export function publishToUsersLocal(
     if (!set) continue;
     for (const cb of set) {
       try {
-        cb(event);
-        stats.delivered++;
-        deliveredTo.add(uid);
+        const write = observeWrite(cb(event), () => { stats.delivered++; deliveredTo.add(uid); });
+        if (write && event.type === "message.created") pending.push(write);
       } catch (err) {
         stats.subscriberErrors++;
         logger.warn(
@@ -518,7 +518,7 @@ export function publishToUsersLocal(
     }
   }
   // A broadcast replay reports only a POSITIVE delivery; see emitDeliveryReceipt.
-  emitDeliveryReceipt(event, audience, deliveredTo, "remote");
+  afterWrites(pending, () => emitDeliveryReceipt(event, audience, deliveredTo, "remote"));
 }
 
 /**
@@ -533,6 +533,7 @@ export function publishToUsers(
   const full: TelegraphEvent = { ...event, ts: event.ts ?? new Date().toISOString() };
   const seen = new Set<string>();
   const deliveredTo = new Set<string>();
+  const pending: Promise<void>[] = [];
 
   for (const uid of userIds) {
     if (!uid || seen.has(uid)) continue;
@@ -541,12 +542,11 @@ export function publishToUsers(
     if (!set) continue;
     for (const cb of set) {
       try {
-        cb(full);
-        stats.delivered++;
-        // A callback that THREW missed this event, so it is not a delivery.
-        // Counting the attempt instead would make DELIVERED mean "we tried",
-        // which is the claim §7.2 exists to distinguish from.
-        deliveredTo.add(uid);
+        // A callback that THREW missed this event, and so did a connection whose
+        // session check refused it: neither is a delivery. Counting the attempt would
+        // make DELIVERED mean "we tried", which §7.2 exists to distinguish from.
+        const write = observeWrite(cb(full), () => { stats.delivered++; deliveredTo.add(uid); });
+        if (write && full.type === "message.created") pending.push(write);
       } catch (err) {
         stats.subscriberErrors++;
         logger.warn(
@@ -558,7 +558,7 @@ export function publishToUsers(
   }
   if (seen.size > 0) stats.published++;
 
-  emitDeliveryReceipt(full, seen, deliveredTo, "local");
+  afterWrites(pending, () => emitDeliveryReceipt(full, seen, deliveredTo, "local"));
 
   // Fan out to other instances — fire-and-forget, never block callers.
   if (_broadcastHook && seen.size > 0) {
@@ -1057,4 +1057,26 @@ export function terminateScopedConnections(userId: string, scope: ConnectionScop
     }
   }
   return closed;
+}
+
+/**
+ * What a subscriber returns when its frame is not on the socket yet: `written` says whether it got there. Subscribers that
+ * write at once return nothing, and count at once.
+ */
+export class PendingStreamWrite {
+  constructor(readonly written: Promise<boolean>) {}
+}
+
+function observeWrite(result: unknown, delivered: () => void): Promise<void> | undefined {
+  if (result instanceof PendingStreamWrite) {
+    return result.written.then((ok) => { if (ok) delivered(); }, () => { stats.subscriberErrors++; });
+  }
+  delivered();
+  return undefined;
+}
+
+/** The sender hears "delivered" once it is known which connections took the message. */
+function afterWrites(pending: Promise<void>[], receipt: () => void): void {
+  if (pending.length === 0) receipt();
+  else void Promise.all(pending).then(receipt).catch(() => { stats.subscriberErrors++; });
 }

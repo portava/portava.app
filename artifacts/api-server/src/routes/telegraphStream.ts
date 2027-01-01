@@ -54,7 +54,7 @@ import { requireUser, sendError, requireUserFromToken, getGatedUser, isAccountGa
 import { logger as rootLogger } from "../lib/logger.js"; import { sessionIdFromAccessToken } from "../lib/deviceRevocation.js"; import { presentedDeviceId } from "../lib/preciseLocationDevice.js";
 import {
   subscribe,
-  registerTerminator,
+  registerTerminator, PendingStreamWrite,
   publishToThread,
   type TelegraphEvent,
 } from "../lib/telegraphEvents";
@@ -65,7 +65,7 @@ import {
 } from "../services/groupChatHistoryBound.js";
 import { readSequenceResume, parseSequenceCursors, SEQUENCE_CURSOR_HEADER, type SequenceResume } from "../services/telegraphStreamSequenceResume.js"; // census-telegraph T233 (§71)
 import { sequenceResumeEnabled, dropBlockedSenders } from "../services/telegraphReliability.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
-import { apiShutdown } from "../lib/apiShutdown.js";
+import { apiShutdown } from "../lib/apiShutdown.js"; import { streamDelivery, type StreamVerdict } from "../lib/streamDelivery.js";
 const router = Router();
 
 const log = rootLogger.child({ route: "telegraphStream" });
@@ -312,21 +312,21 @@ router.get("/telegraph/stream", async (req, res) => {
    * through application state a client has to remember to keep.
    */
   let cleanedUp = false;
-  const frame = (id: string | null, event: string, data: unknown) => {
-    if (cleanedUp || res.writableEnded || res.destroyed) return;
-    try {
-      res.write(
-        `${id ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`,
-      );
-    } catch {
-      // Socket is closing; cleanup handlers will run.
-    }
+  const frame = (id: string | null, event: string, data: unknown, atOnce = false): Promise<boolean> => {
+    const wire = `${id ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    if (!atOnce) return delivery.enqueue(wire); // true once it is on the socket
+    try { if (!closed()) res.write(wire); } catch { /* the socket is closing; the cleanup handlers will run */ }
+    return Promise.resolve(true);
   };
-
+  const closed = () => cleanedUp || res.writableEnded || res.destroyed;
+  // Whatever tells of a conversation waits for an answer about the session that was asked for after it: lib/streamDelivery.ts.
+  const delivery = streamDelivery({
+    closed, check: () => verifyStreamSession({ client: sc, token, userId, log: req.log }), write: (wire) => { res.write(wire); }, bufferedBytes: () => res.writableLength ?? 0,
+    end: (reason) => { if (reason === "refused") terminate(); else if (reason === "expired") reconnect("token_expired"); else res.end(); },
+  });
   const connectedAt = new Date().toISOString();
-  frame(connectedAt, "connected", { userId, ts: connectedAt });
-
-  const send = (evt: TelegraphEvent) => { frame(evt.ts ?? null, evt.type, evt); };
+  void frame(connectedAt, "connected", { userId, ts: connectedAt }, true); // admission was checked just now, and this tells of nothing
+  const send = (evt: TelegraphEvent) => new PendingStreamWrite(frame(evt.ts ?? null, evt.type, evt));
 
   const unsubscribe = subscribe(userId, send);
 
@@ -342,7 +342,7 @@ router.get("/telegraph/stream", async (req, res) => {
 
   const cleanup = () => {
     if (cleanedUp) return;
-    cleanedUp = true;
+    cleanedUp = true; delivery.cancel();
     clearInterval(heartbeat); stopSessionWatch();
     clearTimeout(maxAgeTimer);
     unregisterTerminator();
@@ -380,7 +380,7 @@ router.get("/telegraph/stream", async (req, res) => {
     } catch { /* socket already gone */ }
     res.end();
   }; const maxAgeTimer = setTimeout(() => reconnect("max_age"), MAX_CONNECTION_AGE_MS);
-  maxAgeTimer.unref?.(); const stopSessionWatch = watchStreamSession({ client: sc, token, userId, log: req.log, closed: () => cleanedUp || res.writableEnded || res.destroyed, deny: terminate, reconnect: () => reconnect("token_expired"), drop: () => { res.end(); } });
+  maxAgeTimer.unref?.(); const stopSessionWatch = watchStreamSession({ client: sc, token, userId, log: req.log, closed, deny: terminate, reconnect: () => reconnect("token_expired"), drop: () => { res.end(); } });
   req.on("close", cleanup);
   res.on("close", cleanup);
   res.on("finish", cleanup);
@@ -472,7 +472,7 @@ router.get("/telegraph/stream", async (req, res) => {
       }
     }
 
-    frame(null, "stream.resumed", { type: "stream.resumed", ...outcome, ...(seq ? { sequence: seq.ok ? { resumed: Object.values(seq.threads).every((t) => !t.hasMore), threads: seq.threads } : { resumed: false, reason: seq.reason } } : {}), ts: new Date().toISOString() });
+    frame(null, "stream.resumed", { type: "stream.resumed", ...outcome, ...(seq ? { sequence: seq.ok ? { resumed: Object.values(seq.threads).every((t) => !t.hasMore), threads: seq.threads } : { resumed: false, reason: seq.reason } } : {}), ts: new Date().toISOString() }, "bad" in cursor && seqCursors.size === 0); // after a replay it queues behind the frames; without a cursor it tells of nothing
   } catch (error) {
     cleanup();
     throw error;
@@ -559,7 +559,8 @@ const SESSION_CHECK_MS = 25_000;
  *   the token itself ran out      `reconnect`: the person is still signed in,
  *                                 and the app comes back with a fresh token
  *   no answer, twice in a row     `drop`: closed without a claim. One missed
- *                                 answer is allowed: admission was checked.
+ *                                 answer is allowed: admission was checked,
+ *                                 and no frame passes without its own answer.
  */
 export function watchStreamSession(o: {
   client: SupabaseClient; token: string; userId: string; log?: any;
@@ -570,16 +571,9 @@ export function watchStreamSession(o: {
   let timer: NodeJS.Timeout;
   const schedule = (ms: number) => { timer = setTimeout(() => void checkSession(), ms); timer.unref?.(); };
   const checkSession = async () => {
-    const expiresAt = tokenExpiryMs(o.token);
-    if (expiresAt !== null && expiresAt - Date.now() <= 5_000) return o.reconnect();
-    let verdict: "ok" | "refused" | "unanswered";
-    try {
-      const { data, error } = await getGatedUser(o.client, o.token, { freshness: "current", log: o.log });
-      verdict = authServiceDidNotAnswer(error) ? "unanswered" : !error && data.user?.id === o.userId ? "ok" : "refused";
-    } catch (err) {
-      verdict = isAccountGateRefusal(err) && err.status === 403 ? "refused" : "unanswered";
-    }
+    const verdict = await verifyStreamSession(o);
     if (stopped || o.closed()) return;
+    if (verdict === "expired") return o.reconnect();
     if (verdict === "refused") return o.deny();
     unanswered = verdict === "ok" ? 0 : unanswered + 1;
     if (unanswered > 1) return o.drop();
@@ -587,4 +581,16 @@ export function watchStreamSession(o: {
   };
   schedule(Math.round(SESSION_CHECK_MS * (0.2 + 0.8 * Math.random())));
   return () => { stopped = true; clearTimeout(timer); };
+}
+
+/** One question to the sign-in service and the account gate, for the watch above and for every batch of frames. */
+async function verifyStreamSession(o: { client: SupabaseClient; token: string; userId: string; log?: any }): Promise<StreamVerdict> {
+  const expiresAt = tokenExpiryMs(o.token);
+  if (expiresAt !== null && expiresAt - Date.now() <= 5_000) return "expired";
+  try {
+    const { data, error } = await getGatedUser(o.client, o.token, { freshness: "current", log: o.log });
+    return authServiceDidNotAnswer(error) ? "unanswered" : !error && data.user?.id === o.userId ? "ok" : "refused";
+  } catch (err) {
+    return isAccountGateRefusal(err) && err.status === 403 ? "refused" : "unanswered";
+  }
 }
