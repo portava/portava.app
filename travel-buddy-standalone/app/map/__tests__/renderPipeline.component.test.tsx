@@ -304,27 +304,27 @@ const PLACE_DUP = {
 };
 
 /**
- * A passport stamp: an entity with NO MapObject anywhere. `renderResult` holds
- * no verdict about it, so it must survive every stage of the marker filter.
+ * A passport stamp: an entity with NO MapObject anywhere. It is never judged, so
+ * it must survive every stage of the marker filter.
  */
 const STAMP_ENTITY = { id: 'stamp:PH', type: 'stamps', lat: 12.8, lng: 121.7, payload: {} };
 
 const BASE_ENTITIES = [
-  { id: 'event:aaa', type: 'events', lat: LAT,        lng: LNG,        payload: {} },
-  { id: 'event:bbb', type: 'events', lat: LAT,        lng: LNG,        payload: {} },
-  { id: 'place:zzz', type: 'places', lat: LAT + 0.02, lng: LNG + 0.02, payload: {} },
+  { id: 'event:aaa', type: 'events', lat: LAT,        lng: LNG,        payload: BASE_OBJECTS[0] },
+  { id: 'event:bbb', type: 'events', lat: LAT,        lng: LNG,        payload: BASE_OBJECTS[1] },
+  { id: 'place:zzz', type: 'places', lat: LAT + 0.02, lng: LNG + 0.02, payload: BASE_OBJECTS[2] },
   STAMP_ENTITY,
 ];
 
 const DUP_ENTITY =
-  { id: 'place:dup', type: 'places', lat: LAT + 0.02, lng: LNG + 0.02, payload: {} };
+  { id: 'place:dup', type: 'places', lat: LAT + 0.02, lng: LNG + 0.02, payload: PLACE_DUP };
 
 // Mutable per-test knobs, read by the mock factories above at CALL time (the
 // factories themselves are hoisted; nothing reads these during hoisting).
 let MOCK_OBJECTS: unknown[] = BASE_OBJECTS;
 let MOCK_ENTITIES: unknown[] = BASE_ENTITIES;
 let MOCK_PARAMS: Record<string, string> = {};
-let MOCK_LEGACY_LAYERS: string[] = [];
+let MOCK_LEGACY_LAYERS: string[] = ['events'];
 let MOCK_LAYER_PREFS: Record<string, 'on' | 'off'> = {};
 
 function idsOnMap(): string[] {
@@ -382,7 +382,7 @@ beforeEach(() => {
   MOCK_OBJECTS = BASE_OBJECTS;
   MOCK_ENTITIES = BASE_ENTITIES;
   MOCK_PARAMS = {};
-  MOCK_LEGACY_LAYERS = [];
+  MOCK_LEGACY_LAYERS = ['events'];
   MOCK_LAYER_PREFS = {};
 });
 
@@ -411,8 +411,8 @@ describe('FullScreenMapScreen — the marker layer draws renderResult.kept', () 
 
   it('passes through an entity the pipeline never judged', async () => {
     // Guard against over-correction: `kept` is a verdict on MapObjects, and an
-    // entity with no MapObject projection (place pins, passport stamps, raw
-    // Compass envelopes) must not be deleted merely for being absent from it.
+    // entity with no MapObject projection (the place pins of Discovery, passport
+    // stamps) must not be deleted merely for being absent from it.
     // `stamp:PH` is that entity, and it has to survive BOTH bands — the one
     // where the pipeline is culling hard and the one where it is not.
     await mountMap();
@@ -437,10 +437,10 @@ describe('FullScreenMapScreen — the "+N more nearby" chip', () => {
 
   it('does not count an object that has no marker to reveal', async () => {
     // `entities` is not always built from the pipeline's own objects: in
-    // Compass mode the PICKS are judged while the RESULTS are drawn, re-keyed
-    // to bare ids. A §31 verdict on such an object reaches no pin, so counting
-    // it would promise a marker that zooming in cannot produce. Modelled here
-    // by an object with no entity of its id at all.
+    // Compass mode the PICKS are the objects while the RESULTS are drawn, and
+    // on the map of a trip its stops have no pin. Counting such an object would
+    // promise a marker that zooming in cannot produce. Modelled here by an
+    // object with no entity of its id at all.
     MOCK_ENTITIES = BASE_ENTITIES.filter((e) => e.id !== 'event:bbb');
     await mountMap();
 
@@ -585,10 +585,10 @@ describe('FullScreenMapScreen — cull, but never to empty', () => {
 
   it('makes a waived pin tappable, not a decoration', async () => {
     // The rest of the screen reads `objects`, its own §17-filtered view. If
-    // that view is computed independently of the resolver's verdict, a waived
+    // that view does not follow the same ruling as the resolver, a waived
     // gem is DRAWN (it came from `renderResult.kept`) while `selectedObject`
     // resolves to null — so tapping the very pin the ruling exists to preserve
-    // opens nothing. `objects` is therefore re-derived from `bandWaivedKinds`.
+    // opens nothing. `objects` therefore keeps every kind that was asked for.
     MOCK_PARAMS = { entityTypes: 'places' };
     await mountMap();
     // Pin the camera at city zoom first: selecting a place commands zoom 15,
@@ -614,7 +614,7 @@ describe('FullScreenMapScreen — cull, but never to empty', () => {
     ];
     MOCK_ENTITIES = [
       BASE_ENTITIES[0],
-      { id: 'place:dup', type: 'places', lat: LAT, lng: LNG, payload: {} },
+      { id: 'place:dup', type: 'places', lat: LAT, lng: LNG, payload: MOCK_OBJECTS[1] },
     ];
     await mountMap();
     await cameraSettlesAt(15);

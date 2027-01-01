@@ -37,7 +37,7 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  *     'prediction' and carries no live freshness.
  */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 // timeMachine BEFORE the screen: importing the screen first pulls the whole map
 // graph in, and this module comes back undefined through that cycle.
 import { NOW_OFFSET, type TimeOffset } from '../../../src/features/map/time/timeMachine.ts';
@@ -107,6 +107,7 @@ const knobs: {
   objects: MapObject[];
   timeOffset: TimeOffset;
   temporalObjects: MapObject[];
+  ask?: (entities: unknown[], query: string) => void;
 } = {
   params: {},
   layerPrefs: {},
@@ -208,9 +209,17 @@ jest.mock('../../../src/components/map/MapTopControls', () => ({
   MapTopControls: () => null,
 }));
 
-// NOTE: intentional stub — not under test here.
+// NOTE: partial — a question is not looked up anywhere, so no test reaches the network.
+jest.mock('../../../src/services/mapCompassCommands', () => ({ ...jest.requireActual('../../../src/services/mapCompassCommands'), flyToCompassQuery: async () => {} }));
+
+// NOTE: intentionally exhaustive — the question bar is switched on.
+jest.mock('../../../src/context/FeatureFlagsContext', () => ({
+  useFeatureFlags: () => ({ isEnabled: (k: string) => k === 'map_search_enabled', isLivePlacesEnabled: () => false, loading: false }),
+}));
+
+// NOTE: intentional stub — hands its results to the screen as the real bar does.
 jest.mock('../../../src/components/map/AskCompassBar', () => ({
-  AskCompassBar: () => null,
+  AskCompassBar: (p: { onResults: (e: unknown[], q: string) => void }) => { knobs.ask = p.onResults; return null; },
 }));
 
 // NOTE: intentional stub — not under test here.
@@ -391,6 +400,25 @@ describe('FullScreenMapScreen — §15 a non-NOW offset draws the temporal paylo
     await waitFor(() => expect(markerIds()).toEqual(['history:place:p9']));
     expect(markerIds()).not.toContain('event:e1');
     expect(markerIds()).not.toContain('place:p1');
+  });
+
+  it('of two places of that hour at one spot one is drawn, and the other is counted', async () => {
+    knobs.timeOffset = YESTERDAY;
+    knobs.temporalObjects = [HISTORICAL, { ...HISTORICAL, id: 'history:place:p8' }];
+    await mount();
+
+    await waitFor(() => expect(markerIds()).toHaveLength(1));
+    expect(screen.getByLabelText('1 more nearby. Zoom in to see them')).toBeTruthy();
+  });
+
+  it('an answer of Compass that is still open does not bring the places of that hour to city zoom', async () => {
+    knobs.params = { zoom: '11' };
+    knobs.timeOffset = YESTERDAY;
+    knobs.temporalObjects = [HISTORICAL];
+    await mount();
+    await act(async () => { knobs.ask!(mapObjectsToEntities([1, 2, 3].map((i) => ({ ...LIVE_PLACE, id: `place:r${i}`, geometry: point(14.6 + i, 121) }))), 'noodles'); });
+
+    expect(markerIds()).toEqual([]);
   });
 
   it('§37 — the forecast reaches the renderer AS a prediction, with no live freshness', async () => {

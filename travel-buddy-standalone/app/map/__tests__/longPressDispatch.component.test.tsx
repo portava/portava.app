@@ -33,7 +33,7 @@ import { render, screen, act, fireEvent, waitFor } from '@testing-library/react-
 import { Share, Alert } from 'react-native';
 import FullScreenMapScreen from '../index.tsx';
 import { point, type MapObject } from '../../../src/types/mapObjects.ts';
-import { mapObjectsToEntities } from '../../../src/types/mapTypes.ts';
+import { mapObjectsToEntities } from '../../../src/types/mapTypes.ts'; import { buddyBubbles } from '../../../src/components/map/EntityMarkers.tsx'; import { buddyObject, safetyNoticeObject } from '../../../src/__fixtures__/mapEntities.ts';
 import {
   coordinateTarget,
   objectTarget,
@@ -62,8 +62,8 @@ const EVENT: MapObject = {
   },
 };
 
-const mockObjects = [EVENT];
-const mockEntities = mapObjectsToEntities(mockObjects);
+let mockObjects = [EVENT];
+let mockEntities = mapObjectsToEntities(mockObjects);
 
 const OBJECT_TARGET: LongPressTarget = objectTarget(EVENT);
 const COORD_TARGET: LongPressTarget = coordinateTarget(14.55, 120.95);
@@ -225,7 +225,7 @@ jest.mock('../../../src/components/map/LayersSheet', () => ({
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/map/MapTopControls', () => ({ MapTopControls: () => null }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/map/AskCompassBar', () => { const holder: { askNow?: number } = {}; return { __holder: holder, AskCompassBar: (p: { askNow?: number }) => { holder.askNow = p.askNow; return null; } }; });
+jest.mock('../../../src/components/map/AskCompassBar', () => { const holder: { askNow?: number; onResults?: unknown } = {}; return { __holder: holder, AskCompassBar: (p: { askNow?: number; onResults?: unknown }) => { holder.askNow = p.askNow; holder.onResults = p.onResults; return null; } }; });
 // NOTE: intentional stub — the long-press menu is the dispatch surface here.
 jest.mock('../../../src/components/map/LivePlaceSheet', () => ({ LivePlaceSheet: () => null }));
 // NOTE: intentional stub — the panel owns read/publish polls of its own.
@@ -308,11 +308,11 @@ jest.mock('../../../src/components/map/LivePulseCard', () => {
 jest.mock('../../../src/components/discovery/DiscoveryMapView', () => {
   const React = require('react');
   const { View } = require('react-native');
-  const holder: { onLongPressMap?: (p: unknown) => void; onCameraChange?: (c: unknown) => void; externalCameraRef?: { current: unknown } } = {};
+  const holder: { renders: number; onLongPressMap?: (p: unknown) => void; onCameraChange?: (c: unknown) => void; externalCameraRef?: { current: unknown } } = { renders: 0 };
   return {
     __holder: holder,
     DiscoveryMapView: (props: { onLongPressMap?: (p: unknown) => void; onCameraChange?: (c: unknown) => void; externalCameraRef?: { current: unknown } }) => {
-      holder.onLongPressMap = props.onLongPressMap; holder.onCameraChange = props.onCameraChange; holder.externalCameraRef = props.externalCameraRef;
+      holder.renders += 1; holder.onLongPressMap = props.onLongPressMap; holder.onCameraChange = props.onCameraChange; holder.externalCameraRef = props.externalCameraRef;
       return <View testID="map-view" />;
     },
   };
@@ -358,7 +358,7 @@ function menuMock() {
 
 function mapMock() {
   return jest.requireMock('../../../src/components/discovery/DiscoveryMapView') as {
-    __holder: {
+    __holder: { renders: number;
       onCameraChange?: (c: unknown) => void;
       onLongPressMap?: (p: {
         lat: number;
@@ -668,5 +668,85 @@ describe('§25 long-press — create checkpoint', () => {
     await act(async () => { onSelect('create_checkpoint', OBJECT_TARGET); });
     await waitFor(() => expect(alertSpy).toHaveBeenCalled());
     expect(String(alertSpy.mock.calls[0][0])).toMatch(/could not/i);
+  });
+});
+
+describe('§25 long-press — where a safety notice stands', () => {
+  afterEach(() => { mockObjects = [EVENT]; mockEntities = mapObjectsToEntities(mockObjects); });
+
+  // The chip leaves the event, and the shield is what the map draws there.
+  it('opens on the notice under a chip too, and not on the event that gave way to it', async () => {
+    mockObjects = [EVENT, safetyNoticeObject({ geometry: EVENT.geometry })];
+    mockEntities = mapObjectsToEntities(mockObjects);
+    await render(<FullScreenMapScreen />);
+    await act(async () => { fireEvent.press(screen.getByRole('button', { name: /^Events(,|$)/ })); });
+    await act(async () => { mapMock().__holder.onLongPressMap!({ lat: 14.5, lng: 120.9, screenX: 180, screenY: 402 }); });
+    expect(menuMock().__holder.visible).toBe(true);
+    expect(menuMock().__holder.target).toMatchObject({ kind: 'object', object: { id: safetyNoticeObject().id } });
+  });
+
+  // The middle one overlaps both of its neighbours and is not drawn: a press there opens the nearer one that is.
+  it('opens on the one of the drawn notices that is pressed, under a chip too', async () => {
+    const right = (px: number) => ({ geometry: point(14.5, 120.9 + (px * 360) / (512 * 2 ** 16)) });
+    mockObjects = [safetyNoticeObject({ id: 'safety:z', ...right(0) }), safetyNoticeObject({ id: 'safety:right', ...right(20) }), safetyNoticeObject({ id: 'safety:left', ...right(-40) })];
+    mockEntities = mapObjectsToEntities(mockObjects);
+    await render(<FullScreenMapScreen />);
+    await act(async () => { fireEvent.press(screen.getByRole('button', { name: /^Events(,|$)/ })); });
+    await act(async () => { mapMock().__holder.onCameraChange!({ zoom: 16, center: { lat: 14.5, lng: 120.9 } }); });
+    for (const o of mockObjects) {
+      const [lng, lat] = (o.geometry as { coordinates: [number, number] }).coordinates;
+      await act(async () => { mapMock().__holder.onLongPressMap!({ lat, lng, screenX: 180, screenY: 402 }); });
+      expect(menuMock().__holder.target).toMatchObject({ kind: 'object', object: { id: o.id === 'safety:z' ? 'safety:right' : o.id } });
+    }
+  });
+});
+
+// Compass may not vouch for what it recommends: its pick says that nothing is to be contributed to it. The pin carries the
+// plain result, and the server names an event `x` where the pick is `event:x`, but a place `place:x` in both.
+describe('§25 long-press — on a result of Compass', () => {
+  afterEach(() => { mockBarOn = false; });
+
+  it.each(['x', 'place:x'])('hands over the pick and not the plain result %s', async (id) => {
+    mockBarOn = true;
+    const found = (name: string, dx: number): MapObject => ({ ...EVENT, id: name, kind: name.startsWith('place') ? 'place' : 'event', geometry: point(14.5, 120.9 + dx) });
+    await render(<FullScreenMapScreen />);
+    const bar = (jest.requireMock('../../../src/components/map/AskCompassBar') as { __holder: { onResults: (e: unknown[], q: string) => void } }).__holder;
+    const lookUp = jest.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200, json: async () => [] } as never);
+    await act(async () => { bar.onResults(mapObjectsToEntities([found(id, 0), found('y', 1), found('z', 2)]), 'music'); });
+    await act(async () => { mapMock().__holder.onLongPressMap!({ lat: 14.5, lng: 120.9, screenX: 180, screenY: 402 }); });
+    expect(menuMock().__holder.target).toMatchObject({ kind: 'object', object: { id: id === 'x' ? 'event:x' : id, payload: { compassPick: true } } });
+    lookUp.mockRestore();
+  });
+});
+
+describe('§25 long-press — beside a bubble of Buddies', () => {
+  afterEach(() => { mockObjects = [EVENT]; mockEntities = mapObjectsToEntities(mockObjects); });
+
+  // The bubble stands in the middle of them, so the one that meets apart has no pin where it meets.
+  it('opens on the pressed point, and on a Buddy that stands alone', async () => {
+    const pixel = 360 / (512 * 2 ** 14), corner = Math.floor(120.9 / (60 * pixel)) * 60 * pixel; // a bubble gathers one cell of 60 pixels
+    const right = (px: number) => corner + (5 + px) * pixel;
+    const buddy = (i: number, px: number) => buddyObject({ id: `b${i}`, meetupBaseLat: 14.5, meetupBaseLng: right(px) } as never);
+    mockObjects = [buddy(1, 0), buddy(2, 0), buddy(3, 0), buddy(4, 0), buddy(5, 45), buddy(6, 200)];
+    expect(buddyBubbles(mockObjects, 14).size).toBe(5);
+    mockEntities = mapObjectsToEntities(mockObjects);
+    await render(<FullScreenMapScreen />);
+    await act(async () => { mapMock().__holder.onCameraChange!({ zoom: 14, center: { lat: 14.5, lng: 120.9 } }); });
+    const press = async (px: number) => { await act(async () => { mapMock().__holder.onLongPressMap!({ lat: 14.5, lng: right(px), screenX: 180, screenY: 402 }); }); return menuMock().__holder.target; };
+    expect(await press(200)).toMatchObject({ kind: 'object', object: { id: mockObjects[5].id } });
+    expect(await press(50)).toMatchObject({ kind: 'coordinate' });
+  });
+});
+
+describe('the step that resolves overlapping pins', () => {
+  // The handler depends on its result, so it is a new one whenever the step has run.
+  it('does not run again when nothing has changed', async () => {
+    const view = await render(<FullScreenMapScreen />);
+    await act(async () => {});
+    const before = mapMock().__holder.onLongPressMap;
+    const renders = mapMock().__holder.renders;
+    await view.rerender(<FullScreenMapScreen />);
+    expect(mapMock().__holder.renders).toBeGreaterThan(renders);
+    expect(mapMock().__holder.onLongPressMap).toBe(before);
   });
 });

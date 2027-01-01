@@ -500,7 +500,7 @@ export type DropReason = 'not_renderable' | 'zoom_band' | 'collision';
 export interface DroppedMapObject {
   object: MapObject;
   reason: DropReason;
-  /** For `collision`, the id of the higher-priority object that won. */
+  /** For `collision`, the id of the object that had its turn first and stands there. */
   occludedBy?: string;
 }
 
@@ -525,7 +525,7 @@ export interface CollisionResult {
   bandWaivedKinds: MapObjectKind[];
 }
 
-export interface CollisionOptions {
+export interface CollisionOptions extends PinRules {
   viewport: ScreenViewport;
   /** Overrides the band derived from `viewport.zoom`. */
   band?: ZoomBand;
@@ -616,8 +616,8 @@ export function participatesInCollision(obj: MapObject): boolean {
 /**
  * §31: "Hide lower-priority objects when collisions occur."
  *
- * Deterministic by construction: the input is sorted with the contract's own
- * `compareByRenderingPriority` (priority, then distance, then id), and the
+ * Deterministic by construction: the input is sorted into turns (`inTurn`: what
+ * the chip asks for, then priority, distance and id; `savedAtItsSpot`), and the
  * winner of any overlap is whichever object that total order reached first. The
  * same input always yields the same kept/dropped split, which is what makes the
  * "N more" count stable across a re-render.
@@ -690,7 +690,7 @@ function resolveOnce(
   const padding = opts.padding ?? DEFAULT_COLLISION_PADDING;
   const hitBoxFor = opts.hitBoxFor ?? (() => DEFAULT_HIT_BOX);
 
-  const ordered = savedAtItsSpot([...objects].sort(compareByRenderingPriority), (obj) => boxFor(obj, opts.viewport, hitBoxFor(obj), padding));
+  const ordered = savedAtItsSpot(inTurn(objects, opts.askedFor), (obj) => boxFor(obj, opts.viewport, hitBoxFor(obj), padding));
 
   const kept: MapObject[] = [];
   const dropped: DroppedMapObject[] = [];
@@ -719,7 +719,7 @@ function resolveOnce(
       dropped.push({ object: obj, reason: 'not_renderable' });
       continue;
     }
-    const hit = placed.find((p) => overlaps(p.box, box));
+    const hit = placed.find((p) => overlaps(p.box, box) && !inOneBubble(p.id, obj.id, opts.bubbleOf));
     if (hit) {
       dropped.push({ object: obj, reason: 'collision', occludedBy: hit.id });
       continue;
@@ -748,7 +748,7 @@ export function prepareForRender(
   objects: readonly MapObject[],
   opts: CollisionOptions & { promotion?: PromotionContext },
 ): CollisionResult {
-  return resolveCollisions(promoteAll(objects, opts.promotion ?? {}), opts);
+  return wholeBubbles(opts.bubbleOf, (bubbleOf) => resolveCollisions(promoteAll(objects, opts.promotion ?? {}), { ...opts, bubbleOf }));
 }
 
 /**
@@ -777,4 +777,46 @@ function savedAtItsSpot(ordered: MapObject[], boxOf: (obj: MapObject) => Box | n
 /** Neither chosen nor the goal of a route nor a Compass pick: those stand higher on the ladder and keep their pin. */
 function isOrdinaryPlace(obj: MapObject): boolean {
   return obj.kind === 'place' && obj.renderingPriority <= RENDERING_PRIORITY.relevant_place;
+}
+
+/** What the map screen adds to the order of section 31 (CollisionOptions). */
+export interface PinRules {
+  /**
+   * What the chosen chip asks for. It has its turn just before a Compass pick (70), so that under Gems a gem does not give
+   * way to an ordinary place, to an event or to another pick. What stands higher keeps its turn: safety, navigation, the
+   * crew, the chosen pin and the stops of a trip. Only the turn changes. The rung stays, so a saved place still stays gold.
+   */
+  askedFor?: (obj: MapObject) => boolean;
+  /** Pins that the marker layer gathers into one bubble with their number: the id of each, and its bubble. */
+  bubbleOf?: Bubbles;
+}
+
+type Bubbles = ReadonlyMap<string, string>;
+
+/** The pins of one bubble do not give way to each other. */
+const inOneBubble = (a: string, b: string, bubbleOf?: Bubbles): boolean => bubbleOf?.get(a) !== undefined && bubbleOf.get(a) === bubbleOf.get(b);
+
+/** So many pins of one kind in one cell become a bubble (EntityMarkers.tsx). */
+export const MIN_BUBBLE = 3;
+
+/**
+ * A pin that gives way leaves its bubble, and the rest stays one while there are enough of them. Fewer are judged one by
+ * one. What gave way to another bubble leaves last, and one bubble at a time: the pin that stood there may go itself.
+ */
+function wholeBubbles(bubbleOf: Bubbles | undefined, resolve: (bubbleOf?: Bubbles) => CollisionResult): CollisionResult {
+  const result = resolve(bubbleOf);
+  const lost = result.dropped.filter((d) => bubbleOf?.has(d.object.id));
+  if (!bubbleOf || lost.length === 0) return result;
+  const toOthers = lost.filter((d) => !bubbleOf.has(d.occludedBy ?? ''));
+  const leaving = new Set((toOthers.length > 0 ? toOthers : lost.filter((d) => inOneBubble(d.object.id, lost[0].object.id, bubbleOf))).map((d) => d.object.id));
+  const left = [...bubbleOf].filter(([id]) => !leaving.has(id));
+  return wholeBubbles(new Map(left.filter(([, key]) => left.filter(([, other]) => other === key).length >= MIN_BUBBLE)), resolve);
+}
+
+/** The order in which the objects have their turn. */
+function inTurn(objects: readonly MapObject[], askedFor: PinRules['askedFor']): MapObject[] {
+  if (!askedFor) return [...objects].sort(compareByRenderingPriority);
+  const asked = new Set(objects.filter(askedFor)); // asked once each: under Live the answer depends on the clock
+  const turn = (o: MapObject) => (asked.has(o) ? Math.max(o.renderingPriority, RENDERING_PRIORITY.compass_recommendation + 0.5) : o.renderingPriority);
+  return [...objects].sort((a, b) => turn(b) - turn(a) || compareByRenderingPriority(a, b));
 }

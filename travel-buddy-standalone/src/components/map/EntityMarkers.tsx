@@ -28,15 +28,15 @@ import {
 } from 'lucide-react-native';
 import { VisibleProjectedRecommendation } from '../discovery/VisibleRecommendation.tsx';
 import { isApproximate, MAP_LAYER_CONFIG } from '../../types/mapTypes.ts';
-import type { MapEntity, MapEntityType, ToggleableEntityType } from '../../types/mapTypes.ts';
+import { mapObjectsToEntities, type MapEntity, type MapEntityType, type ToggleableEntityType } from '../../types/mapTypes.ts';
 import {
   buddyCardPayload,
   friendCardPayload,
   objectOf,
   passportCardPayload,
 } from '../../types/mapCardPayloads.ts';
-import { avatar, color, maxTextScale } from '../../theme/tokens.ts'; import { brand } from '../../theme/brand.ts'; import { mapChrome } from '../../theme/mapChrome.ts'; import { mapInk } from './mapLook.ts'; import { ClusterDisc, MapPinDisc, PinFoot } from './MapPinDisc.tsx'; import { useEventLive } from './eventLive.ts'; import { clusterPinName, countryPinName, entityPinName } from './pinName.ts'; import { SpokenMarker } from './SpokenMarker.tsx'; import { CheckpointPin } from './CheckpointPin.tsx'; import { LAYER_META } from '../../features/map/layers/layerModel.ts'; import { ZOOM_BAND_MIN } from '../../features/map/render/collision.ts';
-import { mayRenderAsLive, type FreshnessState, type MapObjectKind } from '../../types/mapObjects.ts';
+import { avatar, color, maxTextScale } from '../../theme/tokens.ts'; import { brand } from '../../theme/brand.ts'; import { mapChrome } from '../../theme/mapChrome.ts'; import { mapInk } from './mapLook.ts'; import { ClusterDisc, MapPinDisc, PinFoot } from './MapPinDisc.tsx'; import { useEventLive } from './eventLive.ts'; import { clusterPinName, countryPinName, entityPinName, hasPin } from './pinName.ts'; import { SpokenMarker } from './SpokenMarker.tsx'; import { CheckpointPin } from './CheckpointPin.tsx'; import { LAYER_META } from '../../features/map/layers/layerModel.ts'; import { MIN_BUBBLE, ZOOM_BAND_MIN } from '../../features/map/render/collision.ts';
+import { mayRenderAsLive, type FreshnessState, type MapObject, type MapObjectKind } from '../../types/mapObjects.ts';
 import { belowItsPlace, layoverMarker } from '../../features/trips/map/tripLayoverPoints.ts'; import { LayoverPill } from '../../features/trips/map/LayoverOnMap.tsx';
 
 /**
@@ -56,7 +56,7 @@ export function isProjectedPlaceEntity(entity: MapEntity): boolean {
 
 // ── Clustering ─────────────────────────────────────────────────────────────────
 
-const MIN_CLUSTER = 3;
+const MIN_CLUSTER = MIN_BUBBLE;
 
 export interface EntityCluster {
   key: string;
@@ -589,17 +589,17 @@ export function EntityMapLayers({
     // the entity from `entities` when the layer is off. What reaches here has
     // been permitted; gating it on the legacy pin toggles would hide it behind
     // a switch that does not exist.
-    () => entities.filter(
-      (e) =>
-        e.type === 'stamps' ||
-        isProjectedPlaceEntity(e) || ownSign(e) !== undefined ||
-        enabledLayers.includes(e.type as ToggleableEntityType),
-    ),
+    //
+    // hasPin says all of this. The map screen asks it too, before it decides
+    // which of two overlapping pins gives way (pinObjects), so the two cannot
+    // disagree about what stands on the map. An entity without a pin would get
+    // no marker below anyway (EntityPin).
+    () => entities.filter((e) => hasPin(e, enabledLayers)),
     [entities, enabledLayers],
   );
 
   const clusters = useMemo(
-    () => clusterEntities(filtered, Math.round(zoom * 2) / 2),
+    () => clusterEntities(filtered, bubbleZoom(zoom)),
     [filtered, zoom],
   );
   const layovers = clusters.filter((c) => layoverMarker(c.items[0]));
@@ -648,7 +648,7 @@ function EntityPin({ entity, lngLat, offset, selected, onPress, onLongPress }: {
   const name = entityPinName(entity);
   if (name === null) return null;
   return (
-    <SpokenMarker name={name} selected={selected} lngLat={lngLat} offset={offset}>
+    <SpokenMarker name={name} selected={selected} front={objectOf(entity)?.kind === 'safety_notice'} lngLat={lngLat} offset={offset}>
       <VisibleProjectedRecommendation recommendation={entity.recommendation}>
         <SingleMarker entity={entity} name={name} onPress={onPress} onLongPress={onLongPress} selected={selected} />
       </VisibleProjectedRecommendation>
@@ -723,3 +723,12 @@ function MeetingPointMarker({ entity, name, onPress, onLongPress }: { entity: Ma
 
 /** Near enough for words on the map: from street level on, where section 17 brings in the meeting points. */
 const PinsNamed = createContext(false);
+
+/** The bubbles change at every half step of the zoom. */
+const bubbleZoom = (zoom: number): number => Math.round(zoom * 2) / 2;
+
+/** The Buddies among these pins that stand in a bubble with their number: the id of each, and its bubble. */
+export function buddyBubbles(pins: readonly MapObject[], zoom: number): ReadonlyMap<string, string> {
+  const bubbles = clusterEntities(mapObjectsToEntities(pins.filter((o) => o.kind === 'buddy_zone')), bubbleZoom(zoom)).filter((c) => c.items.length > 1);
+  return new Map(bubbles.flatMap((c) => c.items.map((e) => [e.id, c.key] as const)));
+}
