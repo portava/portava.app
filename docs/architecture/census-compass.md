@@ -6172,3 +6172,15 @@ Nothing was run on a device or in production for this review.
 If a confirmation loses its response, Compass can recover the live item for the person who added it. A concurrent addition by someone else can produce a duplicate warning only when the item is visible to the caller. The proposal still needs authorization. See `artifacts/api-server/src/routes/compass.ts:2489#const claim = await claimProposal` and `artifacts/api-server/src/routes/compass.ts:5475#const addedItem =`.
 
 A Buddy card must still have a live offer and pass the account limits. If those limits cannot be read, the recheck reports an error. The notice producer also checks the end of immediate availability before treating a Buddy as available now. See `artifacts/api-server/src/compass/CompassCardRecheck.ts:155#await withoutLimited` and `artifacts/api-server/src/compass/CompassNoticeProducer.ts:164#const freeNow =`.
+
+## Review of the changed files (2026-12-31): statements that are out of date — NO ROW MOVES
+
+Nine counted files changed with the December 2026 redesign. Each was read from its last reviewed version to today and compared with the rows that rest on it.
+No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
+Nothing was run on a device or in production for this review.
+
+- Line 172. The name rule in the traveler card now stands at `travel-buddy-standalone/src/components/compass/CompassTravelerRow.tsx:139#? primaryIdentityText({ displayName: d.displayName })` and `travel-buddy-standalone/src/components/compass/CompassTravelerRow.tsx:140#primaryIdentityText({ username: d.username })`, no longer at lines 60 to 63. It gives the same name as before; CP-05 stays C.
+- The reason shown with a Buddy no longer says "verified", because the section holds every active Buddy of the city (`artifacts/api-server/src/compass/CompassExplanationEngine.ts:133#"rent_a_buddy:":        "A travel buddy in your area."`). No row quoted the old words.
+- A score log that cannot be written is now reported in the server log. The ranking does not wait for it and does not depend on it (`artifacts/api-server/src/compass/CompassScoringEngine.ts:499#export async function writeScoreLogs`).
+- Reporting and blocking from a traveler card now go through the menu that the other screens use (`travel-buddy-standalone/src/components/compass/CompassTravelerRow.tsx:268#<UserOverflowMenu userId={d.userId}`). The card still leaves the list after a block.
+- The trip status card shows its status as a word with an icon. The rule for an incomplete status is the same (`travel-buddy-standalone/src/components/compass/TripHeartbeatCard.tsx:106#const incomplete = reportedMeta === STATUS_META.unknown`).

@@ -1,5 +1,5 @@
 # Portava Passport — Requirement Census
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [launch-completion-20261105.md](../trust/launch-completion-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement.
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [launch-completion-20261105.md](../trust/launch-completion-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 163 built and correct, 5 built but wrong, 0 not built, 1 cannot be verified, of 169, with P129 waiting for the owner; see the last section.**
 | Field | Value |
 | --- | --- |
 | **Spec** | `docs/specs/Portava_Passport_Engineering_Architecture_and_Design_Spec.txt` (§1–35), `.docx` original authoritative |
@@ -3104,3 +3104,64 @@ unchanged.
 A public Buddy profile now checks account limits and the expiry of immediate availability. Approval of an application and a Buddy’s choice to keep their page paused are separate decisions. The application transaction can preserve that pause. See `artifacts/api-server/src/routes/passport.ts:354#availableNow: isAvailableNow` and `artifacts/api-server/src/routes/rentABuddy.ts:10586#callDecision(client, "rab_decide_application"`.
 
 A memory retry checks the owner before returning an existing ID. For a nonrepeatable stamp the award engine checks whether the same source already holds it. An unreadable answer leaves the existing award record in place. Neither operation expands the audience for a profile. See `artifacts/api-server/src/services/passport/PassportMemoryService.ts:130#if (earlier)` and `artifacts/api-server/src/services/passport/StampAwardEngine.ts:510#const held = await holdsStampFrom`.
+
+## Review of the changed files (2026-12-31): TWO ROWS MOVE — P130 and P131 `C` → `W`; P129 waits for the owner
+
+Fifty-one counted files changed with the December 2026 redesign. Each was read from its last reviewed version to today and compared with the rows that rest on it.
+The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code. Nothing was run on a device or on a hosted database for this review.
+
+### Rows that move
+
+The specification gives each colour a role. The palette decision of 2026-09-14 replaced the purple, navy and indigo of those sentences. It did not touch gold or green.
+
+| id | was | now | why |
+|---|---|---|---|
+| P130 | C | **W** | The clause wants gold for "premium/earned travel identity and collectible stamps". The gold of the Passport palette is still defined, and nothing reads it (`travel-buddy-standalone/src/theme/passportTokens.ts:17#gold:`). The frame of the portrait is orange (`travel-buddy-standalone/src/components/passport/PassportPortrait.tsx:89#frameNew: { borderColor: brand.orange }`), an earned stamp without a picture stands on orange (`travel-buddy-standalone/src/components/passport/StampPlate.tsx:15#backgroundColor: place ? brand.ink : brand.orange`), and its rarity is an orange word (`travel-buddy-standalone/src/components/stamps/StampPage.tsx:184#color: brand.accent`). What is left is the amber of a legendary stamp on the share card and in the "stamp earned" notice, and a yellow ink in some drawn city stamps, which marks nothing as earned. **What turns it back:** gold marks earned stamps or a premium identity again, or the owner decides that orange takes its place. |
+| P131 | C | **W** | The clause names two things: verification and positive trust states. The first holds: the verified mark of a stamp and of a credential is green. The second does not. The Trust page now says so itself: green "is only for what was verified" (`travel-buddy-standalone/src/features/passport/TrustScreen.tsx:21#Green`). Before the redesign the green shield of the summary, the word of a standing and the ticks of what trust unlocks were green. Today the shield is gone, a standing that was worked out is a pill of ink (`travel-buddy-standalone/src/features/passport/TrustScreen.tsx:422#pillOn: { backgroundColor: brand.ink }`) and the ticks are orange (`travel-buddy-standalone/src/features/passport/TrustScreen.tsx:182#<Check size={22} color={brand.strong}`). Only a full factor in the sheet that explains the score is still green. **What turns it back:** green on these states, or the owner decides that green is for verification only. |
+
+### P129, the evidence for the owner. Not decided here
+
+The row stays `C` in the count and keeps its mark "To be judged again (2026-12-31)" until the owner decides.
+
+**What the row rests on.** Purple was replaced, seal red `#D32F2F` was ratified by name, and seal red was "the palette's ONLY accent", carried by the seal device.
+
+**For keeping C:**
+
+- The value is unchanged (`travel-buddy-standalone/src/theme/passportTokens.ts:15#seal:`), and a test holds it.
+- No purple is expected, and none is there.
+- The palette decision puts vermilion `#FF4D2E` in the place of purple, and its section 3 gives the Passport clauses "same substitution". Vermilion is the accent of the Passport now.
+- The owner asked for the redesign.
+
+**Against keeping C:**
+
+- No screen of the Passport draws seal red. All six uses in the Passport folders stand in one component (`travel-buddy-standalone/src/components/passport/PassportVerifiedSeal.tsx:35#color={PP.seal}`), and no screen has mounted it since 2026-07-16. That was already so when the row was closed.
+- Seal red now means danger and errors: log out, delete account, a failed save.
+- The accent is the vermilion family, used more than a hundred times on the Passport pages, for example on the identity card (`travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:584#backgroundColor: brand.orange`). The whole identity page stands on a light orange (`travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:539#backgroundColor: brand.tint`), while the same decision says that an accent is not a background wash.
+- The same decision says "Retain the existing Passport and Wall colour identities", and its section 6 closes P129 on seal red, not on vermilion.
+- The shared colour file calls vermilion "primary action + live pulse only" (`travel-buddy-standalone/src/theme/tokens.ts:12#vermilion`).
+- No later sentence of the owner about the accent of the Passport was found in the repository.
+
+**What decides it.** One sentence of the owner with a date. Either "vermilion is the identity accent of the Passport, seal red is for danger only": then `C` on new evidence, and the decision document and the test follow. Or "the Passport keeps seal red": then `W` until a mounted page draws it. The same answer can settle P130 and P131.
+
+### Headline, restated from the rows
+
+**169 requirements · 163 BUILT-AND-CORRECT · 5 BUILT-BUT-WRONG · 0 NOT-BUILT · 1 CANNOT-VERIFY.**
+163 + 5 + 0 + 1 = 169. CONSTRUCTED 168 / 169 = 99.4 %, unchanged. CORRECT 163 / 169 = 96.4 %. P129 is counted as `C` until it is decided.
+
+| bucket | §37.4 | 2026-12-31 |
+|---|---:|---:|
+| BUILT-AND-CORRECT | 165 | **163** |
+| BUILT-BUT-WRONG | 3 | **5** |
+| NOT-BUILT | 0 | **0** |
+| CANNOT-VERIFY | 1 | **1** |
+
+### Statements that are out of date, verdicts unmoved
+
+- Line 205. On the owner's Passport the band shows all five things. On another person's Passport it shows what the two share and the featured journey, and the travel story above it shows the recent stamps, the next trip and the memories (`travel-buddy-standalone/app/passport/[username].tsx:546#<PassportStory`). P19 stays C.
+- Line 303. A stamp without a picture and without a city print is a plate with its name, in ink for a place and in orange for everything else (`travel-buddy-standalone/src/components/passport/PassportStampCollection.tsx:120#<StampPlate label={stamp.label}`). There is no colour for each kind any more. P67 stays C.
+- Line 305. Nothing reads the gold values, and the portrait has no gold ring. The requirement says that metallic accents *may* mark earned states, so their absence does not break it. A rarity mark exists as a word. P69 stays C.
+- Line 459. Two places on the public Passport ask whether the viewer is signed in: the menu with Report and Block, and now the number of followers, which opens the list (`travel-buddy-standalone/app/passport/[username].tsx:413#onPress: isAuthed ? () => router.push(`). Neither is one of the actions that the server decides. P138 stays C.
+- Line 1450. The Passport pages draw a stamp without a picture as a plate and tell its rarity in a word. The frames and the glow remain on the share card, in the "stamp earned" notice and for locked stamps. A designer who judges P66 has to look at the new pages; the older fixture shows a drawing that these pages hardly use. P66 stays `?`.
+- Line 2709. The card shows its vertical spine only while picture and words stand beside each other. With large text or little room they stand below each other without it. P13 stays C.
+- Line 2710. The Passport pages take their white from the shared colours (`travel-buddy-standalone/src/theme/tokens.ts:10#paper:`), which have the same value. P128 stays C.
+- Pointers that had moved, with true claims beside them. Line 204: `travel-buddy-standalone/src/components/passport/PassportQuickLinks.tsx:108#label: 'Set availability',`. Line 303: `travel-buddy-standalone/src/components/passport/PassportStampCollection.tsx:99#export function StruckStamp(`. Line 323: `travel-buddy-standalone/src/components/passport/PassportHomePreviews.tsx:415#export function PassportViewerPlansList({`. Line 334: `travel-buddy-standalone/src/components/passport/PassportHomePreviews.tsx:263#const canMakePlan = !isOwner && data.actions.can_make_plan === true;`. Line 421: `travel-buddy-standalone/src/features/passport/PassportQrSheet.tsx:112#const startBump = useCallback` and `travel-buddy-standalone/src/features/passport/PassportQrSheet.tsx:117#const confirmBump = useCallback`.

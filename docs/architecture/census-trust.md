@@ -1,5 +1,5 @@
 # Census — Trust (the trust/safety scoring engine)
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [launch-completion-20261105.md](../trust/launch-completion-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement.
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [launch-completion-20261105.md](../trust/launch-completion-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 91 built and correct, 14 built but wrong, 1 not built, 2 cannot be verified, of 108; see the last section.**
 *Built against branch `claude/portava-continuation-uqta94`, working tree at `507f8427` plus
 uncommitted sibling-agent work, on 2026-09-07. Production (`ajrurzioarfkagpuxfnb`) was read
 with aggregate queries only; portava-ci (`hwokxgbmezheskbzskfr`) received migrations 2370 and
@@ -6077,3 +6077,32 @@ Nothing was run on a device or on a hosted database for this review.
 The host visibility guard can exclude a state that changed while a decision was pending. Events that have started refuse new RSVPs. A repeated invitation response can return before any newer pending request is closed. See `artifacts/api-server/src/lib/eventModerationClaim.ts:627#if (g.notState)`, `artifacts/api-server/src/routes/events.ts:8396#const ALREADY_STARTED =` and `artifacts/api-server/src/routes/requests.ts:597#if (r.duplicate)`.
 
 With migration 4485 the server can store the Buddy application decision, page change and decision record together. A self-paused page stays closed. Resuming a city respects its earlier stage and checks readiness or the override reason before opening to everyone. Neither decision alone authorizes a booking. See `artifacts/api-server/src/routes/rentABuddy.ts:10586#callDecision(client, "rab_decide_application"` and `artifacts/api-server/src/routes/rentABuddyRollout.ts:1561#function whereToResume`.
+
+## Review of the changed files (2026-12-31): ONE ROW MOVES — TV-5a `W` → `C`
+
+Forty-nine counted files changed, most of them with the December 2026 redesign. Each was read from its last reviewed version to today and compared with the rows that rest on it.
+The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code. Nothing was run on a device or on a hosted database for this review.
+
+### The row that moves
+
+| id | was | now | why |
+|---|---|---|---|
+| TV-5a | W | **C** | The plan asks for a Safety Center with six links, and nothing more. Line 1260 says what settles the row: SOS and community guidelines, and a guidelines page to link to. All six links are there: verification status (`travel-buddy-standalone/app/profile/edit/safety.tsx:98#title="Verification status"`), blocked users (`travel-buddy-standalone/app/profile/edit/safety.tsx:124#title="Blocked Users"`), the reports somebody made (`travel-buddy-standalone/app/profile/edit/safety.tsx:148#title="Your Reports"`), community guidelines (`travel-buddy-standalone/app/profile/edit/safety.tsx:170#router.push('/settings/community-guidelines')`), SOS (`travel-buddy-standalone/app/profile/edit/safety.tsx:175#title="SOS"`) and Safe Return (`travel-buddy-standalone/app/profile/edit/safety.tsx:189#title="Safe Return"`). No flag stands before them. The guidelines page exists since 2026-11-05. It restates the report categories and the Buddy rules and says in its own comment that it sets no new legal policy. A component test of the safety page presses the links. This replaces line 737 ("neither appears on the screen"), line 1260 ("no community-guidelines surface at all") and the end of line 4595. That the owner has read and approved the words of the page is recorded nowhere; the plan does not ask for it. **Red:** one of the six links leaves the page. |
+
+### Headline, restated from the rows
+
+| bucket | 2026-10-17 | 2026-12-31 |
+|---|---:|---:|
+| BUILT-AND-CORRECT | 90 | **91** |
+| BUILT-BUT-WRONG | 15 | **14** |
+| NOT-BUILT | 1 | **1** |
+| CANNOT-VERIFY | 2 | **2** |
+
+91 + 14 + 1 + 2 = 108. CONSTRUCTED 105 / 108 = 97.2 %, unchanged. CORRECT 91 / 108 = 84.3 %.
+
+### Statements that are out of date, verdicts unmoved
+
+- Lines 4262 and 4284. The badge is no longer teal and gold. It is a shield with an outline of ink, filled white for an ID check and orange for ID and selfie (`travel-buddy-standalone/src/components/trust/VerifiedBadge.tsx:41#id: brand.paper,`, `travel-buddy-standalone/src/components/trust/VerifiedBadge.tsx:42#id_selfie: brand.orange,`). It still comes from `identityBadge` only, and a tap still shows what was checked. The plan names teal and gold, so this is a second reason why TV-0e stays W, beside the flag and migration 2870. The owner has to accept the new colours, or the old ones have to return.
+- Lines 4584, 4614 and 4631. For TV-2c there is code work left. `TravelerRow` passes the badge on, but no screen draws `TravelerRow`. The cards of travelers that people see show the older verified mark (`travel-buddy-standalone/src/components/compass/CompassTravelerRow.tsx:204#<VerifiedStamp size="md" />`). Since the redesign the Buddy pages draw a Buddy as a tile or a pass, where the badge stands outside the identity link, or as a row in a list, which shows no identity badge. Only the card of a Buddy on the marketplace and on the event page has the badge inside the link (`travel-buddy-standalone/src/components/BuddyCard.tsx:127#<UserIdentityLink groupIdentityText`). TV-2c stays W.
+- Line 4619. The badge is 17 points on a review and 14 on the list of attendees (`travel-buddy-standalone/src/components/ReviewsSection.tsx:85#<VerifiedBadge badge={review.reviewer.identityBadge} size={17} />`, `travel-buddy-standalone/src/components/events/EventAttendancePanel.tsx:119#<VerifiedBadge badge={r.identityBadge} size={14} />`). No row asks for a size.
+- Line 3407. The headings now read "What we never store", "What we keep" and "Get verified" (`travel-buddy-standalone/app/profile/verification.tsx:302#title="What we never store"`, `travel-buddy-standalone/app/profile/verification.tsx:310#title="What we keep"`, `travel-buddy-standalone/app/profile/verification.tsx:243#title="Get verified"`). The order is the same. TV-2b stays C.
