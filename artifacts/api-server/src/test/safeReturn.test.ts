@@ -21,7 +21,7 @@ import {
 } from "../services/safeReturn/SafeReturnTriggerService.js";
 import { stripGPS, toPublicSession } from "../services/safeReturn/SafeReturnPrivacyGuard.js";
 import { closeLayoverSafeReturnAtAirport } from "../services/airport/LayoverSafeReturnService.js";
-import { notifyTripCrew } from "../services/safeReturn/SafeReturnNotificationService.js"; import { confirmSafe, findExpiredActiveSessions } from "../services/safeReturn/SafeReturnService.js";
+import { notifyTripCrew } from "../services/safeReturn/SafeReturnNotificationService.js"; import { cancelSession, confirmSafe, extendTimer, findExpiredActiveSessions, markMissed } from "../services/safeReturn/SafeReturnService.js"; import { createClient } from "@supabase/supabase-js";
 
 // ── Test server ───────────────────────────────────────────────────────────────
 
@@ -1404,4 +1404,65 @@ describe("I'm safe confirmed as the timer runs out", () => {
     assert.equal(result.outcome, "no_match");
     assert.deepEqual(written, []);
   });
+});
+
+// ── What reaches the database: the conditions stand in the UPDATE itself ──────
+describe("Safe Return: the conditions of a cancel, a miss and an extension travel with the write", () => {
+  const end = Date.parse("2031-01-01T09:25:00.000Z"), endsAt = new Date(end).toISOString();
+  /** The real client; each request is answered with the next row. `null` is the answer of the database when no row matched. */
+  function requests(...answers: (object | null)[]) {
+    const seen: { method: string; table: string; query: URLSearchParams; body: any }[] = [];
+    const db = createClient("http://127.0.0.1:9", "unused", {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { fetch: async (input, init) => {
+        const url = new URL(String(input)), answer = answers.shift();
+        seen.push({ method: init!.method!, table: url.pathname.split("/").at(-1)!, query: url.searchParams, body: init?.body ? JSON.parse(String(init.body)) : null });
+        return answer === null ? Response.json({ code: "PGRST116", details: "The result contains 0 rows" }, { status: 406 }) : Response.json(answer ?? {});
+      } },
+    });
+    const events = () => seen.filter((r) => r.table === "safe_return_events").map((r) => r.body.event_type);
+    return { db, seen, events };
+  }
+  /** Runs `run` with the clock standing still. */
+  async function at(ms: number, run: () => Promise<void>) {
+    mock.timers.enable({ apis: ["Date"], now: ms });
+    try { await run(); } finally { mock.timers.reset(); }
+  }
+
+  it("a cancel names its owner and takes only a pending timer, one without an end, or one that ends strictly later", () => at(end, async () => {
+    for (const [pendingOnly, statuses] of [[false, "in.(pending,active)"], [true, "in.(pending)"]] as const) {
+      const { db, seen, events } = requests(null);
+      assert.deepEqual(await cancelSession(db, SESSION_ID, USER_ID, pendingOnly), { outcome: "no_match" });
+      assert.equal(seen.length, 1, "a refused cancel is not tried again and leaves no event");
+      const { method, query, body } = seen[0]!;
+      assert.deepEqual([method, body.status, body.closed_at], ["PATCH", "cancelled", endsAt]);
+      assert.deepEqual(["id", "user_id", "status", "or"].map((k) => query.get(k)),
+        [`eq.${SESSION_ID}`, `eq.${USER_ID}`, statuses, `(status.eq.pending,timer_end_at.is.null,timer_end_at.gt.${endsAt})`]);
+      assert.deepEqual(events(), []);
+    }
+  }));
+
+  it("the scan reads a timer at its exact end, and only the worker whose write hit the row records the miss", () => at(end, async () => {
+    const row = { id: SESSION_ID, user_id: USER_ID, status: "missed", timer_end_at: endsAt, last_prompt_at: endsAt };
+    const { db, seen, events } = requests([], row, {}, null);
+    assert.ok((await findExpiredActiveSessions(db)).ok);
+    assert.deepEqual([seen[0]!.query.get("status"), seen[0]!.query.getAll("timer_end_at")], ["eq.active", ["not.is.null", `lte.${endsAt}`]]);
+    assert.equal((await markMissed(db, SESSION_ID, USER_ID)).outcome, "ok");
+    assert.equal((await markMissed(db, SESSION_ID, USER_ID)).outcome, "no_match");
+    for (const write of seen.filter((r) => r.method === "PATCH")) {
+      assert.deepEqual([write.query.get("status"), write.query.get("or")], ["eq.active", `(timer_end_at.is.null,timer_end_at.lte.${endsAt})`]);
+    }
+    assert.deepEqual(events(), ["check_in_missed"]);
+  }));
+
+  it("a missed timer gets its new end from now on, and never over what somebody else wrote meanwhile", () => at(end + 60_000, async () => {
+    const row = { id: SESSION_ID, user_id: USER_ID, status: "missed", timer_end_at: endsAt }, newEnd = new Date(end + 16 * 60_000).toISOString();
+    for (const won of [true, false]) {
+      const { db, seen, events } = requests(row, won ? { ...row, status: "active", timer_end_at: newEnd } : null);
+      assert.equal((await extendTimer(db, SESSION_ID, USER_ID, 15)).outcome, won ? "ok" : "no_match");
+      const { query, body } = seen[1]!;
+      assert.deepEqual([query.get("status"), query.get("timer_end_at"), body.status, body.timer_end_at], ["eq.missed", `eq.${endsAt}`, "active", newEnd]);
+      assert.deepEqual(events(), won ? ["timer_extended"] : []);
+    }
+  }));
 });

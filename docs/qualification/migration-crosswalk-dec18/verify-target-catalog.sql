@@ -7,7 +7,7 @@
 --
 -- The expected values come from a disposable local PostgreSQL database. The local harness
 -- artifacts/api-server/scripts/local-db/up.sh replayed the baseline and the available migrations
--- through 4501. The comparison matched on PostgreSQL 16 and 17. This includes the
+-- through 4505. The comparison matched on PostgreSQL 16 and 17. This includes the
 -- 4469 interaction pause and the 4470 approval, seating, waitlist and departure functions.
 --
 -- One expected value was NOT read from such a replay. 3982_media_visual_index.sql needs the extension
@@ -178,6 +178,8 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('trigger','public.user_location_state.note_location_off','393','last set by 4501'),
   ('column','public.user_location_state.location_off_at','393','last set by 4501'),
   ('column','public.user_location_state.position_asked_at','393','last set by 4501'),
+  ('function','public.guard_safe_return_cancellation()','393','last set by 4505'),
+  ('trigger','public.safe_return_sessions.safe_return_cancel_before_deadline','393','last set by 4505'),
   ('function','public.reviewed_trail_options(uuid, uuid, uuid, uuid, bigint)','98','last set by 4340'),
   ('function','public.reviewed_trail_option_bookings(uuid, uuid, uuid, uuid, bigint)','98','last set by 4342'),
   ('function','public.trail_review_binding_matches(uuid, jsonb, jsonb)','129','last set by 4349'),
@@ -1239,6 +1241,11 @@ WITH scope(kind, key, rows, note) AS (VALUES
   ('function','public.guard_retained_media_purge()','owner','postgres'),
   ('function','public.guard_retained_media_purge()','search_path','pg_catalog, pg_temp'),
   ('function','public.guard_retained_media_purge()','security','SECURITY INVOKER'),
+  ('function','public.guard_safe_return_cancellation()','body','4ebf84a1d3d8648c13b52982a54c2f6b6d57ebbd17aa6b3479888ea78860cb1d'),
+  ('function','public.guard_safe_return_cancellation()','form','() plpgsql volatile returns trigger'),
+  ('function','public.guard_safe_return_cancellation()','owner','postgres'),
+  ('function','public.guard_safe_return_cancellation()','search_path','pg_catalog'),
+  ('function','public.guard_safe_return_cancellation()','security','SECURITY INVOKER'),
   ('function','public.guard_withdrawn_postcard_upload()','body','ba9d54d4f27f9418f25b21c17562c57cbb1078de7f32b9e55898f0e281c32bf3'),
   ('function','public.guard_withdrawn_postcard_upload()','form','() plpgsql volatile returns trigger'),
   ('function','public.guard_withdrawn_postcard_upload()','grant to service_role','EXECUTE'),
@@ -4287,6 +4294,7 @@ END) check ()'),
   ('trigger','public.rent_buddy_bookings.rab_expire_standalone_hold','trigger','CREATE TRIGGER rab_expire_standalone_hold BEFORE UPDATE OF status ON public.rent_buddy_bookings FOR EACH ROW WHEN (((old.status = ''requested''::public.rent_buddy_booking_status) AND (new.status = ANY (ARRAY[''confirmed''::public.rent_buddy_booking_status, ''scheduled''::public.rent_buddy_booking_status])))) EXECUTE FUNCTION public.rab_expire_standalone_hold() with function 6fad6fc54fbf98b5c3757e46dfd00701a6d23f77c7c004f726860fc2ebdd9ebf, enabled'),
   ('trigger','public.rent_buddy_bookings.rab_retire_cancelled_holds','trigger','CREATE TRIGGER rab_retire_cancelled_holds AFTER UPDATE OF status ON public.rent_buddy_bookings FOR EACH ROW WHEN ((((new.status)::text = ANY (ARRAY[''declined''::text, ''cancelled''::text, ''canceled''::text])) AND (new.status IS DISTINCT FROM old.status))) EXECUTE FUNCTION public.rab_retire_cancelled_holds() with function 3e28161b49b1d5eca6b7951b2220bbc9366154f00c1395f1c8ecd253a0cb8121, enabled'),
   ('trigger','public.roam_occurrences.roam_review_changed_hosts','trigger','CREATE TRIGGER roam_review_changed_hosts BEFORE UPDATE OF cohosts ON public.roam_occurrences FOR EACH ROW EXECUTE FUNCTION public.roam_review_changed_hosts() with function 710dfbf1b2d0472be867b16d1600335253286ae21be8a3be2e26fb3c7ce89046, enabled'),
+  ('trigger','public.safe_return_sessions.safe_return_cancel_before_deadline','trigger','CREATE TRIGGER safe_return_cancel_before_deadline BEFORE UPDATE OF status ON public.safe_return_sessions FOR EACH ROW WHEN (((old.status = ''active''::text) AND (new.status = ''cancelled''::text) AND (old.timer_end_at IS NOT NULL))) EXECUTE FUNCTION public.guard_safe_return_cancellation() with function 76207ab4f9e063f88579d6700240a9e77c0eaeae77d24b5cdf2ad9410c0e0dcb, enabled'),
   ('trigger','public.shared_moment_contributions.shared_moment_contributions_open_guard','trigger','CREATE TRIGGER shared_moment_contributions_open_guard BEFORE INSERT OR UPDATE OF status, caption ON public.shared_moment_contributions FOR EACH ROW EXECUTE FUNCTION public.shared_moment_still_open() with function f1fb1518e451dacfb0ad0f413e91278168806cf057b6d36e4b4b319b7480a2a7, enabled'),
   ('trigger','public.shared_moment_memberships.shared_moment_memberships_open_guard','trigger','CREATE TRIGGER shared_moment_memberships_open_guard BEFORE INSERT OR UPDATE OF status ON public.shared_moment_memberships FOR EACH ROW EXECUTE FUNCTION public.shared_moment_still_open() with function f1fb1518e451dacfb0ad0f413e91278168806cf057b6d36e4b4b319b7480a2a7, enabled'),
   ('trigger','public.trip_members.roam_revoke_member','trigger','CREATE TRIGGER roam_revoke_member AFTER INSERT OR DELETE OR UPDATE OF trip_id, user_id, status, role, permissions ON public.trip_members FOR EACH ROW EXECUTE FUNCTION public.roam_revoke_member() with function ed646fad624552c919eee6b52736ed7ab83de1b1e02ea48dc3c48a3050f78a00, enabled'),

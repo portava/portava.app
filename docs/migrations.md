@@ -8538,3 +8538,26 @@ is not the text of 4501 any more.
 
 **Proofs.** `src/test/db/overtakenDecisions.db.test.ts` covers an older server beside the file, a second run and the
 rollback.
+
+## 4505 no cancel after the end of a Safe Return timer (January 1)
+
+`4505_safe_return_cancel_deadline.sql` refuses to cancel a running timer from its end on. The server asks for a later end
+in the UPDATE itself, but it compares with its own clock when it writes the request. A cancel that was sent in time and then
+waited for the row was still accepted after the end, and then nobody was told about the missed check-in. PostgreSQL does not
+compare again when the row itself did not change. The trigger `safe_return_cancel_before_deadline` reads the clock after
+the lock and compares it with the stored end. From the end on, no row is changed and no error is raised, so the server
+answers as for a timer that is already closed. **Needs** `safe_return_sessions` and nothing else. No file before it uses the
+trigger or its function, so it may be applied before or after the files with lower numbers.
+
+A timer that was only saved, one without an end and one with time left are cancelled as before. "I'm safe" and more time stay
+open after the end. This tree has no 4502, 4503 and 4504: those numbers are kept for proposals.
+
+**Order.** Apply the file, then release the server. Any server works beside it. Without the file, the server refuses by
+its own clock alone, with the fault from above.
+
+**Rollback.** `db/rollback/2027-01-01-4505-safe-return-cancel-deadline-rollback.sql` takes the trigger and its function away.
+Leave them in place when only the server goes back: without them the fault is there again. The script refuses without
+the receipt of exactly this file, and when the function or the trigger is another one. Rows stay as they are.
+
+**Proofs.** `src/test/db/safeReturnCancelDeadline.db.test.ts`, with a control on the schema from before, and
+`rollbackOrderGuards` (receipt).
