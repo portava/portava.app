@@ -832,9 +832,14 @@ describe('MD284 — the queue owns the upload: it survives the screen, the app a
     }
   });
 
-  it('ships OFF: the transport flag defaults false until a device run proves it', () => {
+  it('enables resumable background uploads by default and restores that default after an override', () => {
     _setTestResumableUploadFlag(null);
-    assert.equal(isResumableMediaUploadEnabled(), false);
+    assert.equal(isResumableMediaUploadEnabled(), true);
+    try {
+      _setTestResumableUploadFlag(false);
+      assert.equal(isResumableMediaUploadEnabled(), false);
+    } finally { _setTestResumableUploadFlag(null); }
+    assert.equal(isResumableMediaUploadEnabled(), true);
   });
 });
 

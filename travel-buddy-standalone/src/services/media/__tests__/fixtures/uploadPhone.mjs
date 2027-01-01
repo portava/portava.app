@@ -24,6 +24,6 @@ export function createUploadTask(url, uri, options) {
 }
 
 /** The Android foreground service. Null is a build without it. */
-export function requireOptionalNativeModule(name) { phone.services.push(name); return null; }
+export function requireOptionalNativeModule(name) { phone.services.push(name); return name === 'PortavaBackgroundUpload' ? phone.native ?? null : null; }
 
 export default {};

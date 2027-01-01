@@ -134,7 +134,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
   const [error, setError] = useState<string | null>(null);
   const uploadAttempt = useRef(0);
   const screenActive = useRef(visible);
-  // §37 background upload (uploadTransportFlag; ships OFF): the job id this
+  // §37 background upload (uploadTransportFlag): the job id this
   // composer is watching, and its queue subscription. Closing the composer
   // unsubscribes — it does NOT cancel: the queue owns the upload.
   const queuedJobRef = useRef<string | null>(null);
