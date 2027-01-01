@@ -31,7 +31,7 @@ import { Router } from "express"; import { linkPushTokenToDevice } from "../lib/
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { requireUser, sendError, safeSecretEquals } from "../lib/http.js";
-import { getGatedUser, isAccountGateRefusal, watchAccountRestriction } from "../lib/accountStateGate.js"; import { tokenExpiryMs } from "../lib/hotPathCache.js";
+import { getGatedUser, isAccountGateRefusal, watchAccountRestriction } from "../lib/accountStateGate.js"; import { tokenRunsOut } from "../lib/hotPathCache.js";
 import { bearerToken } from "../lib/deviceRevocation.js"; import { nextPushRegistrationAt, registerWithSession } from "../lib/pushSessionGate.js"; import { pushRemovalKey, removeRegistrationByKey, removalAttemptAllowed } from "../lib/pushDeviceRemoval.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
@@ -481,7 +481,7 @@ router.get('/me/notifications/stream', async (req, res) => {
     try {
       while (pending && !finished()) {
         const batch = pending;
-        pending = ''; if ((tokenExpiryMs(token) ?? Infinity) <= Date.now()) { res.end(); return; } // only this token ran out: the app comes back with a fresh one and reads what it missed
+        pending = ''; if (tokenRunsOut(token)) { res.end(); return; } // only this token runs out: the app comes back with a fresh one and reads what it missed
         const { data, error } = await getGatedUser(client, token, { freshness: "current", log: req.log });
         if (finished()) return;
         if (error || data.user?.id !== user.id) {

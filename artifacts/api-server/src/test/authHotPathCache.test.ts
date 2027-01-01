@@ -405,6 +405,28 @@ describe("verified-token cache — a hit skips the network", () => {
     });
   });
 
+  for (const [left, asked] of [[1, 0], [4, 0], [5, 0], [6, 1]] as const) {
+    it(`an open notification stream with ${left} s left on its token ${asked ? "still asks the sign-in service" : "ends the same way, before the sign-in service can call it expired"}`, async () => {
+      const { activityBus } = await import("../services/notifications/RealtimeActivityService.js");
+      await withNotificationServer(async base => {
+        const exp = inSeconds(3600), { w } = setup();
+        const reply = await fetch(base + "/me/notifications/stream", {
+          headers: reqWith(jwt({ exp, session_id: SESSION })).headers, signal: AbortSignal.timeout(5000),
+        });
+        assert.equal(reply.status, 200);
+        const reader = reply.body!.pipeThrough(new TextDecoderStream()).getReader(), before = w.authCalls;
+        advance(exp * 1000 - left * 1000 - Date.now());
+        w.auth = { name: "AuthApiError", status: 403, message: "invalid JWT: token is expired" };
+        activityBus.emit({ type: "notification.read", userId: USER, payload: { id: "withheld" } });
+        let tail = "";
+        for (let row = await reader.read(); !row.done; row = await reader.read()) tail += row.value;
+        assert.equal(w.authCalls - before, asked);
+        if (asked) assert.match(tail, /^event: access\.revoked/); else assert.equal(tail, "");
+        assert.doesNotMatch(tail, /withheld/);
+      });
+    });
+  }
+
   it("the mounted group, Trail, consent and private-session owners reject a revoked warm session before processing input", async () => {
     const { tripGroupReviews } = await import("../lib/masterRanking/groupReview.js");
     const { wholeTrailReviews, publishTrailLayout } = await import("../lib/masterRanking/wholeTrail.js");

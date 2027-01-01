@@ -183,6 +183,16 @@ export function tokenExpiryMs(token: string): number | null {
   }
 }
 
+/**
+ * Whether this token is over, or so close to it that the sign-in service may already refuse it when the question arrives.
+ * For a stream that is open: the person is still signed in, so it ends without a refusal and the app comes back with a
+ * fresh token. A token whose `exp` cannot be read is left to the sign-in service.
+ */
+export function tokenRunsOut(token: string, nowMs: number = Date.now()): boolean {
+  const end = tokenExpiryMs(token);
+  return end !== null && end - nowMs <= VERIFIED_TOKEN_EXPIRY_MARGIN_MS;
+}
+
 /** How long this token may be remembered from `nowMs`: 0 means never. */
 export function verifiedTokenTtlMs(token: string, nowMs: number = Date.now()): number {
   const expMs = tokenExpiryMs(token);

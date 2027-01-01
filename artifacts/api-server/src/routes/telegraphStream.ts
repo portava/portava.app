@@ -50,7 +50,7 @@
 
 import { Router } from "express";
 import { getServiceClient } from "../lib/supabase";
-import { requireUser, sendError, requireUserFromToken, getGatedUser, isAccountGateRefusal } from "../lib/http"; import { authServiceDidNotAnswer } from "../lib/accountStateGate.js"; import { tokenExpiryMs } from "../lib/hotPathCache.js"; import type { SupabaseClient } from "@supabase/supabase-js";
+import { requireUser, sendError, requireUserFromToken, getGatedUser, isAccountGateRefusal } from "../lib/http"; import { authServiceDidNotAnswer } from "../lib/accountStateGate.js"; import { tokenRunsOut } from "../lib/hotPathCache.js"; import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../lib/logger.js"; import { sessionIdFromAccessToken } from "../lib/deviceRevocation.js"; import { presentedDeviceId } from "../lib/preciseLocationDevice.js";
 import {
   subscribe,
@@ -585,8 +585,7 @@ export function watchStreamSession(o: {
 
 /** One question to the sign-in service and the account gate, for the watch above and for every batch of frames. */
 async function verifyStreamSession(o: { client: SupabaseClient; token: string; userId: string; log?: any }): Promise<StreamVerdict> {
-  const expiresAt = tokenExpiryMs(o.token);
-  if (expiresAt !== null && expiresAt - Date.now() <= 5_000) return "expired";
+  if (tokenRunsOut(o.token)) return "expired";
   try {
     const { data, error } = await getGatedUser(o.client, o.token, { freshness: "current", log: o.log });
     return authServiceDidNotAnswer(error) ? "unanswered" : !error && data.user?.id === o.userId ? "ok" : "refused";

@@ -2584,7 +2584,7 @@
         "travel-buddy-standalone/app/messages/[id].tsx": "4a5109c42058050ed778a7785c88900fde31c237",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "2252a0b68907e6d6209e5eb54a05e11489b0e4c8",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "67ae7e29121f1b81dba6513a276e80e22a921c4f",
-        "artifacts/api-server/src/routes/notifications.ts": "36530e0198b2c11e08d57e959ed99630e3f540ae",
+        "artifacts/api-server/src/routes/notifications.ts": "26dd9d627c69d2294e08a8a2e5105d28e6afc370",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "0b728f35f1aa82e473c2cf64d9770600f6b67aa6",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "22529c6158006d0712413b7323dda2610c7dd526",
         "artifacts/api-server/src/routes/events.ts": "16df35d83558fe20a20287c31feb59a0eefe52cd",
@@ -2711,7 +2711,7 @@
         "artifacts/api-server/src/routes/passport.ts": "41814a995b22f297156dda0364433b714083df95",
         "artifacts/api-server/src/routes/telegraphGroups.ts": "78ffe6a642334fec5888b1d5f85c78ba51c3a768",
         "artifacts/api-server/src/routes/telegraphSharedContext.ts": "5016ebf704df9be3fd968e6def8275c77804efa3",
-        "artifacts/api-server/src/routes/telegraphStream.ts": "707a3fce2be627ae29b05889329fb8261f5cc034",
+        "artifacts/api-server/src/routes/telegraphStream.ts": "e7e315c6999672dab3424a67d849e6dce9d0828b",
         "artifacts/api-server/src/routes/trips-expansion.ts": "7b85fce7cb4842b51d8801629e398c13ad2e2f5b",
         "artifacts/api-server/src/routes/trips.ts": "9c6c6ae9780c86711d1cbec345e2a2d4aca7e34d",
         "artifacts/api-server/src/scripts/checkCensusFreshness.ts": "924af73281c1459dae9c4abbef7de537400bfb1a",
@@ -3124,7 +3124,8 @@
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the scope list takes the two native draft files into Media only. No verdict or count changes.",
       "review20270101JoinRepairs": "A deleted meetup, place, post or shared object in a chat says that it was deleted. The notification stream ends without a refusal when only its token ran out, so the app reconnects; an ended session is still refused. The Buddy search tests cover its suggestion mode.",
       "review20270101StreamChecks": "telegraphStream.ts and telegraphEvents.ts were read again. Before each batch of frames the stream now asks whether the person is still signed in and allowed, and frames wait in a bounded queue for that answer. An event counts as delivered, and the sender hears so, only once it was written to a connection that passed. Event types, audiences, the resume rules and the 30 minutes are unchanged, and the lines cited stand where they stood. T178, T233 and T401 keep their letters.",
-      "review20270101RefusalWins": "accountStateGate.ts was read again. When a token is refused while an older check of the same token is still on its way, that older answer admits nobody any more. Everybody else is answered as before. No row moves."
+      "review20270101RefusalWins": "accountStateGate.ts was read again. When a token is refused while an older check of the same token is still on its way, that older answer admits nobody any more. Everybody else is answered as before. No row moves.",
+      "review20270101StreamEnd": "notifications.ts and telegraphStream.ts were read again. Both open streams now end five seconds before their token does, by the same function; the chat stream did so already. Nobody is refused and the app reconnects as before. No row moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -11618,7 +11619,7 @@
         "artifacts/api-server/src/services/layover/replay/layoverEngineSource.ts": "641e9f9c60774b367b99b5e141e71128cf1596da",
         "artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareService.ts": "29239f8d91efe142a0fee3eedbedd0dd8f04dcc7",
         "travel-buddy-standalone/src/components/layover/__tests__/layoverOverviewRead.component.test.tsx": "6d999e9d3d930156fb0d0736c092170047a68936",
-        "artifacts/api-server/src/routes/notifications.ts": "36530e0198b2c11e08d57e959ed99630e3f540ae",
+        "artifacts/api-server/src/routes/notifications.ts": "26dd9d627c69d2294e08a8a2e5105d28e6afc370",
         "artifacts/api-server/src/lib/safeReturnScheduler.ts": "c14f52f453aee1558818910f10b3e06dea8f5e7c",
         "travel-buddy-standalone/app/(tabs)/passport.tsx": "9f3a0482d1d283a2ce09f251b21838ee18aa4409",
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "de2c2cb227b0fad1cfd4116334693b9f35768558",
@@ -11965,7 +11966,8 @@
       "review20270101d8df80e3c1reason": "2027-01-01, what was sent away in Compass stays away in Discovery. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The lists and the counts now also leave out what the reader sent away for good in Compass, and say so when that list could not be read. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut, so a layover judges the places that are left. The counts still do not apply a layover, as before. NO ROW MOVES.\n\n2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut. NO ROW MOVES. 2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.\n\n2027-01-01, what was sent away is gone from the lists of trends and from the map too. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The function that reads what the reader sent away moved to lib/lastingDismissals.ts, with the same lists and the same names for what could not be read, and a list that hangs now ends after four seconds. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut. NO ROW MOVES.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
       "review20270101JoinRepairs": "The notification stream ends without a refusal when only its token ran out. The Buddy search has a suggestion mode for the city page. Two Layover tests look for the words that the page shows today. No Layover rule changes.",
-      "review20270101VisitorCenters": "TripExperienceCompiler.ts was read again. A visitor center without reviewed hours is no longer treated as always open. The type table, the defaults and the rain rule that this census cites are unchanged; the rain rule stands five lines lower."
+      "review20270101VisitorCenters": "TripExperienceCompiler.ts was read again. A visitor center without reviewed hours is no longer treated as always open. The type table, the defaults and the rain rule that this census cites are unchanged; the rain rule stands five lines lower.",
+      "review20270101StreamEnd": "notifications.ts was read again. The open notification stream ends five seconds before its token does instead of at its end, and the app reconnects as before. No notice and no Layover row changes."
     }
   ],
   "retired": [
