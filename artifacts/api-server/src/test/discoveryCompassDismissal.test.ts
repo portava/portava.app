@@ -34,7 +34,8 @@ import express from "express";
 import pino from "pino";
 import discoveryRouter, { _clearTestCacheEntry, _clearTestCompassCache, _testCacheKeys, readCompassPlace } from "../routes/discovery.js";
 import compassRouter from "../routes/compass.js";
-import { familyOf, whatWasSentAway, withoutSentAway } from "../lib/discoverySentAway.js";
+import { familyOf, rowSpot, whatWasSentAway, withoutSentAway } from "../lib/discoverySentAway.js";
+import { lastingDismissals } from "../lib/lastingDismissals.js"; import { awaitLoggerTransportReady } from "./helpers/loggerTransportReady.js";
 import { processFeedback, type FeedbackAction } from "../compass/CompassFeedbackEngine.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { _setTestClient } from "../lib/http.js";
@@ -122,7 +123,7 @@ function use(tables: Record<string, any[]> = {}): void {
 
 let server: Server;
 let base = "";
-before(async () => {
+before(async () => { await awaitLoggerTransportReady(); // one test stops the clock
   server = createServer(express()
     .use(express.json(), (req, _res, next) => { (req as any).log = pino({ level: "silent" }); next(); })
     .use(discoveryRouter).use(compassRouter));
@@ -251,6 +252,14 @@ describe("D3 — one venue under two ids", () => {
     w.tables.discovery_places!.push(communityRow("11111111-1111-4111-8111-00000000000d", { name: "OSM Taco", lat: 25.6, lng: -80.4 }));
     stored(`place:${TACO}`);
     assert.deepEqual(ids(await get(LIST)), [...without("node/71"), "db/11111111-1111-4111-8111-00000000000d"].sort());
+  });
+});
+
+describe("D3 — a row of our tables says what it is", () => {
+  it("without a position it has none, and does not stand where the map begins", () => {
+    const { lat, lng } = rowSpot("pick", { id: "x", name: "Nowhere", lat: null, lng: null });
+    assert.deepEqual([lat, lng], [null, null]);
+    assert.deepEqual(rowSpot("registry", { id: "y", name: null, latitude: "1.5", longitude: 2, primary_category: "park" }), { id: "y", kind: "registry", name: "", lat: 1.5, lng: 2, family: familyOf("park") });
   });
 });
 
@@ -697,14 +706,16 @@ describe("D11 — nothing goes that nobody sent away", () => {
     assert.deepEqual(ids(await get(LIST)), ["node/71", "node/72"]);
   });
 
-  it("how far two rows of one place can be apart: farther for a beach or a park, if nothing speaks against it", async () => {
+  it("how far two rows of one place can be apart: farther for a beach or a park, and a hotel is not its bar", async () => {
     const left = (one: string, other: string, lat: number) => withoutSentAway(
       [{ id: "node/1", kind: "map" as const, name: "Ocean Beach", lat, lng: -80.19, family: familyOf(other) }],
       new Map([[CORNER, { kinds: new Set(["pick" as const]), spots: [{ name: "ocean beach", lat: 25.77, lng: -80.19, family: familyOf(null, one) }] }]]), (row) => row).length;
     const near = 25.7706, far = 25.7725, beyond = 25.7728; // 67, 278 and 311 meters
     for (const [one, other, at, stays] of [
       ["beaches", "Beach", far, 0], ["beaches", "Beach", beyond, 1], ["", "Beach", far, 0], ["beaches", "", far, 0],
-      ["food", "Beach", far, 1], ["beaches", "Cafe", far, 1], ["park", "Beach", far, 1], ["", "", far, 1], ["food", "Cafe", far, 1], ["food", "Beach", near, 0],
+      ["food", "Beach", far, 1], ["beaches", "Cafe", far, 1], ["park", "Beach", far, 1], ["", "", far, 1], ["food", "Cafe", far, 1], ["", "Beach", near, 0],
+      ["hotel", "Bar", near, 1], ["food", "Hotel", near, 1], ["Cafe", "hostel", near, 1],
+      ["food", "Beach", near, 0], ["beaches", "beach_resort", near, 0], ["beaches", "Restaurant", near, 0], ["food", "marketplace", near, 0], ["nightlife", "Restaurant", near, 0], ["hotel", "", near, 0], ["hostel", "Hotel", near, 0],
     ] as const) assert.equal(left(one, other, at), stays, `${one || "?"} and ${other || "?"} at ${at}`);
     mapData = [{ id: 78, name: "Bayfront Park", amenity: "park", lat: 25.7718, lon: -80.19 }] as any;
     picks(communityRow(CORNER, { name: "Bayfront Park", category: "places", primary_category: "places" }));
@@ -857,6 +868,21 @@ describe("D12 — the place page, a sign-in that cannot be checked, and what it 
     assert.ok(reads > once, "the next one asks anew");
     t.mock.timers.tick(4_000);
     await again;
+  });
+
+  it("a list of dismissals that hangs is a list that could not be read, after four seconds", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    for (const hanging of ["rank_events", "compass_user_preferences"]) {
+      const db = { from: (table: string) => {
+        const answer = (): Promise<any> => (table === hanging ? new Promise(() => {}) : Promise.resolve({ data: table === "rank_events" ? [] : null, error: null }));
+        const query: any = { select: () => query, eq: () => query, order: () => query, limit: answer, maybeSingle: answer };
+        return query;
+      } };
+      const asked = lastingDismissals(db, "somebody");
+      await new Promise(setImmediate);
+      t.mock.timers.tick(4_000);
+      assert.deepEqual((await asked).unread, [hanging]);
+    }
   });
 
   it("what was found is kept for four minutes, and for a hundred lists", async () => {

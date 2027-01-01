@@ -43,7 +43,7 @@ jest.mock('../../services/apiToken.ts', () => ({ freshToken: () => mockFreshToke
 import { livePulseViewKey, publishView } from '../../services/pendingVisibleEvidence.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { useRankOutcome, fireRankOutcome } from '../useRankOutcome.ts';
-import { onDiscoveryScopeChange, _resetDiscoveryViewerScopeForTests } from '../../services/discoveryViewerScope.ts';
+import { onDiscoveryScopeChange, _resetDiscoveryViewerScopeForTests } from '../../services/discoveryViewerScope.ts'; import { mapCache } from '../../features/map/cache/mapCache.ts'; import { placeObject } from '../../__fixtures__/mapEntities.ts';
 
 /** The server's validator for `client_event_id` (routes/rankEvents.ts, directEventSchema): a UUID. */
 const SERVER_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -154,6 +154,18 @@ describe('"Not interested" — the key survives a failure and is cleared by a su
     await act(async () => { await result.current.reportDismiss('node/9'); });
     expect(keyOf(2)).toMatch(SERVER_KEY);
     expect(keyOf(2)).not.toBe(keyOf(0));
+  });
+
+  it('C4b. an accepted dismissal takes the stored map of this account with it, a refused one does not', async () => {
+    const store = (scope: string) => mapCache.write('place_intel', scope, [placeObject({ id: 'place:1', kind: 'place', title: 'Blue' })]);
+    const isStored = async (scope: string) => (await mapCache.read('place_intel', scope)) !== null;
+    await store('account:viewer-a|here'); await store('account:viewer-b|here');
+    serverAnswers({ ok: false, status: 500 }, { ok: true, status: 200 });
+    const { result } = await renderHook(() => useRankOutcome({ surface: 'discovery' }));
+    await act(async () => { await result.current.reportDismiss('db/1'); });
+    expect(await isStored('account:viewer-a|here')).toBe(true);
+    await act(async () => { await result.current.reportDismiss('db/1'); });
+    expect([await isStored('account:viewer-a|here'), await isStored('account:viewer-b|here')]).toEqual([false, true]);
   });
 
   it('C5. a success clears the pending key: two accepted dismissals carry two keys', async () => {

@@ -1,6 +1,8 @@
 /**
  * What the choices on the Compass Preferences page leave of the map's
  * SUGGESTED pins: gems, events, buddies and places somebody did not ask for.
+ * Of the places, those they sent away for good are left out as well
+ * (lib/lastingDismissals.ts).
  *
  * Not suggested, and never filtered here: what is their own (saved, joined, in
  * one of their plans, added by them), what they opened by link or picked in the
@@ -14,6 +16,8 @@
  * Choices that cannot be read, also not a second time: the closed ones hold for
  * the suggested pins, and `readable` is false. The map stays: venues that are
  * no bar or club, their own things, trips and people do not depend on it.
+ * What was sent away and cannot be read: the places are served with it, and
+ * `dismissalsRead` is false. No other layer depends on that.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CLOSED_CHOICES, readCompassChoices, type CompassChoices } from "./compassChoices.js";
@@ -21,7 +25,11 @@ import { keepRecommendations, recommendedBuddy, recommendedEvent, recommendedGem
 import { loadViewerTripScope } from "./mapProjectionTripRead.js";
 import { planItemAccessFor } from "../server/trips/privateAnchorShares.js";
 import { planItemVisibility } from "../domain/trips/policies/privateAnchorAccess.js";
+import { rowSpot, rowsSentAway } from "./discoverySentAway.js";
+import { lastingDismissals, type LastingDismissals } from "./lastingDismissals.js";
 import { logger } from "./logger.js";
+
+interface RegistryRow { id: string; name?: unknown; primary_category?: unknown; latitude?: unknown; longitude?: unknown }
 
 export interface MapSuggestions {
   readable: boolean;
@@ -30,7 +38,11 @@ export interface MapSuggestions {
   gems: <T extends { gem: any }>(rows: T[]) => Promise<T[]>;
   events: (rows: any[]) => Promise<any[]>;
   buddies: <T extends { id?: unknown; userId?: unknown; categories?: unknown }>(pins: T[]) => Promise<T[]>;
-  places: <T extends { id: string; name?: unknown; primary_category?: unknown }>(rows: T[]) => Promise<T[]>;
+  places: <T extends RegistryRow>(rows: T[]) => Promise<T[]>;
+  /** Rows of the registry without the places they sent away. `places` does this too. */
+  notSentAway: <T extends RegistryRow>(rows: T[]) => Promise<T[]>;
+  /** False once rows were served although what they sent away could not be read. */
+  dismissalsRead: () => Promise<boolean>;
 }
 
 const OWN_ROWS = 1_000;
@@ -92,15 +104,27 @@ export async function mapSuggestionsFor(db: SupabaseClient, viewerId: string, qu
   if (!read.ok) logger.warn({ viewerId }, "map suggestions: the choices could not be read, using the closed ones");
   const choices: CompassChoices = withoutHiding(read.ok ? read.choices : CLOSED_CHOICES, listed(query.category, 5));
   const asked = new Set(listed(query.show, 20).map(bareId));
-  let theirs: Promise<Set<string>> | null = null;
+  let theirs: Promise<Set<string>> | null = null, dismissed: Promise<LastingDismissals> | null = null;
+
+  /** The rows without those that would go, unless they are no suggestion: saved, planned or asked for, under any of their ids. */
+  async function orTheirs<T>(rows: T[], going: ReadonlyMap<T, readonly unknown[]>): Promise<T[]> {
+    if (going.size === 0) return rows;
+    const ids = new Set([...going.values()].flat().map(bareId));
+    const [saved, planned] = await Promise.all([(theirs ??= idsOfTheirs(db, viewerId).catch(none)), idsInTheirPlans(db, viewerId, ids).catch(none)]);
+    return rows.filter((row) => going.get(row)?.some((id) => [asked, saved, planned].some((own) => own.has(bareId(id)))) ?? true);
+  }
 
   async function keep<T>(rows: T[], idOf: (row: T) => unknown, describe: (row: T) => ReturnType<typeof recommendedEvent>): Promise<T[]> {
     if (removesNothing(choices) || rows.length === 0) return rows;
     const kept = new Set(await keepRecommendations(db, viewerId, rows, (row) => ({ ...describe(row), theirs: asked.has(bareId(idOf(row))) }), { choices }));
-    const gone = new Set(rows.filter((row) => !kept.has(row)).map((row) => bareId(idOf(row))));
-    if (gone.size === 0) return rows;
-    const [saved, planned] = await Promise.all([(theirs ??= idsOfTheirs(db, viewerId).catch(none)), idsInTheirPlans(db, viewerId, gone).catch(none)]);
-    return rows.filter((row) => kept.has(row) || saved.has(bareId(idOf(row))) || planned.has(bareId(idOf(row))));
+    return orTheirs(rows, new Map(rows.filter((row) => !kept.has(row)).map((row) => [row, [idOf(row)]])));
+  }
+
+  async function notSentAway<T extends RegistryRow>(rows: T[]): Promise<T[]> {
+    if (rows.length === 0) return rows;
+    const { sentAway } = await (dismissed ??= lastingDismissals(db, viewerId));
+    const going = rowsSentAway(rows, sentAway, (row) => rowSpot("registry", row));
+    return orTheirs(rows, new Map([...going].map(([at, ids]) => [rows[at]!, [rows[at]!.id, ...ids]])));
   }
 
   return {
@@ -109,6 +133,8 @@ export async function mapSuggestionsFor(db: SupabaseClient, viewerId: string, qu
     gems: (rows) => keep(rows, (row) => row.gem?.id, (row) => recommendedGem(row.gem ?? {})),
     events: (rows) => keep(rows, (row) => row.id, recommendedEvent),
     buddies: (pins) => keep(pins, (pin) => pin.id, (pin) => recommendedBuddy({ user_id: pin.userId, categories: pin.categories })),
-    places: (rows) => keep(rows, (row) => row.id, (row) => ({ kind: "place", title: row.name, labels: [row.primary_category] })),
+    places: async (rows) => keep(await notSentAway(rows), (row) => row.id, (row) => ({ kind: "place", title: row.name, labels: [row.primary_category] })),
+    notSentAway,
+    dismissalsRead: async () => !(await dismissed)?.unread.length,
   };
 }

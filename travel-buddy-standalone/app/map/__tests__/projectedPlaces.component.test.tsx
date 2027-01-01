@@ -113,7 +113,15 @@ jest.mock('../../../src/services/passportStamps', () => ({
 }));
 // NOTE: intentional stubs — UI chrome that imports Reanimated.
 jest.mock('../../../src/components/map/MapTopControls', () => ({ MapTopControls: () => null }));
-jest.mock('../../../src/components/map/AskCompassBar', () => ({ AskCompassBar: () => null }));
+jest.mock('../../../src/components/map/AskCompassBar', () => {
+  const bar: { onResults?: (entities: unknown[], query: string) => void } = {};
+  return { __bar: bar, AskCompassBar: ({ onResults }: typeof bar) => { bar.onResults = onResults; return null; } };
+});
+// The search is there only while its switch is on. Every other switch is off, as without this.
+jest.mock('../../../src/context/FeatureFlagsContext', () => ({
+  ...jest.requireActual('../../../src/context/FeatureFlagsContext'),
+  useFeatureFlags: () => ({ isEnabled: (flag: string) => flag === 'map_search_enabled', flags: { map_search_enabled: true }, loading: false, refreshFlags: jest.fn() }),
+}));
 // NOTE: intentional stub — passport mode is off.
 jest.mock('../../../src/lib/countryCentroids', () => ({ COUNTRY_CENTROIDS: {} }));
 
@@ -224,10 +232,12 @@ type HookAnswer = {
   source: 'gateway' | 'legacy';
   stage: 'cached_geography' | 'canonical' | 'live_state';
   objects?: ReturnType<typeof placeObject>[];
+  /** The gateway served places without claiming that they are all there is to say. */
+  placesUnread?: boolean;
 };
 
 /** Make the hook answer with a fixed envelope, recording what it was asked. */
-function hookAnswers({ source, stage, objects = [] }: HookAnswer) {
+function hookAnswers({ source, stage, objects = [], placesUnread = false }: HookAnswer) {
   mockUseMapEntities.mockImplementation(() => ({
     entities: mapObjectsToEntities(objects),
     objects,
@@ -238,7 +248,7 @@ function hookAnswers({ source, stage, objects = [] }: HookAnswer) {
     source,
     stage,
     staleness: null,
-    unreadLayers: [],
+    unreadLayers: [], placesUnread,
   }));
 }
 
@@ -294,6 +304,33 @@ describe('projected places (source === gateway)', () => {
     expect(screen.getByTestId('map-legacy-place-ids').props.children).toBe('');
     // Without it the line at the bottom said "0 places" beside the pin of one.
     expect(screen.getByTestId('map-projected-places').props.children).toBe(1);
+  });
+
+  it('places that the gateway did not read whole: they are drawn and the map says so, like on the older path', async () => {
+    hookAnswers({ source: 'gateway', stage: 'live_state', objects: [placeObject()], placesUnread: true });
+    await mount();
+    expect(await screen.findByTestId('map-places-partial')).toBeTruthy();
+    expect(screen.getByTestId('map-projected-places').props.children).toBe(1);
+  });
+
+  it('CONTROL: nor while a search is on the map: it says what it found itself', async () => {
+    hookAnswers({ source: 'gateway', stage: 'live_state', objects: [placeObject()], placesUnread: true });
+    await mount();
+    await act(async () => { jest.requireMock('../../../src/components/map/AskCompassBar').__bar.onResults(mapObjectsToEntities([placeObject({ id: 'place:found' })]), 'coffee'); });
+    expect(screen.getByTestId('map-projected-places').props.children).toBe(1);
+    expect(screen.queryByTestId('map-places-partial')).toBeNull();
+  });
+
+  it('CONTROL: no such line for places that were read whole', async () => {
+    hookAnswers({ source: 'gateway', stage: 'live_state', objects: [placeObject()] });
+    await mount();
+    expect(screen.queryByTestId('map-places-partial')).toBeNull();
+  });
+
+  it('CONTROL: nor where no place is drawn: the line at the bottom says that they did not load', async () => {
+    hookAnswers({ source: 'gateway', stage: 'live_state', placesUnread: true });
+    await mount();
+    expect(screen.queryByTestId('map-places-partial')).toBeNull();
   });
 
   it('a tap on the projected place opens the §8 Live Place sheet and arms the §25 rail', async () => {
@@ -452,7 +489,7 @@ describe('legacy places — a refusal is not a zero-results map', () => {
       expect(screen.getByTestId('map-legacy-place-ids').props.children).toBe('db/legacy-1');
     });
     expect(await screen.findByTestId('map-places-partial')).toBeTruthy();
-    expect(screen.getByText('Some places couldn’t be loaded just now, so this list may be incomplete.')).toBeTruthy();
+    expect(screen.getByText('Some places couldn’t be loaded just now, so this map may be incomplete.')).toBeTruthy();
   });
 
   it('§80 CONTROL: a complete answer states no incomplete line', async () => {

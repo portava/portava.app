@@ -2628,7 +2628,7 @@ function FullScreenMapScreenInner() {
   // Below open cards, and on a small phone, the bar is only its text field: with everything there would be no map left between them and the header.
   const barCompact = (previewDetent !== 'collapsed' || windowHeight < 700) && !asking;
   // The lines below the controls: how many stand there before the one about what was not read, which is only away while another hour is chosen.
-  const placesAreFew = legacyPlacesActive && placesPartial && places.length > 0 && !choosing;
+  const placesAreFew = !choosing && (legacyPlacesActive ? placesPartial && places.length > 0 : projectedPlacesActive && !!placesUnread && !atTemporalOffset && compassOverrideEntities === null && shownEntities.some(isProjectedPlaceEntity));
   const modeRung = Number(showCityLocationBanner) + Number(placesAreFew), noticesAbove = modeRung + Number(mode === 'passport' || mode === 'circle');
   const mapUnread = !choosing && (!!entitiesError || !!unreadLayers?.length || layoverPins.unread); const readMapAgain = () => { if (layoverPins.unread) void layoverPins.refresh(); if (entitiesError || unreadLayers?.length) refreshEntities(); };
   // What the open cards are told of it. While they have nothing else to show and nothing at all was read, the card says it with its own button, and the notice above would only say it again.
@@ -2776,7 +2776,7 @@ function FullScreenMapScreenInner() {
           </Text>
         </View>
       ) : null}
-      {placesAreFew ? (<View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + (showCityLocationBanner ? noticeRung : 0) }]} pointerEvents="none" testID="map-places-partial"><AlertTriangle size={17} color={mapInk.accent} strokeWidth={2.3} /><Text style={s.cityBannerText} numberOfLines={2} maxFontSizeMultiplier={maxTextScale.control}>{listPartialNotice('places')}</Text></View>) : null}{area.notFound ? (<View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + noticeRung * (noticesAbove + unreadRung) }]} pointerEvents="none" testID="map-city-not-found" accessibilityLiveRegion="polite"><AlertTriangle size={17} color={mapInk.accent} strokeWidth={2.3} /><Text style={s.cityBannerText} numberOfLines={2} maxFontSizeMultiplier={maxTextScale.control}>{area.notFound}</Text></View>) : null}
+      {placesAreFew ? (<View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + (showCityLocationBanner ? noticeRung : 0) }]} pointerEvents="none" testID="map-places-partial"><AlertTriangle size={17} color={mapInk.accent} strokeWidth={2.3} /><Text style={s.cityBannerText} numberOfLines={2} maxFontSizeMultiplier={maxTextScale.control}>{listPartialNotice('places', 'map')}</Text></View>) : null}{area.notFound ? (<View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + noticeRung * (noticesAbove + unreadRung) }]} pointerEvents="none" testID="map-city-not-found" accessibilityLiveRegion="polite"><AlertTriangle size={17} color={mapInk.accent} strokeWidth={2.3} /><Text style={s.cityBannerText} numberOfLines={2} maxFontSizeMultiplier={maxTextScale.control}>{area.notFound}</Text></View>) : null}
       {/* Passport mode banner */}
       {mode === 'passport' ? (
         <View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + modeRung * noticeRung }]} pointerEvents="none">

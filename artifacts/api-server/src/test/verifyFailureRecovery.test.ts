@@ -109,7 +109,7 @@ import express from "express";
 
 import { _setTestClient } from "../lib/http.js"; import { _resetRateLimit } from "../lib/rateLimit.js";
 import telegraphVoiceRouter from "../routes/telegraphVoice.js";
-import { loadDismissedPlaceIds, DISMISSED_MAX_IDS } from "../lib/discoveryDismissed.js";
+import { loadDismissedPlaceIds, DISMISSED_MAX_IDS } from "../lib/discoveryDismissed.js"; import { lastingDismissals } from "../lib/lastingDismissals.js";
 import { isKillSwitchEngaged, isFlagEnabled } from "../lib/featureFlags.js";
 import { guardUploadRequest } from "../lib/mediaPipeline.js";
 import * as threadWrite from "../lib/telegraphThreadWrite.js";
@@ -343,24 +343,18 @@ describe('A. discoveryDismissed — a missing client is "we could not read", not
     assert.equal(got.degraded, true, "the catch must report, not absorb");
   });
 
-  it("A6. the route hands getServiceClient() straight to the reader, so A1 is what it serves", () => {
+  it("A6. the route hands getServiceClient() straight to the reader, so A1 is what it serves", async () => {
     // Named as the weaker assertion it is: this reads the funnel out of source
     // rather than driving the four serve paths. It is here because the reader's
     // answer for a null client is only interesting if the route can actually
-    // pass one, and `dismissGatedPlaces` is the single place it could.
+    // pass one: a `?? client` in either place would hide A1.
     const src = readFileSync(resolve(SRC_DIR, "routes/discovery.ts"), "utf8");
-    assert.match(
-      src,
-      /loadDismissedPlaceIds\(\s*getServiceClient\(\)\s*,/,
-      "dismissGatedPlaces must pass the service client through unguarded — a `?? client` here would hide A1",
-    );
-    // The degradation has to reach the envelope, or reporting it in the reader
-    // changes nothing a caller can see.
-    assert.match(
-      src,
-      /dismissed\.degraded[\s\S]{0,120}DISCOVERY_DISMISSED_SOURCE/,
-      "a degraded dismissal read must append to failedSources",
-    );
+    assert.match(src, /loadDismissedPlaceIds\(\s*getServiceClient\(\)\s*,/, "withoutDismissed's caller");
+    assert.match(src, /return everythingSentAway\(getServiceClient\(\), userId\);/, "lastingDismissals");
+    // The degradation has to be named, or reporting it in the reader changes
+    // nothing a caller can see: `unread` is what goes on `failedSources`.
+    assert.deepEqual((await lastingDismissals(makeClient({ errorTable: "rank_events" }) as any, ALICE)).unread, ["rank_events"]);
+    assert.ok((await lastingDismissals(null, ALICE)).unread.includes("rank_events"), "no client");
   });
 });
 
