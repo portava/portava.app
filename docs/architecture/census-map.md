@@ -3689,7 +3689,7 @@ Nothing was run on a device or in production for this review.
 
 The Buddy map read includes the end time alongside the immediate availability switch. A consumer that needs current availability must account for both. Reading that field supplies no new position or permission to display a person. See `artifacts/api-server/src/lib/buddyMapRead.ts:82#available_now_until`.
 
-Category counts can arrive separately while a search is current. The callback reports valid totals, including zero. It supplies no marker coordinates and changes no map layer or location policy. See `travel-buddy-standalone/src/services/discovery.ts:960#if (wanted()) onCount`.
+Category counts can arrive separately while a search is current. The callback reports valid totals, including the zero of a complete answer (corrected 2026-12-31: a zero from a partial answer is not reported any more). It supplies no marker coordinates and changes no map layer or location policy. See `travel-buddy-standalone/src/services/discovery.ts:960#if (wanted()) onCount`.
 
 ## Review of the changed files (2026-12-31): SIX ROWS MOVE — M12, M24, M34, M40, M41 and M42 `C` → `W`
 

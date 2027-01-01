@@ -5,16 +5,15 @@
   "blockerEvidence": "docs/verification/discovery-completion-20261015.md",
   "total": 188,
   "byVerdict": {
-    "C": 116,
-    "W": 70,
+    "C": 117,
+    "W": 69,
     "N": 2
   },
   "openByBlocker": {
     "PRODUCTION_ROLLOUT": 48,
     "OBSERVATION_WINDOW": 3,
     "OWNER_APPROVAL": 18,
-    "RUNTIME_EVIDENCE": 2,
-    "CODE": 1
+    "RUNTIME_EVIDENCE": 2
   },
   "rows": [
     {
@@ -1141,9 +1140,9 @@
     },
     {
       "id": "DV-83",
-      "verdict": "W",
-      "line": 18203,
-      "blocker": "CODE"
+      "verdict": "C",
+      "line": 18231,
+      "blocker": "NONE"
     }
   ]
 }
