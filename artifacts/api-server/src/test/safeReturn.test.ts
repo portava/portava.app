@@ -1416,6 +1416,7 @@ describe("Safe Return: the conditions of a cancel, a miss and an extension trave
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
       global: { fetch: async (input, init) => {
         const url = new URL(String(input)), answer = answers.shift();
+        assert.equal(url.origin, "http://127.0.0.1:9", "nothing leaves this test");
         seen.push({ method: init!.method!, table: url.pathname.split("/").at(-1)!, query: url.searchParams, body: init?.body ? JSON.parse(String(init.body)) : null });
         return answer === null ? Response.json({ code: "PGRST116", details: "The result contains 0 rows" }, { status: 406 }) : Response.json(answer ?? {});
       } },

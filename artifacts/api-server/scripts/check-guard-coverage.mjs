@@ -1733,6 +1733,7 @@ const EXEMPT = [
   // invokes them directly; but the exemption does not rest on that — they
   // CANNOT DIAL ANYTHING while the injected fetch is the client's only transport.
   ...[
+    ['src/test/safeReturn.test.ts', 'safeReturn.test.ts:1415 — createClient("http://127.0.0.1:9", "unused"), injected fetch asserts the loopback origin and answers in memory'],
     ['src/test/compassSocialTripRosterConsumer.test.ts', 'compassSocialTripRosterConsumer.test.ts:57 — createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts GET and the loopback origin and answers in memory'],
     ['src/test/compassTripRosterConsumer.test.ts', 'compassTripRosterConsumer.test.ts:57 — createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts GET, records the URL and answers in memory'],
     ['src/test/compassTripSavedIdeasConsumer.test.ts', 'compassTripSavedIdeasConsumer.test.ts:56 — createClient("http://127.0.0.1:9", "dummy"), injected fetch records any non-loopback or non-GET request as unexpected and answers in memory'],
