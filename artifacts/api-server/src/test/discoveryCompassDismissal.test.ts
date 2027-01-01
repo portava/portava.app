@@ -28,6 +28,7 @@
  *      node --import tsx/esm --test src/test/discoveryCompassDismissal.test.ts
  */
 import { describe, it, before, after, beforeEach } from "node:test";
+import { awaitLoggerTransportReady } from "./helpers/loggerTransportReady.js";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import express from "express";
@@ -123,6 +124,7 @@ function use(tables: Record<string, any[]> = {}): void {
 let server: Server;
 let base = "";
 before(async () => {
+  await awaitLoggerTransportReady();
   server = createServer(express()
     .use(express.json(), (req, _res, next) => { (req as any).log = pino({ level: "silent" }); next(); })
     .use(discoveryRouter).use(compassRouter));
