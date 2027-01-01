@@ -13,7 +13,9 @@
  *   B8  the same place from either source is the same row, except for its credit
  *   B9  an empty or failing backup changes nothing
  *   B10 an answer of Overpass, an empty one too, is never replaced
- *   B11 the order of listed hours: only where nobody asked for another one, and never as "open now"
+ *   B11 listed hours first: only among places of the map, and only where nobody asked for another order
+ *   B12 a pick keeps the place that the ranking gave it
+ *   B13 a place of the copy from 19 December lists no hours and is neither open nor closed now
  *
  * Nothing here reaches the network: the stand-in below refuses every other address.
  *
@@ -242,22 +244,62 @@ it("B10 an answer of Overpass, an empty one too, is never replaced", async () =>
   assert.deepEqual(asked, ["overpass-api.de"]);
 });
 
-it("B11 listed hours come first where nobody asked for another order, and never say \"open now\"", async () => {
-  const near = { lat: 51.5102554, lon: -0.1308179 };
+it("B11 places of the map with listed hours come first where nobody asked for another order", async () => {
   overpass = [
     { id: 61, name: "No Hours", lat: 51.51, lon: -0.13 },
     { id: 62, name: "Own Hours", lat: 51.515, lon: -0.13, tags: { opening_hours: "Mo-Su 08:00-20:00" } },
-    // In the dated copy, with hours there and under this name.
-    { id: 5060805697, name: "McDonald's", ...near },
-    { id: 5060805697 + 1, name: "Also None", lat: 51.5101, lon: -0.1301 },
+    // The copy of 19 December has hours for this one. The map has none today.
+    { id: 5060805697, name: "McDonald's", lat: 51.5102554, lon: -0.1308179 },
   ];
   const London = "/discovery?destination=London&lat=51.51&lng=-0.13&radiusKm=10&category=food";
   const body = await get(London);
-  const hours = Object.fromEntries(body.places.map((p: any) => [p.name, p.openingHours]));
-  assert.deepEqual(hours, { "McDonald's": "Mo-Su 05:00-02:45", "Own Hours": "Mo-Su 08:00-20:00", "No Hours": null, "Also None": null });
-  assert.deepEqual(names(body).slice(0, 2).sort(), ["McDonald's", "Own Hours"]);
-  assert.equal(body.places.find((p: any) => p.name === "McDonald's").isOpenNow, null, "a listing from the copy is no live check");
+  assert.equal(names(body)[0], "Own Hours");
+  assert.deepEqual(Object.fromEntries(body.places.map((p: any) => [p.name, p.openingHours])),
+    { "Own Hours": "Mo-Su 08:00-20:00", "No Hours": null, "McDonald's": null }, "no hours of another day are added");
   const nearest = await get(`${London}&sortBy=nearest&userLat=51.51&userLng=-0.13`);
   assert.equal(names(nearest)[0], "No Hours", "the order somebody asked for stays");
-  assert.ok(!names(await get(`${London}&openNow=1`)).includes("McDonald's"));
+});
+
+// The expected places are those of the same request without the order of listed hours.
+for (const [who, headers, spot] of [["signed in", { authorization: `Bearer ${TOKEN}` }, 0], ["signed out", {}, 4]] as const) {
+  for (const listed of ["all", "every second one", "none"]) {
+    it(`B12 ${who}, hours listed for ${listed} of the map places: a traveller's pick keeps its rank`, async () => {
+      overpass = Array.from({ length: 40 }, (_, i) => ({
+        id: 101 + i, name: `Cafe ${i}`, lat: LAT + 0.0005 * i, lon: LNG,
+        tags: listed === "all" || (listed !== "none" && i % 2) ? { opening_hours: "Mo-Su 08:00-20:00" } : undefined,
+      }));
+      world({ discovery_places: [communityRow("11111111-1111-4111-8111-000000000001", { name: "Traveller Pick", city: "Taipei", lat: LAT, lng: LNG })] });
+      const body = await (await realFetch(`http://127.0.0.1:${port}${PAGE}`, { headers })).json() as any;
+      assert.equal(names(body).indexOf("Traveller Pick"), spot);
+      assert.equal(body.total, 41);
+      const hours = body.places.filter((p: any) => p.name !== "Traveller Pick").map((p: any) => !!p.openingHours);
+      assert.deepEqual(hours, [...hours].sort((a, b) => Number(b) - Number(a)), "the map places with hours are first among themselves");
+      assert.equal(hours[0], listed !== "none");
+    });
+  }
+}
+
+it("B13 a place of the copy from 19 December lists no hours and is neither open nor closed now", async () => {
+  Date.now = () => Date.parse("2027-01-04T04:00:00Z"); // noon in Bali
+  const Ubud = "/discovery?destination=Ubud&lat=-8.190544&lng=115.1843464&radiusKm=5&category=food", clear = () => _clearTestCacheEntry("ubud:food:5:at(-8.19,115.18)");
+  clear(); overpass = [{ id: 71, name: "Open At Noon", lat: -8.19, lon: 115.18, tags: { opening_hours: "Mo-Su 08:00-20:00" } }];
+  assert.equal((await get(Ubud)).places[0].isOpenNow, true, "CONTROL: hours of the map of today are read against the clock");
+  clear(); overpass = backup = "fails";
+  const body = await get(Ubud);
+  assert.ok(body.places.length > 5 && body.places.every((p: any) => p.attribution === `${CREDIT} · 2026-12-19`), "the copy answered");
+  assert.deepEqual([...new Set(body.places.flatMap((p: any) => [p.isOpenNow, p.openingHours]))], [null]);
+  assert.deepEqual((await get(`${Ubud}&openNow=1`)).places, [], "nothing of it is offered as open now");
+  clear();
+});
+
+it("B13 a page that an earlier release stored with hours of the copy does not claim them either", async () => {
+  Date.now = () => Date.parse("2027-01-04T04:00:00Z"); // noon in Taipei
+  const row = { id: "node/31", name: "Stored Cafe", category: "food", type: "cafe", lat: LAT, lng: LNG, tags: [], openingHours: "Mo-Su 08:00-20:00", isOpenNow: true, rating: null };
+  const at = Date.now(), seen = async (attribution?: string) => {
+    _clearTestCacheEntry(KEY);
+    world({ discovery_cache: [{ cache_key: KEY, places: [{ ...row, attribution }], cached_at: new Date(at).toISOString(), expires_at: new Date(at + 3_600_000).toISOString() }] });
+    return (await get(PAGE)).places.map((p: any) => [p.name, p.openingHours, p.isOpenNow]);
+  };
+  assert.deepEqual(await seen(), [["Stored Cafe", "Mo-Su 08:00-20:00", true]], "CONTROL: a stored answer of Overpass");
+  assert.deepEqual(await seen(`${CREDIT} · 2026-12-19`), [["Stored Cafe", null, null]]);
 });

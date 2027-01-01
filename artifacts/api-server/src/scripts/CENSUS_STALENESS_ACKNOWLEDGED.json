@@ -193,7 +193,7 @@
         "travel-buddy-standalone/src/features/passport/JourneysScreen.tsx": "333c3a6594cb0821c5233cdd4c3b42022454579a",
         "travel-buddy-standalone/src/features/passport/__tests__/JourneysScreen.component.test.tsx": "001005a80507063cf8d1ac5889b894bf0ba5dcca",
         "artifacts/api-server/src/routes/compass.ts": "16a7b9c0ff12931f2982158e5195482c54812918",
-        "artifacts/api-server/src/routes/discovery.ts": "06e300c01f5b0826f8007c1ab2f27ae9029b7bfd",
+        "artifacts/api-server/src/routes/discovery.ts": "1cf92759f71917c86ec0fb1e10de53cdfdfaab82",
         "travel-buddy-standalone/app/passport/country/[country].tsx": "b4f3505bdaec950dd264fcc31bc262938521c1f6",
         "artifacts/api-server/src/migrations/4076_place_contributor_stamp_tiers.sql": "d47809bc8486186b4e3b10718995faaac436e09e",
         "artifacts/api-server/src/test/passportStampTypeVocabulary.test.ts": "f6b97dbdbe6f12fd067c9c33fd488e45ed352162",
@@ -376,7 +376,8 @@
       "review20270101OwnerAnswerDeposit": "2027-01-01: no new offer and no new package of a Buddy asks for a deposit (owner decision 2026-10-04). In rentABuddy.ts one line changed: a new package names its deposit as none instead of taking the 20 percent that the column starts with. No read and no rule of a booking changed. NO ROW MOVES.",
       "review20270101Device323": "Row 323: routes/safeReturn.ts asks a second time before it sends the small profile of a contact and forbids storing it; PassportConsumerAccess.ts counts open sessions only and refuses a contact whose account is restricted. The fields of the safety variant are unchanged. NO ROW MOVES.",
       "review20270101PlaceBackup": "The backup for places reads no profile and builds no identity. P169 and the Headline rest on how Discovery builds an identity from a profile; that code is unchanged and on the same lines.",
-      "review20270101SharedStampPicture": "The picture of a stamp behind a shared link drew the personal design, with the neighborhood, for a passport that is closed while the profile is public. It follows the rule of the stamp lists now. The rows cite other routes of the file, on the same lines. No row moves."
+      "review20270101SharedStampPicture": "The picture of a stamp behind a shared link drew the personal design, with the neighborhood, for a passport that is closed while the profile is public. It follows the rule of the stamp lists now. The rows cite other routes of the file, on the same lines. No row moves.",
+      "review20270101BackupHours": "Only the hours of backup rows and the order of food places changed in Discovery. How it builds an identity from a profile is unchanged. No row moves."
     },
     {
       "review20261222BookingFinance": "Registers accounting, refund and administrator decision tests. Discovery behavior is unchanged.",
@@ -1190,7 +1191,7 @@
         "artifacts/api-server/package.json": "34968f16a6c2b1bb05756e8fa6e55c93fd56a749",
         "travel-buddy-standalone/app/search.tsx": "67fd2cbace9e0f233fa810f63581016abc123148",
         "artifacts/api-server/src/routes/compass.ts": "16a7b9c0ff12931f2982158e5195482c54812918",
-        "artifacts/api-server/src/routes/discovery.ts": "06e300c01f5b0826f8007c1ab2f27ae9029b7bfd",
+        "artifacts/api-server/src/routes/discovery.ts": "1cf92759f71917c86ec0fb1e10de53cdfdfaab82",
         "travel-buddy-standalone/app/(tabs)/discovery.tsx": "ccca64e5ebeb854fb17ce51607316e2bee58d9ab",
         "travel-buddy-standalone/src/components/DiscoveryCardMessage.tsx": "63341d95e96e160bf3e9c374b6fc459a33061bdb",
         "artifacts/api-server/src/routes/postcardMediaTransport.ts": "093394be89aa3bf3129225bf0e42804a0563f975",
@@ -1398,9 +1399,9 @@
         "artifacts/api-server/src/test/mapSuggestions.test.ts": "3fa2253af663d472f70fbdd6c47867bc66e31dec",
         "travel-buddy-standalone/src/hooks/compass/useCompassFeedback.ts": "43434b509ee31877116dc145df94829d7f49fe16",
         "travel-buddy-standalone/src/hooks/useMapEntities.ts": "8bc8058609a5ebe6d74ae0f7d6e40fdb46a7db25",
-        "artifacts/api-server/src/lib/discoveryCatalog.ts": "677e7e50442469381c08139c1f3c9f9db17160dd",
+        "artifacts/api-server/src/lib/discoveryCatalog.ts": "56bf707993774ec14165fb349ed2fda66e45b36a",
         "artifacts/api-server/src/lib/discoveryPhoton.ts": "6962782487ffba0ca886246a8e2a1fa39b7e6851",
-        "artifacts/api-server/src/test/discoveryPlaceBackup.test.ts": "b3500cc788c672be90ecc4695e81dcd2ee7d418d"
+        "artifacts/api-server/src/test/discoveryPlaceBackup.test.ts": "5ddb7efd37dc23fd03f2339dbca27ae1a539b6ad"
       },
       "review20261216ChatSuggestions": "Connected settings now reset at viewer changes. This changes chat preference display and confirmation only. Ranking, creator credit and catalog access are unchanged. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Events": "The API test command registers the attendance authority suite. Discovery, rank order and the quoted event read predicates are unchanged.",
@@ -1596,7 +1597,8 @@
       "review20270101LaunchPages": "Two tests of the launch pages were added to the test script. Nothing of Discovery is in them.",
       "review20270101SafeReturnSetting": "One test of the Safe Return loop was added to the test script. Nothing of Discovery is in it.",
       "review20270101StampDesign": "One test of the stamp lists was added to the test script. Nothing of Discovery is in it.",
-      "review20270101StagingLink": "The list of our own web hosts got the address of the staging server. Discovery reads no link."
+      "review20270101StagingLink": "The list of our own web hosts got the address of the staging server. Discovery reads no link.",
+      "review20270101BackupHours": "Corrects what the entry of the place backup said. The copy of 19 December lists no hours any more: the page read them against the clock and said open or closed now. A page stored with such hours drops them. Listed hours first now orders only the places of the map among themselves; until now it moved picks and registry rows out of their rank. The section on the backup at the end says both. No row moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -5596,7 +5598,7 @@
         "artifacts/api-server/src/test/db/telegraphLiveReferences.db.test.ts": "9ae029ed4530b988e02cab2d63da0ff59c277ddd",
         "artifacts/api-server/src/services/notifications/NotificationPreferenceService.ts": "af27a4c80160ca419dc6107ab2f72923d8fac6b4",
         "artifacts/api-server/src/routes/compass.ts": "16a7b9c0ff12931f2982158e5195482c54812918",
-        "artifacts/api-server/src/routes/discovery.ts": "06e300c01f5b0826f8007c1ab2f27ae9029b7bfd",
+        "artifacts/api-server/src/routes/discovery.ts": "1cf92759f71917c86ec0fb1e10de53cdfdfaab82",
         "travel-buddy-standalone/src/services/compass.ts": "55d2f8ebe8a403d0d5a7b3b783cfc76b7ab6630c",
         "artifacts/api-server/src/lib/discoveryShadow.ts": "34b25c859303ee4e392b11de741a41ed1a94fd45",
         "artifacts/api-server/src/test/db/safetyCandidate.db.test.ts": "3b083c8a21a1a97732f4136604dcfd1746ee45cb",
@@ -5731,8 +5733,9 @@
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the upload side changes only the comment on MediaUploadResumeSetup, in the layout of the redesign. No verdict or count changes.",
       "review20270101JoinRepairs": "Only the comment about the upload switch in the root layout changes.",
       "review20270101Device323": "Row 323: circle.ts and circleResponseShaper.ts. Line 6685 says the new end of a status without a date. The fusion store, its ceiling and its revocation are unchanged; the shaped row also carries its end. NO ROW MOVES.",
-      "review20270101PlaceBackup": "The backup for places enters before the live rank and the live claims are applied, and has the same ids as Overpass rows, so S68 treats both alike. Hours from the dated copy leave isOpenNow unknown and are no live claim. No row moves.",
-      "review20270101LaunchPages": "app.ts got one router after every /api route and after the built pages: the front page and six old landing pages lead to the launch site. S17 reads helmet() there, which is unchanged and on the same line."
+      "review20270101PlaceBackup": "The backup for places enters before the live rank and the live claims are applied, and has the same ids as Overpass rows, so S68 treats both alike. The statement made here that hours of the dated copy leave isOpenNow unknown was wrong; see review20270101BackupHours. No row moves.",
+      "review20270101LaunchPages": "app.ts got one router after every /api route and after the built pages: the front page and six old landing pages lead to the launch site. S17 reads helmet() there, which is unchanged and on the same line.",
+      "review20270101BackupHours": "Corrects the entry of the place backup: until now hours of the dated copy were read against the clock, so a place could say open or closed now. Rows of the backup carry no hours any more, also out of a stored page. S68 is as it was: the live rank and the live claims come after this filter, for every row alike. No row moves."
     },
     {
       "review20261218PayoutReceipts": "Two new dispute and payout suites and five existing disposable fixture files changed at 0342ca619. The tests now check disputed payment display, refusal to roll back an unbooked loss and retention of the confirmed Trail reservation after chargeback. Proposal SQL remains outside active migrations. These additions do not establish live settlement or change the Trips census grades.",
@@ -9855,7 +9858,7 @@
         "travel-buddy-standalone/app/explore-portava.tsx": "d40e868f6981cb121afedf0dcab174d3f25dfc19",
         "travel-buddy-standalone/app/u/[username].tsx": "df73c1b7fc8b810fca88ef1ca81b80cb9d4b7d5e",
         "artifacts/api-server/src/routes/compass.ts": "16a7b9c0ff12931f2982158e5195482c54812918",
-        "artifacts/api-server/src/routes/discovery.ts": "06e300c01f5b0826f8007c1ab2f27ae9029b7bfd",
+        "artifacts/api-server/src/routes/discovery.ts": "1cf92759f71917c86ec0fb1e10de53cdfdfaab82",
         "travel-buddy-standalone/src/components/AccountStatusGate.tsx": "7a51dd06f66646475c7d849dd51b572291fab5cd",
         "artifacts/api-server/src/routes/pulse.ts": "4de5f341597c2cf606403e3b4f282e378e936f21",
         "artifacts/api-server/src/services/hiddenGems/gemSubmissionReplay.ts": "7bd0be80576e18d11bdd6274ddfaf12f07017f77",
@@ -10132,7 +10135,8 @@
       "review20270101SuspendedTraveler": "Joining row 323 left one part out: a traveler whose account is suspended keeps their Safe Return share and stays known to their own contact, as before this join, because no owner answer about it is recorded. A suspended contact is still refused, and the end of the session, a block and the end of the time still close the share. NO ROW MOVES.",
       "review20270101PlaceBackup": "The backup for places adds no read of a birth date or an identity. The gate for adult venues goes by the type of the place, which both sources fill from the same tag. No row moves.",
       "review20270101LaunchPages": "app.ts got one router after every /api route and after the built pages: the front page and six old landing pages lead to the launch site. It reads no account. The verification webhook is unchanged and on the same line.",
-      "review20270101SharedStampPicture": "One call in the picture of a shared stamp changed in the passport routes; the verified badge is read as before, on the same line. No row moves."
+      "review20270101SharedStampPicture": "One call in the picture of a shared stamp changed in the passport routes; the verified badge is read as before, on the same line. No row moves.",
+      "review20270101BackupHours": "Only the hours of backup rows and the order of food places changed in Discovery. The gate for adult venues goes by the type of the place. No row moves."
     },
     {
       "census": "census-wall.md",
@@ -11727,7 +11731,7 @@
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "de2c2cb227b0fad1cfd4116334693b9f35768558",
         "travel-buddy-standalone/app/trip/[id].tsx": "ac6bb4bd3cda25077c0a34f76d252f55744e7973",
         "artifacts/api-server/src/routes/compass.ts": "16a7b9c0ff12931f2982158e5195482c54812918",
-        "artifacts/api-server/src/routes/discovery.ts": "06e300c01f5b0826f8007c1ab2f27ae9029b7bfd",
+        "artifacts/api-server/src/routes/discovery.ts": "1cf92759f71917c86ec0fb1e10de53cdfdfaab82",
         "artifacts/api-server/src/services/layover/replay/layoverEngineRunFormat.ts": "8fdf69e77325977f46ac838f1ef60960447156f7",
         "artifacts/api-server/src/services/layover/replay/layoverStoredCohort.ts": "c5350956281884fcb683507e654b7cad8c4ffaa7",
         "artifacts/api-server/src/services/layover/LayoverDecisionStore.ts": "f235097e0288b17f5907058815a4af9b0cb0e46a",
@@ -12079,7 +12083,8 @@
       "review20270101VisitorCenters": "TripExperienceCompiler.ts was read again. A visitor center without reviewed hours is no longer treated as always open. The type table, the defaults and the rain rule that this census cites are unchanged; the rain rule stands five lines lower.",
       "review20270101StreamEnd": "notifications.ts was read again. The open notification stream ends five seconds before its token does instead of at its end, and the app reconnects as before. No notice and no Layover row changes.",
       "review20270101PlaceBackup": "The backup for places adds rows where the rows of Overpass enter. layoverGatedPlaces still runs on the whole list after that, on the page and in the feed, and the cited lines stand where they stood. No row moves.",
-      "review20270101SafeReturnSetting": "A new setting lets a SECOND server on the same database leave expired Safe Return timers to the main one. Without the setting, and with any value but off, false or 0, the loop does what it did. L272, L255 and L273 rest on markMissed and the check for shutdown before it, which are unchanged and on the same lines. No row moves."
+      "review20270101SafeReturnSetting": "A new setting lets a SECOND server on the same database leave expired Safe Return timers to the main one. Without the setting, and with any value but off, false or 0, the loop does what it did. L272, L255 and L273 rest on markMissed and the check for shutdown before it, which are unchanged and on the same lines. No row moves.",
+      "review20270101BackupHours": "Two changes in the filter of a page of places: rows of the backup carry no hours, and the order of listed hours leaves picks where the ranking put them. layoverGatedPlaces still runs on the whole list after it, and the cited lines stand where they stood. No row moves."
     }
   ],
   "retired": [
