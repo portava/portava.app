@@ -18511,5 +18511,9 @@ reused the first 4 MiB after an app-switcher quit. The
 [timing and passcode runs](../qualification/dec30-six-local.md#two-second-backgrounding-and-passcode-requirement-1-january)
 measured background entry at 1.462 seconds after touch-down. A separate
 upload completed all 17 parts and publication while Xcode reported a
-passcode requirement. MD284 stays W pending the remaining device and
+passcode requirement. The
+[combined upload](../qualification/dec30-six-local.md#combined-iphone-upload-1-january)
+entered the background in 1.398 seconds and completed all 17 parts and
+private publication while a passcode was required.
+MD284 stays W pending the remaining device and
 OS combinations in §37.3.

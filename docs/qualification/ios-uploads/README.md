@@ -54,6 +54,28 @@ remain under the owner's control. The helper requests no background time.
    over the transfer. Check the protected data notifications too. A configured
    passcode alone does not establish the state during an upload.
 
+## Verify both conditions in one upload
+
+1. Prepare a private video as above. Start the Xcode lock sampler while
+   the phone is unlocked. Arm the tap observer and use the same watcher
+   to switch to Settings. The app restores its idle timer when it resigns
+   active. Let the phone lock without returning to Rumazi Test.
+2. Pause the first signed PUTs at the local proxy after reading one chunk
+   per request. Release them when Xcode confirms the passcode requirement.
+   Bound the pause to stay within the request timeout. If the pause expires
+   before confirmation, mark the lock check unverified.
+3. Require background entry within two seconds of touch-down. Check that
+   the same post and media IDs appear in a single session, every receipt,
+   assembly, poster, completion and publication. Require consecutive
+   positive passcode samples from before the first receipt through
+   publication, with no foreground return. Record protected data
+   availability separately.
+4. Verify the stored video and poster, then confirm one new private post
+   in Passport after unlock. Restore the original settings and remove the
+   generated clip.
+
+[Combined upload results](../dec30-six-local.md#combined-iphone-upload-1-january)
+
 ## Check recovery after a force-quit
 
 1. Start another private upload and wait for Storage to confirm a part.

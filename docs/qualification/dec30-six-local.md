@@ -918,6 +918,66 @@ timing observer, USB certificate handler and logger were removed. The
 local services were stopped. The regular app retained its original
 version, build number and installation path.
 
+### Combined iPhone upload, 1 January
+
+**One upload passed both checks.** Rumazi Test build 34 from
+`ccc50d5178` ran on the iPhone 13 Pro with Low Power Mode off. The
+tester selected a generated 54-second video in Library, chose **Only me**
+and tapped **Publish postcard** once. The app entered the background
+**1.398 seconds** after touch-down. Xcode then reported
+`passcodeRequired=true` in 23 consecutive samples spanning all 17 part
+receipts, assembly, poster storage and the single private publication.
+
+| Event | Time on 1 January, UTC |
+| --- | --- |
+| Publish touch-down | 09:13:59.743 |
+| Background entry in the same app process | 09:14:01.141 |
+| First passcode-required sample returned | 09:14:27.544 |
+| First and last verified part receipts | 09:14:29.785 to 09:14:34.259 |
+| Assembled video read back | 09:14:36.537 |
+| Poster read back | 09:14:36.858 |
+| Private post published | 09:14:36.923 |
+| First sample with protected data unavailable | 09:14:37.468 |
+| Last passcode-required sample started | 09:14:42.145 |
+
+The host switched to Settings as soon as the local API created the post.
+Both timing endpoints came from the test app's clock. Auto-Lock was set
+to 30 seconds. The USB proxy paused the first six PUTs after their first
+chunks until Xcode confirmed the passcode requirement. Eleven PUTs began
+after confirmation. The proxy read 70,682,071 of 70,780,375 bytes after
+that point. The UI service also reported the screen locked. Rumazi Test
+stayed in the background through publication.
+
+The first observation of protected data being unavailable came 0.545
+seconds after publication. Whether assembly can finish with protected
+data already unavailable remains unverified.
+
+**Integrity.** One post ID and one media ID linked the 17 receipts to a
+single upload session. Storage readback matched the assembled video and
+poster. The [picker settings](../../travel-buddy-standalone/src/lib/media/normalizeUpload.ts)
+request a compatible H.264 export. All 1,620 decoded frames matched the
+earlier iPhone export. Compared directly with the generated source,
+the export preserved every presentation timestamp and the 1280 × 720
+dimensions. Re-encoding changed pixel values, with an aggregate YUV
+peak signal-to-noise ratio of 36.388 dB. The server returned one new
+private postcard. No upload code changes were needed.
+
+The archive at `.local/dec30/ios-combined-20270101/upload-checks.zip`
+contains the measurements and offline checks. After extraction,
+`python3 check-report.py` reproduces the results. `python3 test-verifier.py`
+rejects a late background transition, a missing passcode requirement,
+a missing receipt and receipts from another post or media slot. The
+131 service, 64 component and 67 API tests passed, along with both
+TypeScript checks. The census log prefix is `ios-combined-checked-`.
+
+**Cleanup.** After unlock, Passport showed one private video. Settings
+confirmed Auto-Lock was back to **Never**. Low Power Mode remained off.
+The helper verified removal of the generated clip by its Photos ID.
+Rumazi Test build 36 opened at sign-in with the same JavaScript bundle
+and the foreground keep-awake helper. The timing observer and local
+certificate handler were removed. The regular app retained its version,
+build number and installation path. The local services were stopped.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)

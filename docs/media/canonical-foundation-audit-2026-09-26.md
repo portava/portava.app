@@ -155,7 +155,10 @@ upload. §40 covers the client upload service.
   separate video after an app-switcher quit. The
   [timing and passcode runs](../qualification/dec30-six-local.md#two-second-backgrounding-and-passcode-requirement-1-january)
   measured background entry at 1.462 seconds and separately verified
-  publication during a passcode-required lock. The other device and OS
+  publication during a passcode-required lock. A
+  [single upload](../qualification/dec30-six-local.md#combined-iphone-upload-1-january)
+  then met both conditions, with background entry in 1.398 seconds and
+  all 17 parts and publication verified under lock. The other device and OS
   combinations in the media census (§37.3) stay open.
 - **MD282.** N (§22.5): no video transcoding.
 
