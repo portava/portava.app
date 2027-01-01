@@ -231,7 +231,7 @@ if (fs.existsSync(_frontendStaticBuildDir)) {
     logger.warn({ err }, "Frontend catch-all setup failed — non-API paths will 404");
   }
 }
-
+app.use(launchPagesRouter); // a server without static-build/: the front page and the old landing pages are on the launch site (routes/launchPages.ts)
 // ── Sentry error handler ──────────────────────────────────────────────────────
 // Must be registered AFTER all routes but BEFORE the custom global error handler
 // so that Sentry captures the error context (request, user, transaction) before
@@ -265,3 +265,6 @@ import { layoverServiceAuditContext } from './lib/layoverServiceAudit.js';
 import { trustProxyFromEnv } from "./lib/clientIp.js";
 import { publicRateLimit } from "./lib/publicRateLimit.js";
 import { replitDevOriginAllowed } from "./lib/corsOrigins.js";
+
+// ── Launch site (2027-01-01) — appended at the foot so every cited line keeps its number ──
+import launchPagesRouter from "./routes/launchPages.js";

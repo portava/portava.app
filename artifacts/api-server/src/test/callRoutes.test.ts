@@ -2372,3 +2372,66 @@ describe("event room control receipts", () => {
     }
   });
 });
+
+// ── A new room nobody was admitted to, while the database does not answer ─────
+// The plain read and close are for a database without the two functions of 4339. After a timeout the functions may
+// still work for somebody else, who would be thrown out of a room that a read a moment earlier called empty.
+
+const failure = (code: string, message: string) => Object.assign(new Error(message), { code });
+const MISSING = failure("PGRST202", "Could not find the function"), TIMEOUT = failure("57014", "canceling statement due to statement timeout");
+
+describe("a new group room without its starter (4339)", () => {
+  beforeEach(() => {
+    _setTestClient(makeFakeAuthClient(), true);
+    _setTestServiceClient(makeFakeAuthClient());
+    wireDeps();
+  });
+
+  for (const [name, admission, close, left] of [
+    ["both functions are missing: closed after a plain read", MISSING, MISSING, "ended"],
+    ["the admission timed out, the atomic close works: closed by it", TIMEOUT, null, "ended"],
+    ["the functions are missing, but the close timed out: left to the sweep", MISSING, TIMEOUT, "active"],
+    ["the admission timed out and the close is missing: left to the sweep", TIMEOUT, MISSING, "active"],
+    ["both timed out: left to the sweep", TIMEOUT, TIMEOUT, "active"],
+  ] as const) {
+    it(name, async () => {
+      store.admitGroup = async () => { throw admission; };
+      const apply = store.applyTransition.bind(store);
+      store.applyTransition = async (id, from, to, patch, onlyIfEmpty) => {
+        if (onlyIfEmpty && close) throw close;
+        return apply(id, from, to, patch, onlyIfEmpty);
+      };
+      const r = await req("POST", "/api/calls", groupStartBody);
+      assert.ok(r.status >= 500, JSON.stringify(r.body));
+      assert.deepEqual([...store.__sessions.values()].map((s) => s.status), [left]);
+      assert.deepEqual(store.__history, []);
+    });
+  }
+
+  it("tells a function that is not there from one that gave no answer", async () => {
+    const { isGroupFunctionUnavailable, makeCallStore } = await import("../lib/calls/callStoreAdapter.js");
+    const iso = new Date().toISOString();
+    for (const [error, missing] of [
+      [{ code: "PGRST202", message: "Could not find the function" }, true],
+      [{ code: "42883", message: "function does not exist" }, true],
+      [{ code: "SCHEMA_MISSING", message: "This feature is awaiting its database upgrade." }, true],
+      [{ code: "42501", message: "permission denied for function NAME" }, true],
+      [{ code: "42501", message: "permission denied for function another_one" }, false],
+      [{ code: "SCHEMA_UNKNOWN", message: "Database readiness unavailable." }, false],
+      [{ code: "57014", message: "canceling statement due to statement timeout" }, false],
+      [{ code: "", message: "TypeError: fetch failed" }, false],
+    ] as const) {
+      for (const [fn, run] of [
+        ["admit_group_call", (s: CallStoreEx) => s.admitGroup("call", CALLER_ID, "join", "host", undefined, true)],
+        ["end_empty_group_call", (s: CallStoreEx) => s.applyTransition("call", "active", "ended", { endedAt: iso }, true)],
+      ] as const) {
+        const answer = { ...error, message: error.message.replace("NAME", fn) };
+        await assert.rejects(run(makeCallStore({ rpc: async () => ({ data: null, error: answer }) } as never)), (err: any) => {
+          assert.equal(isGroupFunctionUnavailable(err, fn), missing, `${fn}: ${answer.code} ${answer.message}`);
+          assert.deepEqual([err.code, err.status, err.message], ["degraded_unavailable", 503, "Call status is temporarily unavailable."]);
+          return true;
+        });
+      }
+    }
+  });
+});

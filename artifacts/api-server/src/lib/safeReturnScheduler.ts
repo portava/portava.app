@@ -276,7 +276,7 @@ export async function publishSafeReturnStarts(client?: ReturnType<typeof getServ
 
 async function tick(): Promise<void> {
   await Promise.allSettled([
-    processExpiredSessions(),
+    safeReturnTimersHere() ? processExpiredSessions() : undefined,
     processExpiredLiveShares(),
     publishSafeReturnStarts(), finishSafeReturnAwards(), remindOfEndedSessions(),
   ]);
@@ -286,7 +286,7 @@ let _interval: ReturnType<typeof setInterval> | null = null;
 
 export function startSafeReturnScheduler(): void {
   if (_interval) return;
-  logger.info({ intervalMs: POLL_INTERVAL_MS }, "SafeReturnScheduler: starting");
+  logger.info({ intervalMs: POLL_INTERVAL_MS }, "SafeReturnScheduler: starting"); if (!safeReturnTimersHere()) logger.warn({ setting: SAFE_RETURN_TIMER_SETTING }, "SafeReturnScheduler: this server does NOT alert anybody about a missed check-in; another server has to");
   _interval = setInterval(() => {
     apiShutdown.job(() => tick().catch((err: unknown) => logger.warn({ err }, "SafeReturnScheduler: tick threw")));
   }, POLL_INTERVAL_MS);
@@ -311,4 +311,21 @@ export async function finishSafeReturnAwards(client?: ReturnType<typeof getServi
     const db = auditedLayoverClient(client ?? getServiceClient());
     return db ? finishSafeReturnStartAwards(db) : null;
   });
+}
+
+export const SAFE_RETURN_TIMER_SETTING = "SAFE_RETURN_TIMER_WORKER";
+
+/**
+ * Does this server handle expired timers? Yes, unless the setting says "off".
+ *
+ * It is for a SECOND server on the same database. Whoever finds an expired timer
+ * first marks it as missed and has to send the alerts. A server that can mark it
+ * but may not write the notice leaves the person unalerted. Off means: no expired
+ * timer is looked for and no open alert is sent again. The rest of the loop goes on.
+ *
+ * Only "off", "false" and "0" switch it off. Any other value leaves it on: a
+ * typing error must not stop the alerts.
+ */
+export function safeReturnTimersHere(value = process.env[SAFE_RETURN_TIMER_SETTING]): boolean {
+  return !["off", "false", "0"].includes((value ?? "").trim().toLowerCase());
 }

@@ -305,7 +305,7 @@ function cacheKey(dest: string, cat: string, radius: number, centre: SearchCentr
 }
 
 function isFresh(e: CacheEntry) {
-  return Date.now() - e.cachedAt < CACHE_TTL_MS;
+  return Date.now() - e.cachedAt < (overpassReadFailed(e.places) ? PLACE_BACKUP_TTL_MS : CACHE_TTL_MS);  // rows of the backup are kept for a short time only (foot of file)
 }
 
 /**
@@ -1780,7 +1780,7 @@ router.get("/discovery", async (req, res) => {
     if (sortBy === "nearest") {
       list = [...list].sort((a, b) => (a.distanceKm ?? 99999) - (b.distanceKm ?? 99999));
     }
-    return list;
+    return category === "food" && !sortBy && !req.query.intentMode && !openNow ? listedHoursFirst(list) : list;
   }
 
   const cityLabel = destination.split(",")[0]?.trim() ?? null;
@@ -1805,7 +1805,7 @@ router.get("/discovery", async (req, res) => {
   async function serveCachedPlaces(osmPlaces: DiscoveryPlace[], cacheLevel: string, cachedAt: number | null): Promise<void> {
     const distRef = userCoords ?? clientCoords;
     // destination! — narrowed by the guard above; TypeScript can't see it through the closure.
-    const { places: dbPlaces, failedSources: dbFailedSources } = await loadCuratedAndCanonicalPlaces(destination!, category, distRef?.lat ?? null, distRef?.lng ?? null, viewerBlockedIds);
+    const { places: dbPlaces, failedSources: dbFailedSources } = await loadCuratedAndCanonicalPlaces(destination!, category, distRef?.lat ?? null, distRef?.lng ?? null, viewerBlockedIds); if (overpassReadFailed(osmPlaces)) dbFailedSources.push(DISCOVERY_OVERPASS_SOURCE);  // kept rows of the backup: Overpass is still the source that was not read
     const osmWithDist = sortBy === "nearest" && distRef
       ? osmPlaces.map((p) =>
           p.lat != null && p.lng != null
@@ -2048,7 +2048,7 @@ router.get("/discovery", async (req, res) => {
     const distRef = userCoords ?? coords;
     const osmT0 = Date.now();
     const [osmPlaces, { places: dbPlaces, failedSources: dbFailedSources }] = await Promise.all([
-      queryOverpassDeduped(coords.lat, coords.lng, radiusM, category),
+      discoverOsmPlaces(coords.lat, coords.lng, radiusM, category),
       loadCuratedAndCanonicalPlaces(destination, category, distRef.lat, distRef.lng, viewerBlockedIds),
     ]);
     const osmMs = Date.now() - osmT0; if (overpassReadFailed(osmPlaces)) dbFailedSources.push(DISCOVERY_OVERPASS_SOURCE);  // census-discovery §94.10 (DV-83): an Overpass read that failed is a failed source on every cold serve path (4, 5, 6), not a smaller city
@@ -2081,7 +2081,7 @@ router.get("/discovery", async (req, res) => {
     if (enrichedOsm.length > 0) {
       setCacheA(key, { places: enrichedOsm, cachedAt: Date.now() });
       // L2 write (fire-and-forget) — persists across restarts for warm cold starts.
-      void writePlacesToDb(key, destination!, category, radiusKm, enrichedOsm, coords);
+      if (!overpassReadFailed(enrichedOsm)) void writePlacesToDb(key, destination!, category, radiusKm, enrichedOsm, coords);  // the backup's smaller area is never stored as the city
     }
 
     // COMPASS_V1_RULE_BASED_ENABLED: for for_you tab, use Compass pipeline scoring
@@ -2479,7 +2479,7 @@ router.get("/discovery/counts", async (req, res) => {
         const hit = cache.get(k);
         // Cache A stores only provider places. Always merge current database rows,
         // including on a hit, without extending the provider entry's lifetime.
-        const warm = hit && isFresh(hit) ? hit.places : undefined;
+        const warm = hit && isFresh(hit) && !overpassReadFailed(hit.places) ? hit.places : undefined;  // a badge never counts the backup
         const [osmPlaces, catalog] = await Promise.all([
           warm ?? queryOverpassDeduped(coords.lat, coords.lng, radiusM, cat),
           loadCuratedAndCanonicalPlaces(destination, cat, coords.lat, coords.lng, excluded),
@@ -2669,7 +2669,7 @@ router.get("/discovery/feed", async (req, res) => { if (req.query.ids !== undefi
         effectiveCats.map(async (cat) => {
           const [rawOsmPlaces, directory] = includePlaces
             ? await Promise.all([
-                queryOverpassDeduped(coords!.lat, coords!.lng, radiusM, cat),
+                discoverOsmPlaces(coords!.lat, coords!.lng, radiusM, cat),
                 loadCuratedAndCanonicalPlaces(destination ?? "", cat, coords!.lat, coords!.lng, placeBlockedIds),
               ])
             : [[], { places: [], failedSources: [] }];
@@ -4530,9 +4530,9 @@ function overpassFailed(): DiscoveryPlace[] {
   return out;
 }
 
-/** True when this Overpass answer is empty because the read failed, not because nothing is there. */
+/** True when Overpass was not read for this answer: it is empty for that reason, or the backup gave the rows (foot of file). */
 function overpassReadFailed(result: readonly unknown[]): boolean {
-  return _failedOverpassReads.has(result);
+  return _failedOverpassReads.has(result) || (result as readonly DiscoveryPlace[]).some(isPhotonPlace);
 }
 
 const PLACE_RETRIEVALS = [DISCOVERY_OVERPASS_SOURCE, DISCOVERY_CURATED_SOURCE, DISCOVERY_CANONICAL_SOURCE];
@@ -4799,4 +4799,54 @@ async function lastingDismissals(userId: string | null): Promise<LastingDismissa
 /** A row of a list, as the filter of dismissals sees it: whose row it is, and where. */
 function spotOf({ id, canonicalPlaceId, name, lat, lng, type, category }: DiscoveryPlace): Spot {
   return { id, kind: canonicalPlaceId ? "registry" : id.startsWith("db/") ? "pick" : /^(?:node|way|relation)\/\d+$/.test(id) ? "map" : null, name, lat, lng, family: familyOf(type, category) };
+}
+
+// ── Places while Overpass does not answer ──
+//
+// A page of places and the feed then ask the backup: map data of the same
+// source, OpenStreetMap, from a daily index or from a dated copy in this
+// build. The rows have the same ids as the ones of Overpass and enter at the
+// same point, so moderation, dismissals, blocks and live claims treat them
+// alike. Each row names its source and date in `attribution`.
+//
+// The backup reads a small area around the centre. So "overpass" stays among
+// the sources that were not read, and the envelope says "partial". The rows
+// are kept in this process for ten minutes and never in the database, where
+// they would stand in for the whole city. A count is not taken over them.
+//
+// Only a deployment that says it is production or beta asks the backup. Every
+// other process, a test run among them, makes the one Overpass request it
+// always made.
+import { isPhotonPlace, photonAttribution, warmPlaceCatalog } from "../lib/discoveryPhoton.js";
+import { catalogHours, regionalPlaces } from "../lib/discoveryCatalog.js";
+
+const PLACE_BACKUP_TTL_MS = 10 * 60 * 1_000;
+const _backupInflight = createInflightDedup<DiscoveryPlace[]>();
+
+async function discoverOsmPlaces(lat: number, lng: number, radiusM: number, category: string): Promise<DiscoveryPlace[]> {
+  const primary = await queryOverpassDeduped(lat, lng, radiusM, category);
+  if (!["production", "beta"].includes(process.env.PORTAVA_DEPLOYMENT_ENV ?? "")) return primary;
+  if (!overpassReadFailed(primary)) {
+    void warmPlaceCatalog(lat, lng);
+    return primary;
+  }
+  const found = await _backupInflight.run(`${lat}:${lng}:${radiusM}:${category}`, async () =>
+    (await regionalPlaces(lat, lng, radiusM, category))
+      .map((el) => ({ ...mapOsmElementToPlace(el, category, lat, lng), attribution: photonAttribution(el) }))
+      .sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999)));
+  return found.length > 0 ? found : primary;
+}
+
+/**
+ * Food places with listed hours come first, in the order they had. Hours that
+ * the map data of the day lacks are taken from the dated copy, for the same
+ * place under the same name. They are a listing: `isOpenNow` stays unknown.
+ */
+function listedHoursFirst(places: DiscoveryPlace[]): DiscoveryPlace[] {
+  return places
+    .map((p) => {
+      const listed = p.openingHours ? undefined : catalogHours(p.id, p.name);
+      return listed ? { ...p, openingHours: listed } : p;
+    })
+    .sort((a, b) => Number(!!b.openingHours) - Number(!!a.openingHours));
 }

@@ -565,9 +565,9 @@ describe("link extraction", () => {
     assert.equal(firstExternalUrl("https://abc.supabase.co/storage/v1/x https://public.example/q", portavaOwnHosts({}, "https://abc.supabase.co")), "https://public.example/q");
   });
 
-  it("X3 a link on a host that serves our pages is ours: www, and the hosts this server's own settings name", () => {
+  it("X3 a link on a host that serves our pages is ours: www, staging, and the hosts this server's own settings name", () => {
     const event = "00000000-0000-4000-8000-000000000001", path = `/event/${event}?share=${"a".repeat(32)}`;
-    assert.deepEqual(parseEventLink(`https://www.rumazi.com${path}`, {}), { eventId: event });
+    for (const host of ["www.rumazi.com", "rumazi-staging.onrender.com"]) { const link = `https://${host}${path}`; assert.deepEqual(parseEventLink(link, {}), { eventId: event }, host); assert.equal(firstExternalUrl(`${link} https://public.example/a`, portavaOwnHosts({}, null)), "https://public.example/a", host); } // staging: the address a test build shares
     for (const key of ["PORTAVA_WEB_ORIGIN", "EXPO_PUBLIC_WEB_ORIGIN", "EXPO_PUBLIC_API_BASE_URL", "RENDER_EXTERNAL_URL"]) {
       const env = { [key]: "https://api.portava.example" }, link = `https://api.portava.example${path}`;
       assert.deepEqual(parseEventLink(link, env), { eventId: event }, key);

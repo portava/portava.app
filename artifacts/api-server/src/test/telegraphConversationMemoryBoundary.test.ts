@@ -1630,10 +1630,13 @@ describe("T366 release source-reference and recap controls", () => {
     const from = source.indexOf("\n  if (postcard) {\n"), to = source.indexOf('\n  return <View style={s.card} testID="post-reference-card">');
     assert.ok(from > 0 && to > from, "the postcard no longer ends before the card that opens the post");
     const drawn = source.slice(from, to);
-    assert.match(drawn, /\n {4}return <View style=\{s\.postcard\} accessible /);
-    assert.match(drawn, /\n {4}<\/View>;\n {2}\}\s*$/, "the postcard can fall through to the card that opens the post");
-    assert.deepEqual([...new Set([...drawn.matchAll(/<([A-Z]\w*)/g)].map((m) => m[1]))].sort(), ["MediaPoster", "ShimmerBox", "Text", "TicketTear", "View"], "something new is drawn on the postcard");
+    // ImageGroup is the View that is read out as one: it has no press, and a screen reader can only load a failed picture again.
+    assert.match(drawn, /\n {4}return <ImageGroup style=\{s\.postcard\} /);
+    assert.match(drawn, /\n {4}<\/ImageGroup>;\n {2}\}\s*$/, "the postcard can fall through to the card that opens the post");
+    assert.deepEqual([...new Set([...drawn.matchAll(/<([A-Z]\w*)/g)].map((m) => m[1]))].sort(), ["ImageGroup", "MediaPoster", "ShimmerBox", "Text", "TicketTear", "View"], "something new is drawn on the postcard");
     assert.doesNotMatch(drawn, /\bon[A-Z]\w*\s*=|\bopen\s*\(|\bsetOpened\b|\{\s*\.\.\./, "the postcard can be pressed");
+    const group = /export function ImageGroup\([\s\S]*?\n\}\n/.exec(readFileSync(join(CLIENT, "src/components/ui/ImagePressable.tsx"), "utf8"));
+    assert.ok(group && !/Pressable\b(?!\.tsx)|onPress|onLongPress/.test(group[0]), "the group around the postcard can be pressed");
   });
 
   it("a recap draft requires a selected live message and an explicit save press", () => {

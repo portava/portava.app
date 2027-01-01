@@ -181,7 +181,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
       if (onlyIfEmpty) {
         if (fromStatus !== "active" || toStatus !== "ended" || !patch.endedAt) return false;
         const {data,error} = await sc.rpc("end_empty_group_call", {p_call: callId, p_ended:patch.endedAt});
-        if (error || typeof data !== "boolean") throw new RoomReadUnavailable();
+        if (error || typeof data !== "boolean") throw new RoomReadUnavailable(undefined, error);
         return data;
       }
       const update: Record<string, unknown> = {
@@ -314,7 +314,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
         p_seen_join: observed?.joinId ?? null, p_versioned: versioned,
       });
       if (error || !["joined","removed_from_room","room_terminated","changed"].includes(data))
-        throw new RoomReadUnavailable();
+        throw new RoomReadUnavailable(undefined, error);
       return data;
     },
 
@@ -444,7 +444,7 @@ export type { CallStatus };
 class RoomReadUnavailable extends Error {
   readonly code = "degraded_unavailable";
   readonly status = 503;
-  constructor(message = "Call status is temporarily unavailable.") { super(message); }
+  constructor(message = "Call status is temporarily unavailable.", cause?: unknown) { super(message, cause ? { cause } : undefined); }
 }
 
 async function readModerationAction(sc: SupabaseClient, callId: string, targetId: string, action: CallModerationAction): Promise<boolean> {
@@ -490,4 +490,18 @@ async function readBlockBetween(sc: SupabaseClient, userA: string, userB: string
   const blocked = await makeCallGateway(sc).isBlockedEither(userA, userB);
   if (blocked === "unreadable") throw new RoomReadUnavailable();
   return blocked;
+}
+
+/**
+ * Is this database without the function, or not allowed to use it? Then it did
+ * nothing for sure, and nobody else can be admitted or have the room closed by
+ * it either. A timeout or a lost connection says neither: it may have run.
+ *
+ * PGRST202 and 42883: no such function. SCHEMA_MISSING: the receipts of this
+ * database do not have its migration (lib/capability/v2SchemaCapability.ts).
+ */
+export function isGroupFunctionUnavailable(error: unknown, name: "admit_group_call" | "end_empty_group_call"): boolean {
+  const failure = (error instanceof RoomReadUnavailable ? error.cause : error) as { code?: unknown; message?: unknown } | null | undefined;
+  return ["PGRST202", "42883", "SCHEMA_MISSING"].includes(String(failure?.code))
+    || String(failure?.message).includes("permission denied for function " + name);
 }

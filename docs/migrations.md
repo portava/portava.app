@@ -7747,6 +7747,28 @@ when they register.
 `src/test/db/layoverReturnReminders.db.test.ts` runs the apply, the sender with two servers at once, a restart, and the
 rollback on PostgreSQL. No push was sent to a phone.
 
+## Pending: 4466 shared map tiles for the place backup (December 28)
+
+`4466_discovery_osm_catalog.sql` adds the table `discovery_osm_catalog` and the function `store_discovery_osm_tiles(jsonb)`.
+They keep small pieces of the public OpenStreetMap data that the Supabase function `discovery-photon` has read, so that the
+next search in the same neighbourhood need not read the map again. At most 4,096 pieces are kept, none longer than 14 days.
+There is no person, search or position in it. Only the server's role may read or write.
+
+**Known about production.** Both objects exist there, and the ledger has no receipt for 4466. The file has no
+`IF NOT EXISTS`, so running it there stops at the first statement with "already exists" and changes nothing. How a release
+deals with that is decided with the release. The file itself stays as it is.
+
+**Needs** nothing. **Rows.** None changes.
+
+**Order.** In any order with the server and the function. The server never touches the table. Without it the function reads
+the public map for each search, which takes longer, and keeps nothing.
+
+**Rollback.** `db/rollback/2026-12-28-4466-discovery-osm-catalog-rollback.sql` takes both objects and the receipt away, also
+where there is no receipt. It refuses when the function is not the text of 4466 any more.
+
+**Proofs.** `src/test/discoveryOsmCatalog.pglite.test.ts`: roles, replacement, limits, a second run, the rollback, and the
+function without the table. `src/test/discoveryPlaceBackup.test.ts`: what the pages of Discovery do with the places.
+
 ## Pending: 4467 to 4472 together (December 28)
 
 Each file has its own section below. This holds for all of them.
