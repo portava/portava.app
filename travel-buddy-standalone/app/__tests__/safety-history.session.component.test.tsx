@@ -282,7 +282,8 @@ it('distinguishes an ordinary refresh outage from loss of access', async () => {
   response = () => wire({}, 503);
   await refresh();
   expect(screen.getByText('Alerts sent')).toBeTruthy();
-  expect(screen.getByText(/history from before/)).toBeTruthy();
+  // Read out when it appears: nothing else on the page says that the refresh failed.
+  expect(screen.getByText(/history from before/).props.accessibilityLiveRegion).toBe('polite');
   response = () => wire({}, 403);
   await refresh();
   expect(screen.queryByText('Alerts sent')).toBeNull();

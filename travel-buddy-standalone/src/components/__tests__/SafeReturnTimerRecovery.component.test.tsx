@@ -485,7 +485,7 @@ test('a saved timer with an unlinked contact can be cancelled but cannot promise
     return transport(url, init);
   };
   await render(sheet(jest.fn()));
-  await screen.findByText(/cannot receive in-app alerts/);
+  expect((await screen.findByText(/cannot receive in-app alerts/)).props.accessibilityLiveRegion).toBe('polite');
   expect(screen.getByRole('button', {name: 'Start monitoring', disabled: true})).toBeTruthy();
   expect(screen.getByRole('button', {name: 'Cancel this timer', disabled: false})).toBeTruthy();
   expect(requests.some(r => r.path.endsWith('/start'))).toBe(false);

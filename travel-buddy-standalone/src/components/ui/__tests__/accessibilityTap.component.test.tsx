@@ -148,6 +148,7 @@ describe('a backdrop of a sheet with text in it', () => {
 /** Pages and players that are mounted elsewhere: here only that the stop hands both ways to the same function. */
 it.each([
   ['app/event/[id].tsx', 'accessibilityLabel="Close RSVP menu"', 'dismissRsvpMenu'],
+  ['app/messages/[id].tsx', 'accessibilityLabel="Close message actions"', 'onCancel'],
   ['app/u/[username].tsx', 'accessibilityLabel="Close profile menu"', 'dismissMenu'],
   ['src/components/StoryComposer.tsx', 'accessibilityLabel="Close audience picker"', 'closeVisibility'],
   ['src/components/discovery/DiscoveryMapView.tsx', 'accessibilityLabel="Close" style={StyleSheet.absoluteFill}', '() => setLegendOpen(false)'],

@@ -182,7 +182,7 @@ function LongPressActionSheet({
   return (
     <>
       <Modal visible={!!message} animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}>
-        <Pressable style={las.overlay} onPress={onCancel} accessibilityRole="button" accessibilityLabel="Close message actions" />
+        <Pressable style={las.overlay} onPress={onCancel} onAccessibilityTap={onCancel} accessibilityRole="button" accessibilityLabel="Close message actions" />
         {message && <View style={[las.sheet, { paddingBottom: plainInsetForSheets }]} onAccessibilityEscape={onCancel}>
           <View style={las.handle} />
           {text.length > 0 && (

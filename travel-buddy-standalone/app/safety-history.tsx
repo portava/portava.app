@@ -318,7 +318,7 @@ function PrivateHistory({ userId, answers, onTimerCheck, mayStart, setupRequeste
           scrollEventThrottle={16}
         >
           {loadFailed ? (
-            <SafetyNotice alarm>Couldn't refresh: this is the history from before.</SafetyNotice>
+            <SafetyNotice alarm polite>Couldn't refresh: this is the history from before.</SafetyNotice>
           ) : null}
 
           {/* Where the timer stands while one runs. */}

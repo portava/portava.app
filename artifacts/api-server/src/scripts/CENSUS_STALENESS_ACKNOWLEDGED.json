@@ -2589,7 +2589,7 @@
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "b2e379a62181fea16edf649ecb9b46618eabe0cd",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "86a330ee95f8d2542846d90ece66c6048571e85b",
         "docs/architecture/telegraph-phase0-inventory.md": "d66837cc78544943cdcd25d31eedabe1c15dbc2e",
-        "travel-buddy-standalone/app/messages/[id].tsx": "1aaeb58336cfe5f12d7e20d6ca61d6d001f154aa",
+        "travel-buddy-standalone/app/messages/[id].tsx": "f8b9353160f5ada628fa17c6588620aef90970bd",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "2252a0b68907e6d6209e5eb54a05e11489b0e4c8",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "67ae7e29121f1b81dba6513a276e80e22a921c4f",
         "artifacts/api-server/src/routes/notifications.ts": "36530e0198b2c11e08d57e959ed99630e3f540ae",
@@ -3148,7 +3148,8 @@
       "review20270101Device201": "lib/mediaAccess.ts: when the owner's posts that list a file cannot be read, the file is refused instead of asking the later branches. Every other answer is unchanged, nothing is written and nothing is deleted. NO ROW MOVES.",
       "review20270101Device323": "Row 323: T357, T6 and \u00a776.1 say the new ends. An ended LOCATION message reads \"Location shared, ended\" for everybody, its sender included, on the server and in the app at the minute it ends; the header drops a place at its end without a new read. A call for help is stored as before and is still never sent to a member. NO ROW MOVES.",
       "review20270101DevicePiece6": "GroupChatScreen.tsx and app/messages/[id].tsx: a deleted message shows no name, so the next one of the same person begins a new group with the name. useGroupChat.ts: an own message that was deleted loses its words and its picture at once, not at the next read. The pin of isApart in telegraphConversationMemoryBoundary.test.ts names the condition for deleted messages that the screen already had: it still answers only yes or no. NO ROW MOVES.",
-      "review20270101DevicePiece7": "Four notices of the app say 'There was a problem' again instead of 'Error' (availability, packages and requests of the Buddy dashboard, the copied link in ShareSheet.tsx), and names that nothing used left ShareSheet.tsx and app/messages/[id].tsx. What the list of a chat watches and how a sent message comes into view are unchanged. The line links moved with it. NO ROW MOVES."
+      "review20270101DevicePiece7": "Four notices of the app say 'There was a problem' again instead of 'Error' (availability, packages and requests of the Buddy dashboard, the copied link in ShareSheet.tsx), and names that nothing used left ShareSheet.tsx and app/messages/[id].tsx. What the list of a chat watches and how a sent message comes into view are unchanged. The line links moved with it. NO ROW MOVES.",
+      "review20270101SpokenNotices": "2027-01-01: three places for the screen reader. The ground behind the message actions answers the double tap itself, with the function of its press; two Safe Return notices are read out when they appear. Text, rules and data are unchanged. NO ROW MOVES."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -7319,7 +7320,7 @@
         "travel-buddy-standalone/src/features/trips/shared/useTripGuestList.ts": "dd7003b43d1aad3f48b61e23b9cbdc94906845a8",
         "artifacts/api-server/src/routes/telegraphChat.ts": "59bd33d5c98f91ae45f2bbfb7757a5514570733e",
         "artifacts/api-server/src/services/telegraphChatSuggestions.ts": "aea77609d0711aef23e1ec9aa4446b8da78ba5a2",
-        "travel-buddy-standalone/app/messages/[id].tsx": "1aaeb58336cfe5f12d7e20d6ca61d6d001f154aa",
+        "travel-buddy-standalone/app/messages/[id].tsx": "f8b9353160f5ada628fa17c6588620aef90970bd",
         "artifacts/api-server/src/lib/http.ts": "619e3ee1ab1ba5cc116b8acf09f8ac11f6ab1f8e",
         "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "3e2b396d417918dbfe67f7074d731d9f2544fd0d",
         "artifacts/api-server/src/test/db/eventCapacityCutOffers.db.test.ts": "f9af2f485e08b159f60777bb8baa7bc4899c822b",
@@ -7739,7 +7740,7 @@
         "artifacts/api-server/src/test/tripSnapshotReplayContract.test.ts": "97960f856f0cc7051044114a066671200e157a61",
         "db/rollback/2026-12-24-4417-voted-plan-visible-rollback.sql": "f188f8ad060a468b1f546380184ee5e7690515c5",
         "docs/architecture/trips-phase0-inventory.md": "7d600955a7ca1fa4acfb149b422773ee370dfc30",
-        "travel-buddy-standalone/app/safety-history.tsx": "f3eab81ade52bf1d1b43129d302aa81159be639b",
+        "travel-buddy-standalone/app/safety-history.tsx": "5316bd48762cdcc47768515eb7bb5e3cc2d34ce1",
         "travel-buddy-standalone/app/trip/[id]/recap.tsx": "e6173430d54c9642c2123ea45adcc44f55adc59d",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.readinessRefresh.component.test.tsx": "489299097b818b6e7d93b409bbfd28ea3dc906a3",
         "travel-buddy-standalone/app/trip/__tests__/tripChat.briefInsideKeyboardWrapper.component.test.tsx": "36ed67e6c37464bf04f537b48a5b63ca493946b1",
@@ -8305,7 +8306,8 @@
       "review20270101Device323": "Row 323: a circle status without an end of its own is over a day after it was shared, and every reader of the circle uses that one rule (lib/circlePresenceExpiry.ts). A call for help keeps going as before; only the place beside it ends. An ended place leaves the chat. A Safe Return share and the small profile of a contact are closed when the session is closed or the contact's own account is restricted. A restricted traveler stays visible to their contact, as before; whether that should end is an open owner question. Access is only narrowed. NO ROW MOVES.",
       "review20270101DevicePiece6": "Chat and postcard upload repairs in the app: after a deleted message the next one of the same person carries the name again (GroupChatScreen.tsx, app/messages/[id].tsx), an own picture leaves the trip and circle chat as soon as it is deleted (useGroupChat.ts), and two upload cases for jobs that began while background uploads were on. Nothing this census says about these files changes. NO ROW MOVES.",
       "review20270101DevicePiece7": "Four notices of the app say 'There was a problem' again instead of 'Error' (availability, packages and requests of the Buddy dashboard, the copied link in ShareSheet.tsx), and names that nothing used left ShareSheet.tsx and app/messages/[id].tsx. What the list of a chat watches and how a sent message comes into view are unchanged. The line links moved with it. NO ROW MOVES.",
-      "review20270101SuspendedTraveler": "Joining row 323 left one part out: a traveler whose account is suspended keeps their Safe Return share and stays known to their own contact, as before this join, because no owner answer about it is recorded. A suspended contact is still refused, and the end of the session, a block and the end of the time still close the share. NO ROW MOVES."
+      "review20270101SuspendedTraveler": "Joining row 323 left one part out: a traveler whose account is suspended keeps their Safe Return share and stays known to their own contact, as before this join, because no owner answer about it is recorded. A suspended contact is still refused, and the end of the session, a block and the end of the time still close the share. NO ROW MOVES.",
+      "review20270101SpokenNotices": "2027-01-01: three places for the screen reader. The ground behind the message actions answers the double tap itself, with the function of its press; two Safe Return notices are read out when they appear. Text, rules and data are unchanged. NO ROW MOVES."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -9254,7 +9256,7 @@
       "reviewedBlobs": {
         "travel-buddy-standalone/src/platform/input-assistance/social/__tests__/confirmShareObject.component.test.ts": "6c0c63205dc98a94d69952df04e00869dddef734",
         "travel-buddy-standalone/src/components/stamps/StampDetailModal.tsx": "98cf866a5da1b1d8eb378fa9e52b9ad15ce0ee4c",
-        "travel-buddy-standalone/app/messages/[id].tsx": "1aaeb58336cfe5f12d7e20d6ca61d6d001f154aa",
+        "travel-buddy-standalone/app/messages/[id].tsx": "f8b9353160f5ada628fa17c6588620aef90970bd",
         "travel-buddy-standalone/src/platform/input-assistance/paste/itineraryTimes.ts": "fb380f0431edc5f9a79283e69f8982bf685ec329",
         "artifacts/api-server/src/routes/safeReturn.ts": "38f8625a3868c517570fe21fae2cfaf2f914f3db",
         "travel-buddy-standalone/app/search.tsx": "67fd2cbace9e0f233fa810f63581016abc123148",
@@ -9478,7 +9480,8 @@
       "review20270101AccessibilityTap": "Close of the sheet with several matches can be reached with VoiceOver: the sheet beside it is no longer marked as modal, and the window around both keeps the focus in. Row G167 names the new line. Matches, order and search did not change.",
       "review20270101Device323": "Row 323: a circle status without an end of its own is over a day after it was shared, and every reader of the circle uses that one rule (lib/circlePresenceExpiry.ts). A call for help keeps going as before; only the place beside it ends. An ended place leaves the chat. A Safe Return share and the small profile of a contact are closed when the session is closed or the contact's own account is restricted. A restricted traveler stays visible to their contact, as before; whether that should end is an open owner question. Access is only narrowed. NO ROW MOVES.",
       "review20270101DevicePiece6": "Chat and postcard upload repairs in the app: after a deleted message the next one of the same person carries the name again (GroupChatScreen.tsx, app/messages/[id].tsx), an own picture leaves the trip and circle chat as soon as it is deleted (useGroupChat.ts), and two upload cases for jobs that began while background uploads were on. Nothing this census says about these files changes. NO ROW MOVES.",
-      "review20270101DevicePiece7": "Four notices of the app say 'There was a problem' again instead of 'Error' (availability, packages and requests of the Buddy dashboard, the copied link in ShareSheet.tsx), and names that nothing used left ShareSheet.tsx and app/messages/[id].tsx. What the list of a chat watches and how a sent message comes into view are unchanged. The line links moved with it. NO ROW MOVES."
+      "review20270101DevicePiece7": "Four notices of the app say 'There was a problem' again instead of 'Error' (availability, packages and requests of the Buddy dashboard, the copied link in ShareSheet.tsx), and names that nothing used left ShareSheet.tsx and app/messages/[id].tsx. What the list of a chat watches and how a sent message comes into view are unchanged. The line links moved with it. NO ROW MOVES.",
+      "review20270101SpokenNotices": "2027-01-01: three places for the screen reader. The ground behind the message actions answers the double tap itself, with the function of its press; two Safe Return notices are read out when they appear. Text, rules and data are unchanged. NO ROW MOVES."
     },
     {
       "review20261222RehearsalTests": "The event harness models a missing refund RPC and the waitlist fixture keeps the event in the future. These synthetic conditions do not verify the hosted routes or change the historical grade.",

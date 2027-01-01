@@ -202,7 +202,7 @@ export function SafeReturnPendingReview({ session, onStarted, onEnded, onConfirm
             </Text>
           </View>
         ))}
-      {unavailable ? <SafetyNotice alert>A contact cannot receive in-app alerts. Cancel this timer and choose in-app contacts.</SafetyNotice> : null}
+      {unavailable ? <SafetyNotice alert polite>A contact cannot receive in-app alerts. Cancel this timer and choose in-app contacts.</SafetyNotice> : null}
       {expired ? (
         <SafetyNotice alarm alert polite>This timer&apos;s end time passed before monitoring started. Cancel it and set up a new one.</SafetyNotice>
       ) : null}
