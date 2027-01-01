@@ -282,7 +282,7 @@ const SITES: Site[] = [
   { what: "GET /trips/:id/chat — an unreadable `trip_members` is not 'You must be an accepted trip member'",
     harness: () => messagingHarness, method: "GET", path: `/trips/${TRIP}/chat`,
     actor: A, strangerActor: C, refusalCode: "forbidden",
-    table: "trip_members", sel: "role, status" },
+    table: "trip_members", sel: "role, status, permissions" },
 
   { what: "GET /circles/:id/chat — an unreadable `circle_memberships` is not 'You must be a member of this circle'",
     harness: () => messagingHarness, method: "GET", path: `/circles/${A}/chat`,
@@ -320,7 +320,7 @@ const SITES: Site[] = [
   { what: "groupChat POST /trips/:id/chat/sync — an unreadable `trip_members` is not 'Only the trip owner'",
     harness: () => groupChatHarness, method: "POST", path: `/trips/${TRIP}/chat/sync`,
     actor: A, strangerActor: C, refusalCode: "forbidden",
-    table: "trip_members", sel: "role, status" },
+    table: "trip_members", sel: "role, status, permissions" },
 ];
 
 describe("§20.7 — an unreadable authorization table is not a settled refusal (fourteen sites)", () => {

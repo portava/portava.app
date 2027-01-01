@@ -973,7 +973,7 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
     for (const trip of [left, deleted, record]) ids[trip] = await start(bob, trip, await flights(ana, trip));
     await db.exec(`UPDATE public.trip_members SET status = 'removed' WHERE trip_id = '${left}' AND user_id = '${bob.id}'`);
     await command(ana, deleted, "ARCHIVE_TRIP", { updated_at: iso(Date.now()), soft_delete: true });
-    await db.exec(`UPDATE public.trip_members SET permissions = '{"access": "retained_record_only"}' WHERE trip_id = '${record}' AND user_id = '${bob.id}'`);
+    await db.exec(`UPDATE public.trip_members SET permissions = '{"access": "retained_record_only"}' WHERE trip_id = '${record}' AND user_id = '${bob.id}'; UPDATE public.trips SET status = 'completed' WHERE id = '${record}'`);
     const line = await livePlan(ids[left]!);
     assert.equal(line.length, 1);
     for (const trip of [left, deleted, record]) {
@@ -983,7 +983,7 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
       assert.deepEqual([row.trip_id, row.arrival_segment_id, row.departure_segment_id, row.connection_type, row.status], [null, null, null, null, "active"]);
     }
     assert.deepEqual(await livePlan(ids[left]!), line);
-    assert.deepEqual(await livePlan(ids[record]!), [], "his own line in a trip whose record he has: taking it back is no writing in it");
+    assert.deepEqual(await livePlan(ids[record]!), [], "his own line in a trip that is over and whose record he has: taking it back is no writing in it");
   });
 
   it("J32 an edit that puts a layover into another trip, or into none, takes it off the old trip's flights in the same statement. The same trip in other letters, and a switch that is off, leave them", async () => {

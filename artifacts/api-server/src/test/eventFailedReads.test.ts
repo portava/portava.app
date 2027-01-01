@@ -1296,7 +1296,7 @@ describe("G. save, content, reports, block, reminders, cross-system", () => {
   });
 
   it("RED before: add-to-trip — an unread trip membership is 503, not 403; nothing added", async () => {
-    const d = install(world(), { faults: [{ table: "trip_members", when: sel("role, status") }] });
+    const d = install(world(), { faults: [{ table: "trip_members", when: sel("role, status, permissions") }] });
     assertRefused(await call("POST", `/events/${EV}/add-to-trip`, "viewer", { tripId: TRIP }), /trip_members/);
     assert.equal(writesTo(d, "trip_plan_items").length, 0);
   });

@@ -747,9 +747,9 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
     const f = await flights(bob, tripId);
     await db.exec(`UPDATE public.trip_members SET permissions = '{"access":"retained_record_only"}'::jsonb WHERE trip_id = '${tripId}' AND user_id = '${bob.id}'`);
     const before = await segment(f.onward);
-    for (const r of [await edit(bob, tripId, f.onward, { departureLocal: wall(SIN, t0 + 8 * H) }), await place(bob, tripId, f.onward, null), await remove(bob, tripId, f.onward)]) {
-      assert.deepEqual([r.status, r.body.error], [403, "trip_record_read_only"], r.raw);
-    }
+    const refused = async (error: string) => { for (const r of [await edit(bob, tripId, f.onward, { departureLocal: wall(SIN, t0 + 8 * H) }), await place(bob, tripId, f.onward, null), await remove(bob, tripId, f.onward)]) assert.deepEqual([r.status, r.body.error], [403, error], r.raw); };
+    await refused("forbidden"); // the trip goes on: the answer to anybody who is not on it
+    await db.exec(`UPDATE public.trips SET status = 'completed' WHERE id = '${tripId}'`); await refused("trip_record_read_only"); // it is over
     assert.deepEqual(await segment(f.onward), before);
   });
 

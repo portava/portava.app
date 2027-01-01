@@ -1065,7 +1065,7 @@ describe("H2. Trust restrictions reach the plan-proposal confirm (TRV2-08)", () 
         payload: { pendingProposals: [{ proposalId, tripId: TRIP_ID, tripTitle: "Cebu trip", placeId: PLACE_ID, title: "Lantaw Cafe", category: "cafe", dayDate: null, status: "pending_confirmation" }] },
         created_at: new Date().toISOString(),
       }],
-      trips: [{ id: TRIP_ID, owner_id: aliceOwns ? ALICE_ID : BOB_ID, title: "Cebu trip", plan_edit_permission: "all_members", status: "upcoming" }],
+      trips: [{ id: TRIP_ID, owner_id: aliceOwns ? ALICE_ID : BOB_ID, title: "Cebu trip", plan_edit_permission: "all_members", status: opts.readOnly ? "completed" : "upcoming" }],
       trip_members: [
         { trip_id: TRIP_ID, user_id: ALICE_ID, role: aliceOwns ? "owner" : "member", status: "accepted", ...(opts.readOnly ? { permissions: { access: "retained_record_only" } } : {}) },
         ...(group ? [aliceOwns ? BOB_MEMBER : { ...BOB_MEMBER, role: "owner" }] : []),
