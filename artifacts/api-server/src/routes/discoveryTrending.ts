@@ -85,7 +85,7 @@ router.get("/v1/discovery/trending/explanations", asyncHandler(async (req: Reque
 // (3475), each seeded FALSE and read per request, fail-closed. Every list reads
 // the newest STORED run (nothing is computed on a request except the emerging
 // Trails' fold), discloses a state only above the k-floor, names only places
-// this viewer may be served (active, author policy, protected zones), and
+// this viewer may be served (active, author policy, sent away, protected zones), and
 // carries no number (`11` §4). `11` §9's errors as above; an unapplied rule is a
 // 503 `eligibility_read_failed`, never a list served without it.
 type ListAction = "places" | "for-you" | "emerging" | "areas";

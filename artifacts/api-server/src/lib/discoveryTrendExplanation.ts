@@ -49,7 +49,7 @@
  * degrades this way, with the reason stated.
  */
 import { isMissingColumnError, isMissingSchemaError } from "./capability/schemaCapability.js";
-import { governDiscoveryPlaces, readDiscoveryPlaceFacts } from './discoveryPlaceGovernance.js';
+import { governDiscoveryPlaces, readDiscoveryPlaceFacts } from './discoveryPlaceGovernance.js'; import { rowSpot, withoutSentAway } from "./discoverySentAway.js"; import { lastingDismissals } from "./lastingDismissals.js";
 import { PRIVACY_THRESHOLD_V1 } from "./intelContracts.js";
 import { meetsKAnonymity } from "./kAnonymity.js";
 import { MOMENTUM_CACHE_TTL_MS } from "./discoveryLocalMomentum.js";
@@ -479,8 +479,8 @@ interface EligiblePlace { id: string; category: string | null; place_type: strin
 /**
  * What a list may name, for THIS viewer: an active community place whose
  * submitter the viewer has not blocked (either way) or muted, in good standing
- * (lib/blocks, lib/discoveryCacheEligibility — the rules GET /discovery applies),
- * and which no protected zone suppresses or coarsens (lib/protectedLocations;
+ * (lib/blocks, lib/discoveryCacheEligibility — the rules GET /discovery applies), which the viewer
+ * did not send away (lib/lastingDismissals), and which no protected zone suppresses or coarsens (lib/protectedLocations;
  * an unreadable zone policy withholds every positioned place). Null when a
  * read failed: a list is never served with a rule it could not apply.
  */
@@ -490,12 +490,12 @@ export async function eligibleListPlaces(sc: any, viewerId: string, placeIds: re
   if (ids.length === 0) return out;
   try {
     const data = await readDiscoveryPlaceFacts(sc, ids);
-    if (data === null) return null;
+    const dismissed = await lastingDismissals(sc, viewerId); if (data === null || dismissed.unread.length > 0) return null;
     const blocked = await withMutedAuthors(sc, viewerId, await fetchBlockedSet(sc, viewerId));
     const inactive = await inactiveSubmitterIds(sc, (data as Array<{ submitted_by?: unknown }>).map((r) => r.submitted_by));
     if (blocked === null || inactive === null) return null;
     const zones = await loadActiveProtectedZones(sc);
-    for (const r of await keepRecommendations(sc, viewerId, data as Array<Record<string, unknown>>, (place) => ({ kind: "place", authorId: place["submitted_by"], title: place["name"], labels: [place["category"], place["place_type"]] }))) {
+    for (const r of await keepRecommendations(sc, viewerId, withoutSentAway(data as Array<Record<string, unknown>>, dismissed.sentAway, (place) => rowSpot("primary_category" in place ? "registry" : "pick", place)), (place) => ({ kind: "place", authorId: place["submitted_by"], title: place["name"], labels: [place["category"], place["place_type"]] }))) {
       if (!submitterIsVisible(r["submitted_by"], blocked) || !submitterInGoodStanding(r["submitted_by"], inactive)) continue;
       // THE zone decision, unchanged in behaviour and no longer inline:
       // zoneAllowsPosition (declared below, beside the two Q12 legs that now
@@ -755,7 +755,7 @@ export async function localPulse(sc: any, destination: string, nowMs: number): P
  * both windows. Only place members are folded, and only the ones this viewer may
  * be served: a post, event or route plan member may be one this viewer is not
  * served (census §64), a place member may be inactive, by a withheld author, or
- * standing inside a protected zone (Q12, owner 2026-10-04) — and a number must
+ * inside a protected zone (Q12, owner 2026-10-04), or sent away by this viewer — and a number must
  * not count what it withholds. A database without 2910 lists no Trails and says so.
  */
 export async function emergingPlacesAndTrails(sc: any, viewerId: string, destination: string, nowMs: number): Promise<

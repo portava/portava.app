@@ -57,7 +57,7 @@ import { resolveDiscoveryEngineMode } from "../lib/discoveryEngineMode.js";
 // this module; the route no longer imports them directly, which is what keeps
 // "one ranking pipeline in the tree" checkable rather than aspirational.
 import { loadPdeViewer, rankForViewer } from "../lib/discoveryPde.js";
-import { loadCompassDismissedIds, loadDismissedPlaceIds, withoutDismissed } from "../lib/discoveryDismissed.js"; import { familyOf, whatWasSentAway, withoutSentAway, type SentAway, type Spot } from "../lib/discoverySentAway.js";
+import { loadDismissedPlaceIds, withoutDismissed } from "../lib/discoveryDismissed.js"; import { familyOf, rowSpot, withoutSentAway, type Spot } from "../lib/discoverySentAway.js"; import { DISMISSAL_SOURCES, lastingDismissals as everythingSentAway, type LastingDismissals } from "../lib/lastingDismissals.js";
 import { logDiscoveryShadowServe } from "../lib/discoveryShadow.js";
 import { isInDiscoveryCohort } from "../lib/discoveryCohort.js"; import { recordRankObligation } from "../lib/discoveryStopConditions.js";
 import { fetchBlockedSet, submitterIsVisible } from "../lib/blocks.js";
@@ -3785,10 +3785,10 @@ const DISCOVERY_CURATED_SOURCE = "discovery_places";
  */
 const DISCOVERY_CANONICAL_SOURCE = "places";
 
-/**
- * The name `GET /discovery` gives the viewer's dismissal list on `failedSources`.
+/*
+ * The names of the viewer's dismissals on `failedSources` are DISMISSAL_SOURCES (lib/lastingDismissals.ts).
  *
- * NOT a retrieval like the two above — no place ever came from it. It names a
+ * NOT retrievals like the two above — no place ever came from them. Each names a
  * FILTER that could not be applied, and it is on the same wire key because the
  * question a client asks of `failedSources` is the same in both cases: which
  * part of this answer is not what it should be. The DIRECTION of the error
@@ -3798,9 +3798,9 @@ const DISCOVERY_CANONICAL_SOURCE = "places";
  * "this page is not right", and neither is a reason to serve nothing.
  *
  * `rank_events` is the table, on the same principle as the other two: the server
- * log and the wire agree about what broke.
+ * log and the wire agree about what broke. So is `compass_user_preferences`, and
+ * `dismissed_place_links` stands for several tables that hold the links.
  */
-const DISCOVERY_DISMISSED_SOURCE = "rank_events";
 
 /**
  * The refusal `code` for a given set of failed retrievals.
@@ -4762,8 +4762,7 @@ async function withoutHeldOrDismissed<T extends { id: string; name?: unknown; la
 ): Promise<{ rows: T[]; holdsRead: boolean; dismissalsUnread: string[] }> {
   if (rows.length === 0) return { rows, holdsRead: true, dismissalsUnread: [] };
   const [governed, dismissed] = await Promise.all([governDiscoveryPlaces(getServiceClient(), rows, (row) => row.id), lastingDismissals(viewerId)]);
-  const at = (one: unknown) => one == null ? null : Number(one);
-  return { rows: withoutSentAway(governed.rows, dismissed.sentAway, ({ id, name, lat, lng, place_type, category }) => ({ id, kind: whole ? "pick" : null, name: String(name ?? ""), lat: at(lat), lng: at(lng), family: familyOf(place_type, category) })), holdsRead: governed.readable, dismissalsUnread: dismissed.unread };
+  return { rows: withoutSentAway(governed.rows, dismissed.sentAway, (row) => rowSpot(whole ? "pick" : null, row)), holdsRead: governed.readable, dismissalsUnread: dismissed.unread };
 }
 
 /** `?ids=` on GET /discovery/feed (lib/recheckedIds.ts), for its event posts. It takes no position and no city. */
@@ -4789,29 +4788,12 @@ async function answerEventPostsRecheck(req: import("express").Request, res: impo
 }
 import { eventPostsStillOpen } from "../lib/eventPostsDiscovery.js";
 
-/** The names on `failedSources` beside DISCOVERY_DISMISSED_SOURCE, which is the list of Discovery's own dismissals: the list of Compass, and the links that say under which other ids a place is shown. */
-const COMPASS_DISMISSED_SOURCE = "compass_user_preferences", DISMISSED_LINKS_SOURCE = "dismissed_place_links";
-const DISMISSAL_SOURCES = [DISCOVERY_DISMISSED_SOURCE, COMPASS_DISMISSED_SOURCE, DISMISSED_LINKS_SOURCE];
-
 /** The name on `failedSources` for somebody whose sign-in could not be checked. Their blocks, mutes and dismissals were not asked, so no pick that somebody gave is served. */
 const DISCOVERY_VIEWER_SOURCE = "viewer";
 
-interface LastingDismissals { sentAway: SentAway; /** What could not be read, by its name on `failedSources`. */ unread: string[] }
-
-/**
- * Everything this person sent away for good, on a card of Discovery or in the menu of Compass, under every id it is shown
- * with (lib/discoverySentAway.ts). Nobody signed in: nothing, and nothing is read.
- */
+/** Everything this person sent away for good, in Discovery or in Compass (lib/lastingDismissals.ts). Nobody signed in: nothing, and nothing is read. */
 async function lastingDismissals(userId: string | null): Promise<LastingDismissals> {
-  const [dismissed, inCompass] = await Promise.all([loadDismissedPlaceIds(getServiceClient(), userId), loadCompassDismissedIds(getServiceClient(), userId)]);
-  const { sentAway, degraded } = await whatWasSentAway(getServiceClient(), new Set([...dismissed.ids, ...inCompass.ids]));
-  return {
-    sentAway,
-    unread: [
-      ...(dismissed.degraded ? [DISCOVERY_DISMISSED_SOURCE] : []), ...(inCompass.degraded ? [COMPASS_DISMISSED_SOURCE] : []),
-      ...(degraded ? [DISMISSED_LINKS_SOURCE] : []),
-    ],
-  };
+  return everythingSentAway(getServiceClient(), userId);
 }
 
 /** A row of a list, as the filter of dismissals sees it: whose row it is, and where. */

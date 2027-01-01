@@ -3,6 +3,11 @@ import {
   postCompassFeedback,
   type CompassFeedbackAction,
 } from '../../services/compass.ts';
+import { currentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
+import { forgetStoredMap } from '../../services/forgetStoredMap.ts';
+
+/** What the server keeps for good (compass/CompassFeedbackEngine.ts there), so that the place is on no list and not on the map. */
+const FOR_GOOD: readonly CompassFeedbackAction[] = ['not_interested', 'hide_this', 'already_went'];
 
 interface FeedbackOptions {
   recommendationId: string;
@@ -27,6 +32,7 @@ export function useCompassFeedback(session?: import('../../services/messagingOwn
     action: CompassFeedbackAction,
     opts: FeedbackOptions,
   ): Promise<boolean> => {
+    const viewer = currentDiscoveryScope().viewer;
     const r = await postCompassFeedback({
       action,
       recommendationId: opts.recommendationId,
@@ -36,6 +42,7 @@ export function useCompassFeedback(session?: import('../../services/messagingOwn
       topic:            opts.topic,
       targetUserId:     opts.targetUserId,
     }, session);
+    if (r.ok && FOR_GOOD.includes(action)) forgetStoredMap(viewer);
     return r.ok;
   }, [session]);
 
