@@ -1,5 +1,5 @@
 # Census — Trust (the trust/safety scoring engine)
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [launch-completion-20261105.md](../trust/launch-completion-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 91 built and correct, 14 built but wrong, 1 not built, 2 cannot be verified, of 108; see the last section.**
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [launch-completion-20261105.md](../trust/launch-completion-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 90 built and correct, 15 built but wrong, 1 not built, 2 cannot be verified, of 108; see the last section.**
 *Built against branch `claude/portava-continuation-uqta94`, working tree at `507f8427` plus
 uncommitted sibling-agent work, on 2026-09-07. Production (`ajrurzioarfkagpuxfnb`) was read
 with aggregate queries only; portava-ci (`hwokxgbmezheskbzskfr`) received migrations 2370 and
@@ -6078,27 +6078,27 @@ The host visibility guard can exclude a state that changed while a decision was 
 
 With migration 4485 the server can store the Buddy application decision, page change and decision record together. A self-paused page stays closed. Resuming a city respects its earlier stage and checks readiness or the override reason before opening to everyone. Neither decision alone authorizes a booking. See `artifacts/api-server/src/routes/rentABuddy.ts:10586#callDecision(client, "rab_decide_application"` and `artifacts/api-server/src/routes/rentABuddyRollout.ts:1561#function whereToResume`.
 
-## Review of the changed files (2026-12-31): ONE ROW MOVES — TV-5a `W` → `C`
+## Review of the changed files (2026-12-31): NO ROW MOVES; TV-5a stays `W` with a new reason
 
 Forty-nine counted files changed, most of them with the December 2026 redesign. Each was read from its last reviewed version to today and compared with the rows that rest on it.
 The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code. Nothing was run on a device or on a hosted database for this review.
 
-### The row that moves
+### The row with a new reason
 
 | id | was | now | why |
 |---|---|---|---|
-| TV-5a | W | **C** | The plan asks for a Safety Center with six links, and nothing more. Line 1260 says what settles the row: SOS and community guidelines, and a guidelines page to link to. All six links are there: verification status (`travel-buddy-standalone/app/profile/edit/safety.tsx:98#title="Verification status"`), blocked users (`travel-buddy-standalone/app/profile/edit/safety.tsx:124#title="Blocked Users"`), the reports somebody made (`travel-buddy-standalone/app/profile/edit/safety.tsx:148#title="Your Reports"`), community guidelines (`travel-buddy-standalone/app/profile/edit/safety.tsx:170#router.push('/settings/community-guidelines')`), SOS (`travel-buddy-standalone/app/profile/edit/safety.tsx:175#title="SOS"`) and Safe Return (`travel-buddy-standalone/app/profile/edit/safety.tsx:189#title="Safe Return"`). No flag stands before them. The guidelines page exists since 2026-11-05. It restates the report categories and the Buddy rules and says in its own comment that it sets no new legal policy. A component test of the safety page presses the links. This replaces line 737 ("neither appears on the screen"), line 1260 ("no community-guidelines surface at all") and the end of line 4595. That the owner has read and approved the words of the page is recorded nowhere; the plan does not ask for it. **Red:** one of the six links leaves the page. |
+| TV-5a | W | **W** | The plan asks for a Safety Center with links to six things. Line 1260 waited for two of them, and both are there now: community guidelines (`travel-buddy-standalone/app/profile/edit/safety.tsx:170#router.push('/settings/community-guidelines')`), with a page of their own since 2026-11-05, and SOS (`travel-buddy-standalone/app/profile/edit/safety.tsx:175#title="SOS"`). Verification status (`travel-buddy-standalone/app/profile/edit/safety.tsx:98#title="Verification status"`), blocked users (`travel-buddy-standalone/app/profile/edit/safety.tsx:124#title="Blocked Users"`) and the reports somebody made (`travel-buddy-standalone/app/profile/edit/safety.tsx:148#title="Your Reports"`) are there as before. This replaces "neither appears on the screen" in line 737 and "no community-guidelines surface at all" in line 1260. The sixth link does not lead to Safe Return. The entry with that name opens the page for location (`travel-buddy-standalone/app/profile/edit/safety.tsx:191#router.push('/profile/edit/location' as any)`), which holds one switch for it. The switch is saved, and no code was found that acts on it. The timer and its history are on the page `/safety-history`, which the Settings open and this page does not. Line 737 had accepted the link to the location page; read on its own, a link to Safe Return has to reach it. Two limits stay beside that: SOS opens the help sheet without a country or a trip (`travel-buddy-standalone/app/profile/edit/safety.tsx:195#<EmergencyHelpSheet visible onClose`), so it never shows a number there, and the proof on a device that line 4595 names is still missing. **What closes it:** Safe Return on this page opens the page with the timer. This review first moved the row to `C`; a second check on the same day took that back. |
 
 ### Headline, restated from the rows
 
 | bucket | 2026-10-17 | 2026-12-31 |
 |---|---:|---:|
-| BUILT-AND-CORRECT | 90 | **91** |
-| BUILT-BUT-WRONG | 15 | **14** |
+| BUILT-AND-CORRECT | 90 | **90** |
+| BUILT-BUT-WRONG | 15 | **15** |
 | NOT-BUILT | 1 | **1** |
 | CANNOT-VERIFY | 2 | **2** |
 
-91 + 14 + 1 + 2 = 108. CONSTRUCTED 105 / 108 = 97.2 %, unchanged. CORRECT 91 / 108 = 84.3 %.
+90 + 15 + 1 + 2 = 108. CONSTRUCTED 105 / 108 = 97.2 %, CORRECT 90 / 108 = 83.3 %, both unchanged.
 
 ### Statements that are out of date, verdicts unmoved
 
