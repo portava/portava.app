@@ -625,8 +625,7 @@ the foreground while the launcher was visible.
 Each local account received one private postcard. Maestro verified both in
 Passport. Both stored images retained all 64 tiles and had SHA-256
 `6e924e02cc1831a71f9437284454305aa5ab5be6d93169a7903160664abb91b3`.
-The device checks cover Android with a local backend. iOS suspension and
-hosted service behavior remain unverified.
+These checks cover Android with a local backend. The iPhone run follows below.
 
 The first B recovery attempt waited at Android's second notification
 prompt until the signed URL expired. The fixture converted Storage's
@@ -644,6 +643,59 @@ Both TypeScript checks passed. The focused media runs passed 244 Node tests,
 The report and sanitized test inputs are in
 `.local/dec30/background-releases-20261231/evidence/galaxy-2246/`.
 The final census log prefix is `background-pair-final-`.
+
+### iPhone background upload and recovery, 31 December
+
+Both private postcards reached local Storage intact. The iPhone 13 Pro ran
+Rumazi Test with the isolated checkout's normal Expo Router entry and Hermes
+bundle from `d201f0c05e`. I used the test app's sign-in, Passport, postcard
+composer, Library and **Only me** controls with two synthetic accounts.
+
+**Draft restoration.** The first test exposed a stale absolute file URI. After
+an in-place update, the generated JPEG remained in the account's Documents
+folder but the composer could no longer open it. The fix resolves a generated
+filename under the same account in the current iOS container and retains that
+URI for publication. Both new tests failed before the fix. The updated build
+restored the original draft without reselecting the image.
+
+**Background transfer.** All three signed PUT requests started before Home.
+The app recorded entry into the background at 04:50:40.389 UTC on 1 January.
+Its half-second timer then paused for 33.518 seconds. Local Storage verified
+the three parts during that gap, the last at 04:51:13.793. The same process
+resumed at 04:51:13.908 and the server recorded publication at 04:51:14.172.
+The app returned to the foreground at 04:51:42.902. This is evidence of
+suspension from the app timer and storage receipts. The UI automation
+reported Home later than the lifecycle event, so the transfer log's
+`away` flag alone cannot establish timing for this run.
+
+**Interrupted transfer.** On a fresh pick of the same generated grid, the
+local proxy held back parts 1 and 2. Storage verified part 0 in the background.
+I terminated only the verified test app process, then updated the app in
+place with the same JavaScript and native code. After sign-in, the server
+reported 4,194,304 bytes received. The app automatically sent parts 1 and 2
+(4,194,304 and 8,517 bytes). It reused the original slot. Each account had
+one publication, one private postcard in Passport and an empty draft folder.
+Both 8,397,125-byte JPEGs matched all 64 samples and shared SHA-256
+`a055c39ea3133b0932364ea4c0fcad7cec0fd1c1c440296df6420c66f70e8d00`.
+
+**Scope.** The signed QA builds reused local iOS build objects. The installed
+Expo file system, picker and image manipulator sources matched the checkout.
+The temporary native code verified the local USB server certificate and
+recorded lifecycle events without requesting background time. A local HTTPS
+fixture handled synthetic sign-in and postcard state. It used local Supabase
+Storage and the API's part listing, assembly and verification code. Hosted
+services, the large video and locked-screen cases, Low Power Mode variants
+and the full OS matrix remain unverified. Process termination used Xcode.
+An app-switcher force-quit has different iOS restart behavior.
+
+**Cleanup and checks.** Photos confirmed removal of the generated grid.
+The test app was updated in place with the fixed bundle and the temporary
+native instrumentation removed. It opened to sign-in. Its local test endpoint
+was then shut down. The regular app's version, build and installation path
+were unchanged. The focused runs passed 131 service tests, 64 component tests
+and both TypeScript checks. The sanitized records and `verify.py` are in
+`.local/dec30/ios-background-20261231/evidence/`. The census log prefix is
+`ios-background-final-`.
 
 ### Supplemental database tests
 

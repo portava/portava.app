@@ -1833,6 +1833,9 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     "travel-buddy-standalone/src/services/stories.ts",
     "travel-buddy-standalone/src/services/memories.ts",
     "travel-buddy-standalone/src/components/PostcardComposer.tsx",
+    // iOS postcard recovery depends on the account-owned file surviving a container change.
+    "travel-buddy-standalone/src/services/nativeComposerAssets.ts",
+    "travel-buddy-standalone/src/services/nativeComposerAssets.test.ts",
     "travel-buddy-standalone/src/components/PulseCreate.tsx",
     "travel-buddy-standalone/src/components/__tests__/PostcardComposer.videoPoster.component.test.tsx",
     "travel-buddy-standalone/src/components/__tests__/PulseCreate.locationPrivacy.component.test.tsx",

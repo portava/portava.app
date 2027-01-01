@@ -143,8 +143,10 @@ upload. §40 covers the client upload service.
 
 **Gaps, by census row**
 - **MD281.** C (§22.3).
-- **MD284.** W (§22.5). The client now queues all missing parts. iOS suspension
-  still needs device verification.
+- **MD284.** W (§22.5). The client queues all missing parts. The
+  [iPhone run](../qualification/dec30-six-local.md#iphone-background-upload-and-recovery-31-december)
+  verified background transfer and restart recovery for a JPEG. The video
+  and device matrix in the media census (§37.3) remains open.
 - **MD282.** N (§22.5): no video transcoding.
 
 **Risks**
