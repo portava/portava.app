@@ -541,6 +541,47 @@ timestamps. The runner, per-release logs and report are in
 `.local/dec30/release-same-variant/evidence/installed-20261231-2142/`.
 The census log prefix is `installed-pair-galaxy-final-`.
 
+### Normal app UI on both signed releases, 31 December
+
+On the Galaxy A16, each fresh installation opened the regular sign-in
+screen. A same-key Android test helper verified the installed APK hash
+and configured the app's HTTP clients to trust the local test certificate.
+It contained no JavaScript or screens. The Galaxy's trust settings stayed
+unchanged. A local test API supplied disposable accounts and trip data.
+
+Maestro completed **56 actions and assertions per APK**. It signed in,
+declined notifications and location, and opened Paris Trip through Trips
+and plans. Wishlist Map retained Restaurants on the second visit. After
+removing the bistro, All was selected immediately and on the third visit.
+The API returned only the park and museum on the last read.
+
+From New trip, Maestro opened Add cover photo and Choose from Library.
+The picker step matched all 48 visible tiles of the test image twice before
+selecting it. After the upload, Maestro verified the Change and Remove
+controls, removed the cover and checked that the picker control returned.
+Neither run published a trip.
+
+| Release | Sign-in through opening the picker | Cover checks | Upload response | Stored JPEG |
+| --- | ---: | ---: | ---: | ---: |
+| A | 198.275 s | 5.006 s | HTTP 201 | 16,478 bytes |
+| B | 192.242 s | 5.527 s | HTTP 201 | 16,478 bytes |
+
+Both [foreground uploads](../../travel-buddy-standalone/app/trip/new.tsx)
+sent the same 20,048 bytes. The checkout's `storeVerifiedMediaUpload`
+handler processed each JPEG. Both files read back from local Supabase
+Storage matched by SHA-256 and retained all 64 tiles at 1,024 × 768.
+The [transport switch](../../travel-buddy-standalone/src/services/media/uploadTransportFlag.ts)
+disables resumable background uploads in this pair. The six programmatic
+transport cases above are separate from this UI coverage.
+
+The final runs used the corrected Expo client lookup, local account-status
+response and first-run prompt handling. Cleanup removed the test album,
+temporary packages and port mappings. Both pre-existing apps retained
+their checksums, versions and installation timestamps. The flows, test
+client, fixture API and results are in
+`.local/dec30/release-same-variant/evidence/ui-20261231-2212/`.
+The census log prefix is `normal-ui-pair-final-`.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)
