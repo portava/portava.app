@@ -387,6 +387,24 @@ describe("verified-token cache — a hit skips the network", () => {
     });
   });
 
+  it("an open notification stream whose token ran out ends without a refusal, so the app comes back with a fresh one", async () => {
+    const { activityBus } = await import("../services/notifications/RealtimeActivityService.js");
+    await withNotificationServer(async base => {
+      const { w } = setup();
+      const reply = await fetch(base + "/me/notifications/stream", {
+        headers: reqWith(jwt({ exp: inSeconds(3600), session_id: SESSION })).headers, signal: AbortSignal.timeout(5000),
+      });
+      assert.equal(reply.status, 200);
+      const reader = reply.body!.pipeThrough(new TextDecoderStream()).getReader();
+      advance(3601_000); // the person is still signed in; the sign-in service refuses only this old token
+      w.auth = { name: "AuthApiError", status: 403, message: "invalid JWT: token is expired" };
+      activityBus.emit({ type: "notification.read", userId: USER, payload: { id: "withheld" } });
+      let tail = "";
+      for (let row = await reader.read(); !row.done; row = await reader.read()) tail += row.value;
+      assert.equal(tail, "", "neither the event nor access.revoked, after which the app would stay silent");
+    });
+  });
+
   it("the mounted group, Trail, consent and private-session owners reject a revoked warm session before processing input", async () => {
     const { tripGroupReviews } = await import("../lib/masterRanking/groupReview.js");
     const { wholeTrailReviews, publishTrailLayout } = await import("../lib/masterRanking/wholeTrail.js");
