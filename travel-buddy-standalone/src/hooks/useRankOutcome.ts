@@ -16,7 +16,7 @@ import { useCallback, useMemo } from 'react';
 import { discoveryViewKey, livePulseViewKey, isLivePulseSession, pendingFor } from '../services/pendingVisibleEvidence.ts';
 import { captureMessagingOwnerRequest, messagingOwnerToken } from '../services/messagingOwnerRequest.ts';
 import { captureObservedOwnerSnapshot } from '../services/observedOwnerSnapshot.ts';
-import { invalidateDiscoveryCaches } from '../services/discoveryViewerScope.ts';
+import { currentDiscoveryScope, invalidateDiscoveryCaches } from '../services/discoveryViewerScope.ts'; import { forgetStoredMap } from '../services/forgetStoredMap.ts';
 import { newClientEventId } from '../services/discoveryDwell.ts';  // census-discovery §63 (DV-37): the outcome's idempotency key
 /**
  * Feed surfaces that write rank_events rows we can report outcomes against.
@@ -258,7 +258,7 @@ export function useRankOutcome({
         // again (services/discoveryViewerScope.ts).
         if (!res.ok || !owner.isCurrent() || actions.dismissKeys.get(slot) !== action) return false;
         actions.dismissKeys.delete(slot);
-        invalidateDiscoveryCaches();
+        forgetStoredMap(currentDiscoveryScope().viewer); invalidateDiscoveryCaches();
         return true;
       } catch {
         return false;

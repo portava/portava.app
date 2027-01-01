@@ -18,11 +18,11 @@
  * THE NAME DECIDES ONLY WHERE NO LINK DOES, and only between rows of two
  * different kinds: the nearest one of the same name, no farther than two rows of
  * one venue can be for the registry (lib/places/placeResolve.ts): 75 meters, and
- * 300 for a beach, a park and the like. Two picks of one name
- * are two places, and so are two branches on the map. In doubt a place stays,
+ * 300 for a beach, a park and the like. A hotel is not its bar. Two picks of one
+ * name are two places, and so are two branches on the map. In doubt a place stays,
  * because whoever sees it can send it away, and nobody can bring back a place
  * that they never sent away. Which one is the nearest depends on the rows that
- * are at hand, so only a whole list may be asked by name.
+ * are at hand, so a few cards that are only checked again are not asked by name.
  *
  * WHAT CANNOT BE KNOWN. A row of the map data that was sent away has no name
  * here. Its twin among our own rows is found by a link, or while the map data's
@@ -55,7 +55,7 @@ const named = (name: unknown) => String(name ?? "").toLowerCase().trim();
 
 /** What a place is, by the first of its words that says it. "other": none does. */
 export const familyOf = (...words: Array<string | null | undefined>): PlaceCategory => words.map(categoryFamily).find((one) => one !== "other") ?? "other";
-const reachOf = (one: PlaceCategory, other: PlaceCategory): number =>
+const reachOf = (one: PlaceCategory, other: PlaceCategory): number => apart(one, other) ? -1 :
   LANDMARK_CATEGORY_FAMILIES.has(one === "other" ? other : one) && (one === other || one === "other" || other === "other") ? LANDMARK_MERGE_DISTANCE_KM : MERGE_DISTANCE_KM;
 
 /** The same list is asked about again with every answer, so what was found is kept for a while, without whose list it is. */
@@ -93,9 +93,9 @@ export async function whatWasSentAway(sc: any, ids: ReadonlySet<string>): Promis
   }
 }
 
-function inTime<T>(work: Promise<T>): Promise<T> {
+export function inTime<T>(work: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout;
-  const late = new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error("discoverySentAway: the links took too long")), PATIENCE_MS); });
+  const late = new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error("what was sent away took too long")), PATIENCE_MS); });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
@@ -176,14 +176,20 @@ async function inBatches(values: readonly string[], column: string, ask: (some: 
 
 /** The rows without what was sent away, in the same order, and the same array where nothing was. */
 export function withoutSentAway<T>(rows: T[], sentAway: SentAway, spotOf: (row: NoInfer<T>) => Spot): T[] {
-  if (sentAway.size === 0 || rows.length === 0) return rows;
-  const shown = rows.map(spotOf), gone = new Set<Spot>();
+  const gone = rowsSentAway(rows, sentAway, spotOf);
+  return gone.size === 0 ? rows : rows.filter((_row, i) => !gone.has(i));
+}
+
+/** Which of the rows were sent away, by their place in the list, each with every id (placeKey) that is known of its place. */
+export function rowsSentAway<T>(rows: readonly T[], sentAway: SentAway, spotOf: (row: NoInfer<T>) => Spot): ReadonlyMap<number, readonly string[]> {
+  if (sentAway.size === 0 || rows.length === 0) return new Map();
+  const shown = rows.map(spotOf), gone = new Map<Spot, Place[]>(), goes = (spot: Spot, place: Place) => gone.set(spot, [...(gone.get(spot) ?? []), place]);
   // What these rows say themselves. Our tables do not know how a row of the map data is called, nor where it is.
   const told = new Map<Place, Spot[]>();
   for (const spot of shown) {
     const place = sentAway.get(placeKey(spot.id));
     if (!place) continue;
-    gone.add(spot);
+    goes(spot, place);
     told.set(place, [...(told.get(place) ?? []), spot]);
   }
   const byName = new Map<string, Spot[]>();
@@ -201,8 +207,23 @@ export function withoutSentAway<T>(rows: T[], sentAway: SentAway, spotOf: (row: 
         const away = haversineKm(at.lat, at.lng, spot.lat, spot.lng);
         if (away <= nearest && away <= reachOf(at.family, spot.family)) { twin = spot; nearest = away; }
       }
-      if (twin) gone.add(twin);
+      if (twin) goes(twin, place);
     }
   }
-  return gone.size === 0 ? rows : rows.filter((_row, i) => !gone.has(shown[i]!));
+  if (gone.size === 0) return new Map();
+  const idsOf = new Map<Place, string[]>([...gone.values()].flat().map((place) => [place, []]));
+  for (const [key, place] of sentAway) idsOf.get(place)?.push(key);
+  return new Map(shown.flatMap((spot, i) => { const places = gone.get(spot); return places ? [[i, places.flatMap((place) => idsOf.get(place)!)] as const] : []; }));
+}
+
+/** A hotel and its bar or restaurant. Other sorts tell nothing apart: a pick is often known by the tab it was put under only. */
+function apart(one: PlaceCategory, other: PlaceCategory): boolean {
+  const table = (sort: PlaceCategory) => sort === "food" || sort === "nightlife";
+  return (one === "accommodation" && table(other)) || (table(one) && other === "accommodation");
+}
+
+/** A row of one of our own tables, with the columns as they are called there. */
+export function rowSpot(kind: "pick" | "registry" | null, { id, name, lat, lng, latitude = lat, longitude = lng, place_type, category, primary_category }: Record<string, any>): Spot {
+  const at = (one: unknown) => one == null ? null : Number(one);
+  return { id: String(id), kind, name: String(name ?? ""), lat: at(latitude), lng: at(longitude), family: familyOf(place_type, category, primary_category) };
 }

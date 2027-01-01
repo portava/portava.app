@@ -52,14 +52,16 @@ function world() {
 }
 
 let db: ReturnType<typeof world>, failReads: Record<string, number>;
-/** The filters the store's fake leaves out; `failReads` makes the next reads of a table fail. */
+/** The filters the store's fake leaves out, and of a row only the columns that were asked for; `failReads` makes the next reads of a table fail. */
 function client(): any {
   return {
     rpc: async () => ({ data: [], error: null }),
     auth: { getUser: async (token: string) => ({ data: { user: { id: token === "other" ? OTHER : ME } }, error: null }) },
     from: (name: string) => {
       const b = db.from(name), more: ((row: Row) => boolean)[] = [];
-      let most = Infinity;
+      let most = Infinity, columns: string[] | null = null;
+      const select = b.select;
+      b.select = (asked?: string) => { columns = asked && /^[\w, ]+$/.test(asked) ? asked.split(",").map((one) => one.trim()) : null; return select(); };
       b.lt = (key: string, value: any) => { more.push((row) => row[key] < value); return b; };
       b.limit = (n: number) => { most = n; return b; };
       b.not = (key: string, op: string, value: any) => { if (op === "is" && value === null) more.push((row) => row[key] != null); return b; };
@@ -68,7 +70,7 @@ function client(): any {
       b.maybeSingle = async () => (broken() ? { data: null, error: { message: "down" } } : single());
       b.then = (done: any, failed: any) => plain((read: any) => {
         if (broken()) return { data: null, error: { message: "down" }, count: null };
-        const data = Array.isArray(read.data) ? read.data.filter((row: Row) => more.every((test) => test(row))).slice(0, most) : read.data;
+        const data = Array.isArray(read.data) ? read.data.filter((row: Row) => more.every((test) => test(row))).slice(0, most).map((row: Row) => (columns ? Object.fromEntries(columns.map((one) => [one, row[one]])) : row)) : read.data;
         return { ...read, data, count: data?.length ?? null };
       }).then(done, failed);
       return b;
@@ -189,5 +191,143 @@ describe("the choices on the map", () => {
     const after = await titles();
     assert.doesNotMatch(after, /Big night/);
     assert.match(after, /Museum tour/);
+  });
+});
+
+// The owner's answer of 2027-01-01. Which rows are one place is lib/discoverySentAway.ts; here: that the map asks.
+describe("the places that somebody sent away", () => {
+  const PICK = uuid(61), DAY = 24 * 60;
+  const inDiscovery = (...ids: string[]) => { db.tables.rank_events = ids.map((id, n) => ({ id: uuid(70 + n), user_id: ME, item_id: id, surface: "discovery", outcome: "dismiss", served_at: soon(-1) })); };
+  const inCompass = (...ids: string[]) => { db.tables.compass_user_preferences = [{ user_id: ME, ignored_item_ids: ids }]; };
+  /** A pick of a traveler beside the café. */
+  const pick = (more: Row): Row => ({ id: PICK, name: "Another name", city: "Rome", category: "cafe", place_type: null, ...at(9), tag: null, source: "user", osm_id: null, canonical_location_id: null, status: "active", ...more });
+  const without = (...gone: string[]) => ALL.filter((id) => !gone.includes(id));
+  /** What was seen at a place this time yesterday. */
+  const covering = (id: string): Row => ({ subject_id: id, claim_type: "crowd.level", value: { level: "busy" }, confidence_band: "strong", privacy_eligible: true, observed_at: soon(-24.5), expires_at: soon(-23.5) });
+  const past = (viewer = "me") => get(`/map/projection/temporal?${BOX}&zoom=16&offsetMinutes=-${DAY}&kinds=place`, viewer);
+  const titles = (answer: any) => answer.objects.map((one: any) => one.title).sort();
+
+  it("gone, however it was sent away, for that person only, and back when it is taken back", async () => {
+    const ways: Array<[string, () => void]> = [
+      ["on a card of Discovery", () => inDiscovery(`db/${PLACE.cafe}`)],
+      ["in the menu of Compass", () => inCompass(`place:${PLACE.cafe}`)],
+      ["as a pick that is linked to it", () => { db.tables.discovery_places = [pick({ canonical_location_id: PLACE.cafe })]; inDiscovery(`db/${PICK}`); }],
+      ["as a row of the map data that is linked to it", () => { db.tables.external_place_references = [{ provider: "osm", provider_place_id: "node/5", place_id: PLACE.cafe }]; inDiscovery("node/5"); }],
+      ["as a pick with its name, at its spot", () => { db.tables.discovery_places = [pick({ name: "Caffè" })]; inDiscovery(`db/${PICK}`); }],
+    ];
+    for (const [way, sendAway] of ways) {
+      db = world(); _setTestClient(client(), true); forget();
+      same(await pins(), ALL, `${way}: before`);
+      sendAway();
+      same(await pins(), without(PLACE.cafe), way);
+      same(await pins("", "other"), ALL, `${way}: for somebody else`);
+      inDiscovery(); inCompass();
+      same(await pins(), ALL, `${way}: taken back`);
+    }
+  });
+
+  it("beside a hidden category, and also where its own category is switched on", async () => {
+    inCompass(`place:${PLACE.cafe}`);
+    await save({ list_changes: { hidden_categories: { add: ["nightlife", "cafe"] } } });
+    same(await pins("&category=cafe"), without(PLACE.cafe, PLACE.bar, GEM.bar, EVENT.club), "the category is on, the place is not");
+  });
+
+  it("what is saved, in their plan or opened by link stays, and so does the saved pin", async () => {
+    inDiscovery(`db/${PLACE.cafe}`);
+    same(await pins(`&show=${PLACE.cafe}`), ALL, "opened by link");
+    same(await pins(`&show=${PLACE.bar}`), without(PLACE.cafe), "another one was opened");
+    db.tables.wishlist_places = [{ user_id: ME, place_id: `db/${PLACE.cafe}` }];
+    assert.ok((await pins()).has(PLACE.cafe), "saved");
+    db.tables.wishlist_places = [];
+    db.tables.trip_members = [{ trip_id: TRIP, user_id: ME, role: "member", status: "accepted" }, { trip_id: TRIP, user_id: VERA, role: "owner", status: "accepted" }];
+    db.tables.trips = [{ id: TRIP, owner_id: VERA }];
+    db.tables.trip_plan_items = [{ id: uuid(92), trip_id: TRIP, creator_id: VERA, title: "Caffè", source_type: "place", source_id: `db/${PLACE.cafe}`, visibility: "members", privacy_scope: "crew", location_is_private: false, removed_at: null }];
+    same(await pins(), ALL, "in the plan of their trip");
+  });
+
+  it("it stays too where it is saved, planned or opened under the id of another row of the same place", async () => {
+    db.tables.discovery_places = [pick({ canonical_location_id: PLACE.cafe })];
+    inDiscovery(`db/${PICK}`, `db/${PLACE.park}`);
+    same(await pins(), without(PLACE.cafe, PLACE.park), "precondition");
+    same(await pins(`&show=db/${PICK}`), without(PLACE.park), "opened by link, as the pick");
+    db.tables.wishlist_places = [{ user_id: ME, place_id: `db/${PICK}` }];
+    same(new Set([...(await pins())].filter((id) => id !== `dp:${PICK}`)), without(PLACE.park), "saved, as the pick, beside its saved pin");
+    db.tables.wishlist_places = [];
+    db.tables.trip_members = [{ trip_id: TRIP, user_id: ME, role: "owner", status: "accepted" }];
+    db.tables.trips = [{ id: TRIP, owner_id: ME }];
+    db.tables.trip_plan_items = [{ id: uuid(92), trip_id: TRIP, creator_id: ME, title: "Caffè", source_type: "place", source_id: `db/${PICK}`, visibility: "members", privacy_scope: "crew", location_is_private: false, removed_at: null }];
+    same(await pins(), without(PLACE.park), "in the plan of their trip, as the pick");
+  });
+
+  it("so does one that only its name joins to what was sent away, under each id of either", async () => {
+    db.tables.discovery_places = [pick({ name: "Caffè", osm_id: "node/5" })];
+    inDiscovery(`db/${PICK}`);
+    same(await pins(), without(PLACE.cafe), "precondition");
+    for (const id of [`db/${PLACE.cafe}`, `db/${PICK}`, "node/5"]) same(await pins(`&show=${id}`), ALL, id);
+    same(await pins("&show=node/6"), without(PLACE.cafe), "an id of another place");
+    db.tables.discovery_places.push(pick({ id: uuid(63), name: "Caffè" }), pick({ id: uuid(64), canonical_location_id: PLACE.cafe }));
+    inDiscovery(`db/${PICK}`, `db/${uuid(63)}`, `db/${uuid(64)}`); // the links name one pick of it, and the name two more
+    same(await pins(), without(PLACE.cafe), "sent away three times");
+    for (const id of [PICK, uuid(63), uuid(64)]) same(await pins(`&show=db/${id}`), ALL, `three times, and opened as ${id}`);
+  });
+
+  it("a hotel is not its bar, as the registry has it", async () => {
+    db.tables.discovery_places = [pick({ name: "Da Mario", category: "hotel", ...at(8) })];
+    inDiscovery(`db/${PICK}`);
+    same(await pins(), ALL, "the same name at the same spot, and another sort of place");
+    db.tables.discovery_places = [pick({ id: uuid(62), name: "Da Mario", category: "nightlife", ...at(8) })];
+    inDiscovery(`db/${uuid(62)}`);
+    same(await pins(), without(PLACE.bar), "the same sort of place");
+  });
+
+  it("by its name, a park reaches farther than a café, also in the past of the time machine", async () => {
+    const away = (n: number) => ({ lat: at(n).lat + 0.0018, lng: at(n).lng }); // 200 meters
+    db.tables.discovery_places = [pick({ name: "Garden", category: null, ...away(10) }), pick({ id: uuid(62), name: "Caffè", category: null, ...away(9) })];
+    db.tables.intel_state_snapshot_versions = [covering(PLACE.cafe), covering(PLACE.park)];
+    inDiscovery(`db/${PICK}`, `db/${uuid(62)}`);
+    same(await pins(), without(PLACE.park), "now");
+    assert.deepEqual(titles(await past()), ["Caffè"]);
+  });
+
+  it("a group does not count it", async () => {
+    db.tables.places = Array.from({ length: 20 }, (_, n) => ({ ...world().tables.places![0]!, id: uuid(200 + n), name: `Bar ${n}` }));
+    const wide = async (viewer = "me") => JSON.stringify((await get(`/map/projection?${BOX}&zoom=8&kinds=place`, viewer)).objects);
+    assert.match(await wide(), /from 20 nearby/);
+    inDiscovery(`db/${uuid(200)}`, `db/${uuid(201)}`);
+    assert.match(await wide(), /from 18 nearby/);
+    assert.match(await wide("other"), /from 20 nearby/);
+  });
+
+  it("it cannot be read what was sent away: the places are there and not claimed as read, and no other layer is doubted", async () => {
+    for (const [table, gone] of [["rank_events", PLACE.cafe], ["external_place_references", PLACE.park]] as const) { // two places, because links that were read are kept for a while
+      inDiscovery(`db/${gone}`);
+      failReads = { [table]: 9 };
+      const answer = await map();
+      assert.equal(answer.sources.includes("places"), false, table);
+      assert.ok(["gems", "events", "saved"].every((one) => answer.sources.includes(one)), table);
+      assert.equal(answer.suggestionChoices, undefined, table);
+      same(new Set(answer.objects.map((one: any) => bare(one.id))), table === "rank_events" ? ALL : without(gone), table);
+      failReads = {};
+      assert.ok((await map()).sources.includes("places"), `${table}: read again`);
+    }
+  });
+
+  it("where the area has no place, there is nothing that could have been sent away", async () => {
+    db.tables.places = [];
+    failReads = { rank_events: 9 };
+    assert.ok((await map()).sources.includes("places"));
+  });
+
+  it("the past of the time machine leaves it out too, and does not claim to be whole when it cannot be read", async () => {
+    db.tables.intel_state_snapshot_versions = [covering(PLACE.cafe), covering(PLACE.park)];
+    assert.deepEqual(titles(await past()), ["Caffè", "Garden"]);
+    inCompass(`place:${PLACE.cafe}`);
+    assert.deepEqual(titles(await past()), ["Garden"]);
+    assert.deepEqual(titles(await past("other")), ["Caffè", "Garden"]);
+    failReads = { rank_events: 9 };
+    const unread = await past();
+    assert.deepEqual([unread.history.available, titles(unread), unread.sources], [true, ["Garden"], []], "what Compass knows is gone, and the answer is not claimed as read");
+    failReads = {};
+    assert.deepEqual((await past()).sources, ["history"]);
   });
 });

@@ -108,6 +108,7 @@ const knobs: {
   timeOffset: TimeOffset;
   temporalObjects: MapObject[];
   ask?: (entities: unknown[], query: string) => void; asks?: () => void; recenter?: () => void;
+  placesUnread?: boolean;
 } = {
   params: {},
   layerPrefs: {},
@@ -282,7 +283,7 @@ jest.mock('../../../src/hooks/useMapEntities', () => ({
     loading: false,
     error: null,
     refresh: () => {},
-    source: 'gateway',
+    source: 'gateway', placesUnread: knobs.placesUnread,
   }),
 }));
 
@@ -336,8 +337,9 @@ function markerKinds(): string[] {
 }
 
 async function mount() {
-  await render(<FullScreenMapScreen />);
+  const view = await render(<FullScreenMapScreen />);
   await waitFor(() => expect(screen.getByTestId('map-view')).toBeTruthy());
+  return view;
 }
 
 beforeEach(() => {
@@ -351,6 +353,7 @@ beforeEach(() => {
   knobs.objects = NOW_OBJECTS;
   knobs.timeOffset = NOW_OFFSET;
   knobs.temporalObjects = [];
+  knobs.placesUnread = false;
 });
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -419,6 +422,18 @@ describe('FullScreenMapScreen — §15 a non-NOW offset draws the temporal paylo
     await act(async () => { knobs.ask!(mapObjectsToEntities([1, 2, 3].map((i) => ({ ...LIVE_PLACE, id: `place:r${i}`, geometry: point(14.6 + i, 121) }))), 'noodles'); });
 
     expect(markerIds()).toEqual([]);
+  });
+
+  it('that today\'s places were not read whole is said of today only', async () => {
+    knobs.placesUnread = true;
+    const today = await mount();
+    expect(await screen.findByTestId('map-places-partial')).toBeTruthy();
+    await today.unmount();
+    knobs.timeOffset = YESTERDAY;
+    knobs.temporalObjects = [HISTORICAL];
+    await mount();
+    await waitFor(() => expect(markerIds()).toEqual(['history:place:p9']));
+    expect(screen.queryByTestId('map-places-partial')).toBeNull();
   });
 
   it('§37 — the forecast reaches the renderer AS a prediction, with no live freshness', async () => {
