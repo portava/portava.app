@@ -28,7 +28,7 @@
  * never selected and never returned — `routes/circle.ts:1-14` states that rule
  * and this route obeys it.
  */
-import { circlePresenceExpired, circlePresenceExpiresAt } from "../lib/circlePresenceExpiry.js";
+import { circlePresenceExpired, circlePresenceExpiresAt, withoutEndedPlace } from "../lib/circlePresenceExpiry.js"; import { shapePresence } from "../lib/circleResponseShaper.js";
 import { Router } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js"; import { threadBelongsTo } from "../services/telegraph/threadBelongsTo.js"; import { planTimesById } from "../server/trips/planItemTimes.js"; import { nextShown, storedMs, type ItemTime } from "../domain/trips/services/PlanItemTime.js";
 import { isAcceptedTripMember, isLiveTripMember, requireUser, sendError } from "../lib/http.js"; import { confirmedOnTripNow } from "../services/telegraph/onTripNow.js";
@@ -391,11 +391,14 @@ router.get(
           for (const p of participants) {
             const row = byUser.get(p.userId);
             if (!row || row.status === "paused" || circlePresenceExpired(row)) continue; // whoever is paused has stopped sharing
+            // As in the circle's own list: what the person chose to show there, and no place whose time is over.
+            const shaped = shapePresence({ userId: p.userId, avatarUrl: null, displayName: "", username: "" }, withoutEndedPlace(row),
+              access.get(p.userId)?.visibilityMode ?? "status_only", Boolean(row.is_stale), { type: contextType, id: contextId });
             p.safePresence = {
-              label: row.status_label ?? row.approximate_label ?? null,
-              venue: row.venue_label ?? null,
-              checkedIn: Boolean(row.checked_in),
-              stale: Boolean(row.is_stale),
+              label: shaped.statusLabel ?? shaped.approximateLabel,
+              venue: shaped.venueLabel,
+              checkedIn: shaped.venueLabel !== null, // the app writes "At …" before the words
+              stale: shaped.isStale,
               expiresAt: circlePresenceExpiresAt(row),
             };
           }

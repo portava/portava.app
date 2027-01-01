@@ -9,7 +9,8 @@
  * EITHER direction, gets a placeholder in place of the payload: the kind is
  * kept (the thread still shows that something was shared), and nothing that
  * says where. When block state cannot be read, every other sender's LOCATION is
- * withheld (fail closed) — the request itself still answers.
+ * withheld (fail closed) — the request itself still answers, and the placeholder
+ * does not say that the share has ended, because nobody knows that.
  *
  * ONE helper for every surface that serialises a message body to a viewer, so
  * the surfaces cannot disagree: the thread page and its quoted replies, the
@@ -35,6 +36,8 @@ export const LOCATION_WITHHELD_PAYLOAD = Object.freeze({
   label: "Location shared, ended", precision: "area" as const, expiresAt: new Date(0).toISOString(),
 });
 export const LOCATION_WITHHELD_BODY = JSON.stringify({ kind: "LOCATION", envelopeVersion: "1", payload: LOCATION_WITHHELD_PAYLOAD });
+/** In place of a share that may still run: who may see it could not be read. */
+export const LOCATION_UNCHECKED_BODY = JSON.stringify({ kind: "LOCATION", envelopeVersion: "1", payload: { ...LOCATION_WITHHELD_PAYLOAD, label: "Location shared" } });
 export const CALL_START_UNNAMED_BODY = "A crew member started a Crew Call."; // lib/calls/callSignaling.ts writes this sentence with the starter's name
 
 function hasEnded(row: { msg_type?: unknown }, keys: readonly string[], now: number): boolean {
@@ -62,16 +65,17 @@ export function isLocationWithheld(row: unknown): boolean {
 
 const namesItsSender = (row: { msg_type?: unknown; subtype?: unknown }): boolean => row.msg_type === "system" && row.subtype === "call_started"; /**
  * Which of these rows the viewer may NOT see the location of (or, for a call's start, who began it). One block read
- * for every other sender of a LOCATION row; unreadable ⇒ all of them.
+ * for every other sender of a LOCATION row; unreadable ⇒ all of them, and `unchecked` gets those that are not over.
  */
 export async function withheldLocationIds(
   sc: any,
   viewerId: string,
   rows: ReadonlyArray<{ id?: unknown; sender_id?: unknown; msg_type?: unknown; subtype?: unknown }>,
   bodyKeys: readonly string[] = ["body"],
+  unchecked: Set<string> = new Set(),
 ): Promise<Set<string>> {
   const loc = rows.filter((r) => (isLocationRow(r) || namesItsSender(r)) && typeof r.sender_id === "string" && r.sender_id !== viewerId);
-  const withheld = new Set<string>();
+  const withheld = new Set<string>(), unknown = new Set<string>();
   if (loc.length) {
     const senders = [...new Set(loc.map((r) => String(r.sender_id)))];
     let blocked: ReadonlySet<string> | null = null;
@@ -81,11 +85,12 @@ export async function withheldLocationIds(
     } catch {
       blocked = null;
     }
-    for (const r of loc) if (blocked === null || blocked.has(String(r.sender_id))) withheld.add(String(r.id));
+    for (const r of loc) if (blocked === null || blocked.has(String(r.sender_id))) (blocked ? withheld : unknown).add(String(r.id));
   }
   // Read the clock after any database wait, including for the sender's rows.
   const now = Date.now();
   for (const row of rows) if (hasEnded(row, bodyKeys, now)) withheld.add(String(row.id));
+  for (const id of unknown) if (!withheld.has(id)) { unchecked.add(id); withheld.add(id); }
   return withheld;
 }
 
@@ -100,12 +105,13 @@ export async function withholdLocationAcrossBlocks<T extends { id?: unknown; sen
   rows: T[],
   bodyKeys: readonly string[] = ["body"],
 ): Promise<{ rows: T[]; withheld: Set<string> }> {
-  const withheld = await withheldLocationIds(sc, viewerId, rows, bodyKeys);
+  const unchecked = new Set<string>();
+  const withheld = await withheldLocationIds(sc, viewerId, rows, bodyKeys, unchecked);
   if (withheld.size === 0) return { rows, withheld };
   const out = rows.map((r) => {
     if (!withheld.has(String(r.id))) return r;
     const copy: Record<string | symbol, unknown> = { ...(r as Record<string, unknown>) };
-    for (const k of bodyKeys) if (k in copy) copy[k] = isLocationRow(r) ? LOCATION_WITHHELD_BODY : CALL_START_UNNAMED_BODY;
+    for (const k of bodyKeys) if (k in copy) copy[k] = !isLocationRow(r) ? CALL_START_UNNAMED_BODY : unchecked.has(String(r.id)) ? LOCATION_UNCHECKED_BODY : LOCATION_WITHHELD_BODY;
     if ("subtype" in copy && isLocationRow(r)) copy.subtype = LOCATION_WITHHELD_PAYLOAD.precision;
     copy[LOCATION_WITHHELD] = true;
     return copy as T;

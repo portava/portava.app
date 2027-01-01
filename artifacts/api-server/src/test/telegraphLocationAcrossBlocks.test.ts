@@ -27,7 +27,7 @@ import kindsRouter from "../routes/telegraphKinds.js";
 import coordinationRouter from "../routes/telegraphCoordination.js";
 import memoryRouter from "../routes/telegraphMemory.js";
 import groupChatRouter from "../routes/groupChat.js";
-import { withholdLocationAcrossBlocks, LOCATION_WITHHELD_BODY } from "../services/telegraph/locationAcrossBlocks.js";
+import { withholdLocationAcrossBlocks, LOCATION_UNCHECKED_BODY, LOCATION_WITHHELD_BODY } from "../services/telegraph/locationAcrossBlocks.js";
 import { searchConversations } from "../services/telegraphSearch.js";
 import { makeFakeClient, startRouter, call, type FakeDbOptions, type RouterHarness } from "./telegraphCertificationHarness.js";
 
@@ -267,8 +267,9 @@ describe("PR-TREL-5 — trip and circle chat doors: the placeholder for BOB, ful
         const body = JSON.parse(r.text.slice(0, r.text.lastIndexOf("[]")));
         const loc = body.messages.find((m: any) => m.id === ids[s.path]);
         assert.ok(loc, "the message is still there");
-        assert.equal(loc.body, LOCATION_WITHHELD_BODY);
-        assert.equal(loc.displayBody, LOCATION_WITHHELD_BODY);
+        const placeholder = opts.errors?.blocks ? LOCATION_UNCHECKED_BODY : LOCATION_WITHHELD_BODY;
+        assert.equal(loc.body, placeholder);
+        assert.equal(loc.displayBody, placeholder);
         assert.equal(loc.translationStatus, null, "no translation read or claim for a withheld location");
       });
     }
@@ -308,8 +309,16 @@ describe("PR-TREL-5 — a block read that THROWS withholds (fail closed), not on
     ];
     const r = await withholdLocationAcrossBlocks(throwing, BOB, rows);
     assert.deepEqual([...r.withheld], [LOC]);
-    assert.equal(r.rows[0]!.body, LOCATION_WITHHELD_BODY);
+    assert.equal(r.rows[0]!.body, LOCATION_UNCHECKED_BODY);
     assert.equal(r.rows[0]!.subtype, "area");
     assert.equal(r.rows[1]!.body, LOC_BODY, "the viewer's own location is never withheld");
+  });
+  it("says that a share has ended only when that is known, and is no destination for a map either way", async () => {
+    const unread = { from() { throw new Error("blocks: connection reset"); } };
+    const over = LOC_BODY.replace(at(-60), at(1)), lasting = LOC_BODY.replace(JSON.stringify(at(-60)), "null");
+    const shown = async (body: string) => JSON.parse(String((await withholdLocationAcrossBlocks(unread, BOB, [{ id: LOC, sender_id: ALICE, msg_type: "location", body }])).rows[0]!.body)).payload;
+    for (const body of [LOC_BODY, lasting]) assert.equal((await shown(body)).label, "Location shared");
+    assert.equal((await shown(over)).label, "Location shared, ended");
+    for (const body of [LOC_BODY, lasting, over]) assert.ok(Date.parse((await shown(body)).expiresAt) < NOW);
   });
 });

@@ -24,7 +24,8 @@ export function circlePresenceExpiresAt(row: PresenceTime): string | null {
   return Number.isFinite(end) ? new Date(end).toISOString() : null;
 }
 
-/** The place beside a call for help without an end is a share like any other: a day later the call stands there alone. */
+/** The place beside a call for help without an end is a share like any other: a day after it was shared (the call itself
+ * does not move `last_seen_at`) the call stands there alone. */
 export function withoutEndedPlace<T extends PresenceTime>(row: T, now = Date.now()): T {
   if (!isOpenCall(row) || aDayAfterSharing(row) > now) return row;
   return { ...row, status_label: null, approximate_label: null, venue_label: null, checked_in: false };

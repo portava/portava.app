@@ -9176,7 +9176,7 @@ Built:
   and a re-read that leaves a just-completed row its file
   (`artifacts/api-server/src/services/media/PendingUploadSweep.ts:243#if (!still) { completedMeanwhile++; continue; }`).
   The worker retries until Storage confirms removal or absence of the original, feed image, poster and listed parts. The route delegates and answers the same `{ swept, errors }` / `500 db_error`
-  (`artifacts/api-server/src/routes/postcards.ts:1712#const result = await sweepAbandonedPendingUploads(sc, { cutoffMs: ORPHAN_CUTOFF_MS, log: req.log });`);
+  (`artifacts/api-server/src/routes/postcards.ts:1718#const result = await sweepAbandonedPendingUploads(sc, { cutoffMs: ORPHAN_CUTOFF_MS, log: req.log });`);
 - its caller, started from `artifacts/api-server/src/index.ts:312#startPendingUploadSweepScheduler();`,
   hourly, reading `media_pending_upload_sweep_enabled` at the top of every pass
   (`artifacts/api-server/src/lib/media/pendingUploadSweepScheduler.ts:101#const flag = await readFlagState(sc, "media_pending_upload_sweep_enabled");`).
