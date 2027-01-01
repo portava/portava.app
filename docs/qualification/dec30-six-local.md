@@ -909,6 +909,15 @@ it, run `python3 check-report.py` for the measured results and
 `python3 test-verifier.py` for the negative tests. The census log prefix
 is `ios-timing-checked-`.
 
+**Cleanup.** After unlock, Passport showed three private entries including
+the control. Settings confirmed Auto-Lock was back to **Never**. Low Power
+Mode remained off. The helper verified removal of the generated clip by
+Photos identifier. Rumazi Test build 32 opened at sign-in with the same
+JavaScript bundle and the foreground keep-awake helper. The temporary
+timing observer, USB certificate handler and logger were removed. The
+local services were stopped. The regular app retained its original
+version, build number and installation path.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)
