@@ -697,6 +697,38 @@ and both TypeScript checks. The sanitized records and `verify.py` are in
 `.local/dec30/ios-background-20261231/evidence/`. The census log prefix is
 `ios-background-final-`.
 
+### Large iPhone videos, 1 January
+
+On the iPhone 13 Pro, Rumazi Test used the normal sign-in, Passport, Library
+and **Only me** controls. The build used the isolated checkout at `2be22fd46b`
+and the local HTTPS and Storage setup described above. Each pick was a silent,
+generated 1280 × 720 H.264 chart. The picker exported a different file for
+upload, so the size that matters for the device matrix is the exported size.
+
+| Duration | Source bytes | Exported bytes | Confirmed parts | Result |
+| --- | ---: | ---: | ---: | --- |
+| 42 s | 73,766,922 | 55,092,949 | 14 | Recovered from expired signed URLs |
+| 54 s | 94,782,287 | 70,780,375 | 17 | Completed in one session with Low Power Mode off |
+
+The first run held each batch long enough for eight signed links to expire.
+Storage returned HTTP 400. The app opened a fresh session and retained six
+confirmed parts (25,165,824 bytes). It resent only the eight missing parts.
+The second run applied the delay once across all batches. In each case the
+API transport assembled and verified the parts. Reading the stored object
+back produced the same SHA-256 as the assembled bytes. A container probe
+confirmed the duration and dimensions. Storage also returned the poster
+after a separate write. Passport showed one private publication per account.
+
+Neither of these transfers establishes locked-screen behavior. The remote
+lock gesture opened Siri setup and the phone remained unlocked. The next run
+requires a lock indication during the transfer and an independent reading of
+Low Power Mode. The wider OS matrix in §37.3 of the media census remains open.
+
+The focused checks passed 131 service tests, 64 component tests, 67 API
+video tests and both TypeScript checks. The API tests used loopback networking.
+The local evidence and verifier are in
+`.local/dec30/ios-video-20270101/evidence/`.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)

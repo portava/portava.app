@@ -18499,4 +18499,7 @@ now resolves a generated filename in the same account's current directory.
 The composer retains the resolved URI. The
 [regression tests](../../travel-buddy-standalone/src/services/nativeComposerAssets.test.ts)
 cover restoration, reuse, deletion and rejection of foreign and malformed paths.
-The wider video, screen lock, power mode and OS checks in §37.3 remain open.
+The [large video checks](../qualification/dec30-six-local.md#large-iphone-videos-1-january)
+verified a 70.8 MB export in 17 parts and recovery from expired links on a
+second clip. Both uploads used unlocked screens with Low Power Mode off.
+MD284 stays W. The locked-screen, power mode and OS matrix in §37.3 remains open.
