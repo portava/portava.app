@@ -832,7 +832,7 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
   if (!mr) { sendError(res, 'not_found', 'Message request not found'); return; }
   const req_ = mr as any;
   if (req_.recipient_id !== user.id) { sendError(res, 'forbidden', 'Only the recipient can accept this request'); return; }
-  if (req_.status !== 'pending' && req_.status !== 'accepted') { sendError(res, 'invalid_payload', `Request is already ${req_.status}`); return; }
+  if (req_.status === 'cancelled') { refuseWithdrawn(res); return; } if (req_.status !== 'pending' && req_.status !== 'accepted') { sendError(res, 'invalid_payload', `Request is already ${req_.status}`); return; }
 
   const now = new Date(Date.now()).toISOString(); // the clock the later lease below is read from as well
 
@@ -883,7 +883,7 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
     // supabase-js RESOLVES on a database failure, so the old `?? 'accepted'` asserted THE OTHER PARTY'S DECISION out of a read that never happened — and `declined` is one of the two ways a request leaves 'pending', so the guess was wrong about a refusal roughly as often as it was right. Telling someone their request was accepted when it was refused is not a degraded answer, it is a false one.
     // THE 4xx CONTRACT IS DELIBERATELY KEPT for the case it was written for: the status WAS read, so it is named, and that stays a 400. An unreadable status is a different case and gets `degraded_unavailable` — the one code lib/http.ts marks retryable — because the true sentence is "this was already answered and we cannot tell you how", and a retry re-runs the guard at the top of this handler, which names the real status the moment the table is back. A 500 would be wrong for the same reason: it is not retryable and the caller would give up. A row that has VANISHED is absent rather than accepted, and gets the same 404 the pre-read above gives.
     if (currentErr) { req.log.error({ err: currentErr, requestId }, 'message-request accept: lost the swap and the status is unreadable — refusing to name a status'); sendError(res, 'degraded_unavailable', 'This request has already been answered, but we could not read how. Please open it again in a moment.'); return; }
-    if (!current) { sendError(res, 'not_found', 'Message request not found'); return; }
+    if (!current) { sendError(res, 'not_found', 'Message request not found'); return; } if ((current as any).status === 'cancelled') { refuseWithdrawn(res); return; }
     sendError(res, 'invalid_payload', `Request is already ${(current as any).status}`, await acceptedForGood(sc, req.log, req_) ? ALREADY_ACCEPTED : undefined);
     return;
   }
@@ -1074,7 +1074,7 @@ router.post('/message-requests/:requestId/decline', async (req, res) => {
   if (!mr) { sendError(res, 'not_found', 'Message request not found'); return; }
   const req_ = mr as any;
   if (req_.recipient_id !== user.id) { sendError(res, 'forbidden', 'Only the recipient can decline this request'); return; } if (req_.status === 'accepted') { await declineUnfinishedAccept(sc, req, res, req_); return; } const again = () => res.status(200).json({ status: 'declined', requestId });
-  if (req_.status === 'declined') { again(); return; } if (req_.status !== 'pending') { sendError(res, 'invalid_payload', `Request is already ${req_.status}`); return; }
+  if (req_.status === 'declined') { again(); return; } if (req_.status === 'cancelled') { refuseWithdrawn(res); return; } if (req_.status !== 'pending') { sendError(res, 'invalid_payload', `Request is already ${req_.status}`); return; }
 
   const now = new Date().toISOString();
 
@@ -1121,7 +1121,7 @@ router.post('/message-requests/:requestId/decline', async (req, res) => {
     // the write. Nothing was changed, so nothing may be reported as changed —
     // and in particular the realtime `request.declined` below must not fire.
     req.log.warn({ requestId }, 'message_requests decline lost a race — no longer pending');
-    if (await requestStatusIs(sc, requestId, 'declined')) again(); else if (await acceptedForGood(sc, req.log, req_)) sendError(res, 'invalid_payload', 'Request is already accepted', ALREADY_ACCEPTED); else sendError(res, 'invalid_payload', 'Request is no longer pending');
+    if (await requestStatusIs(sc, requestId, 'declined')) again(); else if (await acceptedForGood(sc, req.log, req_)) sendError(res, 'invalid_payload', 'Request is already accepted', ALREADY_ACCEPTED); else if (await requestStatusIs(sc, requestId, 'cancelled')) refuseWithdrawn(res); else sendError(res, 'invalid_payload', 'Request is no longer pending');
     return;
   }
 
@@ -1154,7 +1154,7 @@ router.post('/message-requests/:requestId/cancel', async (req, res) => {
 
   const { data: mr, error: mrErr } = await sc
     .from('message_requests')
-    .select('id, sender_id, status')
+    .select('id, sender_id, recipient_id, status')
     .eq('id', requestId)
     .maybeSingle();
 
@@ -1205,7 +1205,7 @@ router.post('/message-requests/:requestId/cancel', async (req, res) => {
   }
 
   res.status(200).json({ status: 'cancelled', requestId });
-  publishToUsers([user.id], { type: 'request.cancelled', payload: { requestId: cancelled[0].id } });
+  publishToUsers([user.id], { type: 'request.cancelled', payload: { requestId: cancelled[0].id } }); void tellRecipientWithdrawn(sc, req.log, requestId, user.id, req_.recipient_id);
 });
 /* ---------------------------------------------------------------------------
  * GET /api/me/unread-counts
@@ -4879,4 +4879,22 @@ async function wholeTimes(rows: any[], limit: number, at: (time: string) => any)
   const same = await readAllByIdKeyset(() => at(next), 10_000);
   if (!same.ok) return { data: null, error: same.error };
   return same.truncated ? { data: null, error: new Error('more messages of one time than can be read') } : { data: same.rows, error: null };
+}
+
+/** A request that its sender took back. The other person learns only that it is no longer available, not that it was withdrawn (owner decision, 2026-12-22). */
+function refuseWithdrawn(res: Response): void {
+  sendError(res, 'invalid_payload', 'This request is no longer available', { reason: 'no_longer_available' });
+}
+
+/**
+ * A request that was taken back leaves the other person's open list at once (the same decision). Their app is told the
+ * number of a request that it already lists, and nothing else: no push and no name. Across a block the request was never on
+ * that list, so nothing is said then, nor when the blocks cannot be read: the next read of the list leaves it out.
+ */
+async function tellRecipientWithdrawn(sc: any, log: DedupeLogger, requestId: string, senderId: string, recipientId: unknown): Promise<void> {
+  if (typeof recipientId !== 'string' || !recipientId) return;
+  try {
+    const blocked = await identityWithheldAcrossBlocks(sc, recipientId, [senderId]);
+    if (!blocked.unreadable && !blocked.withhold(senderId)) publishToUsers([recipientId], { type: 'request.cancelled', payload: { requestId } });
+  } catch (err) { log.warn({ err, requestId }, 'message-request cancel: the recipient could not be told'); }
 }

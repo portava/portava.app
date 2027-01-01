@@ -108,3 +108,10 @@ export const PAYMENT_MODES = ["full_in_app", "deposit_plus_cash"] as const;
 export function isOneOf(statuses: readonly string[], status: unknown): boolean {
   return typeof status === "string" && statuses.includes(status);
 }
+
+/**
+ * What a booking's card says about cancelling (owner decision OD-PAY-5: a full refund before the service begins and when
+ * the Buddy cancels). Cash never passes through the app, so the sentence speaks of what was collected through it.
+ */
+export const CANCELLATION_TERMS =
+  "If you cancel before the service starts, or your Buddy cancels, any payment collected through the app qualifies for a full refund.";

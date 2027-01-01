@@ -220,7 +220,7 @@ function makeClient() {
             }
             return { data: this._maybeSingle ? (rows[0] ?? null) : rows, error: null };
           }
-          return { data: null, error: null };
+          const pkg = t === "rent_buddy_packages" && this._maybeSingle ? state.packages[this._eq("id")] : null; return { data: pkg ? Object.assign(pkg, this._updateData) : null, error: null };
         }
 
         // ── Selects ─────────────────────────────────────────────────────────
@@ -744,7 +744,7 @@ function installPayments(payments: Record<string, "no_party" | "no_recipient" | 
     return new Proxy(inner, {
       get(target, prop) {
         if (prop === "insert" || prop === "update" || prop === "upsert") {
-          return (...args: unknown[]) => { publishWrites.push(`${String(prop)}:${table}`); return (target as any)[prop](...args); };
+          return (...args: unknown[]) => { publishWrites.push(`${String(prop)}:${table}`); publishRows.push(args[0]); return (target as any)[prop](...args); };
         }
         const v = Reflect.get(target, prop, target);
         return typeof v === "function" ? v.bind(target) : v;
@@ -754,7 +754,7 @@ function installPayments(payments: Record<string, "no_party" | "no_recipient" | 
   _setTestClient(c, true);
   _setTestServiceClient(c);
 }
-let publishWrites: string[] = [];
+let publishWrites: string[] = [], publishRows: any[] = [];
 
 describe("OD-PAY-10: no booking is created against a buddy whose payment-provider verification does not hold", () => {
   const all = [...paths, { name: "direct", run: () => directBooking() }];
@@ -1117,5 +1117,51 @@ describe("no way of making a booking lands on a day its Buddy has blocked, or th
       const { status } = await req("POST", `/api/rent-a-buddy/packages/${seedPackage("city")}/book`, { bookingDate, groupSize: 1 });
       assert.deepEqual([status, state.insertedBookings.length], [400, 0], String(bookingDate));
     }
+  });
+});
+
+// Owner, 2026-10-04: "The first release has no deposit." A new offer or package cannot ask for one, whoever sends it: an
+// app that is older than this rule still has the field. What is stored from before stays readable.
+describe("no new offer and no new package asks for a deposit", () => {
+  const send = (method: string, path: string, body: unknown) => req(method, `/api/rent-a-buddy${path}`, body, BUDDY_TOKEN);
+  const offer = (body: object) => send("POST", "/requests/rq-open/offers", { proposedPriceUsd: 80, ...body });
+  beforeEach(() => { installPayments({}); publishWrites = []; publishRows = []; });
+  const refused = (r: { status: number; body: any }) => {
+    assert.equal(r.status, 400, JSON.stringify(r.body));
+    assert.equal(r.body.error, "invalid_payload");
+    assert.match(r.body.message, /can't ask for a deposit/);
+    assert.deepEqual(publishWrites, []);
+  };
+
+  for (const deposit of [20, "20", 0.5, -1, "a lot", true]) for (const paymentMode of ["deposit_plus_cash", "full_in_app"]) it(`an offer with the deposit ${JSON.stringify(deposit)} (${paymentMode}) is refused, and nothing is stored`, async () => {
+    refused(await offer({ depositAmountUsd: deposit, cashBalanceDue: 60, paymentMode }));
+  });
+
+  for (const deposit of [undefined, null, 0, "0"]) it(`without one (${JSON.stringify(deposit)}) the whole price is paid in cash or in the app, whatever cash was sent along`, async () => {
+    for (const [paymentMode, cash] of [["deposit_plus_cash", 80.3], ["full_in_app", 0], [undefined, 0]] as const) {
+      publishRows = [];
+      const r = await offer({ proposedPriceUsd: 80.3, depositAmountUsd: deposit, cashBalanceDue: 5, paymentMode });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      assert.deepEqual([publishRows[0].deposit_amount_usd, publishRows[0].cash_balance_usd], [0, cash], String(paymentMode));
+    }
+  });
+
+  for (const ask of [{ depositRequired: true }, { depositPercent: 20 }]) it(`a package with ${JSON.stringify(ask)} is refused, new or changed`, async () => {
+    refused(await send("POST", "/me/packages/v2", { title: "Old town walk", category: "city", priceUsd: 40, ...ask }));
+    seedPackage();
+    refused(await send("PATCH", "/me/packages/v2/pkg-1", ask));
+  });
+
+  it("a new package is stored without one, also where the app does not mention it and the column's default is 20", async () => {
+    await send("POST", "/me/packages/v2", { title: "Old town walk", category: "city", priceUsd: 40, depositRequired: false, depositPercent: 0 });
+    await send("POST", "/dashboard/packages", { title: "Old town walk", category: "city", durationH: 2, priceUsd: 40 });
+    assert.deepEqual(publishRows.map((row) => [row.deposit_required, row.deposit_percent]), [[false, 0], [false, 0]]);
+  });
+
+  it("a package from before says no deposit, because none was ever taken, and can still be changed", async () => {
+    Object.assign(state.packages[seedPackage()], { deposit_required: true, deposit_percent: 20 });
+    const r = await send("PATCH", "/me/packages/v2/pkg-1", { title: "Renamed" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual([r.body.pkg.depositRequired, r.body.pkg.depositPercent], [false, 0]);
   });
 });

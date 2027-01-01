@@ -21,7 +21,7 @@ const mobile = path.resolve(here, "../../../../travel-buddy-standalone");
 
 let world: World | null = null;
 let writer: Api, observer: Api;
-const notices = () => world!.journal().filter((e) => e.kind === "event" && e.type === "request.cancelled");
+const notices = () => world!.journal().filter((e) => e.kind === "event" && e.type === "request.cancelled" && e.to.includes(ANA)); // the observer is the sender; the recipient gets their own
 const stored = async () => (await world!.gw.rows("message_requests", { id: REQUEST }))[0]?.status;
 
 const actions: Record<string, (body: any) => Promise<unknown>> = {

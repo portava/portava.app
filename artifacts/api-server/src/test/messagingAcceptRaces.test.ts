@@ -76,7 +76,7 @@ describe("one request, two decisions", () => {
       });
       await w.settle();
       assert.equal(reply.status, 400);
-      assert.match(reply.body.message, new RegExp(`already ${past}`));
+      if (rival === "cancel") assert.deepEqual(reply.body, { error: "invalid_payload", message: "This request is no longer available", reason: "no_longer_available" }); /* a withdrawal is not told to the person it was sent to (owner decision, 2026-12-22) */ else assert.match(reply.body.message, /already declined/);
       const p = await w.picture();
       assert.deepEqual([p.request, p.conversations.length, p.empty, p.trust, p.accepted], [past, 0, 0, 0, 0]);
     });

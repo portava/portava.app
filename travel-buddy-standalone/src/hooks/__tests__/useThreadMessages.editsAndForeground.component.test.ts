@@ -544,6 +544,98 @@ describe('message request authority', () => {
       expect(hook.result.current.data[0]).toEqual(named ? elsewhere : row); // the server still listed it
     });
   });
+
+  describe('taken back by its sender', () => {
+    const other = {...row, requestId: 'q'};
+    const open = {ok:true,data:{requests:[row, other]}};
+    const gone = {ok:false,data:null,errorKind:'invalid_payload',message:'This request is no longer available',reason:'no_longer_available'};
+    const emit = (type: string, payload: Record<string, unknown> = {requestId:'r'}) => act(async () => {
+      for (const listener of [...realtimeListeners]) listener({ type, payload });
+    });
+    const held = () => { let release!: (v:unknown) => void; const promise = new Promise(r => { release = r; }); return { promise, release }; };
+    beforeEach(() => { mockIncoming.mockReset().mockResolvedValue(open); mockAccept.mockReset(); mockDecline.mockReset(); });
+    const start = async () => {
+      const hook = await renderHook(() => useIncomingMessageRequests());
+      await waitFor(() => expect(hook.result.current.data).toEqual(open.data.requests));
+      return hook;
+    };
+
+    it('leaves the open list at once, without another read and without a word, and the others stay', async () => {
+      const hook = await start();
+      await emit('request.cancelled');
+      expect(hook.result.current.data).toEqual([other]);
+      expect([hook.result.current.loading, hook.result.current.error]).toEqual([false, null]);
+      expect(mockIncoming).toHaveBeenCalledTimes(1);
+    });
+    it('does not come back with a list that was asked for before, be it the first one', async () => {
+      const first = held();
+      mockIncoming.mockReturnValueOnce(first.promise);
+      const hook = await renderHook(() => useIncomingMessageRequests());
+      await emit('request.cancelled');
+      await act(async () => { first.release(open); });
+      expect(hook.result.current.data).toEqual([other]);
+      const second = held();
+      mockIncoming.mockReturnValueOnce(second.promise);
+      await act(async () => { void hook.result.current.reload(); });
+      await emit('request.cancelled', {requestId:'q'});
+      await act(async () => { second.release(open); });
+      expect(hook.result.current.data).toEqual([]);
+    });
+    it.each([[{}], [{requestId: 7}], [{requestId: 'a request of their own'}]])('an event about no request in the list (%j) changes nothing', async (payload) => {
+      const hook = await start();
+      await emit('request.cancelled', payload);
+      expect(hook.result.current.data).toEqual(open.data.requests);
+      expect(mockIncoming).toHaveBeenCalledTimes(1);
+    });
+    it.each(['accept', 'decline'] as const)('%s after the event is "no longer available" and asks the server nothing', async (what) => {
+      const hook = await start();
+      await emit('request.cancelled');
+      let result!: {ok:boolean;reason?:string};
+      await act(async () => { result = await hook.result.current[what]('r'); });
+      expect([result.ok, result.reason]).toEqual([false, 'no_longer_available']);
+      expect([mockAccept, mockDecline].map((f) => f.mock.calls.length)).toEqual([0, 0]);
+    });
+    it.each(['accept', 'decline'] as const)('%s that the server refuses for it says so, and the row goes even if an old list still has it', async (what) => {
+      const hook = await start();
+      (what === 'accept' ? mockAccept : mockDecline).mockResolvedValue(gone);
+      let result!: {ok:boolean;reason?:string};
+      await act(async () => { result = await hook.result.current[what]('r'); });
+      expect([result.ok, result.reason]).toEqual([false, 'no_longer_available']);
+      expect(hook.result.current.data).toEqual([other]);
+    });
+    it('the event during an answer that gets lost settles it', async () => {
+      const hook = await start(), reply = held();
+      mockDecline.mockReturnValueOnce(reply.promise);
+      let work!: Promise<{ok:boolean;reason?:string}>;
+      await act(async () => { work = hook.result.current.decline('r'); });
+      await emit('request.cancelled');
+      await act(async () => { reply.release({ok:false,data:null,errorKind:'network_unreachable'}); });
+      expect((await work).reason).toBe('no_longer_available');
+    });
+    it('is caught up with after the connection was gone, quietly, and a failed try keeps the list', async () => {
+      const hook = await start(), again = held();
+      mockIncoming.mockReturnValueOnce(again.promise);
+      await emit('stream.resumed', {});
+      expect(mockIncoming).toHaveBeenCalledTimes(2);
+      expect([hook.result.current.loading, hook.result.current.data]).toEqual([false, open.data.requests]);
+      await act(async () => { again.release({ok:true,data:{requests:[other]}}); });
+      expect(hook.result.current.data).toEqual([other]);
+      mockIncoming.mockResolvedValueOnce({ok:false,errorKind:'network_unreachable'});
+      await emit('stream.resumed', {});
+      expect([hook.result.current.data, hook.result.current.error]).toEqual([[other], null]);
+    });
+    it('a read from before the connection, and one that failed, are asked again when it is back', async () => {
+      const old = held();
+      mockIncoming.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ok:false,errorKind:'network_unreachable'}).mockResolvedValueOnce({ok:true,data:{requests:[other]}});
+      const hook = await renderHook(() => useIncomingMessageRequests());
+      await emit('stream.resumed', {});
+      await act(async () => { old.release(open); });
+      expect(hook.result.current.data).toEqual([]);
+      expect(hook.result.current.error).toBeTruthy();
+      await emit('stream.resumed', {});
+      expect(hook.result.current.data).toEqual([other]);
+    });
+  });
 });
 
 describe('outgoing request after a refusal', () => {

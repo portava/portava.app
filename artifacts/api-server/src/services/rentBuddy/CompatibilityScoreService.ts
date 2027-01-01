@@ -9,7 +9,7 @@
  *   2. Approval / category eligibility → excluded if missing
  *   3. Availability match
  *   4. Compatibility score (desc)
- *   5. Trust Score (via trust_profiles.overall_score, fallback 50)
+ *   5. Trust Score (trust_profiles.overall_score; an unmeasured one comes after the measured ones)
  *   6. Review quality (average_rating)
  *   7. Response time (lower = better)
  *   8. Completed bookings
@@ -54,7 +54,7 @@ export interface BuddyScoringData {
   nightlifeApproved: boolean;
   arrivalApproved: boolean;
   categoryApprovals: Record<string, boolean>;
-  trustScore: number; // from trust_profiles.overall_score or 50
+  trustScore: number | null; // trust_profiles.overall_score; null: not measured
   maxGroupSize: number;
   newBuddyPublicOnly: boolean;
   newBuddyDaytimeOnly: boolean;
@@ -176,7 +176,7 @@ export function calculateCompatibilityScore(
   breakdown.buddyLevel = levelMap[buddy.buddyLevel] ?? 50;
 
   // ── Trust Score ───────────────────────────────────────────────────────────
-  breakdown.trustScore = clamp(buddy.trustScore);
+  if (buddy.trustScore !== null) breakdown.trustScore = clamp(buddy.trustScore); // unmeasured: not named, and no points below
 
   // ── Review quality ────────────────────────────────────────────────────────
   let reviewScore = 50;
@@ -219,7 +219,7 @@ export function calculateCompatibilityScore(
 
   // ── Weighted sum ──────────────────────────────────────────────────────────
   const total = Object.keys(WEIGHTS).reduce((sum, key) => {
-    return sum + (breakdown[key] ?? 50) * (WEIGHTS as Record<string, number>)[key];
+    return sum + (breakdown[key] ?? 0) * (WEIGHTS as Record<string, number>)[key];
   }, 0);
 
   const totalWeight = Object.values(WEIGHTS).reduce((s, w) => s + w, 0);
@@ -252,7 +252,7 @@ export function rankBuddies(scored: ScoredBuddy[], buddyData: Map<string, BuddyS
     if (a.score !== b.score) return b.score - a.score;
 
     // Trust score
-    if (da.trustScore !== db.trustScore) return db.trustScore - da.trustScore;
+    if (da.trustScore !== db.trustScore) return (db.trustScore ?? -1) - (da.trustScore ?? -1); // unmeasured after measured
 
     // Review quality
     const ra = da.averageRating ?? 0;

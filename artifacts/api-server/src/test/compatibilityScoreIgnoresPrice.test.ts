@@ -196,3 +196,26 @@ describe("the owner's ruling: price cannot move the default rank", () => {
       "featured no longer ranks first — the ranker is inert");
   });
 });
+
+describe("the owner's ruling on trust values that were never measured (Q1, 2026-09-22): none is made up", () => {
+  const score = (b: BuddyScoringData) => calculateCompatibilityScore(b, prefs());
+  const order = (...data: BuddyScoringData[]) => rankBuddies(data.map(score), new Map(data.map((b) => [b.buddyProfileId, b]))).map((s) => s.buddyProfileId);
+
+  it("names no trust value and gives no points for it", () => {
+    const unmeasured = score(buddy("a", { trustScore: null }));
+    assert.equal(Object.hasOwn(unmeasured.scoreBreakdown, "trustScore"), false);
+    assert.equal(unmeasured.score, score(buddy("a", { trustScore: 0 })).score);
+    assert.ok(unmeasured.score < score(buddy("a", { trustScore: 50 })).score, "the unmeasured value still counts like a measured 50");
+  });
+
+  it("an unmeasured value comes after every measured one, also after a low one and after zero", () => {
+    // "a" wins every tie that is left to the number of the page, so only the trust value can put it last.
+    for (const measured of [0, 1, 30, 50, 90]) assert.deepEqual(order(buddy("a", { trustScore: null }), buddy("b", { trustScore: measured })), ["b", "a"], `measured ${measured}`);
+  });
+
+  it("CONTROL: measured values count and sort as before, and two unmeasured ones are left to the other rules", () => {
+    assert.equal(score(buddy("a", { trustScore: 30 })).scoreBreakdown.trustScore, 30);
+    assert.deepEqual(order(buddy("a", { trustScore: 30 }), buddy("b", { trustScore: 90 })), ["b", "a"]);
+    assert.deepEqual(order(buddy("a", { trustScore: null }), buddy("b", { trustScore: null, averageRating: 5 })), ["b", "a"]);
+  });
+});

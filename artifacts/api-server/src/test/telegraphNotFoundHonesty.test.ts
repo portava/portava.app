@@ -231,7 +231,7 @@ const SITES: Site[] = [
   { what: "POST /message-requests/:id/cancel — the same, on cancel",
     harness: () => messagingHarness, method: "POST",
     path: `/message-requests/${REQ}/cancel`, absentPath: `/message-requests/${ABSENT}/cancel`,
-    actor: B, table: "message_requests", sel: "id, sender_id, status" },
+    actor: B, table: "message_requests", sel: "id, sender_id, recipient_id, status" },
 
   { what: "POST /threads/:id/e2ee — an unreadable `message_thread_members` is not 'Thread not found'",
     harness: () => messagingHarness, method: "POST",

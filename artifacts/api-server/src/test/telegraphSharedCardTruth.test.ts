@@ -372,7 +372,7 @@ describe("T448 / T359 — every card is the source as it is NOW, for THIS viewer
     const out = await applySharedCardTruth(client, VIEWER, [r]);
     const served = JSON.parse(out.rows[0].body);
     assert.equal(served.status, "confirmed", "the transition this card records stays");
-    assert.equal(served.currentStatus, "cancelled", "and the canonical state outranks it (T448)");
+    assert.equal(served.currentStatus, "cancelled", "and the canonical state outranks it (T448)"); assert.match(served.cancellation_policy, /full refund/); assert.ok(!out.rows[0].body.includes("50%"), "the fee an old card was stored with is not served (OD-PAY-5)");
     assert.ok(!out.rows[0].body.includes(SNAP));
     const other = await truthFor(row("booking_card", "booking_status_confirmed", snapshotBody("booking_card", { booking_id: BOOKING_OTHER })));
     assert.equal(other?.state === "unavailable" && other.reason, "unauthorized");

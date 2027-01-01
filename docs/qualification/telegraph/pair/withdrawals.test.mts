@@ -104,8 +104,10 @@ for (const scenario of ["commit", "death-after-write", "accept-wins", "decline-w
       assert.deepEqual(stored.map(r=>r.status),[expected]);
       // The first worker publishes after it has answered. This message waits for that turn of its loop.
       if (!after) await first.advance(0);
+      // The recipient is told after a look at the blocks, so their notice comes a little later than the sender's.
+      for (const until = Date.now() + 5000; audience && notices(w).length < 2 && Date.now() < until;) await new Promise(r=>setTimeout(r,10));
       const told = notices(w), written = () => w.gw.ops.filter(op=>op.write).length, writes = written();
-      assert.equal(told.length,audience ? 1 : 0);
+      assert.equal(told.length,audience ? 2 : 0);
       // The app sends a cancel again when its answer was lost, and either worker can get it.
       for (const worker of after ? [other] : [first,other]) {
         const again = await cancel(worker);
@@ -118,16 +120,19 @@ for (const scenario of ["commit", "death-after-write", "accept-wins", "decline-w
       const events = notices(w);
       assert.deepEqual(events,told,"a repeat tells nobody a second time");
       if (!audience) return;
+      assert.deepEqual(events.map(e=>e.to),[[ANA],[BEN]]);
+      // The recipient learns the number of a request that their list has, and nothing about the sender.
+      for (const event of events) {
+        assert.deepEqual(event.payload,{requestId:REQUEST});
+        assert.equal(event.threadId,null);
+      }
       const [event] = events;
-      assert.deepEqual(event.to,[ANA]);
-      assert.deepEqual(event.payload,{requestId:REQUEST});
-      assert.equal(event.threadId,null);
       const ts = new Date().toISOString();
       const frame = {type:event.type, payload:event.payload, ts};
       for (const sent of events) publishToUsersLocal(sent.to, {type:sent.type, payload:sent.payload, ts});
       // A later frame marks the end of the observation without sleeping.
       publishToUsersLocal([ANA,BEN,CLEO], {type:"stream.resumed",ts});
-      for (const read of [audience.sender,audience.otherSender]) assert.deepEqual(await read(),frame);
+      for (const read of [audience.sender,audience.otherSender,audience.recipient]) assert.deepEqual(await read(),frame);
       for (const read of [audience.sender,audience.otherSender,audience.recipient,audience.unrelated])
         assert.equal((await read()).type,"stream.resumed");
     } finally {
