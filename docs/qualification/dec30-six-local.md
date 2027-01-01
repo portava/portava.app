@@ -755,7 +755,16 @@ and background entry at 06:02:35.913. The lock samples stayed positive from
 began while locked, and the proxy read 47,678,935 of 70,780,375 bytes after
 lock confirmation. The app timer paused for 10.834 seconds. Low Power Mode
 remained on. The server verified the poster and recorded publication at
-06:02:49.886. Passport then fetched three private posts, up from two.
+06:02:49.886. After the owner unlocked the phone, Passport showed three
+private posts, up from two.
+
+The test app confirmed that Low Power Mode was back **off**. The cleanup
+helper verified removal of the generated 54-second clip from Photos using
+its recorded asset ID. Rumazi Test build 24 opened at sign-in with the same
+JavaScript bundle and the foreground keep-awake helper. This build omits the
+temporary USB certificate handler and lifecycle logger. The local services
+were stopped, so the test sign-in endpoint is offline. The regular Rumazi
+app retained its original version, build number and installation path.
 
 The three 54-second exports had different MP4 hashes. Each stored object
 matched the bytes assembled for its own run. Decoding all 1,620 frames of
