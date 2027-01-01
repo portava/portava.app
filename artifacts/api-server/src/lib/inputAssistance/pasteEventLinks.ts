@@ -32,7 +32,7 @@ export const INPUT_PASTE_EVENT_LINKS_FLAG = 'input_paste_event_links_enabled';
 
 /** The web hosts that serve Portava's share pages (app.json's intent filters + the canonical origin). The host this server itself answers on comes from its settings (LINK_ORIGIN_SETTINGS). */
 export const PORTAVA_LINK_HOSTS: ReadonlySet<string> = new Set([
-  'rumazi.com', 'www.rumazi.com',
+  'rumazi.com', 'www.rumazi.com', 'rumazi-staging.onrender.com',
   'portava.replit.app',
   'portava.app',
   'www.portava.app',
