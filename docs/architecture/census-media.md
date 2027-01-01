@@ -18520,7 +18520,7 @@ It was added by a second check on the same day.
 Pull request 867 makes what an administrator sets on the user moderation page hold until an administrator lifts it: a private profile, hidden posts, a cleared bio and restricted messaging. One counted file changed with it, `routes/profile.ts`. It was read from the version of the review above to today and compared with the rows that rest on it.
 The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code and its tests. Nothing was run on a device or on a hosted database for this review.
 
-**Headline unchanged: 450 = 415 C / 30 W / 5 N / 0 ?.**
+**Headline unchanged: 450 = 414 C / 36 W / 0 N / 0 ?.**
 
 ### What changed for rows that keep their verdict
 

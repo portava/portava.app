@@ -16345,7 +16345,7 @@ P.4 held these rows because no published client offers the feature, or because a
 Pull request 867 makes what an administrator sets on the user moderation page hold until an administrator lifts it: a private profile, hidden posts, a cleared bio and restricted messaging. Three counted files changed with it. Each was read from the version of the review above to today and compared with the rows that rest on it.
 The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code and its tests. Nothing was run on a device or on a hosted database for this review.
 
-Headline unchanged: 451 = 301 C / 148 W / 0 N / 2 X.
+Headline unchanged: 451 = 300 C / 149 W / 0 N / 2 X.
 
 ### Statements that are out of date, verdicts unmoved
 
