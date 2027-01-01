@@ -86,7 +86,7 @@ import {
 import { buildDestinationContextLines } from "../compass/CompassGraphEngine.js";
 import { buildFeed, buildSection, SECTION_NAMES, type SectionName, type FeedPage } from "../compass/CompassFeedBuilder.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { hydrateCompassItems, currentCompassSources } from "../compass/CompassItemHydrator.js";
+import { hydrateCompassItems, currentCompassSources } from "../compass/CompassItemHydrator.js"; import { readQuestion } from "../compass/CompassQuestion.js"; import { whatItIs } from "../compass/CompassQuestionMatch.js"; import { answerOnMap } from "../compass/CompassMapAnswer.js";
 import {
   buildFrontLoadPayload,
   buildPreloadManifest,
@@ -3901,7 +3901,7 @@ router.post("/compass/report", async (req, res) => {
 //
 // Query params:
 //   surface   — "search" | "discovery" | "for_you" | "trip" | "passport" (default: "for_you")
-//   q         — raw search query (used for lightweight intent hint)
+//   q         — what is asked. Used for surface "map" only: kinds, words, a city and a time (compass/CompassQuestion.ts)
 //   city      — override the user's current city
 //   limit     — max items to return (default 6, max 20)
 //   startDate — ISO date string for trip surface date-range filter (inclusive)
@@ -4560,7 +4560,7 @@ router.get("/compass/recommendations", async (req, res) => {
     // as the feed. Keep Passport's existing empty answer for a withheld audience.
     const privacy = await feedPrivacy(sc, user.id);
     if (typeof privacy === "string") {
-      res.json({ recommendations: [], surface });
+      if (surface === "map" && q?.trim()) sendError(res, "degraded_unavailable", "Could not answer this question. Please try again."); else res.json({ recommendations: [], surface });
       return;
     }
     if (!privacy) {
@@ -4570,11 +4570,11 @@ router.get("/compass/recommendations", async (req, res) => {
     const profile = await profileForChoices(sc, user.id, privacy);
     // Allow caller to override the context city.
     // A chosen city is available only while its own setting is enabled.
-    const effectiveProfile = city && privacy.settings.use_chosen_city ? { ...profile, currentCity: city } : profile;
-
+    const unread = new Set<string>(), mayChooseCity = privacy.settings.use_chosen_city, home = mayChooseCity && (req.query as any).cityUnknown === "1" ? null : profile.currentCity, askedIn = (mayChooseCity && city) || home || null; // cityUnknown: the map shows a place whose city is not known, and that is not the home city
+    const question = surface === "map" && q?.trim() ? await readQuestion(sc, q, { city: askedIn, mayChooseCity, tzOffsetMinutes: parseTzOffsetParam((req.query as any).tzOffsetMinutes), unread, viewer: { id: user.id, hidden: new Set([...profile.blockedUserIds, ...profile.blockerUserIds, ...profile.mutedUserIds]) } }) : null;
+    const effectiveProfile = question ? { ...profile, currentCity: question.city } : city && mayChooseCity ? { ...profile, currentCity: city } : profile;
     const signals = defaultSignals(
-      effectiveProfile as typeof profile,
-      await localHourForRequest(sc, user.id, req),
+      effectiveProfile as typeof profile, await localHourForRequest(sc, user.id, req),
     );
     const context = buildCompassContext(effectiveProfile as typeof profile, signals);
     // §13: thread the TemporaryIntent addend into ranking. This is a SEPARATE
@@ -4584,7 +4584,7 @@ router.get("/compass/recommendations", async (req, res) => {
     // the k-anonymity aggregation, so it can only reorder what a user may
     // already see, never widen it.
     if (temporaryIntent) context.temporaryIntent = temporaryIntent;
-    const unread = new Set<string>(), items = (await hydrateCompassItems(sc, effectiveProfile, unread, privacy.settings.show_buddy_recommendations)).filter(item =>
+    const items = (await hydrateCompassItems(sc, effectiveProfile, unread, privacy.settings.show_buddy_recommendations, question)).filter(item =>
       !privacy.suppressed.has(item.id) &&
       (privacy.settings.show_buddy_recommendations || item.type !== "buddy") &&
       (privacy.settings.show_people_recommendations || (item.type !== "user" && item.type !== "traveler"))
@@ -4594,9 +4594,9 @@ router.get("/compass/recommendations", async (req, res) => {
     const sectionName: SectionName =
       surface === "search" ? "compass_picks" : "for_you";
 
-    const { section: feedSection } = await buildSection(
-      sectionName,
-      items,
+    const answer = question && await answerOnMap(sc, question, items, effectiveProfile as typeof profile, context, unread, mayChooseCity);
+    const { section: feedSection } = answer ? { section: answer } : await buildSection(
+      sectionName, items,
       effectiveProfile as typeof profile,
       context,
       sc, null, {}, unread,
@@ -4693,7 +4693,7 @@ router.get("/compass/recommendations", async (req, res) => {
         type,
         category: String(inner.category ?? fi.category ?? ""),
         title:    inner.title ?? fi.title ?? null,
-        reason:   buildReasonText(type, fi.explanationKey, effectiveProfile.currentCity ?? null),
+        reason:   question ? whatItIs(inner) : buildReasonText(type, fi.explanationKey, effectiveProfile.currentCity ?? null),
         city:     inner.city ?? (inner.data?.city as string | undefined) ?? effectiveProfile.currentCity ?? null,
         data, ...(inner.feedback ? { feedback: inner.feedback } : {}),
       };
@@ -4778,7 +4778,7 @@ router.get("/compass/recommendations", async (req, res) => {
 
     // Revalidate the selected sources in one batch per kind before any
     // exposure is recorded. Static trip tips have no backing source row.
-    if (topItems.length && !await currentCompassSources(sc, user.id, { sections: [{ items: topItems }] }, [], new Set(), safetyAttentionFrom(profile.safeReturnActive))) {
+    if (topItems.length && !await currentCompassSources(sc, user.id, { sections: [{ items: topItems }], withWhatIsOn: answer !== null }, [], new Set(), safetyAttentionFrom(profile.safeReturnActive))) {
       sendError(res, "degraded_unavailable", "Suggested items changed. Please try again.");
       return;
     }
@@ -4787,11 +4787,11 @@ router.get("/compass/recommendations", async (req, res) => {
 
     void logCompassImpression(recommendations, user.id, effectiveSessionId);
     res.json({
-      recommendations, surface, sessionId: effectiveSessionId, ...unreadSources(missing),
+      recommendations, surface, sessionId: effectiveSessionId, ...unreadSources(missing), ...(answer ? { question: answer.question } : {}),
       ...(tripAttention ? { attention: attentionOnTheWire(tripAttention, attentionWithheld) } : {}),
     });
   } catch (err) {
-    req.log.error({ err }, "compass/recommendations: build failed");
+    req.log.error({ err }, "compass/recommendations: build failed"); if (surface === "map" && q?.trim()) { sendError(res, "degraded_unavailable", "Could not answer this question. Please try again."); return; } // an empty list would say that there is nothing
     res.json({ recommendations: [], surface });
   }
 });
@@ -4969,7 +4969,7 @@ export function buildTravelerReasonText(
 function buildReasonText(type: string, explanationKey: string | undefined, city: string | null): string {
   if (explanationKey) {
     if (type === "event") return "Upcoming event matching your interests";
-    if (type === "place" || type === "hidden_gem") return "Hidden gem near your destination";
+    if (type === "hidden_gem") return "Hidden gem near your destination"; if (type === "place") return "Place near your destination";
     if (type === "user" || type === "traveler") return "Traveler you may want to follow";
   }
   if (city) return `Top pick in ${city}`;

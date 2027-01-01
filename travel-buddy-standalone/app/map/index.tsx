@@ -21,7 +21,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import type { CameraRef } from '@maplibre/maplibre-react-native';
 import {
-  View, Text, Pressable, StyleSheet, Platform, ActivityIndicator, AppState, BackHandler,
+  View, Text, Pressable, StyleSheet, Platform, ActivityIndicator, AppState, BackHandler, AccessibilityInfo,
   useWindowDimensions, Share, Alert, Linking,
   type LayoutChangeEvent,
 } from 'react-native';
@@ -184,8 +184,8 @@ import { isZoneKind } from '../../src/features/map/render/zoneStyle.ts';
 import {
   selectCompassPicks, offeredLikeAPick,
   toMapObjects as compassPicksToMapObjects,
-  type CompassMapCandidate,
-} from '../../src/features/map/compass/compassMapModel.ts';
+  type CompassMapCandidate, COMPASS_MAP_MAX_PICKS,
+} from '../../src/features/map/compass/compassMapModel.ts'; import { answerLabel, isArea, isTown, nothingFound, picksOfRound, placeToLookUp, type CompassAnswer } from '../../src/features/map/compass/compassAnswer.ts'; import { legacyToPlace } from '../../src/lib/location/placeTypes.ts';
 import { toTemporalObjects, offsetsEqual } from '../../src/features/map/time/timeMachine.ts';
 import { buildTemporalView } from '../../src/features/map/time/temporalView.ts';
 import { useTemporalEntities } from '../../src/hooks/useTemporalEntities.ts';
@@ -719,7 +719,7 @@ function FullScreenMapScreenInner() {
     lat?: string;
     lng?: string;
     zoom?: string;
-    title?: string;
+    title?: string; city?: string; // `city`: of the thing that the link is about
     category?: string;
     focusId?: string;
     mode?: string;
@@ -845,8 +845,8 @@ function FullScreenMapScreenInner() {
   // full 3-tier cascade (GPS → last-known session → profile home) via resolvedLocation.
   const granted = locationState.permissionStatus === 'granted';
   const canUsePlace = granted || ['home', 'manual_city', 'trip_context', 'post_tag'].includes(resolvedLocation.source);
-  const origin = destinationPoint ?? (canUsePlace
-    ? mapPoint(resolvedLocation.coords?.lat, resolvedLocation.coords?.lng) : null);
+  const homeAt = canUsePlace ? mapPoint(resolvedLocation.coords?.lat, resolvedLocation.coords?.lng) : null;
+  const origin = destinationPoint ?? homeAt;
   const fallbackLat = origin?.lat ?? null;
   const fallbackLng = origin?.lng ?? null;
   // A destination, home, approximate grid or previous session is not a device fix.
@@ -957,12 +957,12 @@ function FullScreenMapScreenInner() {
     useState<{ zoom: number; lat: number; lng: number } | null>(null);
   const area = useMapCity({
     live: liveCamera,
-    title,
+    title, titleCity: focusId ? firstParam(params.city) ?? null : undefined, // "Ramen Lab" is no city to ask about
     destination: destinationPoint,
     opened: origin && !destinationPoint
       ? { name: resolvedLocation.place?.city, at: origin }
       : null,
-    camera: cameraRef,
+    camera: cameraRef, homeAt,
     // For "Show my location" an approximate position will do, too.
     me: position ?? (granted && String(resolvedLocation.source).startsWith('gps') ? origin : null),
     zoom: paramZoom,
@@ -1440,7 +1440,7 @@ function FullScreenMapScreenInner() {
   // When a Compass query is active, compassOverrideEntities replaces defaultEntities
   // for both the marker layers and the carousel.  Cleared via the ✕ dismiss button.
   const [compassFound, setCompassOverrideEntities] = useState<MapEntity[] | null>(null); /* A search shows what was hidden before it; what is hidden from one of its cards goes. */ const [hiddenAtSearch, setHiddenAtSearch] = useState<HiddenSets>(NOTHING_HIDDEN); const compassOverrideEntities = useMemo(() => compassFound && leaveHidden(compassFound, (e) => fromMapObject(objectOf(e)), hiddenCards, hiddenAtSearch), [compassFound, hiddenCards, hiddenAtSearch]);
-  const [compassQuery, setCompassQuery] = useState<string | null>(null); const [asking, setAsking] = useState(false); const [askNow, setAskNow] = useState(0); const overtakenRef = useRef<(() => boolean) | null>(null); const [barHeight, setBarHeight] = useState(0); const [shelfHeight, setShelfHeight] = useState(0); const [shelfSizes, setShelfSizes] = useState({ chips: 0, timeMachine: TIME_MACHINE_HEIGHT, livePulse: LIVE_PULSE_HEIGHT, pinActions: PIN_ACTIONS_HEIGHT });
+  const [compassQuery, setCompassQuery] = useState<string | null>(null); const [asking, setAsking] = useState(false); const [askNow, setAskNow] = useState(0); const [compassAnswer, setCompassAnswer] = useState<CompassAnswer | null>(null); const answeredRef = useRef<CompassMapCandidate[]>([]); const overtakenRef = useRef<(() => boolean) | null>(null); const [barHeight, setBarHeight] = useState(0); const [shelfHeight, setShelfHeight] = useState(0); const [shelfSizes, setShelfSizes] = useState({ chips: 0, timeMachine: TIME_MACHINE_HEIGHT, livePulse: LIVE_PULSE_HEIGHT, pinActions: PIN_ACTIONS_HEIGHT });
   /**
    * §14: Compass Map Mode "reduces visual noise and highlights approximately
    * three to five best next moves". These are the picks as MapObjects, carrying
@@ -1452,11 +1452,11 @@ function FullScreenMapScreenInner() {
   // Converts a free-text query to coordinates via Nominatim (free, no API key)
   // then flies the camera there.  Runs independently of entity coordinates so
   // the map moves even when Compass returns results without lat/lng.
-  const geocodeAndFly = useCallback(async (query: string, signal: AbortSignal): Promise<FoundPlace | null> => { // where it took the map; null when it did not
+  const geocodeAndFly = useCallback(async (query: string, signal: AbortSignal, onlyAreas = false, isCity = false): Promise<FoundPlace | null> => { // where it took the map; null when it did not
     try {
       const url =
         `https://nominatim.openstreetmap.org/search` +
-        `?q=${encodeURIComponent(query)}&format=json&limit=1`;
+        `?q=${encodeURIComponent(query)}&format=json&limit=1&accept-language=en`; // Compass knows the city as "Florence"
       const res = await fetch(url, {
         headers: { 'User-Agent': 'TravelBuddyApp/1.0 (map-search)' }, signal,
       });
@@ -1464,18 +1464,18 @@ function FullScreenMapScreenInner() {
         console.debug('[Map] geocode: HTTP', res.status);
         return null;
       }
-      const hits: Array<{ lat: string; lon: string; display_name: string; addresstype?: string }> = await res.json();
-      if (!hits[0]) {
+      const hits: Array<{ lat: string; lon: string; display_name: string; name?: string; addresstype?: string }> = await res.json();
+      if (!hits[0] || (onlyAreas && !isArea(hits[0].addresstype))) {
         console.debug('[Map] geocode: no results');
         return null;
       }
       const lat = parseFloat(hits[0].lat);
       const lng = parseFloat(hits[0].lon);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng) || signal.aborted) return null; const wide = wideFound(hits[0].addresstype);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || signal.aborted) return null; const wide = isCity ? undefined : wideFound(hits[0].addresstype); // Singapore is a country as well
       console.debug('[Map] geocode succeeded');
       if (cameraRef.current && typeof cameraRef.current.easeTo === 'function') {
         console.debug('[Map] geocode: calling easeTo');
-        cameraRef.current.easeTo({ center: [lng, lat], zoom: wide === 'country' ? 4 : 11, duration: 700 }); return { lat, lng, wide };
+        cameraRef.current.easeTo({ center: [lng, lat], zoom: wide === 'country' ? 4 : 11, duration: 700 }); return { lat, lng, wide, town: isTown(hits[0].addresstype) ? hits[0].name || hits[0].display_name.split(',')[0]!.trim() || undefined : undefined };
       } else {
         console.debug('[Map] geocode: camera ref not ready');
       }
@@ -1486,9 +1486,9 @@ function FullScreenMapScreenInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function handleCompassResults(entities: MapEntity[], query: string) { const overtaken = overtakenRef.current?.() ?? false; overtakenRef.current = null; if (overtaken) live?.stayFor(entities);
+  function handleCompassResults(entities: MapEntity[], query: string, answer: CompassAnswer | null = null) { const overtaken = overtakenRef.current?.() ?? false; overtakenRef.current = null; if (overtaken) live?.stayFor(entities);
     setCompassOverrideEntities(entities); setHiddenAtSearch(hiddenNow());
-    setCompassQuery(query); if (previewDetent === 'collapsed') setPreviewDetent('medium'); // the answer stands on the cards
+    setCompassQuery(query); setCompassAnswer(answer); if (previewDetent === 'collapsed') setPreviewDetent('medium'); // the answer stands on the cards
 
     // §14 — run the results through the Compass map model rather than rendering
     // them raw. It enforces the 3-5 bound, builds the "WHY THIS OPTION" lines,
@@ -1496,12 +1496,12 @@ function FullScreenMapScreenInner() {
     // recommendation's confidence or freshness beyond its source: a Compass pick
     // over a stale place stays stale. §37: "Do not let Compass invent live
     // conditions."
-    const candidates: CompassMapCandidate[] = entities.map((e) => {
+    const candidates: CompassMapCandidate[] = entities.map((e, i) => {
       // AskCompassBar projects its results (projectCompassResult), so `payload`
       // is a MapObject here just as it is for every other producer.
       const obj = objectOf(e) ?? undefined;
       return {
-        id: rawObjectId(e.id),
+        id: rawObjectId(e.id), score: entities.length - i, // the server's order, the best first
         // AskCompassBar projects its results now, so `obj` is always present
         // here and the raw-payload fallback this used to carry is unreachable.
         title: obj?.title ?? 'Suggestion',
@@ -1528,23 +1528,23 @@ function FullScreenMapScreenInner() {
     });
     // A new question starts a new round count — "show me something else" is
     // scoped to one decision, not to the session.
-    alternativeRoundRef.current = 0;
+    alternativeRoundRef.current = 0; answeredRef.current = candidates;
     const picked = selectCompassPicks(candidates);
     // `ok:false` means fewer than the §14 minimum survived. Render what there
     // is rather than nothing — but do not pad the list to reach three.
     setCompassPickObjects(
       picked.picks.length > 0 ? (compassPicksToMapObjects(picked.picks) as MapObject[]) : null,
     );
-    // Fly the camera to the queried location regardless of entity coordinates.
-    // toMapEntity (AskCompassBar) now skips results without real lat/lng, so for
-    // city/region queries the camera would otherwise stay unless we geocode here.
-    if (!overtaken) area.answer(geocodeAndFly, (cameraRef, geocodeAndFly) => flyToCompassQuery(query, cameraRef, geocodeAndFly)); // TM-social MAP-F04: the server command channel; geocodeAndFly only when it is off/unreachable
-  }
-
+    const nothing = entities.length === 0 ? nothingFound(query, answer) : null; AccessibilityInfo.announceForAccessibility(nothing ? `${nothing.title}. ${nothing.body}` : answerLabel(query, entities.length, answer)); setTimeOffset(NOW_OFFSET); /* it is about now */ if (overtaken) return; area.dropAnswer(); // A server that says what it understood has looked in one city, and the map goes to the pins it found there. Without
+    // any it goes to the city that was named, or to an area with the name that was typed: "karaoke" must not end at a shop on the other side of the world, so the command channel, which takes any hit, is not asked.
+    if (answer?.city && entities[0]) { setSelectedEntityId(null); area.answeredIn(answer.city, entities); return; } if (answer?.city && answer.cityNamed) { if (answer.city !== area.city) area.choose(legacyToPlace(answer.city), null, (q, signal) => geocodeAndFly(q, signal, false, true), true); return; }
+    if (answer) { const name = placeToLookUp(query, answer); if (name) area.answer((q, signal) => geocodeAndFly(q, signal, true), (_camera, look) => look(name), name); } else area.answer(geocodeAndFly, (cameraRef, geocodeAndFly) => flyToCompassQuery(query, cameraRef, geocodeAndFly)); // TM-social MAP-F04: the server command channel; geocodeAndFly only when it is off/unreachable
+  } /** "Show me something else": the next picks of the same answer, and the cards go to the first of them that is not in front already. */
+  function showPicksOfRound(round: number) { const picks = picksOfRound(answeredRef.current.filter((c) => shownEntities.some((e) => rawObjectId(e.id) === c.id)), round), inFront = rawObjectId(shownEntities[activeIndex]?.id ?? ''), next = picks.find((p) => p.candidate.id !== inFront) ?? picks[0], at = shownEntities.findIndex((e) => rawObjectId(e.id) === next?.candidate.id); if (at < 0) return; setCompassPickObjects(compassPicksToMapObjects(picks) as MapObject[]); area.goElsewhere(); carouselRef.current?.scrollToIndex(at); handleCarouselIndexChange(at); }
   function handleCompassClear() {
     setCompassOverrideEntities(null);
     setCompassQuery(null);
-    setCompassPickObjects(null);
+    setCompassPickObjects(null); area.dropAnswer();
   }
 
   // ── Place entities ──────────────────────────────────────────────────────────
@@ -1808,7 +1808,7 @@ function FullScreenMapScreenInner() {
     // focusId snap: find matching entity and center on it (once only).
     // Accepts both the raw ID (e.g. "abc123") and the prefixed form used by
     // useMapEntities (e.g. "event:abc123") so callers can pass either.
-    if (focusId && !focusAppliedRef.current) {
+    if (focusId && !focusAppliedRef.current && compassFound === null) { // an answer goes where the answer is
       const focusIndex = entities.findIndex(
         (e) => e.id === focusId || e.id.endsWith(`:${focusId}`),
       );
@@ -1865,7 +1865,7 @@ function FullScreenMapScreenInner() {
       entities.forEach((e, i) => {
         const d = haversineKm(userLat, userLng, e.lat, e.lng);
         if (d < bestDist) { bestDist = d; bestIndex = i; }
-      });
+      }); if (compassFound && bestDist > 40) bestIndex = 0; // an answer about another city: the best of it, and not the one that happens to lie towards the traveler
     }
     setActiveIndex(bestIndex);
     // Scroll carousel to that card (may not be mounted yet on first render —
@@ -2747,7 +2747,7 @@ function FullScreenMapScreenInner() {
         // the whole accept -> route -> arrive -> contribute loop, so "a decision
         // is open" is not the same claim as "these cards are that decision's
         // options".
-        compassResults={compassOverrideEntities !== null}
+        compassResults={compassOverrideEntities !== null} noAnswer={compassQuery && compassFound?.length === 0 && !atTemporalOffset ? { ...nothingFound(compassQuery, compassAnswer), onBack: handleCompassClear } : undefined}
         activeIndex={activeIndex}
         onIndexChange={(index) => { area.goElsewhere(); handleCarouselIndexChange(index); }}
         onFiltersPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'FILTERS' })} onChooseCity={chooseCity} mapPartlyRead={partlyRead} onMapRetry={retryOnCard}
@@ -2797,7 +2797,7 @@ function FullScreenMapScreenInner() {
           {compassQuery ? (
             <View style={s.filterLabel}>
               <Text style={s.filterLabelText} numberOfLines={1}>
-                Showing: {compassQuery}
+                {answerLabel(compassQuery, compassFound?.length ?? 0, compassAnswer)}
               </Text>
               <Pressable accessibilityRole="button" accessibilityLabel="Clear"
                 style={s.filterClearBtn}
@@ -2825,7 +2825,7 @@ function FullScreenMapScreenInner() {
 
           {/* Ask Compass search bar */}
           <AskCompassBar
-            city={area.city ?? ''}
+            city={area.city ?? ''} cityUnknown={area.elsewhere}
             userLat={userLat}
             userLng={userLng}
             bottomInset={insets.bottom}
@@ -2906,7 +2906,7 @@ function FullScreenMapScreenInner() {
                 within the SAME decision, incrementing the round, so a user who
                 rejects three suggestions is one decision with three rounds rather
                 than three unrelated asks. */}
-            {compassQuery && compassPickObjects ? (
+            {compassQuery && compassPickObjects && !atTemporalOffset && (!compassAnswer || (compassFound?.length ?? 0) > COMPASS_MAP_MAX_PICKS) ? (
               <Pressable
                 style={s2.altChip}
                 onPress={() => {
@@ -2915,7 +2915,7 @@ function FullScreenMapScreenInner() {
                     reason: 'not_interested',
                     round: alternativeRoundRef.current,
                   });
-                  area.answer(geocodeAndFly, (cameraRef, geocodeAndFly) => flyToCompassQuery(compassQuery, cameraRef, geocodeAndFly));
+                  if (compassAnswer) showPicksOfRound(alternativeRoundRef.current); else area.answer(geocodeAndFly, (cameraRef, geocodeAndFly) => flyToCompassQuery(compassQuery, cameraRef, geocodeAndFly));
                 }}
                 accessibilityRole="button"
                 accessibilityLabel="Show me something else"
@@ -3395,7 +3395,7 @@ function FullScreenMapScreenInner() {
           }
         }}
       />
-      <MapCityPicker visible={cityOpen} onClose={() => setCityOpen(false)} onPick={(place, view) => { if (previewDetent === 'full') setPreviewDetent('medium'); /* the open card would cover the map */ dispatchMapEvent({ type: 'USER_PANNED' }); area.choose(place, view, geocodeAndFly); }} />
+      <MapCityPicker visible={cityOpen} onClose={() => setCityOpen(false)} onPick={(place, view) => { if (previewDetent === 'full') setPreviewDetent('medium'); /* the open card would cover the map */ dispatchMapEvent({ type: 'USER_PANNED' }); if (compassFound?.length === 0) handleCompassClear(); /* "nothing found" was about the city before */ area.choose(place, view, geocodeAndFly); }} />
       {/* ── §13 Intent Mode ─────────────────────────────────────────────────
           Temporary context with a TTL — never a preference rewrite. */}
       <IntentSheet

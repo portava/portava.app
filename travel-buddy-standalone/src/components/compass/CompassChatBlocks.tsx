@@ -138,7 +138,7 @@ export function usePlaceNavigation() {
           lng: String(place.lng),
           focusId: place.id,
           title: place.name,
-          ...(place.category ? { category: place.category } : {}),
+          ...(place.category ? { category: place.category } : {}), ...(place.city ? { city: place.city } : {}),
         },
       } as any);
     } else {
@@ -479,7 +479,7 @@ function EventBlockCard({ event }: { event: CompassUiEvent }) {
                     lng: String(event.lng),
                     focusId: event.id,
                     title: event.title,
-                    ...(event.category ? { category: event.category } : {}),
+                    ...(event.category ? { category: event.category } : {}), ...(event.city ? { city: event.city } : {}),
                   },
                 } as any);
               }}
@@ -539,7 +539,7 @@ function EventCardsBlock({ events }: { events: CompassUiEvent[] }) {
                 lng: String(first.lng),
                 focusId: first.id,
                 title: first.title,
-                ...(first.category ? { category: first.category } : {}),
+                ...(first.category ? { category: first.category } : {}), ...(first.city ? { city: first.city } : {}),
               },
             } as any);
           }}

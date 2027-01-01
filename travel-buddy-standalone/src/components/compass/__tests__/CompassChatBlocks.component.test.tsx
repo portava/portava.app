@@ -102,7 +102,7 @@ it('place card with coordinates deep-links to the map focused on the place', asy
   fireEvent.press(screen.getByTestId(`compass-block-place-${PLACE.id}`));
   expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({
     pathname: '/map',
-    params: expect.objectContaining({ lat: '10.3', lng: '123.9', focusId: PLACE.id }),
+    params: expect.objectContaining({ lat: '10.3', lng: '123.9', focusId: PLACE.id, city: 'Cebu' }),
   }));
 });
 
@@ -161,7 +161,7 @@ it('event card with hydrated coords shows a Map button that deep-links to /map',
   fireEvent.press(screen.getByTestId(`compass-block-event-map-${EVENT.id}`));
   expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({
     pathname: '/map',
-    params: expect.objectContaining({ lat: '10.32', lng: '123.92', focusId: EVENT.id }),
+    params: expect.objectContaining({ lat: '10.32', lng: '123.92', focusId: EVENT.id, city: 'Cebu' }),
   }));
 });
 
@@ -179,7 +179,7 @@ it('map block renders an inline mini-map preview; tapping it opens /map focused'
   fireEvent.press(preview);
   expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({
     pathname: '/map',
-    params: expect.objectContaining({ lat: '10.3', lng: '123.9', focusId: PLACE.id }),
+    params: expect.objectContaining({ lat: '10.3', lng: '123.9', focusId: PLACE.id, city: 'Cebu' }),
   }));
 });
 
@@ -197,7 +197,7 @@ it('event_cards block with coordinate-bearing events renders a mini-map preview;
   fireEvent.press(preview);
   expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({
     pathname: '/map',
-    params: expect.objectContaining({ lat: '10.32', lng: '123.92', focusId: EVENT.id }),
+    params: expect.objectContaining({ lat: '10.32', lng: '123.92', focusId: EVENT.id, city: 'Cebu' }),
   }));
 });
 

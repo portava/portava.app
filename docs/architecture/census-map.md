@@ -3832,18 +3832,43 @@ The question bar of the map asked for 30 results. The server gives at most 20 an
 
 A tap on an event of the answer, or on a result after the fifth, opened nothing. Every pin of the answer that is drawn opens now (`travel-buddy-standalone/app/map/__tests__/layerFilteredMarkers.component.test.tsx:725#it('opens every result whose pin is drawn`), and a result after the picks offers what a pick offers, without the star and the reasons (`travel-buddy-standalone/src/features/map/compass/compassMapModel.ts:487#export function offeredLikeAPick(`). An event is joined and not saved, because a saved event would be filed as a place that nobody can open. Under a long press the same holds (`travel-buddy-standalone/app/map/__tests__/longPressDispatch.component.test.tsx:721#it('offers on a result after the picks`).
 
-What is still missing, and was missing before:
+What was missing before as well. The first three are solved in the next section:
 
-- The server does not use the words of the question. `q` is checked and then not read (`artifacts/api-server/src/routes/compass.ts:3931#router.get("/compass/recommendations"`), so every question from the map gets the general list of the city.
-- The gems of that list come without a position, so none gets a pin. Posts and Buddies have none either, and all of them take up places among the 20.
-- "Show me something else" counts a round and moves the camera. It does not bring other results.
+- The server did not use the words of the question. `q` was checked and then not read, so every question from the map got the general list of the city.
+- The gems of that list came without a position, so none got a pin. Posts and Buddies had none either, and all of them took up places among the 20.
+- "Show me something else" counted a round and moved the camera. It did not bring other results.
+
+Still missing:
+
 - A layer that is switched off hides the picks of its kind and not the results after them.
 - "Save location" in the long-press menu is still offered on an event.
 
 | id | was | now | why |
 |---|---|---|---|
 | M34 | W | **W** | Still no star on the pin of a pick. |
-| M80 | C | **C** | The answer arrives. Other results on request do not, see the list above. |
+| M80 | C | **C** | The answer arrives. Other results on request came later the same day, see the next section. |
 | M103 | C | **C** | The three to five picks are made from an answer that arrives. |
 
 The counts stay as they were: 248 + 36 + 4 + 5 = 293. Judged from the code and its tests, and from the route of the server run with 30 and with 20. Not looked at on a device.
+
+## Compass on the map answers with the kinds and the words of the question (2027-01-01): NO ROW MOVES
+
+A question from the map got the general list of the city, whatever it said. Now `GET /compass/recommendations` reads it when it comes from the map (`artifacts/api-server/src/routes/compass.ts:4574#const question = surface === "map" && q?.trim()`). Every other list of Compass is made as before.
+
+**What is understood.** The kind (place, event, hidden gem), the words with their everyday relatives ("pub" finds a bar), what is not wanted, the time on the clock of the city that is asked about, and the city itself (`artifacts/api-server/src/compass/CompassQuestion.ts:208#export async function readQuestion(`). Kinds and relatives are known for English words. A word of another language has to stand in the row. When the map shows a place whose city the app does not know, the app says so, and the server does not take the home city of the traveler for it (`artifacts/api-server/src/test/compassMapQuestion.test.ts:163#it("a map that shows a place without a known city is not answered`).
+
+**What answers.** All rows of the city are looked at, up to 2,000 of each kind (`artifacts/api-server/src/compass/CompassItemHydrator.ts:453#async function rowsThatAnswer(`). A row answers only with what the answer shows or what its public page says (`artifacts/api-server/src/compass/CompassQuestionMatch.ts:38#function clearness(`). Without a row that has every word, the nearest ones come, and the line above the bar says "Closest in" with the name of the city (`artifacts/api-server/src/test/compassQuestion.test.ts:287#it("never claims what it could not read"`). Two things that are asked for take turns, so the first cards show both (`artifacts/api-server/src/test/compassQuestion.test.ts:165#it("two things that are asked for take turns`). An event that is full is still on the map, so it still answers (`artifacts/api-server/src/test/compassMapQuestion.test.ts:226#it("an event that is full is on the map`). Buddies, people and trips have no pins on this map, so a question for them gets a card that says so, and no other rows. When the traveler's own Compass choices or a Safe Return keep every result back, the card says that, and not that there is nothing (`artifacts/api-server/src/test/compassMapQuestion.test.ts:277#it("says that the traveler's own settings keep it back`).
+
+**Who and what stays hidden.** The same rules as in every other list: blocks, closed accounts, private events, gems that are not public, places that a moderator holds. What somebody waved away stays away. When the list of blocks cannot be read, the answer is an error and no results. A city that is known only through somebody who is not shown counts as unknown (`artifacts/api-server/src/test/compassMapQuestion.test.ts:232#it("a city or an area is as unknown as without them`). A public gem gets the pin that the map shows to everybody without a question, and no other place (`artifacts/api-server/src/test/compassMapQuestion.test.ts:197#it("a gem stands where the map shows it, and only a public one`). The text of a question is not logged or stored.
+
+**What the app does with it.** The map goes to the pins in the city that was understood (`travel-buddy-standalone/app/map/__tests__/areaOnScreen.component.test.tsx:552#it('in the city that was named: the map goes to the pins`), and never to a shop that is called like the question (`travel-buddy-standalone/app/map/__tests__/areaOnScreen.component.test.tsx:571#it('a name that Compass does not know: the map goes to an area`). When nothing was found, a card says what was looked for and where (`travel-buddy-standalone/app/map/__tests__/areaOnScreen.component.test.tsx:638#it('nothing found: the card says so, and leads back to the map'`). "Show me something else" goes to the next results of the same answer (`travel-buddy-standalone/app/map/__tests__/areaOnScreen.component.test.tsx:740#goes to the next ones of the answer, and asks nobody'`). With a server from before, the app works as it did.
+
+What is still missing: the two points of the list above, and the star of M34.
+
+| id | was | now | why |
+|---|---|---|---|
+| M34 | W | **W** | Still no star on the pin of a pick. |
+| M80 | C | **C** | The answer fits the question now, and "Show me something else" brings other results. |
+| M103 | C | **C** | The three to five picks are the clearest answers, in the order of the server. |
+
+The counts stay as they were: 248 + 36 + 4 + 5 = 293. Judged from the code and its tests, and from the real route run over an imitated database. The server was not deployed with this change, and it was not looked at on a device.

@@ -40,18 +40,18 @@ import {
   emitMapEvent,
 } from '../../features/map/telemetry/mapTelemetry.ts';
 import { useOptionalMapStore } from '../../stores/mapStore.tsx';
-import { intentToRankingContext } from '../../features/map/intent/intentModel.ts';
+import { intentToRankingContext } from '../../features/map/intent/intentModel.ts'; import { readCompassAnswer, type CompassAnswer } from '../../features/map/compass/compassAnswer.ts'; import { listPartialNotice } from '../../services/discoveryCoverageNotice.ts';
 
 // ── Prompt chips ──────────────────────────────────────────────────────────────
 
+/** Only what the map can answer: Buddies, friends and trips are not among the results (compassAnswer.ts). */
 const PROMPT_CHIPS = [
-  'Live events near me',
-  'Find a Buddy',
-  'Where are my friends?',
+  'Somewhere to eat',
+  'Events this weekend',
   'Hidden gems nearby',
-  'Trips this weekend',
+  'Bars tonight',
+  'Sights to see',
 ];
-
 
 /**
  * Map a CompassRecommendation to a MapEntity, THROUGH THE PROJECTION.
@@ -79,11 +79,11 @@ function toMapEntity(rec: CompassRecommendation): MapEntity | null {
 
 export interface AskCompassBarProps { /** Told when a question is sent; its answer can be a while. */ onAsk?: () => void;
   /** Called with the filtered MapEntity[] and the query string when a search completes. */
-  onResults: (entities: MapEntity[], query: string) => void;
+  onResults: (entities: MapEntity[], query: string, answer: CompassAnswer | null) => void;
   /** Called when the user dismisses an active filter. */
   onClear: () => void;
   /** Active city name — passed to the Compass API. */
-  city: string;
+  city: string; /** The map shows a place whose city is not known, and not the traveler: Compass then asks which city is meant. */ cityUnknown?: boolean;
   /** User's current latitude — used only for the coarse cell of `compass_requested`. */
   userLat?: number | null;
   /** User's current longitude — used only for the coarse cell of `compass_requested`. */
@@ -97,7 +97,7 @@ export interface AskCompassBarProps { /** Told when a question is sent; its answ
 export function AskCompassBar({ onAsk,
   onResults,
   onClear,
-  city,
+  city, cityUnknown = false,
   userLat,
   userLng,
   bottomInset = 0, onAsking, compact = false, askNow = 0,
@@ -171,7 +171,7 @@ export function AskCompassBar({ onAsk,
 
     const res = await fetchCompassRecommendations({
       q: trimmed,
-      city: city || undefined,
+      city: city || undefined, cityUnknown,
       surface: 'map',
       limit: 20, // the most the server gives: it refuses a question that asks for more
       ...(intentCtx.kind
@@ -187,7 +187,7 @@ export function AskCompassBar({ onAsk,
     setLoading(false);
 
     if (!res.ok || !res.data) {
-      setErrorMsg("Couldn't reach Compass. Check your connection");
+      setErrorMsg(res.error?.startsWith('http_') ? 'Compass can’t answer right now. Try again in a moment.' : "Couldn't reach Compass. Check your connection");
       // Leave existing markers unchanged (do NOT call onResults)
       return;
     }
@@ -198,8 +198,9 @@ export function AskCompassBar({ onAsk,
       .filter((e): e is MapEntity => e !== null);
 
     // onResults([]) triggers carousel empty state — intentional for zero results.
-    // Camera fly-to is handled by the parent (geocodeAndFly in map/index.tsx).
-    onResults(entities, trimmed);
+    // Where the map goes then is for the parent to decide (map/index.tsx).
+    if (res.data.unreadSources?.length) setErrorMsg(listPartialNotice('results', 'map'));
+    onResults(entities, trimmed, readCompassAnswer(res.data.question));
   }
 
   function handleChipPress(chip: string) {

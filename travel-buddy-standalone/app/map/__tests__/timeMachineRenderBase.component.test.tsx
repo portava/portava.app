@@ -107,7 +107,7 @@ const knobs: {
   objects: MapObject[];
   timeOffset: TimeOffset;
   temporalObjects: MapObject[];
-  ask?: (entities: unknown[], query: string) => void;
+  ask?: (entities: unknown[], query: string) => void; asks?: () => void; recenter?: () => void;
 } = {
   params: {},
   layerPrefs: {},
@@ -206,7 +206,7 @@ jest.mock('../../../src/components/map/LayersSheet', () => ({
 
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/map/MapTopControls', () => ({
-  MapTopControls: () => null,
+  MapTopControls: (p: { onRecenter: () => void }) => { knobs.recenter = p.onRecenter; return null; },
 }));
 
 // NOTE: partial — a question is not looked up anywhere, so no test reaches the network.
@@ -219,7 +219,7 @@ jest.mock('../../../src/context/FeatureFlagsContext', () => ({
 
 // NOTE: intentional stub — hands its results to the screen as the real bar does.
 jest.mock('../../../src/components/map/AskCompassBar', () => ({
-  AskCompassBar: (p: { onResults: (e: unknown[], q: string) => void }) => { knobs.ask = p.onResults; return null; },
+  AskCompassBar: (p: { onResults: (e: unknown[], q: string) => void; onAsk: () => void }) => { knobs.ask = p.onResults; knobs.asks = p.onAsk; return null; },
 }));
 
 // NOTE: intentional stub — not under test here.
@@ -439,6 +439,21 @@ describe('FullScreenMapScreen — §15 where the Time Machine has no room', () =
     await mount();
     expect(screen.queryByText('NOW')).toBeNull(); // the control itself is not there
     await fireEvent.press(await screen.findByText(/^Showing −24h · Back to now$/));
+    expect(mockSetTimeOffset).toHaveBeenCalledWith(NOW_OFFSET);
+  });
+
+  it('an answer of Compass is about now, so the map shows it instead of that hour', async () => {
+    knobs.timeOffset = YESTERDAY;
+    knobs.temporalObjects = [HISTORICAL];
+    await mount();
+    mockSetTimeOffset.mockClear();
+    await act(async () => { knobs.ask!([], 'events near me'); });
+    expect(mockSetTimeOffset).toHaveBeenCalledWith(NOW_OFFSET);
+    // Also when the traveler has moved the map while Compass was thinking: only the camera stays where it is then.
+    mockSetTimeOffset.mockClear();
+    await act(async () => { knobs.asks!(); });
+    await act(async () => { knobs.recenter!(); });
+    await act(async () => { knobs.ask!([], 'events near me'); });
     expect(mockSetTimeOffset).toHaveBeenCalledWith(NOW_OFFSET);
   });
 

@@ -47,7 +47,7 @@ import { getFeedShares, getCreatorCaps } from "../services/ranking/rankingConfig
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { buildPlaceAffinities } from "../services/ranking/MediaFeedRankingService.js";
 import { logger } from "../lib/logger.js";
-import { getRestrictionState } from "../services/trust/TrustRestrictionService.js"; import { withoutLift } from "../lib/chosenVisibility.js";
+import { getRestrictionState } from "../services/trust/TrustRestrictionService.js"; import { withoutLift } from "../lib/chosenVisibility.js"; import type { CompassChoices } from "../lib/compassChoices.js";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -660,11 +660,11 @@ export async function rankItemsForDiscovery(
   profile:    CompassProfile,
   context:    CompassContext,
   db:         SupabaseClient | null,
-  _overrides: FeedBuilderTestOverrides = {},
+  _overrides: FeedBuilderTestOverrides = {}, unread?: Set<string>, choices?: CompassChoices, // as for buildFeed
 ): Promise<PipelineResult[]> {
   // Reuse the internal feed pipeline — stops before section assignment
   const { results, inputCount: _i, blockedCount: _b, rejectedCount: _r, passedCount: _p } =
-    await runPipeline(items, profile, context, db, _overrides);
+    await runPipeline(items, profile, context, db, _overrides, undefined, choices, unread);
 
   // Active-user reward boosts
   const authorScores: Map<string, ActiveUserScoreResult> =
