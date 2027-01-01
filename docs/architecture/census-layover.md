@@ -10579,7 +10579,7 @@ it N: "`rec_type` is a nine-value CHECK (`0127:109-115`) with none of the ten be
   - the thirteen types (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:38#export const ACTIVITY_PRIMITIVES = [`);
   - a default for every member, per type (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:102#export const PRIMITIVE_DEFAULTS`);
   - the place-type table (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:59#export function primitiveFor(`);
-  - the rain rule (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:451#rainToday && OPEN_AIR_PRIMITIVES.includes(primitive)`).
+  - the rain rule (`artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts:456#rainToday && OPEN_AIR_PRIMITIVES.includes(primitive)`).
   census-trips §43 grades them C (TR233, TR234–TR243). Spec §2.1 forbids a second copy of a rule.
 - §27.7 put L75 in the bucket "blocked on a migration no database has". That is true only of a STORED primitive. A
   descriptor computed from the served card needs no storage, so H24 does not reach it.

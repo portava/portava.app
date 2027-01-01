@@ -4659,7 +4659,7 @@ production baseline through the chain: 39 database tests, 0 skipped.
   (duration, compressibility, energy, reservation, queue, accessibility);
   the other four are carried on every experience for the consumer that
   needs them.
-- **§13.1 the compiler** — `domain/trips/services/TripExperienceCompiler.ts:324#export function compileExperiences`:
+- **§13.1 the compiler** — `domain/trips/services/TripExperienceCompiler.ts:329#export function compileExperiences`:
   the eight inputs as one typed record (`domain/trips/services/TripExperienceCompiler.ts:198#export interface CompileInputs`)
   — candidates from content, the freedom window, participants, live signals
   (the pulse's), a travel estimator, goals and preferences, the next
