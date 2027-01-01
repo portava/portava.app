@@ -277,6 +277,11 @@ export interface CompileResult {
 /** Primitives whose venue is "always open" enough that unknown hours are not a blocker. */
 export const OPEN_AIR_PRIMITIVES: readonly ActivityPrimitive[] = ["WALK", "PHOTO", "EXPLORE", "MEET", "REST", "TRANSIT"];
 
+/** A visitor center is a building even when its surrounding park has no reviewed hours. */
+export function mayVisitWithoutHours(primitive: ActivityPrimitive, placeType?: string | null): boolean {
+  return OPEN_AIR_PRIMITIVES.includes(primitive) && !/^visitor[ _-]cent(?:er|re)$/i.test(placeType?.trim() ?? "");
+}
+
 /** Spec goal types (§8.1) and the 2762 vocabulary, mapped to primitives. */
 export const GOAL_PRIMITIVES: Readonly<Record<string, readonly ActivityPrimitive[]>> = {
   nightlife: ["NIGHTLIFE", "DRINK"],
@@ -412,7 +417,7 @@ export function compileExperiences(inputs: CompileInputs): CompileResult {
     if (hours && !covered) {
       unsure("EXPERIENCE_HOURS_UNKNOWN", "The venue hours review does not cover arrival");
     } else if (windows === undefined || windows === null) {
-      if (c.hoursUnread || c.reviewLapsed || !OPEN_AIR_PRIMITIVES.includes(primitive)) unsure("EXPERIENCE_HOURS_UNKNOWN", `${c.name}'s opening hours ${c.hoursUnread ? "could not be read" : c.reviewLapsed ? "are no longer confirmed" : "are not known"}`);
+      if (c.hoursUnread || c.reviewLapsed || !mayVisitWithoutHours(primitive, c.placeType)) unsure("EXPERIENCE_HOURS_UNKNOWN", `${c.name}'s opening hours ${c.hoursUnread ? "could not be read" : c.reviewLapsed ? "are no longer confirmed" : "are not known"}`);
     } else {
       const openMinutes = openMinutesAfterArrival(windows, arriveMs);
       if (openMinutes <= 0) fail("EXPERIENCE_CLOSED_BEFORE_ARRIVAL", `${c.name} is closed at ${new Date(arriveMs).toISOString()} (§22.4)`);
