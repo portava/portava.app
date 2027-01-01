@@ -37,7 +37,6 @@ if (process.env.EVENT_MENU_RANKING_MODE === "shadow") {
 // Helmet must be the very first middleware so headers are set on every response.
 app.use(helmet()); app.use(layoverServiceAuditContext);
 if (process.env.PORTAVA_DEPLOYMENT_ENV === "beta") app.use(apiShutdown.admit);
-
 // ── CORS allowlist ────────────────────────────────────────────────────────────
 // Reads from ALLOWED_ORIGINS (comma-separated).  Requests with no Origin header
 // (mobile apps, curl, server-to-server) are always allowed through.

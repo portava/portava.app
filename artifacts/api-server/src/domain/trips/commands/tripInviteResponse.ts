@@ -184,9 +184,17 @@ export async function closeOwnJoinRequest(sc: SupabaseClient, tripId: string, tr
 /** Somebody who held only the record of a trip was invited to it again and had not answered when it was over: they have
  * the record again. The database decides who (hourly, tripReminderScheduler). One that does not know the function keeps
  * no record during an invitation, so there is none to give back. */
-export async function returnUnansweredRecords(sc: SupabaseClient | null): Promise<number> {
-  if (!sc) return 0;
+export async function returnUnansweredRecords(sc: SupabaseClient | null, mode: "optional" | "required" = "optional"): Promise<number> {
+  if (!sc) {
+    if (mode === "required") throw new Error("Invitation recovery requires a service client");
+    return 0;
+  }
   const {data,error} = await sc.rpc("trip_return_unanswered_records");
+  // An explicitly enabled beta release has verified 4427. Missing or invalid
+  // responses must fail the scheduled pass, even while old servers tolerate them.
+  if (mode === "required" && (error || !Number.isSafeInteger(data) || data < 0)) {
+    throw new Error("Invitation recovery did not return a valid count");
+  }
   if (error && ["PGRST202","42883"].includes(error.code)) return 0;
   if (error || !Number.isSafeInteger(data)) {
     logger.error({err:error ?? data},"unanswered invitations: the records could not be given back");

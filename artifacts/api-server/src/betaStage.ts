@@ -32,7 +32,11 @@ async function start() {
   const { scheduleInvitationRecovery } = await import("./lib/betaInvitationRecovery.js");
   const { returnUnansweredRecords } = await import("./domain/trips/commands/tripInviteResponse.js");
   const server = app.listen(port, () => {
-    if (recover) scheduleInvitationRecovery(() => returnUnansweredRecords(sc), apiShutdown);
+    if (recover) scheduleInvitationRecovery(async () => {
+      const records = await returnUnansweredRecords(sc, "required");
+      logger.info({ records }, "Beta invitation recovery completed");
+      return records;
+    }, apiShutdown);
     logger.info({ invitationRecovery: recover }, "Beta API ready with other scheduled workers paused");
   });
   apiShutdown.bind(server, () => logger.error("Beta invitation recovery failed"));

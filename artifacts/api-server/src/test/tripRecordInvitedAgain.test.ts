@@ -215,6 +215,22 @@ describe("invitations nobody answered", () => {
     assert.deepEqual(asked.map((a) => a.fn), ["trip_return_unanswered_records"]);
   });
 
+  it("requires proof of a valid count after beta opts into release 4427", async () => {
+    await assert.rejects(returnUnansweredRecords(null, "required"), /service client/);
+    for (const code of ["PGRST202", "42883", "XX000"]) {
+      answers.trip_return_unanswered_records = { error: { code, message: "unavailable" } };
+      await assert.rejects(returnUnansweredRecords(w.client, "required"), /valid count/);
+    }
+    for (const data of [null, "0", -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      answers.trip_return_unanswered_records = { data };
+      await assert.rejects(returnUnansweredRecords(w.client, "required"), /valid count/);
+    }
+    for (const data of [0, 2]) {
+      answers.trip_return_unanswered_records = { data };
+      assert.equal(await returnUnansweredRecords(w.client, "required"), data);
+    }
+  });
+
   it("a database without the function, one that fails and one that answers nonsense stop nothing", async () => {
     assert.equal(await returnUnansweredRecords(w.client), 0, "not installed");
     answers.trip_return_unanswered_records = { error: { code: "XX000", message: "down" } };
