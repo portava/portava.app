@@ -7867,7 +7867,7 @@
         "artifacts/api-server/src/test/db/buddyBookingDecisions.db.test.ts": "c0202db59ef5cc305271e5238387cfce3ea22877",
         "artifacts/api-server/src/test/db/eventMeetupDecisions.db.test.ts": "a1c409d14b2fbcf9d47665af4d9fcfdf9263d9b8",
         "artifacts/api-server/src/test/db/layoverDashboardVocabularyVerification.db.test.ts": "48076d81c1d71a194f0431521f80f93d93c0d73c",
-        "artifacts/api-server/src/test/db/layoverDecisions.db.test.ts": "c3725f88f33d19ca5ba55de24015a804aa92ec99",
+        "artifacts/api-server/src/test/db/layoverDecisions.db.test.ts": "f73c12acc54538321aa2beeecb998cb3d66f0d3b",
         "artifacts/api-server/src/test/db/layoverExperienceGeometry.db.test.ts": "354a69c3319c2384dd0ab9b616c51e2da68abdb6",
         "artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts": "50236e7a0f0f085b2ca7207c030917b3d8551c20",
         "artifacts/api-server/src/test/db/stampNonRepeatableOnce.db.test.ts": "040b35167e39ce2196f10dfadf86c4148ddb5b01",
@@ -8337,7 +8337,8 @@
       "review20270101SpokenNotices": "2027-01-01: three places for the screen reader. The ground behind the message actions answers the double tap itself, with the function of its press; two Safe Return notices are read out when they appear. Text, rules and data are unchanged. NO ROW MOVES.",
       "review20270101SafeReturnEnd": "rollbackOrderGuards.db.test.ts was read again. It has one more case: the script that takes 4505 back (no cancel after the end of a Safe Return timer) asks for its own receipt first. The trip scripts and their cases are unchanged. safeReturnCancelDeadline.db.test.ts is new and tests only that file, on safe_return_sessions. No row moves.",
       "review20270101VisitorCenters": "ReviewedVenueHours.ts, TripExperienceCompiler.ts and venueSchedules.db.test.ts were read again. A visitor center is a building, so without reviewed hours it is no longer offered or accepted as if it were always open. Parks and the other open-air types are decided as before. The census cites three lines of the compiler that moved by five; the citations follow. \u00a713.1 and \u00a722.4 stand.",
-      "review20270101OverdueCleanup": "2027-01-01: layoverDecisions.db.test.ts was read again. Its clean-up ends a running timer as safe instead of cancelled, because 4505 refuses to cancel one whose time is over, and a new case pins that none stays open. What the suite says about trips and linked flights is unchanged. NO ROW MOVES."
+      "review20270101OverdueCleanup": "2027-01-01: layoverDecisions.db.test.ts was read again. Its clean-up ends a running timer as safe instead of cancelled, because 4505 refuses to cancel one whose time is over, and a new case pins that none stays open. What the suite says about trips and linked flights is unchanged. NO ROW MOVES.",
+      "review20270101OneSnapshot": "2027-01-01: layoverDecisions.db.test.ts was read again. The case of one idea and two other stops at the same moment holds the clock, as its neighbours do; no assertion changed. NO ROW MOVES."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

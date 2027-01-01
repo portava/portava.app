@@ -634,7 +634,7 @@ function plan(withMigration: boolean) {
       assert.equal(l.stops().length, 1);
       assert.equal(l.events("plan_stop_added").length, 1);
     });
-    it("the same idea and other stops at the same moment: each is in the plan once, each at a place of its own", async () => {
+    it("the same idea and other stops at the same moment: each is in the plan once, each at a place of its own", () => inOneMinute(async () => {
       const l = await layover({ wantsToLeave: false }), [card] = await idea(l);
       for (let n = 0; n < 10; n += 1) assert.equal((await l.go("POST", "/stops", lounge)).status, 200);
       const answers = await together(STOP, `SELECT FROM layover_sessions WHERE id='${l.id}' FOR UPDATE`, [card!.add, card!.add, () => l.go("POST", "/stops", lounge), () => l.go("POST", "/stops", lounge)]);
@@ -642,7 +642,7 @@ function plan(withMigration: boolean) {
       assert.deepEqual(l.stops().map((s) => s["stop_order"]), Array.from({ length: 12 }, (_, n) => n));
       assert.ok(l.stops().filter((s) => s["recommendation_id"]).length <= 1);
       assert.equal(l.events("plan_stop_added").length, 12);
-    });
+    }));
     it("two stops added at once have two places in the order, and the plan is never longer than twelve", async () => {
       const l = await layover();
       const [a, b] = await during(STOP, () => l.go("POST", "/stops", museum), () => l.go("POST", "/stops", lounge));
