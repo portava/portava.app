@@ -719,7 +719,7 @@ describe('§25 long-press — on a result of Compass', () => {
   });
 
   it('offers on a result after the picks what a pick offers, and leaves every other pin as it is', async () => {
-    const own = { actions: ['view', 'report'] as MapObject['interaction']['actions'], contributable: true };
+    const own = { actions: ['view', 'report'] as NonNullable<MapObject['interaction']>['actions'], contributable: true };
     mockObjects = [{ ...EVENT, interaction: own }]; mockEntities = mapObjectsToEntities(mockObjects);
     mockBarOn = true;
     await render(<FullScreenMapScreen />);
