@@ -33,8 +33,8 @@ The test reads one catalog snapshot and passes the effective client rights and
 policies to the existing authorization evaluator. It checks every protected
 table even when it grants no rights. The [required predicates](../../src/test/db/authorizationPredicates.json)
 record each policy's `[USING, WITH CHECK]` as printed by `pg_get_expr` with
-`search_path = pg_catalog`. The PostgreSQL 16 and 17 local crosswalk replays
-through 4501 agreed on these expressions. Review changes against the intended
+`search_path = pg_catalog`. The local chains through 4505 on PostgreSQL 16
+and 17 agreed on these expressions. Review changes against the intended
 migration on both versions before updating them. The contract itself specifies
 the exact optional rules.
 

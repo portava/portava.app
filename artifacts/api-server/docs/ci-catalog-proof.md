@@ -34,3 +34,11 @@ The candidate fingerprint covers the baseline and all 1,233 SQL sources. Its Pos
 The full catalog digest was `ee2386f51fe291f89d6bd352970267b40cf445d9f9236c249ba36408c1a0e0f1`. A second export with the search path set to public and extensions produced `9de71f0e60a336c42dd060e08c6a01e33fe77a4f772fdade69d381d0849577ef`.
 The 94 pinned definition hashes and all 91 policies matched, including predicate text and role sets. Both snapshots used the identical catalog state. The prior reference is available on the approved branch.
 These local checks confer no permission to install the additional files on a hosted target.
+
+## Local replay with 4466 and 4505
+
+Two inputs came after the fingerprint above: `4466_discovery_osm_catalog.sql` and `4505_safe_return_cancel_deadline.sql`. The baseline and the other 1,233 SQL sources have the same bytes. Nobody has approved the two files. The [local rehearsal](../../../docs/qualification/migration-crosswalk-dec18/jan01-local-4505.md) says what was exercised.
+The fingerprint now covers the baseline and all 1,235 SQL sources. A new PostgreSQL 17.11 shared-history replay installed 118, 53 and 162 files in order.
+The full catalog digest was `36917c2e691a88580a3c3774799806fa816c25c2ba08ffa453185fe847de6015`. The second export, with the search path set to public and extensions, produced `62e39b4e0c91eef12b7f4b8956a20062884d86b85f6c148b8fa45704b4551ec5`.
+Both exports hold 26,503 facts, 24 of them about the objects of the two files. Without those 24, each export is the earlier one byte for byte and gives the digest from above. The 94 pinned definition hashes and all 91 policies matched again, each compared with the new export.
+The pins for the managed schemas, the hosted migration history and migration 3982 do not come from this replay. They were not read again and have not changed.
