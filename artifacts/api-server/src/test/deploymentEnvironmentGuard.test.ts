@@ -310,3 +310,15 @@ describe("src/index.ts — the API refuses to start before anything else runs", 
     assert.doesNotMatch(r.out, /Server listening/);
   });
 });
+
+it("only an explicitly selected beta history is eligible, including the 4466 transition", () => {
+  const recorded = "e787adcca8c918219663533853864ba2c647e0382e4ad8cb454a6c09a8548d32";
+  for (const pin of [RELEASE_DIGEST, recorded]) {
+    const selected = {...env,BETA_RELEASE_LEDGER_SHA256:pin};
+    assert.equal(checkStage(selected), "api");
+    assert.throws(()=>checkStage({...selected,PAYMENTS_ALLOW_LIVE:"true"}));
+    assert.throws(()=>checkStage({...selected,ACCOUNT_DELETION_ENABLED:"true"}));
+    assert.throws(()=>checkStage({...selected,PORTAVA_DEPLOYMENT_ENV:"production"}));
+  }
+  assert.throws(()=>checkStage({...env,BETA_RELEASE_LEDGER_SHA256:"f".repeat(64)}));
+});
