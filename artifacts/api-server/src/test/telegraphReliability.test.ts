@@ -186,7 +186,7 @@ function makeClient() {
       is(c: string, v: any) { filters.push((r) => (v === null ? r[c] == null : r[c] === v)); return p; },
       gt(c: string, v: any) { filters.push((r) => r[c] != null && cmp(c, r[c], v) > 0); return p; },
       lt(c: string, v: any) { filters.push((r) => r[c] != null && cmp(c, r[c], v) < 0); return p; },
-      gte(c: string, v: any) { filters.push((r) => r[c] != null && cmp(c, r[c], v) >= 0); return p; },
+      gte(c: string, v: any) { filters.push((r) => r[c] != null && cmp(c, r[c], v) >= 0); return p; }, /* the two windows of a membership (sequence or time, or one's own) */ or(e: string) { if (table === "messages") { const any = e.split(",").map((one) => /^(\w+)\.(gte|lte|eq)\.(.+)$/.exec(one)!); filters.push((r) => any.some(([, c, op, v]) => r[c!] != null && (op === "eq" ? r[c!] === v : op === "gte" ? cmp(c!, r[c!], v) >= 0 : cmp(c!, r[c!], v) <= 0))); } return p; },
       order(col: string, o?: any) { order = { col, asc: o?.ascending !== false }; return p; },
       limit(n: number) { limit = n; return p; },
       maybeSingle() { single = true; return p; },
@@ -914,5 +914,62 @@ describe("the reply quote in the sender's own send response", () => {
     const inside = await call("POST", `/threads/${GROUP}/messages`, ME, { body: "yes again", replyToId: target.id });
     assert.equal(inside.status, 201, JSON.stringify(inside.body));
     assert.equal(inside.body.replyToBody, "quoted message");
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+describe("pages by time while the sequence switch is on: an app that names no sequence goes back by the time of its oldest message", () => {
+  const SEQUENCED = { ...ON_ALL, telegraph_sequence_state_enabled: true };
+  /** Seven messages; three share a time, and the last two were numbered the other way round than they were written. */
+  const seed = () => {
+    seedConversation(DM, 7, [OTHER, ME]);
+    ["01", "02", "03", "03", "03", "05", "04"].forEach((at, i) => { state.messages[i].created_at = `2026-11-05T01:00:${at}Z`; });
+  };
+  const read = async (limit: number, query = "", from = "") => {
+    const r = await call("GET", `/threads/${DM}/messages?limit=${limit}${query}${from}`, ME);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body.messages as any[];
+  };
+  /** Back to the start of the chat, as an app does that knows only times. */
+  const walk = async (limit: number) => {
+    const seen: string[] = [];
+    for (let from = "", page = 0; page < 12; page++) {
+      const messages = await read(limit, "", from);
+      if (messages.length === 0) return seen;
+      seen.push(...messages.map((m) => m.body));
+      from = `&before=${encodeURIComponent(messages.at(-1).createdAt)}`;
+    }
+    return seen;
+  };
+
+  for (const flags of [{}, SEQUENCED]) for (const limit of [1, 2, 3, 4, 5, 7]) {
+    it(`pages of ${limit} miss nothing and show nothing twice (sequence switch ${"telegraph_sequence_state_enabled" in flags ? "on" : "off"})`, async () => {
+      state.flags = { ...flags }; seed();
+      const seen = await walk(limit);
+      assert.deepEqual([...seen].sort(), ["m1", "m2", "m3", "m4", "m5", "m6", "m7"], JSON.stringify(seen));
+    });
+  }
+
+  it("an app that goes on from a message without a sequence gets the rest of the chat as well", async () => {
+    state.flags = { ...SEQUENCED }; seed();
+    const older = await read(2, "&withSequence=1", `&before=${encodeURIComponent("2026-11-05T01:00:04Z")}`);
+    assert.deepEqual(older.map((m) => m.body).sort(), ["m3", "m4", "m5"], "the three that share a time, because the next page can only begin before it");
+    const last = await read(3, "&withSequence=1", `&before=${encodeURIComponent(older.at(-1).createdAt)}`);
+    assert.deepEqual(last.map((m) => m.body), ["m2", "m1"]);
+  });
+
+  it("the limits of a membership hold for each of these reads, also when a whole time is read", async () => {
+    state.flags = { ...SEQUENCED }; seed();
+    Object.assign(state.members.find((m) => m.thread_id === DM && m.user_id === ME)!, { visible_from_sequence: 4, visible_until_sequence: 6 });
+    // m2 and m6 are their own; of the others only m5 lies between the numbers.
+    for (const limit of [1, 2, 7]) assert.deepEqual((await walk(limit)).sort(), ["m2", "m4", "m5", "m6"], `pages of ${limit}`);
+  });
+
+  it("an app that names a sequence still goes back by sequence", async () => {
+    state.flags = { ...SEQUENCED }; seed();
+    const first = await read(2, "&withSequence=1");
+    assert.deepEqual(first.map((m) => m.sequence), [7, 6]);
+    const next = await read(2, "&withSequence=1", `&before=${encodeURIComponent(first.at(-1).createdAt)}&beforeSequence=6`);
+    assert.deepEqual(next.map((m) => m.sequence), [5, 4]);
   });
 });

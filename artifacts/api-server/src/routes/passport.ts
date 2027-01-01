@@ -1,4 +1,4 @@
-import { readStampStyles } from "../services/passport/stampStyles.js";
+import { readableFronts } from "../services/passport/stampStyles.js";
 import { publicPassportSheet } from "./stampShowcase.js";
 import { renderStampFront } from "../lib/stamps/renderStampFront.mjs";
 import { Router } from "express";
@@ -1132,7 +1132,7 @@ async function fetchPublicStampPreview(
 
     // Never resolve district data until the anonymous audience and evidence
     // checks have succeeded. Rasterize trusted paths, never remote SVG.
-    const receipt = (await readStampStyles(sc, [data])).get(stampId);
+    const receipt = (await readableFronts(sc, [data], null)).get(stampId); // the design only out of a passport that is open to all; without it a pinned print is refused
     const front = receipt?.personalStyle;
     let personalizedPng: string | null = null;
     if (data.city) {

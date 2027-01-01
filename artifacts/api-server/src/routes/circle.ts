@@ -1045,8 +1045,8 @@ router.get("/circle/contexts/:type/:id/my-presence", async (req, res) => {
   const isStale = Boolean(effectivePresence?.is_stale);
 
   // Viewer always sees their own row without foreign-visibility filtering.
-  // circle_presence has no visibility_mode column (migration 0117) — default
-  // to "status_only" which passes all label fields through shapePresence unchanged.
+  // circle_presence has no visibility_mode column (migration 0117), so this is
+  // "status_only": the status and its own words, never the venue or the area.
   const visibilityMode = "status_only";
 
   const shaped = shapePresence(snippet, effectivePresence, visibilityMode, isStale, { type, id });
@@ -1661,24 +1661,24 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
   }
 
   // Update presence with needs_help=true (upsert). It ends with the trip or event, and has no end when that is over already,
-  // has no date or cannot be read: whoever asked for help keeps seeing that they did. A place whose own time was over does
-  // not come back with the call. The call does not wait long for either, and goes on when one of them fails.
+  // has no date or cannot be read: whoever asked for help keeps seeing that they did. last_seen_at stays that of the last share:
+  // the place beside the call is counted from there. The call does not wait long for either step; when one fails, it goes without the place.
   const waits = needHelpDeadline(NEED_HELP_CONFIRM.waitMs);
-  const [ends] = await Promise.all([
+  const [ends, endedPlaceGone] = await Promise.all([
     needHelpWithin(waits, presenceEnd(sc, type as ContextType, id)).catch((): PresenceEnd => ({})),
     needHelpWithin(waits, sc.from("circle_presence").update({ status_label: null, approximate_label: null, venue_label: null, checked_in: false })
-      .eq("user_id", user.id).eq("context_type", type).eq("context_id", id).or(sharingIsOver(new Date()))).catch(() => null),
-  ]);
+      .eq("user_id", user.id).eq("context_type", type).eq("context_id", id).or(`status.eq.paused,${sharingIsOver(new Date(), "")}`)).then((r: any) => !r?.error, () => false), // whoever had paused was no longer sharing it
+  ]); const endsWith = ends.expires_at && !isOver(ends) ? ends : null;
   const presence: Record<string, unknown> = {
     user_id:      user.id,
     context_type: type,
     context_id:   id,
     status:       "needs_help",
     needs_help:   true,
-    expires_at:   ends.expires_at && !ends.undated && !isOver(ends) ? ends.expires_at : null,
-    last_seen_at: new Date().toISOString(),
+    expires_at:   endsWith && !endsWith.undated ? endsWith.expires_at : null,
     updated_at:   new Date().toISOString(),
     is_stale:     false,
+    ...(endedPlaceGone && endsWith ? {} : { status_label: null, approximate_label: null, venue_label: null, checked_in: false }),
   };
   const { error: presenceErr } = await sc
     .from("circle_presence")
@@ -2376,7 +2376,7 @@ async function presenceEnd(sc: any, type: ContextType, id: string): Promise<Pres
 }
 
 /** As a PostgREST filter: the rows whose end has passed, and those without an end that were shared a day ago or longer. */
-const sharingIsOver = (now: Date, also = ""): string =>
+const sharingIsOver = (now: Date, also: string): string =>
   `expires_at.lte.${now.toISOString()},and(expires_at.is.null,${also}last_seen_at.lte.${new Date(now.getTime() - UNDATED_PRESENCE_MS).toISOString()})`;
 
 const isOver = (ends: PresenceEnd): boolean => !!ends.expires_at && Date.parse(ends.expires_at) <= Date.now();

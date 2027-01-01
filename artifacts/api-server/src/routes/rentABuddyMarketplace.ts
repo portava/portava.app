@@ -217,8 +217,8 @@ function mapOffer(row: any) {
     buddyProfileId: row.buddy_profile_id,
     buddyUserId: row.buddy_user_id,
     proposedPriceUsd: Number(row.proposed_price_usd ?? 0),
-    depositAmountUsd: Number(row.deposit_amount_usd ?? 0),
-    cashBalanceUsd: Number(row.cash_balance_usd ?? 0),
+    depositAmountUsd: 0, // an accepted offer is paid whole, in the app or in cash, also one written when a deposit could be asked for
+    cashBalanceUsd: splitBookingPayment(Number(row.proposed_price_usd ?? 0), row.payment_mode === "deposit_plus_cash" ? "none" : "full").cashBalanceUsd,
     proposedStart: row.proposed_start,
     proposedEnd: row.proposed_end,
     meetupLocation: row.meetup_location,

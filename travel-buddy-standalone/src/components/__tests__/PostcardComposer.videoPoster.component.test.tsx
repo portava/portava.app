@@ -239,7 +239,7 @@ describe('PostcardComposer — the server envelope is enforced on the device (§
     await pickAndPost('image', { width: 8000, height: 6000 });
     expect(mockPrepare).toHaveBeenCalledWith(expect.objectContaining({ width: 8000, height: 6000, isVideo: false }));
     expect(uploadToSignedUrl.mock.calls[0]![1]).toBe('file:///photo.resized.jpg');
-    expect(getUploadUrl.mock.calls[0]![1]).toEqual({ mimeType: 'image/jpeg', fileSizeBytes: 3_300_000 });
+    expect(getUploadUrl.mock.calls[0]![1]).toEqual({ mimeType: 'image/jpeg', fileSizeBytes: 3_300_000, operationId: expect.stringMatching(/^fixture-job-\d+$/) });
   });
 
   it('a required resize that FAILS stops the post — the oversized original is never sent', async () => {

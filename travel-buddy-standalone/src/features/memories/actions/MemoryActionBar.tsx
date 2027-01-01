@@ -224,7 +224,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
       ) : null}
 
       <Modal visible={plan !== null} transparent animationType="slide" onRequestClose={() => setPlan(null)}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close" style={album.shade} onPress={() => setPlan(null)} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Close" style={album.shade} onPress={() => setPlan(null)} onAccessibilityTap={() => setPlan(null)} />
         {plan ? (
           <View style={album.sheet} testID="do-again-sheet">
             <SheetHandle />
@@ -261,7 +261,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
       </Modal>
 
       <Modal visible={forward !== null} transparent animationType="slide" onRequestClose={() => setForward(null)}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close" style={album.shade} onPress={() => setForward(null)} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Close" style={album.shade} onPress={() => setForward(null)} onAccessibilityTap={() => setForward(null)} />
         {forward ? (
           <View style={album.sheet} testID="bring-forward-sheet">
             <SheetHandle />

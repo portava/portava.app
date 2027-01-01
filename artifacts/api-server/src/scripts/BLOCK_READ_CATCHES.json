@@ -437,6 +437,16 @@
       "why": "Sets replyLinkageUnreadable; replyContextMap stays empty, so every reply renders without its quote or quoted sender's name."
     },
     {
+      "key": "routes/messaging.ts::tellRecipientWithdrawn::catch#1",
+      "kind": "catch",
+      "reads": [
+        "identityWithheldAcrossBlocks"
+      ],
+      "fingerprint": "05d14b847e889d92",
+      "closedBy": "withholds",
+      "why": "The sender's withdrawal is already stored and answered. The recipient is not told: no event is published, as when a block exists or the read comes back unreadable. Their list leaves the request out at its next read."
+    },
+    {
       "key": "routes/og.ts::blocked::catch#1",
       "kind": "catch",
       "reads": [

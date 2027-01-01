@@ -747,7 +747,7 @@ function RequestCard({
   onDecline: (afterBlock?: boolean) => Promise<void>;
   onReportNote: (senderId: string) => void;
 }) {
-  const { palette, styles: rc } = useTelegraphTheme(makeRequestStyles);
+  'use no memo'; const { palette, styles: rc } = useTelegraphTheme(makeRequestStyles);
   const [accepting, setAccepting] = useState(false);
   const [declining, setDeclining] = useState(false);
   const [blocking, setBlocking] = useState(false);

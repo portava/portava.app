@@ -152,6 +152,8 @@ it.each([
   ['app/u/[username].tsx', 'accessibilityLabel="Close profile menu"', 'dismissMenu'],
   ['src/components/StoryComposer.tsx', 'accessibilityLabel="Close audience picker"', 'closeVisibility'],
   ['src/components/discovery/DiscoveryMapView.tsx', 'accessibilityLabel="Close" style={StyleSheet.absoluteFill}', '() => setLegendOpen(false)'],
+  ['src/features/memories/actions/MemoryActionBar.tsx', 'style={album.shade} onPress={() => setPlan(null)}', '() => setPlan(null)'],
+  ['src/features/memories/actions/MemoryActionBar.tsx', 'style={album.shade} onPress={() => setForward(null)}', '() => setForward(null)'],
   ['src/features/passport/PassportQrSheet.tsx', 'accessibilityLabel="Dismiss"', 'close'],
 ])('%s', (file, label, action) => {
   const source = readFileSync(join(__dirname, '../../../..', file), 'utf8');

@@ -81,6 +81,19 @@ describe('a LOCATION message becomes navigation', () => {
     } finally { jest.useRealTimers(); }
   });
 
+  it.each([['Location shared, ended'], ['Location shared']])('the stand-in from the server says what the server says ("%s"), and leads nowhere', async (label) => {
+    const payload = { label, precision: 'area', expiresAt: new Date(0).toISOString() };
+    await render(<TypedMessageRenderer msgType="location" body={env(payload)} mine={false} />);
+    expect(screen.getByText(label)).toBeTruthy();
+    expect(screen.queryByTestId('telegraph-kind-location-directions')).toBeNull();
+    expect(locationDestination(payload)).toBeNull();
+  });
+
+  it('a place of that name whose time is over has ended', async () => {
+    await render(<TypedMessageRenderer msgType="location" body={env({ label: 'Location shared', precision: 'area', expiresAt: new Date(Date.now() - 1000).toISOString() })} mine={false} />);
+    expect(screen.getByText('Location shared, ended')).toBeTruthy();
+  });
+
   it('no usable label, no Directions', async () => {
     expect(locationDestination({ label: '  ' })).toBeNull();
     expect(locationDestination(null)).toBeNull();

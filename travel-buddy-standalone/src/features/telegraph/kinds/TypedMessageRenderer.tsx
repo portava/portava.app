@@ -219,9 +219,15 @@ export function locationEnded(expiresAt: unknown, now: number): boolean {
   return expiresAt != null && !(typeof expiresAt === 'string' && Date.parse(expiresAt) > now);
 }
 
+/** What stands in place of a share that is over. The server's stand-in for one that it could not check has the start of
+ * time as its end, and does not say that the share has ended. */
+export function endedLocationText(p: { label?: unknown; expiresAt?: unknown } | null | undefined): string {
+  return typeof p?.expiresAt === 'string' && Date.parse(p.expiresAt) === 0 && p.label === 'Location shared' ? 'Location shared' : 'Location shared, ended';
+}
+
 function LocationMessage({ payload: p, mine }: { payload: Record<string, any>; mine: boolean }) {
-  const now = useDeadlineClock([typeof p.expiresAt === 'string' ? p.expiresAt : null]);
-  if (locationEnded(p.expiresAt, now)) return <TicketNote mine={mine} dashed text="Location shared, ended" testID="telegraph-kind-location" />;
+  'use no memo'; const now = useDeadlineClock([typeof p.expiresAt === 'string' ? p.expiresAt : null]);
+  if (locationEnded(p.expiresAt, now)) return <TicketNote mine={mine} dashed text={endedLocationText(p)} testID="telegraph-kind-location" />;
   // Asked again when it is pressed: the press can arrive after the end.
   const directions = () => { const destination = locationDestination(p); if (destination) void openMapsNavigation(destination); };
   return (
