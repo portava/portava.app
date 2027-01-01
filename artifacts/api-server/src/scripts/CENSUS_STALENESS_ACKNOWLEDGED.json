@@ -2718,7 +2718,7 @@
         "artifacts/api-server/src/lib/mediaEligibility.ts": "07654310566dbf7f232b0fe7d61c69ce62eada01",
         "artifacts/api-server/src/lib/messagingPermissions.ts": "b5aee9d245563ab29d4c19f1ba6b0f00cacd787b",
         "artifacts/api-server/src/lib/publicIdentity.ts": "fb63bf81e8d1999f9485e8d8a5e83f2a6dc8238a",
-        "artifacts/api-server/src/lib/telegraphEvents.ts": "6fb002402d77aaf3080ceb62b184ad797bacece7",
+        "artifacts/api-server/src/lib/telegraphEvents.ts": "f0074c0e528c2338b63eb9c5efd194b44cbc48b6",
         "artifacts/api-server/src/routes/admin.ts": "b2c31e95b29487e728e7d2793f381e0e109e6d0d",
         "artifacts/api-server/src/routes/airport.ts": "7f3559c7ea2173527d7535db839b042c5601b943",
         "artifacts/api-server/src/routes/availability.ts": "7fab3d8be6e156d8a0db1d71ab7f78f4a6c2c8ff",
@@ -2737,7 +2737,7 @@
         "artifacts/api-server/src/routes/passport.ts": "8cd30697df3d8a7199e8ece4631f57a56c6afd51",
         "artifacts/api-server/src/routes/telegraphGroups.ts": "78ffe6a642334fec5888b1d5f85c78ba51c3a768",
         "artifacts/api-server/src/routes/telegraphSharedContext.ts": "e496ecdec21a68fd5d55e394f5345524b6bab37c",
-        "artifacts/api-server/src/routes/telegraphStream.ts": "e7e315c6999672dab3424a67d849e6dce9d0828b",
+        "artifacts/api-server/src/routes/telegraphStream.ts": "51473365de17d817fe11d5da5769774ba8840721",
         "artifacts/api-server/src/routes/trips-expansion.ts": "7b85fce7cb4842b51d8801629e398c13ad2e2f5b",
         "artifacts/api-server/src/routes/trips.ts": "9c6c6ae9780c86711d1cbec345e2a2d4aca7e34d",
         "artifacts/api-server/src/scripts/checkCensusFreshness.ts": "84a6ed0c59365df2fbca86ca30d8c702de8eb434",
@@ -2840,9 +2840,9 @@
         "travel-buddy-standalone/src/hooks/activeLocation.state.ts": "5f61037cc7900851fc62d494466e56513155d47b",
         "travel-buddy-standalone/src/hooks/useActiveLocation.ts": "5be6c29a64efa65fa0e16cdeb42b05b883d496de",
         "travel-buddy-standalone/src/services/__tests__/languageSettings.component.test.ts": "985282f3ecf9ce3d6f34883cc03f9cee10925bcf",
-        "travel-buddy-standalone/src/services/__tests__/telegraphRealtimeLifetime.component.test.ts": "5e8d0ea27ce106f558a2e4e55dcb64e6a3d82ae2",
+        "travel-buddy-standalone/src/services/__tests__/telegraphRealtimeLifetime.component.test.ts": "92c944173fe8ed9b39f4a5c733a50e9610b44077",
         "travel-buddy-standalone/src/services/pushTokenService.ts": "c767b56123212cfedf4f99472218d7adaf13d464",
-        "travel-buddy-standalone/src/services/telegraphRealtimeService.ts": "f53e779278bb849ca42c6b52384940883491549b",
+        "travel-buddy-standalone/src/services/telegraphRealtimeService.ts": "e4286549cc490a69657b435aaa18303ce6f9144b",
         "artifacts/api-server/src/test/telegraphCertificationHarness.ts": "4e5a8d884b61a9e8cd77455784797b97a847fbae",
         "artifacts/api-server/src/lib/storedMediaRef.ts": "aad24931ee4f99c767e17cc84baac741d53ea5b8",
         "artifacts/api-server/src/scripts/auditMigrationsVsLive.ts": "4a3ce5c9522a6676a2b0ac51819c7c0931d8a6d8",
@@ -3180,7 +3180,8 @@
       "review20270101InventoryCount": "2027-01-01: the derived inventory counts one more update file (4505, the cancel deadline of a Safe Return). It references no messaging table; the 77 files that do are the same. NO ROW MOVES.",
       "review20270101FrozenClock": "2027-01-01: the request card of the inbox and the location message are left out of the compiler's memory ('use no memo'), so the age of a request and the end of a share keep moving in shipped builds; compiledApp.test.ts was red without it. The composer test expects the id of a repeated upload. NO ROW MOVES.",
       "review20270101SharedStampPicture": "One call in the picture of a shared stamp changed in the passport routes. The two cited lines, on shared context and on availability, are unchanged and where they stood. No row moves.",
-      "review20270101PagesByTime": "2027-01-01: while telegraph_sequence_state_enabled is on, a conversation page for an app that names only a time (before, without beforeSequence) is ordered by time again and ends at a whole time, as it does while the switch is off; messages that shared the time at the edge of a page were left out. The sequence and history windows of the membership also hold for the read that completes a time. Apps that name a sequence are served as before. The switch is off by default. routes/messaging.ts changed in place, so the cited lines stand where they stood; lines 591 and 794 of census-telegraph.md quote the changed line, and 794 says what it does now. Both test files have new cases and lost none. NO ROW MOVES."
+      "review20270101PagesByTime": "2027-01-01: while telegraph_sequence_state_enabled is on, a conversation page for an app that names only a time (before, without beforeSequence) is ordered by time again and ends at a whole time, as it does while the switch is off; messages that shared the time at the edge of a page were left out. The sequence and history windows of the membership also hold for the read that completes a time. Apps that name a sequence are served as before. The switch is off by default. routes/messaging.ts changed in place, so the cited lines stand where they stood; lines 591 and 794 of census-telegraph.md quote the changed line, and 794 says what it does now. Both test files have new cases and lost none. NO ROW MOVES.",
+      "review20270101MissedAnswer": "2027-01-01: one missed answer of the sign-in service no longer closes a chat stream. What waits is kept and asked for again at most twice, after a random pause of 0.3 to 2 seconds; a clear no still closes at once and nothing is delivered without an answer asked for after it. Typing and read marks alone ask at most once a second and keep their place in the order; messages ask at once. PRESENCE_CLASS_EVENTS is exported for that and unchanged, so what is shed in large conversations stays. In the app the wait before a new stream is partly random and never longer than before, and a second send-back within ten seconds waits one to two seconds instead of 100 ms. All cited lines stay. NO ROW MOVES."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -7882,7 +7883,7 @@
         "artifacts/api-server/src/test/db/buddyBookingDecisions.db.test.ts": "c0202db59ef5cc305271e5238387cfce3ea22877",
         "artifacts/api-server/src/test/db/eventMeetupDecisions.db.test.ts": "a1c409d14b2fbcf9d47665af4d9fcfdf9263d9b8",
         "artifacts/api-server/src/test/db/layoverDashboardVocabularyVerification.db.test.ts": "48076d81c1d71a194f0431521f80f93d93c0d73c",
-        "artifacts/api-server/src/test/db/layoverDecisions.db.test.ts": "c4db60cd58497501fc8e4c44eee5f7dd2b13dbc5",
+        "artifacts/api-server/src/test/db/layoverDecisions.db.test.ts": "f73c12acc54538321aa2beeecb998cb3d66f0d3b",
         "artifacts/api-server/src/test/db/layoverExperienceGeometry.db.test.ts": "354a69c3319c2384dd0ab9b616c51e2da68abdb6",
         "artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts": "50236e7a0f0f085b2ca7207c030917b3d8551c20",
         "artifacts/api-server/src/test/db/stampNonRepeatableOnce.db.test.ts": "040b35167e39ce2196f10dfadf86c4148ddb5b01",
@@ -8353,7 +8354,9 @@
       "review20270101SafeReturnEnd": "rollbackOrderGuards.db.test.ts was read again. It has one more case: the script that takes 4505 back (no cancel after the end of a Safe Return timer) asks for its own receipt first. The trip scripts and their cases are unchanged. safeReturnCancelDeadline.db.test.ts is new and tests only that file, on safe_return_sessions. No row moves.",
       "review20270101VisitorCenters": "ReviewedVenueHours.ts, TripExperienceCompiler.ts and venueSchedules.db.test.ts were read again. A visitor center is a building, so without reviewed hours it is no longer offered or accepted as if it were always open. Parks and the other open-air types are decided as before. The census cites three lines of the compiler that moved by five; the citations follow. \u00a713.1 and \u00a722.4 stand.",
       "review20270101ReviewRepairs": "Small repairs after a second reading. A call for help no longer moves last_seen_at, so the place that was shared before it ends a day after it was shared; when the ended place cannot be taken away first, or the end of the trip cannot be read, the call is stored without any place (routes/circle.ts, lib/circlePresenceExpiry.ts is a comment). The chat header shapes a circle row with shapePresence, as the circle's own list does: no venue for 'Status only', and no ended place (routes/telegraphSharedContext.ts). Where the block list cannot be read, a withheld location reads 'Location shared' and not '\u2026, ended' (services/telegraph/locationAcrossBlocks.ts, TypedMessageRenderer.tsx, SemanticLayersStrip.tsx). A retried postcard reservation whose slot the clean-up is taking away answers 'try again' in place of a final refusal; a removed file is still refused (routes/postcards.ts). A Buddy offer says how it is paid now, whole in the app or in cash, without a deposit (routes/rentABuddyMarketplace.ts, offers.tsx). Two backdrops of MemoryActionBar.tsx answer VoiceOver's double tap. The line links moved with it. NO ROW MOVES.",
-      "review20270101PagesByTime": "2027-01-01: while telegraph_sequence_state_enabled is on, a conversation page for an app that names only a time (before, without beforeSequence) is ordered by time again and ends at a whole time, as it does while the switch is off; messages that shared the time at the edge of a page were left out. The sequence and history windows of the membership also hold for the read that completes a time. Apps that name a sequence are served as before. The switch is off by default. routes/messaging.ts changed in place, so the cited lines stand where they stood; lines 591 and 794 of census-telegraph.md quote the changed line, and 794 says what it does now. Both test files have new cases and lost none. NO ROW MOVES."
+      "review20270101PagesByTime": "2027-01-01: while telegraph_sequence_state_enabled is on, a conversation page for an app that names only a time (before, without beforeSequence) is ordered by time again and ends at a whole time, as it does while the switch is off; messages that shared the time at the edge of a page were left out. The sequence and history windows of the membership also hold for the read that completes a time. Apps that name a sequence are served as before. The switch is off by default. routes/messaging.ts changed in place, so the cited lines stand where they stood; lines 591 and 794 of census-telegraph.md quote the changed line, and 794 says what it does now. Both test files have new cases and lost none. NO ROW MOVES.",
+      "review20270101OverdueCleanup": "2027-01-01: layoverDecisions.db.test.ts was read again. Its clean-up ends a running timer as safe instead of cancelled, because 4505 refuses to cancel one whose time is over, and a new case pins that none stays open. What the suite says about trips and linked flights is unchanged. NO ROW MOVES.",
+      "review20270101OneSnapshot": "2027-01-01: layoverDecisions.db.test.ts was read again. The case of one idea and two other stops at the same moment holds the clock, as its neighbours do; no assertion changed. NO ROW MOVES."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

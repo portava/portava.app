@@ -78,7 +78,7 @@ async function replacedConnection() {
 
 beforeEach(() => {
   jest.resetModules();
-  jest.useFakeTimers();
+  jest.useFakeTimers(); jest.spyOn(Math, 'random').mockReturnValue(0.9999999); // the longest wait that the random part allows, so that the numbers below are exact
   instances.length = 0;
   stops.length = 0;
   auth.getSession.mockReset().mockResolvedValue(session());
@@ -244,6 +244,46 @@ describe('Telegraph realtime attempt lifetime with the real token helper', () =>
     expect(instances).toHaveLength(1);
     await jest.advanceTimersByTimeAsync(1);
     expect(instances[1].headers.Authorization).toBe('Bearer refreshed-token');
+  });
+
+  it.each(['reconnect', 'access.revoked'])('a server that sends the phone back again and again with %s is asked at once only the first time', async (type) => {
+    subscribe();
+    await flush();
+    instances[0].state(3, frame(type));
+    await jest.advanceTimersByTimeAsync(100);
+    expect(instances).toHaveLength(2);
+    for (let times = 2; times < 5; times += 1) {
+      instances[times - 1].state(3, frame(type));
+      await jest.advanceTimersByTimeAsync(1_999);
+      expect(instances).toHaveLength(times);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(instances).toHaveLength(times + 1);
+    }
+  });
+
+  it('the next regular change of the token is at once again', async () => {
+    subscribe();
+    await flush();
+    instances[0].state(3, frame('reconnect'));
+    await jest.advanceTimersByTimeAsync(100);
+    instances[1].state(3, ': open\n\n');
+    await jest.advanceTimersByTimeAsync(10_000);
+    instances[1].state(3, ': open\n\n' + frame('reconnect'));
+    await jest.advanceTimersByTimeAsync(99);
+    expect(instances).toHaveLength(2);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(instances).toHaveLength(3);
+  });
+
+  it.each([[0, 1_000], [0.5, 1_500], [0.9999999, 2_000]])('phones that lost their streams together come back spread out (%d: after %d ms)', async (random, wait) => {
+    (Math.random as jest.Mock).mockReturnValue(random);
+    subscribe();
+    await flush();
+    instances[0].onerror?.();
+    await jest.advanceTimersByTimeAsync(wait - 1);
+    expect(instances).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(instances).toHaveLength(2);
   });
 
   it('stops old fanout and remaining frames when a listener replaces the last subscription', async () => {

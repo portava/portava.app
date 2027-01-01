@@ -11,7 +11,7 @@
  *   - Polling remains the source of truth. This service is an *enhancement*: if
  *     the stream cannot connect, status flips to 'polling' and consumers simply
  *     keep their existing poll loops. Nothing breaks when realtime is down.
- *   - Reconnects with exponential backoff (capped). Each consumer subscribes
+ *   - Reconnects with exponential backoff (capped, partly random). Each consumer subscribes
  *     once; the underlying connection is reference-counted and shared.
  */
 
@@ -85,7 +85,7 @@ class TelegraphRealtime {
   private started = false;
   private stopped = false;
   private generation = 0;
-  private viewerId: string | null = null; private limit?: ReturnType<typeof setTimeout>; private limitMs = 0; private front?: { remove?: () => void };
+  private viewerId: string | null = null; private sentBackAt = -Infinity; private limit?: ReturnType<typeof setTimeout>; private limitMs = 0; private front?: { remove?: () => void };
 
   /** Called synchronously by session ownership changes, before cache cleanup. */
   setViewer(viewerId: string | null) {
@@ -286,7 +286,7 @@ class TelegraphRealtime {
    * Reconnect immediately after a server-initiated close (access.revoked or
    * max-age reconnect signal).  Resets the failure counter so the connection
    * is not mis-classified as a persistent failure, and bypasses the backoff
-   * timer so the fresh auth token is sent without delay.
+   * timer so the fresh auth token is sent without delay; but only once in a while (AT_ONCE_EVERY_MS).
    */
   private immediateReconnect(generation: number) {
     if (!this.isCurrent(generation)) return;
@@ -298,8 +298,8 @@ class TelegraphRealtime {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    // Small delay to let the server fully flush before we reconnect.
-    this.scheduleReconnect(retiredGeneration, 100);
+    const now = Date.now(), again = Math.abs(now - this.sentBackAt) < AT_ONCE_EVERY_MS; this.sentBackAt = now; // Small delay to let the server fully flush before we reconnect.
+    this.scheduleReconnect(retiredGeneration, again ? partlyRandom(2 * RECONNECT_BASE_MS) : 100);
   }
 
   private handleDisconnect(generation: number) {
@@ -315,10 +315,10 @@ class TelegraphRealtime {
 
   private scheduleReconnect(generation: number, immediateDelay?: number) {
     if (!this.isCurrent(generation) || this.reconnectTimer) return;
-    const delay = immediateDelay ?? Math.min(
+    const delay = immediateDelay ?? partlyRandom(Math.min(
       RECONNECT_BASE_MS * 2 ** Math.min(this.failureCount, 5),
       RECONNECT_MAX_MS,
-    );
+    ));
     const timer = setTimeout(() => {
       if (!this.isCurrent(generation) || this.reconnectTimer !== timer) return;
       this.reconnectTimer = null;
@@ -329,3 +329,14 @@ class TelegraphRealtime {
 }
 
 export const telegraphRealtime = new TelegraphRealtime();
+
+/**
+ * A server may send a stream back at once, for a fresh token. A phone whose clock is slow takes its old token for fresh
+ * and would be sent back again and again until the token is really over. So within this time the second one waits.
+ */
+const AT_ONCE_EVERY_MS = 10_000;
+
+/** Between half of the wait and all of it: phones that lost their streams together do not come back together. */
+function partlyRandom(ms: number): number {
+  return Math.round(ms * (1 + Math.random()) / 2);
+}

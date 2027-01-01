@@ -216,7 +216,7 @@ router.post(
       force: true,
     });
     if (!regenOutcome.ok) {
-      if (regenOutcome.status === "rate_limited") return sendError(res, "rate_limited", regenOutcome.error);
+      if (regenOutcome.status === "rate_limited") return sendError(res, "rate_limited", regenOutcome.error); if (regenOutcome.status === "disabled") return sendError(res, "feature_disabled", regenOutcome.error);
       if (regenOutcome.status === "blocked") return sendError(res, "forbidden", regenOutcome.error ?? "Visual blocked by content policy");
       if (regenOutcome.status === "no_reference_fallback") {
         return res.status(200).json({
