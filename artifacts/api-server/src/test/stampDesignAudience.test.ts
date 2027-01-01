@@ -107,6 +107,26 @@ describe("the personal design of a stamp", () => {
     assert.deepEqual(await showcase(), [["Oslo", null]]);
   });
 
+  it("keeps a public stamp but withdraws its neighborhood as soon as the viewer unfollows", async () => {
+    const { anna } = world();
+    w.profile(ANNA).passport_visibility = "followers_only";
+    const readAsBen = async (following: boolean) => {
+      assert.deepEqual(await lists("ben"), [following ? "anna+" : "anna"]);
+      const detail = await routes.call("ben", `/api/stamps/${anna}`);
+      assert.equal(detail.status, following ? 200 : 404);
+      assert.equal(detail.text.includes(DESIGN.district), following);
+      assert.ok(!detail.text.includes('"styleVersion"'));
+    };
+
+    w.follow(BEN, ANNA);
+    await readAsBen(true);
+    w.tables.user_follows!.length = 0;
+    await readAsBen(false);
+    assert.deepEqual(await lists("anna"), ["anna+"]);
+    w.follow(BEN, ANNA);
+    await readAsBen(true);
+  });
+
   it("a friend who may open the passport sees it, a stranger does not, on the stamp's page too", async () => {
     const { anna } = world();
     w.profile(ANNA).passport_visibility = "followers_only";
