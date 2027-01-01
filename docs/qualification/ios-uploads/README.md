@@ -79,7 +79,7 @@ remain under the owner's control. The helper requests no background time.
 ## Require protected data to be unavailable before assembly
 
 1. Use the combined upload procedure. Record the app process, event time,
-   power mode and `UIApplication.shared.protectedDataAvailable` on the main
+   power mode and `UIApplication.sharedApplication.protectedDataAvailable` on the main
    thread at each lifecycle event and on a half-second timer. The timer
    can pause while iOS suspends the app. The notification that protected
    data *will* become unavailable can precede the actual change.
@@ -97,6 +97,31 @@ remain under the owner's control. The helper requests no background time.
    Verify private publication, stored bytes, poster and cleanup as above.
 
 [Protected data results](../dec30-six-local.md#iphone-assembly-with-protected-data-unavailable-1-january)
+
+## Check protected data before the app sends an assembly request
+
+1. Run the combined upload from the normal composer. Keep the initial
+   PUTs in flight while iOS locks. Allow the API to assemble immediately
+   when it receives the request. A delay after receipt cannot establish
+   what the app could access when it sent the request.
+2. In the device test target only, sample
+   `UIApplication.sharedApplication.protectedDataAvailable` on the main thread
+   before Expo delivers each successful part completion to the app.
+   Record the process ID and time. Forward every callback once regardless
+   of the reading. Keep the observations free of URLs and credentials.
+3. In the same process, sample again immediately before the original
+   React Native HTTP handler creates and resumes the assembly task and
+   again when the handler returns. Repeat for publication. Match the
+   request to the server receipts by the post and media identifiers.
+   Log only their digests. Never wait for a desired reading in the app.
+4. Require an unavailable reading at the final part callback strictly
+   before the assembly handoff. Require the same state at both sides of
+   that handoff, through publication and at a subsequent sample. Reject
+   missing, duplicated, reversed or mismatched observations. Check that
+   the phone stayed locked and the app stayed in the background, then
+   verify the stored content and restore the device as above.
+
+[Pre-send results](../dec30-six-local.md#iphone-protected-data-before-the-assembly-request-1-january)
 
 ## Check recovery after a force-quit
 

@@ -18517,5 +18517,8 @@ entered the background in 1.398 seconds and completed all 17 parts and
 private publication while a passcode was required.
 In the [protected data run](../qualification/dec30-six-local.md#iphone-assembly-with-protected-data-unavailable-1-january),
 the app entered the background in 1.337 seconds. Protected data was
-unavailable before assembly began and through publication. MD284 stays W
-pending the remaining device and OS combinations in §37.3.
+unavailable before assembly began and through publication. The
+[client trace](../qualification/dec30-six-local.md#iphone-protected-data-before-the-assembly-request-1-january)
+then confirmed that protected data was unavailable at all 17 part callbacks
+and before the app sent the assembly request. MD284 stays W pending the
+remaining device and OS combinations in §37.3.

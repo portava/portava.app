@@ -1017,8 +1017,9 @@ app log over USB, checked both readings and a fresh positive passcode
 sample, then released the server to call `assembleParts`. The saved log
 from before assembly matches the start of the full lifecycle trace.
 This establishes the order independently of clock synchronization.
-The test covers assembly and publication. It leaves the protected data
-state at the instant the client sent the request undetermined.
+This run covered assembly and publication. The
+[next run](#iphone-protected-data-before-the-assembly-request-1-january)
+measured the state before the app sent the request.
 
 **Verification.** Xcode returned 52 consecutive positive passcode samples.
 One post ID, media ID and upload session covered all 70,780,375 bytes.
@@ -1044,6 +1045,68 @@ Photos ID. Rumazi Test build 40 opened at sign-in with the foreground
 keep-awake helper and the same JavaScript bundle. The timing observer
 and USB certificate handler were removed. The regular app retained its
 version, build number and installation path. The local services stopped.
+
+### iPhone protected data before the assembly request, 1 January
+
+**Passed in one upload.** The iPhone 13 Pro first reported protected data
+unavailable **65.429 ms before** the app handed the assembly request to
+its HTTP handler. All 17 part callbacks reported the same state. The last
+callback preceded the handoff by **19.379 ms**. The app recorded 27
+consecutive unavailable readings through the first timer sample after
+publication.
+
+Rumazi Test build 42 used `a38bc622b6` and the normal Passport composer.
+The tester chose a generated 54-second video in Library, set **Only me**
+and tapped Publish once. The host switched to Settings, and the app
+entered the background in **1.211 seconds**. Low Power Mode was off.
+Auto-Lock was set to 30 seconds. The USB proxy held the initial PUTs
+until 13.010 seconds after Xcode confirmed a passcode requirement. The
+server began assembly immediately on receiving the request.
+
+| iPhone event | Device clock on 1 January, UTC | Protected data available |
+| --- | --- | --- |
+| Publish touch-down | 09:59:21.796779 | Yes |
+| App entered the background | 09:59:23.008203 | Yes |
+| First unavailable timer reading | 10:00:09.509815 | No |
+| First part callback | 10:00:09.545550 | No |
+| Final part callback | 10:00:09.555865 | No |
+| Immediately before the assembly HTTP handler | 10:00:09.575244 | No |
+| Handler returned with the assembly task resumed | 10:00:09.575515 | No |
+| Immediately before the publication HTTP handler | 10:00:11.313962 | No |
+| Handler returned with the publication task resumed | 10:00:11.315266 | No |
+| Next timer reading | 10:00:11.597029 | No |
+
+**How the order was verified.** A test-only observer sampled
+`UIApplication.protectedDataAvailable` on the main thread before Expo
+delivered each part completion and on either side of the React Native
+HTTP handler. The handler creates and resumes the URL session task.
+The observer forwarded each call once regardless of the reading. All
+intervals above use one process and one device clock. The server clock
+had an offset, so request order comes from the phone trace. Digests of
+the post and media IDs link the native calls to one upload session.
+
+**Checks.** All 17 receipts, assembly, poster storage and one private
+publication fell within 47 consecutive positive Xcode passcode samples.
+The app remained in the background. Storage readback verified 70,780,375
+bytes and the poster. All 1,620 decoded frames matched the earlier iPhone
+export. The generated source and export had the same dimensions and
+presentation timestamps. All 131 service, 64 component and 67 API tests
+and both TypeScript checks passed. No production code changes were needed.
+
+The archive at `.local/dec30/ios-presend-20270101/upload-checks.zip`
+contains the observer excerpt, lifecycle trace and receipts. After
+extraction, run `python3 check-report.py` and `python3 test-verifier.py`.
+The negative tests use the phone's own timestamps to change its event
+sequence. All 16 altered cases were rejected. The census log prefix is
+`ios-presend-checked-`.
+
+**Cleanup.** After unlock, Passport showed one private video. Settings
+confirmed Auto-Lock was back to **Never**. Low Power Mode remained off.
+The helper verified removal of the generated clip by its Photos ID.
+Rumazi Test build 44 opened at sign-in with the same JavaScript bundle
+and the foreground keep-awake helper. The temporary observer and USB
+certificate handler were removed. The regular app retained its version,
+build number and installation path. The local services were stopped.
 
 ### Supplemental database tests
 
