@@ -7,7 +7,7 @@
  * through showAlert, which is also seen where that dialog is not mounted.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { it } from 'node:test';
 import ts from 'typescript';
@@ -78,3 +78,13 @@ it('CONTROL: a notice is found, a question is not', () => {
 for (const name of FILES) {
   it(name, () => { assert.deepEqual(silentNotices(name, readFileSync(join(import.meta.dirname, '../../..', name), 'utf8')), []); });
 }
+
+it('no notice is titled only "Error": a title says "There was a problem" or what did not happen', () => {
+  const base = join(import.meta.dirname, '../../..');
+  const files = ['app', 'src'].flatMap((root) => readdirSync(join(base, root), { recursive: true, encoding: 'utf8' }).map((name) => join(root, name)))
+    .filter((name) => /\.tsx?$/.test(name) && !/__tests__|\.test\./.test(name));
+  assert.ok(files.length > 500, `only ${files.length} files were read`);
+  const titled = /\b(?:Alert\.alert|showAlert|changeNotice)\([^\n]*?(['"])Error\1\s*,/;
+  assert.ok(titled.test("Alert.alert('Error', 'x')") && titled.test("Alert.alert(...changeNotice(res, 'Error', 'x'))"));
+  assert.deepEqual(files.filter((name) => titled.test(readFileSync(join(base, name), 'utf8'))), []);
+});

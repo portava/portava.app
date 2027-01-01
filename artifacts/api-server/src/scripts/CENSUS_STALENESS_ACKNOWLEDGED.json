@@ -2586,7 +2586,7 @@
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "b2e379a62181fea16edf649ecb9b46618eabe0cd",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "86a330ee95f8d2542846d90ece66c6048571e85b",
         "docs/architecture/telegraph-phase0-inventory.md": "d66837cc78544943cdcd25d31eedabe1c15dbc2e",
-        "travel-buddy-standalone/app/messages/[id].tsx": "5cf1a397377e414e20d9f3b5b83a7feb575ef4cb",
+        "travel-buddy-standalone/app/messages/[id].tsx": "1aaeb58336cfe5f12d7e20d6ca61d6d001f154aa",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "2252a0b68907e6d6209e5eb54a05e11489b0e4c8",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "67ae7e29121f1b81dba6513a276e80e22a921c4f",
         "artifacts/api-server/src/routes/notifications.ts": "36530e0198b2c11e08d57e959ed99630e3f540ae",
@@ -3137,7 +3137,8 @@
       "review20270101JoinRepairs": "A deleted meetup, place, post or shared object in a chat says that it was deleted. The notification stream ends without a refusal when only its token ran out, so the app reconnects; an ended session is still refused. The Buddy search tests cover its suggestion mode.",
       "review20270101Device201": "lib/mediaAccess.ts: when the owner's posts that list a file cannot be read, the file is refused instead of asking the later branches. Every other answer is unchanged, nothing is written and nothing is deleted. NO ROW MOVES.",
       "review20270101Device323": "Row 323: T357, T6 and \u00a776.1 say the new ends. An ended LOCATION message reads \"Location shared, ended\" for everybody, its sender included, on the server and in the app at the minute it ends; the header drops a place at its end without a new read. A call for help is stored as before and is still never sent to a member. NO ROW MOVES.",
-      "review20270101DevicePiece6": "GroupChatScreen.tsx and app/messages/[id].tsx: a deleted message shows no name, so the next one of the same person begins a new group with the name. useGroupChat.ts: an own message that was deleted loses its words and its picture at once, not at the next read. The pin of isApart in telegraphConversationMemoryBoundary.test.ts names the condition for deleted messages that the screen already had: it still answers only yes or no. NO ROW MOVES."
+      "review20270101DevicePiece6": "GroupChatScreen.tsx and app/messages/[id].tsx: a deleted message shows no name, so the next one of the same person begins a new group with the name. useGroupChat.ts: an own message that was deleted loses its words and its picture at once, not at the next read. The pin of isApart in telegraphConversationMemoryBoundary.test.ts names the condition for deleted messages that the screen already had: it still answers only yes or no. NO ROW MOVES.",
+      "review20270101DevicePiece7": "Four notices of the app say 'There was a problem' again instead of 'Error' (availability, packages and requests of the Buddy dashboard, the copied link in ShareSheet.tsx), and names that nothing used left ShareSheet.tsx and app/messages/[id].tsx. What the list of a chat watches and how a sent message comes into view are unchanged. The line links moved with it. NO ROW MOVES."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -4774,7 +4775,7 @@
         "travel-buddy-standalone/src/components/PulseCreate.tsx": "b7acc51d4229be09337c38dcfd291d1e8393e646",
         "travel-buddy-standalone/src/components/PulseFeedCard.tsx": "3dececf968d93a0a91568cecaa062b5fadc01d83",
         "travel-buddy-standalone/src/components/ReportSheet.tsx": "acfc53f80d429572ae33f55f22916c048821975b",
-        "travel-buddy-standalone/src/components/ShareSheet.tsx": "c1bb410b37693557af9da94353f16e28c8b3db3b",
+        "travel-buddy-standalone/src/components/ShareSheet.tsx": "1df2d727cfb4bab98d0d5a99c631e5a520f444b5",
         "travel-buddy-standalone/src/components/TranslationToggle.tsx": "fc7dc05f6acac869e9b9c733e748f224de6ac887",
         "travel-buddy-standalone/src/components/__tests__/CachedImage.fallbackBg.component.test.tsx": "21819658e1d4e803a56d7f36e70876f26f9174e9",
         "travel-buddy-standalone/src/components/__tests__/PostcardComposer.videoPoster.component.test.tsx": "e05a9c281fd59333b00c48d1399087b6218fe511",
@@ -5259,7 +5260,8 @@
       "review20270101JoinRepairs": "Resumable parts and OS background transfer ship off again, by the owner\u2019s answer of 27 December; the tests switch them on for their own cases. \u00a737, the activation notes and the review of 31 December say so. MD282 and MD284 stay W. The Media preferences test looks for today\u2019s empty heading.",
       "review20270101Device347": "routes/postcards.ts, postcardUploadPipeline.ts and their tests: a saved upload names its job when it reserves. A repeat after a lost answer or an expired URL gets its own slot back instead of a second one, also as the tenth picture; a repeat with another size, of a finished or of a removed slot is refused. An unreadable count of slots refuses the reservation. Line 18443 says it. Background uploads stay off. NO ROW MOVES.",
       "review20270101Device201": "lib/mediaAccess.ts: when the owner's posts that list a file cannot be read, the file is refused instead of asking the later branches. Every other answer is unchanged, nothing is written and nothing is deleted. NO ROW MOVES.",
-      "review20270101DevicePiece6": "backgroundTransfer.ts, postcardUploadDevice.ts, postcardUploadQueue.ts, postcardUploadPipeline.ts and their tests: for a job that began while background uploads were on and runs with them off, a Cancel stored by Android's upload service is read once and ends the job, and parts that are all stored are put together also when the local file is gone. The service is not bound and sends nothing. Background uploads stay off. NO ROW MOVES."
+      "review20270101DevicePiece6": "backgroundTransfer.ts, postcardUploadDevice.ts, postcardUploadQueue.ts, postcardUploadPipeline.ts and their tests: for a job that began while background uploads were on and runs with them off, a Cancel stored by Android's upload service is read once and ends the job, and parts that are all stored are put together also when the local file is gone. The service is not bound and sends nothing. Background uploads stay off. NO ROW MOVES.",
+      "review20270101DevicePiece7": "Four notices of the app say 'There was a problem' again instead of 'Error' (availability, packages and requests of the Buddy dashboard, the copied link in ShareSheet.tsx), and names that nothing used left ShareSheet.tsx and app/messages/[id].tsx. What the list of a chat watches and how a sent message comes into view are unchanged. The line links moved with it. NO ROW MOVES."
     },
     {
       "census": "census-sensing.md",
@@ -7304,7 +7306,7 @@
         "travel-buddy-standalone/src/features/trips/shared/useTripGuestList.ts": "dd7003b43d1aad3f48b61e23b9cbdc94906845a8",
         "artifacts/api-server/src/routes/telegraphChat.ts": "59bd33d5c98f91ae45f2bbfb7757a5514570733e",
         "artifacts/api-server/src/services/telegraphChatSuggestions.ts": "aea77609d0711aef23e1ec9aa4446b8da78ba5a2",
-        "travel-buddy-standalone/app/messages/[id].tsx": "5cf1a397377e414e20d9f3b5b83a7feb575ef4cb",
+        "travel-buddy-standalone/app/messages/[id].tsx": "1aaeb58336cfe5f12d7e20d6ca61d6d001f154aa",
         "artifacts/api-server/src/lib/http.ts": "619e3ee1ab1ba5cc116b8acf09f8ac11f6ab1f8e",
         "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "3e2b396d417918dbfe67f7074d731d9f2544fd0d",
         "artifacts/api-server/src/test/db/eventCapacityCutOffers.db.test.ts": "f9af2f485e08b159f60777bb8baa7bc4899c822b",
@@ -8285,7 +8287,8 @@
       "review20270101JoinRepairs": "The script for chat starts has its warning about an earlier server back, without a change of a statement. Deleted cards in a chat say that they were deleted. Two database suites now also cover notification streams across two servers and eight check-ins at once.",
       "review20270101Device347": "routes/postcards.ts: a reservation that names the saved upload job gives the same slot on a repeat and renews it, and an unreadable count of slots refuses the reservation. Completion, publication, withdrawal and every read of a postcard are unchanged. NO ROW MOVES.",
       "review20270101Device323": "Row 323: a circle status without an end of its own is over a day after it was shared, and every reader of the circle uses that one rule (lib/circlePresenceExpiry.ts). A call for help keeps going as before; only the place beside it ends. An ended place leaves the chat. A Safe Return share and the small profile of a contact are closed when the session is closed or one of the two accounts is restricted. Access is only narrowed. NO ROW MOVES.",
-      "review20270101DevicePiece6": "Chat and postcard upload repairs in the app: after a deleted message the next one of the same person carries the name again (GroupChatScreen.tsx, app/messages/[id].tsx), an own picture leaves the trip and circle chat as soon as it is deleted (useGroupChat.ts), and two upload cases for jobs that began while background uploads were on. Nothing this census says about these files changes. NO ROW MOVES."
+      "review20270101DevicePiece6": "Chat and postcard upload repairs in the app: after a deleted message the next one of the same person carries the name again (GroupChatScreen.tsx, app/messages/[id].tsx), an own picture leaves the trip and circle chat as soon as it is deleted (useGroupChat.ts), and two upload cases for jobs that began while background uploads were on. Nothing this census says about these files changes. NO ROW MOVES.",
+      "review20270101DevicePiece7": "Four notices of the app say 'There was a problem' again instead of 'Error' (availability, packages and requests of the Buddy dashboard, the copied link in ShareSheet.tsx), and names that nothing used left ShareSheet.tsx and app/messages/[id].tsx. What the list of a chat watches and how a sent message comes into view are unchanged. The line links moved with it. NO ROW MOVES."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -9233,7 +9236,7 @@
       "reviewedBlobs": {
         "travel-buddy-standalone/src/platform/input-assistance/social/__tests__/confirmShareObject.component.test.ts": "6c0c63205dc98a94d69952df04e00869dddef734",
         "travel-buddy-standalone/src/components/stamps/StampDetailModal.tsx": "98cf866a5da1b1d8eb378fa9e52b9ad15ce0ee4c",
-        "travel-buddy-standalone/app/messages/[id].tsx": "5cf1a397377e414e20d9f3b5b83a7feb575ef4cb",
+        "travel-buddy-standalone/app/messages/[id].tsx": "1aaeb58336cfe5f12d7e20d6ca61d6d001f154aa",
         "travel-buddy-standalone/src/platform/input-assistance/paste/itineraryTimes.ts": "fb380f0431edc5f9a79283e69f8982bf685ec329",
         "artifacts/api-server/src/routes/safeReturn.ts": "38f8625a3868c517570fe21fae2cfaf2f914f3db",
         "travel-buddy-standalone/app/search.tsx": "67fd2cbace9e0f233fa810f63581016abc123148",
@@ -9281,7 +9284,7 @@
         "travel-buddy-standalone/app/trip/new.tsx": "ef3e44af69321b796e5b77e52facf18de1f41f9e",
         "travel-buddy-standalone/src/components/DiscoveryShareSheet.tsx": "92b27dd143b1a9e7c645e6d63eb177bdd32e059b",
         "travel-buddy-standalone/src/components/MentionInput.tsx": "491b1996a36058879b210d5990d578825564f097",
-        "travel-buddy-standalone/src/components/ShareSheet.tsx": "c1bb410b37693557af9da94353f16e28c8b3db3b",
+        "travel-buddy-standalone/src/components/ShareSheet.tsx": "1df2d727cfb4bab98d0d5a99c631e5a520f444b5",
         "travel-buddy-standalone/src/components/__tests__/ShareSheets.lifecycleFence.component.test.tsx": "7f00c084b2b96a53cbe10ca5668c307224fb7fe8",
         "travel-buddy-standalone/src/components/discovery/DestinationBar.tsx": "19d493ca5bd751d3a2a339c28641fc75272afd4e",
         "travel-buddy-standalone/src/components/discovery/TripWishlistPicker.tsx": "4812988d37639f11c535a44ce3aba2344667482d",
@@ -9455,7 +9458,8 @@
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the upload side changes only the comment on MediaUploadResumeSetup, in the layout of the redesign. No verdict or count changes.",
       "review20270101JoinRepairs": "The shared rule for suggestions offers the same Buddies and now reports what it could not read. A deleted card in the chat says that it was deleted. The upload comment in the root layout follows the switch, which ships off again. No rule of the gateway changes.",
       "review20270101Device323": "Row 323: a circle status without an end of its own is over a day after it was shared, and every reader of the circle uses that one rule (lib/circlePresenceExpiry.ts). A call for help keeps going as before; only the place beside it ends. An ended place leaves the chat. A Safe Return share and the small profile of a contact are closed when the session is closed or one of the two accounts is restricted. Access is only narrowed. NO ROW MOVES.",
-      "review20270101DevicePiece6": "Chat and postcard upload repairs in the app: after a deleted message the next one of the same person carries the name again (GroupChatScreen.tsx, app/messages/[id].tsx), an own picture leaves the trip and circle chat as soon as it is deleted (useGroupChat.ts), and two upload cases for jobs that began while background uploads were on. Nothing this census says about these files changes. NO ROW MOVES."
+      "review20270101DevicePiece6": "Chat and postcard upload repairs in the app: after a deleted message the next one of the same person carries the name again (GroupChatScreen.tsx, app/messages/[id].tsx), an own picture leaves the trip and circle chat as soon as it is deleted (useGroupChat.ts), and two upload cases for jobs that began while background uploads were on. Nothing this census says about these files changes. NO ROW MOVES.",
+      "review20270101DevicePiece7": "Four notices of the app say 'There was a problem' again instead of 'Error' (availability, packages and requests of the Buddy dashboard, the copied link in ShareSheet.tsx), and names that nothing used left ShareSheet.tsx and app/messages/[id].tsx. What the list of a chat watches and how a sent message comes into view are unchanged. The line links moved with it. NO ROW MOVES."
     },
     {
       "review20261222RehearsalTests": "The event harness models a missing refund RPC and the waitlist fixture keeps the event in the future. These synthetic conditions do not verify the hosted routes or change the historical grade.",

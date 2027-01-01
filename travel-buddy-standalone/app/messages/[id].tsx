@@ -852,9 +852,6 @@ function SpeakerFace({ m, end, styles }: { m: Message; end: boolean; styles: Ret
   return <View style={styles.face}>{end ? <Avatar uri={m.senderAvatarUrl} name={senderText(m)} size={30} /> : null}</View>;
 }
 
-/** What a list says when other rows come into view. */
-type RowsSeen = Parameters<ReturnType<typeof useConversationViewport>['onViewableItemsChanged']>[0];
-
 interface MeetupSheetCtx {
   tripId?: string;
   circleOwnerId?: string;
@@ -898,7 +895,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const title = isDirect ? (dmProfile ? primaryIdentityText(dmProfile) : undefined)
     : named && (threadType !== 'group' || telegraphHeader.response?.title) ? telegraphHeader.response?.title ?? undefined : sameContext ? params.title : undefined; // null hides a closed trip, circle or event; a group without a name hides nothing
   const { messages, loading, error, sending, send, reload: readThread, seekMessage, checkOlder, fetched, typingUserIds, notifyTyping, retrySend, cancelSend, retry, translationRetryState } = useThreadMessages(id ?? null);
-  const { data: langSettings } = useLanguageSettings(); const readAgain = useRef<(gone?: string, near?: string) => void>(() => {}), showSent = useRef(false), reload = useCallback(() => readAgain.current(), []); // keeps the reader's place, or shows what was just sent
+  const { data: langSettings } = useLanguageSettings(); const readAgain = useRef<(gone?: string, near?: string) => void>(() => {}), reload = useCallback(() => readAgain.current(), []); // keeps the reader's place
   const [input, setInput] = useState(''); const grows = useGrowingField(input, 44, 132);
   const [lastSentMessage, setLastSentMessage] = useState<string | undefined>(undefined);
   const { sendFailed, setSendFailed, setLastSent, storedId } = useFailedText(messages, id);
@@ -954,11 +951,6 @@ function ThreadContent({ params, userId, sessionRevision }: {
     && !isDmBlocked && !checkingBlocks && !loadFailed;
   useEffect(() => { if (!canSuggest) setSuggestionMessageId(undefined); }, [canSuggest]);
   const sharedPlayback = useThreadSharePlayback(dataSaver.mayLoad('mediaPreview') && !safetyQuiet && !actionMsg && !showSafetySheet);
-  // One function for the whole life of the list. A list on the web refuses another one: a new function on every
-  // update closed the page the moment its first messages had come.
-  const rowsSeen = useRef<(info: RowsSeen) => void>(() => {});
-  rowsSeen.current = (info) => { sharedPlayback.onViewableItemsChanged(info); viewport.onViewableItemsChanged(info); };
-  const onRowsSeen = useCallback((info: RowsSeen) => rowsSeen.current(info), []);
   const [showMediaPickerSheet, setShowMediaPickerSheet] = useState(false);
 
   function handleBlockPress() {

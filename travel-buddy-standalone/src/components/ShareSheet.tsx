@@ -39,7 +39,6 @@ import {
   Sparkles,
   WifiOff,
 } from 'lucide-react-native';
-import { PortavaShareIcon } from './icons/PortavaShareIcon.tsx';
 import { closeThenNavigate, closeThenRun } from '../lib/deferredNavigate.ts'; import { primaryIdentityText, handleUnderName } from '../lib/displayIdentity.ts';
 import { canonicalUrl, canonicalOrigin } from '../constants/canonicalUrl.ts'; import { withLink } from '../lib/shareLink.ts';
 import { space } from '../theme/tokens.ts';
@@ -440,7 +439,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
         showAlert('Copied', linkOnly ? 'Link copied to clipboard.' : 'Post link copied to clipboard.');
       }
     } catch (_) {
-      if (source.here()) showAlert('Error', 'Could not copy link. Please try again.');
+      if (source.here()) showAlert('There was a problem', 'Could not copy link. Please try again.');
     }
   }
 
