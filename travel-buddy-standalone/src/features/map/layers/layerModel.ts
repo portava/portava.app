@@ -555,7 +555,7 @@ export const LEGEND_MEANINGS: Record<LegendGlyph, string> = {
   ring: 'Approximate location',
   checkpoint_pin: 'Meeting point',
   shield: 'Safety context',
-  gold_marker: 'Saved / Passport / Memory',
+  gold_marker: 'Saved / Memory', // §6 names Passport here too. Owner, 2026-12-31: a Passport stamp is drawn as its stamp
   blue_dot: 'Current user',
 };
 

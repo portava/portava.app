@@ -1,5 +1,5 @@
 # Portava Map — Requirement Census
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../maps/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 247 built and correct, 37 built but wrong, 4 not built, 5 cannot be verified, of 293; see the last section.**
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../maps/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 248 built and correct, 36 built but wrong, 4 not built, 5 cannot be verified, of 293; see the last section.**
 > ## CORRECTION HEADER — added 2026-09-07 after independent re-measurement
 >
 > This census states "**Database: Not queried**". A later pass DID query both
@@ -3782,3 +3782,22 @@ The phone applies it (`travel-buddy-standalone/src/features/map/render/collision
 | M242 | C | **C** | The lower one is still hidden where two overlap, with the one exception that the owner decided. Nothing is lost or doubled, and at one and the same spot no other pin changes (`travel-buddy-standalone/src/features/map/render/__tests__/collision.test.ts:818#no other pin changes`). |
 
 The headline stays 247 C, 37 W, 4 N and 5 CV of 293. Judged from the code and its tests; this change was not looked at on a device.
+
+## Owner decision (2026-12-31): the stamp artwork is enough for Passport. ONE ROW MOVES — M42 `W` → `C`
+
+Asked "Is the stamp artwork enough for Passport stamps on the map?", the owner answered "Stamps are fine" (2026-12-31). Section 6 of the specification names Passport beside the gold marker. For Passport the decision goes before that line.
+
+The legend said "Saved / Passport / Memory" beside the gold marker. It would have gone on promising a sign that the map does not draw, so it says "Saved / Memory" now.
+
+| id | was | now | why |
+|---|---|---|---|
+| M42 | W | **C** | Saved places and memories are drawn with the gold marker, also beside an ordinary place (the two sections above). A Passport stamp is drawn as its stamp (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:436#<StampArtwork size={avatar.s44}`), as the owner decided, and the legend promises gold for the other two only (`travel-buddy-standalone/src/features/map/layers/layerModel.ts:558#gold_marker: 'Saved / Memory'`). One test holds both (`travel-buddy-standalone/src/components/map/__tests__/EntityMarkers.ownSigns.component.test.tsx:168#is drawn as its stamp, and the legend does not promise gold for it`). |
+
+| bucket | before | now |
+|---|---:|---:|
+| BUILT-AND-CORRECT | 247 | **248** |
+| BUILT-BUT-WRONG | 37 | **36** |
+| NOT-BUILT | 4 | **4** |
+| CANNOT-VERIFY | 5 | **5** |
+
+248 + 36 + 4 + 5 = 293. CONSTRUCTED 284 / 293 = 96.9 %, unchanged. CORRECT 248 / 293 = 84.6 %. Judged from the code and its tests; the new words of the legend were not looked at on a device.

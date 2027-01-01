@@ -160,3 +160,20 @@ describe('several at one spot', () => {
     expect(ring.borderColor).toBe(ringOf('entity-pin-safety').borderColor);
   });
 });
+
+// Owner decision, 2026-12-31: the stamp artwork is enough for a Passport stamp.
+describe('a Passport stamp', () => {
+  const stamp = { id: 'stamp:JP', type: 'stamps', lat: 35.7, lng: 139.7, payload: { country: 'Japan', stampCount: 1, cities: ['Tokyo'] } } as unknown as MapEntity;
+
+  it('is drawn as its stamp, and the legend does not promise gold for it', async () => {
+    await render(<>
+      <LayersSheet visible onClose={jest.fn()} preferences={{}} onChangePreferences={jest.fn()} />
+      <EntityMapLayers entities={[stamp]} enabledLayers={[]} zoom={5} onSelectEntity={jest.fn()} onPressCluster={jest.fn()} />
+    </>);
+    expect(markers()).toHaveLength(1);
+    const pin = within(screen.getByTestId('entity-pin-stamp:JP'));
+    expect(pin.getByLabelText('Tokyo, Tokyo stamp', { includeHiddenElements: true })).toBeTruthy(); // the artwork of the city
+    expect(pin.queryByTestId('icon-MapPin')).toBeNull();
+    expect(screen.getByText('Saved / Memory')).toBeTruthy();
+  });
+});
