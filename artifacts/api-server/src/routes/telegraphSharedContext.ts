@@ -393,7 +393,7 @@ router.get(
             if (!row || row.status === "paused" || circlePresenceExpired(row)) continue; // whoever is paused has stopped sharing
             // As in the circle's own list: what the person chose to show there, and no place whose time is over.
             const shaped = shapePresence({ userId: p.userId, avatarUrl: null, displayName: "", username: "" }, withoutEndedPlace(row),
-              access.get(p.userId)?.visibilityMode ?? "status_only", Boolean(row.is_stale), { type: contextType, id: contextId });
+              access.get(p.userId)?.visibilityMode ?? "status_only", Boolean(row.is_stale || access.get(p.userId)?.isStale), { type: contextType, id: contextId });
             p.safePresence = {
               label: shaped.statusLabel ?? shaped.approximateLabel,
               venue: shaped.venueLabel,

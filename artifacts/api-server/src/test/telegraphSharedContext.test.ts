@@ -676,6 +676,15 @@ describe("GET /threads/:threadId/conversation-header", () => {
     assert.doesNotMatch(JSON.stringify(r.body), hidden);
   });
 
+  it("an old place is old here too, also beside a call for help", async () => {
+    Object.assign(sharing("venue_checkin"), { status: "needs_help", is_stale: false, stale_after_secs: 1800, expires_at: null, last_seen_at: minutes(-20 * 60), updated_at: minutes(-1) });
+    const old = await get(`/threads/${THREAD_T}/conversation-header`, ALICE);
+    assert.deepEqual([old.status, old.body.participants[0].safePresence.stale], [200, true]);
+    Object.assign(sharing("venue_checkin"), { status: "needs_help", is_stale: false, stale_after_secs: 1800, expires_at: null, last_seen_at: minutes(-5), updated_at: minutes(-1) });
+    const fresh = await get(`/threads/${THREAD_T}/conversation-header`, ALICE);
+    assert.deepEqual([fresh.status, fresh.body.participants[0].safePresence.stale], [200, false]);
+  });
+
   it("the place beside a call for help leaves the header a day after it was shared", async () => {
     const row = Object.assign(sharing("venue_checkin"), { status: "needs_help", expires_at: null, last_seen_at: minutes(-60), updated_at: minutes(-1) });
     const place = async () => { const r = await get(`/threads/${THREAD_T}/conversation-header`, ALICE); assert.equal(r.status, 200); return JSON.stringify(r.body).match(/Bar Bien|At the bar|An Thuong/g); };

@@ -216,10 +216,10 @@ function resetState(): void {
 /** A PostgREST `or=(…)` of lte, neq, `is.null` and `and(…)`: one of them has to be true of the row. */
 function hitByOr(row: any, expr: string): boolean {
   const holds = (term: string): boolean => {
-    const [, col, op, val] = /^(\w+)\.(lte|neq|is)\.(.+)$/.exec(term)!;
+    const [, col, op, val] = /^(\w+)\.(lte|eq|neq|is)\.(.+)$/.exec(term)!;
     const has = row[col!] ?? null;
     if (op === "is") return has === null;
-    return has !== null && (op === "neq" ? String(has) !== val : Date.parse(has) <= Date.parse(val!));
+    return has !== null && (op === "eq" ? String(has) === val : op === "neq" ? String(has) !== val : Date.parse(has) <= Date.parse(val!));
   };
   return expr.split(/,(?![^(]*\))/).some((part) => (part.startsWith("and(") ? part.slice(4, -1).split(",") : [part]).every(holds));
 }
@@ -1785,5 +1785,26 @@ describe("Notification pipeline", () => {
     assert.ok(notif, "circle.meeting_point_updated notification must be created after meeting point set");
     // HOST (VIEWER_ID) is the actor — TARGET_ID is the only other member.
     assert.equal(notif.user_id, TARGET_ID, "notification must target other members, not the host");
+  });
+});
+
+describe("a call for help from somebody who is paused", () => {
+  const path = `/circle/contexts/trip/${TRIP_ID}`;
+  const stored = () => state.circlePresence.find((p) => p.user_id === TARGET_ID && p.context_type === "trip" && p.context_id === TRIP_ID);
+  const member = async () => JSON.stringify((await req("GET", path + "/members")).body.members.find((m: any) => m.userId === TARGET_ID));
+  for (const mode of ["approximate_area", "venue_checkin"]) it(`does not bring back the place from before the pause (${mode})`, async () => {
+    const earlier = new Date(Date.now() - 600_000).toISOString();
+    state.trips[TRIP_ID].end_date = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+    state.circleVisibility[TARGET_ID].visibility_mode = mode;
+    Object.assign(stored(), { status: "active", approximate_label: "Old town", venue_label: "First place", status_label: "At First place", checked_in: true,
+      last_seen_at: earlier, updated_at: earlier, expires_at: new Date(Date.now() + 86_400_000).toISOString(), is_stale: false });
+    assert.match(await member(), /Old town|First place/, "shown while sharing");
+    // The app sends this by itself when it goes to the background.
+    const paused = await req("POST", "/circle/pause-on-session-end", {}, TARGET_TOKEN);
+    assert.deepEqual([paused.status, paused.body.paused], [200, 1]);
+    assert.doesNotMatch(await member(), /Old town|First place/, "hidden while paused");
+    assert.equal((await req("POST", path + "/need-help", {}, TARGET_TOKEN)).status, 200);
+    assert.equal(stored().status, "needs_help");
+    assert.doesNotMatch(await member(), /Old town|First place/, "and after the call for help");
   });
 });
