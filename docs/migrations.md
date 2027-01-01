@@ -8612,7 +8612,8 @@ its own clock alone, with the fault from above.
 
 **Rollback.** `db/rollback/2027-01-01-4505-safe-return-cancel-deadline-rollback.sql` takes the trigger and its function away.
 Leave them in place when only the server goes back: without them the fault is there again. The script refuses without
-the receipt of exactly this file, and when the function or the trigger is another one. Rows stay as they are.
+the receipt of exactly this file, and when the function or the trigger is another one. Rows stay as they are. It waits at
+most three seconds for the table and gives way to a Safe Return that is being started, and then it has changed nothing.
 
 **Proofs.** `src/test/db/safeReturnCancelDeadline.db.test.ts`, with a control on the schema from before, and
 `rollbackOrderGuards` (receipt).

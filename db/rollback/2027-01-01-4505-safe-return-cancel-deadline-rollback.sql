@@ -1,8 +1,11 @@
 -- #322. Keep the guard during an API rollback. Removing it reopens the lock race.
 -- Drain cancellation writes before reverting this file.
+-- Take the lock that DROP TRIGGER needs at once. With a weaker one first, a start that has locked its timer and then
+-- changes it was ended with "deadlock detected". This way the script holds nothing while it waits. After three seconds
+-- it gives up and has changed nothing. Start it again then.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-LOCK TABLE public.safe_return_sessions IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE public.safe_return_sessions IN ACCESS EXCLUSIVE MODE;
 DO $check$
 BEGIN
   IF NOT EXISTS (
