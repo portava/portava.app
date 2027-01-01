@@ -158,8 +158,10 @@ upload. §40 covers the client upload service.
   publication during a passcode-required lock. A
   [single upload](../qualification/dec30-six-local.md#combined-iphone-upload-1-january)
   then met both conditions, with background entry in 1.398 seconds and
-  all 17 parts and publication verified under lock. The other device and OS
-  combinations in the media census (§37.3) stay open.
+  all 17 parts and publication verified under lock. The
+  [follow-up upload](../qualification/dec30-six-local.md#iphone-assembly-with-protected-data-unavailable-1-january)
+  verified assembly and publication while protected data was unavailable.
+  The other device and OS combinations in the media census (§37.3) stay open.
 - **MD282.** N (§22.5): no video transcoding.
 
 **Risks**

@@ -18515,5 +18515,7 @@ passcode requirement. The
 [combined upload](../qualification/dec30-six-local.md#combined-iphone-upload-1-january)
 entered the background in 1.398 seconds and completed all 17 parts and
 private publication while a passcode was required.
-MD284 stays W pending the remaining device and
-OS combinations in §37.3.
+In the [protected data run](../qualification/dec30-six-local.md#iphone-assembly-with-protected-data-unavailable-1-january),
+the app entered the background in 1.337 seconds. Protected data was
+unavailable before assembly began and through publication. MD284 stays W
+pending the remaining device and OS combinations in §37.3.

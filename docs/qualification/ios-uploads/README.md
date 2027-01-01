@@ -76,6 +76,28 @@ remain under the owner's control. The helper requests no background time.
 
 [Combined upload results](../dec30-six-local.md#combined-iphone-upload-1-january)
 
+## Require protected data to be unavailable before assembly
+
+1. Use the combined upload procedure. Record the app process, event time,
+   power mode and `UIApplication.shared.protectedDataAvailable` on the main
+   thread at each lifecycle event and on a half-second timer. The timer
+   can pause while iOS suspends the app. The notification that protected
+   data *will* become unavailable can precede the actual change.
+2. Keep the first batch of PUTs in flight for at least 10.5 seconds after
+   the first confirmed passcode requirement, within the transport timeout.
+   This delay allows time for the state to change. Verify it directly.
+3. Record request arrival separately from the start of assembly. Have the
+   local server wait before calling `assembleParts`. Read the app log over
+   USB and require two fresh unavailable samples from the same background
+   process, plus a current positive passcode sample. Preserve this snapshot.
+   If the evidence is missing or stale, time out without assembling.
+4. Match the snapshot to the full trace. Require uninterrupted unavailable
+   readings from before assembly through a sample after publication, with
+   no gap over three seconds. Check for any foreground return or unlock.
+   Verify private publication, stored bytes, poster and cleanup as above.
+
+[Protected data results](../dec30-six-local.md#iphone-assembly-with-protected-data-unavailable-1-january)
+
 ## Check recovery after a force-quit
 
 1. Start another private upload and wait for Storage to confirm a part.
