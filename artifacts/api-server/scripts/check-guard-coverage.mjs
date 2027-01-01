@@ -1733,7 +1733,6 @@ const EXEMPT = [
   // invokes them directly; but the exemption does not rest on that — they
   // CANNOT DIAL ANYTHING while the injected fetch is the client's only transport.
   ...[
-    ['src/test/safeReturn.test.ts', 'safeReturn.test.ts:1415 — createClient("http://127.0.0.1:9", "unused"), injected fetch asserts the loopback origin and answers in memory'],
     ['src/test/compassSocialTripRosterConsumer.test.ts', 'compassSocialTripRosterConsumer.test.ts:57 — createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts GET and the loopback origin and answers in memory'],
     ['src/test/compassTripRosterConsumer.test.ts', 'compassTripRosterConsumer.test.ts:57 — createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts GET, records the URL and answers in memory'],
     ['src/test/compassTripSavedIdeasConsumer.test.ts', 'compassTripSavedIdeasConsumer.test.ts:56 — createClient("http://127.0.0.1:9", "dummy"), injected fetch records any non-loopback or non-GET request as unexpected and answers in memory'],
@@ -1814,6 +1813,7 @@ const EXEMPT = [
     ['src/services/layover/__tests__/layoverCrewLocationRoute.test.ts', 'layoverCrewLocationRoute.test.ts:536 — createClient("http://db.invalid", "k"), a name reserved never to resolve; the injected fetch makes one failed or cut answer in memory per case'],
     ['src/test/memoryQualityMetrics.test.ts', 'memoryQualityMetrics.test.ts:1071 — createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts the loopback origin and the /rest/v1/trip_saved_places path and answers in memory (its other fetch, :639, targets the test\'s own 127.0.0.1 app server)'],
     ['src/test/personalDataExport.test.ts', 'personalDataExport.test.ts, gated() — createClient("http://database.test", "key"), a name reserved never to resolve; the injected fetch records the path and answers in memory'],
+    ['src/test/safeReturn.test.ts', 'safeReturn.test.ts:1415 — createClient("http://127.0.0.1:9", "unused"), injected fetch asserts the loopback origin and answers in memory'],
     ['src/test/trailFundedOptions.test.ts', 'trailFundedOptions.test.ts uses a loopback fixture and an injected fetch that answers the reviewed option and fare RPCs in memory'],
     ['src/test/trailFundingSnapshot.test.ts', 'trailFundingSnapshot.test.ts uses loopback fixtures with injected fetch implementations for the funding RPCs'],
     ['src/test/tripPlanVisibilityRuling.test.ts', 'tripPlanVisibilityRuling.test.ts:307 — createClient("http://127.0.0.1:9", "dummy"), injected fetch asserts the loopback origin and GET and answers in memory'],
