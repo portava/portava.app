@@ -5712,7 +5712,7 @@ test that reads the counter back. Both do.
    | `artifacts/api-server/src/routes/messaging.ts:541#const { data: profile, error: profileErr } = await client.from('profiles').select('id').eq('id', recipientId).maybeSingle();` | "User not found" |
    | `artifacts/api-server/src/routes/messaging.ts:815#.select('id, sender_id, recipient_id, status, preview_text')` | "Message request not found" (accept) |
    | `artifacts/api-server/src/routes/messaging.ts:1057#.select('id, sender_id, recipient_id, status')` | the same, on decline |
-   | `artifacts/api-server/src/routes/messaging.ts:1157#.select('id, sender_id, status')` | the same, on cancel |
+   | `artifacts/api-server/src/routes/messaging.ts:1157#.select('id, sender_id, recipient_id, status')` | the same, on cancel |
    | `artifacts/api-server/src/routes/messaging.ts:4053#if (memberErr) { refuseUnreadableAccess(req, res, 'message_thread_members', { err: memberErr, threadId, userId: user.id }); return; }` | "Thread not found" |
    | `artifacts/api-server/src/routes/messaging.ts:1751#.select('id, thread_type, is_e2ee')` | the same, one read later |
    | `artifacts/api-server/src/routes/messaging.ts:3446#'id, thread_id, sender_id, body, deleted_at, original_language, created_at'` | "Message not found" (translate retry) |

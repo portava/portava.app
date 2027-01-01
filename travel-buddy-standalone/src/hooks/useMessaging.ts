@@ -47,7 +47,7 @@ import {
   type TelegraphEvent,
 } from '../services/telegraphRealtimeService.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { useSnapshotCache } from './useSnapshotCache.ts'; import { recordScreen } from '../lib/perf/deviceTiming.ts'; import { forgetThreadLeft, forgetUnlistedThreads, savedCopyGuard, withoutLostSince } from '../features/telegraph/sharing/savedConversations.ts'; import { wasAlreadyAccepted } from '../features/telegraph/requests/alreadyAccepted.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts'; import { errorCopy } from '../lib/errorCopy.ts';
+import { useSnapshotCache } from './useSnapshotCache.ts'; import { recordScreen } from '../lib/perf/deviceTiming.ts'; import { forgetThreadLeft, forgetUnlistedThreads, savedCopyGuard, withoutLostSince } from '../features/telegraph/sharing/savedConversations.ts'; import { wasAlreadyAccepted, isNoLongerAvailable, NO_LONGER_AVAILABLE } from '../features/telegraph/requests/alreadyAccepted.ts'; import { sendFailureFrom } from '../features/telegraph/lifecycle/readState.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 // When realtime is connected we lean on pushed events and poll only as a slow
 // safety net. When realtime is unavailable the service reports 'polling' and
@@ -75,7 +75,7 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
   const scope = useMemo(() => {
     const owner = captureObservedOwnerSnapshot({ loginOnly: true }); // a mute or a missing token ends Discovery's answers, not this page; a block comes as an event
     const state = {
-      mounted: false, generation: 0, rows: null as T | null, pending: new Set<string>(), answered: new Set<string>(),
+      mounted: false, generation: 0, rows: null as T | null, pending: new Set<string>(), answered: new Set<string>(), withdrawn: new Set<string>(),
       reading: false, polling: false, refused: false, unchecked: false, withdrawal: null as { id: string; read: Promise<void> } | null,
       current: (): boolean => state.mounted && !!owner && owner.ownerId === userId
         && owner.isCurrent() && currentSocialVersion() === social,
@@ -128,7 +128,7 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
         invalidate(n => n + 1);
       } else if (pendingId && evt.type === 'request.cancelled') {
         const id = evt.payload?.requestId;
-        if (typeof id === 'string' && id.trim()) void recheckWithdrawal(id);
+        if (typeof id === 'string' && id.trim()) void recheckWithdrawal(id); } else if (target === 'inbox' && evt.type === 'request.cancelled') { /* taken back by its sender: it goes at once, also out of a list that was asked for before */ const id = evt.payload?.requestId; if (typeof id === 'string' && id) { scope.withdrawn.add(id); setPage(p => ({ ...p })); } } else if (target === 'inbox' && evt.type === 'stream.resumed') { void catchUpInbox(scope, target, read, reload, publish);
       } else if (pendingId && evt.type === 'stream.resumed') {
         // A request has no thread sequence to replay. Catch up after a missed
         // commit even if an older status read is still in flight.
@@ -183,7 +183,7 @@ export function useIncomingMessageRequests(auto = true) {
   const respond = useCallback(async <T extends {requestId:string; status:string; threadId?:string}>(
     requestId: string, status: 'accepted' | 'declined', submit: (id:string) => Promise<MsgResult<T>>,
   ): Promise<MsgResult<T>> => {
-    if (!scope.current() || !scope.rows?.requests.some(r => r.requestId === requestId)
+    if (scope.current() && scope.withdrawn.has(requestId)) return { ...unavailableRequest, reason: NO_LONGER_AVAILABLE }; if (!scope.current() || !scope.rows?.requests.some(r => r.requestId === requestId)
         || scope.pending.has(requestId)) return unavailableRequest;
     scope.pending.add(requestId);
     try {
@@ -191,8 +191,8 @@ export function useIncomingMessageRequests(auto = true) {
       if (!scope.current()) return unavailableRequest; // a row that another read took off the list since does not make this answer untrue
       if (!res.ok || res.data?.requestId !== requestId || res.data.status !== status
         || (status === 'accepted' && (typeof res.data.threadId !== 'string' || !res.data.threadId))) {
-        const elsewhere = wasAlreadyAccepted(res); if (elsewhere) scope.answered.add(requestId); await reload();
-        return !scope.current() ? unavailableRequest : elsewhere ? { ...uncertainRequest, reason: res.reason } : uncertainRequest;
+        const elsewhere = wasAlreadyAccepted(res); if (elsewhere) scope.answered.add(requestId); if (isNoLongerAvailable(res)) scope.withdrawn.add(requestId); await reload();
+        return !scope.current() ? unavailableRequest : elsewhere ? { ...uncertainRequest, reason: res.reason } : scope.withdrawn.has(requestId) ? { ...uncertainRequest, reason: NO_LONGER_AVAILABLE } : uncertainRequest;
       }
       if (scope.rows) publish({requests: scope.rows.requests.filter(r => r.requestId !== requestId)});
       return res;
@@ -200,7 +200,7 @@ export function useIncomingMessageRequests(auto = true) {
   }, [scope, publish, reload]);
   const accept = useCallback((id: string) => respond(id, 'accepted', acceptMessageRequest), [respond]);
   const decline = useCallback((id: string) => respond(id, 'declined', declineMessageRequest), [respond]);
-  return { data: (data?.requests ?? []).map(r => scope.answered.has(r.requestId) ? { ...r, acceptedElsewhere: true } : r), loading, error, reload, accept, decline, isCurrent: scope.current };
+  return { data: (data?.requests ?? []).filter(r => !scope.withdrawn.has(r.requestId)).map(r => scope.answered.has(r.requestId) ? { ...r, acceptedElsewhere: true } : r), loading, error, reload, accept, decline, isCurrent: scope.current };
 }
 
 // ── Threads list (with inbox polling) ─────────────────────────────────────────
@@ -1030,4 +1030,17 @@ async function readHeldAgain(
     if (end) cursor = end;
   }
   scope.older = null;
+}
+
+/**
+ * After the connection was gone, the list of requests to this person is read once more: a request can have been taken back
+ * meanwhile, and that is said only once. It is a quiet read, because a "loading" would take the cards away from under a
+ * prompt that is open. A read on its way is older than the connection, so it is asked again, and so is one that failed.
+ */
+async function catchUpInbox<T>(scope: RequestPollScope<T>, target: string, read: (id: string) => Promise<MsgResult<T>>,
+  reload: () => Promise<void>, publish: (data: T | null) => void): Promise<void> {
+  if (scope.reading || !scope.rows) return reload();
+  const gen = scope.generation;
+  const result = await read(target).catch(() => uncertainRequest);
+  if (scope.current() && gen === scope.generation && result.ok && result.data) publish(result.data);
 }

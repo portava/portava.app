@@ -110,22 +110,24 @@ describe("the released app asks, and today's server answers", () => {
 });
 
 describe("the released app is refused in words it knows", () => {
-  /** [what happened first, who asks, what, the status it reads] */
+  /** [what happened first, who asks, what, the words it reads] */
   const CLOSED: Array<[string, (api: Api) => Promise<Read>, (api: Api) => Promise<Read>, string]> = [
-    ["decline after an accept", (api) => released(api, BEN).accept(), (api) => released(api, BEN).decline(), "accepted"],
-    ["cancel after an accept", (api) => released(api, BEN).accept(), (api) => released(api, ANA).cancel(), "accepted"],
-    ["accept after a decline", (api) => released(api, BEN).decline(), (api) => released(api, BEN).accept(), "declined"],
-    ["cancel after a decline", (api) => released(api, BEN).decline(), (api) => released(api, ANA).cancel(), "declined"],
-    ["accept after a cancellation", (api) => released(api, ANA).cancel(), (api) => released(api, BEN).accept(), "cancelled"],
+    ["decline after an accept", (api) => released(api, BEN).accept(), (api) => released(api, BEN).decline(), "Request is already accepted"],
+    ["cancel after an accept", (api) => released(api, BEN).accept(), (api) => released(api, ANA).cancel(), "Request is already accepted"],
+    ["accept after a decline", (api) => released(api, BEN).decline(), (api) => released(api, BEN).accept(), "Request is already declined"],
+    ["cancel after a decline", (api) => released(api, BEN).decline(), (api) => released(api, ANA).cancel(), "Request is already declined"],
+    // Not that release's words: since 2026-12-22 a recipient is not told that it was withdrawn. Its inbox shows none of them.
+    ["accept after a cancellation", (api) => released(api, ANA).cancel(), (api) => released(api, BEN).accept(), "This request is no longer available"],
+    ["decline after a cancellation", (api) => released(api, ANA).cancel(), (api) => released(api, BEN).decline(), "This request is no longer available"],
   ];
-  for (const [what, first, then, status] of CLOSED) {
+  for (const [what, first, then, message] of CLOSED) {
     it(what, async () => {
       const api = await w.api();
       assert.equal((await first(api)).ok, true);
       const before = await w.picture();
       const answer = await then(api);
       // The words the server of that release used, and nothing that release would try again by itself.
-      assert.deepEqual(answer, { ok: false, data: null, errorKind: "invalid_payload", retryable: false, message: `Request is already ${status}` });
+      assert.deepEqual(answer, { ok: false, data: null, errorKind: "invalid_payload", retryable: false, message });
       assert.equal(cancelSays(answer), "Already answered");
       const after = await w.picture();
       assert.deepEqual([after.request, after.conversations], [before.request, before.conversations]);

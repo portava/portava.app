@@ -10,3 +10,13 @@ export const ALREADY_ACCEPTED_TITLE = 'Already accepted';
 
 export const wasAlreadyAccepted = (result: { ok: boolean; reason?: string } | null | undefined): boolean =>
   result?.ok === false && result.reason === 'already_accepted';
+
+/**
+ * "No longer available": the sender took the request back (owner decision of 2026-12-22). It leaves the open list at once,
+ * and this is all that the person it was sent to is told, here and by the server. An older server never sends the reason.
+ */
+export const NO_LONGER_AVAILABLE_TITLE = 'No longer available';
+export const NO_LONGER_AVAILABLE = 'no_longer_available';
+
+export const isNoLongerAvailable = (result: { ok: boolean; reason?: string } | null | undefined): boolean =>
+  result?.ok === false && result.reason === NO_LONGER_AVAILABLE;

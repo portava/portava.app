@@ -56,13 +56,14 @@ const mockReloadRequests = jest.fn();
 const mockAcceptRequest = jest.fn();
 let mockInboxDenied = false; let mockIncomplete = false; let mockUnfinished: { acceptUnfinished?: true; acceptedElsewhere?: true } = {};
 const mockRequestCurrent = () => true;
+let mockGone = false;
 const mockThreads: { current: any[] } = { current: [] };
 // NOTE: intentional exhaustive stub — these hooks are the screen's data
 // contract and each reaches supabase + apiToken at load time.
 jest.mock('../../../../hooks/useMessaging', () => ({
   useMyThreads: () => ({ data: mockThreads.current, incomplete: mockIncomplete, loading: false, refreshing: false, error: null, reload: jest.fn(), refresh: jest.fn() }),
   useIncomingMessageRequests: () => ({
-    data: [{
+    data: mockGone ? [] : [{
       requestId: 'r1', ...mockUnfinished,
       previewText: 'hi, are you going to the market?',
       createdAt: '2026-10-01T10:00:00.000Z',
@@ -109,7 +110,8 @@ jest.mock('../../../../components/telegraph/TelegraphPrimitives', () => {
 jest.mock('../../../../components/ui/KeyboardSafeView', () => {
   const React = require('react');
   const { View } = require('react-native');
-  return { KeyboardSafeScrollView: ({ children, style }: any) => React.createElement(View, { style }, children) };
+  const Plain = ({ children, style }: any) => React.createElement(View, { style }, children);
+  return { KeyboardSafeScrollView: Plain, KeyboardSafeView: Plain };
 });
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../../services/compass', () => ({ postCompassFrontloadEvent: jest.fn().mockResolvedValue(undefined) }));
@@ -318,6 +320,84 @@ describe('a request that this person accepted on another phone', () => {
     await openRequestsAndBlock();
     expect(mockDecline).toHaveBeenCalledWith('r1');
     expect(said(alerts)).toEqual(['Block this person?']);
+  });
+});
+
+describe('a request that its sender took back', () => {
+  const report = jest.requireMock('../../../../services/reports').reportContent as jest.Mock;
+  const open = async () => { const view = await render(<TelegraphInboxScreen />); await fireEvent.press(view.getByLabelText('Requests, 1 pending request')); return view; };
+  const vanish = async (view: Awaited<ReturnType<typeof open>>) => { mockGone = true; await view.rerender(<TelegraphInboxScreen />); };
+  const said = (alerts: jest.SpyInstance) => alerts.mock.calls.map((c) => c[0]);
+  const choose = (alerts: jest.SpyInstance, title: string, button: string) => act(async () => {
+    const choice = alerts.mock.calls.find((c) => c[0] === title)?.[2]?.find((b: { text: string }) => b.text === button);
+    expect(choice).toBeDefined();
+    await choice.onPress();
+  });
+  let alerts: jest.SpyInstance;
+  beforeEach(() => {
+    mockPush.mockReset(); mockBlockUser.mockReset().mockResolvedValue({ ok: true }); report.mockReset().mockResolvedValue({ ok: true });
+    mockDecline.mockReset().mockResolvedValue({ ok: false, data: null, reason: 'no_longer_available' });
+    mockAcceptRequest.mockReset().mockResolvedValue({ ok: false, data: null, reason: 'no_longer_available' });
+    alerts = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+  afterEach(() => { mockGone = false; mockAcceptRequest.mockReset(); mockDecline.mockReset(); jest.restoreAllMocks(); });
+
+  it('leaves the open list, and nothing is said about it', async () => {
+    const view = await open();
+    await vanish(view);
+    expect(view.queryByText('Accept')).toBeNull(); expect(view.getByText('No pending requests')).toBeTruthy();
+    expect(view.queryByLabelText(/pending request/)).toBeNull();
+    expect(said(alerts)).toEqual([]);
+  });
+
+  it.each(['Accept', 'Decline'])('%s says only that it is no longer available', async (what) => {
+    const view = await open();
+    await act(async () => { fireEvent.press(view.getByText(what)); });
+    expect(alerts.mock.calls.map((c) => c.slice(0, 2))).toEqual([['No longer available', 'This message request is no longer available.']]);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('its sender can still be blocked from the prompt that was open, without another word', async () => {
+    const view = await open();
+    await act(async () => { fireEvent.press(view.getByText('Block')); });
+    await vanish(view);
+    await choose(alerts, 'Block this person?', 'Block');
+    expect(mockBlockUser).toHaveBeenCalledWith('stranger-1');
+    expect(said(alerts)).toEqual(['Block this person?']);
+  });
+
+  it('a block that fails then is still said', async () => {
+    mockBlockUser.mockResolvedValue({ ok: false, error: 'Failed to block user' });
+    const view = await open();
+    await act(async () => { fireEvent.press(view.getByText('Block')); });
+    await vanish(view);
+    await choose(alerts, 'Block this person?', 'Block');
+    expect(said(alerts)).toEqual(['Block this person?', 'Could not block']);
+  });
+
+  it('its sender can still be reported from the prompt that was open', async () => {
+    const view = await open();
+    await act(async () => { fireEvent.press(view.getByText('Report')); });
+    await vanish(view);
+    await choose(alerts, 'Report this person', 'Harassment');
+    expect(report).toHaveBeenCalledWith({ target_type: 'user', target_id: 'stranger-1', reason_code: 'harassment' });
+    expect(said(alerts)).toEqual(['Report this person', 'Report submitted']);
+  });
+
+  it('a note that is being written stays, and is sent', async () => {
+    report.mockResolvedValueOnce({ ok: false, error: undefined });
+    const view = await open();
+    await act(async () => { fireEvent.press(view.getByText('Report')); });
+    await choose(alerts, 'Report this person', 'Something else');
+    await act(async () => { fireEvent.changeText(view.getByLabelText('Tell us more (optional)'), ' He asked for money '); });
+    await vanish(view);
+    expect(view.getByLabelText('Tell us more (optional)').props.value).toBe(' He asked for money ');
+    await act(async () => { fireEvent.press(view.getByLabelText('Submit Report')); });
+    expect(view.getByLabelText('Tell us more (optional)').props.value).toBe(' He asked for money '); // it failed, so it is still there
+    await act(async () => { fireEvent.press(view.getByLabelText('Submit Report')); });
+    expect(report).toHaveBeenLastCalledWith({ target_type: 'user', target_id: 'stranger-1', reason_code: 'other', reason_detail: 'He asked for money' });
+    expect(view.queryByLabelText('Tell us more (optional)')).toBeNull();
+    expect(said(alerts)).toEqual(['Report this person', 'There was a problem', 'Report submitted']);
   });
 });
 

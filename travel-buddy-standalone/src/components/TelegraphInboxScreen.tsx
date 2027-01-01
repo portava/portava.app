@@ -1,4 +1,4 @@
-import { InboxFollowingHighlights } from '../features/telegraph/inbox/InboxFollowingHighlights.tsx'; import { ALREADY_ACCEPTED_TITLE, wasAlreadyAccepted } from '../features/telegraph/requests/alreadyAccepted.ts'; import { showAlert } from '../lib/showAlert.ts';
+import { InboxFollowingHighlights } from '../features/telegraph/inbox/InboxFollowingHighlights.tsx'; import { ALREADY_ACCEPTED_TITLE, NO_LONGER_AVAILABLE_TITLE, isNoLongerAvailable, wasAlreadyAccepted } from '../features/telegraph/requests/alreadyAccepted.ts'; import { showAlert } from '../lib/showAlert.ts';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, FlatList, Image, Pressable, StyleSheet,
@@ -739,25 +739,19 @@ function RequestCard({
   current,
   onAccept,
   onDecline,
+  onReportNote,
 }: {
   request: MessageRequest;
   current: () => boolean;
   onAccept: () => Promise<void>;
   onDecline: (afterBlock?: boolean) => Promise<void>;
+  onReportNote: (senderId: string) => void;
 }) {
   const { palette, styles: rc } = useTelegraphTheme(makeRequestStyles);
   const [accepting, setAccepting] = useState(false);
   const [declining, setDeclining] = useState(false);
   const [blocking, setBlocking] = useState(false);
-  const [showReportNote, setShowReportNote] = useState(false);
-  const [reportNote, setReportNote] = useState('');
-  const [reportSending, setReportSending] = useState(false);
   const busy = accepting || declining || blocking;
-  const guard = React.useMemo(() => ({active:false}), [request.requestId, request.sender?.id, current]);
-  React.useLayoutEffect(() => {
-    guard.active = true;
-    return () => { guard.active = false; };
-  }, [guard]);
 
   async function handleAccept() {
     setAccepting(true);
@@ -771,6 +765,7 @@ function RequestCard({
     setDeclining(false);
   }
 
+  // A prompt is about the person it names. It still counts when their request was taken back meanwhile and this card is gone.
   async function handleBlock() {
     if (!request.sender?.id) return;
     Alert.alert(
@@ -782,10 +777,10 @@ function RequestCard({
           text: 'Block',
           style: 'destructive',
           onPress: async () => {
-            if (!guard.active || !current()) return;
+            if (!current()) return;
             setBlocking(true);
             const blocked = await blockUser(request.sender!.id); // a block that failed must not look like one
-            if (!guard.active || !current()) return;
+            if (!current()) return;
             if (blocked.ok) await onDecline(true); else showAlert('Could not block', blockFailedCopy(blocked.error)); // decline only once blocked
             setBlocking(false);
           },
@@ -794,33 +789,13 @@ function RequestCard({
     );
   }
 
-  async function submitReport(reason: ReportReason, detail?: string) {
-    if (!guard.active || !current() || !request.sender?.id) return;
-    const trimmed = detail?.trim() ?? '';
-    setReportSending(true);
-    const res = await reportContent({
-      target_type: 'user',
-      target_id: request.sender.id,
-      reason_code: reason,
-      ...(trimmed ? { reason_detail: trimmed } : {}),
-    }).catch(() => ({ ok: false as const, error: undefined as string | undefined }));
-    if (!guard.active || !current()) return;
-    setReportSending(false);
-    if (res.ok) {
-      setShowReportNote(false);
-      setReportNote('');
-      showAlert('Report submitted', 'Thank you. Our team will review this request.');
-    } else {
-      showAlert('There was a problem', errorCopy(res.error, 'Could not submit report'));
-    }
-  }
-
   function handleReport() {
-    if (!request.sender?.id) return;
+    const senderId = request.sender?.id;
+    if (!senderId) return;
     Alert.alert('Report this person', 'Why are you reporting this request?', [
-      { text: 'Spam', onPress: () => void submitReport('spam') },
-      { text: 'Harassment', onPress: () => void submitReport('harassment') },
-      { text: 'Something else', onPress: () => { if (!guard.active || !current()) return; setReportNote(''); setShowReportNote(true); } },
+      { text: 'Spam', onPress: () => void reportSender(senderId, current, 'spam') },
+      { text: 'Harassment', onPress: () => void reportSender(senderId, current, 'harassment') },
+      { text: 'Something else', onPress: () => { if (current()) onReportNote(senderId); } },
       { text: 'Cancel', style: 'cancel' },
     ]);
   }
@@ -926,42 +901,6 @@ function RequestCard({
           <Text style={rc.secondaryBtnText}>Report</Text>
         </Pressable>
       </View>
-
-      {/* Optional note sheet for "Something else" reports */}
-      {showReportNote && (
-        <Modal visible animationType="slide" transparent onRequestClose={() => setShowReportNote(false)}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
-          <DraftDismiss accessible={false} style={rc.reportOverlay} onPress={() => setShowReportNote(false)} />
-          <View style={rc.reportSheet}>
-            <View style={rc.reportHandle} />
-            <Text style={rc.reportTitle} accessibilityRole="header">Report this person</Text>
-            <Text style={rc.reportSub}>Add a note so our team has more context.</Text>
-            <DraftInput
-              style={rc.reportDetailInput}
-              value={reportNote}
-              onChangeText={setReportNote}
-              placeholder="Tell us more (optional)" accessibilityLabel="Tell us more (optional)"
-              placeholderTextColor={palette.mute}
-              multiline
-              maxLength={500}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Submit Report"
-              accessibilityState={{ busy: Boolean(reportSending) }}
-              style={({ pressed }) => [rc.reportBtn, reportSending && rc.reportBtnDisabled, pressed && pressedLook]}
-              onPress={() => void submitReport('other', reportNote)}
-              disabled={reportSending}
-            >
-              {reportSending
-                ? <ActivityIndicator size="small" color={rc.reportBtnLabel.color} />
-                : <Text style={rc.reportBtnLabel}>Submit Report</Text>}
-            </Pressable>
-            <DraftDismiss accessibilityRole="button" style={rc.reportBackBtn} onPress={() => setShowReportNote(false)}>
-              <Text style={rc.reportBackLabel}>Cancel</Text>
-            </DraftDismiss>
-          </View>
-        </KeyboardSafeView></Modal>
-      )}
     </View>
   );
 }
@@ -1017,6 +956,67 @@ const makeRequestStyles = (p: TelegraphPalette) => {
   });
 };
 
+/** Reports the person of a request. `current`: the page is still the same reader's, on the same list. */
+async function reportSender(senderId: string, current: () => boolean, reason: ReportReason, detail = '', answered?: (sent: boolean) => void): Promise<void> {
+  if (!current()) return;
+  const trimmed = detail.trim();
+  const res = await reportContent({
+    target_type: 'user',
+    target_id: senderId,
+    reason_code: reason,
+    ...(trimmed ? { reason_detail: trimmed } : {}),
+  }).catch(() => ({ ok: false as const, error: undefined as string | undefined }));
+  if (!current()) return;
+  answered?.(res.ok);
+  if (res.ok) showAlert('Report submitted', 'Thank you. Our team will review this request.');
+  else showAlert('There was a problem', errorCopy(res.error, 'Could not submit report'));
+}
+
+/** The note of a "Something else" report. It belongs to the page, so that what is written stays when the request is taken back. */
+function ReportNoteSheet({ senderId, current, onClose }: { senderId: string; current: () => boolean; onClose: () => void }) {
+  const { palette, styles: rc } = useTelegraphTheme(makeRequestStyles);
+  const [note, setNote] = useState('');
+  const [sending, setSending] = useState(false);
+  async function submit() {
+    setSending(true);
+    await reportSender(senderId, current, 'other', note, (sent) => { setSending(false); if (sent) onClose(); });
+  }
+  return (
+    <Modal visible animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
+      <DraftDismiss accessible={false} style={rc.reportOverlay} onPress={onClose} />
+      <View style={rc.reportSheet}>
+        <View style={rc.reportHandle} />
+        <Text style={rc.reportTitle} accessibilityRole="header">Report this person</Text>
+        <Text style={rc.reportSub}>Add a note so our team has more context.</Text>
+        <DraftInput
+          style={rc.reportDetailInput}
+          value={note}
+          onChangeText={setNote}
+          placeholder="Tell us more (optional)" accessibilityLabel="Tell us more (optional)"
+          placeholderTextColor={palette.mute}
+          multiline
+          maxLength={500}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Submit Report"
+          accessibilityState={{ busy: Boolean(sending) }}
+          style={({ pressed }) => [rc.reportBtn, sending && rc.reportBtnDisabled, pressed && pressedLook]}
+          onPress={() => void submit()}
+          disabled={sending}
+        >
+          {sending
+            ? <ActivityIndicator size="small" color={rc.reportBtnLabel.color} />
+            : <Text style={rc.reportBtnLabel}>Submit Report</Text>}
+        </Pressable>
+        <DraftDismiss accessibilityRole="button" style={rc.reportBackBtn} onPress={onClose}>
+          <Text style={rc.reportBackLabel}>Cancel</Text>
+        </DraftDismiss>
+      </View>
+    </KeyboardSafeView></Modal>
+  );
+}
+
 // ── Requests pane ─────────────────────────────────────────────────────────────
 
 function RequestsPane({
@@ -1047,6 +1047,7 @@ function RequestsPane({
     return () => { active.current = false; };
   }, []));
   const current = useCallback(() => active.current && isCurrent(), [isCurrent]);
+  const [noteAbout, setNoteAbout] = useState<{ senderId: string; current: () => boolean } | null>(null);
   // Dedup by requestId in case the API returns duplicates
   const seen = new Set<string>();
   const uniqueRequests = loading || error ? [] : requests.filter((r) => {
@@ -1056,72 +1057,77 @@ function RequestsPane({
   });
 
   return (
-    <FlatList keyboardShouldPersistTaps="handled"
-      data={uniqueRequests}
-      keyExtractor={(item) => item.requestId}
-      style={aboveTheBar(bottomInset)} contentContainerStyle={{ paddingBottom: bottomInset }}
-      ListHeaderComponent={
-        <>
-          {listHeader}
-          <View style={rc.safetyBar}>
-            <Shield size={20} strokeWidth={2.2} color={palette.recvText} />
-            <Text style={rc.safetyText}>
-              These people aren't in your circles yet. They won't know you've seen their request until you accept.
-            </Text>
-          </View>
-        </>
-      }
-      ListEmptyComponent={
-        loading ? (
-          <View style={s.center}>
-            <ActivityIndicator accessible color={palette.recvText} accessibilityLabel="Loading requests" />
-          </View>
-        ) : error ? (
-          <View style={s.emptyWrap}>
-            <Text accessibilityRole="alert" style={s.emptyBody}>{error}</Text>
-            <Pressable accessibilityRole="button" onPress={retry} style={({ pressed }) => [s.emptyBtn, s.mainBtn, pressed && s.pressed]}>
-              <Text style={[s.emptyBtnText, s.mainBtnText]}>Retry requests</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <View style={s.emptyWrap}>
-            <Text style={s.emptyTitle}>No pending requests</Text>
-            <Text style={s.emptyBody}>
-              Message requests from people you don't know yet will appear here.
-            </Text>
-          </View>
-        )
-      }
-      renderItem={({ item }) => (
-        <RequestCard
-          request={item}
-          current={current}
-          onAccept={async () => {
-            const res = await onAccept(item.requestId);
-            if (!active.current || !isCurrent()) return;
-            if (wasAlreadyAccepted(res) || res.data?.alreadyAccepted) showAlert(ALREADY_ACCEPTED_TITLE, 'You had already accepted this request.');
-            if (!res.ok || !res.data?.threadId) {
-              if (!wasAlreadyAccepted(res)) showAlert('Acceptance not confirmed', 'Check the latest requests and conversations before trying again.');
-              return;
-            }
-            if (res.data.threadId) {
-              const name = item.sender ? primaryIdentityText({ name: item.sender.name, handle: item.sender.handle }) : 'Chat';
-              const params = new URLSearchParams({
-                title: name,
-                threadType: 'direct',
-              });
-              if (item.sender?.id) params.set('otherUserId', item.sender.id);
-              router.push(`/messages/${res.data.threadId}?${params.toString()}`);
-            }
-          }}
-          onDecline={async (afterBlock) => {
-            const res = await onDecline(item.requestId);
-            if (res.ok || !active.current || !isCurrent()) return;
-            if (wasAlreadyAccepted(res)) { if (!afterBlock) showAlert(ALREADY_ACCEPTED_TITLE, 'You had already accepted this request, so it can no longer be declined.'); } else showAlert('Decline not confirmed', 'Check the latest requests before trying again.');
-          }}
-        />
-      )}
-    />
+    <>
+      <FlatList keyboardShouldPersistTaps="handled"
+        data={uniqueRequests}
+        keyExtractor={(item) => item.requestId}
+        style={aboveTheBar(bottomInset)} contentContainerStyle={{ paddingBottom: bottomInset }}
+        ListHeaderComponent={
+          <>
+            {listHeader}
+            <View style={rc.safetyBar}>
+              <Shield size={20} strokeWidth={2.2} color={palette.recvText} />
+              <Text style={rc.safetyText}>
+                These people aren't in your circles yet. They won't know you've seen their request until you accept.
+              </Text>
+            </View>
+          </>
+        }
+        ListEmptyComponent={
+          loading ? (
+            <View style={s.center}>
+              <ActivityIndicator accessible color={palette.recvText} accessibilityLabel="Loading requests" />
+            </View>
+          ) : error ? (
+            <View style={s.emptyWrap}>
+              <Text accessibilityRole="alert" style={s.emptyBody}>{error}</Text>
+              <Pressable accessibilityRole="button" onPress={retry} style={({ pressed }) => [s.emptyBtn, s.mainBtn, pressed && s.pressed]}>
+                <Text style={[s.emptyBtnText, s.mainBtnText]}>Retry requests</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={s.emptyWrap}>
+              <Text style={s.emptyTitle}>No pending requests</Text>
+              <Text style={s.emptyBody}>
+                Message requests from people you don't know yet will appear here.
+              </Text>
+            </View>
+          )
+        }
+        renderItem={({ item }) => (
+          <RequestCard
+            request={item}
+            current={current}
+            onReportNote={(senderId) => setNoteAbout({ senderId, current })}
+            onAccept={async () => {
+              const res = await onAccept(item.requestId);
+              if (!active.current || !isCurrent()) return;
+              if (isNoLongerAvailable(res)) { showAlert(NO_LONGER_AVAILABLE_TITLE, 'This message request is no longer available.'); return; }
+              if (wasAlreadyAccepted(res) || res.data?.alreadyAccepted) showAlert(ALREADY_ACCEPTED_TITLE, 'You had already accepted this request.');
+              if (!res.ok || !res.data?.threadId) {
+                if (!wasAlreadyAccepted(res)) showAlert('Acceptance not confirmed', 'Check the latest requests and conversations before trying again.');
+                return;
+              }
+              if (res.data.threadId) {
+                const name = item.sender ? primaryIdentityText({ name: item.sender.name, handle: item.sender.handle }) : 'Chat';
+                const params = new URLSearchParams({
+                  title: name,
+                  threadType: 'direct',
+                });
+                if (item.sender?.id) params.set('otherUserId', item.sender.id);
+                router.push(`/messages/${res.data.threadId}?${params.toString()}`);
+              }
+            }}
+            onDecline={async (afterBlock) => {
+              const res = await onDecline(item.requestId);
+              if (res.ok || !active.current || !isCurrent()) return;
+              if (wasAlreadyAccepted(res)) { if (!afterBlock) showAlert(ALREADY_ACCEPTED_TITLE, 'You had already accepted this request, so it can no longer be declined.'); } else if (isNoLongerAvailable(res)) { if (!afterBlock) showAlert(NO_LONGER_AVAILABLE_TITLE, 'This message request is no longer available.'); } else showAlert('Decline not confirmed', 'Check the latest requests before trying again.');
+            }}
+          />
+        )}
+      />
+      {noteAbout?.current === current ? <ReportNoteSheet senderId={noteAbout.senderId} current={current} onClose={() => setNoteAbout(null)} /> : null}
+    </>
   );
 }
 
