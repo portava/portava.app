@@ -185,7 +185,7 @@ async function fetchBuddies(db: SupabaseClient, profile: CompassProfile, unread:
 
 async function fetchEvents(
   db: SupabaseClient,
-  profile: CompassProfile, unread: Set<string>,
+  profile: CompassProfile, unread: Set<string>, question: CompassQuestion | null = null,
 ): Promise<CompassItem[]> {
   try {
     const nowMs      = Date.now();
@@ -193,21 +193,27 @@ async function fetchEvents(
     const windowEnd  = new Date(nowMs + EVENTS_WINDOW_DAYS * 86_400_000).toISOString();
 
     // Fetch upcoming public events (city-biased when city is known)
-    const baseQuery = () =>
+    const open = () =>
       db
         .from("events")
-        .select(
+        .select((question ? "description, " : "") +
           "id, host_id, title, category, starts_at, ends_at, city, max_attendees, going_count, " +
           "visibility, state, location_lat, location_lng, location_name, cover_url, show_exact_location, tags, original_language, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max",
         )
         .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
-        .in("state", ["open", "full", "waitlist"])
-        .gte("starts_at", now)
-        .lte("starts_at", windowEnd)
-        .limit(MAX_EVENTS);
+        .in("state", ["open", "full", "waitlist"]);
+    const baseQuery = () => open().gte("starts_at", now).lte("starts_at", windowEnd).limit(MAX_EVENTS);
 
     let rawEvents: any[] = [];
-    if (profile.currentCity) {
+    if (question) {
+      // The map shows one city: an event far away is no answer, also when the city has none or is not known.
+      const city = profile.currentCity; if (!city) return [];
+      // What is on counts as well, and no event is too far ahead: "nothing there matches" has to be true.
+      const ahead = () => inCity(open().or(eventWindow(false, false, nowMs)).not("starts_at", "is", null), city);
+      const until = question.when && new Date(Math.max(...question.when.map((span) => span.to))).toISOString();
+      rawEvents = await rowsThatAnswer(question, profile, (from, to) => (until ? ahead().lt("starts_at", until) : ahead()).order("starts_at").order("id").range(from, to),
+        (event) => eventItem(event), (event) => event.host_id, (event) => [event.description], () => unread.add("events"));
+    } else if (profile.currentCity) {
       const [cityRes, globalRes] = await Promise.all([
         baseQuery().ilike("city", profile.currentCity),
         baseQuery(),
@@ -221,7 +227,7 @@ async function fetchEvents(
       rawEvents = (data as any[]) ?? [];
     }
 
-    const open = await eventsStillOpenTo(db, rawEvents, profile.userId); if (!open) throw new Error("who may open the events could not be read"); rawEvents = open; if (rawEvents.length === 0) return [];
+    const mayOpen = await eventsStillOpenTo(db, rawEvents, profile.userId); if (!mayOpen) throw new Error("who may open the events could not be read"); rawEvents = mayOpen; if (rawEvents.length === 0) return [];
 
     // Fetch viewer's following list to compute attendingFriendCount
     const { data: followRows } = await db
@@ -251,112 +257,119 @@ async function fetchEvents(
       }
     }
 
-    return rawEvents.map((event: any): CompassItem => ({
-      id:                   String(event.id),
-      type:                 "event",
-      title:                event.title ?? null,
-      category:             event.category ?? "event",
-      authorId:             event.host_id ?? undefined,
-      city:                 event.city ?? null,
-      capacity:             event.max_attendees ?? undefined,
-      currentAttendees:     event.going_count ?? undefined,
-      visibilityScope:      "public", choiceTags: event.tags ?? [], originalLanguage: event.original_language ?? null, feedback: { category: event.category ?? null, hashtags: (event.tags ?? []).map(choiceSlug) },
-      qualityScore:         6,
-      createdAt:            event.starts_at,
-      attendingFriendCount: rsvpCount.get(event.id) ?? 0,
-      data: {
-        id:         event.id,
-        title:      event.title,
-        category:   event.category,
-        startsAt:   event.starts_at, timezone: timezoneForCoords(event.location_lat, event.location_lng), // its hour is said on the clock of its place
-        endsAt:     event.ends_at,
-        city:       event.city,
-        visibility: event.visibility,
-        // REAL event location — only surface coordinates when the host has
-        // opted to show the exact location; otherwise city-level only (same
-        // privacy gate the events routes apply elsewhere in the app).
-        lat:            event.show_exact_location !== false ? (event.location_lat ?? null) : null,
-        lng:            event.show_exact_location !== false ? (event.location_lng ?? null) : null,
-        locationName:   event.location_name ?? null,
-        headerImageUrl: event.cover_url ?? null,
-      },
-    }));
+    // One that is full is on the map as well, so the answer to a question does not say that there is none.
+    return rawEvents.map((event: any) => ({ ...eventItem(event, rsvpCount.get(event.id) ?? 0), ...(question ? { capacity: undefined } : null) }));
   } catch (err) {
     logCompassSourceFailure("events", err, profile.userId); unread.add("events");
     return [];
   }
 }
 
+const eventItem = (event: any, friendsGoing = 0): CompassItem => ({
+  id:                   String(event.id),
+  type:                 "event",
+  title:                event.title ?? null,
+  category:             event.category ?? "event",
+  authorId:             event.host_id ?? undefined,
+  city:                 event.city ?? null,
+  capacity:             event.max_attendees ?? undefined,
+  currentAttendees:     event.going_count ?? undefined,
+  visibilityScope:      "public", choiceTags: event.tags ?? [], originalLanguage: event.original_language ?? null, feedback: { category: event.category ?? null, hashtags: (event.tags ?? []).map(choiceSlug) },
+  qualityScore:         6,
+  createdAt:            event.starts_at,
+  attendingFriendCount: friendsGoing,
+  data: {
+    id:         event.id,
+    title:      event.title,
+    category:   event.category,
+    startsAt:   event.starts_at, timezone: timezoneForCoords(event.location_lat, event.location_lng), // its hour is said on the clock of its place
+    endsAt:     event.ends_at,
+    city:       event.city,
+    visibility: event.visibility,
+    // REAL event location — only surface coordinates when the host has
+    // opted to show the exact location; otherwise city-level only (same
+    // privacy gate the events routes apply elsewhere in the app).
+    lat:            event.show_exact_location !== false ? (event.location_lat ?? null) : null,
+    lng:            event.show_exact_location !== false ? (event.location_lng ?? null) : null,
+    locationName:   event.location_name ?? null,
+    headerImageUrl: event.cover_url ?? null,
+  },
+});
+
 // ── Community discovery places ────────────────────────────────────────────────
 
 async function fetchPlaces(
   db: SupabaseClient,
-  profile: CompassProfile, unread: Set<string>,
+  profile: CompassProfile, unread: Set<string>, question: CompassQuestion | null = null,
 ): Promise<CompassItem[]> {
-  if (!profile.currentCity) return [];
+  const city = profile.currentCity; if (!city) return [];
   try {
-    const { data, error } = await db
+    const active = () => db
       .from("discovery_places")
       .select(
         "id, city, name, category, place_type, status, rating, created_at, submitted_by, " +
         "lat, lng, neighborhood, blurb, header_image_url, image_url",
       )
-      .ilike("city", profile.currentCity)
-      .eq("status", "active")
-      .limit(MAX_PLACES);
+      .eq("status", "active");
+    if (question) {
+      return (await rowsThatAnswer(question, profile, (from, to) => inCity(active(), city).order("id").range(from, to), placeItem, (place) => place.submitted_by, () => [],
+        () => unread.add("places"))).map(placeItem);
+    }
+    const { data, error } = await active().ilike("city", city).limit(MAX_PLACES);
     if (error) throw error;
-    return ((data as any[]) ?? []).map((place): CompassItem => ({
-      id:              `place:${place.id}`,
-      type:            "place",
-      title:           place.name ?? null,
-      category:        place.category ?? "place",
-      authorId:        place.submitted_by ?? undefined,
-      contentBody:     place.name,
-      interestTags:    [place.category].filter(Boolean),
-      city:            place.city ?? null,
-      qualityScore:    place.rating ? Math.min(10, (place.rating as number) * 2) : 5,
-      visibilityScope: "public", choiceTags: [place.place_type].filter(Boolean), feedback: { category: place.category ?? null, hashtags: [] },
-      createdAt:       place.created_at,
-      // Place-affinity boost: the raw DB UUID (not the prefixed CompassItem id)
-      // is what rank_events records as item_id for place_view events.
-      placeId:         String(place.id),
-      // Raw DB id stored in data so frontend can build the correct navigation path.
-      // lat/lng/image/description are REAL venue data from discovery_places —
-      // must be passed through so the client never has to fabricate/null them.
-      data: {
-        id:             String(place.id),
-        name:           place.name,
-        category:       place.category,
-        city:           place.city,
-        lat:            place.lat ?? null,
-        lng:            place.lng ?? null,
-        neighborhood:   place.neighborhood ?? null,
-        description:    place.blurb ?? null,
-        headerImageUrl: place.header_image_url ?? place.image_url ?? null,
-      },
-    }));
+    return ((data as any[]) ?? []).map(placeItem);
   } catch (err) {
     logCompassSourceFailure("places", err, profile.userId); unread.add("places");
     return [];
   }
 }
 
+const placeItem = (place: any): CompassItem => ({
+  id:              `place:${place.id}`,
+  type:            "place",
+  title:           place.name ?? null,
+  category:        place.category ?? "place",
+  authorId:        place.submitted_by ?? undefined,
+  contentBody:     place.name,
+  interestTags:    [place.category].filter(Boolean),
+  city:            place.city ?? null,
+  qualityScore:    place.rating ? Math.min(10, (place.rating as number) * 2) : 5,
+  visibilityScope: "public", choiceTags: [place.place_type].filter(Boolean), feedback: { category: place.category ?? null, hashtags: [] },
+  createdAt:       place.created_at,
+  // Place-affinity boost: the raw DB UUID (not the prefixed CompassItem id)
+  // is what rank_events records as item_id for place_view events.
+  placeId:         String(place.id),
+  // Raw DB id stored in data so frontend can build the correct navigation path.
+  // lat/lng/image/description are REAL venue data from discovery_places —
+  // must be passed through so the client never has to fabricate/null them.
+  data: {
+    id:             String(place.id),
+    name:           place.name,
+    category:       place.category,
+    city:           place.city,
+    lat:            place.lat ?? null,
+    lng:            place.lng ?? null,
+    neighborhood:   place.neighborhood ?? null,
+    description:    place.blurb ?? null,
+    headerImageUrl: place.header_image_url ?? place.image_url ?? null,
+  },
+});
+
 // ── Hidden gems ───────────────────────────────────────────────────────────────
 
 async function fetchHiddenGems(
   db: SupabaseClient,
-  profile: CompassProfile, unread: Set<string>, linkedPlaces: Map<string, string>,
+  profile: CompassProfile, unread: Set<string>, linkedPlaces: Map<string, string>, question: CompassQuestion | null = null,
 ): Promise<CompassItem[]> {
-  if (!profile.currentCity) return [];
+  const city = profile.currentCity; if (!city) return [];
   try {
-    const { data, error } = await db
+    const shown = () => db
       .from("hidden_gems")
       // sensitivity_level and status are SELECTed, not merely filtered on,
       // because the in-memory re-check below is the gate and it cannot judge a
       // column it was not given. submitted_by is already here for authorId and
       // doubles as the predicate's owner bypass.
-      .select("id, name, description, city, country, submitted_by, category, created_at, status, sensitivity_level, visibility, moderation_status, vibe_tags, price_range, canonical_place_id").or(gemVisibleFilter(profile.userId))
-      .ilike("city", profile.currentCity)
+      .select("id, name, description, city, country, submitted_by, category, created_at, status, sensitivity_level, visibility, moderation_status, vibe_tags, price_range, canonical_place_id" + (question ? ", neighborhood, latitude, longitude, approx_latitude, approx_longitude" : "")).or(gemVisibleFilter(profile.userId))
       // `hidden_gem_status` is an ENUM: pending | active | hidden | merged.
       // "approved" is NOT a label, and Postgres rejects an unknown enum literal
       // outright (22P02) rather than matching nothing — so this read once failed
@@ -372,8 +385,12 @@ async function fetchHiddenGems(
       // named, by id, to every user in its city. Four of the five
       // sensitivity levels exist precisely to prevent that.
       .eq("sensitivity_level", "public")
-      .order("created_at", { ascending: false })
-      .limit(MAX_HIDDEN_GEMS);
+      .order("created_at", { ascending: false });
+    const itemOf = (gem: any) => gemItem(gem, question ? profile.userId : null);
+    const { data, error } = question
+      ? { data: await rowsThatAnswer(question, profile, (from, to) => inCity(shown(), city).order("id").range(from, to), itemOf, (gem) => gem.submitted_by,
+        (gem) => [gem.description, gem.neighborhood], () => unread.add("hidden_gems")), error: null }
+      : await shown().ilike("city", city).limit(MAX_HIDDEN_GEMS);
 
     // supabase-js RESOLVES on a PostgREST error, so `{ data }` alone made "no
     // gems in this city" and "the read failed" the same empty array —
@@ -392,30 +409,64 @@ async function fetchHiddenGems(
       // surfaces give exactly one answer, which is what that module's header
       // already claimed and this call is what makes true.
       .filter((gem) => mayDiscloseGemIdentity(gem as any, profile.userId ?? null))
-      .map((gem): CompassItem => ({
-      id:              `gem:${gem.id}`,
-      type:            "hidden_gem",
-      title:           gem.name ?? null,
-      category:        gem.category ?? "hidden_gem",
-      authorId:        gem.submitted_by ?? undefined,
-      contentBody:     gem.name,
-      interestTags:    [gem.category].filter(Boolean),
-      city:            gem.city ?? null,
-      country:         gem.country ?? null,
-      qualityScore:    7,
-      visibilityScope: "public", choiceTags: gem.vibe_tags ?? [], budgetStyle: budgetStyleOf(gem.price_range), feedback: { category: gem.category ?? null, hashtags: (gem.vibe_tags ?? []).map(choiceSlug) },
-      createdAt:       gem.created_at,
-      // Place-affinity boost: the raw DB UUID drives the ×1.15 boost when the
-      // viewer has recently viewed this gem's place page.
-      placeId:         String(gem.id),
-      // Raw DB id stored in data so frontend routes to /gems/:id correctly
-      data: { id: String(gem.id), name: gem.name, category: gem.category, city: gem.city, country: gem.country },
-    }));
+      .map(itemOf);
   } catch (err) {
     logCompassSourceFailure("hidden_gems", err, profile.userId); unread.add("hidden_gems");
     return [];
   }
 }
+
+/** `mapViewer`: for the map, which shows a public gem to everybody where it is. Every other list names the gem without its place. */
+const gemItem = (gem: any, mapViewer: string | null = null): CompassItem => ({
+  id:              `gem:${gem.id}`,
+  type:            "hidden_gem",
+  title:           gem.name ?? null,
+  category:        gem.category ?? "hidden_gem",
+  authorId:        gem.submitted_by ?? undefined,
+  contentBody:     gem.name,
+  interestTags:    [gem.category].filter(Boolean),
+  city:            gem.city ?? null,
+  country:         gem.country ?? null,
+  qualityScore:    7,
+  visibilityScope: "public", choiceTags: gem.vibe_tags ?? [], budgetStyle: budgetStyleOf(gem.price_range), feedback: { category: gem.category ?? null, hashtags: (gem.vibe_tags ?? []).map(choiceSlug) },
+  createdAt:       gem.created_at,
+  // Place-affinity boost: the raw DB UUID drives the ×1.15 boost when the
+  // viewer has recently viewed this gem's place page.
+  placeId:         String(gem.id),
+  // Raw DB id stored in data so frontend routes to /gems/:id correctly
+  data: { id: String(gem.id), name: gem.name, category: gem.category, city: gem.city, country: gem.country, ...(mapViewer ? gemPointFor(gem, mapViewer) : null) },
+});
+
+// ── For a question on the map ─────────────────────────────────────────────────
+
+const MOST_ANSWERS = 60, ROWS_AT_A_TIME = 500, MOST_ROWS_READ = 2_000;
+/** More than are ranked: of these, the ones of closed accounts and the places that a moderator holds are still taken out. */
+const MOST_HANDED_ON = 2 * MOST_ANSWERS;
+
+const blockedFor = (profile: CompassProfile) => new Set([...profile.blockedUserIds, ...profile.blockerUserIds, ...profile.mutedUserIds]);
+
+/**
+ * The rows of one source that could answer, the clearest first. All rows of the city are looked at: the limits above take
+ * whichever rows come first, and "ramen" is seldom among those. When there are more rows than may be read and none of them
+ * answers, `notAll` is told, for "there is nothing" would not be known. `more`: what is looked at and not served.
+ */
+async function rowsThatAnswer(
+  question: CompassQuestion, profile: CompassProfile, read: (from: number, to: number) => PromiseLike<{ data: unknown; error: any }>, itemOf: (row: any) => CompassItem,
+  ownerOf: (row: any) => string | null, more: (row: any) => readonly unknown[], notAll: () => void,
+): Promise<any[]> {
+  const blocked = blockedFor(profile), found: Found<{ id: unknown }>[] = [];
+  const { error, cut } = await readUntilEnough<{ id: unknown }>(read, async (rows) => {
+    const answers = findAnswers(question, rows.filter((row) => !blocked.has(ownerOf(row) ?? "")), itemOf, more);
+    found.push(...answers);
+    return answers.map(({ row }) => row);
+  }, { enough: MOST_ROWS_READ, window: ROWS_AT_A_TIME, most: MOST_ROWS_READ });
+  if (error) throw error;
+  if (cut && found.length === 0) notAll();
+  return clearestFirst(found, MOST_HANDED_ON);
+}
+
+/** As many of each kind as are ranked. They come in the order of `rowsThatAnswer`, so the least clear ones are left out. */
+const mostOfEachKind = (items: CompassItem[]): CompassItem[] => mostOf(items, MOST_ANSWERS, (item) => `${item.type} ${hasPlace(item)}`);
 
 // ── Public entry point ────────────────────────────────────────────────────────
 
@@ -427,14 +478,15 @@ async function fetchHiddenGems(
 export async function hydrateCompassItems(
   db: SupabaseClient,
   profile: CompassProfile, unread: Set<string> = new Set(), withBuddies = true, // false: the viewer switched them off, so they are not read and cannot be missing
+  /** Asked on the map: only what answers it, and no posts or Buddies, which have no place there. */ question: CompassQuestion | null = null,
 ): Promise<CompassItem[]> {
   const linkedPlaces = new Map<string, string>(); // of the gems, never served
   const [posts, buddies, places, events, hiddenGems] = await Promise.allSettled([
-    fetchPosts(db, profile, unread),
-    withBuddies ? fetchBuddies(db, profile, unread) : [],
-    fetchPlaces(db, profile, unread),
-    fetchEvents(db, profile, unread),
-    fetchHiddenGems(db, profile, unread, linkedPlaces),
+    question ? [] : fetchPosts(db, profile, unread),
+    withBuddies && !question ? fetchBuddies(db, profile, unread) : [],
+    !question || asksFor(question, "place") ? fetchPlaces(db, profile, unread, question) : [],
+    !question || asksFor(question, "event") ? fetchEvents(db, profile, unread, question) : [],
+    !question || asksFor(question, "hidden_gem") ? fetchHiddenGems(db, profile, unread, linkedPlaces, question) : [],
   ]);
 
   // Each fetch* already catches its own errors internally, so these branches
@@ -459,7 +511,7 @@ export async function hydrateCompassItems(
   ];
 
   // Exclude blocked users
-  const blockedSet = new Set([...profile.blockedUserIds, ...profile.blockerUserIds, ...profile.mutedUserIds]);
+  const blockedSet = blockedFor(profile);
   const standing = await inGoodStanding(db, profile.userId, allItems.filter(
     (item) => !item.authorId || !blockedSet.has(item.authorId),
   ), (item) => ({
@@ -467,15 +519,17 @@ export async function hydrateCompassItems(
     communityPlaceId: item.type === "place" ? String(item.placeId) : undefined,
   }));
   for (const source of standing.unread) unread.add(source);
-  return onlySuggestable(db, profile.userId, standing.rows, (item) => ({ type: item.type, personId: item.authorId }), () => unread.add("choices_of_others"));
+  const offered = await onlySuggestable(db, profile.userId, standing.rows, (item) => ({ type: item.type, personId: item.authorId }), () => unread.add("choices_of_others"));
+  return question ? mostOfEachKind(offered) : offered;
 }
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
 import { postPlaceMark, postPlaceWithheldFrom, postRowForViewer, postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js"; import { onlySuggestable, withoutLift, type About } from "../lib/chosenVisibility.js";
 // `feedback` on every item: what POST /compass/feedback expects back as `category` and `hashtag`.
 import { choiceSlug } from "../lib/compassChoices.js"; import { isLiveOffer, withoutStoppedOffers } from "../lib/buddyOfferAudience.js";
-import { budgetStyleOf, writtenHashtags } from "../lib/recommendationChoices.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
+import { budgetStyleOf, readUntilEnough, writtenHashtags } from "../lib/recommendationChoices.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 import { fetchCompassFlags } from "./flags.js"; import { heldBackByOperator, type NamedPlace } from "./CompassLaunchRegions.js"; import { inGoodStanding, type Standing } from "./CompassItemStanding.js";
+import { gemPointFor } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { asksFor, type CompassQuestion } from "./CompassQuestion.js"; import { clearestFirst, findAnswers, hasPlace, mostOf, type Found } from "./CompassQuestionMatch.js"; import { inCity } from "./CompassQuestionCity.js"; import { eventIsOver, eventWindow } from "../lib/eventListWindow.js";
 import { livePageStillStands } from "../lib/liveClaimRead.js"; import { attendedEvent, isGovernedBySafeReturn, offeredDuring, readSafetyAttention, type Attended, type SafetyAttentionReading } from "./CompassSafetyAttention.js";
 
 /**
@@ -500,7 +554,7 @@ export async function currentCompassSources(
     posts: () => db.from("posts").select(POST_COLUMNS + ",has_video"),
     events: () => db.from("events").select("id,host_id,state,visibility,starts_at,ends_at,title,description,category,city,show_exact_location,location_lat,location_lng,location_name,cover_url,circle_id,trip_id,verified_only,trust_score_min,age_min,age_max"),
     discovery_places: () => db.from("discovery_places").select("id,submitted_by,status,name,city,category,lat,lng,neighborhood,blurb,header_image_url,image_url"),
-    hidden_gems: () => db.from("hidden_gems").select("id,submitted_by,status,sensitivity_level,visibility,moderation_status,name,city,canonical_place_id"),
+    hidden_gems: () => db.from("hidden_gems").select("id,submitted_by,status,sensitivity_level,visibility,moderation_status,name,city,canonical_place_id,latitude,longitude,approx_latitude,approx_longitude"),
     rent_buddy_profiles: () => db.from("rent_buddy_profiles").select("user_id,status,admin_status,risk_hold,verified,city"),
     buddy_profiles: () => db.from("buddy_profiles").select("user_id,status,verified,display_name,tagline,city,average_rating"),
     notifications: () => db.from("notifications").select("id,user_id,read_at,body,event_type"),
@@ -515,8 +569,8 @@ export async function currentCompassSources(
     checks.set(table,batch);
   }
   const published = (row: Row) => row.visibility === "public" && row.status === "active" && isPostPublished(row);
-  const upcoming = (row: Row) => row.visibility === "public" && ["open","full","waitlist"].includes(row.state) &&
-    Date.parse(row.starts_at) > Date.now();
+  const stillOpen = (row: Row) => row.visibility === "public" && ["open","full","waitlist"].includes(row.state);
+  const upcoming = (row: Row) => stillOpen(row) && Date.parse(row.starts_at) > Date.now();
   const suggested: About[] = [], lifted: About[] = [], ranked: Array<NamedPlace & Attended> = [], standing: Standing[] = [], ahead: Attended[] = []; let reading = safeReturn;
   const mayStay = async (rows: Attended[]) => !rows.some(isGovernedBySafeReturn) || ((reading ??= await readSafetyAttention(db, viewer)).consulted && offeredDuring(reading, rows, (row) => row).length === rows.length);
   let liveReadAt: string | undefined; function checkPage(value: Row) { liveReadAt ??= value.liveReadAt ?? value.pipelineMeta?.liveConstraints?.readAt;
@@ -533,7 +587,7 @@ export async function currentCompassSources(
             (!item.placeId || (r.canonical_place_id === item.placeId && !postPlaceWithheldFrom(r,viewer))) && !(item.city && postTownWithheldFrom(r,viewer)));
           break;
         case "event":
-          add("events", item.id, r => upcoming(r) && author(r.host_id) && r.title === data.title &&
+          add("events", item.id, r => (value.withWhatIsOn ? stillOpen(r) && !eventIsOver(r as { ends_at: string | null }) : upcoming(r)) && author(r.host_id) && r.title === data.title &&
             r.starts_at === data.startsAt && r.ends_at === data.endsAt && r.city === data.city &&
             (r.location_name ?? null) === data.locationName && (r.cover_url ?? null) === data.headerImageUrl &&
             (r.show_exact_location === false ? null : r.location_lat ?? null) === data.lat &&
@@ -549,7 +603,7 @@ export async function currentCompassSources(
           break;
         case "hidden_gem":
           add("hidden_gems", data.id, r => r.status === "active" && r.sensitivity_level === "public" &&
-            author(r.submitted_by) && mayDiscloseGemIdentity(r as any,viewer) && r.name === data.name && r.city === data.city &&
+            author(r.submitted_by) && mayDiscloseGemIdentity(r as any,viewer) && r.name === data.name && r.city === data.city && (data.lat === undefined || isGemPoint(r, viewer, data)) &&
             !!standing.push({ type: item.type, ownerId: r.submitted_by, linkedPlaceId: r.canonical_place_id }));
           break;
         default: throw new Error("Unknown Compass source");
@@ -610,4 +664,10 @@ export async function currentCompassSources(
     ]);
     return kept.length === suggested.length && unlifted.size === 0 && offered.rows.length === standing.length;
   } catch { return false; }
+}
+
+/** Is a gem still where the map was told? It can have been moved, or its place hidden, since. */
+function isGemPoint(row: Record<string, any>, viewer: string, told: { lat?: unknown; lng?: unknown }): boolean {
+  const point = gemPointFor(row, viewer);
+  return point?.lat === told.lat && point?.lng === told.lng;
 }

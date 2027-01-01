@@ -101,7 +101,7 @@ import {
   isPlaceIntelCacheSafe,
 } from '../features/map/projection/clientProjection.ts';
 import { coarsenForFriend, isMapVisibleEvent, isMapVisibleTrip } from './mapEntityFilters.ts';
-import { mapCache } from '../features/map/cache/mapCache.ts';
+import { mapCache } from '../features/map/cache/mapCache.ts'; import { storedMapForgotten } from '../services/forgetStoredMap.ts';
 import type { Staleness } from '../features/map/cache/mapCache.ts'; import { recordScreen } from '../lib/perf/deviceTiming.ts';
 import { advanceStage, type LoadingStage } from '../features/map/cache/loadingStrategy.ts';
 import { choicesSent, fromMapObject, hiddenNow, hiddenSince, isHiddenCard, NOTHING_HIDDEN, savedChoices, useHiddenChoices, type HiddenSets } from '../services/hiddenChoices.ts';
@@ -750,7 +750,7 @@ export function useMapEntities(opts: {
     // privacy boundary should not depend on a dependency array staying
     // correct — so it is checked directly.
     const requestAccountId = userId;
-    /** This fetch is still the newest one, for the same account AND access: the screen remounts on an access change, but a late reply would still be written to the device. */ const requestScope = currentDiscoveryScope();
+    /** This fetch is still the newest one, for the same account AND access: the screen remounts on an access change, but a late reply would still be written to the device. */ const requestScope = currentDiscoveryScope(), forgotten = storedMapForgotten();
     const current = () => seq === seqRef.current && requestAccountId === accountIdRef.current && isCurrentDiscoveryScope(requestScope);
 
     if (!hasLoaded.current) setLoading(true);
@@ -884,7 +884,7 @@ export function useMapEntities(opts: {
       // 'mixed' is unreachable now that the gateway serves every layer this
       // hook can show: when it answers, no per-layer fetcher runs at all.
       setSource(usedGateway ? 'gateway' : 'legacy');
-      setUnreadLayers(unread); setPlacesUnread(places && usedGateway && !gatewaySources.includes(GATEWAY_SOURCE_FOR_OPTIONAL_LAYER.relevant_places));
+      const placesDoubted = places && usedGateway && !gatewaySources.includes(GATEWAY_SOURCE_FOR_OPTIONAL_LAYER.relevant_places); setUnreadLayers(unread); setPlacesUnread(placesDoubted);
       setLiveEnrichment(enrichment);
       setError(null);
       hasLoaded.current = true;
@@ -918,7 +918,7 @@ export function useMapEntities(opts: {
       // A null scope means no account is resolved. Writing anyway — under any
       // shared fallback key — is what this change exists to prevent, so the
       // write is simply skipped.
-      const cacheable = merged.filter(isPlaceIntelCacheSafe);
+      const cacheable = merged.filter((o) => isPlaceIntelCacheSafe(o) && !(placesDoubted && o.kind === 'place')); // such places can hold one that was sent away
       if (cacheScope !== null && userId) {
         const answered = enabledLayers.filter(layer => isAccessLayer(layer) && (usedGateway
           ? !unread.includes(layer)
@@ -931,7 +931,7 @@ export function useMapEntities(opts: {
       const accessLayersAnswered = usedGateway
         ? enabledLayers.some((l) => isAccessLayer(l) && !unread.includes(l))
         : settled.some((r) => isAccessLayer(r.layer) && r.objects !== null);
-      if (cacheScope !== null && cacheable.length > 0) {
+      if (cacheScope !== null && cacheable.length > 0 && forgotten === storedMapForgotten()) {
         void mapCache.write('place_intel', cacheScope, cacheable).catch(() => {});
       } else if (cacheScope !== null && accessLayersAnswered && !cutShort) {
         // "Nothing here any more" is an answer too: without this, the last item

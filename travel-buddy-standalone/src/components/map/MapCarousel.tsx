@@ -51,7 +51,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { router } from 'expo-router';
 import {
-  CalendarDays,
+  CalendarDays, Compass,
   ChevronDown, ChevronUp,
   Users,
   MapPin,
@@ -937,7 +937,7 @@ interface MapCarouselProps {
    * flag `compass_option_selected` and `recommendation_accepted` are not
    * sourceable honestly, so they are simply not emitted.
    */
-  compassResults?: boolean;
+  compassResults?: boolean; /** Compass was asked and found nothing to show: what the card says, and the way back to the map. */ noAnswer?: NoAnswer;
   style?: any;
 }
 
@@ -956,7 +956,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
       placesEmpty,
       onPlacesRetry,
       onBeforeNavigate,
-      compassResults,
+      compassResults, noAnswer,
       style,
     },
     ref,
@@ -1139,7 +1139,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
     // Card-area content — same as before; empty/loading/error handled here.
     // Visible only when detent > collapsed (overflow:hidden clips the card area).
     const renderCardArea = () => {
-      if (entities.length === 0) {
+      if (entities.length === 0) { if (noAnswer) return <NoAnswerCard {...noAnswer} />;
         if (passportLoading) return <LoadingCard title="Loading your stamps…" body="Fetching your passport map, hang tight." />;
         if (passportError)   return <PassportErrorCard onRetry={onPassportRetry} />;
         if (placesLoading)   return <LoadingCard title="Loading places…" body="Finding places nearby, hang tight." />;
@@ -1311,3 +1311,16 @@ const cs = StyleSheet.create({
   fullDetailLabel: { width: 118, fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary },
   fullDetailValue: { flex: 1, fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
 });
+
+interface NoAnswer { title: string; body: string; onBack: () => void }
+
+function NoAnswerCard({ title, body, onBack }: NoAnswer) {
+  return (
+    <View style={[cs.card, cs.messageCard]} accessibilityRole="text">
+      <MessageSign icon={Compass} />
+      <Text style={cs.messageTitle}>{title}</Text>
+      <Text style={cs.messageBody}>{body}</Text>
+      <View style={cs.messageButtons}><MessageButton onPress={onBack} label="Back to the map" /></View>
+    </View>
+  );
+}

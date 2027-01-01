@@ -48,7 +48,7 @@ import { getServiceClient } from "../lib/supabase.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
 import { fetchBlockedSet } from "../lib/blocks.js";
-import { loadNearbyEvents } from "./mapSearch.js"; import { mapSuggestionsFor } from "../lib/mapSuggestions.js";
+import { loadNearbyEvents } from "./mapSearch.js"; import { mapSuggestionsFor, type MapSuggestions } from "../lib/mapSuggestions.js";
 import { applyProtection, type ProtectedZone } from "../lib/protectedLocations.js";
 import { aggregateForViewport, bboxContains, type BBox } from "../lib/mapAggregation.js";
 import { deriveGroupKey, type GroupIdentity } from "../lib/intelGroupKey.js";
@@ -365,7 +365,7 @@ interface HistoryRead {
  * `available: false` — the honest "we could not read history", distinct from
  * "there is no history yet" (rows: []).
  */
-async function readHistory(sc: any, bbox: BBox, target: TemporalTarget): Promise<HistoryRead> {
+async function readHistory(sc: any, bbox: BBox, target: TemporalTarget, only: MapSuggestions): Promise<HistoryRead> {
   const placesById = new Map<string, HistoricalPlaceGeometry>();
 
   // A geometry lookup for the history JOIN, not a place layer: these rows never
@@ -373,7 +373,7 @@ async function readHistory(sc: any, bbox: BBox, target: TemporalTarget): Promise
   // still pass through §24 protection and §31 aggregation below.
   const { data: placeRows, error: placeErr } = await sc
     .from("places")
-    .select("id, name, latitude, longitude")
+    .select("id, name, latitude, longitude, primary_category")
     .eq("status", "active")
     .is("merged_into_place_id", null)
     .gte("latitude", bbox.south)
@@ -382,8 +382,8 @@ async function readHistory(sc: any, bbox: BBox, target: TemporalTarget): Promise
     .lte("longitude", bbox.east)
     .limit(MAX_HISTORY_PLACES);
   if (placeErr || !Array.isArray(placeRows)) return { rows: null, placesById };
-
-  for (const p of placeRows as any[]) {
+  // What they sent away is not in the past view either. Where it could not be read, the route does not claim the past as read.
+  for (const p of await only.notSentAway(placeRows as any[])) {
     const lat = Number(p.latitude);
     const lng = Number(p.longitude);
     if (Number.isFinite(lat) && Number.isFinite(lng)) {
@@ -559,12 +559,12 @@ router.get(
     }
 
     if (target.mode === "historical" && wantKind("place")) {
-      const read = await readHistory(sc, bbox, target).catch(
+      const only = mapSuggestionsFor(sc, user.id, req.query); const read = await only.then((theirs) => readHistory(sc, bbox, target, theirs)).catch(
         (): HistoryRead => ({ rows: null, placesById: new Map() }),
       );
       const history = projectHistory(read.rows, read.placesById, target);
       for (const o of history.objects) collected.push(o);
-      if (history.available) sources.push("history");
+      if (history.available && (await (await only).dismissalsRead())) sources.push("history");
       historyReport = { available: history.available, covering: history.covering };
     }
 

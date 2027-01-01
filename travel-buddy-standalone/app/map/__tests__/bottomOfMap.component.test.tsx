@@ -163,10 +163,10 @@ it('the card begins above the bar, as tall as the bar really is', async () => {
 it('below the open cards the bar is only its field; with the cards pulled down everything is there', async () => {
   await open();
   expect(screen.queryByText('What do you want right now?')).toBeNull();
-  expect(screen.queryByText('Find a Buddy')).toBeNull();
+  expect(screen.queryByText('Somewhere to eat')).toBeNull();
   await fireEvent.press(screen.getByText('Nearby'));
   expect(screen.getByText('What do you want right now?')).toBeTruthy();
-  expect(screen.getByText('Find a Buddy')).toBeTruthy();
+  expect(screen.getByText('Somewhere to eat')).toBeTruthy();
 });
 
 it('while somebody asks, the card is out of the way and the keyboard does not count as the bar', async () => {
@@ -174,7 +174,7 @@ it('while somebody asks, the card is out of the way and the keyboard does not co
   await measured(90);
   await fireEvent(screen.getByPlaceholderText('Ask Compass…'), 'focus');
   expect(styleOf(card())).toMatchObject({ opacity: 0, pointerEvents: 'none' });
-  expect(screen.getByText('Find a Buddy')).toBeTruthy();
+  expect(screen.getByText('Somewhere to eat')).toBeTruthy();
   await measured(480);
   await fireEvent(screen.getByPlaceholderText('Ask Compass…'), 'blur');
   expect(styleOf(card()).bottom).toBe(98);
@@ -186,9 +186,13 @@ it('an answer opens the cards it stands on', async () => {
   await open();
   await fireEvent.press(screen.getByText('Nearby'));
   expect(screen.getByText('What do you want right now?')).toBeTruthy(); // closed
-  await fireEvent.press(screen.getByText('Find a Buddy'));
-  await waitFor(() => expect(screen.getByText(/Showing:/)).toBeTruthy());
+  await fireEvent.press(screen.getByText('Somewhere to eat'));
+  await waitFor(() => expect(screen.getByText(/Nothing found:/)).toBeTruthy());
   expect(screen.queryByText('What do you want right now?')).toBeNull(); // open
+  expect(screen.getByText('Nothing found')).toBeTruthy();
+  expect(screen.queryByText('No results nearby')).toBeNull(); // no filter is to blame
+  await fireEvent.press(screen.getByText('Back to the map'));
+  expect(screen.queryByText(/Nothing found/)).toBeNull();
 });
 
 it('VoiceOver can close the cards too', async () => {

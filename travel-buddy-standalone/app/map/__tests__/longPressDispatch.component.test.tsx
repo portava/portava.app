@@ -736,6 +736,25 @@ describe('§25 long-press — on a result of Compass', () => {
   });
 });
 
+describe('"Show me something else"', () => {
+  afterEach(() => { mockBarOn = false; });
+
+  it('makes the next results the picks, and the first ones are plain results again', async () => {
+    mockBarOn = true;
+    await render(<FullScreenMapScreen />);
+    const bar = (jest.requireMock('../../../src/components/map/AskCompassBar') as { __holder: { onResults: (e: unknown[], q: string, answer: object) => void } }).__holder;
+    const found = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id, i) => ({ ...EVENT, id, title: id, geometry: point(14.5, 121.9 + i) }));
+    await act(async () => { bar.onResults(mapObjectsToEntities(found), 'music', { kinds: [], neverOnMap: [], city: 'Manila', cityNamed: false, unknownPlace: null, onlyUnknownWords: false, mayChooseCity: true, everyWord: true, withoutPlace: 0 }); });
+    const isPick = async (lng: number) => {
+      await act(async () => { mapMock().__holder.onLongPressMap!({ lat: 14.5, lng, screenX: 180, screenY: 402 }); });
+      return ((menuMock().__holder.target as { object: MapObject }).object.payload as { compassPick?: boolean } | undefined)?.compassPick === true;
+    };
+    expect([await isPick(121.9), await isPick(126.9)]).toEqual([true, false]);
+    await fireEvent.press(screen.getByText('Show me something else'));
+    expect([await isPick(121.9), await isPick(126.9)]).toEqual([false, true]);
+  });
+});
+
 describe('§25 long-press — beside a bubble of Buddies', () => {
   afterEach(() => { mockObjects = [EVENT]; mockEntities = mapObjectsToEntities(mockObjects); });
 

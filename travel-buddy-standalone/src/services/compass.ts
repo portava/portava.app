@@ -1048,13 +1048,13 @@ export interface CompassRecommendationsResponse {
   recommendations: CompassRecommendation[];
   surface: string;
   /** Present only on the trip surface. */
-  attention?: CompassBriefAttention;
+  attention?: CompassBriefAttention; /** What the server understood of a question for the map, see readCompassAnswer. */ question?: unknown; /** What could not be read: the list then lacks something. */ unreadSources?: string[];
 }
 
 export async function fetchCompassRecommendations(params: {
   surface?:   string;
   q?:         string;
-  city?:      string;
+  city?:      string; /** The map shows a place without a known city: not the home city then. */ cityUnknown?: boolean;
   limit?:     number;
   startDate?: string;
   endDate?:   string;
@@ -1076,7 +1076,7 @@ export async function fetchCompassRecommendations(params: {
     const qs = new URLSearchParams();
     if (params.surface)   qs.set('surface', params.surface);
     if (params.q)         qs.set('q', params.q);
-    if (params.city)      qs.set('city', params.city);
+    if (params.city)      qs.set('city', params.city); else if (params.cityUnknown) qs.set('cityUnknown', '1');
     if (params.limit != null) qs.set('limit', String(params.limit));
     if (params.startDate) qs.set('startDate', params.startDate);
     if (params.endDate)   qs.set('endDate', params.endDate);

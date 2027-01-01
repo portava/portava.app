@@ -838,7 +838,7 @@ router.get(
             collected.push(obj);
           }
           placesReport.report = { rows: read.rows.length, projected, truncated: read.truncated };
-          if (await whole()) sources.push("places");
+          if ((await whole()) && (await (await suggestions()).dismissalsRead())) sources.push("places");
         })(),
       );
     }
