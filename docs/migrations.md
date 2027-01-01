@@ -8322,7 +8322,8 @@ again be told that they are going to a meetup that is being cancelled. Where the
 item again keeps everybody else from adding the same thing. When two members have added the same thing meanwhile, the
 earlier index cannot be built. Nobody's item is removed for that: the index of 4480 stays, and a warning says how many
 there are. Nothing then keeps what the whole trip sees from being added twice at the same moment. It refuses when a
-function is not the text of 4480 any more. 4480 can be applied again in either case.
+function is not the text of 4480 any more. 4480 can be applied again in either case. **Undo 4500 first.** 4500 changes the
+index and the trigger of 4480, not its functions, so this script does not notice it and would take a part of 4500 away.
 
 **Proofs.** `src/test/db/eventMeetupDecisions.db.test.ts` runs with and without the file, and covers the file itself.
 
