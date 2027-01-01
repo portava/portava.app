@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { evidenceFile } from './evidence-rows.mjs';
 import { followupControls } from './verifier-evidence.mjs';
-import { proposePlan } from './propose-plan.mjs';
+import { proposePlan, recordedRollback } from './propose-plan.mjs';
 import { through4496, approvedPlan, localCandidate, verifyLocalCandidate, with4485, before4485, combinedPlan, verifyReleasePlan, earlierQualification, qualificationPlan, reconciledPlan, through4475, through4484, recordedPlan, verifyQualificationPlan } from './verify-release-plan.mjs';
 
 const additions4501 = ['4486', '4487', '4488', '4490', '4497', '4498', '4499', '4500', '4501'];
@@ -17,7 +17,8 @@ function fixture(server = '17.0', plan = qualificationPlan) {
     plan === through4475 ? 'rollback-through-4475.csv' :
     plan === through4484 ? 'rollback-through-4484.csv' :
     plan === before4485 ? 'rollback-approved-143.csv' :
-    plan === with4485 ? 'rollback-approved-144.csv' : 'rollback.csv';
+    plan === with4485 ? 'rollback-approved-144.csv' :
+    plan === through4496 ? 'rollback-through-4496.csv' : 'rollback.csv';
   const path = new URL('evidence/' + evidenceFile('rollback.csv', server).replace('rollback.csv', filename), import.meta.url);
   const steps = readFileSync(path, 'utf8').trimEnd().split('\n').slice(1).map(line => {
     const [, file, rollback, outcome, left, retained, drops] = line.split(',');
@@ -129,7 +130,8 @@ test('the qualification covers every release file from 4407 on, after the files 
   assert.deepEqual(candidate, [...candidate].sort());
   const proposed = readFileSync(new URL('dec27-plan-proposal.csv', import.meta.url), 'utf8').trimEnd().split('\n').slice(1).map(line => line.split(',')[2]);
   assert.deepEqual(current.slice(0, proposed.length), proposed);
-  assert.deepEqual(proposePlan(current).trimEnd().split('\n').map(row => row.slice(row.indexOf(',') + 1)),
+  const reversals = [recordedRollback('rollback-through-4496.csv'), recordedRollback('pg17/rollback-through-4496.csv')];
+  assert.deepEqual(proposePlan(current, ...reversals).trimEnd().split('\n').map(row => row.slice(row.indexOf(',') + 1)),
     through4496.trimEnd().split('\n'));
 });
 
@@ -306,5 +308,13 @@ test('all nine additional files are checked on both engines and included in the 
       assert.throws(() => verifyQualificationPlan(run, rollback), new RegExp(number));
       step.receiptKept = false;
     }
+  }
+});
+
+// The replay compares with rollback.csv. It once stayed at 151 files after the list had moved to 160, and only a full replay showed it.
+test('the current reversal records are those of the pinned list on both engines', () => {
+  for (const folder of ['', 'pg17/']) {
+    const read = name => readFileSync(new URL('evidence/' + folder + name, import.meta.url), 'utf8');
+    assert.equal(read('rollback.csv'), read('rollback-local-160.csv'), folder + 'rollback.csv');
   }
 });

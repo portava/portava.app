@@ -4,9 +4,32 @@
 
 The [160-file decision](../dec31-through-4501.md) uses [PostgreSQL 16 results](rollback-local-160.csv) and [PostgreSQL 17 results](pg17/rollback-local-160.csv). The older records below retain their original scope.
 
+## Local comparison of January 1, through 4501
+
+All eight orders ran on new local servers, PostgreSQL 16.15 and 17.11, with the migrations through 4501 and PR 827 at `6417cb3cc`. The comparison files in this folder and the two current records of the reversals come from this comparison. Until now [overlaps.csv](overlaps.csv), [verifier.csv](verifier.csv) and [final-checks.csv](final-checks.csv) still held the comparison through 4472, and [rollback.csv](rollback.csv) the reversals through 4496. No hosted run has confirmed these results, and `shared-ci` is only the name of an order here. The sections below keep the numbers of their own dates. The comparison files that they describe are in the history of this repository.
+
+| Order | Receipts | Final checks, failed / checked | Last apply, failed / checked |
+| --- | --- | --- | --- |
+| `release` | 1,103 | 1 / 910 | 0 / 41 |
+| `pr827` | 954 | 3 / 841 | 0 / 3 |
+| `pr827-first` | 1,233 | 1 / 1,005 | 0 / 133 |
+| `shared-ci` | 1,233 | 1 / 1,005 | 0 / 133 |
+| `release-first` | 1,233 | 5 / 1,005 | 0 / 92 |
+| `merged` | 1,233 | 1 / 1,005 | 0 / 132 |
+| `shared-ci-4383`, the control | 1,233 | 3 / 1,005 | 0 / 133 |
+
+The final checks are those of both histories together, on 16. PostgreSQL 17 checks one more on every order and fails as many. The eighth order, `planner-command`, ran the planner's own command and ended like `merged`.
+
+- **The failures are the known ones.** 3675 meets a synthetic row. On `release-first` 4047 runs after 4399 and opens two media descriptions again. The control with 4383 breaks two retention checks. `pr827` alone misses files of release.
+- **[overlaps.csv](overlaps.csv) grew from 2,261 to 3,117 rows.** 868 rows are new, for 217 objects on each of the four mixed orders, and the four orders agree on every one. Twelve rows are gone, for three objects that come back with the same verdict and a longer list of files: `trip_kernel_execute` is now changed by 4473 and 4474 as well, `trail_departure_facts` by 4491 and `rab_decide_booking_change` by 4492. Some of the new rows belong to 4467, 4469, 4470 and 4472, because the earlier file was made with older texts of these.
+- **[verifier.csv](verifier.csv) has a control for each of the 77 files from 4407 on,** and the check noticed each one. 31 of them are new. The other changed lines carry the new range in their text or count more files and functions.
+- **[final-checks.csv](final-checks.csv)** changed only in the five lines that count the last apply. They have 31 files more and 34 checks more: 35 checks came with the new files, and the first check of 4468 no longer counts, because it is a check before the change and not after it.
+- **[rollback.csv](rollback.csv)** and [the record of 17](pg17/rollback.csv) have one row for each of the 160 pending files and are the same as [the results through 4501](rollback-local-160.csv). The nine new reversals ran, left no difference and removed their receipts. The other 151 rows changed only in their position.
+- **Every other comparison file came out as it was,** and so did [verify-target.sql](../verify-target.sql).
+
 ## December 29 local reversals through 4496
 
-The [approved 151-file list](../dec29-through-4496.md) uses the shared CI order and disposable data. Its current reversal records are [rollback.csv](rollback.csv) on PostgreSQL 16 and [pg17/rollback.csv](pg17/rollback.csv) on PostgreSQL 17. The prior approvals keep their own records. Production and beta remain on hold.
+The [approved 151-file list](../dec29-through-4496.md) uses the shared CI order and disposable data. Its reversal records are [rollback-through-4496.csv](rollback-through-4496.csv) on PostgreSQL 16 and [pg17/rollback-through-4496.csv](pg17/rollback-through-4496.csv) on PostgreSQL 17. The prior approvals keep their own records. Production and beta remain on hold.
 
 ## December 29 local reversals with 4485
 
@@ -86,6 +109,7 @@ The local replay of December 18 follows [decision D1](#decision-d1-through-4390)
 | `control-4383.csv` | The only facts that running 4383 may change. The control order `shared-ci-4383` has to show exactly these | Both versions, locally, before D1. It was called `proposal-g.csv` then |
 | `service-boundary.csv`, `service-dependants.csv` | What the server role can and cannot do on every order, and the code that uses the limited tables (decision D1) | PostgreSQL 17.11 only so far |
 | `final-checks-before-successors.csv` | The final checks before release's planner knew PR 827's files. Kept for comparison. Nothing reads it | PostgreSQL 17.11 only |
+| `rollback-through-4496.csv`, also in `pg17/` | The rehearsal of December 29 with the 151 files through 4496. The tests of that list read it | PostgreSQL 16.15 and 17.11 locally |
 | `rollback-through-4462.csv`, also in `pg17/` | The rehearsal of December 27 and 28 with the 123 files through 4462. The test of the proposal of December 27 reads it | PostgreSQL 16.15 and 17.11 locally |
 | `rollback-through-4406.csv`, also in `pg17/` | The rehearsal of December 21. The test of the December 21 plan reads it | GitHub Actions on 16 and 17 |
 | `rollback-through-4384.csv` | An older rehearsal, kept for comparison. Nothing reads it | PostgreSQL 16.15 locally |

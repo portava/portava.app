@@ -234,8 +234,8 @@ shared-ci-4383,whole ledger,pr827,4075_discovery_shadow_event_retention.sql:117,
 shared-ci-4383,whole ledger,both,4059_discovery_request_event_retention.sql:144,not there,passes,"POSTCONDITION FAILED (4059): raw reads, filtered reads or purge privileges are incorrect"
 shared-ci-4383,whole ledger,both,4075_discovery_shadow_event_retention.sql:117,not there,passes,Unexpected local shadow retention privileges
 release,"last apply (201 files, 41 checks)",release,none,,,
-pr827-first,"last apply (247 files, 99 checks)",release,none,,,
-shared-ci,"last apply (129 files, 99 checks)",release,none,,,
-release-first,"last apply (46 files, 58 checks)",release,none,,,
-merged,"last apply (245 files, 98 checks)",release,none,,,
-shared-ci-4383,"last apply (130 files, 99 checks)",release,none,,,
+pr827-first,"last apply (278 files, 133 checks)",release,none,,,
+shared-ci,"last apply (160 files, 133 checks)",release,none,,,
+release-first,"last apply (77 files, 92 checks)",release,none,,,
+merged,"last apply (276 files, 132 checks)",release,none,,,
+shared-ci-4383,"last apply (161 files, 133 checks)",release,none,,,

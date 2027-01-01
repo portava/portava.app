@@ -11,7 +11,7 @@ const localText = readFileSync(new URL('dec29-proposal-4501.csv', import.meta.ur
 const localFiles = localText.trimEnd().split('\n').slice(1).map(line => line.split(',')[2]);
 
 test('the proposal holds the order, the digests and the shapes of the files as they are now', () => {
-  assert.equal(proposePlan(files), text);
+  assert.equal(proposePlan(files, recordedRollback('rollback-through-4496.csv'), recordedRollback('pg17/rollback-through-4496.csv')), text);
   assert.equal(new Set(files).size, files.length);
   assert.deepEqual(files, [...files].sort());
 });
@@ -20,6 +20,7 @@ test('the held proposal preserves the approved order and covers every release fi
   const later = readdirSync(new URL('../../../artifacts/api-server/src/migrations/', import.meta.url)).filter((f) => /^\d{4}_.*\.sql$/.test(f) && f >= '4407').sort();
   assert.deepEqual(localFiles.filter((f) => f >= '4407'), later);
   assert.deepEqual(localFiles.filter(f => files.includes(f)), files);
+  assert.equal(proposePlan(localFiles), localText);
   assert.equal(proposePlan(localFiles, recordedRollback('rollback-local-160.csv'), recordedRollback('pg17/rollback-local-160.csv')), localText);
   assert.ok(localText.trimEnd().split('\n').slice(1).every(row => row.startsWith(STATUS + ',')));
   assert.throws(() => verifyReleasePlan({}, {}, localText), /Approved file list SHA-256/);

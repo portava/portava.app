@@ -38,7 +38,8 @@ function fixture(server = '17.0', plan = approvedPlan) {
   const name = plan === localCandidate ? 'rollback-local-160.csv' : plan === recordedPlan ? 'rollback-through-4406.csv' :
     plan === through4484 ? 'rollback-through-4484.csv' :
     plan === before4485 ? 'rollback-approved-143.csv' :
-    plan === with4485 ? 'rollback-approved-144.csv' : 'rollback.csv';
+    plan === with4485 ? 'rollback-approved-144.csv' :
+    plan === through4496 ? 'rollback-through-4496.csv' : 'rollback.csv';
   const path = new URL('evidence/' + evidenceFile('rollback.csv', server).replace('rollback.csv', name), import.meta.url);
   const steps = readFileSync(path, 'utf8').trimEnd().split('\n').slice(1).map(line => {
     const [, file, rollback, outcome, left, retained, drops] = line.split(',');
