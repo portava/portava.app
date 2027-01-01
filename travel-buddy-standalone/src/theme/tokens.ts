@@ -9,7 +9,7 @@ export const color = {
   ink: '#141416', // near-black text + immersive surfaces
   paper: '#FFFFFF', // base background
   paperRaised: '#FFFFFF', // cards on paper
-  signal: '#FF4D2E', // vermilion — primary action + live pulse only
+  signal: '#FF4D2E', // vermilion — primary action + live pulse only; since 2026-12-31 the accent of the Passport too (brand-palette-decision.md §7)
   signalDim: '#E5391C', signalStrong: '#C43B23', // signalStrong: vermilion at AA on light grounds (signal ×0.77, same hue) — vermilion TEXT on paper, paperRaised or a signal tint, a state mark where signal misses 3:1, and the fill under onInk text; signal stays the brand fill, mark and live pulse (census-media §33)
   deep: '#0A3D4A', // teal-ink — destination accents
   haze: '#E8E9EC', // dividers, card edges
