@@ -1,5 +1,5 @@
 # Portava Map — Requirement Census
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../maps/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 245 built and correct, 39 built but wrong, 4 not built, 5 cannot be verified, of 293; see the last section.**
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../maps/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 247 built and correct, 37 built but wrong, 4 not built, 5 cannot be verified, of 293; see the last section.**
 > ## CORRECTION HEADER — added 2026-09-07 after independent re-measurement
 >
 > This census states "**Database: Not queried**". A later pass DID query both
@@ -365,7 +365,7 @@ client paths to `travel-buddy-standalone/` unless stated.
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| M12 | Header: menu, current city/area selector, search, layers | C | `src/components/map/MapHeader.tsx:4` quotes the bullet verbatim; `:156` menu, `:165` city selector, `:161` search, `:193` layers. **Judged 2026-12-31: `W`, see the last section.** The menu is drawn only when the screen passes `onMenuPress`, and the full map passes none since December 2026 (`travel-buddy-standalone/app/map/index.tsx:2692#besideBack // no menu here`). The button had gone back, as "Back" does, and "Back" now stands beside the field. |
+| M12 | Header: menu, current city/area selector, search, layers | C | `src/components/map/MapHeader.tsx:4` quotes the bullet verbatim; `:156` menu, `:165` city selector, `:161` search, `:193` layers. **Judged 2026-12-31: `W`, see the review of the changed files of that day.** The menu is drawn only when the screen passes `onMenuPress`, and the full map passes none since December 2026 (`travel-buddy-standalone/app/map/index.tsx:2692#besideBack // no menu here`). The button had gone back, as "Back" does, and "Back" now stands beside the field. |
 | M13 | Filter chips: For You, Live, People, Events, Gems | C | `src/components/map/MapFilterChips.tsx:4` verbatim; five single-select chips with badge counts, `src/features/map/home/homeFilters.ts` computes them. |
 | M14 | Map canvas dominates; cards never permanently consume half the viewport | C | `src/components/map/LivePlaceSheet.tsx:77-83` — peek 0.18, and the sheet is the only persistent card; `LivePulseCard.tsx:4-6` restates the constraint as its own design rule. |
 | M15 | Floating controls: recenter, navigation/orientation, zoom | C | `src/components/map/MapFloatingControls.tsx:7` verbatim; `:42-45` `ZOOM_STEP/MIN_ZOOM/MAX_ZOOM`; `:129` "Reset orientation to north". |
@@ -3728,3 +3728,41 @@ Two rows move because of the redesign. The other four were already wrong before 
 - Lines 816 and 817. Two places in the app send `zone_selected` and `place_opened`: the cards and the place sheet. The third one, `MapEntityPreviewCard`, is drawn by no screen. M260 and M261 stay W.
 - Lines 559 and 3373. A memory needs more than data. The map draws no pin for an object of the kind `memory`, so the check in a signed-in app that line 3373 asks for would fail today. M123 stays W.
 - The pointers of eleven rows had moved, and the claims beside them are true. Overlay INTENT (lines 359 and 752): `travel-buddy-standalone/app/map/index.tsx:2817#dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'INTENT' })`. Overlay LAYERS (line 753), now in one place only: `travel-buddy-standalone/app/map/index.tsx:2695#onLayersPress={() => dispatchMapEvent(`. Overlay SEARCH (line 755): `travel-buddy-standalone/app/map/index.tsx:2694#onSearchPress={() => dispatchMapEvent(` and `travel-buddy-standalone/app/map/index.tsx:3367#visible={overlayOpen('SEARCH')}`. The Compass call (line 484): `travel-buddy-standalone/app/map/index.tsx:1225#fetchCompassRecommendations({ surface:`. The intent that the place sheet gets (line 520): `travel-buddy-standalone/app/map/index.tsx:3403#intent={activeIntent(intent)}`. The transport of the map's events (line 806): `travel-buddy-standalone/app/map/index.tsx:1367#setMapTelemetryTransport(`. The list of layers (lines 551 to 557) starts three lines lower: `travel-buddy-standalone/src/features/map/layers/layerModel.ts:71#'events',`. The reader of the Buddy pins (lines 553 and 611): `artifacts/api-server/src/lib/buddyMapRead.ts:193#export async function readBuddyMapPins(`.
+
+## The map draws the pins of its legend (2026-12-31): TWO ROWS MOVE — M40 and M41 `W` → `C`
+
+The review above found four signs in the legend that the map did not draw. Three of them have a pin now: the shield, the gold marker and the checkpoint pin. The fourth, the star of a Compass pick (M34), is not changed. Where the sentences below differ from the review, they replace it.
+
+Nothing new is asked of the server. Each pin stands at the position that the server sends. Where only an area is known, the pin has no point below it and no name.
+
+### Rows that move
+
+| id | was | now | why |
+|---|---|---|---|
+| M40 | W | **C** | A `meeting_point` is drawn with the checkpoint pin (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:719#<CheckpointPin testID="entity-pin-meeting-point"`), and the plane stays the sign of a trip (`travel-buddy-standalone/src/components/map/__tests__/EntityMarkers.ownSigns.component.test.tsx:117#is the checkpoint pin and not the plane`). Its title stands below it from street level on. |
+| M41 | W | **C** | A `safety_notice` is drawn with the shield (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:679#safety_notice: { icon: Shield`), in the colour of the legend (`travel-buddy-standalone/src/components/map/__tests__/EntityMarkers.ownSigns.component.test.tsx:67#the shield`). It is never one of a count (`travel-buddy-standalone/src/components/map/__tests__/EntityMarkers.ownSigns.component.test.tsx:143#a safety notice is never one of a count`), and with the other layers off it stays (`travel-buddy-standalone/app/map/__tests__/layerFilteredMarkers.component.test.tsx:377#with the other layers off the safety notice stays`). |
+
+### Rows that stay, with a new reason
+
+| id | was | now | why |
+|---|---|---|---|
+| M42 | W | **W** | Saved places and memories are drawn with the gold marker (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:680#saved_place: { icon: MapPin`, `travel-buddy-standalone/src/components/map/EntityMarkers.tsx:681#memory: { icon: MapPin`), in the gold of the legend (`travel-buddy-standalone/src/components/map/__tests__/EntityMarkers.ownSigns.component.test.tsx:73#the gold marker: %s`). A Passport stamp is still drawn as its stamp. Where a saved place and an ordinary place stand at one spot, the order of section 31 keeps the ordinary pin (`artifacts/api-server/src/lib/mapObjects.ts:343#relevant_place: 40`, `artifacts/api-server/src/lib/mapObjects.ts:345#saved_place: 20`), so that saved place is not gold on the map. **What turns it back:** the owner accepts the stamp artwork for Passport, or stamps are drawn with the gold marker. |
+| M123 | W | **W** | The map has a pin for a memory now, so the check in a signed-in app is no longer bound to fail. It still waits for data: a memory of a place that has coordinates (line 3373), and then that check. |
+
+### Headline, restated from the rows
+
+| bucket | review above | now |
+|---|---:|---:|
+| BUILT-AND-CORRECT | 245 | **247** |
+| BUILT-BUT-WRONG | 39 | **37** |
+| NOT-BUILT | 4 | **4** |
+| CANNOT-VERIFY | 5 | **5** |
+
+247 + 37 + 4 + 5 = 293. CONSTRUCTED 284 / 293 = 96.9 %, unchanged. CORRECT 247 / 293 = 84.3 %.
+
+### What was read and what was run
+
+- The rows that rest on the changed files were compared with the code again. M33: an ordinary place keeps its white sign (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:54#objectOf(entity)?.kind === 'place'`). M78 and M129: the source of the meeting points and the zoom at which they appear did not change. M213: the checkpoint pin is now drawn by `EntityMarkers.tsx`, so the sentence "no screen draws it" is out of date. The ring that says how old a position is (section on crew positions, `travel-buddy-standalone/src/components/map/EntityMarkers.tsx:308#function pinFreshnessTreatment(`) and the Transport test are unchanged.
+- The tests draw the map and the legend together and compare sign and colour.
+- The pins, a chosen pin, the counts and the legend were looked at in the iOS simulator (iPhone 17e, iOS 26.5), in the real map component with sample objects. Not seen: a signed-in app with objects from a server, and a phone.
+- The web version of the map draws no pins. It asks the reader to open the app on a phone.

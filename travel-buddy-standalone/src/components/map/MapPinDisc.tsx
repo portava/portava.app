@@ -16,7 +16,7 @@ import { mapInk } from './mapLook.ts';
 
 export type PinShape = 'round' | 'square' | 'point';
 
-export function MapPinDisc({ icon: Icon, tint, shape = 'round', live = false, filled = false, testID }: {
+export function MapPinDisc({ icon: Icon, tint, shape = 'round', live = false, filled = false, gold = false, testID }: {
   icon: LucideIcon;
   /** The colour that says what it is. */
   tint: string;
@@ -25,14 +25,16 @@ export function MapPinDisc({ icon: Icon, tint, shape = 'round', live = false, fi
   live?: boolean;
   /** The sign is a filled shape: a star. */
   filled?: boolean;
+  /** The gold marker of the legend (LayersSheet.tsx): the sign itself is in the colour too, and half filled. */
+  gold?: boolean;
   testID?: string;
 }) {
-  const sign = live ? brand.ink : mapInk.words;
+  const sign = live ? brand.ink : gold ? tint : mapInk.words;
   return (
     <View testID={testID} style={s.box}>
       <View style={[s.body, s[shape], { borderColor: live ? mapInk.words : tint }, live && s.live]} />
       {/* In a box of its own: on web a bare drawing lies under the body, whatever the order here. */}
-      <View><Icon size={17} color={sign} strokeWidth={2.4} fill={filled ? sign : 'none'} /></View>
+      <View><Icon size={17} color={sign} strokeWidth={2.4} fill={gold ? `${tint}55` : filled ? sign : 'none'} /></View>
     </View>
   );
 }

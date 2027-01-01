@@ -37,7 +37,7 @@ import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react-native';
 import FullScreenMapScreen from '../index.tsx';
 import { point, type MapObject } from '../../../src/types/mapObjects.ts';
-import { mapObjectsToEntities } from '../../../src/types/mapTypes.ts';
+import { mapObjectsToEntities } from '../../../src/types/mapTypes.ts'; import { meetingPointObject, memoryObject, safetyNoticeObject, savedPlaceObject } from '../../../src/__fixtures__/mapEntities.ts';
 
 // ── Shared test data ──────────────────────────────────────────────────────────
 // Real MapObjects, converted with the real `mapObjectsToEntities`, so the
@@ -351,5 +351,31 @@ describe('FullScreenMapScreen — the Transport layer reaches the map', () => {
     knobs.layerPrefs = { transport: 'on' };
     await mount();
     await waitFor(() => expect(screen.getByTestId('map-transport').props.children).toBe('on'));
+  });
+});
+
+// The four kinds that the legend explains and that had no pin of their own (EntityMarkers.ownSigns.component.test.tsx
+// proves the pin): the layers decide whether they reach the map, and nothing can take a safety notice away.
+describe('FullScreenMapScreen — safety, saved places, memories and meeting points', () => {
+  const FOUR = [safetyNoticeObject(), savedPlaceObject(), memoryObject(), meetingPointObject()];
+  const [SAFETY, SAVED, MEMORY, MEETING] = FOUR.map((o) => o.id);
+  const drawn = async (ids: string[]) => {
+    knobs.params = { zoom: '16' };
+    knobs.objects = FOUR;
+    knobs.entities = mapObjectsToEntities(FOUR);
+    await mount();
+    await waitFor(() => expect(markerIds().sort()).toEqual([...ids].sort()));
+  };
+
+  it('without a choice: all but the memories, which wait to be asked for', () => drawn([SAFETY, SAVED, MEETING]));
+
+  it('memories come when they are switched on', async () => {
+    knobs.layerPrefs = { memories: 'on' };
+    await drawn([SAFETY, SAVED, MEMORY, MEETING]);
+  });
+
+  it('with the other layers off the safety notice stays', async () => {
+    knobs.layerPrefs = { saved: 'off', trip: 'off', memories: 'off' };
+    await drawn([SAFETY]);
   });
 });

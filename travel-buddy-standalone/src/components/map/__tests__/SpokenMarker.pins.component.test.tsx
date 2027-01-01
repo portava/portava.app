@@ -10,8 +10,8 @@ import { EntityMapLayers } from '../EntityMarkers.tsx';
 import { UserPositionMarker } from '../UserPositionMarker.tsx';
 import { TravelerClusterMarkers } from '../../discovery/TravelerMapLayer.tsx';
 import { createMapLive } from '../../../features/map/live/mapLivePosition.ts';
-import type { MapEntity, ToggleableEntityType } from '../../../types/mapTypes.ts';
-import { buddyEntity, eventEntity, friendEntity, gemEntity, placeEntity, tripEntity } from '../../../__fixtures__/mapEntities.ts';
+import { mapObjectToEntity, type MapEntity, type ToggleableEntityType } from '../../../types/mapTypes.ts';
+import { buddyEntity, eventEntity, friendEntity, gemEntity, meetingPointObject, memoryObject, placeEntity, safetyNoticeObject, savedPlaceObject, tripEntity } from '../../../__fixtures__/mapEntities.ts';
 
 const mockLive = createMapLive();
 // NOTE: intentional stub — only the live position of the store is used here.
@@ -44,6 +44,10 @@ const KINDS: Array<[what: string, drawn: React.ReactElement, says: Array<[name: 
   ['a hidden gem', layers([gemEntity()]), [['Hidden gem: Rooftop stairwell', undefined]]],
   ['a gem that is only near there', layers([gemEntity({ coordsPrecision: 'approximate' } as never)]), [['Hidden gem, approximate location', undefined]]],
   ['a place', layers([placeEntity({ title: 'Clinic' })]), [['Place: Clinic', undefined]]],
+  ['a saved place', layers([mapObjectToEntity(savedPlaceObject())!]), [['Saved place: Con Market', undefined]]],
+  ['a memory, which is only near there', layers([mapObjectToEntity(memoryObject())!]), [['Memory, approximate location', undefined]]],
+  ['a safety notice', layers([mapObjectToEntity(safetyNoticeObject())!]), [['Safety notice: Unsafe crowd density reported', undefined]]],
+  ['a meeting point', layers([mapObjectToEntity(meetingPointObject({ title: 'North gate' }))!]), [['Meeting point: North gate', undefined]]],
   ['a country of the passport', layers([stamps]), [['Japan, 3 stamps', undefined]]],
   ['the selected pin, beside another', layers([at(placeEntity({ title: 'First' }), 'a', 10), at(eventEntity({ title: 'Second' }), 'b', 40)], 'a'), [['Place: First', 'selected'], ['Event: Second', undefined]]],
   ['several at one place', layers(three), [['3 Events', undefined]]],
