@@ -14579,7 +14579,7 @@
     "artifacts/api-server/src/test/db/discoveryStopMeasurements.db.test.ts": "437fdfa8004375b74e386a00e9038319ecf5ac5a",
     "artifacts/api-server/src/test/db/discoveryTelemetryConstraints.db.test.ts": "8054152b4df948a38fc44b535617a00a5f2226fc",
     "artifacts/api-server/src/test/db/discoveryTelemetryIdempotency.db.test.ts": "bea6b3aba854ef67d1884a5c6d0c445ba1318eeb",
-    "artifacts/api-server/src/test/db/discoveryTrendSnapshotParity.db.test.ts": "eefac5361ba47d8cd12337319d80ebfabdbaca91",
+    "artifacts/api-server/src/test/db/discoveryTrendSnapshotParity.db.test.ts": "0ad77694c635b5432b03745ddca7e29e47cce8de",
     "artifacts/api-server/src/test/db/discoveryVerifyBridge.ts": "aca1c37997226f343ac9613103b4619866681e3c",
     "artifacts/api-server/src/test/db/discoveryVerifyChain.db.test.ts": "8183ddbe71c213ca775fc34f855fd24a9e39867e",
     "artifacts/api-server/src/test/db/discoveryVerifyPhase03.db.test.ts": "dd0b55997f3d8be69ddbd1a216b52a7603590035",
