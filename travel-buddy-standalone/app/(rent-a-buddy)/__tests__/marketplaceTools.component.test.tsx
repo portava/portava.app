@@ -266,7 +266,7 @@ it('the months of the private numbers are named and moved with buttons', async (
   await screen.findByText('Nightlife Guide · 6 travelers');
   const first = String(call.mock.calls[0]![0]);
   expect(first).toMatch(/month=\d{4}-\d{2}-01$/);
-  expect(screen.queryByText(/YYYY/)).toBeNull();
+  expect(screen.queryByText(/YYYY|\d{4}-\d{2}/)).toBeNull(); // neither to type nor to read
   await fireEvent.press(screen.getByText('Month before'));
   await waitFor(() => expect(call.mock.calls.length).toBeGreaterThan(1));
   expect(Date.parse(first.slice(-10)) - Date.parse(String(call.mock.calls.at(-1)![0]).slice(-10))).toBeGreaterThan(27 * 86400000);

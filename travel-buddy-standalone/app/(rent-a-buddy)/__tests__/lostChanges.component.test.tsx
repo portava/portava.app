@@ -637,7 +637,7 @@ describe('what the server takes once', () => {
     await press(screen.getByText(/^Submit/));
     expect(alerts()).toEqual([expect.stringMatching(words)]);
     expect(alerts()[0]).not.toMatch(/on our side/);
-    expect(screen.queryByText('Thank you for your review!')).toBeNull();
+    expect(screen.queryByRole('header', { name: 'Thank you for your review!' })).toBeNull();
   });
 
   it.each([[true, 'the first one arrived'], [false, 'CONTROL: there was one before']])('"already reviewed" after a press without an answer: %s, %s', async (after) => {

@@ -585,5 +585,5 @@ it('shows every entry, corrects a wrong one, and says so when the payer cannot b
 
 it('shows nothing to anybody but an administrator', async () => {
   mockContext = { ...operator, role: 'user' }; await render(<AdminTrailPaymentsScreen />); await act(async () => {});
-  expect(screen.queryByText('Trail payments')).toBeNull(); expect(request).not.toHaveBeenCalled();
+  expect(screen.queryByRole('header', { name: 'Trail payments' })).toBeNull(); expect(request).not.toHaveBeenCalled();
 });

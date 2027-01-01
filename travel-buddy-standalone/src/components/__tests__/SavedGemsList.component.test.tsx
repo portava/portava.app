@@ -21,7 +21,7 @@ it('opens readable gems, withholds unavailable previews, files existing bookmark
 });
 it('failed reads show retry instead of an empty saved list',async()=>{
  read.mockResolvedValueOnce({ok:false,gems:[],nextCursor:null}).mockResolvedValueOnce({ok:true,gems:[row('g1','Beach')],nextCursor:null});
- const view=await render(<SavedGemsList onBack={()=>{}}/>);await view.findByText('Your saved gems could not be loaded. They are still saved.');expect(view.queryByText('No saved gems')).toBeNull();await fireEvent.press(view.getByRole('button',{name:'Try again'}));await view.findByText('Beach');
+ const view=await render(<SavedGemsList onBack={()=>{}}/>);await view.findByText('Your saved gems could not be loaded. They are still saved.');expect(view.queryByText(/No saved gems/)).toBeNull();await fireEvent.press(view.getByRole('button',{name:'Try again'}));await view.findByText('Beach');
 });
 it('more gems that could not be read leave the ones already there',async()=>{
  read.mockResolvedValueOnce({ok:true,gems:[row('g1','Beach')],nextCursor:'g1'}).mockResolvedValueOnce({ok:false,gems:[],nextCursor:null}).mockResolvedValueOnce({ok:true,gems:[row('g2','Cafe')],nextCursor:null});

@@ -80,7 +80,7 @@ it('rejects a late acknowledgement and requires a fresh invitation after switchi
   await fireEvent.press(await ui.findByText('Accept Invite'));
   await ui.rerender(<InviteLinkScreen />);
   expect(mockReplace).not.toHaveBeenCalled();
-  expect(ui.queryByText('Alex trip')).toBeNull();
+  expect(ui.queryByRole('header', { name: 'Alex trip' })).toBeNull(); // the name is drawn in two texts
   expect(ui.getByText('Account changed')).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(2);
   mockInvite = 'link-b';

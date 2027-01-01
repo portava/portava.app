@@ -470,7 +470,7 @@ describe('the envelope is called SAFE only under an OPEN gate, and is not drawn 
     expect(screen.getByTestId('layover-map-envelope-withheld')).toBeTruthy();
     // The landside stop on the plan is said to be off, not "inside the edge we plan on".
     expect(screen.getByText(/this stop is not on offer/)).toBeTruthy();
-    expect(screen.queryByText(/inside the edge we plan on/)).toBeNull();
+    expect(screen.queryByText(/inside the edge we plan on/i)).toBeNull();
   });
 
   it('CONTROL: no envelope and no closure is still the plain "unavailable" state', async () => {

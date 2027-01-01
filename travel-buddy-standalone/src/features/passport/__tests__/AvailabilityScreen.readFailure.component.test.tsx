@@ -104,7 +104,7 @@ afterEach(() => {
 
 async function settledRoute() {
   await render(<AvailabilityRoute />);
-  await waitFor(() => expect(screen.queryByText('Loading your availability…')).toBeNull());
+  await waitFor(() => expect(screen.queryByLabelText('Loading your availability')).toBeNull());
 }
 
 function expectUnreadable() {

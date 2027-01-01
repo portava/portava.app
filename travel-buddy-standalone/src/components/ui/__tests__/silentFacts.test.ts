@@ -21,28 +21,7 @@ const SPOKEN = [...LABEL, 'accessibilityValue', 'aria-valuetext', 'accessibility
 const PLAIN = /^(length|toLowerCase|toUpperCase|trim|join|filter|map|slice|toString|toFixed|toLocale\w*|String|Number|Math|round|Boolean|Date|undefined|null|key|id|index|i|idx|t|s|styles)$/;
 
 export function silentFacts(sources: Map<string, string>): string[] {
-  const app = readApp(sources), found: string[] = [];
-
-  /** The names a value is made of: the last part of `item.city`, `city`, and those of a `const` of the same component. */
-  function names(source: Source, n: ts.Node, into = new Set<string>(), seen = new Set<ts.Node>()): Set<string> {
-    if (seen.has(n)) return into;
-    seen.add(n);
-    if (ts.isPropertyAccessExpression(n) && !(ts.isCallExpression(n.parent) && n.parent.expression === n)) {
-      if (!PLAIN.test(n.name.text)) into.add(n.name.text); else names(source, n.expression, into, seen);
-      return into;
-    }
-    if (ts.isPropertyAssignment(n)) return names(source, n.initializer, into, seen);
-    if (ts.isShorthandPropertyAssignment(n)) return names(source, n.name, into, seen);
-    if (ts.isIdentifier(n)) {
-      if (!PLAIN.test(n.text)) into.add(n.text);
-      const made = app.look(source, n.text, n);
-      if (made && typeof made !== 'string' && made.source === source && functionAround(made.node) && !ts.isFunctionLike(made.node)) names(source, made.node, into, seen);
-      return into;
-    }
-    if (ts.isJsxAttribute(n) || ts.isTypeNode(n)) return into;
-    ts.forEachChild(n, c => { names(source, c, into, seen); });
-    return into;
-  }
+  const app = readApp(sources), names = namesIn(app), found: string[] = [];
 
   for (const file of sources.keys()) {
     if (!file.endsWith('.tsx')) continue;
@@ -70,8 +49,7 @@ export function silentFacts(sources: Map<string, string>): string[] {
         const inText = text || isTag(n) && /Text$/.test(lastName(n)) && !tagName(n).includes('TextInput');
         if (ts.isJsxExpression(n) && n.expression) {
           if (inText && !draws(n.expression)) {
-            const isSaid = (f: string) => { const made = said.has(f) ? null : app.look(source, f, n); return said.has(f) || !!made && typeof made !== 'string' && made.source === source && !!functionAround(made.node) && !ts.isFunctionLike(made.node) && [...names(source, made.node)].every(x => said.has(x)); };
-            if (![...facts(n.expression)].every(isSaid)) found.push(`${place(source, control)} does not say ${n.expression.getText().replace(/\s+/g, ' ').slice(0, 90)}`);
+            if (!allSaid(app, source, n.expression, said)) found.push(`${place(source, control)} does not say ${n.expression.getText().replace(/\s+/g, ' ').slice(0, 90)}`);
             return;
           }
           const made = ts.isIdentifier(n.expression) ? app.look(source, n.expression.text, n) : null;
@@ -82,6 +60,32 @@ export function silentFacts(sources: Map<string, string>): string[] {
     }
   }
   return [...new Set(found)];
+}
+/** The names a value is made of: the last part of `item.city`, `city`, and those of a `const` of the same component. */
+function namesIn(app: ReturnType<typeof readApp>) {
+  return function names(source: Source, n: ts.Node, into = new Set<string>(), seen = new Set<ts.Node>()): Set<string> {
+    if (seen.has(n)) return into;
+    seen.add(n);
+    if (ts.isPropertyAccessExpression(n) && !(ts.isCallExpression(n.parent) && n.parent.expression === n)) {
+      if (!PLAIN.test(n.name.text)) into.add(n.name.text); else names(source, n.expression, into, seen);
+      return into;
+    }
+    if (ts.isPropertyAssignment(n)) return names(source, n.initializer, into, seen);
+    if (ts.isShorthandPropertyAssignment(n)) return names(source, n.name, into, seen);
+    if (ts.isIdentifier(n)) {
+      if (!PLAIN.test(n.text)) into.add(n.text);
+      const made = app.look(source, n.text, n);
+      if (made && typeof made !== 'string' && made.source === source && functionAround(made.node) && !ts.isFunctionLike(made.node)) names(source, made.node, into, seen);
+      return into;
+    }
+    if (ts.isJsxAttribute(n) || ts.isTypeNode(n)) return into;
+    ts.forEachChild(n, c => { names(source, c, into, seen); });
+    return into;
+  };
+}
+/** Every name an expression shows is among the said ones, directly or through a `const` of the component. */
+function allSaid(app: ReturnType<typeof readApp>, source: Source, shown: ts.Node, said: Set<string>): boolean {
+  return [...facts(shown)].every(f => { const made = said.has(f) ? null : app.look(source, f, shown); return said.has(f) || !!made && typeof made !== 'string' && made.source === source && !!functionAround(made.node) && !ts.isFunctionLike(made.node) && [...namesIn(app)(source, made.node)].every(x => said.has(x)); });
 }
 /** What an expression shows: each name in it, without the conditions it is shown under. Of two fixed words it shows the condition. */
 function facts(n: ts.Node, into = new Set<string>()): Set<string> {
@@ -103,6 +107,49 @@ function facts(n: ts.Node, into = new Set<string>()): Set<string> {
 }
 const draws = (n: ts.Node): boolean => isTag(n) || ts.isJsxFragment(n) || !!ts.forEachChild(n, draws);
 
+/** The components that hand the name they are given to the control itself, and what each of them draws in it. */
+const ROWS: Record<string, string[]> = {
+  'src/components/ui/SheetParts.tsx SheetRow': ['label', 'sub', 'value'],
+  'src/components/ui/SheetTicket.tsx SheetTicket': ['title', 'sub', 'note', 'failure'],
+};
+/** Whoever gives one of them a name of its own says in it, in the value or in the hint everything it draws, a fixed sentence too, and that it is busy. */
+export function unsaidParts(sources: Map<string, string>): { named: number; found: string[] } {
+  const app = readApp(sources), names = namesIn(app), found: string[] = []; let named = 0;
+  for (const file of sources.keys()) {
+    if (!file.endsWith('.tsx')) continue;
+    const source = app.load(file);
+    (function visit(n: ts.Node) { if (isTag(n)) look(n); ts.forEachChild(n, visit); })(source.tree);
+
+    function look(n: Tag) {
+      const made = app.look(source, tagName(n), n); if (!made || typeof made === 'string' || !ts.isFunctionDeclaration(made.node)) return;
+      const drawn = ROWS[`${made.source.file} ${made.node.name?.text}`]; if (!drawn) return;
+      if ((ts.isJsxElement(n) ? n.openingElement : n).attributes.properties.some(ts.isJsxSpreadAttribute)) { found.push(`${place(source, n)} hands on properties that cannot be read here`); return; }
+      if (!LABEL.some(l => attribute(n, l))) return;
+      named++;
+      const said = new Set<string>(), words: string[] = [];
+      for (const name of [...LABEL, 'accessibilityValue', 'aria-valuetext', 'accessibilityHint']) { const a = attribute(n, name)?.initializer; if (a) { names(source, a, said); words.push(...sentences(a)); } }
+      const isSaid = (shown: ts.Node) => allSaid(app, source, shown, said) && sentences(shown).every(w => words.some(x => x.toLowerCase().includes(w.toLowerCase())));
+      for (const part of drawn) for (const shown of eitherOf(attribute(n, part)?.initializer)) if (!isSaid(shown)) found.push(`${place(source, n)} does not say its ${part}: ${shown.getText().replace(/\s+/g, ' ').slice(0, 90)}`);
+      if (attribute(n, 'busy') && !/\bbusy\b/.test(attribute(n, 'accessibilityState')?.initializer?.getText() ?? '')) found.push(`${place(source, n)} does not say that it is busy`);
+    }
+  }
+  return { named, found };
+}
+/** What may stand there: both sides of a choice, without the condition. */
+function eitherOf(n: ts.Node | undefined): ts.Node[] {
+  if (!n || ts.isJsxExpression(n) && !n.expression || n.kind === ts.SyntaxKind.NullKeyword || n.getText() === 'undefined') return [];
+  if (ts.isJsxExpression(n) || ts.isParenthesizedExpression(n)) return eitherOf(n.expression);
+  if (ts.isConditionalExpression(n)) return [...eitherOf(n.whenTrue), ...eitherOf(n.whenFalse)];
+  if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return eitherOf(n.right);
+  if (ts.isBinaryExpression(n) && (n.operatorToken.kind === ts.SyntaxKind.BarBarToken || n.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)) return [...eitherOf(n.left), ...eitherOf(n.right)];
+  return [n];
+}
+/** The fixed words in an expression. */
+function sentences(n: ts.Node, into: string[] = []): string[] {
+  if (ts.isStringLiteralLike(n) || ts.isTemplateHead(n) || ts.isTemplateMiddleOrTemplateTail(n)) { if (/\p{L}/u.test(n.text)) into.push(n.text.trim()); } else ts.forEachChild(n, c => { sentences(c, into); });
+  return into;
+}
+
 const page = (control: string) => silentFacts(new Map([['app/page.tsx', `import { Pressable, Text } from 'react-native';\nexport default function Page({ item, busy }) { const when = day(item.start); const row = <Text>{item.city}</Text>; return ${control}; }`]]));
 for (const control of [
   '<Pressable accessibilityLabel={item.title}><Text>{item.title}</Text><Text>{item.city}</Text></Pressable>',
@@ -122,6 +169,29 @@ for (const control of [
   '<View accessibilityLabel="List"><Text>{item.city}</Text></View>',
 ]) test(`accepts ${control}`, () => assert.deepEqual(page(control), []));
 
+const sheet = (row: string) => unsaidParts(new Map([
+  ['src/components/ui/SheetParts.tsx', 'export function SheetRow(props) { return null; }'], ['src/components/ui/SheetTicket.tsx', 'export function SheetTicket(props) { return null; }'],
+  ['app/page.tsx', `import { SheetRow } from '../src/components/ui/SheetParts.tsx';\nimport { SheetTicket } from '../src/components/ui/SheetTicket.tsx';\nexport default function Page({ item, busy, ...rest }) { const when = day(item.start); return ${row}; }`],
+]));
+for (const row of [
+  '<SheetRow label={item.title} sub={item.city} accessibilityLabel={item.title} />',
+  '<SheetRow label={item.title} value={item.price} accessibilityLabel={`Open ${item.title}`} accessibilityValue={{ text: item.city }} />',
+  '<SheetRow label="Save" sub="Nobody else sees it" accessibilityLabel="Save" />',
+  '<SheetRow label={item.title} accessibilityLabel="Open" />',
+  '<SheetRow label="Save" busy={busy} accessibilityLabel="Save" />',
+  '<SheetRow label={item.title} {...rest} />',
+  '<SheetTicket title={item.title} sub={when} accessibilityLabel={item.title} />',
+  "<SheetTicket title={item.title} note={item.added ? 'Already added' : null} accessibilityLabel={item.title} />",
+  "<SheetTicket title={item.title} failure={item.error} accessibilityLabel={item.title} accessibilityValue={{ text: item.city }} />",
+]) test(`finds ${row}`, () => assert.equal(sheet(row).found.length, 1));
+for (const row of [
+  '<SheetRow label={item.title} sub={item.city} />',
+  '<SheetRow label={item.title} sub={item.city} accessibilityLabel={`Share to ${item.title}`} accessibilityValue={{ text: item.city }} />',
+  '<SheetRow label="Save" sub="Nobody else sees it" accessibilityLabel="Save" accessibilityHint="Nobody else sees it" busy={busy} accessibilityState={{ busy }} />',
+  '<SheetTicket title={item.title} sub={when} accessibilityLabel={`${item.title}, ${day(item.start)}`} />',
+  "<SheetTicket title={item.title} note={item.added ? 'Already added' : null} accessibilityLabel={[item.title, item.added && 'Already added'].filter(Boolean).join(', ')} />",
+]) test(`accepts ${row}`, () => assert.deepEqual(sheet(row).found, []));
+
 /** Right as it is: the reason. */
 const SAID_ANOTHER_WAY: Record<string, string> = {
   'app/(rent-a-buddy)/my-bookings.tsx does not say row.status': '`spoken(row)` says the day, the time, the service, the city, the length, the group and the status',
@@ -130,13 +200,13 @@ const SAID_ANOTHER_WAY: Record<string, string> = {
   'app/(rent-a-buddy)/saved.tsx does not say rating.stars': '`spokenFacts(buddy)` says the rating and its reviews',
   'app/(rent-a-buddy)/saved.tsx does not say rating.count': '`spokenFacts(buddy)` says the rating and its reviews',
   "app/(rent-a-buddy)/saved.tsx does not say rating.count === 1 ? 'review' : 'reviews'": '`spokenFacts(buddy)` says the rating and its reviews',
-  'src/components/ui/SheetParts.tsx does not say label': 'whoever gives a SheetRow a name of its own gives its small print as the value too; without one its words are read',
-  'src/components/ui/SheetParts.tsx does not say sub': 'whoever gives a SheetRow a name of its own gives its small print as the value too; without one its words are read',
-  'src/components/ui/SheetParts.tsx does not say value': 'whoever gives a SheetRow a name of its own gives its small print as the value too; without one its words are read',
-  'src/components/ui/SheetTicket.tsx does not say title': 'whoever gives a SheetTicket a name of its own says the rest in it or in its value; without one its words are read',
-  'src/components/ui/SheetTicket.tsx does not say sub': 'whoever gives a SheetTicket a name of its own says the rest in it or in its value; without one its words are read',
-  'src/components/ui/SheetTicket.tsx does not say note': 'whoever gives a SheetTicket a name of its own says the rest in it or in its value; without one its words are read',
-  'src/components/ui/SheetTicket.tsx does not say failure': 'whoever gives a SheetTicket a name of its own says the rest in it or in its value; without one its words are read',
+  'src/components/ui/SheetParts.tsx does not say label': 'whoever gives a SheetRow a name of its own gives its small print as the value too (checked below); without one its words are read',
+  'src/components/ui/SheetParts.tsx does not say sub': 'whoever gives a SheetRow a name of its own gives its small print as the value too (checked below); without one its words are read',
+  'src/components/ui/SheetParts.tsx does not say value': 'whoever gives a SheetRow a name of its own gives its small print as the value too (checked below); without one its words are read',
+  'src/components/ui/SheetTicket.tsx does not say title': 'whoever gives a SheetTicket a name of its own says the rest in it or in its value (checked below); without one its words are read',
+  'src/components/ui/SheetTicket.tsx does not say sub': 'whoever gives a SheetTicket a name of its own says the rest in it or in its value (checked below); without one its words are read',
+  'src/components/ui/SheetTicket.tsx does not say note': 'whoever gives a SheetTicket a name of its own says the rest in it or in its value (checked below); without one its words are read',
+  'src/components/ui/SheetTicket.tsx does not say failure': 'whoever gives a SheetTicket a name of its own says the rest in it or in its value (checked below); without one its words are read',
   // An emoji or a flag beside the word that is spoken.
   'app/profile/edit/passports.tsx does not say isoToFlag(form.country.code)': 'the country is spoken',
   'app/profile/edit/passports.tsx does not say form.country.code': 'the country is spoken',
@@ -183,4 +253,9 @@ test('no control of the app keeps a value it draws to itself', () => {
   const found = silentFacts(appSources()), known = (l: string) => l.replace(/:\d+/, '');
   assert.deepEqual(found.filter(l => !SAID_ANOTHER_WAY[known(l)]), [], 'Put it into the accessibilityValue, or the label when it is part of the name.');
   assert.deepEqual(Object.keys(SAID_ANOTHER_WAY).filter(k => !found.some(l => known(l) === k)), [], 'This is no longer found: take it off the list.');
+});
+test('whoever gives a SheetRow or a SheetTicket a name of its own says all that it draws', () => {
+  const { named, found } = unsaidParts(appSources());
+  assert.ok(named >= 20, `only ${named} rows and tickets with a name of their own were found: the check no longer sees them`);
+  assert.deepEqual(found, [], 'Put it into the accessibilityValue, or the label when it is part of the name.');
 });

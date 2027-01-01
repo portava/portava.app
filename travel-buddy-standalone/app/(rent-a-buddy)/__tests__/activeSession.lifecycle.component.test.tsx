@@ -209,8 +209,8 @@ describe('E6 what the page says about the session', () => {
   });
 
   it('does not call a Buddy verified: the booking does not say it', async () => {
-    const { queryByText } = await open({ startedAt: ago(60) });
-    expect(queryByText('Verified')).toBeNull();
+    const ui = await open({ startedAt: ago(60) }); // the sign is a word, or a drawing with a name
+    expect([ui.queryAllByText(/verified/i), ui.queryAllByLabelText(/verified/i), ui.queryAllByTestId('icon-BadgeCheck')].map(found => found.length)).toEqual([0, 0, 0]);
   });
 
   it('speaks to a Buddy as the Buddy, and sends them to the booking after the end', async () => {

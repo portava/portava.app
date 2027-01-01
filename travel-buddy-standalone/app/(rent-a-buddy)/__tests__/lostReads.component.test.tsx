@@ -229,7 +229,7 @@ describe('browsing', () => {
   it('the start page says that the Buddies could not be loaded, never that there are none', async () => {
     await render(<Landing />); await later();
     expect(screen.getByText('Buddies in Cebu could not be loaded.')).toBeTruthy();
-    expect(screen.queryByText(/No verified Buddies/i)).toBeNull();
+    expect(screen.queryByText(/^No(body| Buddies)\b/i)).toBeNull();
     on('searchBuddies').mockResolvedValue(found);
     await fireEvent.press(screen.getByText('Try again')); await settle();
     expect(screen.getByText('Ana')).toBeTruthy();

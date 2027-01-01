@@ -117,6 +117,6 @@ describe('what staff see of the age', () => {
   });
   it('an earlier server says nothing about it, and neither does the page', async () => {
     await reopen(undefined);
-    expect(screen.queryByText('AGE')).toBeNull();
+    expect(screen.queryByText(/^age$/i)).toBeNull();
   });
 });

@@ -174,7 +174,7 @@ test.each([401,403,503])('an unreadable list (%i) does not say nobody has access
   read=()=>response({shares:[]},status);
   await render(card());
   expect(await screen.findByText('Retry shares')).toBeTruthy();
-  expect(screen.queryByText(/no open shares/i)).toBeNull();
+  expect([screen.queryAllByText('Could not check who can see your area. Sharing may still be active.').length, screen.queryAllByText(/no open shares/i).length]).toEqual([1, 0]); // an empty list says nothing at all
   read=()=>page([row('a',null)]);
   await press('Retry shares');
   await confirm();

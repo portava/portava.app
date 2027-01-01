@@ -698,7 +698,7 @@ test('on the way back the hour stays at the foot of the page, without the button
   await render(<LayoverDashboardScreen />);
   await waitFor(() => expect(screen.getByText('You have started your way back to the airport. The plan is closed.')).toBeTruthy());
   expect(screen.getByTestId('layover-dock-hour')).toHaveTextContent(/8:40/);
-  expect(screen.queryByText(/viewing a snapshot/)).toBeNull();
+  expect(screen.queryByText(/You can still read this page/)).toBeNull(); // the words of a layover that ended
   expect(screen.queryByTestId('layover-footer-ask-locals')).toBeNull();
   expect(screen.queryByLabelText('End this layover')).toBeNull();
 });

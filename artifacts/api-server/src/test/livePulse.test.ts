@@ -1314,22 +1314,29 @@ describe("GET /api/pulse/live", () => {
   });
 
   it("P — caller's own buddy profile is NOT returned as available_buddy", async () => {
-    _setTestClient(makeClient({
+    const othersProfileId = "ba000000-0000-0000-0000-000000000004";
+    _setTestClient(makeClient({ feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }],
       rent_buddy_profiles: [{
         id:                "ba000000-0000-0000-0000-000000000002",
         user_id:           ALICE_ID, // caller is Alice
         admin_status:      "active", status: "active", risk_hold: false,
         city:              "Manila",
         bio:               "Own profile",
+      }, {
+        id:                othersProfileId,
+        user_id:           BOB_ID,
+        admin_status:      "active", status: "active", risk_hold: false,
+        city:              "Manila",
+        bio:               "Somebody else in the same city",
       }],
     }), true);
     const { body } = await req(app, "/api/pulse/live?citySlug=manila");
     const avail = (body.items as any[]).filter((i: any) => i.item_type === "available_buddy");
-    assert.equal(avail.length, 0, "own profile excluded");
+    assert.deepEqual(avail.map((i: any) => i.item_id), [othersProfileId], "own profile excluded, the other one in this city shown");
   });
 
   it("P — available_buddy NOT shown when no citySlug in request", async () => {
-    _setTestClient(makeClient({
+    _setTestClient(makeClient({ feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }],
       rent_buddy_profiles: [{
         id:                "ba000000-0000-0000-0000-000000000003",
         user_id:           BOB_ID,
@@ -1342,6 +1349,9 @@ describe("GET /api/pulse/live", () => {
     const { body } = await req(app, "/api/pulse/live");
     const avail = (body.items as any[]).filter((i: any) => i.item_type === "available_buddy");
     assert.equal(avail.length, 0, "no citySlug = no available_buddy cards");
+    // The same Buddy is there as soon as the city is named, so it was the missing city that kept them out.
+    const named = await req(app, "/api/pulse/live?citySlug=manila");
+    assert.equal((named.body.items as any[]).filter((i: any) => i.item_type === "available_buddy").length, 1, "with the city the card is there");
   });
 
   // ── Response shape ──────────────────────────────────────────────────────────

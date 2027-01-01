@@ -1073,7 +1073,7 @@ describe('a traveler without a place, who has not refused their location', () =>
     mockDenied = true;
     await render(<FullScreenMapScreen />);
     await fireEvent.press(screen.getByRole('button', { name: 'Browse without location' }));
-    expect(screen.queryByText('Explore the map')).toBeNull();
+    expect(screen.queryByRole('header', { name: 'Explore the map' })).toBeNull();
     const controls = jest.requireMock('../../../src/components/map/MapTopControls').__holder.shown as { onFindMe: () => void };
     await act(async () => { controls.onFindMe(); });
     expect(mockAsk).toHaveBeenCalledTimes(1);

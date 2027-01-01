@@ -135,7 +135,7 @@ describe('country guide', () => {
     await render(<Destination />);
     expect(await screen.findByText('Quiet in Iceland, for now')).toBeTruthy();
     expect(screen.queryByText('From Travelers')).toBeNull();
-    expect(screen.queryByText(/traveler posts here yet/)).toBeNull();
+    expect(screen.queryByText(/\bposts?\b/i)).toBeNull();
     expect(screen.getByText('No gems, events, or photos from travelers here yet.')).toBeTruthy();
   });
 

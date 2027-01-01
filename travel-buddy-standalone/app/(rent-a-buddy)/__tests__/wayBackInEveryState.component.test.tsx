@@ -84,7 +84,7 @@ it('offers nothing in the header that needs what was not read', async () => {
   await render(<Packages />); await wait(16_000);
   expect(screen.queryByTestId('icon-Plus')).toBeNull();
   await screen.rerender(<Calendar />); await wait(16_000);
-  expect(screen.queryByTestId('icon-Save')).toBeNull(); // it would write settings that nobody has seen
+  expect(screen.queryByText(/^Save/)).toBeNull(); // it would write settings that nobody has seen
   await screen.rerender(<Dashboard />); await wait(16_000);
   expect(screen.queryByText('Available Now')).toBeNull();
   expect(screen.queryByText('Application under review')).toBeNull(); // nothing is known about the application

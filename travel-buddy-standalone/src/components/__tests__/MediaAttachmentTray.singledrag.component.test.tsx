@@ -92,7 +92,7 @@ describe('DraggableMediaCard — single-item tray (drag path)', () => {
     // Remove button renders (card content is intact).
     expect(getByTestId('remove-media-grip-test')).toBeTruthy();
     // No drag-state side-effects.
-    expect(queryByTestId('drag-active-overlay')).toBeNull();
+    expect(queryByTestId('icon-GripVertical')).toBeNull();
   });
 
   it('cards still render normally for a two-item tray (regression guard)', async () => {

@@ -209,6 +209,6 @@ describe('Trip Detail screen — "Remind me" entry point', () => {
     await render(<TripDetail />);
     await act(async () => {});
 
-    expect(screen.queryByText('Remind me')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remind me' })).toBeNull();
   });
 });

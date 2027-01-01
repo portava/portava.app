@@ -323,7 +323,7 @@ describe('safety alerts', () => {
     await act(async () => { listen.mock.calls.filter(([name]) => name === 'change').at(-1)![1]('active'); await jest.advanceTimersByTimeAsync(0); });
     expect(mockGet).toHaveBeenCalledTimes(6); // back in front: at once
     ui.getByTestId('alert-e1'); ui.getByTestId('alert-e2');
-    expect(ui.queryByText(/Loading safety alerts/)).toBeNull();
+    expect(ui.queryByLabelText(/Loading safety alerts/)).toBeNull();
 
     mockGet.mockResolvedValue({ ok: false, error: 'boom' });
     await minute();

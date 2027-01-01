@@ -194,7 +194,7 @@ it('keeps the next Watch window reachable when the only video has been hidden', 
   await press('only');
   await option('Hide');
   await respond(writes[0]!, saved);
-  expect(screen.queryByRole('header', { name: 'Nothing here yet' })).toBeNull();
+  expect(screen.queryByRole('header', { name: /Nothing here yet/ })).toBeNull();
   await option('Show more videos');
   expect(reads[1]!.url.searchParams.get('cursor')).toBe('watch-two');
   expect(reads[1]!.url.searchParams.get('sessionId')).toBe(reads[0]!.url.searchParams.get('sessionId'));

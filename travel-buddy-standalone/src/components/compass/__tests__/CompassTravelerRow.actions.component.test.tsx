@@ -242,7 +242,7 @@ it('uses the acknowledged relationship when the profile changed since discovery'
   await mount();
   await fireEvent.press(button('Follow Ada'));
   expect(button('Requested to follow Ada')).toBeTruthy();
-  expect(screen.queryByText('Following Ada')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Following Ada' })).toBeNull();
 });
 
 it.each([

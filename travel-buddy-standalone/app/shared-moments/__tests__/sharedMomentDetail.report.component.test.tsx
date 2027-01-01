@@ -102,7 +102,7 @@ it('the words stay while the page reads the Moment again', async () => {
   mockLoad.mockReturnValue(new Promise((resolve) => { answer = () => resolve({ ok: false, code: 'not_found', message: 'x' }); }));
   mockPreview.mockReturnValue({ ok: false, code: 'not_found', message: 'x' });
   await act(async () => { mockJoined(); });
-  expect([screen.queryAllByText('Sunset at the pier').length, details()]).toEqual([0, 'half a sentence']);
+  expect([screen.queryAllByRole('header', { name: 'Sunset at the pier' }).length, flags(), details()]).toEqual([0, 0, 'half a sentence']); // neither its page nor its outside
   await act(async () => { answer(); });
   expect([screen.queryAllByTestId('moment-unavailable').length, details()]).toEqual([1, 'half a sentence']);
   await press('Submit report');
