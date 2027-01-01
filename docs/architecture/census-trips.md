@@ -1,5 +1,5 @@
 # Portava Trips v4 — Requirement Census
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../maps/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement.
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../maps/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 335 built and correct, 114 built but wrong, 2 not built, 0 cannot be verified, of 451; see the last section.**
 | Field | Value |
 | --- | --- |
 | **Spec** | `docs/specs/Portava_Trips_Development_Architecture_Spec_v4.txt` |
@@ -12076,3 +12076,35 @@ Nothing was run on a device or on a hosted database for this review.
 A concurrent addition can be recognized only through a plan item visible to the caller. The trip read helper checks the current item and permission to see its location. A repeated booking confirmation returns the original identifiers and versions. A different review of that stale version returns a conflict. The HTTP regression compares the reservation and linked plan rows after each response. See `artifacts/api-server/src/server/trips/decisionReads.ts:33#canSeePlanItemLocation` and `artifacts/api-server/src/test/db/tripContinuity.http.db.test.ts:112#assert.equal(repeated.status,200)`.
 
 The inventory records 32 files issuing kernel commands, 85 direct write paths and 113 service and library modules. The newly tracked database suites cover Buddy bookings and administration, events and meetups, layovers, chat decisions and the 4476 update. These tests exercise competing decisions and recovery. Their presence does not establish that every write uses the kernel or that a target database has applied the updates.
+
+## Review of the changed files (2026-12-31): ONE ROW MOVES — TR316 `C` → `W`
+
+A hundred and sixty-nine counted files changed, most of them with the December 2026 redesign. Each was read from its last reviewed version to today and compared with the rows that rest on it.
+One verdict changes, TR316. The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code. Nothing was run on a device or on a hosted database for this review.
+
+### Headline, restated from the rows
+
+| bucket | before | 2026-12-31 |
+|---|---:|---:|
+| BUILT-AND-CORRECT | 336 | **335** |
+| BUILT-BUT-WRONG | 113 | **114** |
+| NOT-BUILT | 2 | **2** |
+| CANNOT-VERIFY | 0 | **0** |
+
+335 + 114 + 2 + 0 = 451. CONSTRUCTED 449 of 451 = 99.6 %, unchanged. CORRECT 335 of 451 = 74.3 %.
+
+### The row that moves
+
+| id | was | now | why |
+|---|---|---|---|
+| TR316 | C | **W** | Section 17.2 gives NORMAL in the same form as the other two modes: what comes first, "discovery / execution / social". Line 1015 rested on "the default and only mode" and on a page of hero, Compass brief, Today, plans and posts. Both are gone. NORMAL is one of three modes, and the server publishes its list (`artifacts/api-server/src/domain/trips/services/TripHealth.ts:181#NORMAL: ["discovery", "execution", "social"],`), but no page applies it. The Today card returns nothing in this mode (`travel-buddy-standalone/src/features/trips/today/tripToday.ts:175#if (t.attention.mode === 'NORMAL') return null;`), and the chapters of the trip page follow the stage of the trip and put discovery after the plan (`travel-buddy-standalone/src/components/trip/tripChapters.tsx:19#before: ['ready', 'today', 'plan', 'place', 'crew', 'money', 'memories', 'manage'],`, `travel-buddy-standalone/src/components/trip/tripChapters.tsx:20#during: ['today', 'plan', 'crew', 'place', 'ready', 'money', 'memories', 'manage'],`). This census held TR317 at `W` for as long as no page applied its list, and moved it only when one did (lines 6190 and 6255). The same measure gives `W` here. The brief already stood after the plan before the redesign. **What turns it back:** the page puts discovery, execution and social in this order in a calm trip, or the owner reads the line as the list of what a calm trip may show; all three are on the page and nothing is held back. This review first kept the row at `C` with that question; a second check on the same day changed it. |
+
+### Statements that are out of date, verdicts unmoved
+
+- Lines 6217 and 7243. The Today card does not say how often the position is read since 2026-12-24. The server still publishes it, and the app only checks that the field is there (`travel-buddy-standalone/src/features/trips/today/tripToday.ts:90#typeof t.sensing.intervalSeconds === 'number'`). TR172 rests on the policy of the server and stays C.
+- Lines 6458 and 6492. The head of the trip page shows nothing about readiness any more (`travel-buddy-standalone/app/trip/[id].tsx:598#readiness={false}`). The readiness card alone explains it (`travel-buddy-standalone/src/components/trip/TripReadinessCard.tsx:150#function ExplanationHeader(`). The short strip above that card is drawn only while there is no answer, and then it names no check (`travel-buddy-standalone/app/trip/[id].tsx:891#{!readiness ? <ReadinessStrip trip={trip} /> : null}`). There is still no percentage, no colour score and no trend, so TR142 stays C.
+- Lines 7025 and 7067. The offline card says "Your route is not in it." and "Your free time is not in it." (`travel-buddy-standalone/src/features/trips/offline/TripOfflineCard.tsx:155#'Your route is not in it.'`, `travel-buddy-standalone/src/features/trips/offline/TripOfflineCard.tsx:162#'Your free time is not in it.'`). It names no flag. TR337 and TR341 stay W, TR342 stays C.
+- Lines 9593 to 9603, the steps for a tester of the regroup card. The buttons read "On the way", "I am here" and "Running late" (`travel-buddy-standalone/src/features/trips/crew/TripRegroupCard.tsx:38#arrived: 'I am here'`). The card stands in the chapter about the crew, after the crew section. With the kernel off it says "Nothing was changed. Calling the crew together from here is not available yet." (`travel-buddy-standalone/src/features/trips/crew/tripRegroup.ts:87#TRIP_KERNEL_UNAVAILABLE: 'Nothing was changed. Calling the crew together from here is not available yet.'`). TR177 stays C.
+- Lines 9619 to 9636, the steps for a tester of the free-time and replan cards. The buttons read "Does it work?" and "What does it touch?" (`travel-buddy-standalone/src/features/trips/opportunities/TripReplanCard.tsx:132#Does it work?`, `travel-buddy-standalone/src/features/trips/opportunities/TripReplanCard.tsx:133#What does it touch?`), and the only write reads "Send … to the crew", with the number of proposals. Both cards stand at the end of the chapter about today. When the server skips the proposals the card says "Nothing was sent to the crew. Sending proposals from here is not available yet.", without the server's reason (`travel-buddy-standalone/src/features/trips/opportunities/TripReplanCard.tsx:83#Nothing was sent to the crew. Sending proposals from here is not available yet.`). TR196 stays C.
+- Line 11739. "Nothing on the trip screen shows a commitment's time" is no longer true: the Today card shows by when to be at the next one (`travel-buddy-standalone/src/features/trips/today/tripPhase.ts:138#, be there by ${tripMoment(c.arriveBy, zone, now)}`). All others are still shown without a time. G160 belongs to the census of input intelligence and is treated there.
+- Pointers that had moved, with true claims beside them. Line 675: `travel-buddy-standalone/src/components/trip/TripFront.tsx:82#const displayStatus = shownStatus ?? deriveTripDisplayStatus(trip.status, trip.endDate, timezone);`.

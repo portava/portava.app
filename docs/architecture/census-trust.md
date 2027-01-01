@@ -1,5 +1,5 @@
 # Census — Trust (the trust/safety scoring engine)
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [launch-completion-20261105.md](../trust/launch-completion-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement.
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [launch-completion-20261105.md](../trust/launch-completion-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 90 built and correct, 15 built but wrong, 1 not built, 2 cannot be verified, of 108; see the last section.**
 *Built against branch `claude/portava-continuation-uqta94`, working tree at `507f8427` plus
 uncommitted sibling-agent work, on 2026-09-07. Production (`ajrurzioarfkagpuxfnb`) was read
 with aggregate queries only; portava-ci (`hwokxgbmezheskbzskfr`) received migrations 2370 and
@@ -6077,3 +6077,51 @@ Nothing was run on a device or on a hosted database for this review.
 The host visibility guard can exclude a state that changed while a decision was pending. Events that have started refuse new RSVPs. A repeated invitation response can return before any newer pending request is closed. See `artifacts/api-server/src/lib/eventModerationClaim.ts:627#if (g.notState)`, `artifacts/api-server/src/routes/events.ts:8396#const ALREADY_STARTED =` and `artifacts/api-server/src/routes/requests.ts:597#if (r.duplicate)`.
 
 With migration 4485 the server can store the Buddy application decision, page change and decision record together. A self-paused page stays closed. Resuming a city respects its earlier stage and checks readiness or the override reason before opening to everyone. Neither decision alone authorizes a booking. See `artifacts/api-server/src/routes/rentABuddy.ts:10586#callDecision(client, "rab_decide_application"` and `artifacts/api-server/src/routes/rentABuddyRollout.ts:1561#function whereToResume`.
+
+## Review of the changed files (2026-12-31): NO ROW MOVES; TV-5a stays `W` with a new reason
+
+Forty-nine counted files changed, most of them with the December 2026 redesign. Each was read from its last reviewed version to today and compared with the rows that rest on it.
+The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code. Nothing was run on a device or on a hosted database for this review.
+
+### The row with a new reason
+
+| id | was | now | why |
+|---|---|---|---|
+| TV-5a | W | **W** | The plan asks for a Safety Center with links to six things. Line 1260 waited for two of them, and both are there now: community guidelines (`travel-buddy-standalone/app/profile/edit/safety.tsx:170#router.push('/settings/community-guidelines')`), with a page of their own since 2026-11-05, and SOS (`travel-buddy-standalone/app/profile/edit/safety.tsx:175#title="SOS"`). Verification status (`travel-buddy-standalone/app/profile/edit/safety.tsx:98#title="Verification status"`), blocked users (`travel-buddy-standalone/app/profile/edit/safety.tsx:124#title="Blocked Users"`) and the reports somebody made (`travel-buddy-standalone/app/profile/edit/safety.tsx:148#title="Your Reports"`) are there as before. This replaces "neither appears on the screen" in line 737 and "no community-guidelines surface at all" in line 1260. The sixth link does not lead to Safe Return. The entry with that name opens the page for location (`travel-buddy-standalone/app/profile/edit/safety.tsx:191#router.push('/profile/edit/location' as any)`), which holds one switch for it. The switch is saved, and no code was found that acts on it. The timer and its history are on the page `/safety-history`, which the Settings open and this page does not. Line 737 had accepted the link to the location page; read on its own, a link to Safe Return has to reach it. Two limits stay beside that: SOS opens the help sheet without a country or a trip (`travel-buddy-standalone/app/profile/edit/safety.tsx:195#<EmergencyHelpSheet visible onClose`), so it never shows a number there, and the proof on a device that line 4595 names is still missing. **What closes it:** Safe Return on this page opens the page with the timer. This review first moved the row to `C`; a second check on the same day took that back. |
+
+### Headline, restated from the rows
+
+| bucket | 2026-10-17 | 2026-12-31 |
+|---|---:|---:|
+| BUILT-AND-CORRECT | 90 | **90** |
+| BUILT-BUT-WRONG | 15 | **15** |
+| NOT-BUILT | 1 | **1** |
+| CANNOT-VERIFY | 2 | **2** |
+
+90 + 15 + 1 + 2 = 108. CONSTRUCTED 105 / 108 = 97.2 %, CORRECT 90 / 108 = 83.3 %, both unchanged.
+
+### Statements that are out of date, verdicts unmoved
+
+- Lines 4262 and 4284. The badge is no longer teal and gold. It is a shield with an outline of ink, filled white for an ID check and orange for ID and selfie (`travel-buddy-standalone/src/components/trust/VerifiedBadge.tsx:41#id: brand.paper,`, `travel-buddy-standalone/src/components/trust/VerifiedBadge.tsx:42#id_selfie: brand.orange,`). It still comes from `identityBadge` only, and a tap still shows what was checked. The plan names teal and gold, so this is a second reason why TV-0e stays W, beside the flag and migration 2870. The owner has to accept the new colours, or the old ones have to return.
+- Lines 4584, 4614 and 4631. For TV-2c there is code work left. `TravelerRow` passes the badge on, but no screen draws `TravelerRow`. The cards of travelers that people see show the older verified mark (`travel-buddy-standalone/src/components/compass/CompassTravelerRow.tsx:204#<VerifiedStamp size="md" />`). Since the redesign the Buddy pages draw a Buddy as a tile or a pass, where the badge stands outside the identity link, or as a row in a list, which shows no identity badge. Only the card of a Buddy on the marketplace and on the event page has the badge inside the link (`travel-buddy-standalone/src/components/BuddyCard.tsx:127#<UserIdentityLink groupIdentityText`). TV-2c stays W.
+- Line 4619. The badge is 17 points on a review and 14 on the list of attendees (`travel-buddy-standalone/src/components/ReviewsSection.tsx:85#<VerifiedBadge badge={review.reviewer.identityBadge} size={17} />`, `travel-buddy-standalone/src/components/events/EventAttendancePanel.tsx:119#<VerifiedBadge badge={r.identityBadge} size={14} />`). No row asks for a size.
+- Line 3407. The headings now read "What we never store", "What we keep" and "Get verified" (`travel-buddy-standalone/app/profile/verification.tsx:302#title="What we never store"`, `travel-buddy-standalone/app/profile/verification.tsx:310#title="What we keep"`, `travel-buddy-standalone/app/profile/verification.tsx:243#title="Get verified"`). The order is the same. TV-2b stays C.
+
+## Review of pull request 867 (2026-12-31): statements that are out of date — NO ROW MOVES
+
+Pull request 867 makes what an administrator sets on the user moderation page hold until an administrator lifts it: a private profile, hidden posts, a cleared bio and restricted messaging. Six counted files changed with it. Each was read from the version of the review above to today and compared with the rows that rest on it.
+The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code and its tests. Nothing was run on a device or on a hosted database for this review.
+
+Headline unchanged: 90 BUILT-AND-CORRECT, 15 BUILT-BUT-WRONG, 1 NOT-BUILT, 2 CANNOT-VERIFY of 108.
+
+### Statements that are out of date, verdicts unmoved
+
+- Line 152 (C6). `applyRestriction` has three callers outside the tests, not one. "Restrict messaging" on the moderation page is the new one, and it runs only after the check for an administrator (`artifacts/api-server/src/routes/admin.ts:3979#await applyRestriction(sc, { userId, restrictionType: "messaging", reason: BY_USER_MODERATION })`). The other is older than 867: since 24 December the check for accounts that return after a ban sets limits while the team looks (`artifacts/api-server/src/services/trust/returningStart.ts:55#await applyRestriction(db, { userId, restrictionType, reason: RETURNING })`). No administrator starts that one, and it is switched off with `ban_return_enabled`. Neither of the two bans anybody. C6 stays C.
+- Line 190. The Trust page for administrators is no longer the only writer. The moderation page sets and lifts the messaging restriction, an upheld appeal lifts one, and the check for returning accounts sets and lifts its own. How many rows production holds was not read again.
+- Lines 782 and 2356 (TRV2-09). Outside the tests there are one `insert` and six `update`s on `trust_restrictions`, not three. One of them is new with 867 (`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:615#export async function liftModerationMessaging(`). It sets `lifted_at` and `lifted_by` only, on rows that are not lifted yet, and only for this person, this type and the reason of the moderation page, so it ends no other restriction (`artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts:1195#lifting ends only what was set here`). `expires_at` is still written by the `insert` alone. TRV2-09 stays C.
+- Line 111 (A12). "Restrict messaging" used to store only who may write to the person, and no way to send a message asks for that. It now sets the `messaging` restriction, which the server checks where a conversation begins (`artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts:1156#a first message is refused until it is lifted, a reply never`). A12 stays C.
+- Line 411 (C15). `routes/admin.ts` still names no Trust table in executable code. It goes through the service. C15 stays C.
+- Line 4340. The new route that lifts these restrictions takes a reason and no report, like `/restore` (`artifacts/api-server/src/routes/admin.ts:3956#router.post("/admin/users/:userId/lift-profile-restrictions"`). The routes named there still take one. TV-4a stays W.
+- Line 4157 (TV-4b). A messaging restriction from the moderation page is in the list that the restricted person sees, and can be appealed (`artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts:1183#it is stored once, without the administrator's words, and can be appealed`). When the appeal is upheld, the hold on the setting ends with it (`artifacts/api-server/src/services/trust/TrustRestrictionService.ts:625#export async function moderationMessagingEnded(`). The reasons named there stand, and TV-4b stays W.
+
+The passages of `routes/profile.ts` that this census cites, on age, the verified mark and translation, did not change.

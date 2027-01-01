@@ -6685,3 +6685,11 @@ Nothing was run on a device or on a hosted database for this review.
 A live card retry uses the thread, sender and earlier message when deciding what can be returned. A deleted card cannot restore its old contents. A caller’s own help status can survive the end of a trip or event without extending presence for the other participants. See `artifacts/api-server/src/routes/telegraphLiveReferences.ts:295#function findEarlierCard` and `artifacts/api-server/src/routes/circle.ts:1667#isOver(ends)`.
 
 The Wall reads the immediate availability expiry when selecting Buddies for a context thread and for Live For You. This narrows which offers appear. It supplies no new observation of a person’s location. See `artifacts/api-server/src/services/wall/ContextThreadService.ts:703#await whereAvailableNow` and `artifacts/api-server/src/services/wall/LiveForYouService.ts:532#await whereAvailableNow`.
+
+## Review of the changed files (2026-12-31): nothing out of date — NO ROW MOVES
+
+Ten counted files changed with the December 2026 redesign. Each was read from its last reviewed version to today and compared with the rows that rest on it.
+No verdict, no count and no sentence changes. Nothing was run on a device or on a hosted database for this review.
+
+- What changed is look and wording: the Compass tab, the consent and capture sections, the prompt settings, the app shell and the icon background colours in `travel-buddy-standalone/app.json`. The label of an unconfirmed source now reads "Traveler report, unverified" (`artifacts/api-server/src/lib/intelContracts.ts:59#firsthand_unverified: "Traveler report, unverified"`); no row quotes the old spelling.
+- What the rows rest on is in place. A Compass question carries an area only when it was chosen for that question (`travel-buddy-standalone/app/(tabs)/ai.tsx:250#const includeArea = !plan && !promptOverride && selectedArea`), the area location is asked for only from its own control (`travel-buddy-standalone/src/components/intel/SensingConsentSection.tsx:71#areaLocationAccess(true)`), and the acoustic control stays separate (`travel-buddy-standalone/src/components/intel/AcousticSensingSection.tsx:16#export function AcousticSensingSection`).

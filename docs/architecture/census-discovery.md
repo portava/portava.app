@@ -1,5 +1,5 @@
 # Census — Discovery
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../discovery/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement.
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../discovery/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 116 built and correct, 70 built but wrong, 2 not built, 0 cannot be verified, of 188; see the last section.**
 *Built against branch `claude/portava-continuation-uqta94`, working tree at `507f8427` plus
 uncommitted sibling-agent work, on 2026-09-07. Discovery has **no spec**. This census therefore
 does not measure a document; it measures the surface against a denominator assembled from three
@@ -18190,3 +18190,45 @@ Nothing was run on a device or in production for this review.
 The category row can show a count while other categories are still loading. A reported zero is a count. A missing result leaves the number blank, and changing tabs after an incomplete round requests another count. The client discards callbacks for an obsolete search. See `travel-buddy-standalone/src/services/discovery.ts:960#if (wanted()) onCount` and `travel-buddy-standalone/app/(tabs)/discovery.tsx:716#countsMissing.current = TABS`.
 
 The search fixtures include Buddy account limits. When two people add the same gem to a trip, the duplicate response requires an existing item that the caller owns or can see. See `artifacts/api-server/src/routes/hiddenGems.ts:1902#function inPlanMeanwhile`.
+
+## Review of the changed files (2026-12-31): ONE ROW MOVES — DV-83 `C` → `W`
+
+Fifty counted files changed with the December 2026 redesign. Each was read from its last reviewed version to today and compared with the rows that rest on it.
+The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code. Nothing was run on a device or on a hosted database for this review.
+
+### The row that moves
+
+| id | was | now | why |
+|---|---|---|---|
+| DV-83 | C | **W** | The criterion says that no refused body is rendered as an empty result, and the decision D-W10-S1-2 adds that a partial answer without rows is never the "nothing found" state. The new board of the city breaks this. When one source fails and the others hold nothing, the server answers with a total of 0 and the coverage `partial` (`artifacts/api-server/src/routes/discovery.ts:3941#everyRetrievalFailed(failedSources) && envelope.total === 0 ? "nothing" : "partial"`). The count for a signed-in reader drops a refusal only when everything was refused, and passes this 0 on (`travel-buddy-standalone/src/services/discovery.ts:958#if (!refusedEverything(refusal) && Number.isSafeInteger(total) && total >= 0) {`). The board then prints "None listed yet" on the tile of that category. So while the map provider does not answer, a city without stored places reads as a city without places. A failed read of the moderation decisions ends the same way even when the sources did hold places: those places are held back, the total is 0 and the answer is partial (`artifacts/api-server/src/routes/discovery.ts:4047#if (!governed.readable) failedSources = [...failedSources, 'canonical_place_governance'];`). The same 0 stood as a bare number on the row of tabs before the redesign; now it is a sentence. **A second, smaller gap:** the neighborhoods on For You, with a number of places each, and the dots of its map are built from the loaded category pages without the sign that one of them was partial (`travel-buddy-standalone/src/components/discovery/ForYouTab.tsx:262#?.places ?? []) : [];`). The guard test passes, because it looks at each file once and lists the count as "not a list". Every other consumer still names a partial answer; the new "Likely open now" does it well. **What turns it back:** a partial 0 counts as not counted, and the neighborhoods and the map say when a page was incomplete. |
+
+### Headline, restated from the rows
+
+| bucket | §135.4 | 2026-12-31 |
+|---|---:|---:|
+| BUILT-AND-CORRECT | 117 | **116** |
+| BUILT-BUT-WRONG | 69 | **70** |
+| NOT-BUILT | 2 | **2** |
+| CANNOT-VERIFY | 0 | **0** |
+
+116 + 70 + 2 + 0 = 188. CONSTRUCTED 186 / 188 = 98.9 %, unchanged. CORRECT 116 / 188 = 61.7 %.
+
+### Statements that are out of date, verdicts unmoved
+
+- Line 7383. The full place card still draws observed and predicted differently. The new short lines for a place, under "Likely open now" and under a neighborhood, show its picture, name and kind and no such mark. They make no claim of either kind, so the criterion holds and DSV2-04 stays C. A short line that gives a reason would need the mark.
+- Lines 7244 and 9949. The card with the byline of a gem, at line 427 of `DiscoveryWall.tsx`, is no longer used by the app. For You draws the gems as posters, and their byline comes from the same function, `communityBylineText`. The byline of a traveler's pick stands at `travel-buddy-standalone/src/components/DiscoveryWall.tsx:536#{communityBylineText(pick.user)}`. C19 keeps its verdict. The test of the byline still draws the old card; the posters have none.
+- Line 7272. The receipt instant is stamped at `travel-buddy-standalone/src/services/discovery.ts:846#const data = stampCandidateReceipt(`.
+- The source review of 29 December says that a reported zero is a count. That holds for a complete answer only, see DV-83 above.
+
+## Review of pull request 867 (2026-12-31): statements that are out of date — NO ROW MOVES
+
+Pull request 867 makes what an administrator sets on the user moderation page hold until an administrator lifts it: a private profile, hidden posts, a cleared bio and restricted messaging. One counted file changed with it, `routes/admin.ts`. It was read from the version of the review above to today and compared with the rows that rest on it.
+The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code and its tests. Nothing was run on a device or on a hosted database for this review.
+
+Headline unchanged: 116 + 70 + 2 + 0 = 188.
+
+### What changed for rows that keep their verdict
+
+- C11 and A15 (lines 111 and 586, both C). People search shows an account with `is_private` as a locked preview. "Force profile private" used to leave that column as it was, so search went on showing the whole profile. It now writes the column too, and tells the administrator when that failed (`artifacts/api-server/src/routes/admin.ts:3940#async function privateEverywhere(`, `artifacts/api-server/src/test/settingsSavedTogether.test.ts:235#an administrator forces a profile private`). The search itself did not change.
+- The modes of the engine, which line 2217 cites in this file, did not change.
+- NOT-GRADED: artifacts/api-server/src/test/settingsSavedTogether.test.ts — the suite of pull request 867, cited above for what the moderation page writes; no Discovery row rests on it.

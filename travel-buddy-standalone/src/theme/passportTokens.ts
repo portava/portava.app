@@ -1,6 +1,6 @@
 /**
  * Passport palette — clean white/cream paper, black ink, red seal.
- * Minimalist, Instagram-calm profile style.
+ * Minimalist, Instagram-calm profile style. The accent is vermilion since 2026-12-31 (`brand.orange`); `seal` is for danger and errors.
  */
 import type { TextStyle } from 'react-native';
 

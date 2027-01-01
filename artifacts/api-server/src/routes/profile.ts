@@ -638,7 +638,7 @@ router.patch("/me/profile", async (req, res) => {
         : null;
   }
   if (p.tagPermission !== undefined) row.tag_permission = p.tagPermission;
-  if (p.isPrivate !== undefined) row.is_private = p.isPrivate;
+  if (p.isPrivate !== undefined) row.is_private = p.isPrivate; if (await refusedByRestriction(res, client, user.id, row, req.log)) return; // same line: profile.ts is cited by line
 
   if (p.username !== undefined) {
     // Invariant: handle is canonical, username mirrors it; both lowercase.
@@ -932,7 +932,7 @@ router.patch("/me/profile", async (req, res) => {
     if (!updateError && unsavedFields.length > 0) {
       // Partial success: base columns saved, but some requested fields were
       // dropped by the fallback. Tell the client exactly which ones.
-      cleanupOldMedia(safeRow);
+      cleanupOldMedia(safeRow); if (await restrictionPutBack(res, client, user.id, safeRow, req.log)) return;
       invalidateCompassHomeCache(user.id);
       res.status(200).json({
         ...mapProfile(updated),
@@ -1022,7 +1022,7 @@ router.patch("/me/profile", async (req, res) => {
   }
 
   // Fire-and-forget: delete old storage files now that the profile row is confirmed saved.
-  cleanupOldMedia(row);
+  cleanupOldMedia(row); if (await restrictionPutBack(res, client, user.id, row, req.log)) return;
 
   // Profile changes (current city, visibility, interests…) shape Compass Home
   // — evict the cached payload so the next open reflects them immediately.
@@ -1566,7 +1566,7 @@ router.post("/internal/deletion-requests/execute-due", async (req, res) => {
 /* ---------------------------------------------------------------------------
  * GET /me/privacy — fetch caller's privacy settings
  * ---------------------------------------------------------------------------
- * Returns the profile_privacy_settings row, or defaults if none exists yet.
+ * Returns the profile_privacy_settings row (its visibility as it is in force: visibilityInForce), or defaults if none exists yet.
  */
 const PRIVACY_DEFAULTS = {
   profile_visibility: "public",
@@ -1662,8 +1662,8 @@ router.get("/me/privacy", async (req, res) => {
     res.status(200).json({ ...PRIVACY_DEFAULTS, user_id: user.id, show_profile_picture_publicly: showPicPublicly });
     return;
   }
-
-  res.status(200).json({ ...data, show_profile_picture_publicly: showPicPublicly });
+  const shown = await visibilityInForce(sc, user.id, data, req.log);
+  if (!shown) sendError(res, "db_error", "Could not check who can see your profile. Please try again."); else res.status(200).json({ ...shown, show_profile_picture_publicly: showPicPublicly });
 });
 
 /* ---------------------------------------------------------------------------
@@ -1747,7 +1747,7 @@ router.patch("/me/privacy", async (req, res) => {
 
   // show_profile_picture_publicly lives on `profiles`, not `profile_privacy_settings`.
   // Extract it before building the upsert row so it never reaches the wrong table.
-  const { show_profile_picture_publicly: showPicPublicly, ...privacyFields } = parsed.data;
+  const { show_profile_picture_publicly: showPicPublicly, ...privacyFields } = parsed.data; if (await refusedByRestriction(res, sc, user.id, privacyFields, req.log)) return;
 
   const patchedRow = {
     ...privacyFields,
@@ -1787,7 +1787,7 @@ router.patch("/me/privacy", async (req, res) => {
         (err: unknown) => req.log.warn({ err }, "privacy/patch: show_profile_picture_publicly sync rejected"),
       );
   }
-
+  if (await restrictionPutBack(res, sc, user.id, privacyFields, req.log)) return;
   // Keep user_privacy_settings.profile_visibility in sync
   if (parsed.data.profile_visibility !== undefined) {
     // Both copies are written from the setting that is stored by now, not from this request: a newer choice may have come
@@ -1813,14 +1813,14 @@ router.patch("/me/privacy", async (req, res) => {
   }
 
   invalidateCompassHomeCache(user.id);
-
+  const shown = await visibilityInForce(sc, user.id, data, req.log) ?? { ...data, profile_visibility: undefined }; // saved, but not known to be private: the answer leaves that out
   // Determine the effective show_profile_picture_publicly value for the response.
   // If the caller just changed it, use that value directly; otherwise fetch from profiles.
   const effectiveShowPicPublicly = showPicPublicly !== undefined
     ? showPicPublicly
     : await fetchShowProfilePicPublicly(sc, user.id, req.log);
 
-  res.status(200).json({ ...data, show_profile_picture_publicly: effectiveShowPicPublicly });
+  res.status(200).json({ ...shown, show_profile_picture_publicly: effectiveShowPicPublicly });
 });
 
 /**
@@ -1912,9 +1912,9 @@ import { isExactObjectPath } from "../lib/mediaUrl.js"; import { ensureLocationP
 
 /**
  * Writes profiles.is_private and user_privacy_settings from the stored setting, in one step of the database (4484). Without
- * that step: write, look at the stored setting again, and repeat until it is the one that was written.
+ * that step: write, look at the stored setting again, and repeat until it is the one that was written. routes/admin.ts uses it too.
  */
-async function copyProfileVisibility(sc: any, userId: string, chosen: string, now: string, log: any): Promise<{ error: any; visibility: string }> {
+export async function copyProfileVisibility(sc: any, userId: string, chosen: string, now: string, log: any): Promise<{ error: any; visibility: string }> {
   const held = await callDecision(sc, "copy_profile_visibility", { p_user_id: userId });
   if (typeof held?.data === "string") return { error: null, visibility: held.data };
   let visibility = chosen;
@@ -1941,4 +1941,60 @@ async function keepsShownPicture(res: any, sc: any, userId: string, column: "ava
   sendError(res, "conflict", "Your profile is using this picture, so it was kept.");
   return true;
 }
-import { callDecision } from "../lib/decisionFunction.js";
+import { callDecision } from "../lib/decisionFunction.js"; import { heldAgainst, refusedByRestriction, sendRestricted } from "../lib/profileRestrictions.js";
+
+/**
+ * After a save that was allowed when it began. An administrator may have set a restriction since, and the save may have
+ * written over it: then it is put back, with its copies. True: that has been answered.
+ */
+async function restrictionPutBack(res: any, sc: any, userId: string, saved: Record<string, unknown>, log: any): Promise<boolean> {
+  const held = await heldAgainst(sc, userId, saved, log);
+  if (!held || Object.keys(held).length === 0) return false;
+  const now = new Date().toISOString(), { is_private, bio, profile_visibility, allow_profile_discovery, allow_messages_from, show_posts } = held;
+  let failed: unknown = null;
+  if (bio !== undefined) ({ error: failed } = await sc.from("profiles").update({ bio: null, updated_at: now }).eq("id", userId));
+  // What is undefined is not held: the client leaves it out of what it sends, so that column stays as it is.
+  if (!failed && [profile_visibility, allow_profile_discovery, allow_messages_from, show_posts].some((value) => value !== undefined))
+    ({ error: failed } = await sc.from("profile_privacy_settings").upsert({ user_id: userId, profile_visibility, allow_profile_discovery, allow_messages_from, show_posts, updated_at: now }, { onConflict: "user_id" }));
+  if (!failed && is_private) ({ error: failed } = await copyProfileVisibility(sc, userId, "private", now, log));
+  if (failed) {
+    log.error({ err: failed, userId, columns: Object.keys(held) }, "a save undid an administrator's restriction, and it could not be put back");
+    sendError(res, "db_error", "Your change could not be saved. Please try again.");
+  } else sendRestricted(res, held);
+  return true;
+}
+
+/**
+ * The stored settings as they may be shown to the person: never with a stricter visibility than the one in force.
+ *
+ * profiles.is_private is what search and discovery read, and it is a copy. When PATCH has stored "private" and the copy
+ * failed, the stored word alone would tell the person that they are hidden while search still finds them. The more open of
+ * the two is the answer then, and profile_visibility_not_applied_everywhere is true. "Private" that search does not follow is
+ * shown as "public": is_private says no more than "not private", and search shows such a profile to everybody.
+ *
+ * It only reads. Putting the copy right from here could undo a newer choice: PATCH /me/profile sets is_private by itself,
+ * and without 4484 a copy is several steps that another save can come between. The person sees that the choice did not reach
+ * everything, and choosing again copies it.
+ *
+ * The two are read one after the other, so a newer choice can arrive in between. When they differ the settings are read
+ * again: a setting that has changed since is compared anew, and only one that stands is called not applied.
+ * null: "private" is stored, and whether it is in force could not be read. That is not for the caller to guess.
+ */
+async function visibilityInForce(sc: any, userId: string, row: any, log: any): Promise<any> {
+  for (let round = 0; ; round += 1) {
+    const { data: profile, error } = await sc.from("profiles").select("is_private").eq("id", userId).maybeSingle();
+    if (error) {
+      log.error({ err: error, userId }, "privacy: is_private unreadable, so nobody knows whether the stored visibility is applied");
+      return row.profile_visibility === "private" ? null : row;
+    }
+    // Without a profile there is nothing that search could show.
+    if (!profile || (profile.is_private === true) === (row.profile_visibility === "private")) return { ...row, profile_visibility_not_applied_everywhere: false };
+    const { data: now, error: nowErr } = await sc.from("profile_privacy_settings").select("*").eq("user_id", userId).maybeSingle();
+    if (nowErr) log.warn({ err: nowErr, userId }, "privacy: the settings could not be read again; the first answer is used");
+    const newer = !!now && now.profile_visibility !== row.profile_visibility;
+    row = now ?? row;
+    if (newer && round < 4) continue;
+    log.warn({ userId, stored: row.profile_visibility, isPrivate: profile.is_private }, "privacy: the stored visibility is not applied everywhere");
+    return { ...row, profile_visibility: row.profile_visibility === "private" ? "public" : row.profile_visibility, profile_visibility_not_applied_everywhere: true };
+  }
+}

@@ -633,7 +633,7 @@ export async function leaveOutOwnAlertNotices<Q>(req: any, res: any, sc: any, ad
  */
 const MEASURES = [
   "warn", "message_limit", "invite_limit", "hosting_limit", "discovery_hidden", "rent_a_buddy_frozen", "booking_frozen", "temporary_suspension", "permanent_ban",
-  "bio_restricted", "messaging_restricted", "visibility_restricted", "posts_hidden", "content_removed", "event_removed", "circle_removed",
+  "bio_restricted", "messaging_restricted", "visibility_restricted", "posts_hidden", "profile_restrictions_lifted", "content_removed", "event_removed", "circle_removed",
   "event_hide", "event_cancel", "event_remove", "event_restore", "event_feature", "event_unfeature", "event_warn_host", "trip_hidden", "trip_reminder_reset",
   "verify", "unverify", "account_restored", "deactivated_profile_reactivated", "deleted_profile_recovered",
 ].flatMap((name) => [name, `${name}_not_applied`]);

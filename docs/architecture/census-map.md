@@ -1,5 +1,5 @@
 # Portava Map — Requirement Census
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../maps/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement.
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../maps/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 245 built and correct, 39 built but wrong, 4 not built, 5 cannot be verified, of 293; see the last section.**
 > ## CORRECTION HEADER — added 2026-09-07 after independent re-measurement
 >
 > This census states "**Database: Not queried**". A later pass DID query both
@@ -365,7 +365,7 @@ client paths to `travel-buddy-standalone/` unless stated.
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| M12 | Header: menu, current city/area selector, search, layers | C | `src/components/map/MapHeader.tsx:4` quotes the bullet verbatim; `:156` menu, `:165` city selector, `:161` search, `:193` layers. **To be judged again (2026-12-31):** the menu is drawn only when the screen passes `onMenuPress`, and the full map passes none since December 2026 (`travel-buddy-standalone/app/map/index.tsx:2692#besideBack // no menu here`). The button had gone back, as "Back" does, and "Back" now stands beside the field. The verdict is left as it was. |
+| M12 | Header: menu, current city/area selector, search, layers | C | `src/components/map/MapHeader.tsx:4` quotes the bullet verbatim; `:156` menu, `:165` city selector, `:161` search, `:193` layers. **Judged 2026-12-31: `W`, see the last section.** The menu is drawn only when the screen passes `onMenuPress`, and the full map passes none since December 2026 (`travel-buddy-standalone/app/map/index.tsx:2692#besideBack // no menu here`). The button had gone back, as "Back" does, and "Back" now stands beside the field. |
 | M13 | Filter chips: For You, Live, People, Events, Gems | C | `src/components/map/MapFilterChips.tsx:4` verbatim; five single-select chips with badge counts, `src/features/map/home/homeFilters.ts` computes them. |
 | M14 | Map canvas dominates; cards never permanently consume half the viewport | C | `src/components/map/LivePlaceSheet.tsx:77-83` — peek 0.18, and the sheet is the only persistent card; `LivePulseCard.tsx:4-6` restates the constraint as its own design rule. |
 | M15 | Floating controls: recenter, navigation/orientation, zoom | C | `src/components/map/MapFloatingControls.tsx:7` verbatim; `:42-45` `ZOOM_STEP/MIN_ZOOM/MAX_ZOOM`; `:129` "Reset orientation to north". |
@@ -3690,3 +3690,41 @@ Nothing was run on a device or in production for this review.
 The Buddy map read includes the end time alongside the immediate availability switch. A consumer that needs current availability must account for both. Reading that field supplies no new position or permission to display a person. See `artifacts/api-server/src/lib/buddyMapRead.ts:82#available_now_until`.
 
 Category counts can arrive separately while a search is current. The callback reports valid totals, including zero. It supplies no marker coordinates and changes no map layer or location policy. See `travel-buddy-standalone/src/services/discovery.ts:960#if (wanted()) onCount`.
+
+## Review of the changed files (2026-12-31): SIX ROWS MOVE — M12, M24, M34, M40, M41 and M42 `C` → `W`
+
+Sixty-seven counted files changed with the December 2026 redesign. Each was read from its last reviewed version to today and compared with the rows that rest on it.
+The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code. Nothing was run on a device or on a hosted database for this review.
+
+### Rows that move
+
+Two rows move because of the redesign. The other four were already wrong before it. They rest on what the server sends, while section 6 of the specification says what the map draws. This census has used that standard before: M43 stayed `W` for as long as the legend showed a blue dot that the map did not draw, and became `C` when the map drew it. The legend shows all four marks today (`travel-buddy-standalone/src/features/map/layers/layerModel.ts:556#checkpoint_pin: 'Meeting point'`), and the map draws none of them.
+
+| id | was | now | why |
+|---|---|---|---|
+| M12 | C | **W** | The specification names four things in the header: menu, city, search and layers. The full map has no menu since the redesign (`travel-buddy-standalone/app/map/index.tsx:2692#besideBack // no menu here`), and the header draws one only for a screen that passes an action for it (`travel-buddy-standalone/src/components/map/MapHeader.tsx:156#{onMenuPress ? <IconButton label="Open menu"`). The old button opened no menu. It went back, as "Back" does, which now stands beside the field. **What turns it back:** a menu, or the owner accepts a header of three. |
+| M24 | C | **W** | The specification asks for "rounded translucent cards and large mobile touch targets". The cards are round and the targets are large. The grounds are not translucent any more: the header (`travel-buddy-standalone/src/components/map/MapHeader.tsx:218#backgroundColor: mapChrome.surface,`), the filter chips, the round buttons, the notices and the sheets (`travel-buddy-standalone/src/components/map/mapLook.ts:85#sheet: { backgroundColor: mapChrome.surface,`) stand on one opaque ground, the cards on white, ink or orange (`travel-buddy-standalone/src/components/map/MapCardParts.tsx:21#paper: { ground: brand.paper,`). Only the cards beside the chosen one fade, as a whole, to 80 % (`travel-buddy-standalone/src/components/map/MapCarousel.tsx:780#[0.8, 1, 0.8],`). Before the redesign the header, the chips and the round buttons were translucent. The translucent colour is still defined, and nothing uses it (`travel-buddy-standalone/src/theme/mapChrome.ts:60#surfaceTranslucent:`). **What turns it back:** translucent grounds, or the owner accepts the opaque ones. |
+| M34 | C | **W** | Every Compass pick carries the star as data (`travel-buddy-standalone/src/features/map/compass/compassMapModel.ts:433#treatment: COMPASS_STAR_TREATMENT,`), and nothing reads it, so a pick is drawn with the ordinary pin of its kind. The star that is on the map marks a place that travelers added (`travel-buddy-standalone/src/components/discovery/DiscoveryMapView.tsx:679#<MapPinDisc icon={db ? Star`). **What turns it back:** a pick is drawn with the star, and traveler places get another sign. |
+| M40 | C | **W** | A meeting point belongs to the trip layer, and every trip object except a layover, which is a pill with its name (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:527#return layoverMarker(entity) ? <LayoverMarker`), is drawn with a plane (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:291#<MapPinDisc icon={Plane} tint={cfg.color} />`). The checkpoint pin exists (`travel-buddy-standalone/src/components/map/CheckpointPin.tsx:49#export function CheckpointPin({`), and no screen draws it; the panel of Locate Friends takes only the marker of a person from that file (`travel-buddy-standalone/src/components/map/LocateFriendsPanel.tsx:56#import { MemberPresenceMarker }`). A screen reader does hear that it is a meeting point. **What turns it back:** a `meeting_point` is drawn with the checkpoint pin. |
+| M41 | C | **W** | The server sends safety notices. On the map they are treated as places, and only an object of the kind `place` gets a pin (`travel-buddy-standalone/src/components/map/EntityMarkers.tsx:535#return isProjectedPlaceEntity(entity) ?`, `travel-buddy-standalone/src/components/map/EntityMarkers.tsx:54#objectOf(entity)?.kind === 'place'`); they are no zone either (`travel-buddy-standalone/src/features/map/render/zoneStyle.ts:87#export const ZONE_KINDS =`). A notice can only appear as a card. The shield stands in the legend and on the Live Pulse card. **What turns it back:** a `safety_notice` is drawn with the shield. |
+| M42 | C | **W** | The three sources are right, as the row proves. None of the three is drawn with a gold marker. Saved places and memories get no pin, for the same reason as M41. A Passport stamp is drawn as its stamp, or as a stamp sign in the red of its layer. Gold stands only in the legend (`travel-buddy-standalone/src/components/map/LayersSheet.tsx:171#return <MapPin size={19} color={pins.gold}`). **What turns it back:** saved places, stamps and memories are drawn with the gold marker, or the owner accepts the stamp artwork for Passport and the other two get theirs. |
+
+### Headline, restated from the rows
+
+| bucket | §55.8 | 2026-12-31 |
+|---|---:|---:|
+| BUILT-AND-CORRECT | 251 | **245** |
+| BUILT-BUT-WRONG | 33 | **39** |
+| NOT-BUILT | 4 | **4** |
+| CANNOT-VERIFY | 5 | **5** |
+
+245 + 39 + 4 + 5 = 293. CONSTRUCTED 284 / 293 = 96.9 %, unchanged. CORRECT 245 / 293 = 83.6 %.
+
+### Statements that are out of date, verdicts unmoved
+
+- Line 373. The rail with the four actions stands on the map only while something is selected (`travel-buddy-standalone/app/map/index.tsx:3003#{selectedObject ? (`). That was so before the redesign. The specification calls the rail "persistent" and does not say whether that means always. Ask Compass has a bar of its own when nothing is selected. M17 stays C until the owner says that the rail must always be there.
+- Line 736. The map screen is one file of about 3,600 lines. M211 stays C.
+- Line 738. The component for a meeting point exists, and no screen draws it (M40). M213 asks that the named components exist and stays C.
+- Lines 816 and 817. Two places in the app send `zone_selected` and `place_opened`: the cards and the place sheet. The third one, `MapEntityPreviewCard`, is drawn by no screen. M260 and M261 stay W.
+- Lines 559 and 3373. A memory needs more than data. The map draws no pin for an object of the kind `memory`, so the check in a signed-in app that line 3373 asks for would fail today. M123 stays W.
+- The pointers of eleven rows had moved, and the claims beside them are true. Overlay INTENT (lines 359 and 752): `travel-buddy-standalone/app/map/index.tsx:2817#dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'INTENT' })`. Overlay LAYERS (line 753), now in one place only: `travel-buddy-standalone/app/map/index.tsx:2695#onLayersPress={() => dispatchMapEvent(`. Overlay SEARCH (line 755): `travel-buddy-standalone/app/map/index.tsx:2694#onSearchPress={() => dispatchMapEvent(` and `travel-buddy-standalone/app/map/index.tsx:3367#visible={overlayOpen('SEARCH')}`. The Compass call (line 484): `travel-buddy-standalone/app/map/index.tsx:1225#fetchCompassRecommendations({ surface:`. The intent that the place sheet gets (line 520): `travel-buddy-standalone/app/map/index.tsx:3403#intent={activeIntent(intent)}`. The transport of the map's events (line 806): `travel-buddy-standalone/app/map/index.tsx:1367#setMapTelemetryTransport(`. The list of layers (lines 551 to 557) starts three lines lower: `travel-buddy-standalone/src/features/map/layers/layerModel.ts:71#'events',`. The reader of the Buddy pins (lines 553 and 611): `artifacts/api-server/src/lib/buddyMapRead.ts:193#export async function readBuddyMapPins(`.

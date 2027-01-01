@@ -46,7 +46,7 @@ function makeDriftedClient() {
     const builder: any = {
       select() { return builder; },
       eq() { return builder; },
-      neq() { return builder; },
+      neq() { return builder; }, in() { return builder; }, order() { return builder; },
       limit() { return builder; },
       update(patch: any) { pendingUpdate = patch; return builder; },
       insert() { return builder; },
@@ -112,7 +112,7 @@ function makeDriftedClientWithSensitiveRow() {
     const builder: any = {
       select() { return builder; },
       eq() { return builder; },
-      neq() { return builder; },
+      neq() { return builder; }, in() { return builder; }, order() { return builder; },
       limit() { return builder; },
       update(patch: any) { pendingUpdate = patch; return builder; },
       insert() { return builder; },
@@ -180,7 +180,7 @@ function makeFallbackErrorClient() {
     const builder: any = {
       select() { return builder; },
       eq() { return builder; },
-      neq() { return builder; },
+      neq() { return builder; }, in() { return builder; }, order() { return builder; },
       limit() { return builder; },
       update(patch: any) { pendingUpdate = patch; return builder; },
       insert() { return builder; },
@@ -349,7 +349,7 @@ describe("PATCH /api/me/profile under schema drift (missing newer columns)", () 
       const builder: any = {
         select() { return builder; },
         eq() { return builder; },
-        neq() { return builder; },
+        neq() { return builder; }, in() { return builder; }, order() { return builder; },
         limit() { return builder; },
         update(patch: any) { pendingUpdate = patch; return builder; },
         insert() { return builder; },
@@ -610,7 +610,7 @@ describe("PATCH /api/me/profile under schema drift (missing newer columns)", () 
       const builder: any = {
         select() { return builder; },
         eq() { return builder; },
-        neq() { return builder; },
+        neq() { return builder; }, in() { return builder; }, order() { return builder; },
         limit() { return builder; },
         update(patch: any) { pendingUpdate = patch; return builder; },
         insert() { return builder; },
@@ -690,7 +690,7 @@ describe("PATCH /api/me/profile under schema drift (missing newer columns)", () 
       const builder: any = {
         select() { return builder; },
         eq() { return builder; },
-        neq() { return builder; },
+        neq() { return builder; }, in() { return builder; }, order() { return builder; },
         limit() { return builder; },
         update(patch: any) { pendingUpdate = patch; return builder; },
         insert() { return builder; },
@@ -770,7 +770,7 @@ describe("PATCH /api/me/profile under schema drift (missing newer columns)", () 
       const builder: any = {
         select() { return builder; },
         eq() { return builder; },
-        neq() { return builder; },
+        neq() { return builder; }, in() { return builder; }, order() { return builder; },
         limit() { return builder; },
         update(patch: any) { pendingUpdate = patch; return builder; },
         insert() { return builder; },
@@ -850,7 +850,7 @@ describe("PATCH /api/me/profile under schema drift (missing newer columns)", () 
       const builder: any = {
         select() { return builder; },
         eq() { return builder; },
-        neq() { return builder; },
+        neq() { return builder; }, in() { return builder; }, order() { return builder; },
         limit() { return builder; },
         update(patch: any) { pendingUpdate = patch; return builder; },
         insert() { return builder; },
@@ -920,7 +920,7 @@ describe("PATCH /api/me/profile under schema drift (missing newer columns)", () 
       const builder: any = {
         select() { return builder; },
         eq() { return builder; },
-        neq() { return builder; },
+        neq() { return builder; }, in() { return builder; }, order() { return builder; },
         limit() { return builder; },
         update(patch: any) { pendingUpdate = patch; return builder; },
         insert() { return builder; },
@@ -991,7 +991,7 @@ describe("PATCH /api/me/profile under schema drift (missing newer columns)", () 
       const builder: any = {
         select() { return builder; },
         eq() { return builder; },
-        neq() { return builder; },
+        neq() { return builder; }, in() { return builder; }, order() { return builder; },
         limit() { return builder; },
         update(patch: any) { pendingUpdate = patch; return builder; },
         insert() { return builder; },
@@ -1127,7 +1127,7 @@ function makeGetFallbackErrorClient() {
       // the route's own reads.
       select(cols?: string) { lastSelect = String(cols ?? ""); return builder; },
       eq() { return builder; },
-      neq() { return builder; },
+      neq() { return builder; }, in() { return builder; }, order() { return builder; },
       limit() { return builder; },
       update(patch: any) { void patch; return builder; },
       insert() { return builder; },
@@ -1208,7 +1208,7 @@ function makeGetFallbackSuccessClient() {
       // the route's own reads.
       select(cols?: string) { lastSelect = String(cols ?? ""); return builder; },
       eq() { return builder; },
-      neq() { return builder; },
+      neq() { return builder; }, in() { return builder; }, order() { return builder; },
       limit() { return builder; },
       gte() { return builder; },
       update(patch: any) { void patch; return builder; },
