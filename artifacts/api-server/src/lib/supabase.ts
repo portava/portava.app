@@ -129,3 +129,25 @@ export function wrapperOf<W extends object>(wrapper: W, client: object): W {
   if (isPostgrestBackedClient(client)) postgrestBackedClients.add(wrapper);
   return wrapper;
 }
+
+import { createHmac } from "node:crypto";
+
+/**
+ * The signed request to this project's own place lookup (supabase/functions/discovery-photon), for a server whose
+ * network the public Photon service refuses. `body` holds a rounded destination, a radius and kinds of places, nothing
+ * about a person. The key signs the request and is not sent. Here, and not with the caller, because this file is the
+ * one that holds the key. `target` is for tests.
+ */
+export function photonEdgeRequest(body: string, target = { origin: supabaseUrl, key: serviceRoleKey }): { url: string; init: RequestInit } {
+  const origin = target.origin.replace(/\/$/, "");
+  if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(origin) || !target.key) throw new Error("Missing Photon lookup configuration");
+  const timestamp = String(Date.now());
+  const signature = createHmac("sha256", target.key).update("rumazi/discovery-photon/v1\n" + timestamp + "\n" + body).digest("hex");
+  return {
+    url: origin + "/functions/v1/discovery-photon",
+    init: {
+      method: "POST", body, redirect: "error",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", "x-rumazi-time": timestamp, "x-rumazi-signature": signature },
+    },
+  };
+}

@@ -14626,7 +14626,7 @@ anything writes it as the caller.
 | API | `services/location/PulseGeoTagService`, two INSERTs (the no_location stub, and the tag at `artifacts/api-server/src/services/location/PulseGeoTagService.ts:143#const { error: tagError } = await db.from("pulse_geo_tags").insert({`). Its one caller is POST /posts, with the service client (`artifacts/api-server/src/routes/posts.ts:843#const sc = getServiceClient();`). | service_role |
 | App (`travel-buddy-standalone`), legacy root app, `lib/`, `packages/` | none. Two comment lines name the table; there is no `.from()`, embed, RPC or channel, and `git log -G` over their history finds none. | — |
 | Scripts, including those holding the anon key; archived copies (`files/`, `passport-backend/`); `reconciliation-staging` | none. The only history hits are documentation, and one staged, unapplied convergence file (reconciliation-staging, 2117) that itself proposed making the table server-write-only. | — |
-| Edge functions | none; the tree has no `supabase/functions`. | — |
+| Edge functions | none; the tree's only one, `supabase/functions/discovery-photon`, does not name this table. | — |
 | Database (harness catalog) | No function body or dependency names the table, in any security mode. No rule, view or trigger writes it; its triggers are only the internal RI ones. No client role may DELETE any of its three FK parents (`posts`, `auth.users`, `geo_zones`), so no client-caused cascade reaches it. RI actions run as the table owner in any case. | — |
 
 **Result: no client-role writer exists.** 3364 therefore revokes. The
