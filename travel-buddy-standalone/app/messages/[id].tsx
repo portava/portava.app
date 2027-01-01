@@ -1178,7 +1178,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       }
       const prev = stream[i - 1];
       const next = stream[i + 1];
-      const sameSenderPrev = !dayBreak && prev && prev.senderId === m.senderId && prev.msgType === m.msgType && m.msgType === 'text';
+      const sameSenderPrev = !dayBreak && prev && !prev.deleted /* it shows no name */ && prev.senderId === m.senderId && prev.msgType === m.msgType && m.msgType === 'text';
       const sameSenderNext = next && next.senderId === m.senderId && localDateKey(next.createdAt) === day && next.msgType === m.msgType && m.msgType === 'text';
       items.push({ _t: 'msg', data: m, groupStart: !sameSenderPrev, groupEnd: !sameSenderNext });
     }

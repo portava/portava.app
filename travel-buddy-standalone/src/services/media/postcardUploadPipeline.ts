@@ -294,17 +294,23 @@ export async function runPostcardUpload(
       else return found;
       return 'stopped';
     };
-    if (!(deps.resumable.enabled && job.transport === 'resumable' && typeof size === 'number' && Number.isSafeInteger(size) && size > 0)) {
+    const startedInParts = job.transport === 'resumable' && typeof size === 'number' && Number.isSafeInteger(size) && size > 0;
+    let inParts = deps.resumable.enabled;
+    if (!(inParts && startedInParts)) {
       try { file = await readLocal(); }
       catch {
         const found = start.stage === 'slot' && !interrupted() ? await checkStored() : 'missing';
-        if (found === 'missing') await readFailed();
-        if (found !== 'stored') return job;
-        landed = true;
+        // The switch was on when this upload began: parts that are all stored can be put together without the file.
+        if (found === 'missing' && startedInParts && start.stage === 'slot' && !interrupted()) inParts = true;
+        else {
+          if (found === 'missing') await readFailed();
+          if (found !== 'stored') return job;
+          landed = true;
+        }
       }
     }
     const slot = { postId: job.postId!, mediaId: job.mediaId! };
-    if (!landed && deps.resumable.enabled && job.transport !== 'single') {
+    if (!landed && inParts && job.transport !== 'single') {
       if (job.transport !== 'resumable') await save({ transport: 'resumable' });
       const r = await uploadSlotResumable(
         slot, file ?? { size: size!, loadForParts: readLocal }, asset.mimeType, deps.resumable.transport,

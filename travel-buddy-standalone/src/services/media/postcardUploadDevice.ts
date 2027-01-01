@@ -9,7 +9,7 @@ import type { QueueRuntime } from './postcardUploadQueue.ts';
 import { publicationWait, type ApiResult, type PipelineDeps, type PostcardUploadInput } from './postcardUploadPipeline.ts';
 import type { FileLike, ResumableTransport } from './resumableUpload.ts';
 import { acknowledgedPostcard, apiCall, deviceResumableTransport, putPart, readFileBlob, uploadPoster } from './uploadHttp.ts';
-import { backgroundFile, backgroundPartTransport, loadExpoFs, sweepStagedParts, type FsLike, type PartDescriptor, type StagedSweepResult } from './backgroundTransfer.ts';
+import { backgroundFile, backgroundPartTransport, cancelledInNotification, loadExpoFs, sweepStagedParts, type FsLike, type PartDescriptor, type StagedSweepResult } from './backgroundTransfer.ts';
 import { extractVideoPoster } from './mediaProcessing.ts';
 import { isResumableMediaUploadEnabled } from './uploadTransportFlag.ts';
 import { newClientEventId } from '../clientEventId.ts';
@@ -94,7 +94,7 @@ async function putWholeFile(
   }
 }
 
-async function deviceDeps(accountId?: string, jobId?: string): Promise<Omit<PipelineDeps, 'persist'>> {
+async function deviceDeps(accountId?: string, jobId?: string, begunInBackground = false): Promise<Omit<PipelineDeps, 'persist'>> {
   // Capture before any lazy import. Never let a refresh attach a new account.
   const owner = captureObservedOwnerSnapshot();
   if (!owner || owner.ownerId !== accountId) throw new Error('Upload session unavailable');
@@ -104,6 +104,8 @@ async function deviceDeps(accountId?: string, jobId?: string): Promise<Omit<Pipe
   let fs: FsLike | null;
   try { fs = isResumableMediaUploadEnabled() ? await loadExpoFs(lifetime) : null; } // off: the single upload stays in the foreground
   catch (error) { data.subscription.unsubscribe(); lifetime.dispose(); throw error; }
+  // Background uploads are off by now, but somebody may have cancelled this one in its notification while they were on.
+  if (begunInBackground && !isResumableMediaUploadEnabled() && await cancelledInNotification(lifetime.key)) lifetime.cancel();
   // A cancelled user's pending shell may be removed under its ORIGINAL session.
   const cleanupLifetime = { ...lifetime, signal: new AbortController().signal };
   const cleanupApi: ResumableTransport['api'] = (m, p, b) => apiCall(m, p, b, m === 'DELETE' ? cleanupLifetime : lifetime);

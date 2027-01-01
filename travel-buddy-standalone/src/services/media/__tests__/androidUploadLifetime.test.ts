@@ -155,6 +155,16 @@ it('a persisted notification cancellation blocks replay after a fresh JS lifetim
   } finally { lifetime.dispose(); }
 });
 
+it('the queue says of each job whether it began while background uploads were on', async () => {
+  const job = { ...newPostcardUploadJob('one', 'a', input, 1), stage: 'slot' as const, postId: 'p', mediaId: 'm', uploadUrl: 'https://storage.test/m' };
+  const stored = [job, { ...job, id: 'two', createdAt: 2, transport: 'resumable' as const }, { ...job, id: 'three', createdAt: 3, transport: 'single' as const }];
+  const storage = new Map([[queueKey('a'), JSON.stringify(stored)]]); const told: unknown[] = [];
+  const queue = new PostcardUploadQueue({ storage: { getItem: async (k) => storage.get(k) ?? null, setItem: async (k, v) => { storage.set(k, v); } }, accountId: async () => 'a', now: () => 1, newId: () => 'job',
+    deps: async (_account, id, begun) => { told.push([id, begun]); return deps(); } });
+  await queue.resumePending();
+  assert.deepEqual(told, [['one', false], ['two', true], ['three', true]]);
+});
+
 it('refuses to overwrite an unreadable queue with a new upload', async () => {
   const first = newPostcardUploadJob('prior', 'a', input, 1);
   for (const raw of ['{', '', '{}', '[null]', JSON.stringify([{ ...first, accountId: 'b' }]),

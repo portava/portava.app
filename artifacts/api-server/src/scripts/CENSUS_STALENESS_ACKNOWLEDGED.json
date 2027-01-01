@@ -2586,7 +2586,7 @@
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "b2e379a62181fea16edf649ecb9b46618eabe0cd",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "86a330ee95f8d2542846d90ece66c6048571e85b",
         "docs/architecture/telegraph-phase0-inventory.md": "d66837cc78544943cdcd25d31eedabe1c15dbc2e",
-        "travel-buddy-standalone/app/messages/[id].tsx": "4a5109c42058050ed778a7785c88900fde31c237",
+        "travel-buddy-standalone/app/messages/[id].tsx": "5cf1a397377e414e20d9f3b5b83a7feb575ef4cb",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "2252a0b68907e6d6209e5eb54a05e11489b0e4c8",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "67ae7e29121f1b81dba6513a276e80e22a921c4f",
         "artifacts/api-server/src/routes/notifications.ts": "36530e0198b2c11e08d57e959ed99630e3f540ae",
@@ -2600,7 +2600,7 @@
         "artifacts/api-server/src/services/safeReturn/SafeReturnService.ts": "4cdf6d331decf0215bc2cc951f11f0a23108a9e4",
         "artifacts/api-server/src/services/notifications/NotificationPreferenceService.ts": "af27a4c80160ca419dc6107ab2f72923d8fac6b4",
         "travel-buddy-standalone/src/components/DiscoveryCardMessage.tsx": "63341d95e96e160bf3e9c374b6fc459a33061bdb",
-        "travel-buddy-standalone/src/components/GroupChatScreen.tsx": "797c3bf975880d6191fc277d92d3d3d4935da122",
+        "travel-buddy-standalone/src/components/GroupChatScreen.tsx": "15e9f033d5345453a2749d549eb2ac831cc28bb8",
         "travel-buddy-standalone/src/features/telegraph/__tests__/ConversationContext.component.test.tsx": "46f1a081bc1955c0510602644df0444fe11910a3",
         "travel-buddy-standalone/src/features/telegraph/__tests__/legacyCardLive.component.test.tsx": "261f387d67d9e654ef06034cc06123062bafeffb",
         "travel-buddy-standalone/src/features/telegraph/drawer/ContentDrawerSheet.tsx": "40842c997c56215b6b6c4c38cec8165c5d62d97f",
@@ -2668,7 +2668,7 @@
         "artifacts/api-server/src/test/telegraphNeedsAction.test.ts": "c9d121946164551e5c0bb6db6b23805e504a56f4",
         "artifacts/api-server/src/test/tripChatEveryRole.test.ts": "ca354a414e911f3169ad913bef63ea97700f0699",
         "travel-buddy-standalone/src/features/telegraph/__tests__/messagingOlderServer.component.test.tsx": "3cf92a7460c58e8a247b894401117438ca35de74",
-        "travel-buddy-standalone/src/features/telegraph/__tests__/senderWithoutName.thread.component.test.tsx": "8bbe68cf03748ca6f2142a76fcf28d4f4d58622f",
+        "travel-buddy-standalone/src/features/telegraph/__tests__/senderWithoutName.thread.component.test.tsx": "193a0d0864516d0a07e2fd097e5aebc31d119cb1",
         "travel-buddy-standalone/src/features/telegraph/__tests__/sharedObjectNoScreen.component.test.tsx": "f35b673d6597a943d86fc3f8f26291c1d06451b9",
         "travel-buddy-standalone/src/features/telegraph/components/__tests__/inboxHighlightAction.accessibility.component.test.tsx": "8c3c79837006f668dc5e80911b0be4b4199409e2",
         "travel-buddy-standalone/src/features/telegraph/requests/alreadyAccepted.ts": "5b1a5067561950ad74c75223444746c678e668ec",
@@ -2747,7 +2747,7 @@
         "artifacts/api-server/src/test/rentBuddyReliabilityRoutes.test.ts": "af172e11c561102b06a537ac7b380c9ef5002ceb",
         "artifacts/api-server/src/test/silentSchemaErrorCatches.test.ts": "5d28b2604d1b42fb71a1d6fffe6309a11b3c342a",
         "artifacts/api-server/src/test/telegraphConversationCapabilities.test.ts": "08dc43a164ab58e9e9b2d23fc58d9364e50b9b49",
-        "artifacts/api-server/src/test/telegraphConversationMemoryBoundary.test.ts": "ca9361e54773ae87250c64343ecc44e263cee332",
+        "artifacts/api-server/src/test/telegraphConversationMemoryBoundary.test.ts": "03a854444369dff1c736d22435d8596146bc12b8",
         "artifacts/api-server/src/test/telegraphEventAttendance.test.ts": "2c723dbe667ab5c5dac6aff5ea822fa6baac4c03",
         "artifacts/api-server/src/test/telegraphMembershipHonesty.test.ts": "6d75bfc2a6f7fb967f674b533f105a471564c234",
         "artifacts/api-server/src/test/telegraphMemory.test.ts": "da650dfeb10d90ec921fcc8aa7ec0a40da88ae08",
@@ -2885,7 +2885,7 @@
         "artifacts/api-server/src/lib/safetySignalRedriveScheduler.ts": "a97004a91577766655a42b44775d136e2be12965",
         "travel-buddy-standalone/src/features/telegraph/__tests__/shareRevocationPoll.component.test.tsx": "fc30e6f498816c3d62b3b0e8df43a901f3432790",
         "travel-buddy-standalone/src/features/telegraph/sharing/shareRevocationPoller.ts": "a154b1f7eda9cfdf5b9e5a299a1fb3b858438c6d",
-        "travel-buddy-standalone/src/hooks/useGroupChat.ts": "7e783c10471448ac8a817e6d51d08b7ff00a1ac5",
+        "travel-buddy-standalone/src/hooks/useGroupChat.ts": "f7b02bcd920701199f3824bb49d6a1ab8ad722d3",
         "artifacts/api-server/src/scripts/frozenMigrationRoots.ts": "c37fc562e656eb2bdc946827babde858040fb83d",
         "artifacts/api-server/src/test/mediaCaptionTranslationLifecycle.test.ts": "18942370dd2e521c703b9d2fd48b8985e8324c5f",
         "artifacts/api-server/src/test/telegraphConversationHeaderIdentity.test.ts": "7b6c57acb66cf8b69666ee818bd5c3bb16dcb021",
@@ -2909,7 +2909,7 @@
         "travel-buddy-standalone/src/features/telegraph/__tests__/useThreadMute.component.test.tsx": "7bd5d60bcb44ffdbc03da93782fe12ffb0cefc69",
         "travel-buddy-standalone/src/features/telegraph/__tests__/verifyA11yTelegraphVoice.component.test.tsx": "187fc2a3ebe18377e5514da475b4d483d4093def",
         "travel-buddy-standalone/src/features/telegraph/__tests__/voice.component.test.tsx": "3aa987fc4df6632d035427edbcd70cc2c16b4125",
-        "travel-buddy-standalone/src/features/telegraph/__tests__/wp08MessageActionRules.component.test.ts": "d511143739505822a2f22d14684fdf6ce6b19232",
+        "travel-buddy-standalone/src/features/telegraph/__tests__/wp08MessageActionRules.component.test.ts": "377f7b89d218a6912b07f3d21f851020cb1a9e2c",
         "travel-buddy-standalone/src/features/telegraph/components/DataSaverRow.tsx": "5b7de7a492da488be11318fc13f51fb72e04a321",
         "travel-buddy-standalone/src/features/telegraph/components/InboxHeaderActions.tsx": "a2686f8beef19e7f9dd6e6d30cd905fca27d5f98",
         "travel-buddy-standalone/src/features/telegraph/components/StrangerMediaShield.tsx": "e6ade2945bf5fec02328571b8b6d2dac3e13d2ea",
@@ -3136,7 +3136,8 @@
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the scope list takes the two native draft files into Media only. No verdict or count changes.",
       "review20270101JoinRepairs": "A deleted meetup, place, post or shared object in a chat says that it was deleted. The notification stream ends without a refusal when only its token ran out, so the app reconnects; an ended session is still refused. The Buddy search tests cover its suggestion mode.",
       "review20270101Device201": "lib/mediaAccess.ts: when the owner's posts that list a file cannot be read, the file is refused instead of asking the later branches. Every other answer is unchanged, nothing is written and nothing is deleted. NO ROW MOVES.",
-      "review20270101Device323": "Row 323: T357, T6 and \u00a776.1 say the new ends. An ended LOCATION message reads \"Location shared, ended\" for everybody, its sender included, on the server and in the app at the minute it ends; the header drops a place at its end without a new read. A call for help is stored as before and is still never sent to a member. NO ROW MOVES."
+      "review20270101Device323": "Row 323: T357, T6 and \u00a776.1 say the new ends. An ended LOCATION message reads \"Location shared, ended\" for everybody, its sender included, on the server and in the app at the minute it ends; the header drops a place at its end without a new read. A call for help is stored as before and is still never sent to a member. NO ROW MOVES.",
+      "review20270101DevicePiece6": "GroupChatScreen.tsx and app/messages/[id].tsx: a deleted message shows no name, so the next one of the same person begins a new group with the name. useGroupChat.ts: an own message that was deleted loses its words and its picture at once, not at the next read. The pin of isApart in telegraphConversationMemoryBoundary.test.ts names the condition for deleted messages that the screen already had: it still answers only yes or no. NO ROW MOVES."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -4618,11 +4619,11 @@
         "artifacts/api-server/src/lib/postcardMediaTransport.ts": "7e5d9d61ff053bb950e4f3d45113775e2f2d99f9",
         "artifacts/api-server/src/routes/postcardMediaTransport.ts": "093394be89aa3bf3129225bf0e42804a0563f975",
         "artifacts/api-server/src/test/mediaVideoTransport.test.ts": "f93559949e72e1f11c63207d76ff7c839c4e798d",
-        "travel-buddy-standalone/src/services/media/__tests__/androidUploadLifetime.test.ts": "cf318a12b82118ae7e13c6e4ad156ea0c3d79c89",
-        "travel-buddy-standalone/src/services/media/__tests__/mediaUploadTransport.test.ts": "2d74c08e65e8d27c5e106db83c9e91b43494f7d0",
+        "travel-buddy-standalone/src/services/media/__tests__/androidUploadLifetime.test.ts": "c264fb20b4d74dfddb4198a01189e237ea7699c2",
+        "travel-buddy-standalone/src/services/media/__tests__/mediaUploadTransport.test.ts": "aa9945958a2b3cc77bd125f822cd4f0730662104",
         "travel-buddy-standalone/src/services/media/androidBackgroundUpload.ts": "577f41242f4a8c15f4ef5e9a4c8bc773c182bff7",
-        "travel-buddy-standalone/src/services/media/postcardUploadDevice.ts": "06af76a02456af9fcd7179a0c6d1aa956adcdec7",
-        "travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts": "b784f6bd1b5d82857a0b5dbde22439fce6378d9d",
+        "travel-buddy-standalone/src/services/media/postcardUploadDevice.ts": "b4ff5ad321c08e27ce9c19e2d6c6e860e59d0c72",
+        "travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts": "aef0c767e32be46480fe8d48be11ac076ec053d1",
         "travel-buddy-standalone/src/services/media/resumableUpload.ts": "f7dfef404263b1fa8441c2f66b7bc4366d2280f4",
         "travel-buddy-standalone/src/services/messaging.ts": "fe1397efa7bea09a672c481e04238a223095b01e",
         "travel-buddy-standalone/src/components/media/GridTile.tsx": "27c623eaa7c65645591d1fda1b273a698a2ce51c",
@@ -4712,7 +4713,7 @@
         "travel-buddy-standalone/src/features/media/__tests__/mediaProjection.test.ts": "916dcda2d917ceac5f1aa6c1fc10e0cbd364d2ec",
         "travel-buddy-standalone/src/services/media/__tests__/fixtures/uploadPhone.mjs": "0feaf1d7bd775069810eb341380611767f3efcac",
         "travel-buddy-standalone/src/services/media/__tests__/postcardSinglePutRecovery.test.ts": "ea7f3eaa8e55ba770d6ca29fc907ce0de749d8da",
-        "travel-buddy-standalone/src/services/media/__tests__/postcardUploadDevice.test.ts": "af7f03b877161f3e9d257a70006b7bc5a532590d",
+        "travel-buddy-standalone/src/services/media/__tests__/postcardUploadDevice.test.ts": "8a8b351343e95898a1d48053c595dfa692b85c1b",
         "travel-buddy-standalone/src/services/media/__tests__/postcardUploadReconnect.test.ts": "580b6d45ed9b87a5659f02dc8c7a99aed4b24325",
         "artifacts/api-server/scripts/required-ci-test-registration.mjs": "698a12aa6b6f241c895dcce33dea34dd2e98b53d",
         "artifacts/api-server/src/index.ts": "8e471b578b7d4abbfef519cf0d7fb701fa58776a",
@@ -5012,7 +5013,9 @@
         "travel-buddy-standalone/src/services/profile.ts": "5cd1db80e5a64b2f2634c4fa386bd72603414e7f",
         "travel-buddy-standalone/src/services/media/__tests__/mediaVendorDevice.test.ts": "14e34079e04e36611d66e9fcebceaf9ec715a99b",
         "travel-buddy-standalone/src/services/nativeComposerAssets.ts": "79685aecab5f3d01b6e4620f4bff83f3064dd793",
-        "travel-buddy-standalone/src/services/nativeComposerAssets.test.ts": "669b727c009914cd11b856d89a865661512ffda3"
+        "travel-buddy-standalone/src/services/nativeComposerAssets.test.ts": "669b727c009914cd11b856d89a865661512ffda3",
+        "travel-buddy-standalone/src/services/media/backgroundTransfer.ts": "9e2051e34aadf883c52088bf430a3826e0f5b87f",
+        "travel-buddy-standalone/src/services/media/postcardUploadQueue.ts": "e976647c17500b7223453b58d096a376fd564eb4"
       },
       "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place.",
       "review20261113Activation": {
@@ -5255,7 +5258,8 @@
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the stand-in phone offers the sign-in helper of one side and the native upload bridge of the other; the upload side changes only the comment on MediaUploadResumeSetup, in the layout of the redesign; the upload side changes one comment and keeps a moved native draft as the durable reference, in the redesigned composer; the previews of a browser keep the original one. No verdict or count changes.",
       "review20270101JoinRepairs": "Resumable parts and OS background transfer ship off again, by the owner\u2019s answer of 27 December; the tests switch them on for their own cases. \u00a737, the activation notes and the review of 31 December say so. MD282 and MD284 stay W. The Media preferences test looks for today\u2019s empty heading.",
       "review20270101Device347": "routes/postcards.ts, postcardUploadPipeline.ts and their tests: a saved upload names its job when it reserves. A repeat after a lost answer or an expired URL gets its own slot back instead of a second one, also as the tenth picture; a repeat with another size, of a finished or of a removed slot is refused. An unreadable count of slots refuses the reservation. Line 18443 says it. Background uploads stay off. NO ROW MOVES.",
-      "review20270101Device201": "lib/mediaAccess.ts: when the owner's posts that list a file cannot be read, the file is refused instead of asking the later branches. Every other answer is unchanged, nothing is written and nothing is deleted. NO ROW MOVES."
+      "review20270101Device201": "lib/mediaAccess.ts: when the owner's posts that list a file cannot be read, the file is refused instead of asking the later branches. Every other answer is unchanged, nothing is written and nothing is deleted. NO ROW MOVES.",
+      "review20270101DevicePiece6": "backgroundTransfer.ts, postcardUploadDevice.ts, postcardUploadQueue.ts, postcardUploadPipeline.ts and their tests: for a job that began while background uploads were on and runs with them off, a Cancel stored by Android's upload service is read once and ends the job, and parts that are all stored are put together also when the local file is gone. The service is not bound and sends nothing. Background uploads stay off. NO ROW MOVES."
     },
     {
       "census": "census-sensing.md",
@@ -7300,7 +7304,7 @@
         "travel-buddy-standalone/src/features/trips/shared/useTripGuestList.ts": "dd7003b43d1aad3f48b61e23b9cbdc94906845a8",
         "artifacts/api-server/src/routes/telegraphChat.ts": "59bd33d5c98f91ae45f2bbfb7757a5514570733e",
         "artifacts/api-server/src/services/telegraphChatSuggestions.ts": "aea77609d0711aef23e1ec9aa4446b8da78ba5a2",
-        "travel-buddy-standalone/app/messages/[id].tsx": "4a5109c42058050ed778a7785c88900fde31c237",
+        "travel-buddy-standalone/app/messages/[id].tsx": "5cf1a397377e414e20d9f3b5b83a7feb575ef4cb",
         "artifacts/api-server/src/lib/http.ts": "619e3ee1ab1ba5cc116b8acf09f8ac11f6ab1f8e",
         "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "3e2b396d417918dbfe67f7074d731d9f2544fd0d",
         "artifacts/api-server/src/test/db/eventCapacityCutOffers.db.test.ts": "f9af2f485e08b159f60777bb8baa7bc4899c822b",
@@ -8280,7 +8284,8 @@
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
       "review20270101JoinRepairs": "The script for chat starts has its warning about an earlier server back, without a change of a statement. Deleted cards in a chat say that they were deleted. Two database suites now also cover notification streams across two servers and eight check-ins at once.",
       "review20270101Device347": "routes/postcards.ts: a reservation that names the saved upload job gives the same slot on a repeat and renews it, and an unreadable count of slots refuses the reservation. Completion, publication, withdrawal and every read of a postcard are unchanged. NO ROW MOVES.",
-      "review20270101Device323": "Row 323: a circle status without an end of its own is over a day after it was shared, and every reader of the circle uses that one rule (lib/circlePresenceExpiry.ts). A call for help keeps going as before; only the place beside it ends. An ended place leaves the chat. A Safe Return share and the small profile of a contact are closed when the session is closed or one of the two accounts is restricted. Access is only narrowed. NO ROW MOVES."
+      "review20270101Device323": "Row 323: a circle status without an end of its own is over a day after it was shared, and every reader of the circle uses that one rule (lib/circlePresenceExpiry.ts). A call for help keeps going as before; only the place beside it ends. An ended place leaves the chat. A Safe Return share and the small profile of a contact are closed when the session is closed or one of the two accounts is restricted. Access is only narrowed. NO ROW MOVES.",
+      "review20270101DevicePiece6": "Chat and postcard upload repairs in the app: after a deleted message the next one of the same person carries the name again (GroupChatScreen.tsx, app/messages/[id].tsx), an own picture leaves the trip and circle chat as soon as it is deleted (useGroupChat.ts), and two upload cases for jobs that began while background uploads were on. Nothing this census says about these files changes. NO ROW MOVES."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -9228,7 +9233,7 @@
       "reviewedBlobs": {
         "travel-buddy-standalone/src/platform/input-assistance/social/__tests__/confirmShareObject.component.test.ts": "6c0c63205dc98a94d69952df04e00869dddef734",
         "travel-buddy-standalone/src/components/stamps/StampDetailModal.tsx": "98cf866a5da1b1d8eb378fa9e52b9ad15ce0ee4c",
-        "travel-buddy-standalone/app/messages/[id].tsx": "4a5109c42058050ed778a7785c88900fde31c237",
+        "travel-buddy-standalone/app/messages/[id].tsx": "5cf1a397377e414e20d9f3b5b83a7feb575ef4cb",
         "travel-buddy-standalone/src/platform/input-assistance/paste/itineraryTimes.ts": "fb380f0431edc5f9a79283e69f8982bf685ec329",
         "artifacts/api-server/src/routes/safeReturn.ts": "38f8625a3868c517570fe21fae2cfaf2f914f3db",
         "travel-buddy-standalone/app/search.tsx": "67fd2cbace9e0f233fa810f63581016abc123148",
@@ -9449,7 +9454,8 @@
       "reviewDec31BackgroundUpload": "5185532c70. The layout edit only explains photo upload recovery. It leaves the input telemetry sink, its installation order and the G263 evidence unchanged.",
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the upload side changes only the comment on MediaUploadResumeSetup, in the layout of the redesign. No verdict or count changes.",
       "review20270101JoinRepairs": "The shared rule for suggestions offers the same Buddies and now reports what it could not read. A deleted card in the chat says that it was deleted. The upload comment in the root layout follows the switch, which ships off again. No rule of the gateway changes.",
-      "review20270101Device323": "Row 323: a circle status without an end of its own is over a day after it was shared, and every reader of the circle uses that one rule (lib/circlePresenceExpiry.ts). A call for help keeps going as before; only the place beside it ends. An ended place leaves the chat. A Safe Return share and the small profile of a contact are closed when the session is closed or one of the two accounts is restricted. Access is only narrowed. NO ROW MOVES."
+      "review20270101Device323": "Row 323: a circle status without an end of its own is over a day after it was shared, and every reader of the circle uses that one rule (lib/circlePresenceExpiry.ts). A call for help keeps going as before; only the place beside it ends. An ended place leaves the chat. A Safe Return share and the small profile of a contact are closed when the session is closed or one of the two accounts is restricted. Access is only narrowed. NO ROW MOVES.",
+      "review20270101DevicePiece6": "Chat and postcard upload repairs in the app: after a deleted message the next one of the same person carries the name again (GroupChatScreen.tsx, app/messages/[id].tsx), an own picture leaves the trip and circle chat as soon as it is deleted (useGroupChat.ts), and two upload cases for jobs that began while background uploads were on. Nothing this census says about these files changes. NO ROW MOVES."
     },
     {
       "review20261222RehearsalTests": "The event harness models a missing refund RPC and the waitlist fixture keeps the event in the future. These synthetic conditions do not verify the hosted routes or change the historical grade.",

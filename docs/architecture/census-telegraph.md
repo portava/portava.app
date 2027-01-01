@@ -14316,7 +14316,7 @@ realtime service's own fallback). Four fixes, each with a test red on `57552b4ef
   (`travel-buddy-standalone/src/features/telegraph/media/useCompactPlaybackSource.ts:76#setInterval(() => recheckRef.current?.(), SOURCE_RECHECK_MS)`);
   the read answers `forbidden`, the hook goes `no_access`, the source stops being live. B covers the same case
   independently (the sign endpoint requires active membership). Pinned by
-  `travel-buddy-standalone/src/hooks/__tests__/threadHooks.compactPlayback.component.test.ts:261#a member removed while the stream is healthy loses playback within the independent source recheck bound`;
+  `travel-buddy-standalone/src/hooks/__tests__/threadHooks.compactPlayback.component.test.ts:262#a member removed while the stream is healthy loses playback within the independent source recheck bound`;
   with a healthy stream and no session there is no playback-only periodic read (:282). The current disconnected-stream fallback is separate from this historical playback recheck. No server event was added: a removal event is a Telegraph event
   contract change (inventory, every consumer) for a case the bounded re-read already closes.
 - **D — the wrapper's `box-none` is pinned** (it was unpinned: removing it left the docked overlay swallowing every

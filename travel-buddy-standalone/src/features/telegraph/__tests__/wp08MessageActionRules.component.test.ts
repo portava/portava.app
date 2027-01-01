@@ -102,7 +102,7 @@ describe('a picture or a video somebody sent has a menu too, so it can be report
     const read = (path: string): string => readFileSync(join(__dirname, path), 'utf8');
     const opens = "<ReceivedActions createdAt={m.createdAt} onPress={(opener) => { actionTrigger.current = opener; setActionMsg(m); setActionMsgMine(mine); }} />";
     const direct = read('../../../../app/messages/[id].tsx'), group = read('../../../components/GroupChatScreen.tsx');
-    const media = (source: string) => { const from = source.slice(source.indexOf("if (m.msgType === 'media' && m.mediaUrl) {")); return from.slice(0, from.indexOf('</MessageEntrance>')); };
+    const media = (source: string) => { const from = source.slice(source.search(/if \(m\.msgType === 'media' && m\.mediaUrl(?: && !m\.deleted)?\) \{/)); return from.slice(0, from.indexOf('</MessageEntrance>')); };
     expect(media(direct)).toContain(`{isOnItsWay(m) ? null : ${opens}}`);
     expect(group).toContain(`const menu = isOnItsWay(m) ? null : ${opens};`);
     expect(media(group)).toContain('{menu}</View>');

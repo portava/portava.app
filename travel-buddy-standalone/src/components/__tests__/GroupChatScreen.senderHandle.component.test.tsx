@@ -56,6 +56,21 @@ it('a shown name stays a name', async () => {
   expect(spoken()).toBe('Ben Ito');
 });
 
+const ben = { senderId: 'ben', createdAt: '2026-01-05T15:00:00Z', deleted: false, msgType: 'text', body: 'See you at nine', senderName: 'Ben Ito', senderHandle: 'lab_ben' };
+it.each([['meetup', { msgType: 'system', subtype: 'meetup' }], ['shared place', { msgType: 'portava_object' }], ['text', {}]])(
+  'the words after a deleted %s carry the name again', async (_what, kind) => {
+    mockMessages.splice(0, Infinity, { ...ben, ...kind, id: 'gone', deleted: true, body: null }, { ...ben, id: 'next' });
+    await render(<GroupChatScreen type="trip" id="group-1" />);
+    await act(async () => {});
+    expect(screen.getByText('See you at nine')).toBeTruthy();
+    expect(screen.getAllByText('Ben Ito')).toHaveLength(1);
+  });
+
+it('a deleted picture is not drawn, also while its address is still here', async () => {
+  await chat('Ben Ito', 'lab_ben', { msgType: 'media', body: null, mediaUrl: 'https://media.test/a.jpg', mediaType: 'image', deleted: true });
+  expect(screen.getByText('This message was deleted.')).toBeTruthy();
+});
+
 it('somebody the server does not name stays unnamed', async () => {
   await chat(null, null);
   expect(screen.queryByText(/@/)).toBeNull();

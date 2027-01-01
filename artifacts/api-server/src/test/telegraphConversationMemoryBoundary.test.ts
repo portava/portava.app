@@ -1804,7 +1804,7 @@ function groupCardProblems(sources: GroupCardSources): string[] {
   // The second one only asks whether there is a card: isApart keeps a yes or no, and is asked of two neighbors in the list.
   expect("sharedCard is given", callArguments(s.group, "sharedCard"), [["m", "mine", "thread?.id ?? null"], ["m", "false", "null"]]);
   expect("sharedCard is named", uses(s.group, "sharedCard"), 3);
-  expect("isApart is", /const isApart = (.*?;)/.exec(s.group)?.[1], "(m: Message) => m.msgType === 'system' && !sharedCard(m, false, null);");
+  expect("isApart is", /const isApart = (.*?;)/.exec(s.group)?.[1], "(m: Message) => m.msgType === 'system' && !m.deleted && !sharedCard(m, false, null);");
   expect("isApart is asked of", callArguments(s.group, "isApart"), [["a"], ["b"]]);
   expect("isApart is named", uses(s.group, "isApart"), 3);
   const own = codeUnits(stripComments(sources.group)).find((u) => u.declares.includes("sharedCard"))?.code.replace(/\s+/g, " ") ?? "";

@@ -419,7 +419,7 @@ export function useGroupChat(
     if (readScope.current !== scope || scope.epoch !== epoch) return;
     if (res.ok) {
       setMessages((prev) =>
-        prev.map((m) => (m.id === messageId ? { ...m, deleted: true, body: null } : m)),
+        prev.map((m) => (m.id === messageId ? { ...m, deleted: true, body: null, displayBody: null, originalBody: null, mediaUrl: null, mediaThumbnailUrl: null } : m)),
       );
     } else {
       showAlert('Could not delete message', errorCopy(res.message, 'Please try again.'));

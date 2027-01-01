@@ -254,6 +254,7 @@ describe('useGroupChat as a message source', () => {
     await act(async () => { expect(openMessageVideo({ mediaRef: REF })).toBe(true); });
     mockDeleteMessage.mockResolvedValueOnce({ ok: true, data: { id: 'm-1', deleted: true } });
     await act(async () => { await result.current.remove('m-1'); });
+    expect(result.current.messages.find((m) => m.id === 'm-1')).toMatchObject({ deleted: true, body: null, mediaUrl: null, mediaThumbnailUrl: null });
     expect(getCompactPlayback()).toBeNull();
     expect(lastPlaybackStopReason()).toBe('message_gone');
   });
