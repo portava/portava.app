@@ -39,7 +39,7 @@ import {
   getCachedDiscoveryPlaces,
   isDiscoveryCacheFresh,
   getCommunityPlaces,
-  getDiscoveryCategoryCountsBatch,
+  getDiscoveryCategoryCounts, getDiscoveryCategoryCountsBatch,
   _resetDiscoveryClientCache,
   _discoveryClientCacheSizeForTests,
 } from '../discovery.ts';
@@ -138,6 +138,15 @@ describe('the viewer\'s token reaches GET /discovery, /community and /counts', (
     await getDiscoveryCategoryCountsBatch('Cebu');
     expect(calls.map((c) => new URL(c.url).pathname)).toEqual(['/api/discovery/community', '/api/discovery/counts']);
     for (const c of calls) expect(authOf(c)).toBe(`Bearer ${session!.access_token}`);
+  });
+
+  it('a round of counting that another account ended does not call a category short', async () => {
+    signInAs('user-x'); setDiscoveryViewerFromSession('user-x');
+    respond = () => { signInAs('user-y'); setDiscoveryViewerFromSession('user-y'); return json(page('node/1')); };
+    const short = jest.fn();
+    expect(await getDiscoveryCategoryCounts('Cebu', FILTERS, null, null, null, null, null, null, undefined, undefined, short)).toEqual({});
+    expect(calls.length).toBeGreaterThan(0);
+    expect(short).not.toHaveBeenCalled();
   });
 
   it('signed out: all three are sent with NO Authorization header — anonymous, as the routes allow', async () => {

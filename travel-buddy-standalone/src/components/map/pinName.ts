@@ -6,7 +6,7 @@
  * says that and leaves the name out; a pin that stands for a person has no name
  * where `mayRenderIdentity` forbids a face (spec section 23).
  */
-import { MAP_LAYER_CONFIG, type MapEntity, type MapEntityType } from '../../types/mapTypes.ts';
+import { MAP_LAYER_CONFIG, type MapEntity } from '../../types/mapTypes.ts';
 import { objectOf, passportCardPayload } from '../../types/mapCardPayloads.ts';
 import { freshnessLabel } from '../../features/map/truth/liveTruth.ts';
 import { layoverMarker } from '../../features/trips/map/tripLayoverPoints.ts';
@@ -14,10 +14,10 @@ import { mayRenderIdentity, precisionRank, type MapObjectKind } from '../../type
 import { standsForPeople } from '../../features/map/interaction/longPress.ts';
 
 const KIND_NAME: Partial<Record<MapObjectKind, string>> = {
-  place: 'Place', saved_place: 'Place', hidden_gem: 'Hidden gem', event: 'Event',
+  place: 'Place', saved_place: 'Saved place', memory: 'Memory', safety_notice: 'Safety notice', hidden_gem: 'Hidden gem', event: 'Event',
   trip_stop: 'Trip', meeting_point: 'Meeting point', buddy_zone: 'Buddy',
 };
-const LOCATED: readonly MapObjectKind[] = ['place', 'saved_place', 'hidden_gem', 'meeting_point'];
+const LOCATED: readonly MapObjectKind[] = ['place', 'saved_place', 'memory', 'safety_notice', 'hidden_gem', 'meeting_point'];
 
 /** `fallback` names a pin whose payload is no map object: then its kind is all there is to say. */
 export function pinName(entity: MapEntity, fallback: string): string {
@@ -47,7 +47,7 @@ export function entityPinName(entity: MapEntity): string | null {
       const card = passportCardPayload(entity.payload);
       return countryPinName(card?.country, card?.stampCount ?? 0);
     }
-    case 'places': return objectOf(entity)?.kind === 'place' ? pinName(entity, 'Place') : null; // the others are drawn by DiscoveryMapView and ActivityZoneLayer
+    case 'places': return PLACE_PINS.includes(objectOf(entity)?.kind) ? pinName(entity, 'Place') : null; // the others are drawn by DiscoveryMapView and ActivityZoneLayer
     default: return null;
   }
 }
@@ -55,8 +55,8 @@ export function entityPinName(entity: MapEntity): string | null {
 /** The stamps of one country. */
 export const countryPinName = (country: string | undefined, stamps: number): string => (country === undefined ? 'Stamp' : `${country}, ${stamps} ${stamps === 1 ? 'stamp' : 'stamps'}`);
 
-/** Several of one kind at one place. */
-export const clusterPinName = (count: number, type: MapEntityType): string => `${count} ${MAP_LAYER_CONFIG[type].label}`;
+/** Several of one kind at one place: `of` is any of them. */
+export const clusterPinName = (count: number, of: MapEntity): string => `${count} ${SEVERAL[objectOf(of)?.kind ?? ''] ?? MAP_LAYER_CONFIG[of.type].label}`;
 
 /** A numbered stop of a route. Its colour says how far along it is, so that is spoken too. */
 export function routeStopPin(stop: { id: string; title: string; checkpointStatus: string }, index: number, nextStopId: string | null): { name: string; value: string } {
@@ -66,3 +66,7 @@ export function routeStopPin(stop: { id: string; title: string; checkpointStatus
     value: stop.checkpointStatus === 'arrived' ? 'Arrived' : stop.checkpointStatus === 'skipped' ? 'Skipped' : stop.id === nextStopId ? 'Next stop' : '',
   };
 }
+
+/** What shares the `places` type and has a pin of its own in EntityMarkers.tsx. */
+const PLACE_PINS: readonly (MapObjectKind | undefined)[] = ['place', 'saved_place', 'memory', 'safety_notice'];
+const SEVERAL: Record<string, string | undefined> = { saved_place: 'Saved places', memory: 'Memories' } satisfies Partial<Record<MapObjectKind, string>>;

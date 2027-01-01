@@ -2,7 +2,7 @@
 
 > [Story recovery 4410, 2026-12-22](../qualification/story-recovery/apply-4410.md) — Story sharing adds service-only publication receipts, retry and cancellation RPCs, and encrypted per-account native recovery. Historical scores are unchanged.
 
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../media/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 414 built and correct, 36 built but wrong, 0 not built, 0 cannot be verified, of 450; see the last section.**
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../media/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 414 built and correct, 36 built but wrong, 0 not built, 0 cannot be verified, of 450; see the last two sections.**
 | Field | Value |
 | --- | --- |
 | **Spec** | `docs/specs/Portava_Media_Engineering_Architecture_and_Design_Spec.txt` |

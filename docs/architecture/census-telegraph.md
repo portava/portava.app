@@ -1,5 +1,5 @@
 # Portava Telegraph — Requirement Census (v1 and v1.1)
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../telegraph/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 300 built and correct, 149 built but wrong, 0 not built, 2 cannot be verified, of 451; see the last section.**
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../telegraph/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 300 built and correct, 149 built but wrong, 0 not built, 2 cannot be verified, of 451; see the last two sections.**
 | Field | Value |
 | --- | --- |
 | **Specs** | `docs/specs/Portava_Telegraph_Design_Architecture_Developer_Spec_v1.txt` (30 sections) and `..._v1_1.txt` (32 headings). The `.docx` originals are authoritative and were extracted and compared; see §2. |

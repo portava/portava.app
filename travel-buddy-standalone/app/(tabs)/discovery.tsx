@@ -442,7 +442,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   const [communityRefreshKey, setCommunityRefreshKey] = useState(0);
   const [categoryCounts, setCategoryCounts] = useState<Partial<Record<DiscoveryCategory, number>>>({});
   const [countsLoading, setCountsLoading] = useState(false);
-  const countsMissing = useRef(false); // the last round left a tab without its count: the next change of tab asks again
+  const countsMissing = useRef(false); const [cityRound, setCityRound] = useState<{ short: readonly string[]; counting: boolean }>({ short: [], counting: true }); // the last round left a tab without its count: the next change of tab asks again. What the city sections are told about that round: the categories that did not come whole, kept until the next one
   const [recount, setRecount] = useState(0); // of its own, so that the open list keeps its filters and its places
   // Count of featured posts fetched on mount — shown in the banner subtitle.
   // Null means loading/unavailable; falls back to the static subtitle.
@@ -703,7 +703,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   // countsLoading keeps the row without numbers until the first count arrives. A
   // tab not counted yet has no number, so none flickers "dimmed" in the meantime.
   useEffect(() => {
-    setCategoryCounts({}); countsMissing.current = false;
+    setCategoryCounts({}); setCityRound({ short: [], counting: true }); countsMissing.current = false;
     if (!debouncedDestination.trim()) { setCountsLoading(false); return; }
     setCountsLoading(true);
     // Another city was chosen and has not settled: nothing more is asked about the one before it.
@@ -712,10 +712,10 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
     getDiscoveryCategoryCounts(debouncedDestination, effectiveIntentMode ? { ...activeFilters, intentMode: effectiveIntentMode } : activeFilters,
       contextMode, ageFilter, debouncedAgeRange.min, debouncedAgeRange.max, debouncedDestLat, debouncedDestLng, signal, (some) => {
         if (!signal.aborted && ageDebounceRef.current === null) { setCategoryCounts(some); setCountsLoading(false); } // not while another age is being typed
-      }).then((counts) => {
-      if (!signal.aborted) { setCategoryCounts(counts); setCountsLoading(false); countsMissing.current = TABS.some((tab) => tab.key !== 'for_you' && counts[tab.key] === undefined); }
+      }, (category) => { if (!signal.aborted) setCityRound((last) => ({ ...last, short: [...last.short, category] })); }).then((counts) => {
+      if (!signal.aborted) { setCategoryCounts(counts); setCityRound((last) => ({ ...last, counting: false })); setCountsLoading(false); countsMissing.current = TABS.some((tab) => tab.key !== 'for_you' && counts[tab.key] === undefined); }
     }).catch(() => {
-      if (!signal.aborted) { setCountsLoading(false); countsMissing.current = true; }
+      if (!signal.aborted) { setCityRound({ short: TABS.map((tab) => tab.key), counting: false }); setCountsLoading(false); countsMissing.current = true; }
     });
     return () => asking.abort();
   }, [destination, destinationLat, destinationLng, debouncedDestination, debouncedDestLat, debouncedDestLng, activeFilters, contextMode, effectiveIntentMode, ageFilter, debouncedAgeRange, audienceEpoch, recount]);
@@ -801,9 +801,9 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   const boardCounts = useMemo(() => (countsLoading ? {} : categoryCounts), [countsLoading, categoryCounts]);
   // The question of the counts above, word for word: their answers are the places that the city sections know.
   const cityPages = useMemo(() => ({
-    radiusKm: activeFilters.radiusKm,
+    radiusKm: activeFilters.radiusKm, ...cityRound, again: () => setRecount((n) => n + 1),
     options: { ...activeFilters, contextMode, ageFilter, customMinAge: debouncedAgeRange.min, customMaxAge: debouncedAgeRange.max, lat: debouncedDestLat, lng: debouncedDestLng },
-  }), [activeFilters, contextMode, ageFilter, debouncedAgeRange, debouncedDestLat, debouncedDestLng, categoryCounts]); // eslint-disable-line react-hooks/exhaustive-deps -- a count that arrived is a page that can be read
+  }), [activeFilters, contextMode, ageFilter, debouncedAgeRange, debouncedDestLat, debouncedDestLng, categoryCounts, cityRound]); // eslint-disable-line react-hooks/exhaustive-deps -- a count that arrived is a page that can be read
 
   // Map toggle is shown on all native tabs (category tabs + for_you).
   const showMapToggle = Platform.OS !== 'web';

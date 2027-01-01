@@ -325,6 +325,62 @@ export function savedPlaceObject(over: Partial<MapObject> = {}): MapObject {
   };
 }
 
+/** A notice and a memory as the gateway serves them (safetyNoticeProducer.ts, memoryProducer.ts), pinned in the same way. */
+export function safetyNoticeObject(over: Partial<MapObject> = {}): MapObject {
+  return {
+    id: 'safety:snap-1',
+    kind: 'safety_notice',
+    geometry: { type: 'Point', coordinates: [108.2215, 16.0605] },
+    title: 'Unsafe crowd density reported',
+    subtitle: 'Riverside Stage · Da Nang',
+    observedAt: '2026-08-31T20:50:00.000Z',
+    expiresAt: '2026-08-31T22:50:00.000Z',
+    freshness: 'recent',
+    confidence: 'live',
+    sourceRefs: ['snap-1'],
+    privacyClass: 'place_level',
+    renderingPriority: KIND_DEFAULT_PRIORITY.safety_notice,
+    interaction: { actions: ['view', 'ask_compass'], opensSheet: true },
+    payload: {
+      placeId: PLACE_ID,
+      claimType: 'crowd_level',
+      level: 'unsafe_density',
+      zoneId: null,
+      band: 'live',
+      conflictState: 'none',
+    },
+    ...over,
+  };
+}
+
+/** The position is the one the server made coarse (about 2 km), and `approximate` says so. */
+export function memoryObject(over: Partial<MapObject> = {}): MapObject {
+  return {
+    id: 'memory:proj-1',
+    kind: 'memory',
+    geometry: { type: 'Point', coordinates: [108.2391, 16.0477] },
+    title: 'My Khe Beach',
+    subtitle: 'You came back here three times',
+    privacyClass: 'approximate',
+    renderingPriority: KIND_DEFAULT_PRIORITY.memory,
+    interaction: { actions: ['view', 'ask_compass'], opensSheet: true },
+    payload: {
+      projectionId: 'proj-1',
+      memoryType: 'place',
+      subjectType: 'place',
+      subjectId: SAVED_CATALOGUE_ID,
+      canonicalPlaceId: null,
+      content: 'You came back here three times',
+      isInferred: false,
+      occurredAt: '2026-08-12T10:00:00.000Z',
+      city: 'Da Nang',
+      precision: 'area',
+      forgetEndpoint: '/api/passport/remembers/proj-1/forget',
+    },
+    ...over,
+  };
+}
+
 // ── Projected MapEntities (what a card actually receives) ─────────────────────
 
 /** The one downcast the app performs, applied to a projected object. */

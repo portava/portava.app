@@ -224,3 +224,42 @@ it('the map panel opens the map page on this city, also while no place has a pos
   expect(mockPush).toHaveBeenCalledWith('/map?entry=unknown&title=Da%20Nang&lat=16.05&lng=108.2&zoom=12');
   expect(cityMapHref('Da Nang')).toBe('/map?entry=unknown&title=Da%20Nang');
 });
+
+describe('when a part of the places did not load', () => {
+  const listNotice = 'Some places couldn’t be loaded just now, so this list may be incomplete.';
+  const mapNotice = 'Some places couldn’t be loaded just now, so this map may be incomplete.';
+  const places = [place('1', 'Golden Gai', { neighborhood: 'Shinjuku', lat: 35.69, lng: 139.7 }), place('2', 'Shinjuku Gyoen', { neighborhood: 'Shinjuku', lat: 35.68, lng: 139.71 })];
+  const areas = (more: Partial<React.ComponentProps<typeof CityNeighborhoods>>) => <CityNeighborhoods city="Tokyo" places={places} listed={nothingListed} onOpen={jest.fn()} {...more} />;
+
+  it('the neighborhoods stay and say that the list may be incomplete', async () => {
+    const view = await render(areas({ partial: true }));
+    expect(screen.getByLabelText('Shinjuku, 2 places')).toBeTruthy();
+    expect(screen.getByText(listNotice)).toBeTruthy();
+    await view.rerender(areas({}));
+    expect(screen.queryByText(listNotice)).toBeNull();
+  });
+
+  it('no neighborhood in half an answer is said, with a way to ask again, and only once nothing is on its way', async () => {
+    const onRetry = jest.fn();
+    const view = await render(areas({ places: [], partial: true, waiting: true, onRetry }));
+    expect(view.toJSON()).toBeNull();
+    await view.rerender(areas({ places: [], partial: true, onRetry }));
+    expect(screen.getByText('Some places couldn’t be loaded just now, so we cannot list the neighborhoods.')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Try again'));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    // A city whose places name no part of it takes no room here.
+    await view.rerender(areas({ places: [], onRetry }));
+    expect(view.toJSON()).toBeNull();
+  });
+
+  it('the dots say that some are missing, also to a screen reader, and a panel without dots claims nothing', async () => {
+    const view = await render(<CityMapPanel city="Tokyo" places={places} partial />);
+    expect(screen.getByText(mapNotice)).toBeTruthy();
+    expect(screen.getByTestId('city-map-panel').props.accessibilityLabel).toBe(`See all of Tokyo on the map. ${mapNotice}`);
+    await view.rerender(<CityMapPanel city="Tokyo" places={places} />);
+    expect(screen.queryByText(mapNotice)).toBeNull();
+    expect(screen.getByTestId('city-map-panel').props.accessibilityLabel).toBe('See all of Tokyo on the map');
+    await view.rerender(<CityMapPanel city="Tokyo" places={[]} partial />);
+    expect(screen.queryByText(mapNotice)).toBeNull();
+  });
+});

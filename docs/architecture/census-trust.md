@@ -1,5 +1,5 @@
 # Census — Trust (the trust/safety scoring engine)
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [launch-completion-20261105.md](../trust/launch-completion-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 90 built and correct, 15 built but wrong, 1 not built, 2 cannot be verified, of 108; see the last section.**
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [launch-completion-20261105.md](../trust/launch-completion-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 90 built and correct, 15 built but wrong, 1 not built, 2 cannot be verified, of 108; see the last two sections.**
 *Built against branch `claude/portava-continuation-uqta94`, working tree at `507f8427` plus
 uncommitted sibling-agent work, on 2026-09-07. Production (`ajrurzioarfkagpuxfnb`) was read
 with aggregate queries only; portava-ci (`hwokxgbmezheskbzskfr`) received migrations 2370 and

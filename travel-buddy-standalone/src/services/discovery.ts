@@ -911,7 +911,7 @@ export async function getDiscoveryCategoryCounts(
   customMaxAge?: number | null,
   lat?: number | null, lng?: number | null, signal?: AbortSignal,
   /** Called with the row so far after each category that was counted. The answer at the end stays the one that holds. */
-  onCount?: (some: Partial<Record<DiscoveryCategory, number>>) => void,
+  onCount?: (some: Partial<Record<DiscoveryCategory, number>>) => void, /** Called for a category whose page was refused, partial or not answered. The batch reads no page, so it names none. */ onShort?: (category: DiscoveryCategory) => void,
 ): Promise<Partial<Record<DiscoveryCategory, number>>> {
   // The batch endpoint does not apply dismissal and layover gates. Keep
   // signed-in viewers on the same path as their tabs, even without filters.
@@ -942,7 +942,7 @@ export async function getDiscoveryCategoryCounts(
   await readInBackground(COUNTABLE_CATEGORIES, wanted, async (category) => {
     const result = await getDiscoveryPlaces(destination, category, filters, 1, contextMode, ageFilter,
       customMinAge, customMaxAge, lat, lng, undefined, undefined, false, undefined, { signal });
-    if (!result.ok) return;
+    if ((!result.ok || result.data.refusal) && wanted()) onShort?.(category); if (!result.ok) return;
     // `ok: true` IS NOT "the server counted". A refusal arrives as `ok: true`
     // with a `refusal` on the body and `total: 0`, so testing `ok` alone let a
     // category the server never read contribute a real-looking ZERO — and the
@@ -951,11 +951,11 @@ export async function getDiscoveryCategoryCounts(
     // fabricated number, the exact thing getDiscoveryCountsResult's type comment
     // warns about for the batch sibling.
     //
-    // An ABSENT key is the only honest value this return type can carry for
-    // "not counted". `coverage: "partial"` is NOT this case — the total it
-    // carries is reported if valid, under the same rules as the batch.
+    // An ABSENT key is the only honest value here for "not counted". A `coverage: "partial"` total above 0
+    // counted real rows and is reported. A partial 0 is no evidence of absence (D-W10-S1-2), so it is "not
+    // counted" too. The batch needs no such test: its server leaves out each category with a failed source.
     const { refusal, total } = result.data;
-    if (!refusedEverything(refusal) && Number.isSafeInteger(total) && total >= 0) {
+    if (!refusedEverything(refusal) && Number.isSafeInteger(total) && (total > 0 || (total === 0 && !refusal))) {
       counts[category] = total;
       if (wanted()) onCount?.({ ...counts });
     }

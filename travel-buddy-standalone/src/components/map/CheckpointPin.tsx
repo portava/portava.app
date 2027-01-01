@@ -21,7 +21,7 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { MapPin } from 'lucide-react-native';
 
-import { color, radius, space, avatar } from '../../theme/tokens.ts';
+import { color, radius, space, avatar, maxTextScale } from '../../theme/tokens.ts';
 import { brand } from '../../theme/brand.ts';
 import { mapChrome } from '../../theme/mapChrome.ts';
 import { mapInk } from './mapLook.ts';
@@ -34,9 +34,9 @@ import type { LocateMemberState } from '../../features/map/presence/locateFriend
 export interface CheckpointPinProps {
   label: string;
   /** Marks the checkpoint the group is currently heading for. */
-  active?: boolean;
+  active?: boolean; /** Its colour in the legend of the map. */ tint?: string;
   /** Hides the label when the map is zoomed out and the pin must stay small. */
-  compact?: boolean;
+  compact?: boolean; /** Only an area is known: no stem, which would point at one spot. */ area?: boolean;
   onPress?: () => void;
   testID?: string;
 }
@@ -48,20 +48,20 @@ export interface CheckpointPinProps {
  */
 export function CheckpointPin({
   label,
-  active = false,
-  compact = false,
+  active = false, tint = mapInk.words,
+  compact = false, area = false,
   onPress,
   testID,
 }: CheckpointPinProps) {
   const body = (
     <View style={s.checkpointWrap} testID={testID}>
-      <View style={[s.checkpointHead, active && s.checkpointHeadActive]}>
+      <View style={[s.checkpointHead, active ? s.checkpointHeadActive : { borderColor: tint }]}>
         <View><MapPin size={18} color={active ? brand.ink : mapInk.words} strokeWidth={2.4} /></View>
       </View>
-      <View style={[s.checkpointStem, active && s.checkpointStemActive]} />
+      {area ? null : <View testID="checkpoint-stem" style={[s.checkpointStem, active ? s.checkpointStemActive : { backgroundColor: tint }]} />}
       {!compact && (
         <View style={s.checkpointLabelWrap}>
-          <Text style={s.checkpointLabel} numberOfLines={1}>
+          <Text style={s.checkpointLabel} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.tight}>
             {label}
           </Text>
         </View>

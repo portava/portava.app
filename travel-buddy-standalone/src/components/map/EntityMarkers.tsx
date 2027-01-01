@@ -24,7 +24,7 @@ import {
   Plane,
   Heart,
   Stamp,
-  MapPin,
+  MapPin, Shield, type LucideIcon,
 } from 'lucide-react-native';
 import { VisibleProjectedRecommendation } from '../discovery/VisibleRecommendation.tsx';
 import { isApproximate, MAP_LAYER_CONFIG } from '../../types/mapTypes.ts';
@@ -35,8 +35,8 @@ import {
   objectOf,
   passportCardPayload,
 } from '../../types/mapCardPayloads.ts';
-import { avatar, color, maxTextScale } from '../../theme/tokens.ts'; import { brand } from '../../theme/brand.ts'; import { mapChrome } from '../../theme/mapChrome.ts'; import { mapInk } from './mapLook.ts'; import { ClusterDisc, MapPinDisc, PinFoot } from './MapPinDisc.tsx'; import { useEventLive } from './eventLive.ts'; import { clusterPinName, countryPinName, entityPinName } from './pinName.ts'; import { SpokenMarker } from './SpokenMarker.tsx';
-import { mayRenderAsLive, type FreshnessState } from '../../types/mapObjects.ts';
+import { avatar, color, maxTextScale } from '../../theme/tokens.ts'; import { brand } from '../../theme/brand.ts'; import { mapChrome } from '../../theme/mapChrome.ts'; import { mapInk } from './mapLook.ts'; import { ClusterDisc, MapPinDisc, PinFoot } from './MapPinDisc.tsx'; import { useEventLive } from './eventLive.ts'; import { clusterPinName, countryPinName, entityPinName } from './pinName.ts'; import { SpokenMarker } from './SpokenMarker.tsx'; import { CheckpointPin } from './CheckpointPin.tsx'; import { LAYER_META } from '../../features/map/layers/layerModel.ts'; import { ZOOM_BAND_MIN } from '../../features/map/render/collision.ts';
+import { mayRenderAsLive, type FreshnessState, type MapObjectKind } from '../../types/mapObjects.ts';
 import { belowItsPlace, layoverMarker } from '../../features/trips/map/tripLayoverPoints.ts'; import { LayoverPill } from '../../features/trips/map/LayoverOnMap.tsx';
 
 /**
@@ -48,7 +48,7 @@ import { belowItsPlace, layoverMarker } from '../../features/trips/map/tripLayov
  * DiscoveryMapView's own pin loop already renders — drawing it again would
  * double every pin — and the zone/forecast kinds that `KIND_TO_ENTITY_TYPE`
  * folds onto `places` for want of a legacy layer, which ActivityZoneLayer draws
- * as polygons. Only the projected canonical place has no other renderer.
+ * as polygons. A saved place, a memory and a safety notice are drawn here too, each with its own sign (OWN_SIGN).
  */
 export function isProjectedPlaceEntity(entity: MapEntity): boolean {
   return entity.type === 'places' && objectOf(entity)?.kind === 'place';
@@ -78,7 +78,7 @@ export function clusterEntities(entities: MapEntity[], zoom: number): EntityClus
   // Group by type + cell
   const buckets = new Map<string, MapEntity[]>();
   for (const e of entities) {
-    const cellKey = layoverMarker(e) ? `layover:${e.id}` : `${e.type}:${Math.floor(e.lng / cellDeg)}:${Math.floor(e.lat / cellDeg)}`; // the viewer's own layover is never one of a count: its marker has to read
+    const cellKey = layoverMarker(e) ? `layover:${e.id}` : neverCounted(e) ? `own:${e.id}` : `${ownSign(e) ? objectOf(e)?.kind : e.type}:${Math.floor(e.lng / cellDeg)}:${Math.floor(e.lat / cellDeg)}`; // the viewer's own layover is never one of a count: its marker has to read. Nor are a safety notice and a meeting point
     const arr = buckets.get(cellKey);
     if (arr) arr.push(e);
     else buckets.set(cellKey, [e]);
@@ -106,20 +106,20 @@ export function clusterEntities(entities: MapEntity[], zoom: number): EntityClus
 
 function ClusterBubble({
   count,
-  type,
+  first,
   onPress,
   selected = false,
 }: {
   count: number;
-  type: MapEntityType;
+  first: MapEntity; // all of one cluster are of one kind
   onPress: () => void;
   /** True when this cluster contains the currently selected entity. */
   selected?: boolean;
 }) {
-  const cfg = MAP_LAYER_CONFIG[type];
+  const tint = pinTint(first);
   const body = (
-    <Pressable accessibilityRole="button" accessibilityLabel={clusterPinName(count, type)} accessibilityState={{ selected }} {...webState({ selected })} onPress={onPress} hitSlop={6}>
-      <ClusterDisc count={count} tint={cfg.color} />
+    <Pressable accessibilityRole="button" accessibilityLabel={clusterPinName(count, first)} accessibilityState={{ selected }} {...webState({ selected })} onPress={onPress} hitSlop={6}>
+      <ClusterDisc count={count} tint={tint} />
     </Pressable>
   );
   // A selected entity can be INSIDE a cluster — it is still selected, and the
@@ -128,7 +128,7 @@ function ClusterBubble({
   // right pin matters most.
   if (!selected) return body;
   return (
-    <View testID="entity-cluster-selected" style={[sel.ring, { borderColor: cfg.color }]}>
+    <View testID="entity-cluster-selected" style={[sel.ring, { borderColor: tint }]}>
       {body}
     </View>
   );
@@ -502,7 +502,7 @@ function SingleMarker({
   return (
     <View
       testID="entity-pin-selected"
-      style={[sel.ring, { borderColor: MAP_LAYER_CONFIG[entity.type].color }]}
+      style={[sel.ring, { borderColor: pinTint(entity) }]}
     >
       <PinSelected.Provider value>{inner}</PinSelected.Provider>
     </View>
@@ -524,15 +524,15 @@ function renderMarkerBody(
     case 'gems':
       return <GemMarker entity={entity} {...t} />;
     case 'trips':
-      return layoverMarker(entity) ? <LayoverMarker entity={entity} {...t} /> : <TripMarker entity={entity} {...t} />;
+      return layoverMarker(entity) ? <LayoverMarker entity={entity} {...t} /> : objectOf(entity)?.kind === 'meeting_point' ? <MeetingPointMarker entity={entity} {...t} /> : <TripMarker entity={entity} {...t} />;
     case 'friends':
       return <FriendMarker entity={entity} {...t} />;
     case 'stamps':
       return <StampMarker entity={entity} {...t} />;
     case 'places':
-      // Projected places only. The legacy Discovery envelope keeps its own
+      // Projected places, and what has a sign of its own. The legacy Discovery envelope keeps its own
       // renderer in DiscoveryMapView, and zone kinds keep ActivityZoneLayer.
-      return isProjectedPlaceEntity(entity) ? <PlaceMarker entity={entity} {...t} /> : null;
+      return isProjectedPlaceEntity(entity) ? <PlaceMarker entity={entity} {...t} /> : ownSign(entity) ? <OwnSignMarker entity={entity} {...t} /> : null;
     default:
       return null;
   }
@@ -583,7 +583,7 @@ export function EntityMapLayers({
     // 'stamps' is not a ToggleableEntityType (it's never user-toggled) but
     // must still render in passport mode — always pass it through.
     //
-    // A PROJECTED place is not one either: its layer is §16's `relevant_places`,
+    // A PROJECTED place (or saved place, memory, safety notice) is not one either: its layer is §16's `relevant_places`,
     // and that decision has already been made upstream by the map shell's
     // layer pipeline (filterByLayers over the projected objects), which removes
     // the entity from `entities` when the layer is off. What reaches here has
@@ -592,7 +592,7 @@ export function EntityMapLayers({
     () => entities.filter(
       (e) =>
         e.type === 'stamps' ||
-        isProjectedPlaceEntity(e) ||
+        isProjectedPlaceEntity(e) || ownSign(e) !== undefined ||
         enabledLayers.includes(e.type as ToggleableEntityType),
     ),
     [entities, enabledLayers],
@@ -604,7 +604,7 @@ export function EntityMapLayers({
   );
   const layovers = clusters.filter((c) => layoverMarker(c.items[0]));
   return (
-    <>
+    <PinsNamed.Provider value={zoom >= ZOOM_BAND_MIN.street}>
       {clusters.map((c) => {
         if (c.items.length === 1) {
           return (
@@ -621,17 +621,17 @@ export function EntityMapLayers({
         }
         const selected = selectedEntityId != null && c.items.some((i) => i.id === selectedEntityId);
         return (
-          <SpokenMarker key={`entc-${c.key}`} name={clusterPinName(c.items.length, c.type)} selected={selected} lngLat={[c.lng, c.lat]}>
+          <SpokenMarker key={`entc-${c.key}`} name={clusterPinName(c.items.length, c.items[0])} selected={selected} lngLat={[c.lng, c.lat]}>
             <ClusterBubble
               count={c.items.length}
-              type={c.type}
+              first={c.items[0]}
               selected={selected}
               onPress={() => onPressCluster(c.lat, c.lng, zoom)}
             />
           </SpokenMarker>
         );
       })}
-    </>
+    </PinsNamed.Provider>
   );
 }
 
@@ -671,3 +671,55 @@ function LayoverMarker({ entity, name, onPress, onLongPress }: { entity: MapEnti
 
 /** The ring of the selected pin is drawn around it, whatever its kind; the pin inside says the same. */
 const PinSelected = createContext(false);
+
+// ── What has a sign of its own (section 6): safety, saved places, memories, meeting points ───────────────────────────
+
+/** The signs of the legend for what shares the `places` type with a place, in the colours of the legend (LAYER_META). */
+const OWN_SIGN: Partial<Record<MapObjectKind, { icon: LucideIcon; tint: string; gold?: boolean; testID: string }>> = {
+  safety_notice: { icon: Shield, tint: LAYER_META.safety.accent, testID: 'entity-pin-safety' },
+  saved_place: { icon: MapPin, tint: LAYER_META.saved.accent, gold: true, testID: 'entity-pin-saved' },
+  memory: { icon: MapPin, tint: LAYER_META.saved.accent, gold: true, testID: 'entity-pin-memory' },
+};
+
+function ownSign(entity: MapEntity) {
+  const obj = entity.type === 'places' ? objectOf(entity) : null;
+  return obj ? OWN_SIGN[obj.kind] : undefined;
+}
+
+/** A count would hide the one thing these have to say. The server never counts them either (NEVER_AGGREGATED_KINDS). */
+function neverCounted(entity: MapEntity): boolean {
+  const kind = objectOf(entity)?.kind;
+  return kind === 'safety_notice' || kind === 'meeting_point';
+}
+
+/** The colour that says what a pin is. */
+const pinTint = (entity: MapEntity): string => ownSign(entity)?.tint ?? (objectOf(entity)?.kind === 'meeting_point' ? LAYER_META.trip.accent : MAP_LAYER_CONFIG[entity.type].color);
+
+/** Like a place pin it is identity and position only. A memory comes as an area, so it has no point below it (Foot). */
+function OwnSignMarker({ entity, name, onPress, onLongPress }: { entity: MapEntity; name: string; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
+  const sign = ownSign(entity);
+  if (!sign) return null;
+  return (
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={name}>
+      <MapPinDisc testID={sign.testID} icon={sign.icon} tint={sign.tint} gold={sign.gold} />
+      <Foot entity={entity} tint={sign.tint} />
+    </MarkerTouch>
+  );
+}
+
+/**
+ * Section 6: "Checkpoint pin | Meeting point". Its title stands below it from street level on. Not while it is selected,
+ * because then its card says it, and not where only an area is known: such a pin has no name either (pinName.ts).
+ */
+function MeetingPointMarker({ entity, name, onPress, onLongPress }: { entity: MapEntity; name: string; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
+  const obj = objectOf(entity), selected = useContext(PinSelected), named = useContext(PinsNamed);
+  const area = !obj || isApproximate(obj.privacyClass);
+  return (
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={name}>
+      <CheckpointPin testID="entity-pin-meeting-point" tint={pinTint(entity)} label={obj?.title ?? ''} compact={!named || selected || area || !obj?.title.trim()} area={area} />
+    </MarkerTouch>
+  );
+}
+
+/** Near enough for words on the map: from street level on, where section 17 brings in the meeting points. */
+const PinsNamed = createContext(false);

@@ -1,5 +1,5 @@
 # Portava Global Input Intelligence — Requirement Census
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [20261105-local-visual-review.md](../wall/measurement/20261105-local-visual-review.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 319 built and correct, 48 built but wrong, 2 not built, 4 cannot be verified, of 373; see the last section.**
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [20261105-local-visual-review.md](../wall/measurement/20261105-local-visual-review.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 319 built and correct, 48 built but wrong, 2 not built, 4 cannot be verified, of 373; see the last two sections.**
 | Field | Value |
 | --- | --- |
 | **Spec** | `docs/specs/Portava_Global_Input_Intelligence_Architecture_Developer_Spec.txt` |

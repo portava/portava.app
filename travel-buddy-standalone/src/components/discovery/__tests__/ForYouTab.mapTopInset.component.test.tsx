@@ -185,6 +185,23 @@ describe('ForYouTab — map view top inset', () => {
   });
 });
 
+// "0 places" is a claim about places that were read. Compass picks on the page do not answer for the list of places.
+describe('ForYouTab — the map says that places were refused, with Compass picks on the page too (DV-83)', () => {
+  const answered = (coverage: 'nothing' | 'partial' | null) => ({ ok: true, data: { ...PDE_PAGE.data, places: [], total: 0,
+    ...(coverage ? { refusal: { class: 'upstream_unavailable', code: 'overpass_unavailable', route: 'GET /discovery', coverage, failedSources: ['overpass'] } } : {}) } });
+  it.each([
+    ['a refused answer', 'nothing', 'Places did not load', false],
+    ['CONTROL: a partial answer', 'partial', null, true],
+    ['CONTROL: a whole answer', null, null, false],
+  ] as const)('%s', async (_what, coverage, error, partial) => {
+    mockGetDiscoveryPlaces.mockResolvedValue(answered(coverage));
+    await render(<ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} viewMode="map" />);
+    await act(async () => {});
+    expect((mockMapProps.at(-1)?.places as { name: string }[]).map(place => place.name)).toEqual(['Compass Cafe']);
+    expect(mockMapProps.at(-1)).toMatchObject({ placesError: error, placesPartial: partial });
+  });
+});
+
 describe('ForYouTab — nothing chosen yet', () => {
   // The first tab of Discover, for somebody who keeps the location to themselves: both views were an empty page.
   it.each(['list', 'map'] as const)('offers cities to choose from instead of an empty %s', async (viewMode) => {

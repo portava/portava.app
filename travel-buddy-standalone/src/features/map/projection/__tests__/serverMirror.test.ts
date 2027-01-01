@@ -35,7 +35,7 @@ import { fileURLToPath } from 'node:url';
 
 import { projectEventLocal, projectGemLocal } from '../clientProjection.ts';
 import { placeCardPayload } from '../../../../types/mapCardPayloads.ts';
-import { eventDto, FIXTURE_NOW, gemDto, meetingPointObject, placeObject, savedPlaceObject } from '../../../../__fixtures__/mapEntities.ts';
+import { eventDto, FIXTURE_NOW, gemDto, meetingPointObject, memoryObject, placeObject, safetyNoticeObject, savedPlaceObject } from '../../../../__fixtures__/mapEntities.ts';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const SERVER_PROJECTION = resolve(
@@ -76,13 +76,13 @@ function serverPayloadKeys(source: string, fnName: string): string[] {
   assert.notEqual(end, -1, `${fnName}'s payload literal is unbalanced`);
 
   const literal = body.slice(body.indexOf('{', at) + 1, end);
-  // Top-level `key:` only — skip anything nested inside a deeper brace.
+  // Top-level `key:`, or `key,` for short — skip anything nested inside a deeper brace.
   const keys: string[] = [];
   let d = 0;
   for (const line of literal.split('\n')) {
     const trimmed = line.trim();
     if (d === 0) {
-      const m = /^([A-Za-z_][A-Za-z0-9_]*)\s*:/.exec(trimmed);
+      const m = /^([A-Za-z_][A-Za-z0-9_]*)\s*(?::|,$)/.exec(trimmed);
       if (m) keys.push(m[1]);
     }
     d += (line.match(/\{/g)?.length ?? 0) - (line.match(/\}/g)?.length ?? 0);
@@ -154,6 +154,22 @@ describe('client fallback projectors mirror the gateway', { skip: !serverAvailab
     assert.ok(meeting.includes('detailRoute: `/trip/${item.trip_id}`'));
     assert.ok(saved.includes('detailRoute: `/place/${encodeURIComponent(venue.detailId)}`'));
     for (const [source, pin] of [[meeting, meetingPointObject()], [saved, savedPlaceObject()]] as const) {
+      const actions = JSON.stringify(pin.interaction?.actions).split(',').join(', ');
+      assert.ok(source.includes(`actions: ${actions}`), `${pin.kind} offers ${actions}`);
+    }
+  });
+
+  test('the safety notice and memory fixtures are the shape the server serves, at the precision it serves', () => {
+    const producer = (file: string) =>
+      readFileSync(resolve(__dir, '../../../../../../artifacts/api-server/src/lib/mapProducers', file), 'utf8');
+    for (const [file, project, pin] of [
+      ['safetyNoticeProducer.ts', 'projectSafetyNotice', safetyNoticeObject()],
+      ['memoryProducer.ts', 'projectMemoryPin', memoryObject()],
+    ] as const) {
+      const source = producer(file);
+      assert.deepEqual(Object.keys(pin.payload as object).sort(), serverPayloadKeys(source, project));
+      assert.ok(source.includes(`kind: "${pin.kind}"`));
+      assert.ok(source.includes(`PRIVACY_CLASS: PrivacyClass = "${pin.privacyClass}"`), `${pin.kind} is served as ${pin.privacyClass}`);
       const actions = JSON.stringify(pin.interaction?.actions).split(',').join(', ');
       assert.ok(source.includes(`actions: ${actions}`), `${pin.kind} offers ${actions}`);
     }

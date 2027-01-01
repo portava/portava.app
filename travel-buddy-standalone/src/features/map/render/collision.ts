@@ -690,7 +690,7 @@ function resolveOnce(
   const padding = opts.padding ?? DEFAULT_COLLISION_PADDING;
   const hitBoxFor = opts.hitBoxFor ?? (() => DEFAULT_HIT_BOX);
 
-  const ordered = [...objects].sort(compareByRenderingPriority);
+  const ordered = savedAtItsSpot([...objects].sort(compareByRenderingPriority), (obj) => boxFor(obj, opts.viewport, hitBoxFor(obj), padding));
 
   const kept: MapObject[] = [];
   const dropped: DroppedMapObject[] = [];
@@ -749,4 +749,32 @@ export function prepareForRender(
   opts: CollisionOptions & { promotion?: PromotionContext },
 ): CollisionResult {
   return resolveCollisions(promoteAll(objects, opts.promotion ?? {}), opts);
+}
+
+/**
+ * Owner decision, 2026-12-31: a saved place stays gold where an ordinary place stands at the same spot.
+ *
+ * §31 suggests Relevant Place above Saved Place, so the ordinary pin would win. The ladder keeps its order; only the
+ * turn changes. A saved place is judged right before the first ordinary place that it overlaps, so it stands where that
+ * pin would have stood, and whatever comes before an ordinary place comes before it too.
+ */
+function savedAtItsSpot(ordered: MapObject[], boxOf: (obj: MapObject) => Box | null): MapObject[] {
+  if (!ordered.some((o) => o.kind === 'saved_place')) return ordered;
+  const ordinary = ordered.flatMap((o, turn) => {
+    const box = isOrdinaryPlace(o) && isRenderable(o) ? boxOf(o) : null;
+    return box ? [{ turn, box }] : [];
+  });
+  return ordered
+    .map((obj, turn) => {
+      const box = obj.kind === 'saved_place' && isRenderable(obj) ? boxOf(obj) : null;
+      const first = box ? ordinary.find((p) => p.turn < turn && overlaps(p.box, box)) : undefined;
+      return { obj, turn: first ? first.turn - 0.5 : turn };
+    })
+    .sort((a, b) => a.turn - b.turn)
+    .map((t) => t.obj);
+}
+
+/** Neither chosen nor the goal of a route nor a Compass pick: those stand higher on the ladder and keep their pin. */
+function isOrdinaryPlace(obj: MapObject): boolean {
+  return obj.kind === 'place' && obj.renderingPriority <= RENDERING_PRIORITY.relevant_place;
 }

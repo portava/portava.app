@@ -19,7 +19,7 @@ import { TelegraphSendIcon } from '../icons/TelegraphSendIcon.tsx';
 import { DiscoveryShareSheet } from '../DiscoveryShareSheet.tsx';
 import type { DiscoverySharePayload } from '../DiscoveryShareSheet.tsx';
 import type { DiscoveryPlace } from '../../services/discovery.ts';
-import { askUntilRead } from '../../lib/askUntilRead.ts'; import { getDiscoveryPlaces, getSavedPlaceIds, getCachedDiscoveryPlaces } from '../../services/discovery.ts'; import { listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { liveClaimsUnchecked, LIVE_UNCHECKED_NOTICE } from './liveUnchecked.ts';  // census-discovery §91 (A07)
+import { askUntilRead } from '../../lib/askUntilRead.ts'; import { getDiscoveryPlaces, getSavedPlaceIds, getCachedDiscoveryPlaces } from '../../services/discovery.ts'; import { isPartial, listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { liveClaimsUnchecked, LIVE_UNCHECKED_NOTICE } from './liveUnchecked.ts';  // census-discovery §91 (A07)
 import { PlaceSkeletonList } from './PlaceSkeleton.tsx';
 import PlaceCard from './PlaceCard.tsx'; import { NoDestinationView } from './DiscoveryCategoryTab.tsx'; import type { Place } from '../../lib/location/placeTypes.ts';
 import { PlaceDetailSheet } from './PlaceDetailSheet.tsx';
@@ -55,8 +55,8 @@ import { DiscoveryEventPostsRail } from './DiscoveryEventPostsRail.tsx'; import 
 
 /** The question under which the numbers of the tabs were counted. Its answers hold places of every category. */
 export interface CityPages {
-  radiusKm: number;
-  options: NonNullable<Parameters<typeof getCachedDiscoveryPlaces>[5]>;
+  radiusKm: number; /** The categories whose page the last round could not read whole. It stays after such a page has left the cache. */ short?: readonly string[]; /** That round still goes on. */ counting?: boolean;
+  options: NonNullable<Parameters<typeof getCachedDiscoveryPlaces>[5]>; /** Asks for every page once more. */ again?: () => void;
 }
 
 /** An event names its hall as the part of the city, so events do not tell what the parts are. */
@@ -257,13 +257,13 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
 
   // The city sections: every place that this page and its numbers have loaded, once each. No read of their own.
   const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(new Set());
-  const cityPlaces = useMemo(() => {
-    const counted = cityPages && destination
-      ? CITY_PAGES.flatMap(category => getCachedDiscoveryPlaces(destination, category, cityPages.radiusKm, 1, intentMode, cityPages.options)?.places ?? []) : [];
+  const { cityPlaces, pagesShort } = useMemo(() => {
+    const pages = cityPages && destination
+      ? CITY_PAGES.map(category => getCachedDiscoveryPlaces(destination, category, cityPages.radiusKm, 1, intentMode, cityPages.options)) : [];
     const areas = new Map(community.gems.map(gem => [`comm/${gem.id}`, gem.neighborhood]));
     const given = community.places.map(place => ({ ...place, neighborhood: areas.get(place.id) || null }));
-    return eachPlaceOnce(baseline.map(row => row.place), counted, given).filter(place => !isWithdrawn(place, withdrawn));
-  }, [baseline, cityPages, community, destination, intentMode, withdrawn]);
+    return { cityPlaces: eachPlaceOnce(baseline.map(row => row.place), pages.flatMap(page => page?.places ?? []), given).filter(place => !isWithdrawn(place, withdrawn)), pagesShort: pages.some(page => isPartial(page?.refusal)) || CITY_PAGES.some(category => !!cityPages?.short?.includes(category)) };
+  }, [baseline, cityPages, community, destination, intentMode, withdrawn]); const cityPartial = pagesShort || osmPartial || baselineSource === 'refused' || placesError !== null || community.incomplete || community.refused; // DV-83: one of the lists behind the city sections did not come whole
   useGivenPlaceRecheck(cards, destination ?? null, [...baseline.map(row => row.place), ...communityRead.gems, ...communityRead.picks, ...cityPlaces], (ids) => {
     setItems(prev => prev.filter(row => !isWithdrawn(row.place, ids))); withdrawCommunityCards(ids);
     setWithdrawn(last => new Set([...last, ...ids]));
@@ -369,7 +369,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const handleRefresh = () => {
     setRefreshing(true); setRailRefreshKey((k) => k + 1);  // census-discovery §94.10: a pull asks the Live-from-events rail again, as its refused copy promises
     load(true);
-    compass.refresh?.();
+    compass.refresh?.(); if (pagesShort) cityPages?.again?.(); // whole pages are not counted again for a pull
     onRefresh?.();
   };
 
@@ -382,7 +382,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           key={destination}
           places={mapPlaces}
           placesLoading={(loading && source !== 'compass') || community.loading}
-          placesError={placesError ?? (source === 'refused' || community.refused ? 'Places did not load' : null)}
+          placesError={placesError ?? (baselineSource === 'refused' || community.refused ? 'Places did not load' : null)}
           placesPartial={osmPartial || community.incomplete || community.refused}
           onRetryPlaces={handleRefresh}
           onSelectPlace={(p) => {
@@ -430,7 +430,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         {strips}
 
         {/* ── The city: each section asks when it comes near the screen, and its failure is only its own ── */}
-        <SectionErrorBoundary label="CityNeighborhoods"><CityNeighborhoods city={destination} places={cityPlaces} listed={listed} onOpen={openCityPlace} /></SectionErrorBoundary>
+        <SectionErrorBoundary label="CityNeighborhoods"><CityNeighborhoods city={destination} places={cityPlaces} listed={listed} onOpen={openCityPlace} partial={cityPartial} waiting={loading || community.loading || !!cityPages?.counting} onRetry={cityPartial ? handleRefresh : undefined} /></SectionErrorBoundary>
         <NearScreen track={track} room={420}><SectionErrorBoundary label="CityOpenNow">
           <CityOpenNow city={destination} lat={lat} lng={lng} contextMode={contextMode} intentMode={intentMode} refreshKey={railRefreshKey} listed={listed} onOpen={openCityPlace} />
         </SectionErrorBoundary></NearScreen>
@@ -460,7 +460,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         {/* Compass traveler matches — people section */}
         <CompassTravelerRow city={destination} limit={6} />
         <NearScreen track={track} room={430}><SectionErrorBoundary label="CityPeople"><CityPeople city={destination} signedIn={isAuthed} refreshKey={railRefreshKey} /></SectionErrorBoundary></NearScreen>
-        <SectionErrorBoundary label="CityMapPanel"><CityMapPanel city={destination} lat={lat} lng={lng} zoom={fallbackZoom} places={cityPlaces} /></SectionErrorBoundary>
+        <SectionErrorBoundary label="CityMapPanel"><CityMapPanel city={destination} lat={lat} lng={lng} zoom={fallbackZoom} places={cityPlaces} partial={cityPartial} /></SectionErrorBoundary>
 
         {firstLoad ? <PlaceSkeletonList count={5} top={space.lg} /> : <>
         {/* Source label */}
