@@ -15498,7 +15498,6 @@
     "travel-buddy-standalone/src/services/media/__tests__/mediaIntelligence.test.ts": "e4fe9d6b70471a514eb2282afc6af99831419138",
     "travel-buddy-standalone/src/services/media/__tests__/mediaOffline.test.ts": "10773f6805bbb326439f85f19b998fed317b6ec0",
     "travel-buddy-standalone/src/services/media/__tests__/mediaPrivacy.test.ts": "5e2091b314baeeca84de51eba9c937a81c769bce",
-    "travel-buddy-standalone/src/services/media/__tests__/mediaVendorDevice.test.ts": "776a56803e9b8437103fff76f5e0088d1d8e0e94",
     "travel-buddy-standalone/src/services/media/__tests__/messageMediaResumable.test.ts": "53b86394b28bcc7e6cc819c8e9f522d02cb7bfe0",
     "travel-buddy-standalone/src/services/media/__tests__/offlineLenses.component.test.tsx": "bbb87acfe1e28ac8a34785539684a54476caef8a",
     "travel-buddy-standalone/src/services/media/__tests__/placeConsensus.component.test.tsx": "55d3e77c3d101ffe0f0e5a54c9524abd9f0b5d9e",
