@@ -37,15 +37,24 @@ describe('L43 — back at the airport: the gate context', () => {
   it('re-entered with a recorded flight: gate, terminal, status and who recorded it — fresh, no stale line', async () => {
     await render(<LayoverReentryCard reentry={reentered()} timezone="UTC" nowMs={at('2026-10-20T10:06:00.000Z')} />);
     expect(text('layover-reentry-flight-0')).toBe('BR61: gate D7, terminal T2.');
-    expect(text('layover-reentry-flight-1')).toMatch(/^Status: delayed — departs (12:35|12:35\s?PM)\.$/);
+    expect(text('layover-reentry-flight-1')).toMatch(/^Status: delayed, departs (12:35|12:35\s?PM)\.$/);
     expect(text('layover-reentry-flight-2')).toMatch(/^Recorded by you at/);
     expect(screen.queryByTestId('layover-reentry-flight-stale')).toBeNull();
     expect(text('layover-reentry-security')).toBe("Security: no live reading. Your return time already allows the airport's usual security time.");
   });
 
+  it('a flight that is cancelled, or gone, does not "depart" at its hour', async () => {
+    for (const status of ['cancelled', 'departed']) {
+      const r = reentered() as any;
+      const view = await render(<LayoverReentryCard reentry={{ ...r, flight: { ...r.flight, flight: { ...r.flight.flight, status } } }} timezone="UTC" nowMs={at('2026-10-20T10:06:00.000Z')} />);
+      expect(text('layover-reentry-flight-1')).toMatch(new RegExp(`^Status: ${status}, planned for 12:35`));
+      await view.unmount();
+    }
+  });
+
   it('a recorded gate past the server\'s bound says how old it is', async () => {
     await render(<LayoverReentryCard reentry={reentered()} timezone="UTC" nowMs={at('2026-10-20T10:45:00.000Z')} />);
-    expect(text('layover-reentry-flight-stale')).toBe('Recorded 45 min ago — gates and times change; check the departure board.');
+    expect(text('layover-reentry-flight-stale')).toBe('Recorded 45 min ago. Gates and times change: check the departure board.');
   });
 
   it('no observation, no link, an unreadable flight, or the feature off: each said, none invents a gate', async () => {

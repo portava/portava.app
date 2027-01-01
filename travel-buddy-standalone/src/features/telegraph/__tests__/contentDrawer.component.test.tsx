@@ -89,9 +89,9 @@ describe('§6.4 — the content drawer', () => {
     for (const tab of DRAWER_TABS) {
       expect(screen.getByTestId(`telegraph-drawer-tab-${tab}`)).toBeTruthy();
     }
-    await waitFor(() => expect(screen.getByText('MEDIA 3')).toBeTruthy());
-    expect(screen.getByText('VOICE 0')).toBeTruthy();
-    expect(screen.getByText('RUMAZI 1')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Media 3')).toBeTruthy());
+    expect(screen.getByText('Voice 0')).toBeTruthy();
+    expect(screen.getByText('Rumazi 1')).toBeTruthy();
   });
 
   it('lists the index it was GIVEN — including a link row', async () => {
@@ -205,9 +205,9 @@ describe('incomplete conversation replies', () => {
       ...drawerData, data: { ...drawerData.data, counts: { MEDIA: 0, PLACES: -1 } },
     } as any);
     await render(<ContentDrawerSheet visible threadId="t1" onClose={() => {}} />);
-    expect(await screen.findByText('MEDIA 0')).toBeTruthy();
+    expect(await screen.findByText('Media 0')).toBeTruthy();
     for (const tab of ['PLACES', 'LINKS']) {
-      expect(screen.getByTestId('telegraph-drawer-tab-' + tab)).toHaveTextContent(tab);
+      expect(screen.getByTestId('telegraph-drawer-tab-' + tab)).toHaveTextContent(tab.charAt(0) + tab.slice(1).toLowerCase());
       expect(screen.getByTestId('telegraph-drawer-tab-' + tab).props.accessibilityLabel).toBe(tab);
     }
   });

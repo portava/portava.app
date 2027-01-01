@@ -137,33 +137,43 @@ jest.mock('../ForYouTab', () => {
   return {
     ForYouTab: (props: Record<string, unknown>) => {
       mockTabProps.forYou = props;
-      return <RN.Text testID="stub-for-you">ForYouTab</RN.Text>;
+      return <><RN.Text testID="stub-for-you">ForYouTab</RN.Text>{props.strips || null}</>;
     },
   };
 });
 
-// NOTE: intentionally exhaustive — DiscoveryCategoryTab's real module also
-// exports FilterStrip + SORT_LABELS, both imported by discovery.tsx; omitting
-// them crashes the filters panel into SectionErrorBoundary.
+// Exercise the actual FilterStrip and SORT_LABELS used by the screen.
 jest.mock('../DiscoveryCategoryTab', () => {
   const RN = jest.requireActual('react-native');
   const Stub = (props: Record<string, unknown>) => {
     mockTabProps.category = props;
-    return <RN.Text testID="stub-category-tab">DiscoveryCategoryTab</RN.Text>;
+    return <><RN.Text testID="stub-category-tab">DiscoveryCategoryTab</RN.Text>{props.strips || null}</>;
   };
   return {
+    ...jest.requireActual('../DiscoveryCategoryTab'),
     DiscoveryCategoryTab: Stub,
     default: Stub,
-    FilterStrip: () => null,
-    SORT_LABELS: {},
   };
 });
 
-// NOTE: intentionally exhaustive — null stub; the real component pulls
-// native-module internals that are not safe under jest.
-jest.mock('../DestinationBar', () => ({
-  DestinationBar: () => null,
-}));
+// NOTE: intentionally exhaustive — keep the real DestinationBar but isolate
+// the picker's native search dependencies. Drive its select and cancel events.
+jest.mock('../../selectors/GlobalPlacePicker', () => {
+  const RN = jest.requireActual('react-native');
+  return {
+    POPULAR: [],
+    GlobalPlacePicker: ({ visible, onSelect, onClose }: {
+      visible: boolean; onSelect: (place: unknown) => void; onClose: () => void;
+    }) => visible ? (
+      <RN.View>
+        <RN.Pressable onPress={() => onSelect({ id: 'ny', name: 'New York', city: 'New York', lat: 40.7, lng: -74 })}>
+          <RN.Text>Select New York</RN.Text>
+        </RN.Pressable>
+        <RN.Pressable onPress={onClose}><RN.Text>Cancel choice</RN.Text></RN.Pressable>
+      </RN.View>
+    ) : null,
+  };
+});
 
 // NOTE: intentionally exhaustive — null stub; the real component pulls
 // native-module internals that are not safe under jest.
@@ -203,6 +213,8 @@ jest.mock('../../RouteBuilderSheet', () => ({
 
 // ── Imports after mocks ────────────────────────────────────────────────────────
 
+import { router } from 'expo-router';
+import { getCachedSortForCategory } from '../discoveryFilterStorage.ts';
 import DiscoveryHub from '../../../../app/(tabs)/discovery.tsx';
 import { FeatureFlagsProvider } from '../../../context/FeatureFlagsContext.tsx';
 import { getTrendingHashtags } from '../../../services/hashtag.ts';
@@ -305,11 +317,73 @@ describe('W4 — the choice is session state, not persisted', () => {
     await fireEvent.press(screen.getByTestId('discovery-intent-mode-social'));
     await act(async () => {});
     expect(mockTabProps.forYou?.intentMode).toBe('social');
-    first.unmount();
+    await first.unmount();
 
     mockTabProps.forYou = null;
     await renderScreen();
     expect(mockTabProps.forYou).not.toBeNull();
     expect((mockTabProps.forYou as Record<string, unknown> | null)?.intentMode ?? null).toBeNull();
   });
+});
+
+it('opens search and hashtags, cancels or changes the city and carries it through to Trails', async () => {
+  const push = jest.spyOn(router, 'push');
+  try {
+    (getTrendingHashtags as jest.Mock).mockResolvedValue({
+      ok: true, data: { trending: [{ id: 'cafe', slug: 'cafes', usageCount: 14 }] },
+    });
+    await renderScreen();
+    await fireEvent.press(screen.getByLabelText('Open search'));
+    expect(push).toHaveBeenCalledWith({ pathname: '/search', params: { q: '', type: 'all' } });
+    await fireEvent.press(screen.getByText('cafes'));
+    expect(push).toHaveBeenCalledWith('/hashtag/cafes');
+    await fireEvent.press(screen.getByLabelText('Change destination, Lisbon'));
+    await fireEvent.press(screen.getByText('Cancel choice'));
+    expect(mockLocation.setManualCity).not.toHaveBeenCalled();
+    expect(screen.queryByText('Select New York')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Change destination, Lisbon'));
+    await fireEvent.press(screen.getByText('Select New York'));
+    expect(mockLocation.setManualCity).toHaveBeenCalledWith(expect.objectContaining({ city: 'New York' }));
+    expect(mockTabProps.forYou).toMatchObject({ destination: 'New York', lat: 40.7, lng: -74 });
+    expect(screen.queryByText('Select New York')).toBeNull();
+    await fireEvent.press(screen.getByTestId('discovery-link-trails'));
+    expect(push).toHaveBeenCalledWith('/trails?destination=New%20York');
+  } finally {
+    push.mockRestore();
+  }
+});
+
+it('resets every filter counted in the badge and clears the saved sort for this category', async () => {
+  serverFlags = { discovery_live_rank_enabled: true };
+  await renderScreen();
+  await openFilters();
+  await fireEvent.press(screen.getByTestId('discovery-intent-mode-quiet'));
+  expect(screen.getByText('Reset filters')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Near Me'));
+  await chooseCategoryTab();
+  await fireEvent.press(screen.getByText('Custom'));
+  await fireEvent.changeText(screen.getByLabelText('Min age'), '22');
+  await fireEvent.changeText(screen.getByLabelText('Max age'), '39');
+  await fireEvent.press(screen.getByLabelText('Within 25 kilometers'));
+  await fireEvent(screen.getByLabelText('Open now (estimated)'), 'valueChange', true);
+  await fireEvent.press(screen.getByLabelText('4 stars or higher'));
+  await fireEvent.press(screen.getByLabelText('Top rated'));
+  expect(screen.getByTestId('discovery-filters-badge')).toHaveTextContent('7');
+  await waitFor(() => expect(mockTabProps.category).toMatchObject({
+    contextMode: 'near_me', ageFilter: 'custom', customMinAge: 22, customMaxAge: 39, intentMode: 'quiet',
+    filters: { radiusKm: 25, openNow: true, minRating: 4, sortBy: 'rating' },
+  }));
+  expect(getCachedSortForCategory('food')).toBe('rating');
+  await fireEvent.press(screen.getByText('Reset filters'));
+  expect(screen.queryByTestId('discovery-filters-badge')).toBeNull();
+  expect(screen.queryByText('Reset filters')).toBeNull();
+  expect(mockTabProps.category).toMatchObject({
+    contextMode: 'in_city', ageFilter: 'any', customMinAge: null, customMaxAge: null,
+    filters: { radiusKm: 10, openNow: false, minRating: null },
+  });
+  expect(mockTabProps.category?.intentMode ?? null).toBeNull();
+  expect(getCachedSortForCategory('food')).toBeNull();
+  await fireEvent.press(screen.getByTestId('discovery-filters-toggle'));
+  expect(screen.queryByText('Custom')).toBeNull();
+  expect(screen.getByTestId('discovery-link-trails')).toBeTruthy();
 });

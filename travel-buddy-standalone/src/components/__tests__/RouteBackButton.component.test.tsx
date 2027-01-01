@@ -92,6 +92,22 @@ it('a system header gets a Back of ours only when it draws none itself', async (
   try { expect(await shown(true)).toBe(true); } finally { os.restore(); }
 });
 
+it('in the title bar of a browser it is the round button of every other page, and leads where it led', async () => {
+  const os = jest.replaceProperty(Platform, 'OS', 'web');
+  try {
+    jest.clearAllMocks();
+    (router.canGoBack as jest.Mock).mockReturnValueOnce(true).mockReturnValueOnce(false);
+    await render(mediaReturnHeader('Roam activity').headerLeft());
+    const back = screen.getByRole('button', { name: 'Back' }), { width, height, borderRadius } = StyleSheet.flatten(back.props.style);
+    expect([width, height, borderRadius]).toEqual([44, 44, 22]);
+    expect(screen.queryByText('Back')).toBeNull();
+    await fireEvent.press(back);
+    expect(router.back).toHaveBeenCalledTimes(1);
+    await fireEvent.press(back);
+    expect(router.replace).toHaveBeenCalledWith('/(tabs)/media');
+  } finally { os.restore(); }
+});
+
 it('in the phone\'s title bar it fits the capsule iOS draws, and can still be hit on 44 points', async () => {
   const drawn = async (button: React.ReactElement) => {
     const view = await render(button), { style, hitSlop } = screen.getByRole('button', { name: 'Back' }).props;

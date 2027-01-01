@@ -7,7 +7,7 @@ import { useDubbingPlayback, type DubbingVideoController } from '../../hooks/use
 import { DUBBING_LABEL, getDubbingOptions, subscribeDubbingAuth, type DubbingOptions } from '../../services/media/dubbing.ts';
 import { resolveCaptionSource } from '../../services/media/captions.ts';
 import { MediaDubbingControls } from './MediaDubbingControls.tsx';
-import { MediaDubbingManagementEntry } from './MediaDubbingManagementEntry.tsx'; import { spokenValue } from '../../lib/spokenValue.ts'; import { isDeviceFile } from '../../lib/deviceFile.ts';
+import { MediaDubbingManagementEntry } from './MediaDubbingManagementEntry.tsx'; import { spokenValue } from '../../lib/spokenValue.ts'; import { isDeviceFile } from '../../lib/deviceFile.ts'; import { useOnWatch, WatchSlot, watchLook } from './WatchVideoControls.tsx';
 
 export function useMediaDubbingSession(input: {
   source: string; active: boolean; controller: DubbingVideoController | null;
@@ -76,8 +76,9 @@ export function useMediaDubbingSession(input: {
     automaticDubbingPreference, automaticDubbingLoading, updateAutomaticDubbing };
 }
 
-export function MediaDubbingSession({ session }: { session: ReturnType<typeof useMediaDubbingSession> }) {
-  const [openedFor, setOpenedFor] = useState<string | null>(null);
+/** `watch`: the video of this id on Watch, where the controls are shown by the words over it. `foot`: how far up they stand in any other player (playerFeet). */
+export function MediaDubbingSession({ session, watch, foot = 12 }: { session: ReturnType<typeof useMediaDubbingSession>; watch?: string; foot?: number }) {
+  const [openedFor, setOpenedFor] = useState<string | null>(null); const onWatch = useOnWatch(watch);
   const { options, playback, userId, enabled } = session;
   const panelIdentity = JSON.stringify([session.source, options?.sourceKey, userId]);
   const hasOptions = !!options && (options.canEdit || options.languages.some(language => language.ready));
@@ -85,16 +86,16 @@ export function MediaDubbingSession({ session }: { session: ReturnType<typeof us
   const playingLabel = playback.status === 'ready' ? `${DUBBING_LABEL}: ${options?.languages.find(language => language.code === playback.language)?.label ?? playback.language}` : null;
   useEffect(() => { setOpenedFor(null); }, [panelIdentity]);
   const recovery = !hasOptions ? <>
-    <MediaDubbingManagementEntry source={session.source} active={session.active} onWithdrawn={session.invalidate} />
-    {playback.muteOriginal ? <View style={styles.recovery}>
-    <Text style={styles.text} accessibilityLiveRegion="polite">Audio cleanup or restoration is incomplete. Stop playback; if retry cannot recover, restart the app before retrying AI audio.</Text>
-    <Pressable style={styles.retry} accessibilityRole="button" accessibilityLabel="Retry original audio" onPress={() => { void playback.selectOriginal(); }}><Text style={styles.text}>Retry original audio</Text></Pressable>
-    </View> : null}
+    <MediaDubbingManagementEntry source={session.source} active={session.active} onWithdrawn={session.invalidate} watch={watch} />
+    {playback.muteOriginal ? <WatchSlot id={watch} part="recovery" style={[styles.recovery, { bottom: foot }]}>
+    <Text style={onWatch ? watchLook.message : styles.text} accessibilityLiveRegion="polite">Audio cleanup or restoration is incomplete. Stop playback; if retry cannot recover, restart the app before retrying AI audio.</Text>
+    <Pressable style={onWatch ? watchLook.button : styles.retry} accessibilityRole="button" accessibilityLabel="Retry original audio" onPress={() => { void playback.selectOriginal(); }}><Text style={onWatch ? watchLook.text : styles.text}>Retry original audio</Text></Pressable>
+    </WatchSlot> : null}
   </> : null;
   if (!hasOptions && !showPreferences) return recovery;
   return <>
     {recovery}
-    <Pressable style={styles.open} accessibilityRole="button" accessibilityLabel="Audio language options" accessibilityValue={spokenValue(playingLabel)} onPress={() => setOpenedFor(panelIdentity)}><Text style={styles.text} accessibilityLiveRegion="polite">{playingLabel ?? 'Audio language'}</Text></Pressable>
+    <WatchSlot id={watch} part="audio"><Pressable style={onWatch ? watchLook.button : [styles.open, { bottom: foot }]} accessibilityRole="button" accessibilityLabel="Audio language options" accessibilityValue={spokenValue(playingLabel)} onPress={() => setOpenedFor(panelIdentity)}><Text style={onWatch ? watchLook.text : styles.text} accessibilityLiveRegion="polite">{playingLabel ?? 'Audio language'}</Text></Pressable></WatchSlot>
     <Modal visible={openedFor !== null && openedFor === panelIdentity} transparent animationType="slide" onRequestClose={() => setOpenedFor(null)}>
       <View style={styles.shade}><ScrollView style={styles.sheet}>
         <Pressable style={styles.close} accessibilityRole="button" accessibilityLabel="Close audio language options" onPress={() => setOpenedFor(null)}><Text style={styles.text}>Close</Text></Pressable>
@@ -111,8 +112,8 @@ export function MediaDubbingSession({ session }: { session: ReturnType<typeof us
 }
 
 const styles = StyleSheet.create({
-  open: { position: 'absolute', left: 12, bottom: 12, backgroundColor: '#111', minHeight: 44, padding: 12, borderRadius: 6 },
-  recovery: { position: 'absolute', left: 12, right: 12, bottom: 12, backgroundColor: '#111', padding: 12, borderRadius: 6 },
+  open: { position: 'absolute', left: 12, backgroundColor: '#111', minHeight: 44, padding: 12, borderRadius: 6 },
+  recovery: { position: 'absolute', left: 12, right: 12, backgroundColor: '#111', padding: 12, borderRadius: 6 },
   retry: { minHeight: 44, justifyContent: 'center' },
   text: { color: '#fff', fontSize: 14 },
   shade: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008', paddingTop: 64 },

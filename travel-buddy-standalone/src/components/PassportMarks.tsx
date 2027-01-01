@@ -91,7 +91,7 @@ const ink = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', gap: 2, opacity: 0.45,
     borderStyle: 'solid',
   },
-  top: { fontFamily: 'Courier', fontSize: 7, fontWeight: '700', color: color.deep, letterSpacing: 0.5, textAlign: 'center' },
+  top: { fontVariant: ['tabular-nums'], fontSize: 7, fontWeight: '700', color: color.deep, letterSpacing: 0.5, textAlign: 'center' },
   divider: { width: 44, height: 0.6, backgroundColor: color.deep, opacity: 0.5 },
-  bottom: { fontFamily: 'Courier', fontSize: 6.5, fontWeight: '700', color: color.deep, letterSpacing: 1 },
+  bottom: { fontVariant: ['tabular-nums'], fontSize: 6.5, fontWeight: '700', color: color.deep, letterSpacing: 1 },
 });

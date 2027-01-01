@@ -53,8 +53,8 @@ describe('COMP-F11 SenseNudgesPanel', () => {
     const { findByTestId, queryByTestId, getByTestId, getByText } = await render(<SenseNudgesPanel />);
     expect(await findByTestId('sense-nudges-unavailable')).toBeTruthy();
     expect(queryByTestId('sense-nudges-empty')).toBeNull();
-    // An outage is "couldn't load", never "the server refused" — the two send a tester to fix different things.
-    expect(getByText(/^Couldn't load your nudges — Your nudges could not be read\. This is not an empty answer/)).toBeTruthy();
+    // An outage is "could not be loaded", never "cannot be shown", which is a refusal — the two send a tester to fix different things.
+    expect(getByText('Your nudges could not be loaded. That does not mean there is nothing to tell you.')).toBeTruthy(); // "could not be read" is not said once more
     fail = false;
     fireEvent.press(getByTestId('sense-nudges-retry'));
     expect(await findByTestId('sense-nudges-empty')).toBeTruthy();
@@ -73,7 +73,7 @@ describe('COMP-F11 SenseNudgesPanel', () => {
     fireEvent.press(getByTestId('sense-check-now'));
     await findByTestId('sense-check-result');
     expect(await findByText('1 nudge delivered; 1 held back.')).toBeTruthy();
-    expect(await findByText(/weather change held back — quiet hours/)).toBeTruthy();
+    expect(await findByText(/Weather change held back: quiet hours/)).toBeTruthy();
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET').length).toBe(2));
   });
 
@@ -262,7 +262,7 @@ describe('Recent nudges — Check now', () => {
     await act(async () => { run.resolve({ state: 'unavailable', call: { kind: 'unavailable', status: 503, detail: 'down' }, failedSources: ['settings'] }); await run.promise; });
     expect(await findByText("Couldn't run: your Sense settings.")).toBeTruthy();
     await fireEvent.press(getByTestId('sense-check-retry'));
-    await findByText(/weather change held back — quiet hours/);
+    await findByText(/Weather change held back: quiet hours/);
     expect((await findByTestId('sense-check-partial')).props.children).toMatch(/route timing \(leave earlier\)/);
     expect(check).toHaveBeenCalledTimes(2);
   });

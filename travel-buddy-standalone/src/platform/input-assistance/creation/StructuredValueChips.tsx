@@ -8,7 +8,9 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { CalendarClock } from 'lucide-react-native';
-import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts';
+import { choice, field } from '../../../components/ui/formKit.tsx';
+import { space, icon as iconToken } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
 import type { StructuredValueChip } from './structuredValues.ts';
 
 export interface StructuredValueChipsProps {
@@ -25,15 +27,15 @@ export function StructuredValueChips({ chips, onApply, testID }: StructuredValue
         <Pressable
           key={c.id}
           onPress={() => onApply(c)}
-          style={styles.chip}
+          style={({ pressed }) => [choice.tile, styles.chip, pressed && choice.pressed]}
           accessibilityRole="button"
           accessibilityLabel={c.subtitle ? `${c.subtitle}: ${c.label}` : c.label}
           testID={`structured-value-${c.value.kind}`}
         >
-          <CalendarClock size={iconToken.s14} color={color.deep} />
+          <CalendarClock size={iconToken.s22} strokeWidth={2.2} color={brand.orange} />
           <View style={styles.text}>
-            <Text style={styles.label} numberOfLines={1}>{c.label}</Text>
-            {c.subtitle ? <Text style={styles.subtitle} numberOfLines={1}>{c.subtitle}</Text> : null}
+            <Text style={choice.text} numberOfLines={2}>{c.label}</Text>
+            {c.subtitle ? <Text style={field.hint} numberOfLines={2}>{c.subtitle}</Text> : null}
           </View>
         </Pressable>
       ))}
@@ -42,20 +44,7 @@ export function StructuredValueChips({ chips, onApply, testID }: StructuredValue
 }
 
 const styles = StyleSheet.create({
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.sm,
-    paddingVertical: space.xs,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-    maxWidth: '100%',
-  },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md },
+  chip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: space.md, minHeight: 60, maxWidth: '100%' },
   text: { flexShrink: 1, minWidth: 0 },
-  label: { ...t.small, color: color.deep, fontWeight: '700' },
-  subtitle: { ...t.small, color: color.mute },
 });

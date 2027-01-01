@@ -9,12 +9,13 @@ import {
   Tag, Compass, Search, Clock, CornerDownLeft, AlertCircle, Wand2, ListChecks,
 } from 'lucide-react-native';
 import type { EntityType, AssistanceType } from '../types/inputContext.ts';
-import { color, icon as iconToken } from '../../../theme/tokens.ts';
+import { icon as iconToken } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
 
 export function EntityIcon({
   entityType,
-  size = iconToken.s18,
-  tint = color.deep,
+  size = iconToken.s22,
+  tint = brand.ink,
 }: {
   entityType?: EntityType;
   size?: number;
@@ -23,35 +24,35 @@ export function EntityIcon({
   switch (entityType) {
     case 'city':
     case 'country':
-      return <Globe size={size} color={tint} />;
+      return <Globe size={size} strokeWidth={2.2} color={tint} />;
     case 'neighborhood':
     case 'place':
     case 'hidden_gem':
-      return <MapPin size={size} color={tint} />;
+      return <MapPin size={size} strokeWidth={2.2} color={tint} />;
     case 'user':
     case 'buddy':
-      return <Users size={size} color={tint} />;
+      return <Users size={size} strokeWidth={2.2} color={tint} />;
     case 'trip':
-      return <PlaneTakeoff size={size} color={tint} />;
+      return <PlaneTakeoff size={size} strokeWidth={2.2} color={tint} />;
     case 'event':
     case 'plan':
-      return <Calendar size={size} color={tint} />;
+      return <Calendar size={size} strokeWidth={2.2} color={tint} />;
     case 'hashtag':
-      return <Hash size={size} color={tint} />;
+      return <Hash size={size} strokeWidth={2.2} color={tint} />;
     case 'language':
-      return <Languages size={size} color={tint} />;
+      return <Languages size={size} strokeWidth={2.2} color={tint} />;
     case 'interest':
-      return <Tag size={size} color={tint} />;
+      return <Tag size={size} strokeWidth={2.2} color={tint} />;
     default:
-      return <Sparkles size={size} color={tint} />;
+      return <Sparkles size={size} strokeWidth={2.2} color={tint} />;
   }
 }
 
 /** Icon keyed by the assistance TYPE (used when there is no entity to key on). */
 export function AssistanceTypeIcon({
   assistanceType,
-  size = iconToken.s18,
-  tint = color.mute,
+  size = iconToken.s22,
+  tint = brand.secondary,
 }: {
   assistanceType: AssistanceType;
   size?: number;
@@ -59,20 +60,20 @@ export function AssistanceTypeIcon({
 }) {
   switch (assistanceType) {
     case 'completion':
-      return <Search size={size} color={tint} />;
+      return <Search size={size} strokeWidth={2.2} color={tint} />;
     case 'recent':
-      return <Clock size={size} color={tint} />;
+      return <Clock size={size} strokeWidth={2.2} color={tint} />;
     case 'action':
-      return <CornerDownLeft size={size} color={tint} />;
+      return <CornerDownLeft size={size} strokeWidth={2.2} color={tint} />;
     case 'correction':
-      return <AlertCircle size={size} color={tint} />;
+      return <AlertCircle size={size} strokeWidth={2.2} color={tint} />;
     case 'validation':
-      return <ListChecks size={size} color={tint} />;
+      return <ListChecks size={size} strokeWidth={2.2} color={tint} />;
     case 'ai_suggestion':
-      return <Wand2 size={size} color={tint} />;
+      return <Wand2 size={size} strokeWidth={2.2} color={tint} />;
     case 'disambiguation':
-      return <Compass size={size} color={tint} />;
+      return <Compass size={size} strokeWidth={2.2} color={tint} />;
     default:
-      return <Sparkles size={size} color={tint} />;
+      return <Sparkles size={size} strokeWidth={2.2} color={tint} />;
   }
 }

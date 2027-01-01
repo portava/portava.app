@@ -169,7 +169,7 @@ describe('L118 — a chip press is a server simulation, never a local filter', (
     expect(screen.getByTestId('layover-map-band-TIGHT-b')).toBeTruthy();
     expect(capturedPlaces.map((p) => p.id)).toContain('stop-b');
     expect(screen.getByTestId('layover-map-budget-statement').props.children).toMatch(/If you had only 2 h/);
-    expect(screen.getByTestId('layover-map-route-leg-a').props.children).toEqual(expect.arrayContaining([' — blocked, not on the map']));
+    expect(screen.getByTestId('layover-map-route-leg-a').props.children).toEqual(expect.arrayContaining([': blocked, not on the map']));
   });
 
   it('while the answer is in flight the certified bands stay: nothing is pre-filtered on the device', async () => {

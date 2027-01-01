@@ -79,7 +79,7 @@ const CLOSED = { ok: false, code: 'not_found', message: 'x', canLeave: true };
 
 const STACKS = {
   'with history': { before: ['/wall', '/place/p1/moments', HERE], after: ['/wall', '/place/p1/moments'] },
-  'on an empty stack': { before: [HERE], after: ['/(tabs)/'] },
+  'on an empty stack': { before: [HERE], after: ['/(tabs)'] },
 };
 type Opened = keyof typeof STACKS;
 const opened = Object.keys(STACKS) as Opened[];

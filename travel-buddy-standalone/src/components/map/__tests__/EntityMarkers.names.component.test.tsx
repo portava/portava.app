@@ -56,6 +56,17 @@ it('a gem or place whose position is approximate gives no name, only that it is 
   expect(screen.queryByLabelText(/Clinic/)).toBeNull();
 });
 
+it.each([
+  ['a gem at its place', () => gemEntity(), true],
+  ['a gem given as an area', () => gemEntity({ coordsPrecision: 'approximate' } as never), false],
+  ['a place at its place', () => placeEntity({ title: 'Clinic' }), true],
+  ['a place given as an area', () => placeEntity({ title: 'Clinic', privacyClass: 'approximate' }), false],
+  ['a buddy, who is always an area', () => buddyEntity(), false],
+] as const)('the point below a pin stands only where the thing itself is: %s', async (_what, make, exact) => {
+  await show(make());
+  expect(screen.queryAllByTestId('pin-foot')).toHaveLength(exact ? 1 : 0);
+});
+
 it('a person below the rung that may show a face is not named', async () => {
   const buddy = buddyEntity();
   await show({ ...buddy, payload: { ...(buddy.payload as object), privacyClass: 'aggregate_only' } } as MapEntity);

@@ -198,7 +198,7 @@ export function itemStatusCopy(item: PasteReviewItem): string | null {
     case 'no_match':
       return item.reason ?? `No place matched “${item.query ?? item.raw}”.`;
     case 'resolved':
-      return item.partial ? 'Some sources couldn’t be checked — confirm this is the right place.' : null;
+      return item.partial ? 'Some sources couldn’t be checked. Confirm this is the right place.' : null;
   }
 }
 

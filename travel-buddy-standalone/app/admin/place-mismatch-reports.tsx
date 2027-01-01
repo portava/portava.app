@@ -10,25 +10,19 @@
  *
  * Requires admin role (enforced by useRequireAdmin hook + server-side).
  */
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, FlatList, RefreshControl, Text } from 'react-native';
 import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
+import { Check, X } from 'lucide-react-native';
+import { AdminActions, AdminButton, AdminEmpty, AdminError, AdminFacts, AdminFilters, AdminLoading, AdminMore, AdminPage, AdminRecord, StatusWord, adminLook, excerpt } from '../../src/components/admin/AdminKit';
+import { ListNotRefreshed } from '../../src/components/ui/ListNotRefreshed'; import { brand } from '../../src/theme/brand';
 import { useSession } from '../../src/context/SessionContext';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 import {
   listPlaceMismatchReports,
   resolvePlaceMismatchReport,
   type PlaceMismatchReport,
-} from '../../src/services/adminPlaceMismatch';
+} from '../../src/services/adminPlaceMismatch'; import { dayOnly } from '../../src/lib/dateTime/dayTime.ts';
 
 // ── Tab helpers ────────────────────────────────────────────────────────────────
 
@@ -51,84 +45,33 @@ interface RowProps {
 
 function ReportRow({ item, tab, onAccept, onReject, actioning }: RowProps) {
   const busy = actioning === item.id;
+  const about = `${item.post_content ? `Post: ${excerpt(item.post_content)}` : `Post ${item.post_id.slice(0, 8)}`}${item.place_name ? `, place: ${item.place_name}` : ''}`;
 
   return (
-    <View style={s.row}>
-      <View style={s.rowBody}>
-        <View style={s.rowTop}>
-          <Text style={s.postId} numberOfLines={1}>
-            {item.post_content
-              ? item.post_content.slice(0, 80) + (item.post_content.length > 80 ? '…' : '')
-              : <Text style={s.mono}>{item.post_id.slice(0, 8)}…</Text>}
-          </Text>
-          {tab === 'resolved' && item.resolved_action ? (
-            <View
-              style={[
-                s.badge,
-                item.resolved_action === 'accept' ? s.badgeAccept : s.badgeReject,
-              ]}
-            >
-              <Text
-                style={[
-                  s.badgeText,
-                  item.resolved_action === 'accept' ? s.badgeAcceptText : s.badgeRejectText,
-                ]}
-              >
-                {item.resolved_action === 'accept' ? 'Accepted' : 'Rejected'}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-
-        {(item.place_name ?? item.reported_place_id) ? (
-          <Text style={s.meta}>
-            Place&nbsp;
-            <Text style={item.place_name ? s.placeName : s.mono}>
-              {item.place_name ?? `${item.reported_place_id!.slice(0, 8)}…`}
-            </Text>
-          </Text>
-        ) : null}
-
-        {item.reason ? (
-          <Text style={s.reason} numberOfLines={3}>{item.reason}</Text>
-        ) : null}
-
-        <Text style={s.footer}>
-          Reporter&nbsp;
-          <Text style={s.mono}>{item.reporter_id ? `${item.reporter_id.slice(0, 8)}…` : 'unknown'}</Text>
-          {'  ·  '}
-          {new Date(item.created_at).toLocaleDateString()}
-          {item.resolved_at
-            ? `  ·  resolved ${new Date(item.resolved_at).toLocaleDateString()}`
-            : null}
-        </Text>
-      </View>
-
-      {tab === 'pending' && (
-        <View style={s.actions}>
-          {busy ? (
-            <ActivityIndicator accessible accessibilityLabel="Saving the decision" size="small" color="#3B82F6" />
-          ) : (
-            <>
-              <Pressable accessibilityRole="button"
-                style={[s.btn, s.btnAccept]}
-                onPress={() => onAccept(item)}
-                accessibilityLabel="Accept report"
-              >
-                <Text style={s.btnAcceptText}>Accept</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button"
-                style={[s.btn, s.btnReject]}
-                onPress={() => onReject(item)}
-                accessibilityLabel="Reject report"
-              >
-                <Text style={s.btnRejectText}>Reject</Text>
-              </Pressable>
-            </>
-          )}
-        </View>
-      )}
-    </View>
+    <AdminRecord
+      title={item.post_content
+        ? <Text accessibilityRole="header" style={adminLook.title} numberOfLines={2}>{item.post_content.slice(0, 80) + (item.post_content.length > 80 ? '…' : '')}</Text>
+        : <Text style={adminLook.code}>{item.post_id.slice(0, 8)}…</Text>}
+      status={tab === 'resolved' && item.resolved_action ? (
+        <StatusWord tone={item.resolved_action === 'accept' ? 'good' : 'bad'} icon={item.resolved_action === 'accept' ? Check : X} label={item.resolved_action === 'accept' ? 'Accepted' : 'Rejected'} />
+      ) : null}
+      side={<AdminFacts facts={[
+        (item.place_name ?? item.reported_place_id) && ['Place', item.place_name ?? `${item.reported_place_id!.slice(0, 8)}…`],
+        ['Reporter', item.reporter_id ? `${item.reporter_id.slice(0, 8)}…` : 'unknown'],
+        ['Reported', dayOnly(item.created_at)],
+        item.resolved_at && ['Resolved', dayOnly(item.resolved_at)],
+      ]} />}
+      actions={tab === 'pending' ? (
+        <AdminActions>
+          <AdminButton tone="primary" icon={Check} label="Accept" accessibilityLabel={`Accept report. ${about}`} busy={busy} disabled={busy} onPress={() => onAccept(item)} />
+          <AdminButton icon={X} label="Reject" accessibilityLabel={`Reject report. ${about}`} disabled={busy} onPress={() => onReject(item)} />
+        </AdminActions>
+      ) : undefined}
+    >
+      {item.reason ? (
+        <Text style={adminLook.body} numberOfLines={3}>{item.reason}</Text>
+      ) : null}
+    </AdminRecord>
   );
 }
 
@@ -149,49 +92,47 @@ export default function PlaceMismatchReportsScreen() {
   const [cursor, setCursor]         = useState<string | undefined>(undefined);
   const [hasMore, setHasMore]       = useState(false);
   const [actioning, setActioning]   = useState<string | null>(null);
+  // What got no answer while rows were on the screen: a refresh, or the next page. The rows stay, and the list says so.
+  const [stale, setStale] = useState(false), [cut, setCut] = useState(false), [adding, setAdding] = useState(false);
+  const turn = useRef(0), firstPage = useRef(false), wanted = useRef<string | undefined>(undefined); // while the first page is read, the next one waits: `wanted` is where it starts
 
   // ── Data loading ─────────────────────────────────────────────────────────────
 
-  const load = useCallback(async (opts: { append?: boolean; before?: string } = {}) => {
+  const load = useCallback(async function read(how: 'open' | 'refresh' | 'more' = 'open', before?: string): Promise<void> {
     if (!isAuthed) return;
-    try {
-      setError(null);
-      const data = await listPlaceMismatchReports({
-        status: tab,
-        limit:  PAGE_SIZE,
-        before: opts.before,
-      });
-      setReports((prev) =>
-        opts.append ? [...prev, ...data.reports] : data.reports,
-      );
-      setTotal(data.total);
-      const last = data.reports[data.reports.length - 1];
-      setCursor(last?.id);
-      setHasMore(data.reports.length === PAGE_SIZE);
-    } catch (e: any) {
-      setError(staffErrorCopy(e, 'Failed to load reports'));
+    if (how === 'more' && firstPage.current) { wanted.current = before; setAdding(true); return; }
+    const mine = ++turn.current; firstPage.current = how !== 'more';
+    if (how === 'open') { wanted.current = undefined; setLoading(true); setRefreshing(false); } else if (how === 'more') setAdding(true);
+    const answer = await listPlaceMismatchReports({ status: tab, limit: PAGE_SIZE, before })
+      .then((data) => ({ data }), (failed: Error & { temporary?: true }) => ({ failed }));
+    if (mine !== turn.current) return; // a newer read, or the other tab, took its place
+    const next = wanted.current; wanted.current = undefined; firstPage.current = false;
+    setLoading(false); setRefreshing(false); setAdding(false);
+    if ('failed' in answer) {
+      if (answer.failed.temporary && how !== 'open') { if (how === 'more') setCut(true); else setStale(true); if (next) void read('more', next); }
+      else setError(staffErrorCopy(answer.failed, 'Failed to load reports'));
+      return;
     }
+    const { data } = answer, last = data.reports[data.reports.length - 1]?.id, more = data.reports.length === PAGE_SIZE;
+    setCut(false); setError(null); if (how !== 'more') setStale(false);
+    setReports((prev) => how === 'more' ? [...prev, ...data.reports] : data.reports);
+    setTotal(data.total);
+    setCursor(last ?? before);
+    setHasMore(more);
+    if (next && more) void read('more', last); // the end of the list was reached meanwhile, and the list says that only once
   }, [isAuthed, tab]);
 
   useEffect(() => {
     if (sessionLoading || !isAuthed) return;
-    setLoading(true);
-    setReports([]);
-    setCursor(undefined);
-    setHasMore(false);
-    load().finally(() => setLoading(false));
+    setReports([]); setCursor(undefined); setHasMore(false); setStale(false); setCut(false); setError(null);
+    void load();
+    return () => { turn.current += 1; };
   }, [load, isAuthed, sessionLoading]);
 
-  const onRefresh = async () => {
-    setRefreshing(true);
-    setCursor(undefined);
-    await load();
-    setRefreshing(false);
-  };
+  const onRefresh = () => { setRefreshing(true); void load('refresh'); };
 
   const onLoadMore = () => {
-    if (!hasMore || loading || refreshing) return;
-    load({ append: true, before: cursor });
+    if (hasMore && !loading && !adding && !cut) void load('more', cursor); // after a failure only on "Try again"
   };
 
   // ── Actions ───────────────────────────────────────────────────────────────────
@@ -238,7 +179,7 @@ export default function PlaceMismatchReportsScreen() {
                 setReports((prev) => prev.filter((r) => r.id !== reportId));
                 setTotal((t) => Math.max(0, t - 1));
               } catch (e: any) {
-                Alert.alert('Error', staffErrorCopy(e, 'Failed to resolve report'));
+                Alert.alert('There was a problem', staffErrorCopy(e, 'Failed to resolve report'));
               } finally {
                 setActioning(null);
               }
@@ -253,64 +194,26 @@ export default function PlaceMismatchReportsScreen() {
   // ── Render ────────────────────────────────────────────────────────────────────
 
   return (
-    <View style={s.container}>
-      {/* Header */}
-      <View style={s.header}>
-        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/profile/edit/connected')} style={s.backBtn}>
-          <Text style={s.backText}>← Back</Text>
-        </Pressable>
-        <Text style={s.title}>Place Mismatch Reports</Text>
-        <Text style={s.subtitle}>{total} {tab}</Text>
-      </View>
-
-      {/* Tabs */}
-      <View style={s.tabs}>
-        {TABS.map((t) => (
-          <Pressable accessibilityRole="tab" accessibilityState={{ selected: tab === t.key }}
-            key={t.key}
-            style={[s.tabBtn, tab === t.key && s.tabBtnActive]}
-            onPress={() => setTab(t.key)}
-          >
-            <Text style={[s.tabText, tab === t.key && s.tabTextActive]}>
-              {t.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-
-      {/* Body */}
-      {loading && !refreshing ? (
-        <View style={s.centered}>
-          <ActivityIndicator size="large" color="#3B82F6" />
-        </View>
-      ) : error ? (
-        <View style={s.centered}>
-          <Text style={s.errorText}>{error}</Text>
-          <Pressable accessibilityRole="button"
-            style={s.retryBtn}
-            onPress={() => {
-              setLoading(true);
-              load().finally(() => setLoading(false));
-            }}
-          >
-            <Text style={s.retryText}>Retry</Text>
-          </Pressable>
-        </View>
+    <AdminPage title="Place mismatch reports" subtitle={loading || error ? undefined : `${total} ${tab}`} onBack={() => returnToPreviousScreen('/profile/edit/connected')}
+      top={<AdminFilters role="tab" choices={TABS} value={tab} onChange={setTab} />}
+    >
+      {loading && !refreshing ? <AdminLoading label="Loading the reports" /> : error ? (
+        <AdminError message={error} retryLabel="Retry"
+          onRetry={() => { void load(); }}
+        />
       ) : (
         <FlatList
           data={reports}
           keyExtractor={(r) => r.id}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={brand.orange} />
           }
           onEndReached={onLoadMore}
           onEndReachedThreshold={0.3}
-          contentContainerStyle={s.list}
-          ListEmptyComponent={
-            <View style={s.centered}>
-              <Text style={s.emptyText}>No {tab} reports</Text>
-            </View>
-          }
+          contentContainerStyle={adminLook.list}
+          ListHeaderComponent={stale && reports.length > 0 ? <ListNotRefreshed onRetry={onRefresh} /> : null}
+          ListFooterComponent={<AdminMore what="reports" loading={adding} failed={cut} onRetry={() => { void load('more', cursor); }} />}
+          ListEmptyComponent={stale ? <AdminError inList message="Failed to load reports" retryLabel="Retry" onRetry={() => { void load(); }} /> : <AdminEmpty inList message={`No ${tab} reports`} />}
           renderItem={({ item }) => (
             <ReportRow
               item={item}
@@ -322,56 +225,6 @@ export default function PlaceMismatchReportsScreen() {
           )}
         />
       )}
-    </View>
+    </AdminPage>
   );
 }
-
-// ── Styles ─────────────────────────────────────────────────────────────────────
-
-const s = StyleSheet.create({
-  container:      { flex: 1, backgroundColor: '#F9FAFB' },
-
-  header:         { paddingHorizontal: 16, paddingTop: 56, paddingBottom: 12, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E5E7EB' },
-  backBtn:        { marginBottom: 8 },
-  backText:       { fontSize: 14, color: '#3B82F6' },
-  title:          { fontSize: 22, fontWeight: '700', color: '#111827' },
-  subtitle:       { fontSize: 13, color: '#6B7280', marginTop: 2, textTransform: 'capitalize' },
-
-  tabs:           { flexDirection: 'row', backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E5E7EB' },
-  tabBtn:         { flex: 1, paddingVertical: 12, alignItems: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
-  tabBtnActive:   { borderBottomColor: '#3B82F6' },
-  tabText:        { fontSize: 14, fontWeight: '500', color: '#6B7280' },
-  tabTextActive:  { color: '#3B82F6', fontWeight: '700' },
-
-  list:           { padding: 16, gap: 10 },
-
-  row:            { backgroundColor: '#FFFFFF', borderRadius: 10, padding: 12, borderWidth: 1, borderColor: '#E5E7EB', gap: 10 },
-  rowBody:        { gap: 4 },
-  rowTop:         { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  postId:         { fontSize: 14, fontWeight: '600', color: '#111827', flex: 1 },
-  mono:           { fontFamily: 'monospace', fontSize: 13 },
-  placeName:      { fontSize: 13, fontWeight: '500', color: '#374151' },
-  meta:           { fontSize: 12, color: '#6B7280' },
-  reason:         { fontSize: 13, color: '#374151', marginTop: 2 },
-  footer:         { fontSize: 11, color: '#9CA3AF', marginTop: 2 },
-
-  badge:          { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
-  badgeAccept:    { backgroundColor: '#D1FAE5' },
-  badgeReject:    { backgroundColor: '#FEE2E2' },
-  badgeText:      { fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
-  badgeAcceptText:{ color: '#065F46' },
-  badgeRejectText:{ color: '#991B1B' },
-
-  actions:        { flexDirection: 'row', gap: 8, justifyContent: 'flex-end' },
-  btn:            { paddingHorizontal: 16, paddingVertical: 7, borderRadius: 7 },
-  btnAccept:      { backgroundColor: '#D1FAE5', borderWidth: 1, borderColor: '#6EE7B7' },
-  btnAcceptText:  { fontSize: 13, fontWeight: '600', color: '#065F46' },
-  btnReject:      { backgroundColor: '#FEE2E2', borderWidth: 1, borderColor: '#FCA5A5' },
-  btnRejectText:  { fontSize: 13, fontWeight: '600', color: '#991B1B' },
-
-  centered:       { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
-  emptyText:      { fontSize: 15, color: '#6B7280' },
-  errorText:      { fontSize: 15, color: '#EF4444', textAlign: 'center', marginBottom: 12 },
-  retryBtn:       { paddingHorizontal: 20, paddingVertical: 8, backgroundColor: '#3B82F6', borderRadius: 8 },
-  retryText:      { color: '#FFFFFF', fontWeight: '600' },
-});

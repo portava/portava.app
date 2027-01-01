@@ -1,4 +1,4 @@
-# OWNER DECISION: BRAND PALETTE — RESOLVED 2026-09-14
+# OWNER DECISION: BRAND PALETTE — RESOLVED 2026-09-14, PASSPORT ACCENT DECIDED 2026-12-31 (§7)
 
 *The owner ruled on the question `docs/architecture/blocker-ledger.md` posed as
 SPEC IS STALE vs PALETTE IS WRONG. The answer is **SPEC IS STALE**. This document
@@ -29,21 +29,21 @@ is the amendment. It changes no code and closes no row by itself — see
 ## 2. What those five values are in this tree, checked rather than transcribed
 
 The ruling names five colours. They do not all live in one file, and saying so
-matters, because a reader who goes looking for `paper: '#FFFFFF'` in the shared
-tokens will not find it and may conclude the ruling was not applied.
+matters, because a reader who went looking for `paper: '#FFFFFF'` in the shared
+tokens that day did not find it and might conclude the ruling was not applied.
 
 | Ruling | Where it is | Exact value there |
 |---|---|---|
-| Vermilion `#FF4D2E` | `travel-buddy-standalone/src/theme/tokens.ts:12#signal` | `signal: '#FF4D2E'` — "primary action + live pulse only" |
+| Vermilion `#FF4D2E` | `travel-buddy-standalone/src/theme/tokens.ts:12#signal` | `signal: '#FF4D2E'` — "primary action + live pulse only"; since 2026-12-31 the accent of the Passport too (§7) |
 | Teal ink `#0A3D4A` | `travel-buddy-standalone/src/theme/tokens.ts:14#deep` | `deep: '#0A3D4A'` — "destination accents" |
-| Paper `#FFFFFF` | `travel-buddy-standalone/src/theme/tokens.ts:11#paperRaised` | `paperRaised: '#FFFFFF'` — cards on paper. The shared BASE background is `paper: '#FAF9F6'` (`:10`), a warm off-white, not pure white. |
-| Ink `#1C1C1A` | Passport's own palette, not the shared tokens | the shared token is `ink: '#11110F'` (`:9`), a near-black one step darker |
-| Seal red `#D32F2F` | Passport's own palette (`PP.seal`, used at e.g. `src/components/settings/SettingsUI.tsx:308`) | `#D32F2F` |
+| Paper `#FFFFFF` | `travel-buddy-standalone/src/theme/tokens.ts:11#paperRaised` | `paperRaised: '#FFFFFF'` — cards on paper. The shared BASE background is `paper: '#FFFFFF'` too (`:10`) since the December 2026 redesign; at the ruling it was `#FAF9F6`, a warm off-white. |
+| Ink `#1C1C1A` | Passport's own palette, not the shared tokens | the shared token is `ink: '#141416'` (`:9`; `#11110F` at the ruling), a near-black one step darker |
+| Seal red `#D32F2F` | Passport's own palette (`PP.seal`, used at e.g. `src/components/settings/SettingsUI.tsx:473`) | `#D32F2F` |
 
 **Two palettes, both ratified.** The ruling says "retain the existing Passport
 and Wall colour identities" — plural, deliberately. The shared theme tokens and
 the Passport document palette are not being merged by this decision, and the two
-near-identical pairs above (`#FFFFFF`/`#FAF9F6`, `#1C1C1A`/`#11110F`) are not
+near-identical pairs of that day (`#FFFFFF`/`#FAF9F6`, `#1C1C1A`/`#11110F`) are not
 errors to reconcile. Anyone unifying them is making a new design decision, not
 executing this one.
 
@@ -124,7 +124,7 @@ closed**:
 | row | outcome | the half the ruling closed | the half that remains |
 |---|---|---|---|
 | `census-wall.md` W166 | **W → C** | the colour named in §35 | none — the structural half was already enforced by `travel-buddy-standalone/src/features/wall/components/__tests__/WallDesignSystem.component.test.tsx:123#no Wall surface paints an accent background outside the named affordances`, which binds on the token NAMES rather than the hex and would therefore have held under either ruling |
-| `census-passport.md` P129 | **W → C** | the identity accent — seal red `#D32F2F`, ratified, and the only accent the Passport palette has | none; the clause names a colour and asserts nothing else |
+| `census-passport.md` P129 | **W → C** | the identity accent — seal red `#D32F2F`, ratified, and the only accent the Passport palette has. **Since 2026-12-31 the accent is vermilion (§7)** | none; the clause names a colour and asserts nothing else |
 | `census-passport.md` P132 | **W → C** | the objection that teal is absent from the Passport palette — §2's "two palettes, both ratified" answers it | none. The row's own evidence was FALSE: teal-ink already carried availability and social context via the shared token set |
 | `census-passport.md` P128 | **stays W** | *"deep navy/black surfaces"* — the light paper identity is ratified | *"Dark-mode first."* A THEME criterion, reserved by §4 in terms. Measured: the Passport has **no** dark mode, not a non-default one. Recorded as `PASSPORT_DARK_MODE_FIRST` on `docs/architecture/blocker-ledger.md` |
 | `census-passport.md` P133 | **stays W** | **none — it was never a colour row** | portrait in a left column instead of overlapping a hero, and no glass treatment |
@@ -152,3 +152,25 @@ availability screen off `color.deep` would falsify both and nothing in the
 repository would go red. `census-passport.md` §15.5 records it as a cross-lane
 request to the Passport client lane. `census-wall.md` W166 does not have this
 problem.
+
+## 7. The accent of the Passport is vermilion — owner, 2026-12-31
+
+The question: *"Which red is the accent of the Passport from now on?"*, with
+vermilion and seal red as the choices. The answer, as given: **"Vermilion"**.
+
+**Why it was asked.** §3 puts vermilion in the place of purple in the Passport
+clauses, and §6.1 closed P129 on seal red. Since the redesign of December 2026
+the Passport draws vermilion, and no screen of it draws seal red.
+
+**What it decides.** In *"Purple as the Passport identity accent"* the colour is
+vermilion `#FF4D2E`, in the shades that the app derives from it for contrast.
+`census-passport.md` P129 is `C` on that.
+
+**What it does not decide.**
+
+- Gold for earned stamps (P130) and green for positive trust states (P131).
+  Both stay `W`.
+- Seal red `#D32F2F` stays in the palette of §1. The app uses it for danger and
+  errors, such as deleting the account or a save that failed.
+- The rule of §3 still holds: an accent is not a background wash. Whether the
+  light orange ground of the identity page goes too far was not asked.

@@ -150,7 +150,7 @@ const settle = async (at = HOME, zoom = 14) => {
   await leaves(false);
   await act(async () => { mockMap.settled!({ nativeEvent: { center: [at.lng, at.lat], zoom, bearing: 0, userInteraction: false } }); });
 };
-const tapPin = async () => { await fireEvent.press(screen.getByLabelText(/Rooftop set/)); };
+const tapPin = async () => { await fireEvent.press(screen.getByLabelText(/^Event: Rooftop set/)); };
 const button = () =>screen.getByLabelText('Protect this area');
 /** Presses the button of the panel; what comes back answers the question with "Protect". */
 const ask = async () => {

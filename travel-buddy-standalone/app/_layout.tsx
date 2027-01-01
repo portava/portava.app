@@ -64,7 +64,7 @@ import { CallRealtimeBinding } from '../src/components/calls/CallRealtimeBinding
 import { CallSurface } from '../src/components/calls/CallSurface';
 import { BrowserHost } from '../src/components/browser/BrowserHost.tsx';
 import { createLiveKitBridge } from '../src/services/livekitBridge';
-import { HiddenChoiceToast } from '../src/components/compass/HiddenChoiceToast'; import { AccountStatusGate } from '../src/components/AccountStatusGate'; import { backWhenAlone } from '../src/components/ui/RouteBackButton.tsx';
+import { HiddenChoiceToast } from '../src/components/compass/HiddenChoiceToast'; import { AccountStatusGate } from '../src/components/AccountStatusGate'; import { headerBack } from '../src/components/RoundHeaderBack.tsx';
 import { AgeGate } from '../src/components/AgeGate'; import { EndedLogin } from '../src/navigation/EndedLogin.tsx';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { reportCrash } from '@/src/lib/crashReporter';
@@ -356,7 +356,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                       <StatusBar style="dark" />
                       <Stack
                         screenOptions={{
-                          headerShown: false, headerBackTitle: 'Back', // else iOS writes the name of the page below, "(tabs)", on the back button
+                          headerShown: false, headerShadowVisible: false, headerTintColor: color.ink, headerTitleStyle: { fontSize: 18, fontWeight: '800' }, headerBackTitle: 'Back', // else iOS writes the name of the page below, "(tabs)", on the back button
                           freezeOnBlur: false, // on a phone either: see hiddenPages.test.ts, frozen pages made the whole app hang
                           contentStyle: { backgroundColor: color.paper },
                           animation: 'slide_from_right',
@@ -376,16 +376,16 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                         <Stack.Screen name="settings/intel-prompts" /><Stack.Screen name="media/add-gem" options={{ presentation: 'transparentModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: 'transparent' } }} />{/* owner's iPhone 2026-10-22: unregistered, add-gem pushed as an opaque card and a grey band showed above its sheet instead of the Media tab; a transparent modal keeps the tab visible under the dimmed backdrop. Shares this line so no cited line moves */}
                         {/* The pages with the phone's own title bar have it from the first moment. A page above a sheet is a sheet too, and there a bar that
                             is switched on from inside builds the page anew, which switches it off and on again, without an end: the whole app fell to its error page. */}
-                        <Stack.Screen name="recaps/[id]" options={{ title: 'Travel recap', headerShown: true, headerLeft: backWhenAlone('/(tabs)/trips') }} />
-                        <Stack.Screen name="route/[id]" options={{ title: 'Route', headerShown: true, headerLeft: backWhenAlone('/(tabs)/trips') }} />
+                        <Stack.Screen name="recaps/[id]" options={{ title: 'Travel recap', headerShown: true, headerLeft: headerBack('/(tabs)/trips') }} />
+                        <Stack.Screen name="route/[id]" options={{ title: 'Route', headerShown: true, headerLeft: headerBack('/(tabs)/trips') }} />
                         <Stack.Screen name="shared-moments/[id]" options={{ title: 'Shared Moment', headerShown: true }} />
                         <Stack.Screen name="roam/activity" options={{ title: 'Roam activity', headerShown: true }} />
-                        <Stack.Screen name="roam/calendar" options={{ title: 'Roam calendar', headerShown: true, headerLeft: backWhenAlone('/(tabs)/media') }} />
+                        <Stack.Screen name="roam/calendar" options={{ title: 'Roam calendar', headerShown: true, headerLeft: headerBack('/(tabs)/media') }} />
                         <Stack.Screen name="roam/communities" options={{ title: 'Community follows', headerShown: true }} />
-                        <Stack.Screen name="roam/live-plans" options={{ title: 'Live Plans', headerShown: true, headerLeft: backWhenAlone('/(tabs)/media') }} />
-                        <Stack.Screen name="roam/offer/[token]" options={{ title: 'Your outing offer', headerShown: true, headerLeft: backWhenAlone('/(tabs)/media') }} />
-                        <Stack.Screen name="roam/outing/[id]" options={{ title: 'Outing details', headerShown: true, headerLeft: backWhenAlone('/(tabs)/media') }} />
-                        <Stack.Screen name="roam/recap/[id]" options={{ title: 'Outing recap', headerShown: true, headerLeft: backWhenAlone('/(tabs)/media') }} />
+                        <Stack.Screen name="roam/live-plans" options={{ title: 'Live Plans', headerShown: true, headerLeft: headerBack('/(tabs)/media') }} />
+                        <Stack.Screen name="roam/offer/[token]" options={{ title: 'Your outing offer', headerShown: true, headerLeft: headerBack('/(tabs)/media') }} />
+                        <Stack.Screen name="roam/outing/[id]" options={{ title: 'Outing details', headerShown: true, headerLeft: headerBack('/(tabs)/media') }} />
+                        <Stack.Screen name="roam/recap/[id]" options={{ title: 'Outing recap', headerShown: true, headerLeft: headerBack('/(tabs)/media') }} />
                       </Stack>
                       <RecoveryNavigation request={recoveryRequest} /><EndedLogin /><HiddenChoiceToast />
                       <BrowserHost /><CallSurface /><CompactPlaybackHost />{/* §6.3 T62: the one thread-video player — after the Stack, outside every list */}
@@ -475,7 +475,7 @@ export default function RootLayout() {
   return (
     <><WebAlertHost /><DeploymentGate problem={DEPLOYMENT_PROBLEM}>
       <RootLayoutApp />
-    </DeploymentGate></>
+    </DeploymentGate><SpaceKeyOnWeb /></>
   );
 }
 
@@ -507,3 +507,9 @@ installWebAlert();
 // Android's own dialog shows only three buttons of a question (src/lib/androidAlert.ts). Elsewhere this does nothing.
 import { installAndroidAlert } from '../src/lib/androidAlert';
 installAndroidAlert();
+import { answerSpaceOnWeb } from '../src/lib/spaceKeyOnWeb.ts';
+/** In a browser a switch, a radio, a checkbox, a tab and a menu item answer the space bar too, on every page. */
+function SpaceKeyOnWeb() {
+  useEffect(() => (Platform.OS === 'web' ? answerSpaceOnWeb() : undefined), []);
+  return null;
+}

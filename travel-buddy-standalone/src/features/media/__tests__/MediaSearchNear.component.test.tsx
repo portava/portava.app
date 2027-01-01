@@ -121,9 +121,9 @@ describe('census-media §29 (MD288) — Search asks "near" as a center and a bou
     await waitFor(() => expect(requests).toHaveLength(1));
     await fireEvent.press(screen.getByTestId('media-search-near'));
     await waitFor(() => expect(screen.getByTestId('media-search-near-refused')).toBeTruthy());
-    expect(screen.getByText("We can't place that center")).toBeTruthy();
+    expect(screen.getByLabelText("We can't place that center")).toBeTruthy();
     expect(screen.getByText(/The map has no position for An Thuong/)).toBeTruthy();
-    expect(screen.queryByText('Nothing matched')).toBeNull();
+    expect(screen.queryByLabelText('Nothing matched')).toBeNull();
 
     // The way out drops "near" and asks again without a radius.
     await fireEvent.press(screen.getByTestId('media-search-near-drop'));
@@ -136,7 +136,7 @@ describe('census-media §29 (MD288) — Search asks "near" as a center and a bou
     await render(<MediaSearchScreen initialQuery="rooftop" viewerPoint={ME} />);
     await fireEvent.press(screen.getByTestId('media-search-near'));
     await waitFor(() => expect(requests.some((u) => u.includes('radiusM=1500'))).toBe(true));
-    await waitFor(() => expect(screen.getByText('Nothing matched')).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('Nothing matched')).toBeTruthy());
     expect(screen.queryByTestId('media-search-near-refused')).toBeNull();
   });
 

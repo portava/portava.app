@@ -1,6 +1,7 @@
 /** Navigation and inset contracts for the bounded Pulse overview. */
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { render, fireEvent } from '@testing-library/react-native';
 
 // ── Safe-area ─────────────────────────────────────────────────────────────────
 // bottom: 34 (iPhone 14 home indicator) so useBottomInset() === 96 + 34 = 130.
@@ -28,15 +29,22 @@ jest.mock('expo-router', () => ({
 // Standalone index.tsx does NOT import useNavBarScrollHandler, but useBottomInset
 // (which index.tsx DOES use) imports NAV_BAR_FILLER_HEIGHT from this module. Pin
 // it to 96 so useBottomInset() resolves deterministically.
+const mockCollapse = jest.fn();
+const mockClock = jest.fn();
+// NOTE: intentional stub — the colour of the phone's clock is all that is asked of it here.
+jest.mock('../../../src/components/ui/FrontStatusBar', () => ({
+  FrontStatusBar: ({ style }: { style: string }) => { mockClock(style); return null; },
+}));
 // NOTE: intentional stub — NAV_BAR_FILLER_HEIGHT feeds useBottomInset.
 jest.mock('../../../src/hooks/useNavBarCollapse', () => ({
-  useNavBarScrollHandler: () => () => {},
+  useNavBarScrollHandler: () => mockCollapse,
   NavBarFiller: () => null,
   NAV_BAR_FILLER_HEIGHT: 96,
 }));
 
 // ── Location ──────────────────────────────────────────────────────────────────
-// NOTE: intentional stub — not under test here.
+const mockOpenCityPicker = jest.fn();
+// NOTE: intentional stub — a place nobody has chosen yet.
 jest.mock('../../../src/context/LocationContext', () => ({
   useLocationContext: () => ({
     resolvedLocation: null,
@@ -47,7 +55,7 @@ jest.mock('../../../src/context/LocationContext', () => ({
       coords: null,
     },
     showCityPicker: false,
-    openCityPicker: jest.fn(),
+    openCityPicker: mockOpenCityPicker,
     closeCityPicker: jest.fn(),
     isLoading: false,
     setSessionLocation: jest.fn(),
@@ -215,9 +223,31 @@ function flattenStyle(style: any): Record<string, any> {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('Pulse screen — nav-bar clearance architecture (standalone)', () => {
+  it('opens the destination picker and messages from the overview', async () => {
+    const view = await render(<Pulse />);
+    await fireEvent.press(view.getByLabelText('Choose a city to see local events'));
+    expect(mockOpenCityPicker).toHaveBeenCalledTimes(1);
+    await fireEvent.press(view.getByLabelText('Messages'));
+    expect(router.push).toHaveBeenCalledWith('/(tabs)/messages');
+  });
+
   it('lets the overview scroll without collapsing the navigation bar', async () => {
     const screen = await render(<Pulse />);
-    expect(screen.getByTestId('pulse-overview').props.onScroll).toBeUndefined();
+    await fireEvent.scroll(screen.getByTestId('pulse-overview'), { nativeEvent: { contentOffset: { x: 0, y: 900 } } });
+    expect(mockCollapse).not.toHaveBeenCalled();
+  });
+
+  it('turns the clock of the phone dark once the photograph has gone, and light again on it', async () => {
+    const screen = await render(<Pulse />);
+    const scrollTo = (y: number) => fireEvent.scroll(screen.getByTestId('pulse-overview'), { nativeEvent: { contentOffset: { x: 0, y } } });
+    await fireEvent(screen.getByTestId('pulse-hero-size'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 375, height: 600 } } });
+    expect(mockClock).toHaveBeenLastCalledWith('light');
+    await scrollTo(540);
+    expect(mockClock).toHaveBeenLastCalledWith('light');
+    await scrollTo(570); // the clock is 44 high
+    expect(mockClock).toHaveBeenLastCalledWith('dark');
+    await scrollTo(0);
+    expect(mockClock).toHaveBeenLastCalledWith('light');
   });
 
   it('clears the tab bar and the device bottom inset', async () => {

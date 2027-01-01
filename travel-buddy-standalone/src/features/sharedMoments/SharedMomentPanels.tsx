@@ -9,7 +9,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ContentMedia } from '../../components/ui/ContentMedia.tsx';
-import { color, radius, space, type as t, typography } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { avatar } from '../../theme/tokens.ts'; import { brand, corner, voice } from '../../theme/brand.ts'; import { choice, sheet } from '../../components/ui/formKit.tsx'; import { Avatar } from '../../components/ui/Avatar.tsx'; import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { ShimmerBox } from '../../components/ui/ShimmerBox.tsx'; import { MediaTile } from '../../components/photoPage.tsx'; import { isVideoRef } from '../../lib/media/videoPosterRef.ts'; import { Images } from 'lucide-react-native'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   addSharedMomentContribution, approveSharedMomentContribution, listContributablePosts,
   listPendingSharedMomentContributions, listSharedMomentJoinRequests, loadSharedMomentFeed,
@@ -32,13 +32,16 @@ function useList<T>(read: () => Promise<MomentRead<T[]>>, deps: unknown[]) {
   return { state, load };
 }
 
+/** The shape of what is coming, and said as what it is. */
+const Waiting = () => <View accessible accessibilityLabel="Loading" accessibilityState={{ busy: true }}><ShimmerBox height={64} borderRadius={20} /></View>;
+
 function ListStatus({ state, onRetry, empty, testIDPrefix }: { state: ListState<unknown>; onRetry: () => void; empty: string; testIDPrefix: string }) {
-  if (state.kind === 'loading') return <ActivityIndicator color={color.signal} style={s.pad} />;
+  if (state.kind === 'loading') return <Waiting />;
   if (state.kind === 'error') {
     return (
       <View style={s.pad} testID={`${testIDPrefix}-error`}>
         <Text style={s.body}>{state.message}</Text>
-        <Pressable onPress={onRetry} accessibilityRole="button" style={s.link}><Text style={s.linkText}>Try again</Text></Pressable>
+        <Pressable onPress={onRetry} accessibilityRole="button" style={({ pressed }) => [s.link, pressed && s.dim]}><Text style={s.linkText}>Try again</Text></Pressable>
       </View>
     );
   }
@@ -61,17 +64,20 @@ export function JoinRequestsPanel({ momentId, onMembersChanged }: { momentId: st
   };
   return (
     <View style={s.section}>
-      <Text style={s.sectionTitle}>Requests to join</Text>
+      <Text accessibilityRole="header" style={s.sectionTitle}>Requests to join</Text>
       <ListStatus state={state} onRetry={load} empty="No one is waiting to join." testIDPrefix="moment-requests" />
       {state.kind === 'ready' ? state.items.map((r) => (
-        <View key={r.userId} style={s.row}>
-          <Text style={[s.title, s.flex]} numberOfLines={1}>{r.name || (r.handle ? `@${r.handle}` : 'Someone')}</Text>
-          <Pressable testID={`moment-request-accept-${r.userId}`} onPress={() => answer(r.userId, 'accept')} disabled={busy !== null} style={s.smallPrimary} accessibilityRole="button">
-            <Text style={s.smallPrimaryText}>Accept</Text>
-          </Pressable>
-          <Pressable testID={`moment-request-decline-${r.userId}`} onPress={() => answer(r.userId, 'decline')} disabled={busy !== null} style={s.smallSecondary} accessibilityRole="button">
-            <Text style={s.smallSecondaryText}>Decline</Text>
-          </Pressable>
+        <View key={r.userId} style={s.request}>
+          <Avatar uri={r.avatarUrl} name={primaryIdentityText(r)} size={avatar.s48} />
+          <Text style={[s.title, s.who]} numberOfLines={2}>{r.name || (r.handle ? `@${r.handle}` : 'Someone')}</Text>
+          <View style={s.row}>
+            <Pressable testID={`moment-request-accept-${r.userId}`} onPress={() => answer(r.userId, 'accept')} disabled={busy !== null} style={({ pressed }) => [choice.chip, choice.on, busy !== null && s.dim, pressed && choice.pressed]} accessibilityRole="button">
+              <Text style={[choice.text, choice.textOn]}>Accept</Text>
+            </Pressable>
+            <Pressable testID={`moment-request-decline-${r.userId}`} onPress={() => answer(r.userId, 'decline')} disabled={busy !== null} style={({ pressed }) => [choice.chip, busy !== null && s.dim, pressed && choice.pressed]} accessibilityRole="button">
+              <Text style={choice.text}>Decline</Text>
+            </Pressable>
+          </View>
         </View>
       )) : null}
     </View>
@@ -95,27 +101,27 @@ export function PendingContributionsPanel({ momentId, canManage, reloadKey, onAp
   };
   return (
     <View style={s.section}>
-      <Text style={s.sectionTitle}>{canManage ? 'Waiting for your approval' : 'Your contributions awaiting approval'}</Text>
+      <Text accessibilityRole="header" style={s.sectionTitle}>{canManage ? 'Waiting for your approval' : 'Your contributions awaiting approval'}</Text>
       <ListStatus state={state} onRetry={load} empty={canManage ? 'Nothing to review.' : 'Nothing waiting.'} testIDPrefix="moment-pending" />
       {state.kind === 'ready' ? state.items.map((c) => (
         <View key={c.id} style={s.card}>
-          <ContentMedia uri={c.mediaUrl} thumbnailUri={c.thumbnailUrl} style={s.image} alt={c.caption ?? 'Contribution photo'} />
-          <Text style={s.body}>{c.caption ?? (c.mine ? 'Your contribution' : 'A contribution')}</Text>
+          {c.mediaUrl || c.thumbnailUrl ? <View style={s.picture}><ContentMedia uri={c.mediaUrl} thumbnailUri={c.thumbnailUrl} style={s.image} alt={c.caption ?? 'Contribution photo'} /></View> : null}
+          <Text style={s.caption}>{c.caption ?? (c.mine ? 'Your contribution' : 'A contribution')}</Text>
           {canManage ? (
             <View style={s.row}>
-              <Pressable testID={`moment-contribution-approve-${c.id}`} onPress={() => act(c, 'approve')} disabled={busy !== null} style={s.smallPrimary} accessibilityRole="button">
-                <Text style={s.smallPrimaryText}>Approve</Text>
+              <Pressable testID={`moment-contribution-approve-${c.id}`} onPress={() => act(c, 'approve')} disabled={busy !== null} style={({ pressed }) => [choice.chip, choice.on, busy !== null && s.dim, pressed && choice.pressed]} accessibilityRole="button">
+                <Text style={[choice.text, choice.textOn]}>Approve</Text>
               </Pressable>
-              <Pressable testID={`moment-contribution-reject-${c.id}`} onPress={() => act(c, 'remove')} disabled={busy !== null} style={s.smallSecondary} accessibilityRole="button">
-                <Text style={s.smallSecondaryText}>Remove</Text>
+              <Pressable testID={`moment-contribution-reject-${c.id}`} onPress={() => act(c, 'remove')} disabled={busy !== null} style={({ pressed }) => [choice.chip, busy !== null && s.dim, pressed && choice.pressed]} accessibilityRole="button">
+                <Text style={choice.text}>Remove</Text>
               </Pressable>
             </View>
           ) : (
             <View style={s.row}>
               <Text style={[s.meta, s.flex]}>Awaiting approval</Text>
               {c.mine ? (
-                <Pressable testID={`moment-contribution-withdraw-${c.id}`} onPress={() => act(c, 'remove')} disabled={busy !== null} style={s.smallSecondary} accessibilityRole="button">
-                  <Text style={s.smallSecondaryText}>Take back</Text>
+                <Pressable testID={`moment-contribution-withdraw-${c.id}`} onPress={() => act(c, 'remove')} disabled={busy !== null} style={({ pressed }) => [choice.chip, busy !== null && s.dim, pressed && choice.pressed]} accessibilityRole="button">
+                  <Text style={choice.text}>Take back</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -145,28 +151,29 @@ export function ContributePanel({ momentId, onContributed }: { momentId: string;
   };
   if (!open) {
     return (
-      <Pressable testID="moment-contribute-open" onPress={() => setOpen(true)} style={s.secondary} accessibilityRole="button">
-        <Text style={s.secondaryText}>Add one of your posts</Text>
+      <Pressable testID="moment-contribute-open" onPress={() => setOpen(true)} style={({ pressed }) => [sheet.main, s.add, pressed && choice.pressed]} accessibilityRole="button">
+        <Images size={20} strokeWidth={2.3} color={brand.ink} /><Text style={sheet.mainText}>Add one of your posts</Text>
       </Pressable>
     );
   }
   return (
     <View style={s.section}>
-      <Text style={s.sectionTitle}>Your posts from here</Text>
-      <Text style={s.meta}>Only you can add your posts. The organiser approves what appears, and your post keeps its own privacy.</Text>
+      <Text accessibilityRole="header" style={s.sectionTitle}>Your posts from here</Text>
+      <Text style={s.meta}>Only you can add your posts. The organizer approves what appears, and your post keeps its own privacy.</Text>
       {notice ? <Text style={s.notice}>{notice}</Text> : null}
       <ListStatus state={state} onRetry={load} empty="You have no posts from this place or trip yet." testIDPrefix="moment-contributable" />
       {state.kind === 'ready' ? state.items.map((p) => {
         const done = p.contributed || sent[p.id];
         return (
           <View key={p.id} style={s.row}>
-            <Text style={[s.body, s.flex]} numberOfLines={2}>{p.caption || 'Your post'}</Text>
+            <MediaTile bare uri={p.thumbnailUrl ?? (isVideoRef(p.mediaUrl) ? null : p.mediaUrl)} shade="none" pixels={200} alt="" style={s.thumb} />
+            <Text style={[s.title, s.flex]} numberOfLines={2}>{p.caption || 'Your post'}</Text>
             {done ? <Text style={s.meta}>Added</Text> : (
               <Pressable
                 accessibilityLabel="Add"
                 accessibilityState={{ busy: Boolean(busy === p.id) }}
-                testID={`moment-contribute-${p.id}`} onPress={() => add(p)} disabled={busy !== null} style={s.smallPrimary} accessibilityRole="button">
-                {busy === p.id ? <ActivityIndicator size="small" color={color.paper} /> : <Text style={s.smallPrimaryText}>Add</Text>}
+                testID={`moment-contribute-${p.id}`} onPress={() => add(p)} disabled={busy !== null} style={({ pressed }) => [choice.chip, choice.on, busy !== null && s.dim, pressed && choice.pressed]} accessibilityRole="button">
+                {busy === p.id ? <ActivityIndicator size="small" color={brand.paper} /> : <Text style={[choice.text, choice.textOn]}>Add</Text>}
               </Pressable>
             )}
           </View>
@@ -204,51 +211,53 @@ export function MomentFeedPanel({ momentId, canManage, reloadKey, ownId = null, 
   ]);
   return (
     <View style={s.section}>
-      <Text style={s.sectionTitle}>Approved contributions</Text>
+      <Text accessibilityRole="header" style={s.sectionTitle}>Approved contributions</Text>
       {state.kind === 'error' ? (
         <View style={s.pad} testID="moment-feed-error">
           <Text style={s.body}>{state.message}</Text>
-          <Pressable onPress={load} accessibilityRole="button" style={s.link}><Text style={s.linkText}>Try again</Text></Pressable>
+          <Pressable onPress={load} accessibilityRole="button" style={({ pressed }) => [s.link, pressed && s.dim]}><Text style={s.linkText}>Try again</Text></Pressable>
         </View>
-      ) : state.kind === 'loading' ? <ActivityIndicator color={color.signal} style={s.pad} />
+      ) : state.kind === 'loading' ? <Waiting />
         : state.items.length === 0 ? (
           <Text style={s.body} testID="moment-feed-empty">Approved contributions will appear here. Source posts remain private unless they are already safe for you to view.</Text>
         ) : [...state.items, ...older.items].map((item) => (
           <View key={item.id} style={s.card}>
-            <ContentMedia uri={item.mediaUrl} thumbnailUri={item.thumbnailUrl} style={s.image} alt={item.caption ?? 'Contribution photo'} />
-            <Text style={s.body}>{item.caption ?? 'Shared a contribution'}</Text>
+            {item.mediaUrl || item.thumbnailUrl ? <View style={s.picture}><ContentMedia uri={item.mediaUrl} thumbnailUri={item.thumbnailUrl} style={s.image} alt={item.caption ?? 'Contribution photo'} /></View> : null}
+            <Text style={s.caption}>{item.caption ?? 'Shared a contribution'}</Text>
             {canManage || (ownId !== null && item.contributorId === ownId) ? (
-              <Pressable testID={`moment-contribution-remove-${item.id}`} onPress={() => remove(item)} accessibilityRole="button" style={s.link}>
+              <Pressable testID={`moment-contribution-remove-${item.id}`} onPress={() => remove(item)} accessibilityRole="button" style={({ pressed }) => [s.link, pressed && s.dim]}>
                 <Text style={s.linkText}>Remove from Moment</Text>
               </Pressable>
             ) : null}
           </View>
         ))}
       {state.kind === 'ready' && older.next ? (
-        <Pressable testID="moment-feed-more" onPress={() => showMore(older.next!)} accessibilityRole="button" style={s.link}><Text style={s.linkText}>Show more</Text></Pressable>
+        <Pressable testID="moment-feed-more" onPress={() => showMore(older.next!)} accessibilityRole="button" style={({ pressed }) => [s.link, pressed && s.dim]}><Text style={s.linkText}>Show more</Text></Pressable>
       ) : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  section: { gap: space.sm, marginTop: space.md },
-  sectionTitle: { ...t.bodyStrong, color: color.ink },
-  title: { ...t.bodyStrong, color: color.ink },
-  body: { ...typography.body, color: color.mute },
-  meta: { ...typography.caption, color: color.mute },
-  notice: { ...typography.caption, color: color.success },
-  pad: { paddingVertical: space.sm },
-  flex: { flex: 1 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  card: { backgroundColor: color.paperRaised, borderColor: color.haze, borderWidth: 1, borderRadius: radius.md, overflow: 'hidden', padding: space.md, gap: space.sm },
-  image: { width: '100%', height: 200, borderRadius: radius.sm },
-  smallPrimary: { minHeight: 44, justifyContent: 'center', backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.xs, paddingHorizontal: space.md },
-  smallPrimaryText: { ...t.bodyStrong, color: color.paper },
-  smallSecondary: { minHeight: 44, justifyContent: 'center', borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.xs, paddingHorizontal: space.md },
-  smallSecondaryText: { ...t.bodyStrong, color: color.ink },
-  secondary: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, alignItems: 'center', marginTop: space.md },
-  secondaryText: { ...t.bodyStrong, color: color.deep },
-  link: { minHeight: 44, justifyContent: 'center' },
-  linkText: { ...t.bodyStrong, color: color.deep },
+  section: { gap: 14, marginTop: 18 },
+  sectionTitle: { ...voice.section, color: brand.ink },
+  title: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  body: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.secondary },
+  caption: { ...voice.card, fontWeight: '700', color: brand.ink },
+  meta: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  notice: { fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, backgroundColor: brand.tint, borderRadius: 18, padding: 14, overflow: 'hidden' },
+  pad: { gap: 6 },
+  flex: { flexGrow: 1, flexShrink: 1, flexBasis: 100 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  // Both answers stand beside the name where there is room, and together under it on a phone.
+  who: { flexGrow: 1, flexShrink: 1, flexBasis: 140 },
+  request: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
+  thumb: { width: 72, height: 72, borderRadius: 18 },
+  card: { gap: 12, marginBottom: 8 },
+  picture: { borderRadius: corner.tile, overflow: 'hidden' },
+  image: { width: '100%', height: 280 },
+  dim: { opacity: 0.55 },
+  add: { flexDirection: 'row', gap: 9 },
+  link: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  linkText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, textDecorationLine: 'underline' },
 });

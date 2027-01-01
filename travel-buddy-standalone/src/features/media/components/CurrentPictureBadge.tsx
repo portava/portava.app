@@ -7,7 +7,7 @@
  */
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { color, radius, space } from '../../../theme/tokens.ts';
+import { color, radius } from '../../../theme/tokens.ts';
 import type { ConfidenceState } from '../types/media.ts';
 import { currentPictureLabel } from '../state/freshness.ts';
 
@@ -38,7 +38,7 @@ export function CurrentPictureBadge({ strength, sourceCount, tone = 'dark' }: Cu
             key={i}
             style={[
               styles.bar,
-              { height: 8 + i * 3, backgroundColor: i < filled ? accent : 'rgba(156,152,143,0.35)' },
+              { height: 14 + i * 8, backgroundColor: i < filled ? accent : 'rgba(156,152,143,0.35)' },
             ]}
           />
         ))}
@@ -56,9 +56,9 @@ export function CurrentPictureBadge({ strength, sourceCount, tone = 'dark' }: Cu
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 2, height: 14 },
-  bar: { width: 3, borderRadius: radius.sm },
-  label: { fontSize: 13, fontWeight: '800', letterSpacing: -0.2 },
-  sub: { fontSize: 11, fontWeight: '600', marginTop: 1 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 13 },
+  bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 4, height: 30 },
+  bar: { width: 7, borderRadius: radius.sm },
+  label: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.5 },
+  sub: { fontSize: 15, lineHeight: 20, fontWeight: '500', letterSpacing: -0.2 },
 });

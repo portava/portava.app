@@ -13,12 +13,13 @@ import React, { useCallback, useRef, useState } from 'react';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import type { OwnedApiContext } from '../../../services/ownedApiRequest.ts';
-import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
-import { color, radius, space } from '../../../theme/tokens.ts';
+import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
+import { color } from '../../../theme/tokens.ts';
+import { WorldAction, kit } from './worldKit.tsx';
 import {
   fetchFailedUploads, retryFailedUpload, retryErrorCopy,
   type FailedUpload,
-} from '../../../services/mediaUploadRetry.ts';
+} from '../../../services/mediaUploadRetry.ts'; import { dayOnly } from '../../../lib/dateTime/dayTime.ts';
 
 type Load =
   | { state: 'loading' }
@@ -28,7 +29,7 @@ type Load =
 function when(iso: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString();
+  return Number.isNaN(d.getTime()) ? '' : dayOnly(d);
 }
 
 export function FailedUploadsSection() {
@@ -92,9 +93,7 @@ function OwnerUploads() {
     return (
       <View style={styles.section} testID="failed-uploads-error">
         <Text style={styles.body}>Couldn&apos;t check for failed uploads right now.</Text>
-        <Pressable onPress={() => void reload()} accessibilityRole="button" accessibilityLabel="Check failed uploads again">
-          <Text style={styles.action}>Try again</Text>
-        </Pressable>
+        <WorldAction title="Try again" style={styles.action} onPress={() => void reload()} accessibilityLabel="Check failed uploads again" />
       </View>
     );
   }
@@ -107,20 +106,18 @@ function OwnerUploads() {
   }
   return (
     <View style={styles.section} testID="failed-uploads">
-      <Text style={styles.title}>{load.items.length === 1 ? '1 upload failed' : `${load.items.length} uploads failed`}</Text>
+      <Text style={styles.title} accessibilityRole="header">{load.items.length === 1 ? '1 upload failed' : `${load.items.length} uploads failed`}</Text>
       <Text style={styles.body}>
         {load.retryAvailable
           ? 'Processing did not finish for these. Retry to process them again.'
-          : 'Processing did not finish for these. Retrying is not available right now — they are kept, not lost.'}
+          : 'Processing did not finish for these. Retrying is not available right now. They are kept, not lost.'}
       </Text>
       {load.items.map((item) => (
         <View key={item.id} style={styles.row} testID={`failed-upload-${item.id}`}>
           <Text style={styles.rowText}>{item.mediaType === 'video' ? 'Video' : 'Photo'}{when(item.createdAt) ? ` · ${when(item.createdAt)}` : ''}</Text>
           {load.retryAvailable ? (
             busy === item.id ? <ActivityIndicator accessible color={color.onInk} accessibilityLabel="Requesting upload retry" accessibilityState={{ busy: true }} /> : (
-              <Pressable disabled={busy !== null} accessibilityState={{ disabled: busy !== null }} onPress={() => void retry(item)} accessibilityRole="button" accessibilityLabel="Retry this upload" testID={`failed-upload-retry-${item.id}`}>
-                <Text style={styles.action}>Retry</Text>
-              </Pressable>
+              <WorldAction title="Retry" disabled={busy !== null} accessibilityState={{ disabled: busy !== null }} onPress={() => void retry(item)} accessibilityLabel="Retry this upload" testID={`failed-upload-retry-${item.id}`} />
             )
           ) : null}
           {notice?.id === item.id ? <Text accessibilityRole="alert" style={styles.notice} testID={`failed-upload-notice-${item.id}`}>{notice.text}</Text> : null}
@@ -131,16 +128,13 @@ function OwnerUploads() {
 }
 
 const styles = StyleSheet.create({
-  section: {
-    marginHorizontal: space.lg, marginBottom: space.md, padding: space.lg, borderRadius: radius.md,
-    backgroundColor: 'rgba(250,249,246,0.05)', gap: space.sm,
-  },
-  title: { color: color.onInk, fontSize: 15, fontWeight: '800' },
-  body: { color: color.onInkMute, fontSize: 13, lineHeight: 18 },
-  row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.md },
-  rowText: { color: color.onInk, fontSize: 13, flex: 1 },
-  action: { color: color.signal, fontSize: 14, fontWeight: '700' },
-  notice: { color: color.warn, fontSize: 12, width: '100%' },
+  section: { ...kit.inset, gap: 8 },
+  title: { ...kit.partTitle },
+  body: { ...kit.line },
+  row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 14, rowGap: 6, marginTop: 6 },
+  rowText: { color: color.onInk, fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, flex: 1 },
+  action: { alignSelf: 'flex-start', marginTop: 4 },
+  notice: { color: color.warn, fontSize: 15, lineHeight: 20, fontWeight: '600', width: '100%' },
 });
 
 export default FailedUploadsSection;

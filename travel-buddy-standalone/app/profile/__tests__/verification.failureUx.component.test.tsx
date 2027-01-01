@@ -116,11 +116,11 @@ describe('VerificationScreen — TV-2b "what we never store"', () => {
   it('states what the check never stores, before anyone is sent to the provider', async () => {
     mockGetVerificationStatus.mockResolvedValue(failedResult(null, 'expired'));
     await render(<VerificationScreen />);
-    await waitFor(() => expect(screen.getByText('WHAT WE NEVER STORE')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('What we never store')).toBeTruthy());
     expect(screen.getByText('An image or scan of your ID document')).toBeTruthy();
     expect(screen.getByText('Your document number')).toBeTruthy();
     expect(screen.getByText('Your selfie image')).toBeTruthy();
     expect(screen.getByText('The date of birth on your document')).toBeTruthy();
-    expect(screen.getByText('WHAT WE KEEP')).toBeTruthy();
+    expect(screen.getByText('What we keep')).toBeTruthy();
   });
 });

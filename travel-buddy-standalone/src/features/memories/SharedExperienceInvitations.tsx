@@ -20,7 +20,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { MemoryDetailAccess } from '../../services/memoryOwnerRequest.ts';
 import { useSharedDecision } from './useSharedDecision.ts';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { Avatar } from '../../components/ui/Avatar.tsx';
+import { album } from './albumLook.ts';
 import { useSession } from '../../context/SessionContext.tsx';
 import { getUserMemories, type Memory } from '../../services/memories.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
@@ -87,53 +89,56 @@ function InvitationsList({ access }: { access: MemoryDetailAccess }) {
     setPicker({ s: 'open', invitationId, memories: mine.memories.filter((m) => m.ownerId === viewerId).slice(0, 20) });
   }, [viewerId, access, pending]);
 
-  if (state.s === 'hidden') return notice ? <Text style={s.notice} accessibilityLiveRegion="polite">{notice}</Text> : null;
+  if (state.s === 'hidden') return notice ? <Text style={album.quiet} accessibilityLiveRegion="polite">{notice}</Text> : null;
   if (state.s === 'exits') return <SharedExitsList exits={state.exits} decision={decision} access={access} />;
-  if (state.s === 'loading') return <View style={s.box} testID="shared-invitations-loading"><ActivityIndicator color={color.deep} /></View>;
+  if (state.s === 'loading') return <View style={[album.panel, s.loading]} testID="shared-invitations-loading"><ActivityIndicator color={brand.ink} /></View>;
   if (state.s === 'error') {
     return (
-      <View style={s.box} testID="shared-invitations-error">
-        <Text style={s.body}>{state.message}</Text>
-        <Pressable testID="shared-invitations-retry" style={s.button} accessibilityRole="button" onPress={() => void load()}>
-          <Text style={s.buttonText}>Try again</Text>
+      <View style={album.panel} testID="shared-invitations-error">
+        <Text style={album.text}>{state.message}</Text>
+        <Pressable testID="shared-invitations-retry" style={({ pressed }) => [album.button, album.own, album.ink, pressed && album.pressed]} accessibilityRole="button" onPress={() => void load()}>
+          <Text style={[album.buttonText, album.onInk]}>Try again</Text>
         </Pressable>
       </View>
     );
   }
 
   return (
-    <View style={s.box} testID="shared-invitations">
-      {pending ? <ActivityIndicator accessible accessibilityLabel="Saving decision" testID="shared-invitations-pending" /> : null}
-      <Text style={s.title}>Remember together</Text>
+    <View style={album.ask} testID="shared-invitations">
+      {pending ? <ActivityIndicator accessible color={brand.ink} accessibilityLabel="Saving decision" testID="shared-invitations-pending" /> : null}
+      <Text accessibilityRole="header" style={album.title}>Remember together</Text>
       {state.invitations.map((inv) => (
         <View key={inv.invitationId} style={s.item} testID={`shared-invitation-${inv.invitationId}`}>
-          <Text style={s.body}>{inv.memoryTitle
-            ? `${personLabel(inv.host)} invited you to remember “${inv.memoryTitle}” together.`
-            : `${personLabel(inv.host)} invited you to remember a Memory together.`}</Text>
-          <View style={s.actions}>
-            <Pressable disabled={pending} testID={`shared-invitation-accept-${inv.invitationId}`} style={s.button} accessibilityRole="button"
+          <View style={s.from}>
+            <Avatar uri={inv.host.avatarUrl} name={personLabel(inv.host)} size={52} />
+            <Text style={s.asked}>{inv.memoryTitle
+              ? `${personLabel(inv.host)} invited you to remember “${inv.memoryTitle}” together.`
+              : `${personLabel(inv.host)} invited you to remember a Memory together.`}</Text>
+          </View>
+          <View style={album.buttons}>
+            <Pressable disabled={pending} testID={`shared-invitation-accept-${inv.invitationId}`} style={({ pressed }) => [album.button, album.main, s.accept, pending && album.off, pressed && album.pressed]} accessibilityRole="button"
               onPress={() => void answer(inv.invitationId, true, null)}>
-              <Text style={s.buttonText}>Accept</Text>
+              <Text style={album.buttonText}>Accept</Text>
             </Pressable>
-            <Pressable disabled={pending} testID={`shared-invitation-link-${inv.invitationId}`} style={s.secondary} accessibilityRole="button"
+            <Pressable disabled={pending} testID={`shared-invitation-link-${inv.invitationId}`} style={({ pressed }) => [album.button, album.paper, pending && album.off, pressed && album.pressed]} accessibilityRole="button"
               onPress={() => void openPicker(inv.invitationId)}>
-              <Text style={s.link}>Accept and link my Memory</Text>
+              <Text style={album.buttonText}>Accept and link my Memory</Text>
             </Pressable>
-            <Pressable disabled={pending} testID={`shared-invitation-decline-${inv.invitationId}`} style={s.secondary} accessibilityRole="button"
+            <Pressable disabled={pending} testID={`shared-invitation-decline-${inv.invitationId}`} style={({ pressed }) => [album.button, album.paper, pending && album.off, pressed && album.pressed]} accessibilityRole="button"
               onPress={() => void answer(inv.invitationId, false, null)}>
-              <Text style={s.link}>Decline</Text>
+              <Text style={album.buttonText}>Decline</Text>
             </Pressable>
           </View>
           {picker.s !== 'closed' && picker.invitationId === inv.invitationId ? (
-            picker.s === 'loading' ? <ActivityIndicator color={color.deep} />
-              : picker.s === 'error' ? <Text style={s.body} testID="shared-invitation-picker-error">Your Memories could not be loaded. Try again, or accept without linking one.</Text>
-                : picker.memories.length === 0 ? <Text style={s.body}>You have no Memory to link yet. You can accept without one.</Text>
+            picker.s === 'loading' ? <ActivityIndicator color={brand.ink} />
+              : picker.s === 'error' ? <Text style={album.text} testID="shared-invitation-picker-error">Your Memories could not be loaded. Try again, or accept without linking one.</Text>
+                : picker.memories.length === 0 ? <Text style={album.text}>You have no Memory to link yet. You can accept without one.</Text>
                   : (
                     <View testID={`shared-invitation-picker-${inv.invitationId}`}>
                       {picker.memories.map((m) => (
-                        <Pressable disabled={pending} key={m.id} testID={`shared-invitation-pick-${m.id}`} style={s.secondary} accessibilityRole="button"
+                        <Pressable disabled={pending} key={m.id} testID={`shared-invitation-pick-${m.id}`} style={({ pressed }) => [album.row, pressed && album.pressed]} accessibilityRole="button"
                           onPress={() => void answer(inv.invitationId, true, m.id)}>
-                          <Text style={s.link}>{m.title?.trim() || 'Untitled memory'}</Text>
+                          <Text style={[album.strong, s.asked]}>{m.title?.trim() || 'Untitled memory'}</Text>
                         </Pressable>
                       ))}
                     </View>
@@ -141,13 +146,13 @@ function InvitationsList({ access }: { access: MemoryDetailAccess }) {
           ) : null}
         </View>
       ))}
-      {notice ? <Text style={s.notice} accessibilityLiveRegion="polite" testID="shared-invitations-notice">{notice}</Text> : null}
+      {notice ? <Text style={album.quiet} accessibilityLiveRegion="polite" testID="shared-invitations-notice">{notice}</Text> : null}
     </View>
   );
 }
 
 /**
- * The ways out while remembering together is switched off. Ids only — the
+ * The ways out while remembering together is switched off. Ids only: the
  * server sends nothing about anyone else, so nothing about anyone else is shown.
  * Leave and End confirm first, as on the Memory screen; Decline is final for
  * that Memory, as it always is.
@@ -160,53 +165,48 @@ function SharedExitsList({ exits, decision, access }: {
     Alert.alert(title, message, [{ text: 'Cancel', style: 'cancel' }, { text: action, style: 'destructive', onPress: work }]);
 
   return (
-    <View style={s.box} testID="shared-exits">
-      {pending ? <ActivityIndicator accessible accessibilityLabel="Saving decision" testID="shared-exits-pending" /> : null}
-      <Text style={s.title}>Remember together</Text>
-      <Text style={s.body}>Remembering together is switched off right now. You can still step out of anything you are part of.</Text>
+    <View style={album.panel} testID="shared-exits">
+      {pending ? <ActivityIndicator accessible color={brand.ink} accessibilityLabel="Saving decision" testID="shared-exits-pending" /> : null}
+      <Text accessibilityRole="header" style={album.title}>Remember together</Text>
+      <Text style={album.text}>Remembering together is switched off right now. You can still step out of anything you are part of.</Text>
       {exits.invitations.map((i) => (
         <View key={i.invitationId} style={s.item}>
-          <Text style={s.body}>An invitation to remember a Memory together is waiting for your answer.</Text>
-          <Pressable disabled={pending} testID={`shared-exit-decline-${i.invitationId}`} style={s.secondary} accessibilityRole="button"
+          <Text style={album.text}>An invitation to remember a Memory together is waiting for your answer.</Text>
+          <Pressable disabled={pending} testID={`shared-exit-decline-${i.invitationId}`} style={({ pressed }) => [album.button, album.own, album.paper, pending && album.off, pressed && album.pressed]} accessibilityRole="button"
             onPress={() => void run(() => declineSharedInvitation(i.invitationId, access), 'Declined. You will not be asked again for this Memory.')}>
-            <Text style={s.link}>Decline</Text>
+            <Text style={album.buttonText}>Decline</Text>
           </Pressable>
         </View>
       ))}
       {exits.memberships.map((m) => (
         <View key={m.experienceId} style={s.item}>
-          <Text style={s.body}>You are remembering a Memory together with others.</Text>
-          <Pressable disabled={pending} testID={`shared-exit-leave-${m.experienceId}`} style={s.secondary} accessibilityRole="button"
+          <Text style={album.text}>You are remembering a Memory together with others.</Text>
+          <Pressable disabled={pending} testID={`shared-exit-leave-${m.experienceId}`} style={({ pressed }) => [album.button, album.own, album.paper, pending && album.off, pressed && album.pressed]} accessibilityRole="button"
             onPress={() => confirmThen('Leave this shared memory?', 'Your own Memory stays yours. You will no longer be part of it.', 'Leave',
               () => void run(() => leaveSharedExperience(m.experienceId, access), 'You left. Your own Memory stays yours.'))}>
-            <Text style={s.link}>Leave</Text>
+            <Text style={album.buttonText}>Leave</Text>
           </Pressable>
         </View>
       ))}
       {exits.hosting.map((h) => (
         <View key={h.hostMemoryId} style={s.item}>
-          <Text style={s.body}>One of your Memories is being remembered together, or has an invitation waiting.</Text>
-          <Pressable disabled={pending} testID={`shared-exit-end-${h.hostMemoryId}`} style={s.secondary} accessibilityRole="button"
+          <Text style={album.text}>One of your Memories is being remembered together, or has an invitation waiting.</Text>
+          <Pressable disabled={pending} testID={`shared-exit-end-${h.hostMemoryId}`} style={({ pressed }) => [album.button, album.own, album.paper, pending && album.off, pressed && album.pressed]} accessibilityRole="button"
             onPress={() => confirmThen('End this for everyone?', 'Everyone keeps their own Memory. The shared link and any waiting invitations are removed.', 'End',
               () => void run(() => endSharedExperience(h.hostMemoryId, access), 'Ended. Everyone keeps their own Memory.'))}>
-            <Text style={s.link}>End for everyone</Text>
+            <Text style={album.buttonText}>End for everyone</Text>
           </Pressable>
         </View>
       ))}
-      {notice ? <Text style={s.notice} accessibilityLiveRegion="polite" testID="shared-exits-notice">{notice}</Text> : null}
+      {notice ? <Text style={album.quiet} accessibilityLiveRegion="polite" testID="shared-exits-notice">{notice}</Text> : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  box: { margin: space.lg, padding: space.lg, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, gap: space.sm },
-  title: { ...(t.bodyStrong as object), color: color.ink },
-  item: { gap: space.xs },
-  body: { ...(t.small as object), color: color.ink },
-  notice: { ...(t.small as object), color: color.mute },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, alignItems: 'center' },
-  button: { minHeight: 44, paddingHorizontal: space.lg, justifyContent: 'center', backgroundColor: color.deep, borderRadius: radius.sm },
-  buttonText: { ...(t.bodyStrong as object), color: color.onInk },
-  secondary: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.sm },
-  link: { ...(t.small as object), color: color.deep, fontWeight: '600' },
+  loading: { minHeight: 72, alignItems: 'center', justifyContent: 'center' },
+  item: { gap: 12, marginTop: 4 },
+  from: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  asked: { flex: 1, fontSize: 18, lineHeight: 24, fontWeight: '700', letterSpacing: -0.45, color: brand.ink },
+  accept: { flexBasis: '100%', minHeight: 54, borderRadius: 27 },
 });

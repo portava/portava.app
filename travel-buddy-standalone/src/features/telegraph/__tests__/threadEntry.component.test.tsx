@@ -200,7 +200,7 @@ it('does not disclose a name or take a call from a blocked participant', async (
 it('keeps a pending request from becoming callable when opened by ID', async () => {
   mockPending = true;
   const screen = await render(<TelegraphThread />);
-  expect(screen.getByText(/Waiting for reply —/)).toBeTruthy();
+  expect(screen.getByText(/Waiting for reply\. Your message is in their requests\./)).toBeTruthy();
   expect(screen.queryByLabelText('Start voice call')).toBeNull();
 });
 
@@ -302,7 +302,7 @@ it('keeps opening a meetup separate from choosing an RSVP and restores it on ref
   await fireEvent.press(button('Maybe'));
   expect(rsvpMeetup).toHaveBeenCalledTimes(1);
   expect(rsvpMeetup).toHaveBeenCalledWith('meet-1', 'maybe');
-  expect(alert).toHaveBeenCalledWith('Error', 'Try again');
+  expect(alert).toHaveBeenCalledWith('There was a problem', 'Try again');
   expect(button('Going').props.accessibilityState.selected).toBe(true);
   expect(router.push).not.toHaveBeenCalled();
   await fireEvent.press(button('Dinner'));

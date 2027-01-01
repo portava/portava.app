@@ -114,8 +114,8 @@ describe.each(['ios', 'android'] as const)('on %s', (system) => {
       if (system === 'android') await press('10:00 AM'); // its dialog closes with every answer
       await turn('19:30');
       expect(chosen).toHaveBeenLastCalledWith('19:30');
-      expect(screen.getByText('07:30 PM')).toBeTruthy();
-      expect(screen.getByLabelText('Time: 07:30 PM')).toBeTruthy();
+      expect(screen.getByText('7:30 PM')).toBeTruthy();
+      expect(screen.getByLabelText('Time: 7:30 PM')).toBeTruthy();
     });
 
     it('starts on the hour it is now for the person', async () => {
@@ -131,7 +131,7 @@ describe.each(['ios', 'android'] as const)('on %s', (system) => {
       await press('Choose an hour');
       await turn('01:30');
       expect(chosen).toHaveBeenLastCalledWith('01:30');
-      expect(screen.getByText('01:30 AM')).toBeTruthy();
+      expect(screen.getByText('1:30 AM')).toBeTruthy();
     });
   });
 
@@ -176,7 +176,7 @@ describe('on an iPhone "Done" takes what the wheel shows, also when nobody turne
 
   it('nothing new when there is a value, and nothing when the field closes the wheel again', async () => {
     const view = await render(<DateTimeField label="Time" mode="time" value={new Date(2000, 0, 1, 9, 15)} onChange={onChange} placeholder="Pick a time" />);
-    await press('09:15 AM'); await press('Done');
+    await press('9:15 AM'); await press('Done');
     await view.rerender(<DateTimeField label="Time" mode="time" value={null} onChange={onChange} placeholder="Pick a time" />);
     await press('Pick a time'); await press('Pick a time');
     expect(screen.queryByText('Done')).toBeNull();
@@ -189,7 +189,7 @@ describe('a screen reader hears what a field is for, before a choice and after i
   it.each([
     ['a day', <DatePickerField key="d" label="Expiry date" value="" onChange={nothing} placeholder="Select a day" />, <DatePickerField key="d" label="Expiry date" value="2031-05-02" onChange={nothing} />, 'Expiry date: Select a day', 'Expiry date: Fri, May 2, 2031'],
     ['a date', <DateTimeField key="d" label="Slot 2 date" value={null} onChange={nothing} onClear={nothing} />, <DateTimeField key="d" label="Slot 2 date" value={new Date(2031, 4, 2)} onChange={nothing} onClear={nothing} />, 'Slot 2 date: Pick a date', 'Slot 2 date: Fri, May 2, 2031'],
-    ['an hour', <DateTimeField key="d" label="Start time" mode="time" value={null} onChange={nothing} onClear={nothing} placeholder="Pick a time" />, <DateTimeField key="d" label="Start time" mode="time" value={new Date(2000, 0, 1, 9, 15)} onChange={nothing} onClear={nothing} />, 'Start time: Pick a time', 'Start time: 09:15 AM'],
+    ['an hour', <DateTimeField key="d" label="Start time" mode="time" value={null} onChange={nothing} onClear={nothing} placeholder="Pick a time" />, <DateTimeField key="d" label="Start time" mode="time" value={new Date(2000, 0, 1, 9, 15)} onChange={nothing} onClear={nothing} />, 'Start time: Pick a time', 'Start time: 9:15 AM'],
   ])('%s', async (_what, empty, chosen, before, after) => {
     const view = await render(empty);
     expect(screen.getByRole('button', { name: before })).toBeTruthy();

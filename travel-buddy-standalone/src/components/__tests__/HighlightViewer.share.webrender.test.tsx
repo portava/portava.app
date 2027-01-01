@@ -224,3 +224,32 @@ it('a reply that is not sent yet does not stop the last video', async () => {
   expect([closes.mock.calls.length, document.querySelector('video') === video]).toEqual([0, true]);
   play.mockRestore(); pause.mockRestore();
 });
+
+it('after Pause the next highlight, a video, waits for Resume as well', async () => {
+  const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined), pause = jest.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  await act(async () => { root.render(<><WebAlertHost /><HighlightViewer visible highlights={[picture, { ...picture, id: 'film', mediaType: 'video/mp4' }]} currentUserId={ME} onClose={() => {}} /></>); });
+  await press('Pause highlight');
+  play.mockClear();
+  await press('Next highlight');
+  const video = document.querySelector('video')!;
+  await act(async () => { video.dispatchEvent(new Event('canplay')); });
+  expect([video.hasAttribute('autoplay'), play.mock.calls.length]).toEqual([false, 0]);
+  await press('Resume highlight');
+  expect(play).toHaveBeenCalledTimes(1);
+  play.mockRestore(); pause.mockRestore();
+});
+
+it('Pause has a place of its own below Close, whatever the name of the person needs', async () => {
+  const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+  const film = { ...picture, id: 'film', mediaType: 'video/mp4', ownerId: ME, author: { id: ME, name: 'Konstantina Papadopoulou-Anagnostopoulos', handle: 'konstantina', avatarUrl: null } };
+  await act(async () => { root.render(<><WebAlertHost /><HighlightViewer visible highlights={[film as never]} currentUserId={ME} onClose={() => {}} onAddHighlight={() => {}} /></>); });
+  await settle();
+  const named = (label: string) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
+  // Beside Close they left the name one letter per line on a small phone, and Pause went down with it, under the row at the bottom.
+  const head = named('Close highlights').parentElement!;
+  expect(head.textContent).toContain('Konstantina');
+  expect(Array.from(head.querySelectorAll('[role="button"]')).map(b => b.getAttribute('aria-label'))).toEqual(['Add a highlight', 'Close highlights']);
+  const column = named('Pause highlight').parentElement!;
+  expect([column.contains(named('Mute video')), column.style.top]).toEqual([true, '74px']);
+  play.mockRestore();
+});

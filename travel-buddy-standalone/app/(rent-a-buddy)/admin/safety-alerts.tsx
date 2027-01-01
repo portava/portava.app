@@ -16,17 +16,18 @@
  * as it was read before, and what the reader looks at stays where it is.
  */
 import React, { useCallback, useRef, useState } from 'react';
-import { View, Text, FlatList, Pressable, Alert, AppState, RefreshControl, ActivityIndicator, StyleSheet} from 'react-native'; import { Modal, DraftInput, DraftDismiss } from '../../../src/components/ui/Modal.tsx';
+import { View, Text, FlatList, Alert, AppState, RefreshControl, StyleSheet } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { color, space, radius, type as t } from '../../../src/theme/tokens'; import { primaryIdentityText, withoutHandleAsName } from '../../../src/lib/displayIdentity';
+import { Siren, Timer } from 'lucide-react-native';
+import { AdminActions, AdminButton, AdminField, AdminLine, AdminNotice, AdminRecord, AdminSheet, StatusWord, adminLook } from '../../../src/components/admin/AdminKit';
+import { brand } from '../../../src/theme/brand'; import { primaryIdentityText, withoutHandleAsName } from '../../../src/lib/displayIdentity';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import {
   listSafetyAlerts, actOnSafetyAlert,
   type SafetyAlert, type SafetyAlertPerson, type SafetyAlertStatus, type SafetyAlertStep,
 } from '../../../src/services/rentABuddyAdmin';
 import { bookingErrorCopy, noReply } from '../../../src/services/rentABuddyBookingErrors';
-import { RabAdminScaffold, adminListState, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
+import { RabAdminScaffold, adminListState } from '../../../src/components/rentabuddy/RabAdminScaffold'; import { clockTime, dayTime } from '../../../src/lib/dateTime/dayTime.ts';
 
 const TABS: ReadonlyArray<{ key: SafetyAlertStatus; label: string }> = [
   { key: 'open', label: 'Open' },
@@ -55,12 +56,12 @@ const KIND: Record<string, string> = {
   unapproved_extra_guest: 'Extra guest without approval',
   off_app_payment_attempt: 'Payment outside the app',
   venue_scam_complaint: 'Venue scam reported',
-  route_change_unapproved: 'Route change waiting for the traveller',
+  route_change_unapproved: 'Route change waiting for the traveler',
 };
 const STEP: Record<string, string> = {
   safety_alert_taken: 'Taken', safety_alert_released: 'Put back', safety_alert_resolved: 'Closed', safety_alert_reopened: 'Opened again',
 };
-const ROLE = { traveler: 'Traveller', buddy: 'Buddy' } as const;
+const ROLE = { traveler: 'Traveler', buddy: 'Buddy' } as const;
 /** The server puts the bare handle in `name` for somebody without one. That is said as "@handle". */
 const called = (person: SafetyAlertPerson | null | undefined, nobody: string) => primaryIdentityText(person && withoutHandleAsName(person), nobody);
 
@@ -125,23 +126,19 @@ function ago(iso: string): string {
 }
 
 function Person({ label, person }: { label: string; person: SafetyAlertPerson | null }) {
-  if (!person) return <Text style={c.meta}>{label}: not known</Text>;
+  if (!person) return <Text style={adminLook.meta}>{label}: not known</Text>;
   const name = called(person, 'No name');
   const who = `${name}${person.role ? ` (${ROLE[person.role]})` : ''}`;
   return (
-    <View style={c.row}>
-      <Text style={[c.body, { flex: 1 }]}>{label}: {who}</Text>
+    <View style={look.person}>
+      <Text style={[adminLook.bodyStrong, look.who]}>{label}: {who}</Text>
       {person.handle ? (
-        <Pressable
-          style={c.btn}
-          onPress={() => router.push(`/u/${person.handle}` as any)}
-          accessibilityRole="button"
+        <AdminButton
+          label="Contact" onPress={() => router.push(`/u/${person.handle}` as any)}
           accessibilityLabel={`Contact ${name}`}
           accessibilityHint="Opens the profile, with the Message button"
           testID={`contact-${person.id}`}
-        >
-          <Text style={c.btnText}>Contact</Text>
-        </Pressable>
+        />
       ) : null}
     </View>
   );
@@ -152,7 +149,7 @@ const nameOfKind = (item: SafetyAlert) => (item.metadata?.details === BUDDY_BUTT
 const which = (item: SafetyAlert) => `${nameOfKind(item)}, reported by ${called(item.reporter, 'somebody without a name')}`;
 
 const stepLine = (s: SafetyAlertStep) =>
-  `${STEP[s.action] ?? plain(s.action)} by ${s.by_me ? 'you' : s.by ?? 'an administrator'} · ${new Date(s.at).toLocaleString()}${s.note ? ` · ${s.note}` : ''}`;
+  `${STEP[s.action] ?? plain(s.action)} by ${s.by_me ? 'you' : s.by ?? 'an administrator'} · ${dayTime(s.at)}${s.note ? ` · ${s.note}` : ''}`;
 
 export default function AdminSafetyAlerts() {
   useRequireAdmin();
@@ -198,7 +195,7 @@ export default function AdminSafetyAlerts() {
       setError(res.error);
       return;
     }
-    shown.current = { tab, rows: all, at: new Date().toLocaleTimeString() };
+    shown.current = { tab, rows: all, at: clockTime(new Date()) };
     setError(null);
     setStaleSince(null);
     setRows(all);
@@ -258,43 +255,31 @@ export default function AdminSafetyAlerts() {
   });
 
   const button = (item: SafetyAlert, label: string, onPress: () => void, testID: string, primary = false) => (
-    <Pressable
-      style={[c.btn, primary && c.btnPrimary]} disabled={acting !== null} onPress={onPress}
-      accessibilityRole="button" accessibilityLabel={`${label}. ${which(item)}`}
-      accessibilityState={{ disabled: acting !== null, busy: acting === item.id }} testID={`${testID}-${item.id}`}
-    >
-      <Text style={primary ? c.btnTextPrimary : c.btnText}>{label}</Text>
-    </Pressable>
+    <AdminButton
+      label={label} tone={primary ? 'primary' : 'neutral'} disabled={acting !== null} busy={acting === item.id} onPress={onPress}
+      accessibilityLabel={`${label}. ${which(item)}`} testID={`${testID}-${item.id}`}
+    />
   );
 
   const card = ({ item }: { item: SafetyAlert }) => {
-    const when = `${ago(item.created_at)} · ${new Date(item.created_at).toLocaleString()}`;
+    const when = `${ago(item.created_at)} · ${dayTime(item.created_at)}`;
     const said = words(item.metadata);
     const b = item.booking;
     const held = item.history[0];
     const twin = rows.find((o) => maybeOnePress(o, item));
+    const urgent = URGENT.includes(item.event_type);
     return (
-      <View style={c.card} testID={`alert-${item.id}`}>
-        <View style={c.row}>
-          <Text style={c.title} accessibilityRole="header">{nameOfKind(item)}</Text>
-          {URGENT.includes(item.event_type) ? <Text style={[c.pill, { color: color.signal }]}>Urgent</Text> : null}
-          {item.held_long ? <Text style={[c.pill, { color: color.signal }]}>Held for more than an hour</Text> : null}
-        </View>
-        <Text style={c.meta}>{when}</Text>
-        {said.length ? said.map((w, i) => <Text key={i} style={c.body}>“{w}”</Text>) : <Text style={c.meta}>(No words given)</Text>}
-        <Person label="Reported by" person={item.reporter} />
-        <Person label="Other person" person={item.other_person} />
-        {b ? (
-          <Text style={c.meta}>
-            {[b.city, b.zone, b.booking_date, b.start_time ? `${b.start_time.slice(0, 5)} local time` : null, b.duration_h ? `${b.duration_h} h` : null, `booking ${plain(b.status)}`]
-              .filter(Boolean).join(' · ')}
-          </Text>
-        ) : item.booking_id ? <Text style={c.meta}>The booking no longer exists.</Text> : null}
-        {noted(item) ? <Text style={c.body}>{noted(item)}</Text> : null}
-        {twin ? <Text style={c.body}>Within a minute the same person also sent: {nameOfKind(twin)}. Both can be about the same moment.</Text> : null}
-        {item.booking_id ? <Text style={c.meta} selectable>Booking {item.booking_id}</Text> : null}
-        {item.history.map((s, i) => <Text key={i} style={c.meta}>{stepLine(s)}</Text>)}
-        <View style={c.actions}>
+      <AdminRecord
+        testID={`alert-${item.id}`} urgent={urgent && item.event_status !== 'resolved'} title={nameOfKind(item)} meta={when}
+        status={urgent || item.held_long ? <View style={look.states}>
+          {urgent ? <StatusWord tone="bad" icon={Siren} label="Urgent" /> : null}
+          {item.held_long ? <StatusWord tone="wait" icon={Timer} label="Held for more than an hour" /> : null}
+        </View> : null}
+        side={<>
+          <Person label="Reported by" person={item.reporter} />
+          <Person label="Other person" person={item.other_person} />
+        </>}
+        actions={<AdminActions>
           {item.event_status === 'open' ? button(item, 'I am handling this', () => { void act(item.id, 'take'); }, 'alert-take', true) : null}
           {item.event_status === 'reviewing' ? <>
             {!held || held.by_me || held.action !== 'safety_alert_taken'
@@ -302,8 +287,20 @@ export default function AdminSafetyAlerts() {
             {button(item, 'Put back in the open list', () => { void act(item.id, 'release'); }, 'alert-release')}
           </> : null}
           {item.event_status === 'resolved' ? button(item, 'Open again', () => { void act(item.id, 'reopen'); }, 'alert-reopen') : null}
-        </View>
-      </View>
+        </AdminActions>}
+      >
+        {said.length ? said.map((w, i) => <Text key={i} style={look.said}>“{w}”</Text>) : <Text style={adminLook.meta}>(No words given)</Text>}
+        {b ? (
+          <Text style={adminLook.strong}>
+            {[b.city, b.zone, b.booking_date, b.start_time ? `${b.start_time.slice(0, 5)} local time` : null, b.duration_h ? `${b.duration_h} h` : null, `booking ${plain(b.status)}`]
+              .filter(Boolean).join(' · ')}
+          </Text>
+        ) : item.booking_id ? <AdminLine>The booking no longer exists.</AdminLine> : null}
+        {noted(item) ? <Text style={adminLook.body}>{noted(item)}</Text> : null}
+        {twin ? <Text style={adminLook.body}>Within a minute the same person also sent: {nameOfKind(twin)}. Both can be about the same moment.</Text> : null}
+        {item.booking_id ? <Text style={adminLook.code} selectable>Booking {item.booking_id}</Text> : null}
+        {item.history.map((s, i) => <Text key={i} style={adminLook.meta}>{stepLine(s)}</Text>)}
+      </AdminRecord>
     );
   };
 
@@ -320,56 +317,40 @@ export default function AdminSafetyAlerts() {
           testID="alerts-list"
           data={rows}
           keyExtractor={(e) => e.id}
-          contentContainerStyle={c.list}
+          contentContainerStyle={adminLook.list}
           maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 40 }}
           ListHeaderComponent={staleSince ? (
-            <Text style={c.body} accessibilityLiveRegion="polite">This list could not be read again. It is from {staleSince}. Pull down to try once more.</Text>
+            <AdminNotice tone="warn" polite>This list could not be read again. It is from {staleSince}. Pull down to try once more.</AdminNotice>
           ) : null}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
+          refreshControl={<RefreshControl refreshing={refreshing} tintColor={brand.orange} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
           renderItem={card}
           ListFooterComponent={next ? (
-            <View style={{ gap: space.xs }}>
-              {more === 'failed' ? <Text style={c.body} accessibilityLiveRegion="polite">The next alerts could not be loaded. There are more than you see here.</Text> : null}
-              <Pressable style={c.btn} onPress={() => { void loadMore(); }} disabled={more === 'loading'} accessibilityRole="button" accessibilityLabel={more === 'failed' ? 'Try again' : 'Show more'} accessibilityState={{ busy: more === 'loading' }} testID="alerts-more">
-                {more === 'loading' ? <ActivityIndicator color={color.ink} /> : <Text style={c.btnText}>{more === 'failed' ? 'Try again' : 'Show more'}</Text>}
-              </Pressable>
+            <View style={look.more}>
+              {more === 'failed' ? <Text style={adminLook.error} accessibilityLiveRegion="polite">The next alerts could not be loaded. There are more than you see here.</Text> : null}
+              <AdminButton label={more === 'failed' ? 'Try again' : 'Show more'} onPress={() => { void loadMore(); }} disabled={more === 'loading'} busy={more === 'loading'} testID="alerts-more" />
             </View>
           ) : null}
         />
       )}
-      <Modal visible={closing !== null} transparent animationType="slide" onRequestClose={() => setClosing(null)}>
-        <KeyboardSafeScrollView>
-          <View style={m.overlay}>
-            <View style={m.sheet}>
-              <Text style={m.title} accessibilityRole="header">Close this alert</Text>
-              {closing ? <Text style={c.meta}>{which(closing)}</Text> : null}
-              <DraftInput
-                style={m.input} value={note} onChangeText={setNote} multiline maxLength={2000}
-                placeholder="What was done? Only administrators see this." placeholderTextColor={color.mute}
-                accessibilityLabel="What was done" testID="alert-note"
-              />
-              <View style={c.actions}>
-                <DraftDismiss style={[c.btn, { flex: 1 }]} onPress={() => setClosing(null)} accessibilityRole="button"><Text style={c.btnText}>Cancel</Text></DraftDismiss>
-                <Pressable
-                  style={[c.btn, c.btnPrimary, { flex: 1 }, !note.trim() && { opacity: 0.5 }]}
-                  disabled={!note.trim() || acting !== null}
-                  onPress={() => { if (closing) void act(closing.id, 'resolve', note.trim()); }}
-                  accessibilityRole="button" accessibilityState={{ disabled: !note.trim() || acting !== null }} testID="alert-save"
-                >
-                  <Text style={c.btnTextPrimary}>Close alert</Text>
-                </Pressable>
-              </View>
-            </View>
-          </View>
-        </KeyboardSafeScrollView>
-      </Modal>
+      <AdminSheet visible={closing !== null} title="Close this alert" subtitle={closing ? which(closing) : undefined} closeLabel="Close the form" onClose={() => setClosing(null)}
+        foot={<AdminActions>
+          <AdminButton dismiss large label="Cancel" onPress={() => setClosing(null)} style={{ flexGrow: 1 }} />
+          <AdminButton large tone="main" label="Close alert" testID="alert-save" style={{ flexGrow: 1 }}
+            disabled={!note.trim() || acting !== null}
+            onPress={() => { if (closing) void act(closing.id, 'resolve', note.trim()); }} />
+        </AdminActions>}
+      >
+        <AdminField draft label="What was done" hint="Only administrators see this." value={note} onChangeText={setNote} multiline maxLength={2000}
+          placeholder="What was done? Only administrators see this." testID="alert-note" />
+      </AdminSheet>
     </RabAdminScaffold>
   );
 }
 
-const m = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: color.paper, padding: space.lg, gap: space.md, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
-  title: { ...t.title, color: color.ink },
-  input: { minHeight: 80, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, color: color.ink, textAlignVertical: 'top' },
+const look = StyleSheet.create({
+  person: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12, rowGap: 6 },
+  who: { flexShrink: 1 },
+  states: { gap: 2, flexShrink: 1 },
+  said: { fontSize: 18, lineHeight: 25, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  more: { gap: 10, alignItems: 'flex-start' },
 });

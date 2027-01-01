@@ -112,8 +112,8 @@ describe('L189 — explain the stored answer on screen', () => {
     expect(calls[0].init.headers.Authorization).toBe('Bearer test-token');
 
     expect(screen.getByTestId('layover-decision-verified').props.children).toMatch(/comes out exactly the same/);
-    expect(screen.getByText('• About 4h 14m of usable time after exit and return buffers.')).toBeTruthy();
-    expect(screen.getByText('• Live queue times at immigration')).toBeTruthy();
+    expect(screen.getByText('About 4h 14m of usable time after exit and return buffers.')).toBeTruthy();
+    expect(screen.getByText('Live queue times at immigration')).toBeTruthy();
     expect(screen.getByText('Estimates only.')).toBeTruthy();
     const deadline = screen.getByTestId('layover-decision-stored-deadline');
     expect(JSON.stringify(deadline.props.children)).toMatch(/13:40|1:40/);
@@ -122,7 +122,7 @@ describe('L189 — explain the stored answer on screen', () => {
   for (const [reason, retryable, words] of [
     ['feature_disabled', false, /not keeping a record of its answers right now/],
     ['flag_unreadable', true, /could not tell whether its record is switched on, so nothing was read/],
-    ['storage_unavailable', false, /not set up on this server/],
+    ['storage_unavailable', false, /is not set up yet/],
   ] as const) {
     it(`a NAMED refusal, ${reason}, is said in words — never an explanation`, async () => {
       answers.push({ status: 200, body: { featureEnabled: true, state: 'unavailable', reason, retryable } });
@@ -188,9 +188,9 @@ describe('L191 — re-check every stored answer of this layover', () => {
 
     expect(calls[0].url).toBe(`/api/airport/sessions/sess-1/decisions/replay?engineVersion=${encodeURIComponent(ENGINE)}`);
     expect(calls[0].init.headers.Authorization).toBe('Bearer test-token');
-    expect(screen.getByText('Rumazi re-ran 4 stored answers for this layover: 2 came out exactly as stored.')).toBeTruthy();
-    expect(screen.getByText('1 did not — re-run from the facts it was given, it comes out differently.')).toBeTruthy();
-    expect(screen.getByText('1 could not be re-run here (made by different rules).')).toBeTruthy();
+    expect(screen.getByText('Rumazi worked out 4 stored answers for this layover again: 2 came out exactly as stored.')).toBeTruthy();
+    expect(screen.getByText('1 did not. Worked out again from the same facts, it comes out differently.')).toBeTruthy();
+    expect(screen.getByText('1 could not be worked out again here (made by different rules).')).toBeTruthy();
     expect(screen.getByText('Only the newest 4 were checked.')).toBeTruthy();
   });
 
@@ -199,7 +199,7 @@ describe('L191 — re-check every stored answer of this layover', () => {
     await mount();
     await fireEvent.press(screen.getByTestId('layover-decision-replay'));
     await waitFor(() => expect(screen.getByTestId('layover-decision-replay-not_replayed')).toBeTruthy());
-    expect(screen.getByText(/different version of Rumazi's engine \(this server runs 2026\.10\.01-1\)/)).toBeTruthy();
+    expect(screen.getByText(/different version of Rumazi's rules \(it now uses 2026\.10\.01-1\)/)).toBeTruthy();
   });
 
   it('a NAMED refusal (flag_unreadable) is said — never an all-clear count', async () => {

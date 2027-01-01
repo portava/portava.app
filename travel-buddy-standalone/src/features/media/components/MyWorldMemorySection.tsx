@@ -18,7 +18,10 @@
  */
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { color, radius, space } from '../../../theme/tokens.ts';
+import { Lock } from 'lucide-react-native';
+import { color } from '../../../theme/tokens.ts';
+import { voice } from '../../../theme/brand.ts';
+import { kit } from './worldKit.tsx';
 import type { MyWorldMemory } from '../types/myWorld.ts';
 import { isMyWorldMemoryEmpty, visibleMemoryGroups } from '../services/mediaProjection.ts';
 
@@ -27,7 +30,7 @@ export interface MyWorldMemorySectionProps {
 }
 
 const DEFAULT_PRIVACY_NOTE =
-  'Built from what you did. It is private to you — never shown on your public profile or anyone else’s My World.';
+  'Built from what you did. It is private to you and never shown on your public profile or anyone else’s My World.';
 
 export function MyWorldMemorySection({ memory }: MyWorldMemorySectionProps) {
   // Degrade cleanly: nothing to remember yet ⇒ render nothing.
@@ -45,6 +48,7 @@ export function MyWorldMemorySection({ memory }: MyWorldMemorySectionProps) {
           Your travel memory
         </Text>
         <View style={styles.privatePill}>
+          <Lock size={15} color={color.onInk} strokeWidth={2.4} />
           <Text style={styles.privatePillText}>Private to you</Text>
         </View>
       </View>
@@ -56,7 +60,6 @@ export function MyWorldMemorySection({ memory }: MyWorldMemorySectionProps) {
           {g.description ? <Text style={styles.groupDesc}>{g.description}</Text> : null}
           {g.entries.map((e) => (
             <View key={e.id} style={styles.entryRow}>
-              <Text style={styles.bullet}>•</Text>
               <Text style={styles.entryText}>{e.detail ?? e.title}</Text>
             </View>
           ))}
@@ -69,7 +72,6 @@ export function MyWorldMemorySection({ memory }: MyWorldMemorySectionProps) {
           <Text style={styles.groupDesc}>Your private history with the Gems you found and kept.</Text>
           {gemLines.map((line, i) => (
             <View key={`${line.gemId}:${line.kind}:${i}`} style={styles.entryRow}>
-              <Text style={styles.bullet}>•</Text>
               <Text style={styles.entryText}>
                 {line.label}
                 {line.gemName ? <Text style={styles.gemName}> {line.gemName}</Text> : null}
@@ -80,37 +82,25 @@ export function MyWorldMemorySection({ memory }: MyWorldMemorySectionProps) {
       ) : null}
 
       <Text style={styles.footer}>
-        Only you can see this. Nothing here is written to a public feed — it is read from your own activity.
+        Only you can see this. Nothing here is written to a public feed. It is read from your own activity.
       </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  section: {
-    marginHorizontal: space.lg,
-    marginBottom: space.md,
-    padding: space.lg,
-    borderRadius: radius.md,
-    backgroundColor: 'rgba(250,249,246,0.05)',
-    gap: space.md,
-  },
-  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-  title: { color: color.onInk, fontSize: 17, fontWeight: '800', letterSpacing: -0.3, flexShrink: 1 },
-  privatePill: {
-    paddingHorizontal: space.md,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(250,249,246,0.10)',
-  },
-  privatePillText: { color: color.onInkMute, fontSize: 11, fontWeight: '800', letterSpacing: 0.2 },
-  subtitle: { color: color.onInkMute, fontSize: 13, lineHeight: 18 },
-  group: { gap: space.xs },
-  groupLabel: { color: color.onInk, fontSize: 14, fontWeight: '800', letterSpacing: -0.2 },
-  groupDesc: { color: color.faint, fontSize: 12, lineHeight: 16, marginBottom: 2 },
-  entryRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
-  bullet: { color: color.onInkMute, fontSize: 14, lineHeight: 20 },
-  entryText: { color: color.onInkMute, fontSize: 13, lineHeight: 20, flexShrink: 1 },
-  gemName: { color: color.onInk, fontWeight: '700' },
-  footer: { color: color.faint, fontSize: 11, lineHeight: 16, fontStyle: 'italic' },
+  section: { ...kit.inset, gap: 22 },
+  headerRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 6 },
+  title: { ...kit.partTitle, flexShrink: 1 },
+  privatePill: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  privatePillText: { color: color.onInk, fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.3 },
+  subtitle: { ...kit.line, marginTop: -14 },
+  group: { gap: 4 },
+  groupLabel: { color: color.onInkMute, fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3 },
+  groupDesc: { color: color.faint, fontSize: 14, lineHeight: 19, letterSpacing: -0.1 },
+  // What they did is the story, so it is what stands large.
+  entryRow: { marginTop: 5 },
+  entryText: { ...voice.card, color: color.onInk },
+  gemName: { color: color.onInkMute },
+  footer: { color: color.faint, fontSize: 14, lineHeight: 19, letterSpacing: -0.1 },
 });

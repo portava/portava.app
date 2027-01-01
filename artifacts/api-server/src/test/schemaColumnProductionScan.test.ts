@@ -51,7 +51,7 @@ import {
   scanSchemaReferences, productionMismatches, productionSchema, provenance, mismatchKey,
   bareColumn, logicTreeColumns, selectListColumns, declarationsIn, catalogObservations, splitName, recordedAppliedMigrations,
   type SchemaRefScan, type Mismatch,
-} from "./helpers/schemaColumnScan.js";
+} from "./helpers/schemaColumnScan.js"; import { PROPOSED_TABLES } from "../scripts/lib/proposedTables.js";
 import { scanSelectEmbeds } from "./helpers/selectEmbedScan.js";
 import { observedObjects } from "../scripts/lib/catalogEvidence.js";
 
@@ -392,6 +392,16 @@ describe("the administrator's sensitivity levels wait for a migration number", (
     assert.deepEqual([...named].sort(), ["gem_id", "sensitivity_level", "set_at", "set_by"]);
     for (const c of named) assert.deepEqual(provenance().columns.get(`hidden_gem_admin_levels.${c}`), [proposal], c);
   });
+});
+
+describe("a table that check:write-path-columns lets be absent", () => {
+  for (const [table, proposal] of PROPOSED_TABLES) {
+    it(`${table}: only its proposal creates it, and the server works without it`, () => {
+      assert.deepEqual(provenance().tables.get(table), [proposal], "a migration creates it now: take it out of scripts/lib/proposedTables.ts");
+      const answers = UNAPPLIED_SCHEMA_READS.filter((e) => e.names.includes(`table ${table}`));
+      assert.ok(answers.length > 0 && answers.every((e) => e.verdict !== "UNGATED"), "test/fixtures/unappliedSchemaReads.json has to say what the server does without it");
+    });
+  }
 });
 
 describe("no new blind spot: every file's unresolvable sites stay at or under its ceiling", () => {

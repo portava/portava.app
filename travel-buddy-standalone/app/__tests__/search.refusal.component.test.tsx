@@ -375,7 +375,7 @@ describe('SearchScreen — a refusal is not an empty result set', () => {
 // from it verbatim so the two search surfaces say the same thing.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const NOTICE_PARTIAL = 'These results are incomplete — part of the search couldn’t be run.';
+const NOTICE_PARTIAL = 'These results are incomplete. Part of the search couldn’t be run.';
 
 describe('SearchScreen — a partial answer says so, with or without rows', () => {
   afterEach(() => { jest.clearAllMocks(); });

@@ -1,5 +1,7 @@
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
+import { TELEGRAPH_PALETTES } from '../theme/telegraphTheme.ts';
 import { InboxFollowingHighlights } from '../inbox/InboxFollowingHighlights.tsx';
 const mockFeed = jest.fn();
 const mockViewer = jest.fn();
@@ -41,4 +43,19 @@ it('rechecks after returning, hides an empty strip, and discards a retired pendi
   await act(async()=>finish({ok:true,data:[entry('old')],nextCursor:null}));
   expect(mockFeed).toHaveBeenCalledTimes(2);
   expect(ui.queryByRole('button')).toBeNull();
+});
+
+it('lies on the ground of the inbox in the dark, and on paper in the light', async () => {
+  // NOTE: The scheme of the phone is the one thing this case varies.
+  const scheme = jest.spyOn(require('react-native'), 'useColorScheme').mockReturnValue('dark');
+  mockFeed.mockResolvedValue({ok:true,data:[entry('b')],nextCursor:null});
+  const colours = (ui: Awaited<ReturnType<typeof render>>) => JSON.stringify(ui.toJSON()).toLowerCase();
+  const dark=await render(<InboxFollowingHighlights viewerId="viewer" excluded={new Set<string>()}/>);
+  expect(StyleSheet.flatten(dark.getByText('b').props.style).color).toBe(TELEGRAPH_PALETTES.dark.recvText);
+  expect(colours(dark)).toContain(TELEGRAPH_PALETTES.dark.surface);
+  await dark.unmount();
+  scheme.mockReturnValue('light');
+  const light=await render(<InboxFollowingHighlights viewerId="viewer" excluded={new Set<string>()}/>);
+  expect(colours(light)).not.toContain(TELEGRAPH_PALETTES.dark.surface);
+  scheme.mockRestore();
 });

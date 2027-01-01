@@ -108,9 +108,9 @@ describe('PlaceCard — status badge', () => {
   });
 
   it('says "Not confirmed yet", and never "Open now", when nobody has confirmed the place', async () => {
-    const { getByText, queryByText } = await render(<PlaceCard place={makePlace({ status: 'unverified', isOpenNow: true })} />);
+    const { getByText, queryByLabelText } = await render(<PlaceCard place={makePlace({ status: 'unverified', isOpenNow: true })} />);
     expect(getByText('Not confirmed yet')).toBeTruthy();
-    expect(queryByText('Open now')).toBeNull();
+    expect(queryByLabelText('Open, as listed')).toBeNull();
   });
 
   it('does not show a status badge when status is active', async () => {
@@ -140,7 +140,7 @@ describe('PlaceCard — today\'s hours', () => {
     const place = makePlace({ openingHours: allDayHours });
     const { getByText } = await render(<PlaceCard place={place} />);
     // e.g. "Listed hours: Mon 09:00 – 22:00" — lead ruling D-67: stored hours are labelled as a listing
-    expect(getByText(new RegExp(`^Listed hours: ${todayName} 09:00 – 22:00$`))).toBeTruthy();
+    expect(getByText(new RegExp(`^Listed hours: ${todayName} 09:00 to 22:00$`))).toBeTruthy();
   });
 
   it('does not show "Hours not available" when a valid today entry exists', async () => {
@@ -179,21 +179,21 @@ describe('PlaceCard — today\'s hours', () => {
 describe('PlaceCard — open/closed badge', () => {
   it('shows "Open now" badge when isOpenNow is true', async () => {
     const place = makePlace({ isOpenNow: true });
-    const { getByText } = await render(<PlaceCard place={place} />);
-    expect(getByText('Open now')).toBeTruthy();
+    const { getByLabelText } = await render(<PlaceCard place={place} />);
+    expect(getByLabelText('Open, as listed')).toBeTruthy();
   });
 
   it('shows "Closed now" badge when isOpenNow is false', async () => {
     const place = makePlace({ isOpenNow: false });
-    const { getByText } = await render(<PlaceCard place={place} />);
-    expect(getByText('Closed now')).toBeTruthy();
+    const { getByLabelText } = await render(<PlaceCard place={place} />);
+    expect(getByLabelText('Closed, as listed')).toBeTruthy();
   });
 
   it('shows no open/closed badge when isOpenNow is null/undefined', async () => {
     const place = makePlace();
-    const { queryByText } = await render(<PlaceCard place={place} />);
-    expect(queryByText('Open now')).toBeNull();
-    expect(queryByText('Closed now')).toBeNull();
+    const { queryByLabelText } = await render(<PlaceCard place={place} />);
+    expect(queryByLabelText('Open, as listed')).toBeNull();
+    expect(queryByLabelText('Closed, as listed')).toBeNull();
   });
 
   it('renders open badge alongside today\'s hours when both isOpenNow and openingHours are set', async () => {
@@ -203,8 +203,8 @@ describe('PlaceCard — open/closed badge', () => {
       close:     '21:00',
     }));
     const place = makePlace({ isOpenNow: true, openingHours: allDayHours });
-    const { getByText } = await render(<PlaceCard place={place} />);
-    expect(getByText('Open now')).toBeTruthy();
+    const { getByText, getByLabelText } = await render(<PlaceCard place={place} />);
+    expect(getByLabelText('Open, as listed')).toBeTruthy();
     const todayName = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date().getDay()];
     expect(getByText(new RegExp(`^Listed hours: ${todayName} 08:00`))).toBeTruthy();
   });
@@ -217,9 +217,9 @@ describe('PlaceCard — separate rating rows', () => {
       ratingProvider: 'Foursquare',
       travelerScore: 4.8,
     });
-    const { getByText } = await render(<PlaceCard place={place} />);
+    const { getByLabelText } = await render(<PlaceCard place={place} />);
     // Both labels must be present separately — never merged
-    expect(getByText(/Foursquare rating:/)).toBeTruthy();
-    expect(getByText(/Traveler score:/)).toBeTruthy();
+    expect(getByLabelText(/^\d\.\d, Foursquare rating/)).toBeTruthy();
+    expect(getByLabelText(/^\d\.\d, Traveler score/)).toBeTruthy();
   });
 });

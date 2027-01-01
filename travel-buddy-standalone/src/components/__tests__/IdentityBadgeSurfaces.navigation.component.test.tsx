@@ -109,7 +109,7 @@ describe.each(surfaces)('%s identity name and badge', (surface) => {
       (child) => React.isValidElement(child) && child.type === VerifiedBadge,
     );
     expect(React.isValidElement(badge) ? badge.props : null).toEqual({
-      badge: identityBadge, size: { passport: 18, buddy: 13, review: 12 }[surface],
+      badge: identityBadge, size: { passport: 18, buddy: 13, review: 17 }[surface],
     });
     expect(result.getAllByTestId('verified-badge-id_selfie')).toHaveLength(1);
     await fireEvent.press(result.getByText('Ana'));
@@ -176,14 +176,14 @@ it('keeps Passport follow, message and menu callbacks separate from name navigat
 });
 
 it('keeps owner camera and edit controls outside the identity link', async () => {
-  const onChangeCover = jest.fn();
+  const onChangeAvatar = jest.fn();
   const onEditProfile = jest.fn();
   const result = await render(
-    <PassportIdentityCard profile={profile} isOwner onChangeCover={onChangeCover} onEditProfile={onEditProfile} />,
+    <PassportIdentityCard profile={profile} isOwner onChangeAvatar={onChangeAvatar} onEditProfile={onEditProfile} />,
   );
   await fireEvent.press(result.getByLabelText('Change profile photo'));
   await fireEvent.press(result.getByText('Edit Profile'));
-  expect(onChangeCover).toHaveBeenCalledTimes(1);
+  expect(onChangeAvatar).toHaveBeenCalledTimes(1);
   expect(onEditProfile).toHaveBeenCalledTimes(1);
   expect(router.push).not.toHaveBeenCalled();
 });

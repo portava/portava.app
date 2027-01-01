@@ -133,7 +133,7 @@ it('keeps the control arm in ordinary browsing without posting a brief', async (
   );
   await render(<Tools />);
   await fireEvent.press(await screen.findByText('My trip'));
-  const window = await screen.findByText(new RegExp(`${YEAR}.*–`));
+  const window = await screen.findByText(new RegExp(`${YEAR}.* to `));
   await fireEvent.press(window);
   await screen.findByText('Browse Buddies');
   expect(screen.queryByText('Approve and send brief')).toBeNull();
@@ -238,7 +238,7 @@ it('a gap brief asks for days, times and dollars, and never for coordinates or c
   }] }));
   await render(<Tools />);
   await fireEvent.press(await screen.findByText('My trip'));
-  await fireEvent.press(await screen.findByText(new RegExp(`${YEAR}.*–`)));
+  await fireEvent.press(await screen.findByText(new RegExp(`${YEAR}.* to `)));
   await screen.findByText('Preview shared brief');
   expect(screen.queryByText(/ISO|offset|cents|latitude|longitude/i)).toBeNull();
   for (const wrong of ['12.345', '1.2.3', '0', '']) {
@@ -280,9 +280,11 @@ it('insights say lengths, days and services in words', async () => {
     unmetDemand: [{ service: 'city', travelers: 1 }],
   }));
   await render(<Tools />);
-  expect(await screen.findByText('Average time to submit an offer · 1 h 35 min')).toBeTruthy();
-  expect(screen.getByText('Verified service time · 5 h 30 min')).toBeTruthy();
-  expect(screen.getByText(/Mon, Jan 4 · Late night · Tokyo time/)).toBeTruthy();
+  // Each number stands above what it counts, in one spoken element.
+  const said = (n: any): string => (typeof n === 'string' ? n : n.children.map(said).join(' '));
+  expect(said((await screen.findByText('Average time to submit an offer')).parent)).toBe('1 h 35 min Average time to submit an offer');
+  expect(said(screen.getByText('Verified service time').parent)).toBe('5 h 30 min Verified service time');
+  expect(said(screen.getByText('Late night · Tokyo time').parent)).toBe('Mon 4 Jan Late night · Tokyo time');
   expect(screen.getByText(/ · 1 traveler$/)).toBeTruthy();
   expect(screen.queryByText(/latenight|2027-01-04/)).toBeNull();
 });
@@ -296,7 +298,9 @@ it('an introduction says where it stands in words', async () => {
   mockParams = { mode: 'introductions' };
   call.mockResolvedValue(ok([{ id: 'i1', role: 'traveler', buddyName: 'Aya', market: 'Kyoto', service: 'city', state: 'requested' }]));
   await render(<Tools />);
-  expect(await screen.findByText(/^Aya · Kyoto · .+ · Waiting for an answer$/)).toBeTruthy();
+  expect(await screen.findByText('Aya')).toBeTruthy();
+  expect(screen.getByText(/^Kyoto · .+$/)).toBeTruthy();
+  expect(screen.getByText('Waiting for an answer')).toBeTruthy();
 });
 it('a gap page without a usable trip says so', async () => {
   mockParams = { mode: 'gaps' };

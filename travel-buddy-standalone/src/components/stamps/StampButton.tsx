@@ -48,7 +48,8 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Animated, { type AnimatedStyle } from 'react-native-reanimated';
-import { color, layout, type as typeTokens } from '../../theme/tokens.ts';
+import { color, layout } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
 import { StampIcon } from './StampIcon.tsx';
 import { useStampAnimation } from '../../hooks/useStampAnimation.ts';
 import { useStamp, type UseStampReturn } from '../../hooks/useStamp.ts';
@@ -246,7 +247,7 @@ export function StampButton({
         hitSlop={layout.hitSlop}
         accessibilityRole="button"
         accessibilityLabel={visualIsStamped ? 'Remove stamp' : 'Stamp'} accessibilityValue={spokenValue(spokenCount(visualCount))}
-        accessibilityState={{ selected: visualIsStamped }}
+        accessibilityState={{ selected: visualIsStamped }} aria-pressed={visualIsStamped}
         disabled={isLoading || isAnimating}
       >
         <Animated.View style={[s.row, buttonStyle as AnimatedStyle<ViewStyle>]}>
@@ -297,12 +298,12 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   count: {
-    ...typeTokens.stamp,
-    color: color.mute,
+    fontSize: 14, lineHeight: 18, fontWeight: '800', letterSpacing: -0.2, fontVariant: ['tabular-nums'],
+    color: brand.ink,
     minWidth: 16,
   },
   countActive: {
-    color: color.signal,
+    color: color.signalStrong,
   },
 });
 

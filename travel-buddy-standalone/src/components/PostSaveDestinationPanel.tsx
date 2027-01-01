@@ -1,12 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx'; import { DraftDismiss, DraftInput } from './ui/Modal.tsx';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx'; import { DraftDismiss, DraftInput } from './ui/Modal.tsx';
 import { PostSharePreview } from './PostReferenceCard.tsx';
 import { useSession } from '../context/SessionContext.tsx'; import { errorCopy } from '../lib/errorCopy.ts'; import { showAlert } from '../lib/showAlert.ts'; import { accountShareAttempts } from '../features/telegraph/sharing/shareAttempts.ts';
 import type { MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts'; import { currentAccountKey } from '../services/observedOwnerSnapshot.ts';
 import type { Memory } from '../services/memories.ts';
 import { capturePostDestinationOwner, listPostDestinationMemories, newPostDestinationOperation, savePostToDestination,
   type PostDestination, type PostDestinationResult } from '../services/postDestinations.ts';
-import { color, radius, space } from '../theme/tokens.ts';
+import { space } from '../theme/tokens.ts';
+import { brand, voice } from '../theme/brand.ts';
+import { fieldBox, RadioMark } from './settings/SettingsUI.tsx';
+import { SheetButton } from './ui/SheetParts.tsx'; import { webState } from '../lib/spokenOnWeb.ts';
 
 export interface PostSaveDestinationPanelProps {
   postId: string; destination: PostDestination; active: boolean;
@@ -81,36 +84,44 @@ export function PostSaveDestinationPanel({ postId, destination, active, showTitl
   if (!active) return null;
   const memory = memories.find(m => m.id === selected);
   return <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={s.container} testID="post-save-destination-panel">
-    {showTitle && <Text style={s.title}>{destination === 'memory' ? 'Save to Memories' : destination === 'profile' ? 'Share to my profile' : 'Share to Highlights'}</Text>}
+    {showTitle && <Text accessibilityRole="header" style={s.title}>{destination === 'memory' ? 'Save to Memories' : destination === 'profile' ? 'Share to my profile' : 'Share to Highlights'}</Text>}
     <Text style={s.description}>The original author controls who can see this post.</Text>
     {destination === 'profile' && <PostSharePreview target={{ legacyPostId: postId }} />}
     {destination === 'memory' && <>
-      <Pressable accessibilityRole="radio" accessibilityState={{ checked: !selected }} disabled={busy} onPress={() => setSelected(null)} style={[s.option, !selected && s.selected]}><Text style={s.label}>Create a Memory</Text></Pressable>
-      {!selected && <DraftInput accessibilityLabel="Memory name" placeholder="Name your Memory" value={title} onChangeText={setTitle} maxLength={120} editable={!busy} style={s.input} />}
-      {memories.map(m => <Pressable key={m.id} accessibilityRole="radio" accessibilityState={{ checked: selected === m.id }} disabled={busy}
-        onPress={() => setSelected(m.id)} style={[s.option, selected === m.id && s.selected]}><Text style={s.label}>{m.title || 'Untitled Memory'}</Text><Text style={s.description}>{m.visibility.replaceAll('_', ' ')}</Text></Pressable>)}
+      <Pressable accessibilityRole="radio" accessibilityState={{ checked: !selected }} {...webState({ checked: !selected }, 'radio')} disabled={busy} onPress={() => setSelected(null)} style={s.option}><Text style={[s.label, s.words]}>Create a Memory</Text><RadioMark on={!selected} /></Pressable>
+      {!selected && <DraftInput accessibilityLabel="Memory name" placeholder="Name your Memory" value={title} onChangeText={setTitle} maxLength={120} editable={!busy} placeholderTextColor={brand.secondary} style={s.input} />}
+      {memories.map(m => <Pressable key={m.id} accessibilityRole="radio" accessibilityState={{ checked: selected === m.id }} {...webState({ checked: selected === m.id }, 'radio')} disabled={busy}
+        onPress={() => setSelected(m.id)} style={s.option}><View style={s.words}><Text style={s.label}>{m.title || 'Untitled Memory'}</Text><Text style={s.description}>{m.visibility.replaceAll('_', ' ')}</Text></View><RadioMark on={selected === m.id} /></Pressable>)}
       {loading && <ActivityIndicator accessible accessibilityLabel="Loading Memories" />}
       {listError && <><Text accessibilityRole="alert" style={s.error}>{listError}</Text><Pressable accessibilityRole="button" onPress={() => { const owner=ownerRef.current; if(owner?.isCurrent()) void load(owner); }}><Text style={s.link}>Retry Memories</Text></Pressable></>}
       {cursor && !loading && <Pressable accessibilityRole="button" onPress={() => { const owner=ownerRef.current; if(owner?.isCurrent()) void load(owner,cursor); }}><Text style={s.link}>Load more Memories</Text></Pressable>}
     </>}
-    <DraftInput accessibilityLabel="Add a note" placeholder="Add a note (optional)" value={note} onChangeText={setNote} maxLength={500} multiline editable={!busy} style={s.input} />
+    <DraftInput accessibilityLabel="Add a note" placeholder="Add a note (optional)" value={note} onChangeText={setNote} maxLength={500} multiline editable={!busy} placeholderTextColor={brand.secondary} style={[s.input, s.note]} />
     {selected ? <Text style={s.description}>Uses this Memory’s existing audience: {memory?.visibility.replaceAll('_', ' ') ?? 'unchanged'}.</Text> : <View>
-      <Text style={s.label}>Audience</Text>
-      {[[false, 'Only me'], [true, 'Public']].map(([value,label]) => <Pressable key={String(value)} accessibilityRole="radio" accessibilityState={{ checked: publicAudience === value }} disabled={busy}
-        onPress={() => setPublicAudience(Boolean(value))} style={[s.option, publicAudience === value && s.selected]}><Text style={s.label}>{label}</Text></Pressable>)}
+      <Text accessibilityRole="header" style={s.heading}>Audience</Text>
+      {[[false, 'Only me'], [true, 'Public']].map(([value,label]) => <Pressable key={String(value)} accessibilityRole="radio" accessibilityState={{ checked: publicAudience === value }} {...webState({ checked: publicAudience === value }, 'radio')} disabled={busy}
+        onPress={() => setPublicAudience(Boolean(value))} style={s.option}><Text style={[s.label, s.words]}>{label}</Text><RadioMark on={publicAudience === value} /></Pressable>)}
     </View>}
     {destination === 'highlight' && <Text style={s.description}>This Highlight lasts 24 hours. You can pin, archive, or delete it from its viewer.</Text>}
     {error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
-    <Pressable accessibilityRole="button" accessibilityLabel={destination === 'memory' ? 'Save post to Memory' : destination === 'profile' ? 'Publish repost' : 'Publish Highlight'} accessibilityState={{ busy }} disabled={busy || !ownerRef.current?.isCurrent()} style={[s.save, busy && { opacity: .6 }]} onPress={() => void save()}>
-      {busy ? <ActivityIndicator color="white" /> : <Text style={s.saveText}>{destination === 'memory' ? 'Save to Memory' : destination === 'profile' ? 'Publish repost' : 'Publish Highlight'}</Text>}
-    </Pressable>
-    <DraftDismiss accessibilityRole="button" disabled={busy} onPress={onCancel} style={s.option}><Text style={s.label}>Back</Text></DraftDismiss>
+    <SheetButton accessibilityLabel={destination === 'memory' ? 'Save post to Memory' : destination === 'profile' ? 'Publish repost' : 'Publish Highlight'} accessibilityState={{ busy }} busy={busy} disabled={busy || !ownerRef.current?.isCurrent()} onPress={() => void save()}
+      label={destination === 'memory' ? 'Save to Memory' : destination === 'profile' ? 'Publish repost' : 'Publish Highlight'} style={s.save} />
+    <DraftDismiss accessibilityRole="button" disabled={busy} onPress={onCancel} style={s.back}><Text style={s.backText}>Back</Text></DraftDismiss>
   </FormScrollView>;
 }
-const s = StyleSheet.create({ container: { padding: space.lg, gap: space.md }, title: { fontSize: 24, fontWeight: '700', color: color.ink },
-  description: { fontSize: 14, lineHeight: 20, color: color.mute }, label: { fontSize: 16, color: color.ink },
-  option: { padding: 12, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, gap: 4 }, selected: { borderColor: color.ink, backgroundColor: color.paper },
-  input: { padding: 12, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, color: color.ink, fontSize: 16 },
-  error: { color: '#b3261e', fontSize: 14 }, link: { color: color.ink, fontSize: 16, padding: 8, textDecorationLine: 'underline' },
-  save: { backgroundColor: color.ink, alignItems: 'center', padding: 16, borderRadius: radius.md }, saveText: { color: 'white', fontSize: 17, fontWeight: '600' },
+const s = StyleSheet.create({
+  container: { paddingHorizontal: 20, paddingTop: space.sm, paddingBottom: space.md, gap: space.md },
+  title: { ...voice.section, color: brand.ink },
+  heading: { ...voice.card, fontSize: 19, lineHeight: 24, color: brand.ink, marginTop: space.xs, marginBottom: 2 },
+  description: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  label: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  words: { flex: 1 },
+  option: { flexDirection: 'row', alignItems: 'center', gap: space.lg, minHeight: 54, paddingVertical: space.sm },
+  input: { ...fieldBox },
+  note: { minHeight: 84, paddingTop: 14, textAlignVertical: 'top' },
+  error: { color: brand.strong, fontSize: 15, lineHeight: 21, fontWeight: '600' },
+  link: { color: brand.ink, fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.25, paddingVertical: 11 },
+  save: { marginTop: space.xs },
+  back: { minHeight: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 27, backgroundColor: brand.soft },
+  backText: { ...voice.button, color: brand.ink },
 });

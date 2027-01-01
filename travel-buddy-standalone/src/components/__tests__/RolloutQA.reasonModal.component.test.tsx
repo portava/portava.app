@@ -1,7 +1,7 @@
 /**
  * Rollout dashboard QA panel — cross-platform failure-reason modal test.
  *
- * "Mark Failed" used iOS-only Alert.prompt (a silent no-op on Android/web).
+ * "Mark failed" used iOS-only Alert.prompt (a silent no-op on Android/web).
  * It now uses ReasonPromptModal; the reason is required. This test pins
  * that the modal opens, requires a reason, and posts it to mark-failed.
  *
@@ -62,7 +62,7 @@ describe('Rollout QA reason modal', () => {
 
   /** The panel reads the list again after the post. The test is over when that read is on screen, not when the post is sent. */
   const refreshed = async () => {
-    await waitFor(() => expect(screen.getByText('FAILED')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Failed')).toBeTruthy());
     expect(fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/qa/checklists')).length).toBe(2);
   };
 
@@ -70,11 +70,11 @@ describe('Rollout QA reason modal', () => {
     await render(<AdminRolloutDashboard />);
 
     await fireEvent.press(screen.getByText('QA'));
-    await waitFor(() => expect(screen.getByText('Mark Failed')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Mark failed')).toBeTruthy());
 
     expect(screen.queryByTestId('reason-modal')).toBeNull();
 
-    await fireEvent.press(screen.getByText('Mark Failed'));
+    await fireEvent.press(screen.getByText('Mark failed'));
     await waitFor(() => expect(screen.getByTestId('reason-modal')).toBeTruthy());
 
     // Reason required — confirm disabled with no text.
@@ -99,9 +99,9 @@ describe('Rollout QA reason modal', () => {
     await render(<AdminRolloutDashboard />);
 
     await fireEvent.press(screen.getByText('QA'));
-    await waitFor(() => expect(screen.getByText('Mark Failed')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Mark failed')).toBeTruthy());
 
-    await fireEvent.press(screen.getByText('Mark Failed'));
+    await fireEvent.press(screen.getByText('Mark failed'));
     await waitFor(() => expect(screen.getByTestId('reason-input')).toBeTruthy());
 
     await fireEvent.changeText(screen.getByTestId('reason-input'), 'safety flow broken');

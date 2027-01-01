@@ -29,7 +29,7 @@ const pressText = (words: string, which = -1) => act(async () => { fireEvent.pre
 const NOTES = 'Review notes (optional)';
 /** Only what is drawn in a sheet that is really on the screen is found. */
 const form = () => screen.queryByPlaceholderText(NOTES) !== null;
-const application = () => screen.queryByText('Application Detail') !== null;
+const application = () => screen.queryByText('Application detail') !== null;
 
 beforeEach(async () => {
   jest.useFakeTimers();
@@ -59,7 +59,7 @@ it.each([['Approve', 'approved', ['food']], ['Reject', 'rejected', undefined]])(
   await pressText(button);
   await wait(MOVE_MS + 50);
   expect([form(), application()]).toEqual([true, true]);
-  if (categories) await pressText('museums');
+  if (categories) await pressText('Museums');
   await act(async () => { fireEvent.changeText(screen.getByPlaceholderText(NOTES), 'Checked'); });
   await pressText('Confirm');
   expect(sent).toEqual([['applications/ap1', { status, reviewNotes: 'Checked', ...(categories ? { approvedCategories: categories } : {}), seenStatus: 'pending', seenUpdatedAt: APPLICATION.updatedAt }]]);
@@ -74,6 +74,9 @@ it.each([['Approve', 'approved', ['food']], ['Reject', 'rejected', undefined]])(
 it('while a helper is being suspended no form comes up, and the page takes touches after the answer', async () => {
   await openApplication();
   await pressText('Suspend');
+  expect(sent).toEqual([]); // it asks first
+  await act(async () => { jest.mocked(Alert.alert).mock.calls.at(-1)![2]!.find((button) => button.text === 'Suspend')!.onPress!(); });
+  expect(sent).toEqual([['applications/ap1', { adminStatus: 'suspended' }]]);
   await pressText('Approve');
   await wait(200);
   await act(async () => { decided(); });

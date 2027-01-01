@@ -18,7 +18,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { color, radius, space, type as t, typography } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { brand, corner, voice } from '../../theme/brand.ts'; import { choice } from '../../components/ui/formKit.tsx'; import { ArrowRight } from 'lucide-react-native'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   dismissSharedMomentSuggestion, listClosedSharedMoments, listMySharedMomentInvites, listSharedMomentSuggestions,
   type SharedMomentInvite, type SharedMomentSuggestion,
@@ -54,15 +54,15 @@ export function MomentInvitesAndSuggestions({ placeId }: { placeId: string | und
       {invites.kind === 'error' ? (
         <View style={st.card} testID="moment-invites-error">
           <Text style={st.body}>{invites.message}</Text>
-          <Pressable onPress={load} accessibilityRole="button"><Text style={st.link}>Try again</Text></Pressable>
+          <Pressable onPress={load} accessibilityRole="button" style={({ pressed }) => [st.again, pressed && choice.pressed]}><Text style={st.link}>Try again</Text></Pressable>
         </View>
       ) : invites.kind === 'ready' && invites.items.length > 0 ? (
         <View style={st.group}>
-          <Text style={st.title}>Your invitations</Text>
+          <Text accessibilityRole="header" style={st.head}>Your invitations</Text>
           {invites.items.map((i) => (
-            <Pressable key={i.moment.id} style={st.card} onPress={() => router.push(`/shared-moments/${i.moment.id}` as never)} accessibilityRole="button" testID={`moment-invite-${i.moment.id}`}>
-              <Text style={st.title}>{i.moment.title}</Text>
-              <Text style={st.meta}>Open to accept or decline</Text>
+            <Pressable key={i.moment.id} style={({ pressed }) => [st.invite, pressed && choice.pressed]} onPress={() => router.push(`/shared-moments/${i.moment.id}` as never)} accessibilityRole="button" testID={`moment-invite-${i.moment.id}`}>
+              <View style={st.words}><Text style={st.inviteTitle}>{i.moment.title}</Text>
+              <Text style={st.inviteMeta}>Open to accept or decline</Text></View><ArrowRight size={24} strokeWidth={2.3} color={brand.ink} />
             </Pressable>
           ))}
         </View>
@@ -71,10 +71,10 @@ export function MomentInvitesAndSuggestions({ placeId }: { placeId: string | und
       {closed.kind === 'error' ? (
         <View style={st.card} testID="moment-closed-error">
           <Text style={st.body}>{closed.message}</Text>
-          <Pressable onPress={load} accessibilityRole="button"><Text style={st.link}>Try again</Text></Pressable>
+          <Pressable onPress={load} accessibilityRole="button" style={({ pressed }) => [st.again, pressed && choice.pressed]}><Text style={st.link}>Try again</Text></Pressable>
         </View>
       ) : closed.kind === 'ready' ? closed.items.map((m) => (
-        <Pressable key={m.id} style={st.card} onPress={() => router.push(`/shared-moments/${m.id}` as never)} accessibilityRole="button" testID={`moment-closed-${m.id}`}>
+        <Pressable key={m.id} style={({ pressed }) => [st.card, pressed && choice.pressed]} onPress={() => router.push(`/shared-moments/${m.id}` as never)} accessibilityRole="button" testID={`moment-closed-${m.id}`}>
           <Text style={st.title}>A Moment that is closed to you</Text>
           <Text style={st.meta}>You are still in it. Open it to leave.</Text>
         </Pressable>
@@ -83,18 +83,18 @@ export function MomentInvitesAndSuggestions({ placeId }: { placeId: string | und
       {suggestions.kind === 'error' ? (
         <View style={st.card} testID="moment-suggestions-error">
           <Text style={st.body}>Suggestions could not be loaded. {suggestions.message}</Text>
-          <Pressable onPress={load} accessibilityRole="button"><Text style={st.link}>Try again</Text></Pressable>
+          <Pressable onPress={load} accessibilityRole="button" style={({ pressed }) => [st.again, pressed && choice.pressed]}><Text style={st.link}>Try again</Text></Pressable>
         </View>
       ) : suggestions.kind === 'ready' ? suggestions.items.map((s) => (
-        <View key={s.id} style={[st.card, st.suggestion]} testID={`moment-suggestion-${s.id}`}>
+        <View key={s.id} style={st.card} testID={`moment-suggestion-${s.id}`}>
           <Text style={st.meta}>{s.label}</Text>
           {s.reason ? <Text style={st.body}>{s.reason}</Text> : null}
           <View style={st.row}>
-            <Pressable testID={`moment-suggestion-open-${s.id}`} onPress={() => router.push(`/shared-moments/${s.momentId}` as never)} style={st.primary} accessibilityRole="button">
-              <Text style={st.primaryText}>Open</Text>
+            <Pressable testID={`moment-suggestion-open-${s.id}`} onPress={() => router.push(`/shared-moments/${s.momentId}` as never)} style={({ pressed }) => [choice.chip, choice.on, pressed && choice.pressed]} accessibilityRole="button">
+              <Text style={[choice.text, choice.textOn]}>Open</Text>
             </Pressable>
-            <Pressable testID={`moment-suggestion-dismiss-${s.id}`} onPress={() => dismiss(s)} style={st.secondary} accessibilityRole="button">
-              <Text style={st.secondaryText}>Dismiss</Text>
+            <Pressable testID={`moment-suggestion-dismiss-${s.id}`} onPress={() => dismiss(s)} style={({ pressed }) => [choice.chip, st.dismiss, pressed && choice.pressed]} accessibilityRole="button">
+              <Text style={choice.text}>Dismiss</Text>
             </Pressable>
           </View>
         </View>
@@ -104,17 +104,20 @@ export function MomentInvitesAndSuggestions({ placeId }: { placeId: string | und
 }
 
 const st = StyleSheet.create({
-  wrap: { gap: space.md },
-  group: { gap: space.sm },
-  title: { ...t.bodyStrong, color: color.ink },
-  body: { ...typography.body, color: color.mute },
-  meta: { ...typography.caption, color: color.deep },
-  link: { ...t.bodyStrong, color: color.deep, marginTop: space.xs },
-  card: { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, gap: space.xs },
-  suggestion: { borderStyle: 'dashed' },
-  row: { flexDirection: 'row', gap: space.sm, marginTop: space.xs },
-  primary: { backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.xs, paddingHorizontal: space.md },
-  primaryText: { ...t.bodyStrong, color: color.paper },
-  secondary: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.xs, paddingHorizontal: space.md },
-  secondaryText: { ...t.bodyStrong, color: color.ink },
+  wrap: { gap: 14 },
+  group: { gap: 10 },
+  head: { ...voice.section, color: brand.ink },
+  title: { ...voice.card, color: brand.ink },
+  body: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.ink },
+  meta: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  again: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
+  link: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, textDecorationLine: 'underline' },
+  card: { borderRadius: corner.tile, backgroundColor: brand.soft, padding: 18, gap: 6 },
+  // An invitation waits for an answer: it is the orange one.
+  invite: { flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: corner.tile, backgroundColor: brand.orange, padding: 18 },
+  words: { flex: 1, gap: 2 },
+  inviteTitle: { ...voice.card, color: brand.ink },
+  inviteMeta: { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.15, color: brand.ink },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
+  dismiss: { backgroundColor: brand.paper },
 });

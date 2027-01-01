@@ -95,8 +95,8 @@ export function connectionCopy(v: ConnectionView): string | null {
     case 'RECONNECTING':
       return 'Reconnecting…';
     case 'POOR_CONNECTION':
-      if (v.cause === 'server') return 'Rumazi is having trouble right now — messages may arrive late.';
-      if (v.cause === 'realtime') return 'Live updates are paused — new messages may take a few seconds to appear.';
-      return 'Your connection is unstable — messages may arrive late.';
+      if (v.cause === 'server') return 'Rumazi is having trouble right now. Messages may arrive late.';
+      if (v.cause === 'realtime') return 'Live updates are paused. New messages may take a few seconds to appear.';
+      return 'Your connection is unstable. Messages may arrive late.';
   }
 }

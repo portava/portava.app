@@ -214,7 +214,7 @@ export function useEventRsvp(
       const res = await joinWaitlist(event.id);
       if (!alive.current) return;
       if (res.uncertain) { await reconcile(); return; }
-      if (!res.ok) { Alert.alert('Error', errorCopy(res.message, 'Could not join waitlist')); return; }
+      if (!res.ok) { Alert.alert('There was a problem', errorCopy(res.message, 'Could not join waitlist')); return; }
       Alert.alert('Added to waitlist', `You are #${res.data?.position} in the queue.`);
       await onRefresh();
     } finally {
@@ -252,7 +252,7 @@ export function useEventRsvp(
     // A definite refusal: the offer was withdrawn, filled, lapsed or closed.
     // The server's message is the only evidence of which; show it as sent,
     // then replace the stale offer on screen with a fresh read.
-    Alert.alert('Error', errorCopy(res.message, 'Could not accept offer'));
+    Alert.alert('There was a problem', errorCopy(res.message, 'Could not accept offer'));
     await onRefresh();
   }, [event, onRefresh, sessionId, requestSeat, reconcile]);
 
@@ -261,7 +261,7 @@ export function useEventRsvp(
     setBusy(true);
     const res = await requestToJoinEvent(event.id, message);
     setBusy(false);
-    if (!res.ok) { Alert.alert('Error', errorCopy(res.message, 'Could not send request')); return false; }
+    if (!res.ok) { Alert.alert('There was a problem', errorCopy(res.message, 'Could not send request')); return false; }
     Alert.alert('Request sent', 'The host will review your request.');
     return true;
   }, [event]);
@@ -271,7 +271,7 @@ export function useEventRsvp(
     setBusy(true);
     const res = await joinEventChat(event.id);
     setBusy(false);
-    if (!res.ok) { Alert.alert('Error', errorCopy(res.message, 'Could not join chat')); return; }
+    if (!res.ok) { Alert.alert('There was a problem', errorCopy(res.message, 'Could not join chat')); return; }
     if (res.data?.threadId) onThreadId(res.data.threadId);
   }, [event]);
 

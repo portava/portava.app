@@ -372,7 +372,7 @@ export async function dictateIntoField(opts: VoiceIntakeOptions, deps: Dictation
       state: 'unavailable',
       reason: recognizer.providerId === 'none' ? 'no_provider' : 'provider_error',
       error: recognizer.providerId === 'none'
-        ? 'Voice input isn’t available on this build yet — it needs a speech recognizer the app doesn’t include.'
+        ? 'Voice input isn’t available on this build yet. It needs a speech recognizer the app doesn’t include.'
         : 'Speech recognition isn’t available on this device right now.',
     };
   }

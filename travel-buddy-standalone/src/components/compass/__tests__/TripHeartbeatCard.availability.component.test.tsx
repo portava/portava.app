@@ -171,7 +171,7 @@ describe('TripHeartbeat availability through the real client and mounted card', 
     await mountCard();
     expect(screen.getByText(status === 'at_risk' ? 'At risk' : 'Needs attention')).toBeTruthy();
     expect(screen.getByText('"Museum" (17:00–18:00) overlaps "Dinner" at 17:30.')).toBeTruthy();
-    expect(screen.getByText('Rain tomorrow — An indoor backup may help.')).toBeTruthy();
+    expect(screen.getByText('Rain tomorrow. An indoor backup may help.')).toBeTruthy();
     expect(screen.getByText(INCOMPLETE)).toBeTruthy();
     expect(screen.queryByText(ALL_CLEAR)).toBeNull();
     expect(screen.queryByText('Could not check')).toBeNull();

@@ -19,18 +19,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { Check, AlertCircle } from 'lucide-react-native';
-import { color, space, radius, typography } from '../../src/theme/tokens';
+import { Check, MapPin } from 'lucide-react-native';
+import { space } from '../../src/theme/tokens';
+import { brand, voice } from '../../src/theme/brand';
 import { IntelModalScaffold } from '../../src/components/intel/IntelModalScaffold';
 import { OptionPills } from '../../src/components/intel/OptionPills';
 import { VisibilityPicker } from '../../src/components/intel/VisibilityPicker';
 import { DisclosureControl } from '../../src/components/intel/DisclosureControl';
-import { SuppressedNotice } from '../../src/components/intel/IntelBits';
+import { IntelNotice, IntelTrouble, SuppressedNotice } from '../../src/components/intel/IntelBits';
 import { useIntelPrompts } from '../../src/hooks/useIntelPrompts';
 import { getCurrentGps, reverseGeocodeToPlace } from '../../src/services/location';
 import { fetchCityNeighborhoods } from '../../src/services/neighborhoods';
 import { submitTrailMovement, makeIdempotencyKey } from '../../src/services/intelCapture';
-import { TravelButton } from '../../src/components/primitives';
+import { SettingsButton, SettingsNote } from '../../src/components/settings/SettingsUI';
 import { intelWriteErrorCopy } from '../../src/lib/intel/captureErrors';
 import {
   DEFAULT_VISIBILITY,
@@ -116,7 +117,7 @@ export default function TrailScreen() {
       } else {
         setError(
           res.code === 'feature_disabled'
-            ? 'The Trail follow-up is turned off right now.'
+            ? 'This question is turned off right now.'
             : intelWriteErrorCopy(res, 'send').message,
         );
       }
@@ -131,70 +132,57 @@ export default function TrailScreen() {
     body = <SuppressedNotice reason="safe_return" />;
   } else if (!subjectId) {
     body = (
-      <View style={styles.emptyCard}>
-        <Text style={styles.emptyTitle}>Open this from a place</Text>
-        <Text style={styles.emptyBody}>The Trail follow-up attaches to the place you’re leaving.</Text>
-      </View>
+      <IntelNotice icon={MapPin} title="Open this from a place" body="Open the page of the place you’re leaving. From there we can ask where you go next." />
     );
   } else {
     body = (
       <>
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Who can see this?</Text>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>Who can see this?</Text>
           <VisibilityPicker value={visibility} onChange={setVisibility} />
           <Text style={styles.shareNote}>
-            {visibility === 'private' ? 'Kept to yourself. Nothing is shared.' : VISIBILITY_META[visibility].description}
+            {VISIBILITY_META[visibility].description}
           </Text>
         </View>
 
-        <View style={styles.divider} />
-
         <DisclosureControl value={disclosure} onChange={setDisclosure} />
 
-        <View style={styles.divider} />
-
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Where next?</Text>
           {areas.length > 0 ? (
             <>
-              <Text style={styles.prompt}>Pick the area you’re heading to</Text>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>Pick the area you’re heading to</Text>
               <OptionPills
                 options={areas}
                 onSelect={submit}
                 busyOption={busyArea}
                 selectedOption={sentArea}
                 testIDPrefix="intel-trail-area"
+                large
               />
               {sentArea ? (
-                <View style={styles.sentRow}>
-                  <Check size={13} color={color.success} />
-                  <Text style={styles.sentText}>Thanks — headed to {sentArea}. Counted privately, only toward crowd trends.</Text>
-                </View>
+                <SettingsNote tone="on" icon={Check} alert>{`Thanks. Headed to ${sentArea}. Counted privately, only toward crowd trends.`}</SettingsNote>
               ) : null}
               {error ? (
-                <View style={styles.errorRow}>
-                  <AlertCircle size={13} color={color.signal} />
-                  <Text style={styles.errorText}>{error}</Text>
-                </View>
+                <IntelTrouble>{error}</IntelTrouble>
               ) : null}
               <Text style={styles.footnote}>
-                A coarse area only — never your exact location. Shared at the visibility you chose above.
+                Only a rough area, never your exact location. Who can see it is what you chose above.
               </Text>
             </>
           ) : areaLoad === 'loading' ? (
-            <Text style={styles.footnote} testID="intel-trail-areas-loading">Finding nearby areas…</Text>
+            <Text style={styles.answer} testID="intel-trail-areas-loading">Finding nearby areas…</Text>
           ) : areaLoad === 'no_location' ? (
-            <Text style={styles.footnote} testID="intel-trail-areas-no-location">
-              Turn on location to see the areas near you. Only a coarse area is ever sent, never where you are.
+            <Text style={styles.answer} testID="intel-trail-areas-no-location">
+              Turn on location to see the areas near you. Your answer is only ever a rough area, never where you are.
             </Text>
           ) : areaLoad === 'unavailable' ? (
-            <View style={{ gap: space.sm }} testID="intel-trail-areas-unavailable">
-              <Text style={styles.footnote}>Couldn’t load the areas near you. Nothing has been sent.</Text>
-              <TravelButton label="Try again" variant="secondary" onPress={() => setAreaAttempt((n) => n + 1)} />
+            <View style={{ gap: space.lg }} testID="intel-trail-areas-unavailable">
+              <Text style={styles.answer}>Couldn’t load the areas near you. Nothing has been sent.</Text>
+              <SettingsButton label="Try again" tone="ink" onPress={() => setAreaAttempt((n) => n + 1)} />
             </View>
           ) : (
-            <Text style={styles.footnote}>
-              No nearby areas to choose from yet. Your next stop is shared as a coarse area, never a precise place.
+            <Text style={styles.answer}>
+              No nearby areas to choose from yet. Your next stop is shared as a rough area, never a precise place.
             </Text>
           )}
         </View>
@@ -203,31 +191,17 @@ export default function TrailScreen() {
   }
 
   return (
-    <IntelModalScaffold title="Where next?" subtitle={subjectName ?? 'Trail follow-up'}>
+    <IntelModalScaffold big title="Where next?" subtitle={subjectName ?? 'The area you go to from here'}>
       {body}
     </IntelModalScaffold>
   );
 }
 
 const styles = StyleSheet.create({
-  section: { gap: space.md },
-  sectionTitle: { ...typography.sectionTitle, color: color.ink },
-  prompt: { ...typography.cardTitle, color: color.ink },
-  shareNote: { ...typography.caption, color: color.mute },
-  divider: { height: 1, backgroundColor: color.haze },
-  footnote: { ...typography.caption, color: color.mute, lineHeight: 18 },
-  sentRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  sentText: { ...typography.caption, color: color.success, flexShrink: 1 },
-  errorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  errorText: { ...typography.caption, color: color.signal },
-  emptyCard: {
-    padding: space.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-    gap: 6,
-  },
-  emptyTitle: { ...typography.cardTitle, color: color.ink },
-  emptyBody: { ...typography.caption, color: color.mute, lineHeight: 19 },
+  section: { gap: space.lg },
+  sectionTitle: { ...voice.section, color: brand.ink },
+  shareNote: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.secondary },
+  /** In place of the areas to choose from. */
+  answer: { fontSize: 18, lineHeight: 26, fontWeight: '600', letterSpacing: -0.3, color: brand.ink },
+  footnote: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
 });

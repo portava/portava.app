@@ -73,7 +73,7 @@ describe('Stamp collections screen', () => {
     const { findByText, queryByText, getByLabelText } = await render(<StampCollectionsScreen />);
     await findByText("We couldn't load your collections.");
     expect(queryByText('No collections yet')).toBeNull();
-    await fireEvent.press(getByLabelText('Retry'));
+    await fireEvent.press(getByLabelText('Try again'));
     await findByText('0 of 2');
   });
 

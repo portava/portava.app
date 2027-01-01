@@ -25,12 +25,13 @@
  */
 import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { choice, field } from '../../components/ui/formKit.tsx';
 import {
   fetchLifetimeClasses,
   type LifetimeClassesView,
   type HighlightLifetimeClass,
-} from './lifetimeApi.ts';
+} from './lifetimeApi.ts'; import { webState } from '../../lib/spokenOnWeb.ts';
 
 interface Props {
   value: HighlightLifetimeClass | null;
@@ -58,13 +59,13 @@ export function HighlightLifetimePicker({ value, onChange, load = fetchLifetimeC
   // not a failure worth interrupting somebody's post for.
   if (state === 'unavailable') return null;
   if (state === 'loading') {
-    return <View style={s.field} testID="highlight-lifetime-loading"><ActivityIndicator size="small" color={color.signal} /></View>;
+    return <View style={s.field} testID="highlight-lifetime-loading"><ActivityIndicator accessible accessibilityLabel="Loading kinds of highlight" size="small" color={brand.ink} style={s.waiting} /></View>;
   }
 
   return (
     <View style={s.field} testID="highlight-lifetime-picker">
-      <Text style={s.label}>Kind of highlight</Text>
-      <View style={s.chipRow}>
+      <Text style={field.label}>Kind of highlight</Text>
+      <View style={choice.row}>
         {(view?.classes ?? []).map((opt) => {
           const on = value === opt.cls;
           return (
@@ -73,25 +74,25 @@ export function HighlightLifetimePicker({ value, onChange, load = fetchLifetimeC
               // Pressing the selected one CLEARS it. "No class" has to be
               // reachable, or the first tap is irreversible.
               onPress={() => onChange(on ? null : opt.cls)}
-              style={[s.chip, on && s.chipOn]}
+              style={({ pressed }) => [choice.chip, on && choice.on, pressed && choice.pressed]}
               testID={`highlight-lifetime-${opt.cls}${on ? '-on' : '-off'}`}
               accessibilityRole="radio"
-              accessibilityState={{ selected: on }}
+              accessibilityState={{ selected: on }} {...webState({ selected: on }, 'radio')}
               accessibilityLabel={opt.example}
             >
-              <Text style={[s.chipText, on && s.chipTextOn]}>{opt.example}</Text>
+              <Text style={[choice.text, on && choice.textOn]}>{opt.example}</Text>
             </Pressable>
           );
         })}
       </View>
       {value && (
-        <Text style={s.note} testID="highlight-lifetime-note">
+        <Text style={field.hint} testID="highlight-lifetime-note">
           {view?.classes.find((c) => c.cls === value)?.defaultBehavior}
         </Text>
       )}
       {value && view?.classes.find((c) => c.cls === value)?.mayNotBeStorable && (
-        <Text style={s.warn} testID="highlight-lifetime-warning">
-          Permanent highlights aren’t available everywhere yet — if this version can’t keep it
+        <Text style={[field.hint, s.warn]} testID="highlight-lifetime-warning">
+          Permanent highlights aren’t available everywhere yet. If this version can’t keep it
           forever, we’ll tell you instead of saving it with an expiry.
         </Text>
       )}
@@ -99,17 +100,10 @@ export function HighlightLifetimePicker({ value, onChange, load = fetchLifetimeC
   );
 }
 
+/** The parts of the form it stands in: its label, its chips and the distance between them. */
 const s = StyleSheet.create({
-  field: { gap: space.xs, marginBottom: space.md },
-  label: { ...t.small, color: color.mute },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
-  chip: {
-    paddingHorizontal: space.md, paddingVertical: space.xs,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze,
-  },
-  chipOn: { backgroundColor: color.signal, borderColor: color.signal },
-  chipText: { ...t.small, color: color.ink, fontSize: 12 },
-  chipTextOn: { color: color.paper },
-  note: { ...t.small, color: color.mute, fontSize: 11 },
-  warn: { ...t.small, color: color.mute, fontSize: 11 },
+  field: { gap: 10 },
+  waiting: { alignSelf: 'flex-start' },
+  /** Not quiet: it says that the choice may not be kept. */
+  warn: { color: brand.ink, fontWeight: '600' },
 });

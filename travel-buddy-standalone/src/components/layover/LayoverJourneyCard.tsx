@@ -12,10 +12,10 @@
  */
 import React, { useRef } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Route } from 'lucide-react-native';
 import { router } from 'expo-router';
 
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { lay, press } from './layoverKit.tsx';
 import { showAlert } from '../../lib/showAlert.ts';
 import { forThisAccount } from '../../services/forThisAccount.ts';
 import type { LayoverSession } from '../../services/layover.ts';
@@ -67,22 +67,22 @@ export function LayoverJourneyCard({ journey, status, tripId, timezone, place, w
   if (read === undefined || read.state === 'off') return null;
   const failed = (
     <View style={styles.part} testID="layover-journey-unavailable">
-      <Text style={styles.mute}>We couldn&apos;t check this layover&apos;s trip just now.</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Check this layover's trip again" testID="layover-journey-retry" style={styles.btn} onPress={() => void refresh()}>
-        <Text style={styles.btnText}>Try again</Text>
+      <Text style={lay.quiet}>We couldn&apos;t check this layover&apos;s trip just now.</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Check this layover's trip again" testID="layover-journey-retry" style={press(lay.button, lay.start)} onPress={() => void refresh()}>
+        <Text style={lay.buttonText}>Try again</Text>
       </Pressable>
     </View>
   );
   const back = (id: string, title: string | null) => (
-    <Pressable accessibilityRole="button" accessibilityLabel={title ? `Back to trip ${title}` : 'Back to trip'} testID="layover-journey-back-to-trip" style={styles.btn} onPress={() => openTrip(id)}>
-      <Text style={styles.btnText}>Back to trip</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={title ? `Back to trip ${title}` : 'Back to trip'} testID="layover-journey-back-to-trip" style={press(lay.second, lay.start)} onPress={() => openTrip(id)}>
+      <Text style={lay.secondText}>Back to trip</Text>
     </Pressable>
   );
 
   if (read.state === 'unavailable') {
     // Not found is somebody else's layover, or a server that does not know the question yet. Neither is a failure to report.
     if (!keepsLast(read)) return null;
-    return <View style={styles.card} testID="layover-journey-card">{failed}{tripId ? back(tripId, null) : null}</View>;
+    return <View style={lay.panel} testID="layover-journey-card">{failed}{tripId ? back(tripId, null) : null}</View>;
   }
 
   const j = read.data;
@@ -99,16 +99,16 @@ export function LayoverJourneyCard({ journey, status, tripId, timezone, place, w
   const button = (key: string, label: string, a11y: string, link: FlightLink) => (
     <Pressable
       accessibilityRole="button" accessibilityLabel={a11y} accessibilityState={{ disabled: sending !== null, busy: sending === key }}
-      testID={`layover-journey-${key}`} style={[styles.btn, styles.primary]} disabled={sending !== null}
+      testID={`layover-journey-${key}`} style={press(lay.button, lay.start, sending !== null && sending !== key && lay.off)} disabled={sending !== null}
       onPress={() => void journey.attach(key, link)}
     >
-      {sending === key ? <ActivityIndicator size="small" color="#fff" /> : <Text style={[styles.btnText, styles.primaryText]}>{label}</Text>}
+      {sending === key ? <ActivityIndicator size="small" color={brand.paper} /> : <Text style={lay.buttonText}>{label}</Text>}
     </Pressable>
   );
 
   // Said inside the suggestion that was pressed, as long as it is still one.
   const keyOf = (c: JourneyCandidate) => `attach-${c.arrivalSegment?.id ?? 'none'}-${c.departureSegment?.id ?? 'none'}`;
-  const said = result ? <Text style={styles.line} accessibilityRole="alert" testID="layover-journey-notice">{result.text}</Text> : null;
+  const said = result ? <Text style={lay.body} accessibilityRole="alert" testID="layover-journey-notice">{result.text}</Text> : null;
 
   const offer = (c: JourneyCandidate) => {
     const { arrivalSegment: a, departureSegment: d } = c;
@@ -118,10 +118,10 @@ export function LayoverJourneyCard({ journey, status, tripId, timezone, place, w
     const other = c.tripId !== j.trip?.id;
     return (
       <View key={`${c.tripId}:${key}`} style={styles.offer} testID={`layover-journey-offer-${a?.id ?? 'none'}-${d?.id ?? 'none'}`}>
-        {a ? <Text style={styles.line}>{arriving(a)} lands {clock(a.bestKnownArrival.at)}</Text> : null}
-        {d ? <Text style={styles.line}>{leaving(d)} leaves {clock(d.bestKnownDeparture.at)}</Text> : null}
-        {other ? <Text style={styles.mute}>From your trip{c.tripTitle ? ` ${c.tripTitle}` : ''}.{j.trip ? ' The layover moves to that trip.' : ''}</Text> : null}
-        {gone.length > 0 ? <Text style={styles.mute}>{gone.join(' and ')} will no longer be tied to this layover.</Text> : null}
+        {a ? <Text style={lay.body}>{arriving(a)} lands {clock(a.bestKnownArrival.at)}</Text> : null}
+        {d ? <Text style={lay.body}>{leaving(d)} leaves {clock(d.bestKnownDeparture.at)}</Text> : null}
+        {other ? <Text style={lay.quiet}>From your trip{c.tripTitle ? ` ${c.tripTitle}` : ''}.{j.trip ? ' The layover moves to that trip.' : ''}</Text> : null}
+        {gone.length > 0 ? <Text style={lay.quiet}>{gone.join(' and ')} will no longer be tied to this layover.</Text> : null}
         {button(key, 'Attach', `Attach ${names} to this layover`, candidateLink(c))}
         {result?.by === key ? said : null}
       </View>
@@ -129,46 +129,45 @@ export function LayoverJourneyCard({ journey, status, tripId, timezone, place, w
   };
 
   return (
-    <View style={styles.card} testID="layover-journey-card">
-      <View style={styles.head}>
-        <Route size={16} color={color.deep} />
-        <Text style={styles.title}>{j.trip ? `Part of your trip${j.trip.title ? `: ${j.trip.title}` : ''}` : offers.length > 0 ? 'Is this layover part of a trip?' : 'Not part of a trip'}</Text>
+    <View style={lay.panel} testID="layover-journey-card">
+      <View style={lay.head}>
+        <Text style={lay.title}>{j.trip ? `Part of your trip${j.trip.title ? `: ${j.trip.title}` : ''}` : offers.length > 0 ? 'Is this layover part of a trip?' : 'Not part of a trip'}</Text>
       </View>
       {from || to ? (
-        <Text style={styles.line} testID="layover-journey-flights">
+        <Text style={lay.body} testID="layover-journey-flights">
           {from ? arriving(from) : 'Arriving flight not known'} → this layover → {to ? leaving(to) : 'next flight not known'}
         </Text>
       ) : null}
-      {j.trip && placed ? <Text style={styles.mute} testID="layover-journey-placement">{placementWords(j.placement)}{j.placement.status === 'flight_removed' ? ' The layover keeps its times.' : ''}</Text> : null}
+      {j.trip && placed ? <Text style={lay.quiet} testID="layover-journey-placement">{placementWords(j.placement)}{j.placement.status === 'flight_removed' ? ' The layover keeps its times.' : ''}</Text> : null}
       {live ? [from, to].filter(isOff).map((f) => (
-        <Text key={f.id} style={styles.line} testID={`layover-journey-off-${f.id}`}>{nameOf(f)} {f.status === 'cancelled' ? 'is cancelled.' : 'was diverted.'}</Text>
+        <Text key={f.id} style={lay.body} testID={`layover-journey-off-${f.id}`}>{nameOf(f)} {f.status === 'cancelled' ? 'is cancelled.' : 'was diverted.'}</Text>
       )) : null}
       {live && (apart.arrival || apart.departure) ? (
         <View style={styles.part} testID="layover-journey-times">
-          <Text style={styles.strong}>{apart.arrival?.flight || apart.departure?.flight ? 'The flight and this layover have different times' : 'A flight time is missing'}</Text>
-          {apart.arrival && from ? <Text style={styles.line}>{from.designator ?? 'Your flight'} {apart.arrival.flight ? `lands ${clock(apart.arrival.flight)}` : 'has no landing time yet'}</Text> : null}
-          {apart.arrival ? <Text style={styles.line}>This layover starts {clock(apart.arrival.layover)}</Text> : null}
-          {apart.departure && to ? <Text style={styles.line}>{to.designator ?? 'Your next flight'} {apart.departure.flight ? `leaves ${clock(apart.departure.flight)}` : 'has no departure time yet'}</Text> : null}
-          {apart.departure ? <Text style={styles.line}>This layover ends {clock(apart.departure.layover)}</Text> : null}
+          <Text style={lay.lead}>{apart.arrival?.flight || apart.departure?.flight ? 'The flight and this layover have different times' : 'A flight time is missing'}</Text>
+          {apart.arrival && from ? <Text style={lay.body}>{from.designator ?? 'Your flight'} {apart.arrival.flight ? `lands ${clock(apart.arrival.flight)}` : 'has no landing time yet'}</Text> : null}
+          {apart.arrival ? <Text style={lay.body}>This layover starts {clock(apart.arrival.layover)}</Text> : null}
+          {apart.departure && to ? <Text style={lay.body}>{to.designator ?? 'Your next flight'} {apart.departure.flight ? `leaves ${clock(apart.departure.flight)}` : 'has no departure time yet'}</Text> : null}
+          {apart.departure ? <Text style={lay.body}>This layover ends {clock(apart.departure.layover)}</Text> : null}
           {again ? button('use-flight-times', 'Use the flight’s times', 'Use the flight’s times for this layover', again) : null}
         </View>
       ) : null}
       {offers.length > 0 ? (
         <View style={styles.part} testID="layover-journey-offers">
-          <Text style={styles.strong}>{from || to ? 'Other flights that fit this layover' : 'Flights that fit this layover'}</Text>
-          <Text style={styles.mute}>When you attach a flight, this layover takes its times.</Text>
+          <Text style={lay.lead}>{from || to ? 'Other flights that fit this layover' : 'Flights that fit this layover'}</Text>
+          <Text style={lay.quiet}>When you attach a flight, this layover takes its times.</Text>
           {offers.map(offer)}
         </View>
-      ) : j.trip && canTie && (!from || !to || isOff(from) || isOff(to)) ? <Text style={styles.mute} testID="layover-journey-no-offers">Add your flights to the trip, and you can attach them here.</Text> : null}
+      ) : j.trip && canTie && (!from || !to || isOff(from) || isOff(to)) ? <Text style={lay.quiet} testID="layover-journey-no-offers">Add your flights to the trip, and you can attach them here.</Text> : null}
       {offers.some((c) => keyOf(c) === result?.by) ? null : said}
       {stale ? failed : null}
       {j.trip ? back(j.trip.id, j.trip.title) : null}
       {j.trip && canTie ? (
         <Pressable
           accessibilityRole="button" accessibilityLabel="Take it out of this trip" accessibilityState={{ disabled: sending !== null, busy: sending === 'leave' }} testID="layover-journey-leave"
-          style={styles.quiet} disabled={sending !== null} onPress={() => askToLeave(j.trip?.title ?? null)}
+          style={press(lay.second, lay.start, styles.quiet)} disabled={sending !== null} onPress={() => askToLeave(j.trip?.title ?? null)}
         >
-          {sending === 'leave' ? <ActivityIndicator size="small" color={color.mute} /> : <Text style={styles.quietText}>Take it out of this trip</Text>}
+          {sending === 'leave' ? <ActivityIndicator size="small" color={brand.ink} /> : <Text style={lay.secondText}>Take it out of this trip</Text>}
         </Pressable>
       ) : null}
     </View>
@@ -176,18 +175,7 @@ export function LayoverJourneyCard({ journey, status, tripId, timezone, place, w
 }
 
 const styles = StyleSheet.create({
-  card:        { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.sm },
-  head:        { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title:       { ...t.bodyStrong, color: color.ink, flex: 1 },
-  strong:      { ...t.small, color: color.ink, fontWeight: '700' },
-  line:        { ...t.small, color: color.ink },
-  mute:        { ...t.small, color: color.mute },
-  part:        { gap: space.xs },
-  offer:       { gap: space.xs, marginTop: space.sm, paddingTop: space.md, borderTopWidth: 1, borderTopColor: color.haze },
-  btn:         { alignSelf: 'flex-start', minHeight: 44, minWidth: 64, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  btnText:     { ...t.small, color: color.ink, fontWeight: '600' },
-  primary:     { backgroundColor: color.deep, borderColor: color.deep },
-  primaryText: { color: '#fff' },
-  quiet:       { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
-  quietText:   { ...t.small, color: color.mute, textDecorationLine: 'underline' },
+  part:        { gap: 9 },
+  offer:       { ...lay.inset, gap: 9 },
+  quiet:       { backgroundColor: 'transparent', paddingHorizontal: 4 },
 });

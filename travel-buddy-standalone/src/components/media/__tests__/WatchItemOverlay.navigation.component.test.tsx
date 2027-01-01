@@ -166,8 +166,9 @@ describe('WatchItemOverlay navigation', () => {
     });
     await render(<WatchItemOverlay item={item} {...BASE_PROPS} />);
 
-    // The chip renders as: "<name> · <city>" — find by the place name text.
-    fireEvent.press(screen.getByText('Shibuya Crossing · Tokyo'));
+    // The name stands in large print with the city under it, in one link.
+    expect(screen.getByText('Tokyo')).toBeTruthy();
+    fireEvent.press(screen.getByText('Shibuya Crossing'));
 
     expect(pushMock).toHaveBeenCalledWith('/place/place-abc');
     expect(pushMock).not.toHaveBeenCalledWith(expect.stringContaining('undefined'));
@@ -180,10 +181,8 @@ describe('WatchItemOverlay navigation', () => {
 
     // The label-only chip is rendered as a non-interactive View, so pressing
     // its text should not invoke router.push.
-    const chipText = screen.queryByText('Kuta Beach · Denpasar');
-    if (chipText) {
-      try { fireEvent.press(chipText); } catch { /* non-interactive — expected */ }
-    }
+    try { fireEvent.press(screen.getByText('Kuta Beach')); } catch { /* non-interactive — expected */ }
+    expect(screen.queryByRole('link', { name: 'Go to Kuta Beach' })).toBeNull();
     // router.push must never fire — including with /place/undefined.
     expect(pushMock).not.toHaveBeenCalled();
   });

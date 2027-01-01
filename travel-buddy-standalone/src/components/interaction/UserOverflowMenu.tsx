@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
-import { View, Text, Pressable, StyleSheet, Platform } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
-import { MoreVertical } from 'lucide-react-native';
+import { Pressable, StyleSheet, Platform } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
+import { Ban, Flag, MoreVertical, ShieldCheck, ShieldMinus, Volume2, VolumeX } from 'lucide-react-native';
 import { useBlockUser } from '../../hooks/useBlockUser.ts';
 import { useMuteUser } from '../../hooks/useMuteUser.ts';
 import { useRestrictUser } from '../../hooks/useRestrictUser.ts';
@@ -15,7 +15,9 @@ import { ReportUserSheet } from './ReportUserSheet.tsx';
 import { ROW_HANDOFF_MS, useMenuFocusScope } from './MenuFocusScope.tsx';
 import { announceResult, holdAnnouncements, holdForWindowReturn, SPEAK_AFTER_FOCUS_MS } from './menuAnnouncements.ts';
 import type { ReportReason } from '../../services/reports.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
+import { color } from '../../theme/tokens.ts';
+import { SheetEnd, SheetHandle, SheetHeader, SheetRow, sheetLook } from '../ui/SheetParts.tsx';
 
 const focusReturn = { onSchedule: holdForWindowReturn };
 
@@ -30,6 +32,8 @@ export interface UserOverflowMenuProps {
   onReportSuccess?: (userId: string) => void;
   iconColor?: string;
   iconSize?: number;
+  /** On a card with room for it: 44 by 44, also in a browser, where the slop around a button counts for nothing. */
+  roomy?: boolean;
 }
 
 /** Longer than any sheet takes to close. */
@@ -56,6 +60,7 @@ function UserMenuForTarget({
   onReportSuccess,
   iconColor,
   iconSize = 20,
+  roomy = false,
 }: UserOverflowMenuProps) {
   const { blockedIds } = useBlockedIds();
   const isAlreadyBlocked = blockedIds.has(userId);
@@ -169,7 +174,8 @@ function UserMenuForTarget({
 
   const busy = blocking || muting || restricting || reporting;
   async function confirm(what: string, request: () => Promise<boolean>, close: () => void, success: () => void) {
-    if (inFlight.current) return;
+    // Somebody else has signed in: a press on what was open before sends nothing in their name.
+    if (inFlight.current || currentViewer() !== viewer) return;
     inFlight.current = true;
     setConfirmationFailed(false);
     try {
@@ -222,40 +228,24 @@ function UserMenuForTarget({
         accessibilityRole="button"
         accessibilityLabel={`More options for ${displayName.trim() || 'this traveler'}`}
         disabled={busy}
-        accessibilityState={{ expanded: menuOpen, busy, disabled: busy }}
+        accessibilityState={{ expanded: menuOpen, busy, disabled: busy }} {...webState({ expanded: menuOpen, busy })}
         onPress={openMenu}
-        hitSlop={8}
-        style={styles.trigger}
+        hitSlop={roomy ? 0 : 8}
+        style={[styles.trigger, roomy && styles.roomy]}
       >
         <MoreVertical size={iconSize} color={iconColor ?? color.mute} />
       </Pressable>
 
       <Modal onDismiss={finishDismiss} onShow={() => holdAnnouncements()} visible={menuOpen} transparent animationType="fade" onRequestClose={() => cancel(setMenuOpen)}>
-        <Pressable accessible={false} style={styles.backdrop} onPress={() => cancel(setMenuOpen)}>
-          <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={() => cancel(setMenuOpen)} style={styles.menu} onPress={(e) => e.stopPropagation()}>
-            <Text accessibilityRole="header" style={styles.menuTitle} numberOfLines={1}>{displayName}</Text>
-
-            <Pressable accessibilityRole="button" accessibilityLabel={isMuted ? 'Unmute' : 'Mute'} style={styles.menuItem} onPress={() => selectAction(() => setMuteOpen(true))}>
-              <Text style={styles.menuItemText}>{isMuted ? '🔊 Unmute' : '🔇 Mute'}</Text>
-            </Pressable>
-
-            <Pressable accessibilityRole="button" accessibilityLabel={isRestricted ? 'Unrestrict' : 'Restrict'} style={styles.menuItem} onPress={() => selectAction(() => setRestrictOpen(true))}>
-              <Text style={styles.menuItemText}>{isRestricted ? '✅ Unrestrict' : '⚠️ Restrict'}</Text>
-            </Pressable>
-
-            <Pressable accessibilityRole="button" accessibilityLabel="Report" style={styles.menuItem} onPress={() => selectAction(() => setReportOpen(true))}>
-              <Text style={styles.menuItemText}>🚩 Report</Text>
-            </Pressable>
-
-            <View style={styles.separator} />
-
-            <Pressable accessibilityRole="button" accessibilityLabel="Block" style={styles.menuItem} onPress={() => selectAction(() => setBlockOpen(true))}>
-              <Text style={[styles.menuItemText, styles.destructive]}>🚫 Block</Text>
-            </Pressable>
-
-            <Pressable accessibilityRole="button" style={[styles.menuItem, styles.cancelItem]} onPress={() => cancel(setMenuOpen)}>
-              <Text style={styles.menuItemText}>Cancel</Text>
-            </Pressable>
+        <Pressable accessible={false} tabIndex={-1} style={sheetLook.scrimAround} onPress={() => cancel(setMenuOpen)}>
+          <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={() => cancel(setMenuOpen)} style={sheetLook.page} onPress={(e) => e.stopPropagation()}>
+            <SheetHandle />
+            <SheetHeader title={displayName} titleLines={2} onClose={() => cancel(setMenuOpen)} closeLabel="Cancel" />
+            <SheetRow icon={isMuted ? Volume2 : VolumeX} label={isMuted ? 'Unmute' : 'Mute'} onPress={() => selectAction(() => setMuteOpen(true))} />
+            <SheetRow icon={isRestricted ? ShieldCheck : ShieldMinus} label={isRestricted ? 'Unrestrict' : 'Restrict'} onPress={() => selectAction(() => setRestrictOpen(true))} />
+            <SheetRow icon={Flag} label="Report" onPress={() => selectAction(() => setReportOpen(true))} />
+            <SheetRow danger icon={Ban} label="Block" onPress={() => selectAction(() => setBlockOpen(true))} />
+            <SheetEnd />
           </Pressable>
         </Pressable>
       </Modal>
@@ -307,45 +297,5 @@ const styles = StyleSheet.create({
     padding: 4,
     minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center',
   },
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-    justifyContent: 'flex-end',
-  },
-  menu: {
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    padding: space.lg,
-    gap: space.xs,
-  },
-  menuTitle: {
-    ...t.heading,
-    fontSize: 15,
-    color: color.mute,
-    textAlign: 'center',
-    paddingBottom: space.sm,
-  },
-  menuItem: {
-    minHeight: 48, justifyContent: 'center',
-    padding: space.md,
-    borderRadius: radius.md,
-  },
-  menuItemText: {
-    fontSize: 15,
-    color: color.ink,
-  },
-  destructive: {
-    color: '#DC2626',
-  },
-  cancelItem: {
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    marginTop: space.sm,
-  },
-  separator: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: color.haze,
-    marginVertical: space.xs,
-  },
+  roomy: { width: 44, height: 44 },
 });

@@ -9,7 +9,7 @@
  *
  *   1. The bottom content (place block, creator row, caption) is a LATER
  *      sibling of the absolutely positioned rail and carries a full-width
- *      0.81 backing (§31.12). Siblings paint in tree order on web and on
+ *      shade (§31.12: 0.81 then, GEM_SHADE of WordsShade.tsx now). Siblings paint in tree order on web and on
  *      native, so the block was drawn over the rail's lower half: Stamp,
  *      Save, Share and ⋯ read dark grey on black and a tap on them landed on
  *      the block. The tap half predates the backing; the dimming did not.
@@ -73,6 +73,7 @@ jest.mock('../../PlaceQuickActions.tsx', () => ({
 // ── Imports (after mocks) ─────────────────────────────────────────────────────
 
 import { GemsItemOverlay } from '../GemsItemOverlay.tsx';
+import { GEM_SHADE } from '../WordsShade.tsx';
 import type { GemsFeedItem } from '../../../hooks/useGemsFeed.ts';
 import { NAV_BAR_FILLER_HEIGHT } from '../../../hooks/useNavBarCollapse.ts';
 import {
@@ -140,9 +141,16 @@ describe('GemsItemOverlay — the rail is drawn above the place block', () => {
     expect(rs.position).toBe('absolute');
     expect(typeof rs.zIndex).toBe('number');
     expect(rs.zIndex as number).toBeGreaterThan((bs.zIndex as number | undefined) ?? 0);
-    // The bottom content keeps its measured backing (the fix is a layer, not a colour).
-    expect(bs.backgroundColor).toBe('rgba(0,0,0,0.81)');
-    expect(rs.backgroundColor).toBe('rgba(0,0,0,0.89)');
+    // The bottom content keeps its measured backing (the fix is a layer, not a colour): the shade behind it reaches from
+    // edge to edge and down to the bottom, and from the first line on it is never thinner than its measured colour.
+    const shade = within(bottom).getByTestId('words-shade');
+    expect(StyleSheet.flatten(shade.props.style)).toMatchObject({ position: 'absolute', left: 0, right: 0, bottom: 0 });
+    expect(shade.props.colors.slice(-2)).toEqual([...GEM_SHADE]);
+    // The rail draws no box. Each control stands on its own measured glass.
+    expect(rs.backgroundColor).toBeUndefined();
+    for (const label of ['Comment', 'Save', 'Share', 'More options']) {
+      expect(StyleSheet.flatten(within(rail).getByLabelText(label).props.style).backgroundColor).toBe('rgba(20,20,22,0.62)');
+    }
   });
 
   it('every rail control is inside the rail, none inside the bottom content', async () => {

@@ -35,7 +35,7 @@ import { Text, StyleSheet, Alert, type TextStyle, type StyleProp } from 'react-n
 import { router, type Href } from 'expo-router';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
 import { closeThenRun } from '../lib/deferredNavigate.ts';
-import { color } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
 import { navigateToProfile } from '../lib/navigateToProfile.ts';
 import { TagPreviewSheet, type PreviewEntityType } from './TagPreviewSheet.tsx';
 import { removeSelfTag } from '../services/tagging.ts';
@@ -302,6 +302,6 @@ export function RichText({
 }
 
 const _s = StyleSheet.create({
-  mention: { color: color.signal, fontWeight: '600' },
-  hashtag: { color: color.deep,   fontWeight: '600' },
+  mention: { color: brand.strong, fontWeight: '700' },
+  hashtag: { color: brand.strong, fontWeight: '700' },
 });

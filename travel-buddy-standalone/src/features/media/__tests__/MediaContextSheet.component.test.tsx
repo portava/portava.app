@@ -205,7 +205,7 @@ describe('MediaTimelineScreen (§4 Media Timeline / Time Rail)', () => {
     await render(<MediaTimelineScreen placeId={PLACE} label="An Thuong" onOpenMedia={onOpenMedia} />);
     await waitFor(() => expect(screen.getByTestId('media-timeline-screen')).toBeTruthy());
     expect(mockTimeline).toHaveBeenCalledWith(expect.objectContaining({ placeId: PLACE }));
-    expect(screen.getByText('An Thuong · over time')).toBeTruthy();
+    expect(screen.getByLabelText('An Thuong · over time')).toBeTruthy();
     expect(screen.getByText('Earlier perspectives')).toBeTruthy();
     await fireEvent.press(screen.getAllByLabelText('Perspective')[0]!);
     expect(onOpenMedia).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1' }));

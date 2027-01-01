@@ -41,8 +41,9 @@
  */
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { MapPin, Plane } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { Plane } from 'lucide-react-native';
+import { brand } from '../../theme/brand.ts';
+import { lay, Notice } from './layoverKit.tsx';
 import { fmtDur } from './layoverFormat.ts';
 import { bundleFreshness, describeCachedPhrases, describeCrewMeetingPointCapability } from './layoverReturnFacts.ts';
 import type { CachedLayoverPlan } from '../../lib/layoverPlanCache.ts';
@@ -75,9 +76,9 @@ const REFUSAL_COPY: Record<LocalReplanRefusal, string> = {
   bundle_stale:
     'This answer is older than it is meant to be relied on, so nothing new can be worked out from it offline.',
   schedule_changed_since_certification:
-    'Your flight times changed after this was certified, so it is about a different flight.',
+    'Your flight times changed after this was confirmed, so it does not fit your flight any more.',
   already_past_hard_return:
-    'The certified return time has passed. Head back to the airport now.',
+    'The confirmed return time has passed. Head back to the airport now.',
 };
 
 function km(metres: number): string {
@@ -93,22 +94,26 @@ export function LayoverOfflinePlanCard({ plan, replan, nowMs }: Props) {
   // The same three standings `describeDeadline` uses, and the same words: an
   // unparseable instant is UNKNOWN age, which is not the same as fresh.
   const staleness = !freshness.known
-    ? 'Last certified — age unknown. Re-check before you rely on it.'
+    ? 'Last confirmed, but we do not know when. Check again before you rely on it.'
     : freshness.stale
-      ? `Last certified ${freshness.ageMinutes} min ago — this plan may be out of date.`
+      ? `Last confirmed ${freshness.ageMinutes} min ago. This plan may be out of date.`
       : null;
 
   return (
     <View style={styles.card} testID="layover-cached-plan">
-      <Text style={styles.label}>Your last certified plan</Text>
+      <Text accessibilityRole="header" style={styles.label}>Your last confirmed plan</Text>
+
+      {staleness && (
+        <Notice alarm testID="layover-cached-plan-staleness">{staleness}</Notice>
+      )}
 
       {/* L151 — the airport half. The one place the traveller has to be back at,
           kept through the network dying. */}
       <View style={styles.airportRow} testID="layover-cached-plan-airport">
-        <Plane size={14} color={color.mute} />
+        <Plane size={24} strokeWidth={2.2} color={brand.ink} style={lay.noticeIcon} />
         <Text style={styles.airportText}>
           {plan.airport.iataCode}
-          {plan.airport.name ? ` — ${plan.airport.name}` : ''}
+          {plan.airport.name ? `, ${plan.airport.name}` : ''}
           {plan.airport.city ? `, ${plan.airport.city}` : ''}
         </Text>
       </View>
@@ -118,8 +123,8 @@ export function LayoverOfflinePlanCard({ plan, replan, nowMs }: Props) {
       {plan.stops.length > 0 ? (
         plan.stops.map((s, i) => (
           <View key={`${s.title}-${i}`} style={styles.stopRow} testID="layover-cached-plan-stop">
-            <MapPin size={13} color={color.mute} />
-            <Text style={styles.stopText}>
+            <Text style={styles.number}>{i + 1}</Text>
+            <Text style={styles.stop}>
               {s.title} · {fmtDur(s.durationMin)}
               {s.travelMin > 0 ? ` · ${fmtDur(s.travelMin)} to get there` : ''}
               {s.insideAirport ? ' · inside the airport' : ''}
@@ -128,7 +133,7 @@ export function LayoverOfflinePlanCard({ plan, replan, nowMs }: Props) {
         ))
       ) : (
         <Text style={styles.stopText} testID="layover-cached-plan-empty">
-          No stops were on this plan when it was last certified.
+          No stops were on this plan when it was last confirmed.
         </Text>
       )}
 
@@ -136,12 +141,12 @@ export function LayoverOfflinePlanCard({ plan, replan, nowMs }: Props) {
       {plan.routedMap || plan.abortReturnRoute ? <LayoverRoutedMapPanel data={plan.routedMap ?? null} selectedRecommendationIds={plan.routedMap?.cards.map(c => c.id)} timezone={plan.airport.timezone} nowMs={nowMs} offline abortRoute={plan.abortReturnRoute} /> : plan.envelope && (
         <View style={styles.envelopeBox} testID="layover-cached-plan-envelope">
           <Text style={styles.envelopeText}>
-            Beyond about {km(plan.envelope.radiusMetres)} from this airport, nothing fitted the{' '}
-            {fmtDur(plan.envelope.usableMinutes)} window at any speed.
+            Beyond about {km(plan.envelope.radiusMetres)} from this airport, nothing fitted into{' '}
+            {fmtDur(plan.envelope.usableMinutes)} at any speed.
           </Text>
           <Text style={styles.envelopeText}>
-            Planning ran to about {km(plan.envelope.plannedRadiusMetres)}. Being inside that is not
-            a promise anything fits — no route was ever measured.
+            We planned up to about {km(plan.envelope.plannedRadiusMetres)}. Being inside that is no
+            promise that anything fits. No route was ever measured.
           </Text>
         </View>
       )}
@@ -161,11 +166,11 @@ export function LayoverOfflinePlanCard({ plan, replan, nowMs }: Props) {
           return <Text style={styles.stopText} testID="layover-cached-plan-phrases-none">{phrases.sentence}</Text>;
         }
         return (
-          <View testID="layover-cached-plan-phrases">
+          <View testID="layover-cached-plan-phrases" style={styles.phrases}>
             {phrases.set.languageOptions?.length ? <LayoverPhraseOptions set={phrases.set} /> : <Text style={styles.stopText}>Phrases in {phrases.set.languageName}</Text>}
             {(phrases.set.languageOptions?.length ? [] : phrases.set.phrases).map((p) => (
               <View key={p.key} testID={`layover-cached-plan-phrase-${p.key}`}>
-                <Text style={styles.stopText}>{p.local}</Text>
+                <Text style={styles.local}>{p.local}</Text>
                 <Text style={styles.envelopeText}>{p.english}</Text>
               </View>
             ))}
@@ -180,11 +185,11 @@ export function LayoverOfflinePlanCard({ plan, replan, nowMs }: Props) {
       {replan && (
         replan.allowed && replan.conservativeUsableMinutes != null ? (
           <Text style={styles.replan} testID="layover-cached-plan-replan">
-            Working offline, assume no more than {fmtDur(replan.conservativeUsableMinutes)} of
-            usable time — the certified window less how old this answer is.
+            While you are offline, count on no more than {fmtDur(replan.conservativeUsableMinutes)} outside
+            the airport. That is the confirmed time less the age of this answer.
           </Text>
         ) : (
-          <View testID="layover-cached-plan-replan-refused">
+          <View testID="layover-cached-plan-replan-refused" style={styles.refusals}>
             {replan.refusals.map((r) => (
               <Text key={r} style={styles.replanRefused}>
                 {REFUSAL_COPY[r] ?? r}
@@ -194,27 +199,26 @@ export function LayoverOfflinePlanCard({ plan, replan, nowMs }: Props) {
         )
       )}
 
-      {staleness && (
-        <Text style={styles.staleness} testID="layover-cached-plan-staleness">
-          {staleness}
-        </Text>
-      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card:        { marginTop: space.sm, alignSelf: 'stretch', backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: 4 },
-  label:       { ...t.stamp, color: color.mute, textTransform: 'uppercase' },
-  airportRow:  { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  airportText: { ...t.small, color: color.ink, fontWeight: '700' },
-  stopRow:     { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  stopText:    { ...t.small, color: color.mute, flexShrink: 1 },
-  envelopeBox: { borderTopWidth: 1, borderTopColor: color.haze, marginTop: 4, paddingTop: 4, gap: 2 },
-  envelopeText:{ ...t.small, color: color.mute },
-  staleness:   { ...t.small, color: color.warn, fontWeight: '700', marginTop: 4 },
-  replan:      { ...t.small, color: color.ink, marginTop: 4 },
-  replanRefused:{ ...t.small, color: color.mute, marginTop: 4 },
+  card:        { ...lay.panel, alignSelf: 'stretch', gap: 14 },
+  label:       { ...lay.title, flex: undefined },
+  airportRow:  { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  airportText: { ...lay.lead, flex: 1 },
+  stopRow:     { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  number:      { ...lay.lead, width: 24, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  stop:        { ...lay.lead, flex: 1 },
+  stopText:    { ...lay.body, flexShrink: 1 },
+  envelopeBox: { ...lay.inset, gap: 7 },
+  envelopeText:lay.quiet,
+  phrases:     { gap: 12 },
+  local:       { ...lay.title, flex: undefined },
+  replan:      lay.lead,
+  refusals:    { gap: 6 },
+  replanRefused: lay.lead,
 });
 
 import { LayoverRoutedMapPanel } from './LayoverRoutedMapPanel.tsx';

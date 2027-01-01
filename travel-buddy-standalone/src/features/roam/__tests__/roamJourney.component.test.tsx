@@ -1,14 +1,15 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { AppState } from "react-native";
-import { AssistancePanel } from "../AssistedOffers.tsx";
+import { AccessibilityInfo, AppState } from "react-native";
+import { AssistancePanel, HostAssistance } from "../AssistedOffers.tsx";
 import { DeadlineButton } from "../../sharedMoments/RoamOutingsPanel.tsx";
 import LivePlans from "../../../../app/roam/live-plans.tsx";
 import OutingDetail from "../../../../app/roam/outing/[id].tsx";
 import { captureMessagingOwnerRequest } from "../../../services/messagingOwnerRequest.ts";
+import { captureObservedOwnerSnapshot } from "../../../services/observedOwnerSnapshot.ts";
 import Recap from "../../../../app/roam/recap/[id].tsx";
 import NamedOffer from "../../../../app/roam/offer/[token].tsx";
-import { VenueChoice, CohostInvitations } from "../PublicHosting.tsx";
+import { VenueChoice, CohostInvitations, InviteCohost } from "../PublicHosting.tsx";
 import { WithdrawableRoam } from "../WithdrawableRoam.tsx";
 import { pendingRoamOutings, pendingSubmissions } from "../../../services/roamRecovery.ts";
 import { fetchOwnedApi } from "../../../services/ownedApiRequest.ts";
@@ -17,12 +18,13 @@ import { router } from "expo-router";
 import { TripRoamPanel } from "../../trips/TripRoamPanel.tsx";
 import { getTripInvitableUsers } from "../../../services/friends.ts";
 import {
-  actOnOuting,
+  actOnOuting, attachRoamMedia,
   openOutingDetail,
   assistance,
   readRoamRecap,
   groupRecap,
   ownedRoamSources,
+  RoamRefusal,
   findRoamVenues,
   updateCohost,
   cohostInvites,
@@ -40,9 +42,17 @@ import {
   dispatchTripRoam,
 } from "../../../services/roamOutings.ts";
 import { dayTime } from "../../../lib/dateTime/dayTime.ts";
+let mockRecovery: { onAnswer?: () => void } = {};
 jest.mock("../InterruptedRoamActions.tsx", () => ({
   ...jest.requireActual("../InterruptedRoamActions.tsx"),
-  InterruptedRoamActions: () => null,
+  InterruptedRoamActions: (props: { onAnswer?: () => void }) => { mockRecovery = props; return null; },
+}));
+// The same parts around the search of Live Plans. livePlansOpenRequests.component.test.tsx reads the real ones.
+jest.mock("../OpenRequestPlaces.tsx", () => ({
+  ...jest.requireActual("../OpenRequestPlaces.tsx"),
+  useOpenRequests: () => null,
+  OpenRequestsAt: () => null,
+  AroundSearch: (props: { children: React.ReactNode }) => props.children,
 }));
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
@@ -63,6 +73,10 @@ jest.mock("../../../services/messagingOwnerRequest.ts", () => ({
   ...jest.requireActual("../../../services/messagingOwnerRequest.ts"),
   captureMessagingOwnerRequest: jest.fn(jest.requireActual("../../../services/messagingOwnerRequest.ts").captureMessagingOwnerRequest),
 }));
+jest.mock("../../../services/observedOwnerSnapshot.ts", () => ({
+  ...jest.requireActual("../../../services/observedOwnerSnapshot.ts"),
+  captureObservedOwnerSnapshot: jest.fn(),
+}));
 jest.mock("../../../services/roamRecovery.ts", () => ({
   ...jest.requireActual("../../../services/roamRecovery.ts"),
   pendingRoamOutings: jest.fn(),
@@ -78,7 +92,7 @@ jest.mock("../../../services/friends.ts", () => ({
 }));
 jest.mock("../../../services/roamOutings.ts", () => ({
   ...jest.requireActual("../../../services/roamOutings.ts"),
-  actOnOuting: jest.fn(),
+  actOnOuting: jest.fn(), attachRoamMedia: jest.fn(),
   openOutingDetail: jest.fn(),
   assistance: jest.fn(),
   readRoamRecap: jest.fn(),
@@ -121,6 +135,8 @@ beforeEach(() => {
   jest
     .spyOn(AppState, "addEventListener")
     .mockReturnValue({ remove: jest.fn() });
+  // The pages' pictures and headlines ask for the motion setting, whose answer the reset above took away too.
+  jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
   jest.mocked(cohostInvites).mockResolvedValue({ invites: [] });
 });
 it("selects a canonical venue by name and clears its ID when edited", async () => {
@@ -153,6 +169,9 @@ it("accepts only the displayed cohost invitation and meeting revision", async ()
   const changed = jest.fn(async () => {});
   await render(<CohostInvitations changed={changed} revision={1} />);
   expect(updateCohost).not.toHaveBeenCalled();
+  // The handle in it is that of the person who is asked (roam_host_invites, 4248), so it names nobody who asks.
+  expect(screen.getByText(/^The host of the outing at Arch asks you to host it together\./)).toBeTruthy();
+  expect(screen.queryByText(/@alex/)).toBeNull();
   await tap("Host it together");
   expect(updateCohost).toHaveBeenCalledWith("outing", {
     id: "invite",
@@ -160,6 +179,62 @@ it("accepts only the displayed cohost invitation and meeting revision", async ()
     action: "accept",
   });
   expect(changed).toHaveBeenCalledTimes(1);
+});
+describe("an answer about hosting together that did not come", () => {
+  const invite = { id: "invite", outing: "outing", checkpoint: 4, meeting: "Arch", handle: "alex", mine: true };
+  const offline = () => Promise.reject(new TypeError("Failed to fetch"));
+  const unknown = /^We could not confirm this\./;
+
+  it("is not told as nothing changed, and a list that cannot be read is not told as a refusal", async () => {
+    jest.mocked(cohostInvites).mockResolvedValue({ invites: [invite] });
+    jest.mocked(updateCohost).mockImplementationOnce(offline).mockResolvedValue({ state: "accepted" });
+    await render(<CohostInvitations changed={offline} revision={1} />);
+    await tap("Host it together");
+    expect(screen.getByText(unknown)).toBeTruthy();
+    expect(screen.queryByText(/Nothing was changed/)).toBeNull();
+    await tap("Host it together");
+    expect(screen.getByText("This was recorded. Refresh your outings to see how they stand.")).toBeTruthy();
+  });
+
+  it("does not say whether the person or the outing was the reason when the server only says not found", async () => {
+    jest.mocked(updateCohost).mockRejectedValueOnce(Object.assign(new RoamRefusal("no"), { status: 404 }));
+    await render(<InviteCohost row={{ id: "outing", checkpoint: 4 } as never} changed={async () => {}} />);
+    await edit("Cohost handle", "@nobody");
+    await tap("Invite cohost");
+    expect(screen.getByText("The invitation was not sent. Check the handle and refresh your outings. This person may not be open to it, or the outing may be over.")).toBeTruthy();
+  });
+
+  it("names the outing on what a host can press, where several outings stand on one page", async () => {
+    const at = "2040-06-01T10:00:00Z", row = { id: "outing", checkpoint: 4, meeting: "Arch", startsAt: at } as never, name = `Arch, ${dayTime(at)}`;
+    jest.mocked(assistance).mockResolvedValueOnce({ grants: [{ id: "g", lane: "early", releaseAt: at, cutoff: at, released: false }] });
+    await render(<><InviteCohost row={row} changed={async () => {}} /><HostAssistance row={row} /></>);
+    expect(screen.getByLabelText(`Cohost handle, ${name}`)).toBeTruthy();
+    expect(screen.getByRole("button", { name: `Invite cohost, ${name}` })).toBeTruthy();
+    await tap("Manage backup and last-call offers");
+    for (const label of ["Stop early backup", "See the parties that applied", "Set the times for last-call offers"])
+      expect(screen.getByRole("button", { name: `${label}, ${name}` })).toBeTruthy();
+  });
+
+  it("is not told as an invitation that was not sent", async () => {
+    jest.mocked(updateCohost).mockImplementationOnce(offline).mockResolvedValue({ state: "invited" });
+    await render(<InviteCohost row={{ id: "outing", checkpoint: 4 } as never} changed={offline} />);
+    await edit("Cohost handle", "@alex");
+    await tap("Invite cohost");
+    expect(screen.getByText(unknown)).toBeTruthy();
+    expect(screen.queryByText(/was not sent/)).toBeNull();
+    await tap("Invite cohost");
+    expect(screen.getByText("Invitation sent.")).toBeTruthy();
+  });
+});
+it("tells a host who has answered the early parties that this is done, not that it can still be done", async () => {
+  const grant = { id: "g", lane: "early" as const, releaseAt: "2040-06-01T10:00:00Z", cutoff: "2040-06-01T11:00:00Z", released: false };
+  jest.mocked(assistance).mockResolvedValueOnce({ grants: [grant] }).mockResolvedValueOnce({ grants: [{ ...grant, released: true }] });
+  await render(<HostAssistance row={{ id: "outing", checkpoint: 1 } as never} />);
+  await tap("Manage backup and last-call offers");
+  expect(screen.getByText(`Early backup: you can approve applications from ${dayTime(grant.releaseAt)}. Check-in ends ${dayTime(grant.cutoff)}.`)).toBeTruthy();
+  await tap("Manage backup and last-call offers");
+  expect(screen.getByText(`Early backup: you have answered the parties that applied. Check-in ends ${dayTime(grant.cutoff)}.`)).toBeTruthy();
+  expect(screen.queryByText("See the parties that applied")).toBeNull();
 });
 it("rechecks a Direct match before opening a withdrawn source", async () => {
   const row = {
@@ -173,7 +248,7 @@ it("rechecks a Direct match before opening a withdrawn source", async () => {
     .mockResolvedValueOnce({ direct: [row], related: [] })
     .mockResolvedValueOnce({ direct: [], related: [] });
   await render(<RoamMediaMatches city="City" query="entrance" />);
-  expect(await screen.findByText("Direct media matches")).toBeTruthy();
+  expect(await screen.findByText("Photos and videos that match")).toBeTruthy();
   await tap("Museum chapter");
   expect(router.push).not.toHaveBeenCalled();
   expect(screen.queryByText("Museum chapter")).toBeNull();
@@ -195,11 +270,96 @@ it.each([false, true])("requires an explicit review before an upcoming action (w
   expect(openUpcomingPlans).toHaveBeenCalledWith("Lisbon", 2, undefined);
   expect(openLivePlans).not.toHaveBeenCalled();
   expect(actOnOuting).not.toHaveBeenCalled();
-  expect(screen.getByText(/Starts .*places available/)).toBeTruthy();
+  expect(screen.getByLabelText(/^Starts .*Jun 1, 2040/)).toBeTruthy();
+  expect(screen.getByText(/ places? available/)).toBeTruthy();
+  // The server has not started it, and until then a recap can hold nothing.
+  expect(screen.queryByText("Open outing recap")).toBeNull();
+  expect(screen.getByRole("button", { name: `View outing details, Walk, Park, ${dayTime(card.startsAt)}` })).toBeTruthy();
   await tap(waitlist ? "Join waitlist for 2" : "Request 2 places");
   expect(actOnOuting).toHaveBeenCalledWith(card, {
     action: waitlist ? "waitlist" : "request", party: 2, card: card.card,
   });
+});
+
+it("tells whether the ranking switch is on, and never lists outings that were not read as none", async () => {
+  jest.mocked(openLivePlans).mockResolvedValueOnce({ cards: [] });
+  jest.mocked(myLivePlans).mockResolvedValue({ outings: [] });
+  await render(<LivePlans />);
+  const prefer = () => screen.getByRole("switch", { name: "Prefer available outings" });
+  expect(prefer()).not.toBeChecked();
+  expect(screen.getByRole("button", { name: "Show outings happening now" })).toBeDisabled();
+  expect(screen.getByText("Refresh to see the Live Plans you joined or host.")).toBeTruthy();
+  await tap("Prefer available outings");
+  expect(prefer()).toBeChecked();
+  await edit("City", "Lisbon");
+  await tap("Show outings happening now");
+  expect(openLivePlans).toHaveBeenLastCalledWith("Lisbon", 1, undefined, true);
+  expect(screen.queryByText("None right now. Live Plans you join or host appear here.")).toBeNull();
+  await tap("Refresh my outings");
+  expect(screen.getByText("None right now. Live Plans you join or host appear here.")).toBeTruthy();
+});
+
+it("says what the host allows when others sort by free places, and allows it only when asked", async () => {
+  jest.mocked(ownedRoamSources).mockResolvedValue({ sources: [{ id: "post", place: "Park", venue: "v", title: "Morning walk", assets: [] }] });
+  await render(<LivePlans />);
+  await tap("Publish a Live Plan");
+  const allow = () => screen.getByRole("switch", { name: "Allow sorting by free places" });
+  expect(allow()).not.toBeChecked();
+  expect(screen.getByText("Travelers who prefer available outings may then see yours lower down, or not at all, while others are already asking for its free places.")).toBeTruthy();
+  await tap("Allow sorting by free places");
+  expect(allow()).toBeChecked();
+  expect(screen.getByRole("switch", { name: "Allow public contributions" })).not.toBeChecked();
+});
+
+it("says what could not be loaded, and keeps the answer to a request when only the list behind it cannot be read", async () => {
+  const card = { id: "one", card: "one", activity: "Walk", place: "Park", meeting: "Arch", checkpoint: 2, party: 1, remaining: 4,
+    meetUntil: "2040-06-01T10:00:00Z", requestUntil: "2040-06-01T09:59:00Z" };
+  jest.mocked(openLivePlans).mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce({ cards: [card] });
+  jest.mocked(myLivePlans).mockRejectedValue(new TypeError("Failed to fetch"));
+  jest.mocked(actOnOuting).mockResolvedValue({ outcome: "pending", party: 1 });
+  await render(<LivePlans />);
+  await edit("City", "Lisbon");
+  await tap("Show outings happening now");
+  expect(screen.getByText("The outings could not be loaded. Check your connection and try again.")).toBeTruthy();
+  await tap("Show outings happening now");
+  await tap("Request 1 place");
+  expect(screen.getByText("The host received the party request.")).toBeTruthy();
+  expect(screen.getByText("Refresh to see the Live Plans you joined or host.")).toBeTruthy();
+  await tap("Refresh my outings");
+  expect(screen.getByText("Your outings could not be loaded. Check your connection and try again.")).toBeTruthy();
+});
+
+it.each([[409, true], [401, false]])("after a refusal (%s) my outings are read again and stay, unless the sign-in is gone", async (status, stay) => {
+  const mine = { id: "own", meeting: "Harbor", startsAt: "2040-06-01T10:00:00Z", endsAt: "2040-06-01T12:00:00Z", published: true, started: false, allowLate: true,
+    waitlistEnabled: true, approvers: [], checkpoint: 2, capacity: 8, remaining: 3, active: true, open: true, canRequest: false, requestUntil: "2040-06-01T09:00:00Z",
+    decisionUntil: "2040-06-01T09:30:00Z", meetUntil: "2040-06-01T10:20:00Z", host: true, hostId: "me", cohosts: [], holdSeconds: 900, reconfirmSeconds: 1800,
+    myRole: "host" as const, mine: null, queue: [] };
+  jest.mocked(myLivePlans).mockResolvedValueOnce({ outings: [mine] }).mockResolvedValue({ outings: [{ ...mine, remaining: 1 }] });
+  jest.mocked(actOnOuting).mockRejectedValue(Object.assign(new RoamRefusal("The answer is no."), { status }));
+  await render(<LivePlans />);
+  await tap("Refresh my outings");
+  await tap("Pause admissions");
+  expect(screen.getByText("The answer is no.")).toBeTruthy();
+  expect(!!screen.queryByText("1 of 8 guest places available")).toBe(stay);
+  expect(screen.queryByText("3 of 8 guest places available")).toBeNull();
+});
+
+it("names the outing on each of its buttons, so that two outings do not sound the same", async () => {
+  const card = { activity: "Walk", meeting: "Arch", checkpoint: 2, party: 1, remaining: 4,
+    meetUntil: "2040-06-01T10:00:00Z", requestUntil: "2040-06-01T09:59:00Z" };
+  jest.mocked(openLivePlans).mockResolvedValueOnce({ cards: [
+    { ...card, id: "one", card: "one", place: "Square" }, { ...card, id: "two", card: "two", place: "Park" },
+  ] });
+  await render(<LivePlans />);
+  await edit("City", "Lisbon");
+  await tap("Show outings happening now");
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Open outing recap, Walk, Park" })); });
+  expect(router.push).toHaveBeenLastCalledWith("/roam/recap/two");
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Open outing recap, Walk, Square" })); });
+  expect(router.push).toHaveBeenLastCalledWith("/roam/recap/one");
+  expect(screen.getByRole("button", { name: "View outing details, Walk, Square" })).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Request 1 place, Walk, Square" })); });
+  expect(actOnOuting).toHaveBeenLastCalledWith(expect.objectContaining({ id: "one" }), { action: "request", party: 1, card: "one" });
 });
 
 it("clears a public card on party edit and requires a second tap on a newly reviewed selection", async () => {
@@ -224,7 +384,7 @@ it("clears a public card on party edit and requires a second tap on a newly revi
   await edit("City", "City");
   await tap("Show outings happening now");
   await edit("Party size", "2");
-  expect(screen.queryByText("Request 1 places")).toBeNull();
+  expect(screen.queryByText("Request 1 place")).toBeNull();
   expect(actOnOuting).not.toHaveBeenCalled();
   await tap("Show outings happening now");
   await tap("View outing details");
@@ -375,7 +535,7 @@ it.each(["withdrawn", "ended", "expired", "closed"])("retains the original recei
   });
   await render(<TripRoamPanel trip="trip" viewer="me" />);
   await tap("Review Roam outings for this trip");
-  expect(screen.getByText(/Request receipt: pending/)).toBeTruthy();
+  expect(screen.getByText(new RegExp(`Your request was sent\\. It is now ${currentState}\\.`))).toBeTruthy();
   expect(screen.queryByText("Confirm my place at this meeting")).toBeNull();
   expect(screen.queryByText("Review coordinator permission")).toBeNull();
   expect(screen.queryByText("Request places for this party")).toBeNull();
@@ -423,7 +583,7 @@ describe("exclusive offer deadlines", () => {
       await edit("City","City");
       await tap("Show outings happening now");
       jest.setSystemTime(cutoff);
-      await tap("Request 1 places");
+      await tap("Request 1 place");
       expect(actOnOuting).not.toHaveBeenCalled();
       expect(screen.getByText("Requests closed")).toBeTruthy();
     });
@@ -510,7 +670,7 @@ describe("exclusive offer deadlines", () => {
     await render(<AssistancePanel />);
     await tap("Review backup and last-call offers");
     await tap("Check early backup for 2");
-    expect(screen.getByText("Apply for 2 places")).toBeTruthy();
+    expect(screen.getByRole("button", { name: `Apply for 2 places, Arch, offer ends ${dayTime(card.expires)}` })).toBeTruthy();
     jest.setSystemTime(cutoff + 1);
     await act(async () => {
       for (const [event, listener] of listen.mock.calls)
@@ -566,7 +726,7 @@ it("opens the authorized outing detail and releases its owner on exit", async ()
     open:true,active:true,startsAt:`${YEAR}-06-01T10:00:00Z`,endsAt:`${YEAR}-06-01T11:00:00Z`,
     meetUntil:`${YEAR}-06-01T10:00:00Z`} as Awaited<ReturnType<typeof openOutingDetail>>);
   const view=await render(<OutingDetail />);
-  expect(await screen.findByText("Meeting place · Arch")).toBeTruthy();
+  expect(await screen.findByText("Arch")).toBeTruthy();
   expect(openOutingDetail).toHaveBeenCalledWith("public",owner);
   expect(actOnOuting).not.toHaveBeenCalled();
   await view.unmount();
@@ -623,6 +783,9 @@ describe("Outing details lead on", () => {
     await tapWhenShown("Request places");
     expect(await screen.findByText(/before you try again|connection/i)).toBeTruthy();
     expect(await screen.findByText("Request places")).toBeTruthy();
+    // The check of the lost answer says how it went. The page does not go on saying that nobody knows.
+    await act(async () => { mockRecovery.onAnswer!(); });
+    expect(screen.queryByText(/before you try again|connection/i)).toBeNull();
   });
 
   it("can be used again when the app was away while the request was on its way", async () => {
@@ -678,7 +841,19 @@ it("offers the people the server lets into an outing, and names nobody it does n
   await tap("Review Roam outings for this trip");
   expect(getTripInvitableUsers).toHaveBeenCalledWith("trip");
   expect(screen.getAllByText(/^(Include|Remove) /).map(node=>node.props.children)).toEqual(["Include @kim"]);
-  expect(screen.getByText(/Traveler, @kim, You · 0 of 3 confirmed/)).toBeTruthy();
+  expect(screen.getByText(/Traveler, @kim, You\. 0 of 3 confirmed\./)).toBeTruthy();
+});
+
+it("calls a recap empty only once it was read",async()=>{
+  let read!: (value: Awaited<ReturnType<typeof readRoamRecap>>) => void;
+  jest.mocked(groupRecap).mockResolvedValue({items:[]});
+  jest.mocked(readRoamRecap).mockReturnValueOnce(new Promise(resolve=>{read=resolve;}));
+  await render(<Recap/>);
+  expect(screen.getByLabelText("Loading the recap")).toBeTruthy();
+  expect(screen.queryByText("No post has been shared with this recap yet.")).toBeNull();
+  await act(async()=>{read({items:[],canAttach:false,publicAllowed:false});});
+  expect(screen.getByText("No post has been shared with this recap yet.")).toBeTruthy();
+  expect(screen.queryByLabelText("Loading the recap")).toBeNull();
 });
 
 it("does not open a superseded post or keep public sharing after a recap correction",async()=>{
@@ -692,13 +867,66 @@ it("does not open a superseded post or keep public sharing after a recap correct
   ]});
   await render(<Recap/>);
   await tap("Audience: outing group");
-  await tap("Open image · group");
+  await tap("Open photo · group");
   expect(router.push).not.toHaveBeenCalled();
-  await tap("Choose my media to contribute");
-  expect(screen.queryByText("Attach image from Album to public recap")).toBeNull();
-  expect(screen.getByText("Attach image from Album to group recap")).toBeTruthy();
-  await tap("Open image · group");
+  await tap("Add my photos and videos");
+  expect(screen.queryByText("Attach photo from Album to public recap")).toBeNull();
+  expect(screen.getByText("Attach photo from Album to group recap")).toBeTruthy();
+  await tap("Open photo · group");
   expect(router.push).toHaveBeenCalledWith("/post/new");
+});
+
+describe("a recap when something beside it cannot be read", () => {
+  const item={id:"row",post:"post",asset:"asset",kind:"image",audience:"group"};
+  let here=true;
+  beforeEach(()=>{
+    here=true;
+    jest.mocked(captureObservedOwnerSnapshot).mockReturnValue({ownerId:"me",sessionId:"device",isCurrent:()=>here,invalidate:jest.fn()});
+    jest.mocked(groupRecap).mockResolvedValue({items:[]});
+    jest.mocked(readRoamRecap).mockResolvedValueOnce({items:[item],canAttach:true,publicAllowed:true});
+  });
+  const refused=(status:number)=>Object.assign(new RoamRefusal("no"),{status});
+
+  it.each([["there is no connection",()=>new TypeError("Failed to fetch")],["the server fails",()=>new Error("")]])(
+    "keeps what was read when %s, and says only what failed",async(_what,error)=>{
+    jest.mocked(ownedRoamSources).mockRejectedValueOnce(error()).mockResolvedValue({sources:[{id:"p",place:"Park",venue:"v",title:"Album",assets:[{id:"x",kind:"image"}]}]});
+    await render(<Recap/>);
+    await tap("Add my photos and videos");
+    expect(screen.getByText("Your photos and videos could not be loaded. Please try again.")).toBeTruthy();
+    expect(screen.getByText("Open photo · group")).toBeTruthy();
+    await tap("Add my photos and videos");
+    expect(screen.getByText("Attach photo from Album to group recap")).toBeTruthy();
+    expect(screen.queryByText("Your photos and videos could not be loaded. Please try again.")).toBeNull();
+    jest.mocked(readRoamRecap).mockRejectedValueOnce(error());
+    await tap("Open photo · group");
+    expect(screen.getByText("This could not be opened. Please try again.")).toBeTruthy();
+    expect(screen.getByText("Open photo · group")).toBeTruthy();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("tells the photos of one post apart",async()=>{
+    jest.mocked(ownedRoamSources).mockResolvedValue({sources:[{id:"p",place:"Park",venue:"v",title:"Album",assets:[{id:"x",kind:"image"},{id:"y",kind:"image"}]}]});
+    await render(<Recap/>);
+    await tap("Add my photos and videos");
+    await tap("Attach photo 2 of 2 from Album to group recap");
+    expect(attachRoamMedia).toHaveBeenCalledWith("public",expect.any(String),"y","group");
+  });
+
+  it.each([401,403,404])("takes the recap away when the server answers %s",async status=>{
+    jest.mocked(ownedRoamSources).mockRejectedValueOnce(refused(status));
+    await render(<Recap/>);
+    await tap("Add my photos and videos");
+    expect(screen.getByText(status===401?"Sign in again to see this recap.":"This recap is not open to you right now. Open it again to see how it stands.")).toBeTruthy();
+    expect(screen.queryByText("Open photo · group")).toBeNull();
+    expect(screen.queryByText("Add my photos and videos")).toBeNull();
+  });
+
+  it("takes the recap away when the login ended meanwhile",async()=>{
+    jest.mocked(ownedRoamSources).mockImplementationOnce(async()=>{here=false;throw new TypeError("Failed to fetch");});
+    await render(<Recap/>);
+    await tap("Add my photos and videos");
+    expect(screen.queryByText("Open photo · group")).toBeNull();
+  });
 });
 
 async function appState(value: "background" | "active") {
@@ -722,7 +950,7 @@ it("ignores a Live Plans reply delivered after leaving and returning", async () 
     meeting: "Arch", checkpoint: 2, remaining: 4,
     meetUntil: `${YEAR}-06-01T11:00:00Z`, requestUntil: `${YEAR}-06-01T10:00:00Z`,
   }] }));
-  expect(screen.queryByText("Walk · Square")).toBeNull();
+  expect(screen.queryByText(/Walk|Square|Arch/)).toBeNull();
   expect(openLivePlans).toHaveBeenCalledTimes(1);
   expect(actOnOuting).not.toHaveBeenCalled();
 });
@@ -733,9 +961,9 @@ it("retires meeting details and rejects a different outing on return", async () 
   const row = { id: "public", meeting: "Arch" } as Awaited<ReturnType<typeof openOutingDetail>>;
   jest.mocked(openOutingDetail).mockResolvedValueOnce(row).mockResolvedValueOnce({ ...row, id: "other" });
   await render(<OutingDetail />);
-  expect(await screen.findByText("Meeting place · Arch")).toBeTruthy();
+  expect(await screen.findByText("Arch")).toBeTruthy();
   await appState("background");
-  expect(screen.queryByText("Meeting place · Arch")).toBeNull();
+  expect(screen.queryByText("Arch")).toBeNull();
   expect(owner.invalidate).toHaveBeenCalledTimes(1);
   await appState("active");
   expect(openOutingDetail).toHaveBeenCalledTimes(2);
@@ -762,7 +990,7 @@ describe("Changing travelers on a Roam draft", () => {
     await tap("Review Roam outings for this trip");
     await tap("Include Sam");
   }
-  it.each(["joining_closed","party_unavailable","full","waitlist"])("keeps a %s receipt but requires a fresh proposal and fresh consent", async outcome => {
+  it.each([["joining_closed",/takes nobody else any more/],["party_unavailable",/cannot take a party of this size/],["full",/The outing is full/],["waitlist",/not enough free places for your party/]])("keeps a %s receipt but requires a fresh proposal and fresh consent", async (outcome, words) => {
     jest.mocked(tripOutingPanel).mockResolvedValue({choices:[choice],links:[]});
     await open();
     await tap("Propose for 2");
@@ -771,7 +999,7 @@ describe("Changing travelers on a Roam draft", () => {
     jest.mocked(tripOutingPanel).mockResolvedValue({choices:[choice],links:[old]});
     jest.mocked(tripPartyAction).mockResolvedValue(refused);
     await tap("Review Roam outings for this trip");
-    expect(screen.getByText(new RegExp("Request receipt: " + outcome))).toBeTruthy();
+    expect(screen.getByText(words)).toBeTruthy();
     expect(screen.queryByText("Roam recorded the party request.")).toBeNull();
     expect(screen.queryByText("Request places for this party")).toBeNull();
     jest.mocked(tripPartyAction).mockRejectedValueOnce(new Error("Reply lost"));
@@ -1058,7 +1286,7 @@ describe("A party after someone withdrew", () => {
     expect(screen.getByText(
       `Someone withdrew. Places are held until ${dayTime(until)}. Everyone in the group has to approve again before then, or the places are released.`,
     )).toBeTruthy();
-    expect(screen.getByText(/Current booking: not confirmed\./)).toBeTruthy();
+    expect(screen.getByText(/Your request was sent\. It is now not confirmed\./)).toBeTruthy();
     expect(screen.queryByText(/were released/)).toBeNull();
   });
   it("shows released places and still lets the booker close the request", async () => {
@@ -1071,7 +1299,7 @@ describe("A party after someone withdrew", () => {
   });
   it.each(["ended", "withdrawn"])("does not claim places are held once the request is %s", async currentState => {
     await open({ currentState });
-    expect(screen.getByText(/Request receipt: pending/)).toBeTruthy();
+    expect(screen.getByText(new RegExp(`Your request was sent\\. It is now ${currentState}\\.`))).toBeTruthy();
     expect(screen.queryByText(/Someone withdrew/)).toBeNull();
     expect(screen.queryByText("Withdraw this party request")).toBeNull();
   });
@@ -1204,10 +1432,16 @@ describe("Withdrawing from an outing that is no longer shown", () => {
     jest.mocked(pendingSubmissions).mockResolvedValue([]);
     jest.mocked(myRoamWithdrawals).mockResolvedValue({ items: [request] });
     jest.mocked(resolveRoamAction).mockResolvedValue({ receipt: { outcome: "checked_in" }, current: null });
-    await render(<InterruptedRoamActions />);
+    const onAnswer = jest.fn();
+    jest.mocked(resolveRoamAction).mockRejectedValueOnce(new Error("offline"));
+    await render(<InterruptedRoamActions onAnswer={onAnswer} />);
     expect(screen.getByText(`Withdraw this request · ${when}`)).toBeTruthy();
     await tap("Check interrupted request");
+    expect(screen.getByText(/^There is still no answer\./)).toBeTruthy();
+    expect(onAnswer).not.toHaveBeenCalled();
+    await tap("Check interrupted request");
     expect(screen.getByText("Your party checked in. This outing is no longer open to you.")).toBeTruthy();
+    expect(onAnswer).toHaveBeenCalledTimes(1);
   });
 });
 

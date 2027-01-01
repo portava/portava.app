@@ -6,22 +6,15 @@
  * compile errors instead of silent runtime breakage.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Alert, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
-import { ArrowLeft, Copy, Merge } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CopyCheck, Copy, MapPin, Merge } from 'lucide-react-native';
+import { AdminActions, AdminButton, AdminEmpty, AdminError, AdminLoading, AdminPage, AdminRecord, StatusWord, adminLook, inWords, useAdminWide } from '../../../src/components/admin/AdminKit';
+import { brand } from '../../../src/theme/brand';
+import { space } from '../../../src/theme/tokens';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
-import { color, space, radius, type as t } from '../../../src/theme/tokens'; import { staffErrorCopy } from '../../../src/lib/errorCopy';
+import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
+import { staffErrorCopy } from '../../../src/lib/errorCopy';
 import {
   getStampDuplicates,
   mergeCatalogEntry,
@@ -38,8 +31,36 @@ function reasonLabel(reason: StampDuplicatePair['reason']): string {
   return reason === 'coordinate_proximity' ? 'Nearby coordinates' : 'Similar names';
 }
 
+/** One of the two, under the letter that the buttons use. */
+function Entry({ letter, row }: { letter: 'A' | 'B'; row: StampDuplicateRow }) {
+  return (
+    <View style={look.entry}>
+      <Text style={look.letter}>{letter}</Text>
+      <View style={look.words}>
+        <Text style={adminLook.title} numberOfLines={2}>{row.display_name}</Text>
+        <Text style={adminLook.meta}>{inWords(String(row.stamp_type))} · {row.country_code} · {row.earn_count} earned</Text>
+        <StatusWord state={row.status} />
+        <Text style={adminLook.code} numberOfLines={1}>{row.canonical_location_key}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** Beside each other on a desk, where they are compared. */
+function Pair({ pair, busy, onMerge }: { pair: StampDuplicatePair; busy: boolean; onMerge: (pair: StampDuplicatePair, source: StampDuplicateRow, target: StampDuplicateRow) => void }) {
+  const near = pair.reason === 'coordinate_proximity', wide = useAdminWide();
+  return (
+    <AdminRecord title={<StatusWord tone="wait" icon={near ? MapPin : Copy} label={reasonLabel(pair.reason)} />}>
+      <View style={[look.pair, wide && look.beside]}><Entry letter="A" row={pair.a} /><Entry letter="B" row={pair.b} /></View>
+      <AdminActions>
+        <AdminButton tone="danger" icon={Merge} label="Merge B into A" busy={busy} onPress={() => onMerge(pair, pair.b, pair.a)} disabled={busy} />
+        <AdminButton tone="danger" icon={Merge} label="Merge A into B" busy={busy} onPress={() => onMerge(pair, pair.a, pair.b)} disabled={busy} />
+      </AdminActions>
+    </AdminRecord>
+  );
+}
+
 export default function StampDuplicatesScreen() {
-  const insets = useSafeAreaInsets();
   useRequireAdmin();
 
   const [pairs, setPairs]           = useState<StampDuplicatePair[]>([]);
@@ -79,7 +100,7 @@ export default function StampDuplicatesScreen() {
                 prev.filter((p) => p.a.id !== source.id && p.b.id !== source.id)
               );
             } else {
-              Alert.alert('Error', staffErrorCopy(res.error, 'Failed to merge entries'));
+              Alert.alert('There was a problem', staffErrorCopy(res.error, 'Failed to merge entries'));
             }
           },
         },
@@ -87,110 +108,30 @@ export default function StampDuplicatesScreen() {
     );
   }, []);
 
-  const renderEntry = (row: StampDuplicateRow) => (
-    <View style={styles.entryMeta}>
-      <Text style={styles.entryName} numberOfLines={1}>{row.display_name}</Text>
-      <Text style={styles.entrySub}>
-        {row.stamp_type} · {row.country_code} · {row.earn_count} earned · {row.status}
-      </Text>
-      <Text style={styles.entryKey} numberOfLines={1}>{row.canonical_location_key}</Text>
-    </View>
-  );
-
-  const renderPair = ({ item }: { item: StampDuplicatePair }) => {
-    const busy = busyKey === pairKey(item);
-    return (
-      <View style={styles.card}>
-        <View style={styles.reasonBadge}>
-          <Text style={styles.reasonText}>{reasonLabel(item.reason)}</Text>
-        </View>
-        {renderEntry(item.a)}
-        {renderEntry(item.b)}
-        <View style={styles.actions}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Merge B into A" accessibilityState={{ busy }}
-            style={styles.mergeBtn}
-            onPress={() => onMerge(item, item.b, item.a)}
-            disabled={busy}
-          >
-            {busy ? (
-              <ActivityIndicator size="small" color={color.onInk} />
-            ) : (
-              <>
-                <Merge size={14} color={color.onInk} strokeWidth={2} />
-                <Text style={styles.mergeText}>Merge B → A</Text>
-              </>
-            )}
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Merge A into B" accessibilityState={{ busy }}
-            style={styles.mergeBtn}
-            onPress={() => onMerge(item, item.a, item.b)}
-            disabled={busy}
-          >
-            {busy ? (
-              <ActivityIndicator size="small" color={color.onInk} />
-            ) : (
-              <>
-                <Merge size={14} color={color.onInk} strokeWidth={2} />
-                <Text style={styles.mergeText}>Merge A → B</Text>
-              </>
-            )}
-          </Pressable>
-        </View>
-      </View>
-    );
-  };
-
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/admin/stamps')} hitSlop={{ top: 14, bottom: 8, left: 11, right: 11 }} style={styles.backBtn}>
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={styles.title}>Duplicate Entries</Text>
-        <Text style={styles.count}>{pairs.length}</Text>
-      </View>
-
-      {loading ? (
-        <View style={styles.center}><ActivityIndicator color={color.ink} /></View>
-      ) : (
+    <AdminPage title="Duplicate entries" subtitle={loading || (failed && !pairs.length) ? undefined : pairs.length === 1 ? '1 pair' : `${pairs.length} pairs`} onBack={() => returnToPreviousScreen('/admin/stamps')}>
+      {loading ? <AdminLoading label="Loading the duplicates" /> : (
         <FlatList
           testID="duplicate-pairs-list"
           data={pairs}
           keyExtractor={pairKey}
-          renderItem={renderPair}
-          contentContainerStyle={{ padding: space.md, paddingBottom: insets.bottom + space.xl }}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          renderItem={({ item }) => <Pair pair={item} busy={busyKey === pairKey(item)} onMerge={onMerge} />}
+          contentContainerStyle={adminLook.list}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={brand.orange} />}
           ListHeaderComponent={failed && pairs.length > 0 ? <ListNotRefreshed onRetry={onRefresh} /> : null}
-          ListEmptyComponent={failed ? <ErrorState message="The duplicate entries could not be loaded." onRetry={() => { void load(); }} /> :
-            <View style={styles.emptyWrap}>
-              <Copy size={28} color={color.mute} strokeWidth={1.5} />
-              <Text style={styles.empty}>No duplicate pairs detected</Text>
-            </View>
-          }
-          ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
+          ListEmptyComponent={failed
+            ? <AdminError inList message="The duplicate entries could not be loaded." onRetry={() => { void load(); }} retryLabel="Retry" />
+            : <AdminEmpty inList icon={CopyCheck} message="No duplicate pairs detected" />}
         />
       )}
-    </View>
+    </AdminPage>
   );
 }
 
-const styles = StyleSheet.create({
-  root:        { flex: 1, backgroundColor: color.paper },
-  header:      { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn:     { marginRight: space.md },
-  title:       { ...t.heading, color: color.ink, flex: 1 },
-  count:       { ...t.small, color: color.mute },
-  center:      { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  card:        { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, gap: space.sm, backgroundColor: color.paper },
-  reasonBadge: { alignSelf: 'flex-start', backgroundColor: '#EFF6FF', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
-  reasonText:  { fontSize: 10, fontWeight: '700', color: '#1D4ED8' },
-  entryMeta:   { gap: 1 },
-  entryName:   { ...t.body, color: color.ink, fontWeight: '600' },
-  entrySub:    { ...t.small, color: color.mute },
-  entryKey:    { ...t.small, color: color.mute, fontFamily: 'monospace', fontSize: 10 },
-  actions:     { flexDirection: 'row', gap: space.sm },
-  mergeBtn:    { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: color.ink, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 8 },
-  mergeText:   { fontSize: 12, fontWeight: '700', color: color.onInk },
-  emptyWrap:   { alignItems: 'center', gap: space.xs, padding: space.xl },
-  empty:       { color: color.mute },
+const look = StyleSheet.create({
+  pair: { gap: space.lg },
+  beside: { flexDirection: 'row', gap: space.xl },
+  entry: { flexDirection: 'row', flexGrow: 1, flexShrink: 1, flexBasis: 'auto', gap: space.md },
+  letter: { fontSize: 32, lineHeight: 36, fontWeight: '900', letterSpacing: -1.2, color: brand.ink, minWidth: 26 },
+  words: { flex: 1, minWidth: 0, gap: 3 },
 });

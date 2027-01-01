@@ -99,11 +99,12 @@ describe('MasonryGrid — picture loads', () => {
   // the whole test, and its "fast" part went up the list AND down again.
   it('loads each of 200 pictures at most once on each way through the list', async () => {
     const VIEWPORT = 435;
-    const ROW = 194; // 192 pt square and 2 pt gutter
+    const TILE = 183, GUTTER = 8;
+    const ROW = TILE + GUTTER;
     await setWindow(390, 844);
     await open(pictures(200, 'file:///cache/'));
     await layout(390, VIEWPORT);
-    const end = 2 + 100 * ROW + 24;
+    const end = GUTTER + 100 * ROW + 24;
     const scrollTo = async (y: number) => {
       const offset = Math.min(y, end - VIEWPORT);
       await act(async () => {
@@ -113,8 +114,8 @@ describe('MasonryGrid — picture loads', () => {
       });
       // Loading again is only avoidable if nothing on screen stays empty.
       for (let i = 0; i < 200; i++) {
-        const top = 2 + Math.floor(i / 2) * ROW;
-        if (top < offset + VIEWPORT && top + 192 > offset) expect(screen.queryByTestId(`image-${i}`)).not.toBeNull();
+        const top = GUTTER + Math.floor(i / 2) * ROW;
+        if (top < offset + VIEWPORT && top + TILE > offset) expect(screen.queryByTestId(`image-${i}`)).not.toBeNull();
       }
     };
     const held = () => screen.queryAllByTestId(/^image-/).length;
@@ -132,7 +133,7 @@ describe('MasonryGrid — picture loads', () => {
     await scrollTo(0);
     const jump = takeLoads();
 
-    expect([opening.total, slow.total, up.total, down.total, jump.total]).toEqual([14, 186, 142, 144, 0]);
+    expect([opening.total, slow.total, up.total, down.total, jump.total]).toEqual([14, 186, 140, 148, 0]);
     expect([opening.most, slow.most, up.most, down.most]).toEqual([1, 1, 1, 1]);
     // Only the pictures released on the way down load again on the way up.
     expect(up.total).toBe(200 - heldAtEnd);
@@ -150,9 +151,9 @@ describe('MasonryGrid — picture loads', () => {
     const loads = takeLoads();
     expect(loads.total).toBeGreaterThan(0);
     expect(loads.most).toBe(1);
-    // Every signature is for the tile that is drawn (357 pt), never for the window's.
+    // Every signature is for the tile that is drawn (348 pt), never for the window's.
     const sizes = [...new Set(mockSigned.map(({ width }) => width))];
-    expect(sizes).toEqual(base.startsWith('post-media') ? [PixelRatio.getPixelSizeForLayoutSize(357)] : []);
+    expect(sizes).toEqual(base.startsWith('post-media') ? [PixelRatio.getPixelSizeForLayoutSize(348)] : []);
     expect(new Set(mockSigned.map(({ ref }) => ref)).size).toBe(mockSigned.length);
   });
 

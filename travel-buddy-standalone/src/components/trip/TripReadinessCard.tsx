@@ -21,7 +21,7 @@
  * • A positive pull number or legacy refresh=true requests ?refresh=1.
  */
 import React, { useState, useLayoutEffect, useRef } from 'react';
-import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import {
   CheckCircle2,
@@ -30,8 +30,10 @@ import {
   HelpCircle,
   ShieldAlert,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
-import { fetchTripReadiness, type ReadinessRead, type ReadinessSummary, type ReadinessItem, type ReadinessExplanation } from '../../services/tripIntel.ts';
+import { color } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { CardWaiting, SIDE, tripCard } from '../../features/trips/shared/tripLook.tsx';
+import { fetchTripReadiness, type ReadinessRead, type ReadinessItem, type ReadinessExplanation } from '../../services/tripIntel.ts';
 
 interface TripReadinessCardProps {
   tripId: string;
@@ -83,36 +85,36 @@ function worstStatus(items: ReadinessItem[]): ItemStatus | null {
 
 function StatusIcon({ status }: { status: ItemStatus | null }) {
   if (!status || status === 'unknown') {
-    return <HelpCircle size={16} color={color.mute} />;
+    return <HelpCircle size={26} strokeWidth={2.1} color={brand.secondary} />;
   }
   if (status === 'ready') {
-    return <CheckCircle2 size={16} color={color.success} />;
+    return <CheckCircle2 size={26} strokeWidth={2.1} color={color.success} />;
   }
   if (status === 'action_needed') {
-    return <AlertCircle size={16} color={color.warn} />;
+    return <AlertCircle size={26} strokeWidth={2.1} color={brand.strong} />;
   }
   // incomplete
-  return <Circle size={16} color={color.mute} />;
+  return <Circle size={26} strokeWidth={2.1} color={brand.secondary} />;
 }
 
 function CriticalItemRow({ item, onFix }: { item: ReadinessItem; onFix?: () => void }) {
   const ref = item.actionRef as Record<string, unknown> | null; const href = ref?.href ?? ref?.path ?? ref?.route; const hasTap = typeof href === 'string' || !!onFix; // the server names dates, a source or a booking there, not a screen: then "Fix" leads to the category
   const content = (
     <View style={s.criticalRow}>
-      <ShieldAlert size={14} color={color.warn} />
+      <ShieldAlert size={26} strokeWidth={2.1} color={brand.strong} />
       <View style={{ flex: 1 }}>
         <Text style={s.criticalTitle}>{item.title}</Text>
         {item.detail ? <Text style={s.criticalDetail}>{item.detail}</Text> : null}
       </View>
       {hasTap && (
-        <Text style={s.criticalCta}>Fix →</Text>
+        <View style={s.pill}><Text style={s.pillText}>Fix</Text></View>
       )}
     </View>
   );
 
   if (hasTap) {
     return (
-      <Pressable accessibilityRole="button"
+      <Pressable accessibilityRole="button" style={({ pressed }) => pressed && s.pressed}
         onPress={() => {
           // A screen that is named wins; otherwise the page goes to where this category is added.
           if (typeof href === 'string') router.push(href as any);
@@ -133,9 +135,9 @@ function CategoryRow({ label, status, because, onFix, note }: { label: string; s
       <View style={{ flex: 1 }}>
         <Text style={s.catLabel}>{label}</Text>
         {because ? <Text style={s.catBecause} testID={`readiness-because-${label.toLowerCase()}`}>{because}</Text> : null}{note ? <Text style={s.catBecause} testID={`readiness-note-${label.toLowerCase()}`}>{note}</Text> : null}
-      </View>{onFix ? <Text style={s.criticalCta}>Add →</Text> : null}
+      </View>{onFix ? <View style={s.pillQuiet}><Text style={s.pillQuietText}>Add</Text></View> : null}
     </View>);
-  return onFix ? <Pressable onPress={onFix} accessibilityRole="button" accessibilityLabel={`${label}: add it`} accessibilityValue={{ text: [STATUS_WORD[status ?? 'unknown'], because, note].filter(Boolean).join(', ') }} testID={`readiness-row-${label.toLowerCase()}`}>{row}</Pressable> : row;
+  return onFix ? <Pressable onPress={onFix} style={({ pressed }) => pressed && s.pressed} accessibilityRole="button" accessibilityLabel={`${label}: add it`} accessibilityValue={{ text: [STATUS_WORD[status ?? 'unknown'], because, note].filter(Boolean).join(', ') }} testID={`readiness-row-${label.toLowerCase()}`}>{row}</Pressable> : row;
 }
 
 /**
@@ -156,7 +158,7 @@ function ExplanationHeader({
   const ready = explanation?.ready ?? null;
   return (
     <View style={s.explainArea} testID="trip-readiness-explanation">
-      <Text style={s.explainLabel}>Trip Readiness</Text>
+      <Text accessibilityRole="header" style={explanation ? s.explainLabel : s.explainHeadline}>Trip Readiness</Text>
       {explanation ? (
         <Text style={s.explainHeadline} testID="trip-readiness-headline">{explanation.headline}</Text>
       ) : null}
@@ -212,9 +214,7 @@ export function TripReadinessCard({ tripId, refresh = false, onSummary, onFix, u
   const read = result?.tripId === tripId ? result.read : undefined;
   if (read === undefined) {
     return (
-      <View style={s.wrap}>
-        <ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} />
-      </View>
+      <CardWaiting />
     );
   }
 
@@ -229,7 +229,7 @@ export function TripReadinessCard({ tripId, refresh = false, onSummary, onFix, u
       <View style={s.wrap} testID="trip-readiness-unavailable">
         <View style={s.criticalSection}>
           <View style={s.criticalRow}>
-            <ShieldAlert size={16} color={color.signal} />
+            <ShieldAlert size={26} strokeWidth={2.1} color={brand.strong} />
             <View style={{ flex: 1 }}>
               <Text style={s.criticalTitle}>Readiness couldn't be checked</Text>
               <Text style={s.criticalDetail}>
@@ -290,83 +290,22 @@ export function TripReadinessCard({ tripId, refresh = false, onSummary, onFix, u
 }
 
 const s = StyleSheet.create({
-  wrap: {
-    marginHorizontal: space.lg,
-    marginTop: space.md,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    ...shadow.card,
-    overflow: 'hidden',
-  },
-  criticalSection: {
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    paddingVertical: space.sm,
-  },
-  criticalRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-  },
-  criticalTitle: {
-    ...t.small,
-    fontWeight: '600',
-    color: color.ink,
-  },
-  criticalDetail: {
-    ...t.stamp,
-    color: color.mute,
-    marginTop: 2,
-  },
-  criticalCta: {
-    ...t.stamp,
-    color: color.signal,
-    fontWeight: '700',
-    alignSelf: 'center',
-  },
-  explainArea: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    gap: 2,
-  },
-  explainLabel: {
-    ...t.stamp,
-    color: color.mute,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-  },
-  explainHeadline: {
-    ...t.body,
-    fontWeight: '700',
-    color: color.ink,
-  },
-  explainCount: {
-    ...t.stamp,
-    color: color.mute,
-  },
-  catBecause: {
-    ...t.stamp,
-    color: color.mute,
-    marginTop: 1,
-  },
-  categories: {
-    paddingVertical: space.sm,
-  },
-  catRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-  },
-  catLabel: {
-    ...t.body,
-    color: color.ink,
-  },
+  wrap: { marginTop: 14 },
+  criticalSection: { marginHorizontal: SIDE, marginBottom: 18, paddingVertical: 10, borderRadius: corner.card, backgroundColor: brand.tint },
+  criticalRow: { ...tripCard.row, alignItems: 'center' },
+  criticalTitle: tripCard.title,
+  criticalDetail: { ...tripCard.detail, color: brand.ink },
+  pill: { minHeight: 36, justifyContent: 'center', borderRadius: 18, paddingHorizontal: 16, paddingVertical: 6, backgroundColor: brand.ink },
+  pillText: { ...tripCard.buttonText, color: brand.paper },
+  pillQuiet: { minHeight: 36, justifyContent: 'center', borderRadius: 18, paddingHorizontal: 16, paddingVertical: 6, backgroundColor: brand.soft },
+  pillQuietText: tripCard.buttonText,
+  explainArea: { paddingHorizontal: SIDE, paddingBottom: 10, gap: 4 },
+  explainLabel: { ...tripCard.detail, marginTop: 0, fontWeight: '700' },
+  explainHeadline: { ...voice.section, color: brand.ink },
+  explainCount: { ...tripCard.detail, fontSize: 15.5 },
+  catBecause: { ...tripCard.detail, marginTop: 1 },
+  categories: { paddingHorizontal: SIDE },
+  catRow: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 64, paddingVertical: 12, borderTopWidth: 1, borderTopColor: brand.line },
+  catLabel: { ...tripCard.title, fontSize: 19, lineHeight: 24 },
+  pressed: { opacity: 0.7 },
 });

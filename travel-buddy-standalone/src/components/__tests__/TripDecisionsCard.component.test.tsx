@@ -69,7 +69,7 @@ describe('TripDecisionsCard', () => {
       />,
     );
     expect(await findByText(/None of these work/)).toBeTruthy();
-    expect(await findByText(/every option was ruled out/)).toBeTruthy();
+    expect(await findByText(/Every option was ruled out/)).toBeTruthy();
   });
 
   it("a recommendation shows its GROUNDS, not just its verdict", async () => {

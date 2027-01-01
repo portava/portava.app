@@ -13,7 +13,7 @@ export function LayoverRoutedMapLayer({ data, currentSnapshotId, nowMs, budgetAc
   const { GeoJSONSource, Layer } = sdk;
   return <GeoJSONSource id="layover-routed-source" data={features}>
     <Layer id="layover-routed-boundaries" type="line" filter={['==', ['geometry-type'], 'LineString']} paint={{
-      'line-color': ['case', ['==', ['get', 'stale'], true], color.mute, ['==', ['get', 'kind'], 'outer-bound'], color.faint, color.deep],
+      'line-color': ['case', ['==', ['get', 'stale'], true], color.mute, ['==', ['get', 'kind'], 'outer-bound'], color.faint, color.ink],
       'line-width': 2, 'line-dasharray': [3, 3],
     }} />
     <Layer id="layover-routed-bands" type="circle" filter={['==', ['geometry-type'], 'Point']} paint={{

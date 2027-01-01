@@ -22,8 +22,10 @@
  */
 import React, { useCallback, useMemo, useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { MapPin, Layers } from 'lucide-react-native';
-import { color, radius, space } from '../../../theme/tokens.ts';
+import { ArrowRight, MapPin } from 'lucide-react-native';
+import { color } from '../../../theme/tokens.ts';
+import { displayText, voice } from '../../../theme/brand.ts';
+import { PageHead, WorldAction, kit } from '../components/worldKit.tsx';
 import { CachedImage } from '../../../components/CachedImage.tsx'; import { clusterCoverImage } from '../state/mediaMapCover.ts'; // each cluster's server-chosen cover (census-media §29)
 import { mediaMapOffline, type OfflineResult } from '../../../services/media/mediaOffline.ts'; // §39 "Map thumbnails" (census-media §29, MD300)
 import { useMediaMap, MEDIA_MAP_ZOOM } from '../hooks/useMediaMap.ts';
@@ -35,6 +37,7 @@ import {
 import { MediaMapCanvas, isMediaMapCanvasAvailable } from '../components/MediaMapCanvas.tsx';
 import { FreshnessBadge } from '../components/FreshnessBadge.tsx'; import { freshnessClassLabel } from '../state/freshness.ts';
 import { LensStateView } from '../components/LensStateView.tsx'; import { spokenValue } from '../../../lib/spokenValue.ts';
+import { webState } from '../../../lib/spokenOnWeb.ts';
 
 export interface MediaMapScreenProps {
   /** Coarse city label — the scope `GET /media/map` reads. */
@@ -76,7 +79,7 @@ export function MediaMapScreen({
   reloadKey = '',
   title = 'Media Map',
   emptyTitle = 'No perspectives on the map yet',
-  emptyMessage = 'As people share perspectives from places around you, they gather here — by place, never by precise location.',
+  emptyMessage = 'As people share perspectives from places around you, they gather here by place, never by precise location.',
   onOpenCluster,
   onOpenGem,
 }: MediaMapScreenProps) {
@@ -105,6 +108,7 @@ export function MediaMapScreen({
             : emptyMessage
         }
         onRetry={reload}
+        shape="rows"
       />
     );
   }
@@ -117,97 +121,96 @@ export function MediaMapScreen({
     (model.positioned.length > 0 || model.gemZones.length > 0);
   const listed = [...model.positioned, ...model.unpositioned];
 
+  const count = (n: number) => `${n} ${n === 1 ? 'perspective' : 'perspectives'}`;
+  const selected = model.selected;
+  // With a map the chosen place opens at its foot, beside its pin. Without one, right under its row.
+  const chosen = selected ? (
+    <View style={canDraw ? styles.selected : styles.selectedInRow} testID="media-map-selected">
+      {canDraw ? (
+        <View>
+          <Text style={styles.selectedTitle}>{selected.label}</Text>
+          <Text style={kit.line}>{count(selected.perspectiveCount)} here</Text>
+        </View>
+      ) : null}
+      {onOpenCluster ? <WorldAction title="See these perspectives" icon={ArrowRight} onPress={() => onOpenCluster(selected)} testID="media-map-open-cluster" /> : null}
+    </View>
+  ) : null;
+
   return (
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} testID="media-map-screen">
-      <View style={styles.header}>
-        <Layers size={16} color={color.onInkMute} strokeWidth={2.2} />
-        <Text style={styles.title}>{city ? `${city} · ${title}` : title}</Text>
-        {state.totalPerspectives > 0 ? (
-          <Text style={styles.total}>
-            {state.totalPerspectives} {state.totalPerspectives === 1 ? 'perspective' : 'perspectives'}
-          </Text>
-        ) : null}
-      </View>{cachedLabel ? <Text style={tailStyles.cached} accessibilityRole="text" testID="media-map-cached">{cachedLabel}</Text> : null}
+      <PageHead title={title === 'Media Map' ? (city ? `${city} on the map` : 'Seen on the map') : `${title} on the map`} label={city ? `${city} · ${title}` : title} max={64}
+        line={state.totalPerspectives > 0 ? `${count(state.totalPerspectives)} in all` : undefined}>
+        {cachedLabel ? <Text style={tailStyles.cached} accessibilityRole="text" testID="media-map-cached">{cachedLabel}</Text> : null}
+      </PageHead>
 
       {canDraw && center ? (
-        <MediaMapCanvas
-          center={center}
-          zoom={MEDIA_MAP_ZOOM}
-          clusters={model.positioned}
-          gemZones={model.gemZones}
-          selectedPlaceId={state.selectedPlaceId}
-          onSelectCluster={onSelect}
-          onSelectGem={onOpenGem}
-        />
+        <View>
+          <MediaMapCanvas
+            center={center}
+            zoom={MEDIA_MAP_ZOOM}
+            clusters={model.positioned}
+            gemZones={model.gemZones}
+            selectedPlaceId={state.selectedPlaceId}
+            onSelectCluster={onSelect}
+            onSelectGem={onOpenGem}
+          />
+          {chosen}
+        </View>
       ) : unavailableCopy ? (
         <Text style={styles.note} testID="media-map-positions-unavailable">
           {unavailableCopy}
         </Text>
       ) : null}
 
-      {model.gemZones.some((z) => z.treatment === 'approximate_zone') ? (
-        <Text style={styles.legend}>Shaded areas are hidden gems shown only approximately — never a doorstep.</Text>
+      {canDraw && model.gemZones.some((z) => z.treatment === 'approximate_zone') ? (
+        <Text style={styles.note}>Shaded areas are hidden gems shown only approximately, never a doorstep.</Text>
       ) : null}
 
-      {model.selected ? (
-        <View style={styles.selected} testID="media-map-selected">
-          <Text style={styles.selectedTitle}>{model.selected.label}</Text>
-          <Text style={styles.selectedMeta}>
-            {model.selected.perspectiveCount}{' '}
-            {model.selected.perspectiveCount === 1 ? 'perspective' : 'perspectives'} here
-          </Text>
-          {onOpenCluster ? (
-            <Pressable
-              style={styles.openBtn}
-              onPress={() => model.selected && onOpenCluster(model.selected)}
-              accessibilityRole="button"
-              testID="media-map-open-cluster"
-            >
-              <Text style={styles.openBtnText}>See these perspectives</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
-
-      <View style={styles.list}>
+      <View style={kit.column}>
         {listed.map((c, i) => {
-          const firstUnpositioned = i === model.positioned.length && model.unpositioned.length > 0 && canDraw;
+          const firstUnpositioned = i === model.positioned.length && model.unpositioned.length > 0 && canDraw, isOn = state.selectedPlaceId === c.placeId;
           return (
             <React.Fragment key={c.placeId}>
               {firstUnpositioned ? <Text style={styles.subhead}>Not on this map view</Text> : null}
               <Pressable
-                accessibilityState={{ selected: Boolean(state.selectedPlaceId === c.placeId) }}
-                style={[styles.row, state.selectedPlaceId === c.placeId && styles.rowSelected]}
+                accessibilityState={{ selected: Boolean(isOn) }} {...webState({ selected: Boolean(isOn) })}
+                style={({ pressed }) => [styles.row, isOn && styles.rowSelected, pressed && kit.pressed]}
                 onPress={() => onSelect(c.placeId)}
                 accessibilityRole="button"
-                accessibilityLabel={`${c.label}, ${c.perspectiveCount} ${c.perspectiveCount === 1 ? 'perspective' : 'perspectives'}`} accessibilityValue={spokenValue(c.freshness && freshnessClassLabel(c.freshness))}
+                accessibilityLabel={`${c.label}, ${count(c.perspectiveCount)}`} accessibilityValue={spokenValue(c.freshness && freshnessClassLabel(c.freshness))}
                 testID={`media-map-row-${c.placeId}`}
               >
                 <ClusterRowMark placeId={c.placeId} cover={clusterCoverImage(c)} />
-                <Text style={styles.rowLabel} numberOfLines={1}>
-                  {c.label}
-                </Text>
-                <Text style={styles.rowCount}>
-                  {c.perspectiveCount} {c.perspectiveCount === 1 ? 'perspective' : 'perspectives'}
-                </Text>
-                {c.freshness ? <FreshnessBadge freshness={c.freshness} /> : null}
+                <View style={styles.rowWords}>
+                  <Text style={styles.rowLabel} numberOfLines={2}>
+                    {c.label}
+                  </Text>
+                  {c.freshness ? <FreshnessBadge freshness={c.freshness} /> : null}
+                </View>
+                <View style={styles.rowCount}>
+                  <Text style={styles.figure}>{c.perspectiveCount}</Text>
+                  <Text style={styles.unit}>{c.perspectiveCount === 1 ? 'perspective' : 'perspectives'}</Text>
+                </View>
               </Pressable>
+              {isOn && !canDraw ? chosen : null}
             </React.Fragment>
           );
         })}
         {model.gemZones.map((g) => (
           <Pressable
             key={`gem-row-${g.gemId}`}
-            style={styles.row}
+            style={({ pressed }) => [styles.row, pressed && kit.pressed]}
             onPress={() => onOpenGem?.(g.gemId)}
             accessibilityRole="button"
             testID={`media-map-gem-row-${g.gemId}`}
           >
-            <View style={styles.gemDot} />
-            <Text style={styles.rowLabel} numberOfLines={1}>
-              {g.label}
-            </Text>
-            <Text style={styles.rowCount}>{g.treatment === 'approximate_zone' ? 'Approximate area' : 'Hidden gem'}</Text>
+            <View style={styles.mark}><View style={styles.gemDot} /></View>
+            <View style={styles.rowWords}>
+              <Text style={styles.rowLabel} numberOfLines={2}>
+                {g.label}
+              </Text>
+              <Text style={kit.small}>{g.treatment === 'approximate_zone' ? 'Approximate area' : 'Hidden gem'}</Text>
+            </View>
           </Pressable>
         ))}
       </View>
@@ -216,54 +219,21 @@ export function MediaMapScreen({
 }
 
 const styles = StyleSheet.create({
-  content: { paddingVertical: space.lg, gap: space.md, paddingBottom: space.xxxl },
-  header: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg },
-  title: { flex: 1, color: color.onInk, fontSize: 16, fontWeight: '800', letterSpacing: -0.3 },
-  total: { color: color.onInkMute, fontSize: 12, fontWeight: '700' },
-  note: { color: color.onInkMute, fontSize: 13, lineHeight: 19, paddingHorizontal: space.lg },
-  legend: { color: color.onInkMute, fontSize: 12, lineHeight: 17, paddingHorizontal: space.lg },
-  selected: {
-    marginHorizontal: space.lg,
-    padding: space.md,
-    borderRadius: radius.md,
-    backgroundColor: 'rgba(250,249,246,0.07)',
-    gap: 4,
-  },
-  selectedTitle: { color: color.onInk, fontSize: 16, fontWeight: '800' },
-  selectedMeta: { color: color.onInkMute, fontSize: 13, fontWeight: '600' },
-  openBtn: {
-    alignSelf: 'flex-start',
-    marginTop: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: 8,
-    borderRadius: radius.pill,
-    backgroundColor: color.onInk,
-  },
-  openBtnText: { color: color.ink, fontSize: 13, fontWeight: '800' },
-  list: { gap: space.xs },
-  subhead: {
-    color: color.onInkMute,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
-    paddingHorizontal: space.lg,
-    marginTop: space.sm,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-    borderRadius: radius.md,
-    backgroundColor: 'rgba(250,249,246,0.05)',
-  },
+  content: { ...kit.page, gap: 24 },
+  note: { ...kit.inset, ...kit.line },
+  selected: { ...kit.inset, backgroundColor: color.ink, paddingTop: 18, gap: 12 },
+  selectedInRow: { paddingLeft: 108, paddingRight: 20, paddingTop: 2, paddingBottom: 14, alignItems: 'flex-start' },
+  selectedTitle: { ...voice.section, color: color.onInk },
+  subhead: { ...kit.partTitle, paddingHorizontal: 20, paddingTop: 22, paddingBottom: 8 },
+  row: { minHeight: 88, flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 20, paddingVertical: 8 },
   rowSelected: { backgroundColor: 'rgba(250,249,246,0.12)' },
-  rowLabel: { flex: 1, color: color.onInk, fontSize: 15, fontWeight: '700' },
-  rowCount: { color: color.onInkMute, fontSize: 12, fontWeight: '700' },
-  gemDot: { width: 10, height: 10, transform: [{ rotate: '45deg' }], backgroundColor: '#10B981' },
+  rowWords: { flex: 1, gap: 4 },
+  rowLabel: { ...voice.card, color: color.onInk },
+  rowCount: { alignItems: 'flex-end' },
+  figure: { ...displayText(34), color: color.onInk, fontVariant: ['tabular-nums'] },
+  unit: { color: color.onInkMute, fontSize: 13, lineHeight: 17, fontWeight: '600' },
+  mark: { width: 72, height: 72, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: '#22221E' },
+  gemDot: { width: 20, height: 20, transform: [{ rotate: '45deg' }], backgroundColor: '#10B981' },
 });
 
 // ── census-media §29 (MD300) — appended at the TAIL so no line cited above moves ──
@@ -297,7 +267,7 @@ function useCachedLabel(base: ClusterLoader): { loader: ClusterLoader; cachedLab
  * the signing image component, or, with no cover, the pin it always had.
  */
 function ClusterRowMark({ placeId, cover }: { placeId: string; cover: string | null }) {
-  if (!cover) return <MapPin size={16} color={color.onInkMute} strokeWidth={2} />;
+  if (!cover) return <View style={styles.mark}><MapPin size={26} color={color.onInkMute} strokeWidth={2.2} /></View>;
   return (
     <CachedImage
       source={{ uri: cover }}
@@ -310,6 +280,6 @@ function ClusterRowMark({ placeId, cover }: { placeId: string; cover: string | n
 }
 
 const tailStyles = StyleSheet.create({
-  rowCover: { width: 32, height: 32, borderRadius: radius.sm, backgroundColor: '#22221E' },
-  cached: { color: color.onInkMute, fontSize: 12, fontWeight: '700', paddingHorizontal: space.lg },
+  rowCover: { width: 72, height: 72, borderRadius: 18, backgroundColor: '#22221E' },
+  cached: { color: color.onInkMute, fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.2 },
 });

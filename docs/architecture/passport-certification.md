@@ -50,12 +50,12 @@ pointing tests at production, **not a construction defect**. Confirmed
 
 | # | Surface | Verdict | Evidence |
 |---|---------|---------|----------|
-| 1 | Passport Home | **PARTIAL** | Owner tab `travel-buddy-standalone/app/(tabs)/passport.tsx` (hero `:758#<PassportIdentityCard`, Open-to-Plans chip `:777#travelerState=`, trust summary `:691#<PassportSafetySection`, stats `:781#<PassportStatsRow`, owner actions via `PassportQuickLinks`, recent stamps `:878#<PassportStampCollection`, memories tab; corrected 2026-09-27 from 709, 727, 642, 730 and 824, which were right at 5f08c3b2a; the chip is now the server-projected §5 traveler-state chip, and the status is unchanged). Gaps: §3 "high-priority previews" for **Shared Context / Featured Journey / next Trip** not surfaced on home; **Make a Plan** absent from viewer view (`app/passport/[username].tsx`). |
+| 1 | Passport Home | **PARTIAL** | Owner tab `travel-buddy-standalone/app/(tabs)/passport.tsx` (hero `:795#<PassportIdentityCard`, Open-to-Plans chip `:811#travelerState=`, trust summary `:715#<PassportSafetySection`, stats `:816#<PassportStatsRow`, owner actions via `PassportQuickLinks`, recent stamps `:930#<PassportStampCollection`, memories tab; corrected 2026-09-27 from 709, 727, 642, 730 and 824, which were right at 5f08c3b2a; the chip is now the server-projected §5 traveler-state chip, and the status is unchanged). Gaps: §3 "high-priority previews" for **Shared Context / Featured Journey / next Trip** not surfaced on home; **Make a Plan** absent from viewer view (`app/passport/[username].tsx`). |
 | 2 | Stamps | **BUILT** | `PassportProjectionService.mapStamp`; client `PassportStampCollection.tsx`, `StampCard.tsx`, `StampDetailModal.tsx`. Card lacks a verified/decorative marker (§12 latent — see Findings F2). |
 | 3 | Journeys | **BUILT** | `PassportJourneyService.ts` (group year→country→city `:308`, Featured Journey `:281`, visibility `:101`, date coarsening `:195`); client `JourneysScreen.tsx`, route `app/passport/journeys.tsx`. |
-| 4 | Memories | **BUILT (owner) / PARTIAL (viewer)** | `PassportMemoryService.ts` + `MemoriesTab.tsx`. Public passport passes `memories={[]}` (`app/passport/[username].tsx:509`) — a visitor's Memories tab is empty though the projection filters memories server-side. |
-| 5 | Plans | **BUILT (owner) / PARTIAL (viewer)** | Per-plan visibility (`travel-buddy-standalone/src/features/passport/PlansScreen.tsx:138#<VisibilityControl current={plan.visibility}`) and trip overlap with conditional Connect (`travel-buddy-standalone/src/features/passport/PlansScreen.tsx:287#<OverlapCard key={o.tripId}`). At certification the public Passport passed `trips={[]}`. It now passes projected upcoming plans (`travel-buddy-standalone/app/passport/[username].tsx:613#plans={projection.data?.upcomingPlans`). |
-| 6 | Availability | **BUILT** | `OpenToPlansService.ts` + `AvailabilityScreen.tsx` (§7 explicit-only `:296`, weekly grid, intents, group/travel/social). |
+| 4 | Memories | **BUILT (owner) / PARTIAL (viewer)** | `PassportMemoryService.ts` + `MemoriesTab.tsx`. Public passport passes `memories={[]}` (`app/passport/[username].tsx:505`) — a visitor's Memories tab is empty though the projection filters memories server-side. |
+| 5 | Plans | **BUILT (owner) / PARTIAL (viewer)** | Per-plan visibility (`travel-buddy-standalone/src/features/passport/PlansScreen.tsx:118#<VisibilityControl current={plan.visibility}`) and trip overlap with conditional Connect (`travel-buddy-standalone/src/features/passport/PlansScreen.tsx:216#<OverlapCard key={o.tripId}`). At certification the public Passport passed `trips={[]}`. It now passes projected upcoming plans (`travel-buddy-standalone/app/passport/[username].tsx:625#plans={projection.data?.upcomingPlans`). |
+| 6 | Availability | **BUILT** | `OpenToPlansService.ts` + `AvailabilityScreen.tsx` (§7 explicit-only `travel-buddy-standalone/src/features/passport/AvailabilityScreen.tsx:238#Only what you set here is shared`, weekly grid, intents, group/travel/social). |
 | 7 | Trust & Credentials | **BUILT** | `buildTrust` + `TrustPrivacyGuard`; client `TrustScreen.tsx` (domain rows, confidence band, capability chips, no report counts). |
 | 8 | Travel Identity | **BUILT** | `PassportTravelIdentityService.ts` (Show/Hide/Not-Me); `TravelIdentityScreen.tsx`. Client persistence unwired (Findings F5). |
 | 9 | My World | **BUILT** | `PassportMapService.ts` (coarse city/country only); `MyWorldScreen.tsx`, route `app/passport/my-world.tsx`. |
@@ -89,7 +89,7 @@ All file paths are under
 - `buildPassportProjection` assembles the aggregate and applies filtering before return (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2145#export async function buildPassportProjection`).
    - Viewer context resolved from the **canonical** `resolveInteractionPermissions` engine (`:409`), not a passport-specific re-implementation.
    - Route resolves `viewerId` **server-side** from the bearer token via `getOptionalViewerId` (`routes/passport.ts:1463`, `:1480`, `:1507`), never a client-supplied identity.
-   - Client renders server flags only: `usePassportPlans.ts:210` `canMakePlan: proj.actions.can_make_plan`; TrustScreen footer note `TrustScreen.tsx:456#server owns authorization`. Grep for client trust-threshold policy (`trust > N`) found **none**.
+   - Client renders server flags only: `usePassportPlans.ts:210` `canMakePlan: proj.actions.can_make_plan`; TrustScreen footer note `TrustScreen.tsx:380#server owns authorization`. Grep for client trust-threshold policy (`trust > N`) found **none**.
 
 2. **Exact location never ordinary Passport data; My World coarse (§5/§23/TABLE 25).**
    - `mapStamp`/`buildUpcomingPlans`/`buildTravelerState` expose only city/country; no lat/lng on any read.
@@ -173,7 +173,7 @@ Severity is construction-completeness impact, not runtime severity.
   documented rather than half-built.
 
 - **F3 · MED — Public passport tabs render empty Memories/Plans.**
-  `app/passport/[username].tsx:509-510` hardcodes `memories={[]}` / `trips={[]}`,
+  `app/passport/[username].tsx:505-506` hardcodes `memories={[]}` / `trips={[]}`,
   while the Stamps tab self-fetches via `viewingUserId`. The projection already
   returns privacy-filtered `memories`/`upcomingPlans`; the fix is to plumb a
   viewer-scoped fetch into `MemoriesTab`/`TripsTab` (matching the Stamps pattern) —

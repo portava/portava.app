@@ -3,14 +3,10 @@
  *
  * Renders the canonical path for /place/[id] when the living endpoint
  * returns data. Sparse places (< 5 posts) render in sparse mode:
- * hero + info strip + directions + official info + AI summary only.
+ * photograph + facts + directions + official info + AI summary only.
  *
- * Sub-components defined inline:
- *   PlaceHeroCarousel, PlaceInfoStrip, PlaceDirectionsRow,
- *   PlaceOfficialInfoCard, PlaceAiSummaryCard, PlaceBucketTabs,
- *   PlacePostGrid, DedupGroupCard, PlaceBeFirstCard,
- *   PlaceTimelinePicker, PlaceLiveStatusBar, PlaceBestOfShelf,
- *   PlaceTopContributorChip
+ * One look answers what it is, whether it is open and whether it is worth it: the photograph with the name, then the
+ * facts in large print. Directions stay at the foot. Below: what is known right now, what travelers saw, the details.
  */
 import React, {
   useCallback,
@@ -19,8 +15,6 @@ import React, {
   useState,
 } from 'react';
 import {
-  Animated,
-  Dimensions,
   FlatList,
   Linking,
   Platform,
@@ -31,42 +25,43 @@ import {
   View,
   ActivityIndicator,
 } from 'react-native';
-import { Modal } from '../../ui/Modal.tsx';
-import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  AlertTriangle,
+  CalendarDays,
+  Camera,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Clock,
   Cloud,
+  Flag,
   Globe,
+  Map as MapIcon,
   MapPin,
   Navigation,
   Phone,
-  PlayCircle,
-  Star,
-  ThumbsUp,
-  Users,
-  Wind,
-  Sparkles,
-  Camera,
-  Image as ImageIcon,
-  Award,
-  CalendarDays,
   Radio,
-  AlertTriangle,
+  Route,
+  Sparkles,
+  Users,
+  type LucideIcon,
 } from 'lucide-react-native';
 import { router } from 'expo-router'; import { openablePlaceWebsite } from '../../../lib/placeWebsite.ts';
 import { CachedImage } from '../../CachedImage.tsx'; import { avatarImageUri } from '../../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
 import { PlaceStatusBadge } from '../PlaceStatusBadge.tsx'; import { ContentMedia } from '../../ui/ContentMedia.tsx'; import { MemoryCover } from '../../ui/MemoryCover.tsx';
-import { color, space, radius, type as t, shadow, typography, icon, aspect, dot} from '../../../theme/tokens.ts';
+import { PortavaSheet } from '../../ui/PortavaSheet.tsx'; import { TicketShape } from '../../ui/Ticket.tsx';
+import { returnToPreviousScreen } from '../../ui/RouteBackButton.tsx';
+import { PhotoShade } from '../../events/PhotoShade.tsx';
+import { avatar, dot } from '../../../theme/tokens.ts'; import { brand, corner, voice } from '../../../theme/brand.ts';
+import { COLUMN, DetailRow, EDGE, Facts, FootButton, PhotoPage, PillButton, Section, Tabs, TicketCard, Words, type Fact } from '../PhotoPage.tsx';
+import { Mosaic, mosaicTile } from '../Mosaic.tsx'; import { PhotoWords } from '../PhotoWords.tsx'; import { placeLine } from '../placeWords.ts';
 import { getPlaceTimeline } from '../../../services/places.ts';
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { useIntelPrompts } from '../../../hooks/useIntelPrompts.ts';
 import { DecisionExposureChips, buildLiveClaims } from '../../intel/DecisionExposureChips.tsx'; import { PlaceLivePanel } from '../../../features/live/PlaceLivePanel.tsx'; import { listedHoursText } from '../../../features/discovery/listedHours.ts';
 import type {
   PlaceLivingResponse,
-  LivingBucket,
   LivingBucketPost,
   LivingTimelinePost,
   LivingBestOfItem,
@@ -74,13 +69,9 @@ import type {
   TimelineSlice,
 } from '../../../types/placeLiving.ts';
 import type { CanonicalPlace } from '../../../types/canonicalPlace.ts'; import { spokenValue } from '../../../lib/spokenValue.ts'; import { primaryIdentityText, withoutHandleAsName } from '../../../lib/displayIdentity.ts';
+import { webState } from '../../../lib/spokenOnWeb.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
-
-const SCREEN_WIDTH = Dimensions.get('window').width;
-const HERO_HEIGHT = 280;
-const COMPACT_HEADER_HEIGHT = 56;
-const HERO_COLLAPSE_DISTANCE = HERO_HEIGHT - COMPACT_HEADER_HEIGHT;
 
 const PREFERRED_MAPS_APP_KEY = 'preferredMapsApp';
 type MapsApp = 'apple_maps' | 'google_maps' | 'waze';
@@ -94,13 +85,7 @@ const BUCKET_LABELS: Record<string, string> = {
   tips:           'Tips',
 };
 
-const CROWD_COLORS: Record<string, string> = {
-  low:    '#047857',
-  medium: '#C8851A',
-  high:   '#B91C1C',
-};
-
-// ── PlaceHeroCarousel ─────────────────────────────────────────────────────────
+// ── The pictures of the place ─────────────────────────────────────────────────
 
 interface HeroItem {
   key: string;
@@ -108,14 +93,7 @@ interface HeroItem {
   url: string;
 }
 
-interface PlaceHeroCarouselProps {
-  living: PlaceLivingResponse;
-  place: CanonicalPlace;
-}
-
-function PlaceHeroCarousel({ living, place }: PlaceHeroCarouselProps) {
-  const [activeIndex, setActiveIndex] = useState(0);
-
+function heroItems(living: PlaceLivingResponse): HeroItem[] {
   const items: HeroItem[] = [];
   if (living.hero.videoUrl) {
     items.push({ key: 'video', type: 'video', url: living.hero.videoUrl });
@@ -127,71 +105,34 @@ function PlaceHeroCarousel({ living, place }: PlaceHeroCarouselProps) {
   photoUrls.forEach((url, i) => {
     items.push({ key: `photo-${i}`, type: 'image', url });
   });
+  return items;
+}
 
-  const fallbackItem: HeroItem = {
-    key: 'fallback',
-    type: 'image',
-    url: '',
-  };
-  const displayItems = items.length > 0 ? items : [fallbackItem];
-
+/** They turn sideways under the name. The dots say how many there are. */
+function HeroPictures({ items, poster, width, height }: { items: HeroItem[]; poster: string | null; width: number; height: number }) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  // The name may push the photograph taller than planned, so each picture fills whatever the box became.
+  const [tall, setTall] = useState(height);
+  const size = { width, height: Math.max(tall, height) };
   return (
-    <View style={hero.wrap}>
+    <View style={StyleSheet.absoluteFill} onLayout={(event) => setTall(event.nativeEvent.layout.height)}>
       <FlatList
-        data={displayItems}
+        data={items}
+        extraData={size.width + size.height}
         keyExtractor={(item) => item.key}
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
-        onMomentumScrollEnd={(e) => {
-          const index = Math.round(e.nativeEvent.contentOffset.x / SCREEN_WIDTH);
-          setActiveIndex(index);
-        }}
+        onMomentumScrollEnd={(e) => setActiveIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
         renderItem={({ item }) => (
-          <View style={hero.slide}>
-            {item.url ? (
-              <CachedImage
-                source={{ uri: item.url }}
-                style={hero.image}
-                resizeMode="cover"
-              />
-            ) : (
-              <View style={[hero.image, hero.imageFallback]}>
-                <ImageIcon size={40} color="rgba(250,249,246,0.4)" />
-              </View>
-            )}
-            {item.type === 'video' && (
-              <View style={hero.playBadge}>
-                <PlayCircle size={20} color="#fff" />
-                <Text style={hero.playText}>Video</Text>
-              </View>
-            )}
-          </View>
+          <MemoryCover uri={item.url} mediaType={item.type === 'video' ? 'video' : null} posterUri={item.type === 'video' ? poster : null} style={size}>
+            <CachedImage source={{ uri: item.url }} thumbnailWidth={Math.min(1400, width * 2)} style={size} resizeMode="cover" />
+          </MemoryCover>
         )}
       />
-
-      {/* Bottom gradient + name overlay */}
-      <LinearGradient
-        colors={['transparent', 'rgba(17,17,15,0.82)']}
-        style={hero.gradient}
-        pointerEvents="none"
-      />
-      <View style={hero.nameOverlay} pointerEvents="none">
-        <Text style={hero.placeName} numberOfLines={2}>{place.name}</Text>
-        {place.category ? (
-          <Text style={hero.placeCategory}>{capitalize(place.category)}</Text>
-        ) : null}
-      </View>
-
-      {/* Pager dots */}
-      {displayItems.length > 1 && (
+      {items.length > 1 && (
         <View style={hero.dotsRow} pointerEvents="none">
-          {displayItems.map((item, i) => (
-            <View
-              key={item.key}
-              style={[hero.dot, i === activeIndex && hero.dotActive]}
-            />
-          ))}
+          {items.map((item, i) => <View key={item.key} style={[hero.dot, i === activeIndex && hero.dotActive]} />)}
         </View>
       )}
     </View>
@@ -199,93 +140,12 @@ function PlaceHeroCarousel({ living, place }: PlaceHeroCarouselProps) {
 }
 
 const hero = StyleSheet.create({
-  wrap: {
-    width: SCREEN_WIDTH,
-    height: HERO_HEIGHT,
-    overflow: 'hidden',
-    backgroundColor: color.ink,
-  },
-  slide: {
-    width: SCREEN_WIDTH,
-    height: HERO_HEIGHT,
-  },
-  image: {
-    width: SCREEN_WIDTH,
-    height: HERO_HEIGHT,
-  },
-  imageFallback: {
-    backgroundColor: '#1a1a18',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  playBadge: {
-    position: 'absolute',
-    top: 12,
-    right: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(17,17,15,0.7)',
-    borderRadius: radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  playText: {
-    ...t.stamp,
-    color: '#fff',
-    fontSize: 10,
-  },
-  gradient: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 120,
-  },
-  nameOverlay: {
-    position: 'absolute',
-    bottom: 36,
-    left: 16,
-    right: 16,
-  },
-  placeName: {
-    ...t.title,
-    color: color.onInk,
-  },
-  placeCategory: {
-    ...t.stamp,
-    color: color.onInkMute,
-    marginTop: 2,
-    textTransform: 'uppercase',
-  },
-  dotsRow: {
-    position: 'absolute',
-    bottom: 12,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 5,
-  },
-  dot: {
-    width: dot.s6,
-    height: dot.s6,
-    borderRadius: dot.s6 / 2,
-    backgroundColor: 'rgba(250,249,246,0.4)',
-  },
-  dotActive: {
-    backgroundColor: color.onInk,
-    width: 14,
-  },
+  dotsRow: { position: 'absolute', zIndex: 1, bottom: 14, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 6 },
+  dot: { width: dot.s6, height: dot.s6, borderRadius: dot.s6 / 2, backgroundColor: 'rgba(255,255,255,0.5)' },
+  dotActive: { backgroundColor: brand.paper, width: 16 },
 });
 
-// ── PlaceInfoStrip ────────────────────────────────────────────────────────────
-
-interface PlaceInfoStripProps {
-  living: PlaceLivingResponse;
-  placeName?: string;
-  category?: string | null;
-}
+// ── What decides ──────────────────────────────────────────────────────────────
 
 /** Map a place category to an Intelligence Gathering venue prompt set, if any. */
 function categoryToVenue(category?: string | null): 'nightlife' | 'restaurant' | 'event' | 'transit' | 'hotel' | undefined {
@@ -298,10 +158,15 @@ function categoryToVenue(category?: string | null): 'nightlife' | 'restaurant' |
   return undefined;
 }
 
-function PlaceInfoStrip({ living, placeName, category }: PlaceInfoStripProps) {
+const priceTier = (level: number | null) => level != null ? '$'.repeat(Math.min(Math.max(level, 1), 4)) : null;
+
+/** Open or closed, the price and the votes in large print, and under them what is only good to know. */
+function PlaceInfoStrip({ living, isOpenNow, placeName, category }: {
+  living: PlaceLivingResponse; /** Null where nobody has confirmed the place. */ isOpenNow: boolean | null; placeName?: string; category?: string | null;
+}) {
   const { captureEnabled, liveLabelEnabled, safeReturnActive, conflictReask } = useIntelPrompts();
-  // The rich decision-exposure chips own the crowd display when live labels are
-  // on and there is a live crowd claim — so we hide the plain crowd chip then to
+  // The rich decision-exposure lines own the crowd display when live labels are
+  // on and there is a live crowd claim — so we hide the plain crowd line then to
   // avoid showing crowd twice.
   const richLiveClaims = liveLabelEnabled ? buildLiveClaims(living) : [];
   const richHasCrowd = richLiveClaims.some((c) => c.claimType === 'crowd.level');
@@ -323,75 +188,31 @@ function PlaceInfoStrip({ living, placeName, category }: PlaceInfoStripProps) {
     });
   };
 
-  const chips: React.ReactNode[] = [];
-
-  // Rating chip
+  const facts: Fact[] = [];
+  // A flag stored with the place, with no hour to it: "right now" belongs to a live check only (lead ruling D-67).
+  if (isOpenNow != null) facts.push({ value: isOpenNow ? 'Open' : 'Closed', label: 'as listed' });
   if (living.rating?.voteCount && living.rating.voteCount > 0) {
-    chips.push(
-      <View key="rating" style={strip.chip}>
-        <Star size={13} color="#F59E0B" fill="#F59E0B" />
-        <Text style={strip.chipText}>
-          {living.rating.score != null ? living.rating.score.toFixed(1) : '—'}
-          <Text style={strip.chipSub}> ({living.rating.voteCount})</Text>
-        </Text>
-      </View>,
-    );
+    const { score, voteCount } = living.rating, votes = voteCount === 1 ? 'vote' : 'votes';
+    facts.push(score != null ? { value: score.toFixed(1), label: `${voteCount.toLocaleString()} ${votes}`, spoken: `Rated ${score.toFixed(1)}, ${voteCount} ${votes}` } : { value: voteCount.toLocaleString(), label: votes });
   }
+  const price = priceTier(living.officialInfo.priceLevel);
+  if (price) facts.push({ value: price, label: 'price level', spoken: `Price level ${price.length} of 4` });
 
-  // Best-time badge
-  if (living.bestTime) {
-    chips.push(
-      <View key="besttime" style={[strip.chip, strip.chipBestTime]}>
-        <Clock size={13} color={color.deep} />
-        <Text style={[strip.chipText, { color: color.deep }]}>
-          Best: {living.bestTime}
-        </Text>
-      </View>,
-    );
-  }
-
-  // Crowd chip — suppressed when the rich Live-intel chips render crowd below.
-  if (living.crowdLevel && !(liveLabelEnabled && richHasCrowd)) {
-    const crowdColor = CROWD_COLORS[living.crowdLevel.toLowerCase()] ?? color.mute;
-    chips.push(
-      <View key="crowd" style={[strip.chip, { borderColor: crowdColor + '44' }]}>
-        <Users size={13} color={crowdColor} />
-        <Text style={[strip.chipText, { color: crowdColor }]}>
-          {capitalize(living.crowdLevel)} crowd
-        </Text>
-      </View>,
-    );
-  }
-
-  // Weather chip
-  const weatherBrief = living.weather?.briefSummary ?? null;
-  if (weatherBrief) {
-    chips.push(
-      <View key="weather" style={strip.chip}>
-        <Cloud size={13} color={color.mute} />
-        <Text style={strip.chipText} numberOfLines={1}>{weatherBrief}</Text>
-      </View>,
-    );
-  }
+  const notes: { icon: LucideIcon; text: string }[] = [];
+  if (living.bestTime) notes.push({ icon: Clock, text: `Best: ${living.bestTime}` });
+  // Suppressed when the rich live-intel lines show the crowd below.
+  if (living.crowdLevel && !(liveLabelEnabled && richHasCrowd)) notes.push({ icon: Users, text: `${capitalize(living.crowdLevel)} crowd` });
+  if (living.weather?.briefSummary) notes.push({ icon: Cloud, text: living.weather.briefSummary });
 
   const showShare = captureEnabled && !safeReturnActive;
-
-  if (chips.length === 0 && richLiveClaims.length === 0 && !showShare) return null;
+  if (facts.length === 0 && notes.length === 0 && richLiveClaims.length === 0 && !showShare) return null;
 
   return (
     <>
-      {chips.length > 0 ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={strip.row}
-          style={strip.scroll}
-        >
-          {chips}
-        </ScrollView>
-      ) : null}
+      <Facts facts={facts} />
+      {notes.length > 0 ? <View style={st.notes}>{notes.map(({ icon, text }) => <Note key={text} icon={icon} text={text} />)}</View> : null}
 
-      {/* Live intelligence decision-exposure chips (intel_live_label_crowd). */}
+      {/* Live intelligence decision-exposure lines (intel_live_label_crowd). */}
       <DecisionExposureChips
         living={living}
         enabled={liveLabelEnabled}
@@ -400,119 +221,40 @@ function PlaceInfoStrip({ living, placeName, category }: PlaceInfoStripProps) {
 
       {/* §10: "Reports differ" re-ask — the contradiction-resolution opportunity,
           shown only when a prompt may be shown at all (useIntelPrompts). */}
-      {reask ? (
-        <View style={strip.shareWrap}>
-          <Pressable
-            testID="intel-conflict-reask-entry"
-            accessibilityRole="button"
-            accessibilityLabel="Reports differ here. Share what it's like now" accessibilityHint="5 seconds, private"
-            onPress={openConflictReask}
-            style={({ pressed }) => [strip.shareBtn, strip.reaskBtn, pressed && { opacity: 0.85 }]}
-          >
-            <AlertTriangle size={14} color={color.warn} />
-            <Text style={strip.shareText}>Reports differ — what’s it like now?</Text>
-            <Text style={strip.shareHint}>· 5 seconds, private</Text>
-          </Pressable>
-        </View>
-      ) : null}
-
-      {/* Share a Quick Signal (intel_capture_quick_signal). */}
-      {showShare ? (
-        <View style={strip.shareWrap}>
-          <Pressable
-            testID="intel-share-signal"
-            accessibilityRole="button"
-            accessibilityLabel="Share a live signal about this place" accessibilityHint="5 seconds, private"
-            onPress={() =>
-              router.push({
-                pathname: '/intel/quick-signal' as any,
-                params: {
-                  subjectId: living.placeId,
-                  subjectName: placeName ?? '',
-                  ...(venue ? { venue } : {}),
-                },
-              })
-            }
-            style={({ pressed }) => [strip.shareBtn, pressed && { opacity: 0.85 }]}
-          >
-            <Radio size={14} color={color.signal} />
-            <Text style={strip.shareText}>Share a signal</Text>
-            <Text style={strip.shareHint}>· 5 seconds, private</Text>
-          </Pressable>
+      {reask || showShare ? (
+        <View style={st.asks}>
+          {reask ? (
+            <PillButton testID="intel-conflict-reask-entry" icon={AlertTriangle} tone="ink" label="Reports differ. What’s it like now?" note="5 seconds, private"
+              accessibilityLabel="Reports differ here. Share what it's like now" hint="5 seconds, private" onPress={openConflictReask} />
+          ) : null}
+          {/* Share a Quick Signal (intel_capture_quick_signal). */}
+          {showShare ? (
+            <PillButton testID="intel-share-signal" icon={Radio} label="Share a signal" note="5 seconds, private"
+              accessibilityLabel="Share a live signal about this place" hint="5 seconds, private"
+              onPress={() =>
+                router.push({
+                  pathname: '/intel/quick-signal' as any,
+                  params: {
+                    subjectId: living.placeId,
+                    subjectName: placeName ?? '',
+                    ...(venue ? { venue } : {}),
+                  },
+                })
+              } />
+          ) : null}
         </View>
       ) : null}
     </>
   );
 }
 
-const strip = StyleSheet.create({
-  scroll: {
-    backgroundColor: color.paperRaised,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    gap: space.sm,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: color.paper,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  chipBestTime: {
-    backgroundColor: '#E0F2FE',
-    borderColor: '#BAE6FD',
-  },
-  chipText: {
-    ...typography.label,
-    color: color.ink,
-  },
-  chipSub: {
-    ...typography.caption,
-    color: color.mute,
-  },
-  shareWrap: {
-    backgroundColor: color.paperRaised,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-  },
-  shareBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    alignSelf: 'flex-start',
-    backgroundColor: color.signal + '12',
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.signal + '40',
-    paddingHorizontal: space.md,
-    paddingVertical: 7,
-  },
-  shareText: { ...typography.button, color: color.signalDim },
-  shareHint: { ...typography.metadata, color: color.mute },
-  // §10 re-ask takes the warn tint: neither Live's vermilion nor emerging's teal.
-  reaskBtn: { backgroundColor: color.warn + '12', borderColor: color.warn + '55' },
-});
-
-// ── PlaceDirectionsRow ────────────────────────────────────────────────────────
-
-interface PlaceDirectionsRowProps {
-  directionsUrl: PlaceLivingResponse['directionsUrl'];
+function Note({ icon: Icon, text }: { icon: LucideIcon; text: string }) {
+  return <View style={st.note}><Icon size={18} strokeWidth={2.2} color={brand.ink} /><Text style={st.noteText}>{text}</Text></View>;
 }
 
-function PlaceDirectionsRow({ directionsUrl }: PlaceDirectionsRowProps) {
+// ── Directions ────────────────────────────────────────────────────────────────
+
+function PlaceDirections({ directionsUrl }: { directionsUrl: NonNullable<PlaceLivingResponse['directionsUrl']> }) {
   const [mapsSheet, setMapsSheet] = useState(false);
   const [prefLoaded, setPrefLoaded] = useState(false);
   const [pref, setPref] = useState<MapsApp | null>(null);
@@ -529,7 +271,6 @@ function PlaceDirectionsRow({ directionsUrl }: PlaceDirectionsRowProps) {
   }, []);
 
   const openWithApp = useCallback((app: MapsApp) => {
-    if (!directionsUrl) return;
     AsyncStorage.setItem(PREFERRED_MAPS_APP_KEY, app).catch(() => {});
     setPref(app);
     setMapsSheet(false);
@@ -541,396 +282,139 @@ function PlaceDirectionsRow({ directionsUrl }: PlaceDirectionsRowProps) {
   }, [directionsUrl]);
 
   const handlePress = useCallback(() => {
-    if (!directionsUrl) return;
     if (!prefLoaded || !pref) {
       setMapsSheet(true);
       return;
     }
     openWithApp(pref);
-  }, [directionsUrl, prefLoaded, pref, openWithApp]);
+  }, [prefLoaded, pref, openWithApp]);
 
   return (
-    <View style={dr.wrap}>
-      <Pressable accessibilityRole="button"
-        style={({ pressed }) => [dr.btn, pressed && { opacity: 0.8 }]}
-        onPress={handlePress}
-      >
-        <Navigation size={18} color={color.onInk} />
-        <Text style={dr.btnText}>Get Directions</Text>
-      </Pressable>
-
-      {/* Map app picker sheet */}
-      <Modal
-        visible={mapsSheet}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setMapsSheet(false)}
-      >
-        <Pressable accessibilityRole="button" accessibilityLabel="Close" style={dr.backdrop} onPress={() => setMapsSheet(false)} />
-        <View style={dr.sheet}>
-          <View style={dr.handle} />
-          <Text style={dr.sheetTitle}>Open in Maps</Text>
-
-          {Platform.OS === 'ios' && (
-            <Pressable accessibilityRole="link" style={dr.appRow} onPress={() => openWithApp('apple_maps')}>
-              <MapPin size={20} color={color.deep} />
-              <Text style={dr.appName}>Apple Maps</Text>
-            </Pressable>
-          )}
-          <Pressable accessibilityRole="link" style={dr.appRow} onPress={() => openWithApp('google_maps')}>
-            <Navigation size={20} color={color.deep} />
-            <Text style={dr.appName}>Google Maps</Text>
-          </Pressable>
-          <Pressable accessibilityRole="link" style={dr.appRow} onPress={() => openWithApp('waze')}>
-            <Wind size={20} color={color.deep} />
-            <Text style={dr.appName}>Waze</Text>
-          </Pressable>
+    <>
+      <FootButton label="Get Directions" icon={Navigation} onPress={handlePress} />
+      <PortavaSheet visible={mapsSheet} onClose={() => setMapsSheet(false)} accessibilityLabel="Open in Maps">
+        <Text accessibilityRole="header" style={st.sheetTitle}>Open in Maps</Text>
+        <View style={st.apps}>
+          {Platform.OS === 'ios' && <DetailRow role="link" icon={MapPin} title="Apple Maps" onPress={() => openWithApp('apple_maps')} right={<Onward />} />}
+          <DetailRow role="link" icon={MapIcon} title="Google Maps" onPress={() => openWithApp('google_maps')} right={<Onward />} />
+          <DetailRow role="link" icon={Route} title="Waze" onPress={() => openWithApp('waze')} right={<Onward />} />
         </View>
-      </Modal>
-    </View>
+      </PortavaSheet>
+    </>
   );
 }
 
-const dr = StyleSheet.create({
-  wrap: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    backgroundColor: color.paperRaised,
-  },
-  btn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    backgroundColor: color.deep,
-    borderRadius: radius.md,
-    paddingVertical: 12,
-  },
-  btnText: {
-    ...typography.button,
-    color: color.onInk,
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.4)',
-  },
-  sheet: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingBottom: 40,
-    ...shadow.float,
-  },
-  handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    alignSelf: 'center',
-    marginTop: space.md,
-    marginBottom: space.sm,
-  },
-  sheetTitle: {
-    ...t.heading,
-    color: color.ink,
-    textAlign: 'center',
-    marginBottom: space.lg,
-  },
-  appRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.xl,
-    paddingVertical: 14,
-  },
-  appName: {
-    ...typography.body,
-    color: color.ink,
-    fontWeight: '500',
-  },
-});
+const Onward = () => <ChevronRight size={20} strokeWidth={2.2} color={brand.secondary} style={{ marginTop: 2 }} />;
 
-// ── PlaceOfficialInfoCard ─────────────────────────────────────────────────────
+// ── The details ───────────────────────────────────────────────────────────────
 
-interface PlaceOfficialInfoCardProps {
-  info: PlaceLivingResponse['officialInfo'];
-}
-
-function PlaceOfficialInfoCard({ info }: PlaceOfficialInfoCardProps) {
+/** What the place says about itself. The address is there at once, the rest opens under it. */
+function PlaceOfficialInfoCard({ info }: { info: PlaceLivingResponse['officialInfo'] }) {
   const [expanded, setExpanded] = useState(false);
 
   const hasContent =
     info.address || info.phone || info.website || info.hours != null || info.priceLevel != null;
   if (!hasContent) return null;
 
-  const priceTier = info.priceLevel != null ? '$'.repeat(Math.min(Math.max(info.priceLevel, 1), 4)) : null;
-
+  const price = priceTier(info.priceLevel), website = openablePlaceWebsite(info.website), Turn = expanded ? ChevronUp : ChevronDown;
   return (
-    <View style={oc.card}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} style={oc.header} onPress={() => setExpanded((e) => !e)}>
-        <Text style={oc.title}>Official Info</Text>
-        <View style={oc.openBadgeRow}>
-          {info.isOpenNow != null && (
-            <View style={[oc.openBadge, info.isOpenNow ? oc.openBadgeOpen : oc.openBadgeClosed]}>
-              <Text style={[oc.openBadgeText, info.isOpenNow ? oc.openTextOpen : oc.openTextClosed]}>
-                {info.isOpenNow ? 'Open' : 'Closed'}
-              </Text>
-            </View>
-          )}
-          {expanded ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
-        </View>
+    <Section>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} {...webState({ expanded })} style={({ pressed }) => [st.official, pressed && st.pressed]} onPress={() => setExpanded((e) => !e)}>
+        <Text style={st.officialTitle}>Official Info</Text>
+        <Turn size={24} strokeWidth={2.3} color={brand.ink} />
       </Pressable>
-
+      {info.address ? <DetailRow icon={MapPin} title={info.address} /> : null}
       {expanded && (
-        <View style={oc.body}>
-          {info.address ? (
-            <View style={oc.row}>
-              <MapPin size={14} color={color.mute} />
-              <Text style={oc.rowText}>{info.address}</Text>
-            </View>
-          ) : null}
-          {priceTier ? (
-            <View style={oc.row}>
-              <Text style={oc.priceLabel}>{priceTier}</Text>
-              <Text style={oc.rowText}>Price level</Text>
-            </View>
-          ) : null}
-          {info.phone ? (
-            <Pressable accessibilityRole="link"
-              style={oc.row}
-              onPress={() => Linking.openURL(`tel:${info.phone}`).catch(() => {})}
-            >
-              <Phone size={14} color={color.deep} />
-              <Text style={[oc.rowText, oc.link]}>{info.phone}</Text>
-            </Pressable>
-          ) : null}
-          {openablePlaceWebsite(info.website) ? (
-            <Pressable accessibilityRole="link"
-              style={oc.row}
-              onPress={() => Linking.openURL(openablePlaceWebsite(info.website)!).catch(() => {})}
-            >
-              <Globe size={14} color={color.deep} />
-              <Text style={[oc.rowText, oc.link]} numberOfLines={1}>Website</Text>
-            </Pressable>
-          ) : null}
+        <>
           {typeof info.hours === 'string' && info.hours ? (
-            <View style={oc.row}>
-              <Clock size={14} color={color.mute} />
-              <Text style={oc.rowText} testID="living-official-listed-hours">{listedHoursText(String(info.hours))}</Text>
-            </View>
+            <DetailRow icon={Clock}><Text style={st.detail} testID="living-official-listed-hours">{listedHoursText(String(info.hours))}</Text></DetailRow>
           ) : null}
-        </View>
+          {info.phone ? <DetailRow role="link" icon={Phone} title={info.phone} onPress={() => Linking.openURL(`tel:${info.phone}`).catch(() => {})} right={<Onward />} /> : null}
+          {website ? <DetailRow role="link" icon={Globe} title="Website" onPress={() => Linking.openURL(website).catch(() => {})} right={<Onward />} /> : null}
+          {price ? <Text style={st.small}>Price level {price}</Text> : null}
+        </>
       )}
-    </View>
+    </Section>
   );
 }
 
-const oc = StyleSheet.create({
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    marginHorizontal: space.lg,
-    marginTop: space.md,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.md,
-    paddingVertical: 12,
-  },
-  title: {
-    ...typography.cardTitle,
-    color: color.ink,
-  },
-  openBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  openBadge: {
-    borderRadius: radius.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  openBadgeOpen:   { backgroundColor: '#ECFDF5' },
-  openBadgeClosed: { backgroundColor: '#FEF2F2' },
-  openBadgeText:   { ...typography.metadata },
-  openTextOpen:    { color: '#047857' },
-  openTextClosed:  { color: '#B91C1C' },
-  body: {
-    paddingHorizontal: space.md,
-    paddingBottom: space.md,
-    gap: space.sm,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-  },
-  rowText: {
-    ...typography.body,
-    color: color.ink,
-    flex: 1,
-    fontSize: 14,
-  },
-  link: {
-    color: color.deep,
-    textDecorationLine: 'underline',
-  },
-  priceLabel: {
-    ...typography.label,
-    color: color.warn,
-    fontWeight: '700',
-  },
-});
+// ── What it is like ───────────────────────────────────────────────────────────
 
-// ── PlaceAiSummaryCard ────────────────────────────────────────────────────────
-
-interface PlaceAiSummaryCardProps {
-  summary: string;
-}
-
-function PlaceAiSummaryCard({ summary }: PlaceAiSummaryCardProps) {
-  const [expanded, setExpanded] = useState(false);
-
+function PlaceAiSummaryCard({ summary }: { summary: string }) {
+  const [expanded, setExpanded] = useState(false), Turn = expanded ? ChevronUp : ChevronDown;
   return (
-    <View style={ai.card}>
-      <View style={ai.header}>
-        <Sparkles size={15} color={color.signal} />
-        <Text style={ai.title}>AI Summary</Text>
+    <Section title="What it is like">
+      <View style={st.summary}>
+        <Words lines={expanded ? undefined : 4}>{summary}</Words>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded }} {...webState({ expanded })} onPress={() => setExpanded((e) => !e)} style={({ pressed }) => [st.more, pressed && st.pressed]}>
+          <Text style={st.moreText}>{expanded ? 'Show less' : 'Read more'}</Text>
+          <Turn size={18} strokeWidth={2.4} color={brand.ink} />
+        </Pressable>
+        <View style={st.source}>
+          <Sparkles size={15} strokeWidth={2.2} color={brand.secondary} />
+          <Text style={st.small}>AI-generated summary, based on Rumazi community and official data</Text>
+        </View>
       </View>
-      <Text
-        style={ai.body}
-        numberOfLines={expanded ? undefined : 4}
-      >
-        {summary}
-      </Text>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded((e) => !e)} style={ai.toggleBtn}>
-        <Text style={ai.toggleText}>{expanded ? 'Show less' : 'Read more'}</Text>
-        {expanded ? <ChevronUp size={13} color={color.deep} /> : <ChevronDown size={13} color={color.deep} />}
-      </Pressable>
-      <Text style={ai.disclaimer}>
-        AI-generated · based on Rumazi community + official data
-      </Text>
-    </View>
+    </Section>
   );
 }
 
-const ai = StyleSheet.create({
-  card: {
-    backgroundColor: '#F0F9FF',
-    borderRadius: radius.md,
-    marginHorizontal: space.lg,
-    marginTop: space.md,
-    padding: space.md,
-    borderWidth: 1,
-    borderColor: '#BAE6FD',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: space.sm,
-  },
-  title: {
-    ...typography.cardTitle,
-    color: color.ink,
-  },
-  body: {
-    ...typography.body,
-    color: color.ink,
-    lineHeight: 22,
-    fontSize: 14,
-  },
-  toggleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: space.sm,
-  },
-  toggleText: {
-    ...typography.label,
-    color: color.deep,
-  },
-  disclaimer: {
-    ...typography.caption,
-    color: color.mute,
-    marginTop: space.sm,
-    fontStyle: 'italic',
-    fontSize: 11,
-  },
-});
-
-// ── PlacePostGrid ─────────────────────────────────────────────────────────────
+// ── The wall of moments ───────────────────────────────────────────────────────
 
 type GridPost = LivingBucketPost | LivingTimelinePost;
 
-interface PlacePostGridProps {
-  posts: GridPost[];
-  dedupGroups?: LivingDedupGroup[];
-  onPostPress?: (post: GridPost) => void;
-}
-
-function PostThumb({ post, onPress }: { post: GridPost; onPress?: () => void }) {
+function PostThumb({ post, large, width, height }: { post: GridPost; large: boolean; width: number; height: number }) {
   const [imgFailed, setImgFailed] = useState(false);
-  const url = post.thumbnailUrl ?? post.mediaUrl ?? null;
+  const url = post.thumbnailUrl ?? post.mediaUrl ?? null, size = { width, height };
 
   return (
     <Pressable
-      style={({ pressed }) => [pg.thumb, pressed && { opacity: 0.85 }]}
-      accessibilityRole="button" accessibilityLabel="Open place post"
-      onPress={onPress ?? (() => router.push(`/post/${encodeURIComponent(post.id)}`))}
+      style={({ pressed }) => [size, mosaicTile, st.ink, pressed && st.pressed]}
+      accessibilityRole="button" accessibilityLabel="Open place post" accessibilityValue={spokenValue(post.caption)}
+      onPress={() => router.push(`/post/${encodeURIComponent(post.id)}`)}
     >
-      <MemoryCover uri={post.mediaUrl} mediaType={'mediaType' in post ? post.mediaType : null} posterUri={post.thumbnailUrl} style={pg.thumbImage}>{url && !imgFailed ? (
+      <MemoryCover uri={post.mediaUrl} mediaType={'mediaType' in post ? post.mediaType : null} posterUri={post.thumbnailUrl} style={size}>{url && !imgFailed ? (
         <CachedImage
           source={{ uri: url }}
-          style={pg.thumbImage}
+          style={size}
           resizeMode="cover"
           onError={() => setImgFailed(true)}
         />
       ) : (
-        <View style={[pg.thumbImage, pg.thumbFallback]}>
-          <Camera size={20} color="rgba(250,249,246,0.4)" />
-        </View>
+        <View style={st.noPicture}><Camera size={large ? 30 : 22} strokeWidth={2.1} color={brand.onInk} /></View>
       )}</MemoryCover>
+      {post.caption ? (
+        <View style={[StyleSheet.absoluteFill, st.captionBox]} pointerEvents="none">
+          <PhotoShade shade="foot" />
+          <View style={large ? st.wordsLarge : st.words}><Text style={[st.caption, large && st.captionLarge]} numberOfLines={large ? 3 : 2}>{post.caption}</Text></View>
+        </View>
+      ) : null}
     </Pressable>
   );
 }
 
 function DedupGroupCard({ group }: { group: LivingDedupGroup }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(false), Turn = expanded ? ChevronUp : ChevronDown;
 
   return (
-    <View style={pg.dedupCard}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded((e) => !e)} style={pg.dedupBtn}>
-        <View style={pg.dedupThumbPlaceholder}>
-          <Users size={18} color={color.mute} />
-        </View>
-        <Text style={pg.dedupText}>
+    <View>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} {...webState({ expanded })} onPress={() => setExpanded((e) => !e)} style={({ pressed }) => [st.alike, pressed && st.pressed]}>
+        <Users size={20} strokeWidth={2.2} color={brand.ink} />
+        <Text style={st.alikeText}>
           Similar community photos
         </Text>
-        {expanded
-          ? <ChevronUp size={14} color={color.mute} />
-          : <ChevronDown size={14} color={color.mute} />}
+        <Turn size={20} strokeWidth={2.3} color={brand.ink} />
       </Pressable>
       {expanded && (
         <ScrollView keyboardShouldPersistTaps="handled"
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={pg.dedupStrip}
+          contentContainerStyle={st.alikeStrip}
         >
           {(group.samples ?? []).slice(0, 3).map((sample) => (
             <ContentMedia key={sample.mediaId} uri={sample.mediaUrl} thumbnailUri={sample.thumbnailUrl}
               mediaType={sample.mediaType} photos={(group.samples ?? []).map(item => item.mediaUrl)}
-              style={pg.dedupThumb} alt="Similar community photo" />
+              style={st.alikePhoto} alt="Similar community photo" />
           ))}
         </ScrollView>
       )}
@@ -938,164 +422,38 @@ function DedupGroupCard({ group }: { group: LivingDedupGroup }) {
   );
 }
 
-function PlacePostGrid({ posts, dedupGroups = [], onPostPress }: PlacePostGridProps) {
+function PlacePostGrid({ posts, dedupGroups = [] }: { posts: GridPost[]; dedupGroups?: LivingDedupGroup[] }) {
   if (posts.length === 0 && dedupGroups.length === 0) return null;
-
-  const numCols = 2;
-  const thumbSize = (SCREEN_WIDTH - space.lg * 2 - space.sm) / numCols;
-
   return (
-    <View style={pg.grid}>
-      {/* Dedup group cards */}
+    <View style={st.wall}>
+      <Mosaic open items={posts} keyOf={(post) => post.id}>
+        {(post, { large, width, height }) => <PostThumb post={post} large={large} width={width} height={height} />}
+      </Mosaic>
       {dedupGroups.map((group) => (
         <DedupGroupCard key={group.groupId} group={group} />
       ))}
-
-      {/* Post thumbnails */}
-      <View style={[pg.row, { flexWrap: 'wrap', gap: space.sm }]}>
-        {posts.map((post) => (
-          <View key={post.id} style={{ width: thumbSize }}>
-            <PostThumb
-              post={post}
-              onPress={onPostPress ? () => onPostPress(post) : undefined}
-            />
-            {post.caption ? (
-              <Text style={pg.caption} numberOfLines={2}>{post.caption}</Text>
-            ) : null}
-          </View>
-        ))}
-      </View>
     </View>
   );
 }
 
-const pg = StyleSheet.create({
-  grid: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-  },
-  row: {
-    flexDirection: 'row',
-  },
-  thumb: {
-    borderRadius: radius.sm,
-    overflow: 'hidden',
-    marginBottom: 2,
-  },
-  thumbImage: {
-    width: '100%',
-    aspectRatio: aspect.square,
-  },
-  thumbFallback: {
-    backgroundColor: '#1a1a18',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  caption: {
-    ...typography.caption,
-    color: color.mute,
-    marginTop: 3,
-  },
-  dedupCard: {
-    backgroundColor: color.paper,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    marginBottom: space.md,
-    overflow: 'hidden',
-  },
-  dedupBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: space.md,
-    gap: space.sm,
-  },
-  dedupThumbPlaceholder: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dedupText: {
-    ...typography.caption,
-    color: color.ink,
-    flex: 1,
-  },
-  dedupStrip: {
-    flexDirection: 'row',
-    paddingHorizontal: space.md,
-    paddingBottom: space.md,
-    gap: space.sm,
-  },
-  dedupThumb: {
-    width: 72,
-    height: 72,
-    borderRadius: radius.sm,
-    overflow: 'hidden',
-  },
-  dedupThumbImage: {
-    width: '100%',
-    height: '100%',
-  },
-});
-
-// ── PlaceBeFirstCard ──────────────────────────────────────────────────────────
-
-interface PlaceBeFirstCardProps {
-  placeName: string;
-  bucketLabel: string;
-  onPress?: () => void;
-}
-
-function PlaceBeFirstCard({ placeName, bucketLabel, onPress }: PlaceBeFirstCardProps) {
+/** Nobody has been first yet: an invitation, not an apology. */
+function BeFirst({ title, body, cta, onPress }: { title: string; body: string; cta: string; onPress: () => void }) {
   return (
-    <View style={bef.card}>
-      <Camera size={32} color={color.mute} />
-      <Text style={bef.title}>Be the first</Text>
-      <Text style={bef.body}>
-        No one has shared {bucketLabel.toLowerCase()} shots of {placeName} yet.
-      </Text>
-      <Pressable accessibilityRole="button"
-        style={({ pressed }) => [bef.cta, pressed && { opacity: 0.75 }]}
-        onPress={onPress}
-      >
-        <Text style={bef.ctaText}>Share your {bucketLabel}</Text>
-      </Pressable>
+    <View style={st.first}>
+      <View style={st.firstMark}>
+        <View style={StyleSheet.absoluteFill}><TicketShape width={72} height={50} tilted /></View>
+        <View><Camera size={27} strokeWidth={2.2} color={brand.ink} /></View>
+      </View>
+      <Text accessibilityRole="header" style={st.firstTitle}>{title}</Text>
+      <Text style={st.firstBody}>{body}</Text>
+      <PillButton label={cta} tone="paper" onPress={onPress} />
     </View>
   );
 }
 
-const bef = StyleSheet.create({
-  card: {
-    alignItems: 'center',
-    paddingHorizontal: space.xl,
-    paddingVertical: space.xl,
-    gap: space.sm,
-  },
-  title: {
-    ...t.heading,
-    color: color.ink,
-    marginTop: space.sm,
-  },
-  body: {
-    ...typography.body,
-    color: color.mute,
-    textAlign: 'center',
-  },
-  cta: {
-    marginTop: space.md,
-    backgroundColor: color.signal,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.xl,
-    paddingVertical: 10,
-  },
-  ctaText: {
-    ...typography.button,
-    color: color.onInk,
-  },
-});
+function Unavailable({ words, retry, onRetry }: { words: string; retry: string; onRetry: () => void }) {
+  return <View style={st.wall}><Words quiet>{words}</Words><PillButton label="Try again" accessibilityLabel={retry} onPress={onRetry} /></View>;
+}
 
 // ── Week-timeline module-level cache ─────────────────────────────────────────
 
@@ -1110,6 +468,9 @@ type ContentTab =
   | { type: 'latest' }
   | { type: 'top_week' }
   | { type: 'bucket'; bucket: string };
+
+const bucketLabel = (bucket: string) => BUCKET_LABELS[bucket] ?? capitalize(bucket.replace(/_/g, ' '));
+const keyOfTab = (tab: ContentTab) => tab.type === 'bucket' ? `bucket-${tab.bucket}` : tab.type;
 
 interface PlaceBucketTabsProps {
   living: PlaceLivingResponse;
@@ -1150,15 +511,7 @@ function PlaceBucketTabs({ living, placeName, placeId }: PlaceBucketTabsProps) {
     if (tab.type === 'featured') return 'Featured';
     if (tab.type === 'latest')   return 'Latest';
     if (tab.type === 'top_week') return 'Top This Week';
-    return BUCKET_LABELS[tab.bucket] ?? capitalize(tab.bucket.replace(/_/g, ' '));
-  };
-
-  const isActive = (tab: ContentTab): boolean => {
-    if (tab.type !== activeTab.type) return false;
-    if (tab.type === 'bucket' && activeTab.type === 'bucket') {
-      return tab.bucket === activeTab.bucket;
-    }
-    return true;
+    return bucketLabel(tab.bucket);
   };
 
   // Resolve posts for the active tab
@@ -1200,177 +553,55 @@ function PlaceBucketTabs({ living, placeName, placeId }: PlaceBucketTabsProps) {
   const showWeekLoader = activeTab.type === 'top_week' && weekLoading;
 
   return (
-    <View>
-      {/* Tab pill row */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={bt.tabRow}
-        style={bt.tabScroll}
-      >
-        {tabs.map((tab) => {
-          const active = isActive(tab);
-          return (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: Boolean(active) }}
-              key={`${tab.type}-${tab.type === 'bucket' ? tab.bucket : ''}`}
-              style={[bt.tab, active && bt.tabActive]}
-              onPress={() => setActiveTab(tab)}
-            >
-              <Text style={[bt.tabText, active && bt.tabTextActive]}>
-                {getTabLabel(tab)}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+    <>
+      <Tabs tabs={tabs.map((tab) => ({ key: keyOfTab(tab), label: getTabLabel(tab) }))} value={keyOfTab(activeTab)}
+        onChange={(key) => { const tab = tabs.find((t) => keyOfTab(t) === key); if (tab) setActiveTab(tab); }} />
 
-      {/* Loading indicator for week fetch */}
       {showWeekLoader ? (
-        <View style={bt.loadingWrap}>
-          <ActivityIndicator size="small" color={color.mute} />
-        </View>
+        <Loading />
       ) : activeTab.type === 'top_week' && weekError ? (
-        <View style={bt.emptyWrap}><Text style={bt.emptyText}>This week's posts are temporarily unavailable.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Retry week posts" onPress={() => setWeekRetry(value => value + 1)}><Text style={bt.tabText}>Try again</Text></Pressable>
-        </View>
+        <Unavailable words="This week's posts are temporarily unavailable." retry="Retry week posts" onRetry={() => setWeekRetry(value => value + 1)} />
       ) : (
         <>
-          {living.dedupStatus === 'unavailable' ? <Text style={pg.caption}>Similar photos are temporarily unavailable. Reopen this place to retry.</Text> : null}
-          {/* Grid */}
-          <PlacePostGrid
-            posts={activePosts}
-            dedupGroups={living.dedupGroups}
-          />
+          {living.dedupStatus === 'unavailable' ? <View style={st.wall}><Text style={st.small}>Similar photos are temporarily unavailable. Reopen this place to retry.</Text></View> : null}
+          <PlacePostGrid posts={activePosts} dedupGroups={living.dedupGroups} />
 
           {/* Be-first card for thin buckets */}
           {activeBucket?.isThin && (
-            <PlaceBeFirstCard
-              placeName={placeName}
-              bucketLabel={BUCKET_LABELS[activeBucket.bucket] ?? capitalize(activeBucket.bucket.replace(/_/g, ' '))}
-              onPress={() =>
-                router.push({
-                  pathname: '/create',
-                  params: {
-                    placeId: living.placeId,
-                    placeName,
-                    bucket: activeBucket.bucket,
-                  },
-                } as any)
-              }
-            />
+            <View style={st.wall}>
+              <BeFirst title="Be the first" body={`No one has shared ${bucketLabel(activeBucket.bucket).toLowerCase()} shots of ${placeName} yet.`} cta={`Share your ${bucketLabel(activeBucket.bucket)}`}
+                onPress={() =>
+                  router.push({
+                    pathname: '/create',
+                    params: {
+                      placeId: living.placeId,
+                      placeName,
+                      bucket: activeBucket.bucket,
+                    },
+                  } as any)
+                } />
+            </View>
           )}
 
-          {activePosts.length === 0 && !activeBucket?.isThin && (
-            <View style={bt.emptyWrap}>
-              <Text style={bt.emptyText}>No posts yet.</Text>
-            </View>
+          {activePosts.length === 0 && !activeBucket?.isThin && living.communityStatus !== 'unavailable' && (
+            <View style={st.wall}><Words quiet>No posts yet.</Words></View>
           )}
         </>
       )}
-    </View>
+    </>
   );
 }
 
-const bt = StyleSheet.create({
-  tabScroll: {
-    backgroundColor: color.paperRaised,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  tabRow: {
-    flexDirection: 'row',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    gap: space.sm,
-  },
-  tab: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    backgroundColor: color.paper,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  tabActive: {
-    backgroundColor: color.ink,
-    borderColor: color.ink,
-  },
-  tabText: {
-    ...typography.label,
-    color: color.mute,
-  },
-  tabTextActive: {
-    color: color.onInk,
-  },
-  emptyWrap: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.xl,
-    alignItems: 'center',
-  },
-  emptyText: {
-    ...typography.body,
-    color: color.mute,
-  },
-  loadingWrap: {
-    paddingVertical: space.xl,
-    alignItems: 'center',
-  },
-});
-
-// ── PlaceLiveStatusBar ────────────────────────────────────────────────────────
-
-interface PlaceLiveStatusBarProps {
-  crowdLevel: string | null;
-  weatherBrief: string | null;
-}
-
-function PlaceLiveStatusBar({ crowdLevel, weatherBrief }: PlaceLiveStatusBarProps) {
-  if (!crowdLevel && !weatherBrief) return null;
-  const crowdColor = crowdLevel ? (CROWD_COLORS[crowdLevel.toLowerCase()] ?? color.mute) : color.mute;
-
+/** The wall as it will be, while its pictures are being asked for. */
+function Loading() {
   return (
-    <View style={ls.bar}>
-      {crowdLevel ? (
-        <View style={ls.item}>
-          <Users size={13} color={crowdColor} />
-          <Text style={[ls.text, { color: crowdColor }]}>{capitalize(crowdLevel)} crowd now</Text>
-        </View>
-      ) : null}
-      {weatherBrief ? (
-        <View style={ls.item}>
-          <Cloud size={13} color={color.mute} />
-          <Text style={ls.text}>{weatherBrief}</Text>
-        </View>
-      ) : null}
+    <View style={st.wall} accessible accessibilityRole="progressbar" accessibilityLabel="Loading" accessibilityState={{ busy: true }}>
+      <Mosaic items={['a', 'b', 'c']} keyOf={(key) => key}>{() => <View style={st.bone}><ActivityIndicator size="small" color={brand.secondary} /></View>}</Mosaic>
     </View>
   );
 }
 
-const ls = StyleSheet.create({
-  bar: {
-    flexDirection: 'row',
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    backgroundColor: color.paper,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    flexWrap: 'wrap',
-  },
-  item: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  text: {
-    ...typography.caption,
-    color: color.mute,
-  },
-});
-
-// ── PlaceTimelinePicker ───────────────────────────────────────────────────────
+// ── Timeline ──────────────────────────────────────────────────────────────────
 
 const TIMELINE_SLICES: { slice: TimelineSlice; label: string }[] = [
   { slice: 'today',       label: 'Today' },
@@ -1384,9 +615,11 @@ const TIMELINE_SLICES: { slice: TimelineSlice; label: string }[] = [
 interface PlaceTimelinePickerProps {
   placeId: string;
   initial: PlaceLivingResponse['timeline'];
+  /** The posts of travelers could not be read, so none here does not say that nobody shared one. */
+  unread: boolean;
 }
 
-function PlaceTimelinePicker({ placeId, initial }: PlaceTimelinePickerProps) {
+function PlaceTimelinePicker({ placeId, initial, unread }: PlaceTimelinePickerProps) {
   const [activeSlice, setActiveSlice] = useState<TimelineSlice>('today');
   const [posts, setPosts] = useState<LivingTimelinePost[]>(initial.posts);
   const [crowdLevel, setCrowdLevel] = useState<string | null>(initial.crowdLevel);
@@ -1420,260 +653,89 @@ function PlaceTimelinePicker({ placeId, initial }: PlaceTimelinePickerProps) {
   }, [activeSlice, placeId, initial]);
 
   return (
-    <View>
-      {/* Section header */}
-      <View style={tp.sectionHeader}>
-        <Text style={tp.sectionTitle}>Timeline</Text>
-      </View>
+    <Section title="Through the year" flush>
+      <Tabs tabs={TIMELINE_SLICES.map(({ slice, label }) => ({ key: slice, label }))} value={activeSlice} onChange={(slice) => void selectSlice(slice)} />
 
-      {/* Slice pills */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={tp.pillRow}
-        style={tp.pillScroll}
-      >
-        {TIMELINE_SLICES.map(({ slice, label }) => {
-          const active = slice === activeSlice;
-          return (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: Boolean(active) }}
-              key={slice}
-              style={[tp.pill, active && tp.pillActive]}
-              onPress={() => void selectSlice(slice)}
-            >
-              <Text style={[tp.pillText, active && tp.pillTextActive]}>{label}</Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-
-      {/* Live status bar — only on Today */}
-      {activeSlice === 'today' && (
-        <PlaceLiveStatusBar crowdLevel={crowdLevel} weatherBrief={weatherBrief} />
-      )}
-
-      {/* Loading skeleton */}
-      {loading ? (
-        <View style={tp.loadingRow}>
-          <ActivityIndicator size="small" color={color.signal} />
+      {/* Only on Today: what is true now is not true of last month. */}
+      {activeSlice === 'today' && (crowdLevel || weatherBrief) ? (
+        <View style={[st.notes, st.notesOver]}>
+          {crowdLevel ? <Note icon={Users} text={`${capitalize(crowdLevel)} crowd now`} /> : null}
+          {weatherBrief ? <Note icon={Cloud} text={weatherBrief} /> : null}
         </View>
-      ) : readError ? (
-        <View style={bt.emptyWrap}><Text style={bt.emptyText}>Posts for this period are temporarily unavailable.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Retry timeline posts" onPress={() => void selectSlice(activeSlice, true)}><Text style={bt.tabText}>Try again</Text></Pressable>
-        </View>
-      ) : (
+      ) : null}
+
+      {loading ? <Loading /> : readError ? (
+        <Unavailable words="Posts for this period are temporarily unavailable." retry="Retry timeline posts" onRetry={() => void selectSlice(activeSlice, true)} />
+      ) : posts.length > 0 ? (
         <PlacePostGrid posts={posts} />
-      )}
-    </View>
+      ) : <View style={st.wall}><Words quiet>{activeSlice !== 'today' ? 'No moments from this time.' : unread ? 'What was shared today could not be read.' : 'Nothing shared today yet.'}</Words></View>}
+    </Section>
   );
 }
 
-const tp = StyleSheet.create({
-  sectionHeader: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.xl,
-    paddingBottom: space.sm,
-  },
-  sectionTitle: {
-    ...t.heading,
-    color: color.ink,
-  },
-  pillScroll: {
-    backgroundColor: color.paperRaised,
-  },
-  pillRow: {
-    flexDirection: 'row',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    gap: space.sm,
-  },
-  pill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    backgroundColor: color.paper,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  pillActive: {
-    backgroundColor: color.signal,
-    borderColor: color.signal,
-  },
-  pillText: {
-    ...typography.label,
-    color: color.mute,
-  },
-  pillTextActive: {
-    color: color.onInk,
-  },
-  loadingRow: {
-    padding: space.xl,
-    alignItems: 'center',
-  },
-});
+// ── The shelves ───────────────────────────────────────────────────────────────
 
-// ── PlaceBestOfShelf ──────────────────────────────────────────────────────────
-
-interface PlaceBestOfShelfProps {
-  title: string;
-  items: LivingBestOfItem[];
-  onItemPress?: (item: LivingBestOfItem) => void;
-}
-
-function PlaceBestOfShelf({ title, items, onItemPress }: PlaceBestOfShelfProps) {
+function PlaceBestOfShelf({ title, items }: { title: string; items: LivingBestOfItem[] }) {
   const [laid, setLaid] = useState(false);
 
   if (items.length === 0) return null;
 
   return (
     <View onLayout={() => setLaid(true)}>
-      <View style={shelf.header}>
-        <Text style={shelf.title}>{title}</Text>
-      </View>
-      {laid && (
-        <FlatList
-          data={items}
-          keyExtractor={(item, i) => String(item.postId ?? item.id ?? i)}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={shelf.list}
-          renderItem={({ item }) => {
-            const url = item.thumbnailUrl ?? item.mediaUrl ?? null;
-            return (
-              <Pressable
-                style={({ pressed }) => [shelf.card, pressed && { opacity: 0.85 }]}
-                accessibilityRole="button"
-                accessibilityLabel="Open featured place post" accessibilityValue={spokenValue(item.title)}
-                disabled={!onItemPress && !item.postId && !item.id}
-                onPress={() => onItemPress ? onItemPress(item) : router.push(`/post/${encodeURIComponent(String(item.postId ?? item.id))}` as never)}
-              >
-                <MemoryCover uri={item.mediaUrl} mediaType={item.mediaType} posterUri={item.thumbnailUrl} style={shelf.thumb}>{url ? (
-                  <CachedImage
-                    source={{ uri: url }}
-                    style={shelf.thumb}
-                    resizeMode="cover"
-                  />
-                ) : (
-                  <View style={[shelf.thumb, shelf.thumbFallback]}>
-                    <ImageIcon size={24} color="rgba(250,249,246,0.4)" />
-                  </View>
-                )}</MemoryCover>
-                {item.title ? (
-                  <Text style={shelf.cardTitle} numberOfLines={1}>{item.title}</Text>
-                ) : null}
-              </Pressable>
-            );
-          }}
-        />
-      )}
+      <Section title={title} flush>
+        {laid && (
+          <FlatList
+            data={items}
+            keyExtractor={(item, i) => String(item.postId ?? item.id ?? i)}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={st.shelf}
+            renderItem={({ item }) => {
+              const url = item.thumbnailUrl ?? item.mediaUrl ?? null;
+              return (
+                <Pressable
+                  style={({ pressed }) => [st.shelfCard, pressed && st.pressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open featured place post" accessibilityValue={spokenValue(item.title)}
+                  disabled={!item.postId && !item.id}
+                  onPress={() => router.push(`/post/${encodeURIComponent(String(item.postId ?? item.id))}` as never)}
+                >
+                  <MemoryCover uri={item.mediaUrl} mediaType={item.mediaType} posterUri={item.thumbnailUrl} style={SHELF}>{url ? (
+                    <CachedImage source={{ uri: url }} thumbnailWidth={500} style={SHELF} resizeMode="cover" />
+                  ) : (
+                    <View style={st.noPicture}><Camera size={26} strokeWidth={2.1} color={brand.onInk} /></View>
+                  )}</MemoryCover>
+                  {item.title ? (
+                    <View style={[StyleSheet.absoluteFill, st.captionBox]} pointerEvents="none"><PhotoShade shade="foot" /><View style={st.wordsLarge}><Text style={[st.caption, st.captionLarge]} numberOfLines={2}>{item.title}</Text></View></View>
+                  ) : null}
+                </Pressable>
+              );
+            }}
+          />
+        )}
+      </Section>
     </View>
   );
 }
 
-const SHELF_CARD_WIDTH = 140;
+const SHELF = { width: 168, height: 212 } as const;
 
-const shelf = StyleSheet.create({
-  header: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.xl,
-    paddingBottom: space.sm,
-  },
-  title: {
-    ...t.heading,
-    color: color.ink,
-  },
-  list: {
-    paddingHorizontal: space.lg,
-    paddingBottom: space.md,
-    gap: space.sm,
-  },
-  card: {
-    width: SHELF_CARD_WIDTH,
-    borderRadius: radius.md,
-    overflow: 'hidden',
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  thumb: {
-    width: SHELF_CARD_WIDTH,
-    height: SHELF_CARD_WIDTH * 0.65,
-  },
-  thumbFallback: {
-    backgroundColor: '#1a1a18',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cardTitle: {
-    ...typography.label,
-    color: color.ink,
-    padding: 6,
-  },
-});
-
-// ── PlaceTopContributorChip ───────────────────────────────────────────────────
-
-interface PlaceTopContributorChipProps {
-  contributor: NonNullable<PlaceLivingResponse['topContributor']>;
-}
-
-function PlaceTopContributorChip({ contributor }: PlaceTopContributorChipProps) {
-  const name = primaryIdentityText(withoutHandleAsName(contributor));
+function PlaceTopContributorChip({ contributor }: { contributor: NonNullable<PlaceLivingResponse['topContributor']> }) {
+  const name = primaryIdentityText(withoutHandleAsName(contributor)), portrait = avatarImageUri(contributor.avatarUrl);
 
   return (
-    <View style={tc.wrap}>
-      <View style={tc.chip}>
-        {avatarImageUri(contributor.avatarUrl) ? (
-          <CachedImage
-            source={{ uri: avatarImageUri(contributor.avatarUrl) ?? undefined }}
-            style={tc.avatar}
-            resizeMode="cover"
-          />
+    <Section>
+      <View style={st.person}>
+        {portrait ? (
+          <CachedImage source={{ uri: portrait }} style={st.portrait} resizeMode="cover" />
         ) : (
-          <View style={[tc.avatar, tc.avatarFallback]}>
-            <Award size={12} color={color.onInk} />
-          </View>
+          <View style={[st.portrait, st.noPortrait]}><Text style={st.letter}>{name.replace(/^@/, '').charAt(0).toUpperCase()}</Text></View>
         )}
-        <Text style={tc.label}>Top contributor · {name}</Text>
+        <Text style={st.personText}>Top contributor · {name}</Text>
       </View>
-    </View>
+    </Section>
   );
 }
-
-const tc = StyleSheet.create({
-  wrap: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.xl,
-    paddingBottom: space.md,
-    alignItems: 'center',
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    backgroundColor: color.paper,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  avatar: {
-    width: icon.s22, height: icon.s22,
-    borderRadius: icon.s22 / 2,
-  },
-  avatarFallback: {
-    backgroundColor: color.deep,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  label: {
-    ...typography.caption,
-    color: color.mute,
-  },
-});
 
 // ── LivingDestinationPage ─────────────────────────────────────────────────────
 
@@ -1681,6 +743,8 @@ export interface LivingDestinationPageProps {
   place: CanonicalPlace;
   living: PlaceLivingResponse;
   placeDaysEnabled?: boolean;
+  /** Opens the sheet to report what is wrong with this place. */
+  onReport?: () => void;
 }
 
 export function LivingDestinationPage(props: LivingDestinationPageProps) {
@@ -1688,237 +752,124 @@ export function LivingDestinationPage(props: LivingDestinationPageProps) {
   return <LivingDestinationForViewer key={`${scope}:${props.place.id}`} {...props} />;
 }
 
-function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }: LivingDestinationPageProps) {
-  const scrollY = useRef(new Animated.Value(0)).current;
-
-  // Compact header opacity — fades in as the hero scrolls away
-  const compactHeaderOpacity = scrollY.interpolate({
-    inputRange: [HERO_COLLAPSE_DISTANCE - 20, HERO_COLLAPSE_DISTANCE],
-    outputRange: [0, 1],
-    extrapolate: 'clamp',
-  });
-
-  const { sparseMode } = living;
-
+function LivingDestinationForViewer({ place, living, placeDaysEnabled = false, onReport }: LivingDestinationPageProps) {
+  const { sparseMode } = living, pictures = heroItems(living), line = placeLine(place);
+  const isOpenNow = place.status === 'unverified' ? null : living.officialInfo.isOpenNow;
   return (
-    <View style={ld.root}>
-      {/* Compact sticky header — fades in on scroll */}
-      <Animated.View
-        style={[ld.compactHeader, { opacity: compactHeaderOpacity }]}
-        pointerEvents="none"
-      >
-        <Text style={ld.compactTitle} numberOfLines={1}>{place.name}</Text>
-      </Animated.View>
+    <PhotoPage
+      name={place.name}
+      pictures={pictures.length > 0 ? (width, height) => <HeroPictures items={pictures} poster={living.hero.imageUrl} width={width} height={height} /> : undefined}
+      city={place.city} mark={MapPin}
+      above={<PlaceStatusBadge status={place.status} onPhoto />}
+      below={<PhotoWords line={line} city={pictures.length === 0 ? place.city : null} />}
+      onBack={() => returnToPreviousScreen('/(tabs)/discovery')}
+      foot={living.directionsUrl ? <PlaceDirections directionsUrl={living.directionsUrl} /> : undefined}
+    >
+      <PlaceInfoStrip living={living} isOpenNow={isOpenNow} placeName={place.name} category={place.category} />
 
-      <Animated.ScrollView keyboardShouldPersistTaps="handled"
-        style={ld.scroll}
-        scrollEventThrottle={16}
-        onScroll={Animated.event(
-          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-          { useNativeDriver: false },
-        )}
-        contentContainerStyle={ld.content}
-      >
-        {/* ── Hero ── */}
-        <PlaceHeroCarousel living={living} place={place} />{place.status !== 'active' ? <View style={ld.status}><PlaceStatusBadge status={place.status} /></View> : null}
+      {living.aiSummary ? <PlaceAiSummaryCard summary={living.aiSummary} /> : null}
 
-        {/* ── Info strip ── */}
-        <PlaceInfoStrip living={living} placeName={place.name} category={place.category} /><PlaceLivePanel placeId={place.id} neighborhood={place.neighborhood} />{/* TM-live WP-11: decision, live state, typical, pulse, session */}
+      <PlaceLivePanel placeId={place.id} neighborhood={place.neighborhood} />{/* TM-live WP-11: decision, live state, typical, pulse, session */}
 
-        {/* ── Directions ── */}
-        {living.directionsUrl ? (
-          <PlaceDirectionsRow directionsUrl={living.directionsUrl} />
-        ) : null}
-        {placeDaysEnabled ? (
-          <Pressable accessibilityRole="button"
-            testID="place-day-entry"
-            style={ld.placeDayEntry}
-            onPress={() => router.push({ pathname: '/place/[id]/day', params: { id: living.placeId } } as any)}
-          >
-            <CalendarDays size={18} color={color.deep} />
-            <View style={{ flex: 1 }}>
-              <Text style={ld.placeDayEntryTitle}>Today at this place</Text>
-              <Text style={ld.placeDayEntryBody}>See community posts from this local day.</Text>
-            </View>
-            <ChevronDown size={18} color={color.mute} />
-          </Pressable>
-        ) : null}
+      {placeDaysEnabled ? (
+        <Section>
+          <TicketCard testID="place-day-entry" icon={CalendarDays} title="Today at this place" note="See community posts from this local day."
+            onPress={() => router.push({ pathname: '/place/[id]/day', params: { id: living.placeId } } as any)} />
+        </Section>
+      ) : null}
 
-        {/* ── Official info card ── */}
-        <PlaceOfficialInfoCard info={place.status === 'unverified' ? { ...living.officialInfo, isOpenNow: null } : living.officialInfo} />
-
-        {/* ── AI summary ── */}
-        {living.aiSummary ? (
-          <PlaceAiSummaryCard summary={living.aiSummary} />
-        ) : null}
-
-        {/* ── Sparse mode: Be-first CTA ── */}
-        {sparseMode ? (
-          <View style={ld.beFirstWrap}>
-            <Camera size={32} color={color.mute} />
-            <Text style={ld.beFirstTitle}>Be the first to share {place.name}</Text>
-            <Text style={ld.beFirstBody}>
-              Help future travelers by sharing photos, tips, or a quick review.
-            </Text>
-            <Pressable accessibilityRole="button"
-              style={({ pressed }) => [ld.beFirstBtn, pressed && { opacity: 0.75 }]}
-              onPress={() =>
-                router.push({
-                  pathname: '/create',
-                  params: { placeId: living.placeId, placeName: place.name },
-                } as any)
-              }
-            >
-              <Text style={ld.beFirstBtnText}>Share a moment here</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <>
-            {/* ── Community content tabs ── */}
-            <View style={ld.sectionHeader}>
-              <Text style={ld.sectionTitle}>Community</Text>
-            </View>
-            {living.communityStatus === 'unavailable' ? <Text style={pg.caption}>Community posts are temporarily unavailable. Reopen this place to retry.</Text> : null}
+      {/* ── Sparse mode: Be-first CTA ── */}
+      {sparseMode ? (
+        <Section>
+          <BeFirst title={`Be the first to share ${place.name}`} body="Help future travelers by sharing photos, tips, or a quick review." cta="Share a moment here"
+            onPress={() =>
+              router.push({
+                pathname: '/create',
+                params: { placeId: living.placeId, placeName: place.name },
+              } as any)
+            } />
+        </Section>
+      ) : (
+        <>
+          <Section title="Traveler moments" flush>
+            {living.communityStatus === 'unavailable' ? <View style={st.wall}><Words quiet>Community posts are temporarily unavailable. Reopen this place to retry.</Words></View> : null}
             <PlaceBucketTabs living={living} placeName={place.name} placeId={living.placeId} />
+          </Section>
 
-            {/* ── Timeline ── */}
-            <PlaceTimelinePicker
-              placeId={living.placeId}
-              initial={living.timeline}
-            />
+          <PlaceTimelinePicker
+            placeId={living.placeId}
+            initial={living.timeline}
+            unread={living.communityStatus === 'unavailable'}
+          />
 
-            {/* ── Best-of shelves ── */}
-            {living.bestOf && living.bestOf.videos.length > 0 && (
-              <PlaceBestOfShelf
-                title="Top Videos"
-                items={living.bestOf.videos.slice(0, 15)}
-              />
-            )}
-            {living.bestOf && living.bestOf.photos.length > 0 && (
-              <PlaceBestOfShelf
-                title="Top Photos"
-                items={living.bestOf.photos.slice(0, 15)}
-              />
-            )}
-            {living.bestOf && living.bestOf.viewpoints.length > 0 && (
-              <PlaceBestOfShelf
-                title="Viewpoints"
-                items={living.bestOf.viewpoints}
-              />
-            )}
-            {living.bestOf && living.bestOf.foodNearby.length > 0 && (
-              <PlaceBestOfShelf
-                title="Nearby Food"
-                items={living.bestOf.foodNearby}
-              />
-            )}
-          </>
-        )}
+          {/* ── Best-of shelves ── */}
+          {living.bestOf ? (
+            <>
+              <PlaceBestOfShelf title="Top Videos" items={living.bestOf.videos.slice(0, 15)} />
+              <PlaceBestOfShelf title="Top Photos" items={living.bestOf.photos.slice(0, 15)} />
+              <PlaceBestOfShelf title="Viewpoints" items={living.bestOf.viewpoints} />
+              <PlaceBestOfShelf title="Nearby Food" items={living.bestOf.foodNearby} />
+            </>
+          ) : null}
+        </>
+      )}
 
-        {/* ── Top contributor ── */}
-        {living.topContributor ? (
-          <PlaceTopContributorChip contributor={living.topContributor} />
-        ) : null}
+      <PlaceOfficialInfoCard info={living.officialInfo} />
 
-        <View style={ld.bottomPad} />
-      </Animated.ScrollView>
-    </View>
+      {living.topContributor ? (
+        <PlaceTopContributorChip contributor={living.topContributor} />
+      ) : null}
+
+      {onReport ? <Section><PillButton icon={Flag} label="Report a problem with this place" testID="living-report-btn" onPress={onReport} /></Section> : null}
+    </PhotoPage>
   );
 }
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-const ld = StyleSheet.create({
-  status: { paddingHorizontal: space.lg, paddingTop: space.md },
-  root: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  compactHeader: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: COMPACT_HEADER_HEIGHT,
-    backgroundColor: color.paperRaised,
-    justifyContent: 'flex-end',
-    paddingBottom: 10,
-    paddingHorizontal: space.lg,
-    zIndex: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    ...shadow.card,
-  },
-  compactTitle: {
-    ...t.heading,
-    color: color.ink,
-    fontSize: 17,
-  },
-  scroll: {
-    flex: 1,
-  },
-  content: {
-    paddingBottom: 0,
-  },
-  sectionHeader: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.xl,
-    paddingBottom: space.sm,
-  },
-  sectionTitle: {
-    ...t.heading,
-    color: color.ink,
-  },
-  beFirstWrap: {
-    marginHorizontal: space.lg,
-    marginTop: space.xl,
-    padding: space.xl,
-    alignItems: 'center',
-    gap: space.sm,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  placeDayEntry: {
-    marginHorizontal: space.lg,
-    marginTop: space.md,
-    padding: space.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    backgroundColor: '#EAF5F5',
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: '#CDE4E3',
-  },
-  placeDayEntryTitle: { ...typography.label, color: color.deep },
-  placeDayEntryBody: { ...typography.caption, color: color.mute, marginTop: 2 },
-  beFirstTitle: {
-    ...t.heading,
-    color: color.ink,
-    textAlign: 'center',
-    marginTop: space.sm,
-  },
-  beFirstBody: {
-    ...typography.body,
-    color: color.mute,
-    textAlign: 'center',
-  },
-  beFirstBtn: {
-    marginTop: space.md,
-    backgroundColor: color.signal,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.xl,
-    paddingVertical: 10,
-  },
-  beFirstBtnText: {
-    ...typography.button,
-    color: color.onInk,
-  },
-  bottomPad: {
-    height: 80,
-  },
+const inColumn = { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: EDGE } as const;
+
+const st = StyleSheet.create({
+  pressed: { opacity: 0.88, transform: [{ scale: 0.985 }] },
+  ink: { backgroundColor: brand.ink },
+  notes: { ...inColumn, flexDirection: 'row', flexWrap: 'wrap', columnGap: 18, rowGap: 6, marginTop: 14 },
+  notesOver: { marginBottom: 14 },
+  note: { flexDirection: 'row', alignItems: 'center', gap: 7, maxWidth: '100%' },
+  noteText: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.ink, flexShrink: 1 },
+  asks: { ...inColumn, gap: 8, marginTop: 16 },
+  sheetTitle: { ...voice.section, color: brand.ink, marginBottom: 6 },
+  apps: { paddingBottom: 12 },
+  official: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48 },
+  officialTitle: { ...voice.section, color: brand.ink },
+  detail: { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  small: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: brand.secondary, flexShrink: 1 },
+  summary: { gap: 8 },
+  more: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', minHeight: 44 },
+  moreText: { ...voice.button, color: brand.ink },
+  source: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  wall: { ...inColumn, gap: 12 },
+  noPicture: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.ink },
+  captionBox: { justifyContent: 'flex-end' },
+  caption: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.2, color: brand.paper },
+  captionLarge: { fontSize: 17, lineHeight: 21, letterSpacing: -0.35 },
+  words: { padding: 12 },
+  wordsLarge: { padding: 16 },
+  bone: { flex: 1, backgroundColor: brand.soft, alignItems: 'center', justifyContent: 'center' },
+  alike: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52 },
+  alikeText: { flex: 1, fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  alikeStrip: { flexDirection: 'row', gap: 6, paddingBottom: 6 },
+  alikePhoto: { width: 104, height: 104, borderRadius: 18, overflow: 'hidden' },
+  first: { backgroundColor: brand.ink, borderRadius: corner.card, padding: 24, gap: 10 },
+  firstMark: { width: 72, height: 50, alignItems: 'center', justifyContent: 'center', marginBottom: 10 },
+  firstTitle: { ...voice.section, color: brand.paper },
+  firstBody: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.onInk, marginBottom: 8 },
+  shelf: { flexGrow: 1, gap: 8, paddingHorizontal: EDGE },
+  shelfCard: { ...SHELF, borderRadius: corner.tile, overflow: 'hidden', backgroundColor: brand.ink },
+  person: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  portrait: { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2 },
+  noPortrait: { backgroundColor: brand.orange, alignItems: 'center', justifyContent: 'center' },
+  letter: { fontSize: 21, lineHeight: 26, fontWeight: '900', color: brand.ink },
+  personText: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
 });
 
 // ── Utilities ─────────────────────────────────────────────────────────────────

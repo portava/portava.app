@@ -45,8 +45,38 @@ export function parse(file: string, text: string): Parsed {
   return { source, sheets, imports };
 }
 
-/** Every style object given to a field; `multi` picks the fields of several lines instead. */
-export function fieldStyles(files: string[], root: string, multi = false): FieldStyle[] {
+/** The objects a style is made of, followed by name through constants and imports: `fieldBox`, `field.box`, `[a, on && b]`. The shared kits write theirs so. */
+function objectsOf(file: string, node: ts.Node, read: (file: string) => Parsed, depth = 0): Array<{ file: string; name: string; node: ts.ObjectLiteralExpression }> {
+  if (depth > 8) return [];
+  const on = (n: ts.Node, f = file) => objectsOf(f, n, read, depth + 1);
+  if (ts.isAsExpression(node) || ts.isParenthesizedExpression(node) || ts.isSatisfiesExpression(node) || ts.isJsxExpression(node)) return node.expression ? on(node.expression) : [];
+  if (ts.isArrayLiteralExpression(node)) return node.elements.flatMap((e) => on(e));
+  if (ts.isConditionalExpression(node)) return [...on(node.whenTrue), ...on(node.whenFalse)];
+  if (ts.isBinaryExpression(node)) return on(node.right);
+  if (ts.isObjectLiteralExpression(node)) return [{ file, name: 'inline', node }];
+  /** Where a constant is written, here or in the file it is imported from. */
+  const written = (name: string, at = file): { file: string; value: ts.Expression } | null => {
+    let value: ts.Expression | undefined;
+    const { source, imports } = read(at);
+    source.forEachChild((s) => { if (ts.isVariableStatement(s)) for (const d of s.declarationList.declarations) if (d.name.getText() === name && d.initializer) value = d.initializer; });
+    if (value) return { file: at, value };
+    const from = imports.get(name);
+    return from && from !== at ? written(name, from) : null;
+  };
+  if (ts.isIdentifier(node)) { const w = written(node.text); return w ? on(w.value, w.file).map((o) => ({ ...o, name: node.text })) : []; }
+  if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
+    const w = written(node.expression.text); if (!w) return [];
+    let sheet: ts.Node = w.value; while (ts.isAsExpression(sheet) || ts.isSatisfiesExpression(sheet)) sheet = sheet.expression;
+    if (ts.isCallExpression(sheet) && sheet.expression.getText() === 'StyleSheet.create') sheet = sheet.arguments[0];
+    const p = ts.isObjectLiteralExpression(sheet) ? sheet.properties.find((x) => x.name?.getText() === node.name.text) : undefined;
+    const value = p && ts.isPropertyAssignment(p) ? { file: w.file, value: p.initializer } : p && ts.isShorthandPropertyAssignment(p) ? written(p.name.text, w.file) : null;
+    return value ? on(value.value, value.file).map((o) => ({ ...o, name: node.name.text })) : [];
+  }
+  return [];
+}
+
+/** Every style object given to a field; `multi` picks the fields of several lines instead. `unread` receives the fields that have a style which was not found. */
+export function fieldStyles(files: string[], root: string, multi = false, unread: string[] = []): FieldStyle[] {
   const cache = new Map<string, Parsed>();
   const read = (file: string) => cache.get(file) ?? (cache.set(file, parse(file, readFileSync(file, 'utf8'))), cache.get(file)!);
   const found: FieldStyle[] = [];
@@ -61,6 +91,7 @@ export function fieldStyles(files: string[], root: string, multi = false): Field
         const several = attribute('multiline');
         const always = !!several && (!several.initializer || several.initializer.getText() === '{true}');
         const style = attribute('style')?.initializer;
+        const before = found.length;
         if (style && always === multi) {
           const inside = (s: ts.Node): void => {
             if (ts.isPropertyAccessExpression(s) && ts.isIdentifier(s.expression)) {
@@ -77,7 +108,9 @@ export function fieldStyles(files: string[], root: string, multi = false): Field
             ts.forEachChild(s, inside);
           };
           inside(style);
+          if (found.length === before) for (const o of objectsOf(file, style, read)) take(o.file, o.name, o.node, n);
         }
+        if (style && always === multi && found.length === before) unread.push(`${relative(root, file)}:${lineOf(source, n)}`);
       }
       ts.forEachChild(n, visit);
     };

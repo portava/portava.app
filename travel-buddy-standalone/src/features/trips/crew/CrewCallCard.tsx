@@ -10,7 +10,8 @@ import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { useVoiceRoomPresence } from '../../../hooks/useVoiceRoomPresence.ts';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { Phone } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
+import { tripCard } from '../shared/tripLook.tsx';
 import { useCallActions, useCallState } from '../../../context/CallContext.tsx';
 
 
@@ -47,7 +48,7 @@ function CrewPresence({ tripId }: { tripId: string }) {
   return (
     <View style={s.card}>
       <Pressable
-        style={[s.btn, isLive && !inThisCall && s.btnLive]}
+        style={({ pressed }) => [s.btn, isLive && !inThisCall && s.btnLive, disabled && !busy && { opacity: 0.5 }, pressed && s.pressed]}
         onPress={() => { void onPress(); }}
         disabled={disabled}
         accessibilityState={{ busy, disabled }}
@@ -55,11 +56,11 @@ function CrewPresence({ tripId }: { tripId: string }) {
         accessibilityLabel={label}
       >
         {busy ? (
-          <ActivityIndicator size="small" color="#fff" />
+          <ActivityIndicator size="small" color={isLive && !inThisCall ? brand.ink : brand.paper} />
         ) : (
-          <Phone size={17} color="#fff" />
+          <Phone size={22} strokeWidth={2.2} color={isLive && !inThisCall ? brand.ink : brand.paper} />
         )}
-        <Text style={s.btnText}>{label}</Text>
+        <Text style={[s.btnText, isLive && !inThisCall && s.btnLiveText]}>{label}</Text>
       </Pressable>
       {failed && <Text accessibilityRole="alert" style={s.hint}>Could not join. Try again.</Text>}
       {isLive && !inThisCall ? (
@@ -70,16 +71,11 @@ function CrewPresence({ tripId }: { tripId: string }) {
 }
 
 const s = StyleSheet.create({
-  card: {
-    backgroundColor: color.paperRaised, borderRadius: radius.lg,
-    padding: space.md, marginBottom: space.md, ...shadow.card,
-  },
-  btn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 8, backgroundColor: color.deep, borderRadius: radius.md,
-    paddingVertical: 12,
-  },
-  btnLive: { backgroundColor: color.success },
-  btnText: { ...t.bodyStrong, color: '#fff' },
-  hint: { ...t.small, color: color.mute, textAlign: 'center', marginTop: space.xs },
+  card: { marginTop: 4 },
+  btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, minHeight: 58, borderRadius: 29, paddingHorizontal: 22, paddingVertical: 14, backgroundColor: brand.ink },
+  btnLive: { backgroundColor: brand.orange },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  btnText: { ...tripCard.title, color: brand.paper, flexShrink: 1, textAlign: 'center' },
+  btnLiveText: { color: brand.ink },
+  hint: { ...tripCard.body, marginTop: 10 },
 });

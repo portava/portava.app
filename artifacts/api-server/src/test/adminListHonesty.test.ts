@@ -298,7 +298,7 @@ describe("adminMedia: the Reported and Wrong Place tabs list every UNRESOLVED re
 
   it("RED before: the admin client's two tabs no longer ask for 'open' alone", () => {
     const screen = readFileSync(join(REPO, "travel-buddy-standalone/app/admin/media/index.tsx"), "utf8");
-    const calls = [...screen.matchAll(/await (getMediaReported|getMediaWrongPlace)\(([^)]*)\)/g)];
+    const calls = [...screen.matchAll(/(?:await|=>) (getMediaReported|getMediaWrongPlace)\(([^)]*)\)/g)];
     assert.equal(calls.length, 2, "both tab loaders were found");
     for (const c of calls) assert.doesNotMatch(c[2]!, /status/, `${c[1]} asks for the server's default, every unresolved report: ${c[0]}`);
   });

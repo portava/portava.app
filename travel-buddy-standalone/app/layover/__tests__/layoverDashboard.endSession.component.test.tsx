@@ -307,7 +307,7 @@ test('L275 — a ticked Memory is asked for once, AFTER the server records the l
   expect(layoverService.createMemoryFromLayover).toHaveBeenCalledWith('sess-1');
   // The close itself is unchanged: the Memory election never rides on the DELETE.
   expect(layoverService.endLayoverSession).toHaveBeenCalledWith('sess-1', { outcome: 'completed', passportStamp: false });
-  await waitFor(() => expect(screen.getByText(/kept as a private Memory/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/Kept as a private Memory/)).toBeTruthy());
 });
 
 test('L275 — untouched, no Memory is requested', async () => {
@@ -337,7 +337,7 @@ test('L275 — a Memory the server refused is reported with its sentence, not sw
   await openEndSheet();
   await act(async () => { fireEvent.press(screen.getByTestId('layover-end-memory-election')); });
   await act(async () => { fireEvent.press(screen.getByTestId('layover-end-completed')); });
-  await waitFor(() => expect(screen.getByText(/the Memory could not be saved\. Could not read the layover/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/The Memory could not be saved\. Could not read the layover/)).toBeTruthy());
 });
 
 // ══════════════════════════════════════════════════════════════════════════

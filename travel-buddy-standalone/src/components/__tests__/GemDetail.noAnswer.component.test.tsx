@@ -68,7 +68,7 @@ it('stops waiting, says so, and tries again', async () => {
   ask.mockResolvedValue({ ok: true, status: 200, json: async () => ({ gem: { id: 'gem-1', name: 'Quiet cove', category: 'nature', city: 'Da Nang' }, savedByMe: false }) });
   await fireEvent.press(screen.getByRole('button', { name: 'Try Again' }));
   await wait(0);
-  expect(screen.getByText('Quiet cove')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Quiet cove' })).toBeTruthy();
 });
 
 it('offers a way back instead of retrying a confirmed unavailable gem', async () => {

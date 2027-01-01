@@ -105,9 +105,9 @@ it('is offered for the memory of somebody else, and not for one’s own', async 
 it('sends the report once, thanks for it, and offers to block the person whose memory it is', async () => {
   await begin();
   await press('Submit report');
-  expect([reports(), sees('Thanks — our team will review this.'), sees('Also block Ana')]).toEqual([[THE_REPORT], true, true]);
+  expect([reports(), sees('Thanks. Our team will review this.'), sees('Also block Ana')]).toEqual([[THE_REPORT], true, true]);
   await press('Done');
-  expect([sees('Thanks — our team will review this.'), sees('Memory one')]).toEqual([false, true]);
+  expect([sees('Thanks. Our team will review this.'), sees('Memory one')]).toEqual([false, true]);
 });
 
 it('somebody who does not show a name is called by the handle', async () => {
@@ -121,7 +121,7 @@ it('a refused report is not thanked for, and its words stay', async () => {
   answer = { status: 404, body: { error: 'not_found', message: 'This content could not be found.' } };
   await begin();
   await press('Submit report');
-  expect([reports().length, sees('Thanks — our team will review this.'), details(), jest.mocked(Alert.alert).mock.calls.length]).toEqual([1, false, 'half a sentence', 1]);
+  expect([reports().length, sees('Thanks. Our team will review this.'), details(), jest.mocked(Alert.alert).mock.calls.length]).toEqual([1, false, 'half a sentence', 1]);
 });
 
 it.each([
@@ -153,7 +153,7 @@ it('whoever is blocked from the sheet is not shown any longer once it is closed'
   await press('Also block Ana');
   expect(sent.map(({ to }) => to)).toEqual(['/api/moderation/report', `/api/users/${ana}/block`]);
   await press('Done');
-  expect([sees('Thanks — our team will review this.'), sees('Memory one')]).toEqual([false, false]);
+  expect([sees('Thanks. Our team will review this.'), sees('Memory one')]).toEqual([false, false]);
 });
 
 it.each([

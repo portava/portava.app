@@ -140,7 +140,7 @@ describe('a change the server refuses, as from a screen that is out of date, is 
     await render(list(row()));
     await openMenu();
     await fireEvent.press(screen.getByText(what));
-    await waitFor(() => expect(told.mock.calls).toEqual([['Error', CHANGE]]));
+    await waitFor(() => expect(told.mock.calls).toEqual([['There was a problem', CHANGE]]));
   });
 
   it('"Remove" in the menu and in the details', async () => {
@@ -150,13 +150,13 @@ describe('a change the server refuses, as from a screen that is out of date, is 
     await openMenu();
     await fireEvent.press(screen.getByText('Remove from plan'));
     await agree();
-    expect(told).toHaveBeenLastCalledWith('Error', REMOVE);
+    expect(told).toHaveBeenLastCalledWith('There was a problem', REMOVE);
     await view.unmount();
     told.mockClear();
     await render(sheet(row()));
     await fireEvent.press(screen.getByText('Remove'));
     await agree();
-    expect(told).toHaveBeenLastCalledWith('Error', REMOVE);
+    expect(told).toHaveBeenLastCalledWith('There was a problem', REMOVE);
   });
 
   it('another status, and saving the form, in the details', async () => {
@@ -175,10 +175,10 @@ describe('a change the server refuses, as from a screen that is out of date, is 
     await render(list(row({ title: 'Lunch', category: 'dining', creatorId: 'other', sourceType: 'manual', sourceId: null, locationIsPrivate: false })));
     await openMenu();
     await fireEvent.press(screen.getByText('Mark as done'));
-    await waitFor(() => expect(told.mock.calls).toEqual([['Error', OTHERS]]));
+    await waitFor(() => expect(told.mock.calls).toEqual([['There was a problem', OTHERS]]));
     refuse(500);
     await openMenu();
     await fireEvent.press(screen.getByText('Mark as done'));
-    await waitFor(() => expect(told).toHaveBeenLastCalledWith('Error', 'Could not update item.'));
+    await waitFor(() => expect(told).toHaveBeenLastCalledWith('There was a problem', 'Could not update item.'));
   });
 });

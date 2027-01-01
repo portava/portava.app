@@ -15,7 +15,8 @@
  */
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
-import { color, radius, space, type as t, typography } from '../../theme/tokens.ts';
+import { layout } from '../../theme/tokens.ts'; import { brand, corner, voice } from '../../theme/brand.ts';
+import { choice, sheet } from '../../components/ui/formKit.tsx'; import { TiltName } from '../../components/SavedListHead.tsx';
 import {
   requestToJoinSharedMoment, respondToSharedMomentInvite, type SharedMomentPreview,
 } from '../../services/sharedMoments.ts';
@@ -46,60 +47,60 @@ export function SharedMomentJoinPanel({ preview, onJoined }: { preview: SharedMo
 
   return (
     <View style={s.wrap} testID="moment-join-panel">
-      <Text style={s.heading}>{moment.title}</Text>
+      <TiltName name={moment.title} />
       {moment.description ? <Text style={s.body}>{moment.description}</Text> : null}
       {!open ? (
-        <Text style={s.body}>This Moment has been archived.</Text>
+        <Text style={s.standing}>This Moment has been archived.</Text>
       ) : status === 'invited' ? (
         <View style={s.card}>
           <Text style={s.title}>You were invited to this Moment</Text>
-          <Text style={s.body}>Joining lets you see what members shared and add your own. Nothing of yours is added unless you choose it.</Text>
+          <Text style={s.cardBody}>Joining lets you see what members shared and add your own. Nothing of yours is added unless you choose it.</Text>
           <View style={s.row}>
             <Pressable
               accessibilityLabel="Accept"
               accessibilityState={{ busy: Boolean(busy === 'accept') }}
-              testID="moment-invite-accept" onPress={() => respond('accept')} disabled={busy !== null} style={[s.primary, busy !== null && s.dim]} accessibilityRole="button">
-              {busy === 'accept' ? <ActivityIndicator color={color.paper} /> : <Text style={s.primaryText}>Accept</Text>}
+              testID="moment-invite-accept" onPress={() => respond('accept')} disabled={busy !== null} style={({ pressed }) => [sheet.main, busy !== null && s.dim, pressed && choice.pressed]} accessibilityRole="button">
+              {busy === 'accept' ? <ActivityIndicator color={brand.ink} /> : <Text style={sheet.mainText}>Accept</Text>}
             </Pressable>
             <Pressable
               accessibilityLabel="Decline"
               accessibilityState={{ busy: Boolean(busy === 'decline') }}
-              testID="moment-invite-decline" onPress={() => respond('decline')} disabled={busy !== null} style={[s.secondary, busy !== null && s.dim]} accessibilityRole="button">
-              {busy === 'decline' ? <ActivityIndicator color={color.ink} /> : <Text style={s.secondaryText}>Decline</Text>}
+              testID="moment-invite-decline" onPress={() => respond('decline')} disabled={busy !== null} style={({ pressed }) => [sheet.main, s.other, busy !== null && s.dim, pressed && choice.pressed]} accessibilityRole="button">
+              {busy === 'decline' ? <ActivityIndicator color={brand.paper} /> : <Text style={[sheet.mainText, s.otherText]}>Decline</Text>}
             </Pressable>
           </View>
         </View>
       ) : status === 'declined' ? (
-        <Text style={s.body}>You declined this invitation.</Text>
+        <Text style={s.standing}>You declined this invitation.</Text>
       ) : status === 'requested' ? (
-        <Text style={s.body}>Your request is waiting for the organiser.</Text>
+        <Text style={s.standing}>Your request is waiting for the organizer.</Text>
       ) : moment.joinPolicy === 'approval_required' ? (
         <View style={s.card}>
-          <Text style={s.body}>The organiser approves who joins.</Text>
+          <Text style={s.title}>The organizer approves who joins.</Text>
           <Pressable
             accessibilityLabel="Ask to join"
             accessibilityState={{ busy: Boolean(busy === 'request') }}
-            testID="moment-request-join" onPress={request} disabled={busy !== null} style={[s.primary, busy !== null && s.dim]} accessibilityRole="button">
-            {busy === 'request' ? <ActivityIndicator color={color.paper} /> : <Text style={s.primaryText}>Ask to join</Text>}
+            testID="moment-request-join" onPress={request} disabled={busy !== null} style={({ pressed }) => [sheet.main, busy !== null && s.dim, pressed && choice.pressed]} accessibilityRole="button">
+            {busy === 'request' ? <ActivityIndicator color={brand.ink} /> : <Text style={sheet.mainText}>Ask to join</Text>}
           </Pressable>
         </View>
       ) : (
-        <Text style={s.body}>This Moment accepts invitations only.</Text>
+        <Text style={s.standing}>This Moment accepts invitations only.</Text>
       )}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: { padding: space.lg, gap: space.md },
-  heading: { ...t.heading, color: color.ink },
-  title: { ...t.bodyStrong, color: color.ink },
-  body: { ...typography.body, color: color.mute },
-  card: { backgroundColor: color.paperRaised, borderColor: color.haze, borderWidth: 1, borderRadius: radius.md, padding: space.md, gap: space.sm },
-  row: { flexDirection: 'row', gap: space.sm },
-  primary: { backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.sm, paddingHorizontal: space.lg, alignItems: 'center' },
-  primaryText: { ...t.bodyStrong, color: color.paper },
-  secondary: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.sm, paddingHorizontal: space.lg, alignItems: 'center' },
-  secondaryText: { ...t.bodyStrong, color: color.ink },
+  wrap: { width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 20, gap: 18 },
+  body: { fontSize: 17, lineHeight: 24, letterSpacing: -0.25, color: brand.secondary },
+  title: { ...voice.section, color: brand.paper },
+  cardBody: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.onInk },
+  card: { borderRadius: corner.card, backgroundColor: brand.ink, padding: 22, gap: 12 },
+  /** Where nothing is left to press. */
+  standing: { ...voice.card, fontWeight: '700', color: brand.ink, backgroundColor: brand.soft, borderRadius: corner.tile, padding: 20, overflow: 'hidden' },
+  row: { gap: 10, marginTop: 8 },
+  other: { backgroundColor: brand.inkLine },
+  otherText: { color: brand.paper },
   dim: { opacity: 0.5 },
 });

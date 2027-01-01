@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { googleMapContent, type LayoverGoogleMapProps } from '../../lib/layoverGoogleMap.ts';
-import { color, space, type as t } from '../../theme/tokens.ts';
+import { color } from '../../theme/tokens.ts';
+import { lay } from './layoverKit.tsx';
 type GoogleApi = { maps: {
   Map: new (host: HTMLElement, options: Record<string, unknown>) => { fitBounds(b: unknown): void };
   Data: new (options: Record<string, unknown>) => { addGeoJson(v: unknown): void; setStyle(v: unknown): void; setMap(v: unknown): void };
@@ -41,7 +42,7 @@ export function LayoverGoogleRouteMap(props: LayoverGoogleMapProps) {
       for (const line of content.lines) features.push({ type: 'Feature', properties: { kind: line.direction, title: line.label }, geometry: line.value.geometry });
       if (content.coverage) features.push({ type: 'Feature', properties: { kind: 'coverage' }, geometry: content.coverage.geometry });
       layer.addGeoJson({ type: 'FeatureCollection', features });
-      layer.setStyle((feature: { getProperty(k: string): unknown }) => ({ strokeColor: feature.getProperty('kind') === 'return' ? color.signal : color.deep, strokeWeight: 4, fillColor: color.success, fillOpacity: 0.15, title: feature.getProperty('title') }));
+      layer.setStyle((feature: { getProperty(k: string): unknown }) => ({ strokeColor: feature.getProperty('kind') === 'return' ? color.signal : color.ink, strokeWeight: 4, fillColor: color.success, fillOpacity: 0.15, title: feature.getProperty('title') }));
       const bounds = new api.maps.LatLngBounds(); bounds.extend(centre);
       for (const line of content.lines) for (const p of line.value.geometry.coordinates) bounds.extend({ lat: p[1], lng: p[0] });
       for (const poly of content.coverage?.geometry.coordinates ?? []) for (const ring of poly) for (const p of ring) bounds.extend({ lat: p[1], lng: p[0] });
@@ -49,12 +50,12 @@ export function LayoverGoogleRouteMap(props: LayoverGoogleMapProps) {
     }).catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; layer?.setMap(null); };
   }, [key, hasContent, contentKey, props.airport.lat, props.airport.lng, props.airport.iataCode]);
-  if (!hasContent) return <Text style={{ ...t.small, color: color.mute }}>Street route geometry is unavailable. Your return timetable remains below.</Text>;
-  if (!key || error) return <Text testID="layover-google-map-unavailable" style={{ ...t.small, color: color.mute }}>Google route map is unavailable. Your return timetable remains below.</Text>;
-  return <View style={{ gap: space.sm }} testID="layover-google-route-map">
-    <Text style={{ ...t.bodyStrong, color: color.ink }}>{content?.title ? `Routes for ${content.title}` : 'Walking area'}</Text>
+  if (!hasContent) return <Text style={lay.quiet}>The route cannot be drawn on the streets. The times for your way back are still below.</Text>;
+  if (!key || error) return <Text testID="layover-google-map-unavailable" style={lay.quiet}>Google route map is unavailable. Your return timetable remains below.</Text>;
+  return <View style={{ gap: 10 }} testID="layover-google-route-map">
+    <Text style={lay.lead}>{content?.title ? `Routes for ${content.title}` : 'Walking area'}</Text>
     {React.createElement('div', { ref: host, style: { height: 260, width: '100%' }, 'aria-label': 'Google Maps route and airport return map' })}
-    <Text style={{ ...t.small, color: color.mute }}>Google Maps · orange line returns to the airport. {content?.planRoute ? 'Blue lines follow the reviewed stop order.' : content?.multiStop ? 'Between-stop navigation is not shown.' : 'Blue line is the outward route.'}</Text>
-    {content?.coverage ? <Text style={{ ...t.small, color: color.mute }}>Walking network estimate with {content.coverage.dwellMinutes} min for a visit. A place still needs its own available recommendation.</Text> : null}
+    <Text style={lay.quiet}>Google Maps · orange line returns to the airport. {content?.planRoute ? 'Black lines follow the reviewed stop order.' : content?.multiStop ? 'Between-stop navigation is not shown.' : 'Black line is the outward route.'}</Text>
+    {content?.coverage ? <Text style={lay.quiet}>Walking network estimate with {content.coverage.dwellMinutes} min for a visit. A place still needs its own available recommendation.</Text> : null}
   </View>;
 }

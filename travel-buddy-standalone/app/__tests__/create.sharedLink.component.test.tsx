@@ -22,7 +22,7 @@ it('opens the native repost editor with an opaque source id', async () => {
   const ui = await render(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 440, height: 956 },
     insets: { top: 62, bottom: 34, left: 0, right: 0 } }}><Create /></SafeAreaProvider>);
   expect(mockDestination).toHaveBeenCalledWith(expect.objectContaining({ postId: id, destination: 'profile', showTitle: false }));
-  const title = ui.getByText('Share to my profile');
+  const title = ui.getByRole('header', { name: 'Share to my profile' }); // its last word hangs, so the name is in two texts
   let node = title.parent;
   let clearsStatusBar = false;
   while (node) {

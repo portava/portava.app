@@ -269,15 +269,15 @@ describe('what the server would file twice', () => {
     await fill();
     const button = () => screen.getByTestId('checkout-confirm-btn');
     await press(button());
-    await press(screen.getByText('Select (optional)')); await press(screen.getByTestId('pick-time'));
+    await press(screen.getByText('Select time')); await press(screen.getByTestId('pick-time'));
     expect([screen.queryByTestId('sent-check') !== null, shut(button())]).toEqual([true, true]); // still not known
     on('findSentBooking').mockResolvedValue('found-1');
     await press(screen.getByText('Check again'));
     expect(shut(button())).toBe(true);
-    await press(screen.getByText(/10:00/)); await press(screen.getByTestId('pick-time')); // the same time again
+    await press(screen.getByRole('button', { name: /10:00/ })); await press(screen.getByTestId('pick-time')); // the same time again
     expect(shut(button())).toBe(true);
     mockTime = '11:00';
-    await press(screen.getByText(/10:00/)); await press(screen.getByTestId('pick-time'));
+    await press(screen.getByRole('button', { name: /10:00/ })); await press(screen.getByTestId('pick-time'));
     expect([screen.queryByTestId('sent-check'), shut(button())]).toEqual([null, false]);
   });
   it.each(cases)('%s: shut for good once it was found', async (_, send, find, open, button) => {
@@ -556,7 +556,7 @@ describe('what the server takes once', () => {
     await press(screen.getByText('Which city are you visiting?')); await press(screen.getByTestId('pick-place'));
     await press(screen.getByText('Notify me when a Buddy is matched'));
     expect(alerts()).toEqual([expect.stringMatching(/^No reply yet/)]);
-    expect(screen.queryByText("We'll find you a Buddy")).toBeNull();
+    expect(screen.queryByRole('header', { name: "We'll find you a Buddy" })).toBeNull();
     expect(on('joinWaitlist')).toHaveBeenCalledTimes(1);
   });
 
@@ -574,7 +574,7 @@ describe('what the server takes once', () => {
     on('joinWaitlist').mockResolvedValue({ ok: true, data: { ok: true } });
     await render(<Waitlist />); await settle();
     await press(screen.getByText('Which city are you visiting?')); await press(screen.getByTestId('pick-place'));
-    await press(screen.getByText('$20–$40/hr'));
+    await press(screen.getByText('$20 to $40/hr'));
     await press(screen.getByText('Notify me when a Buddy is matched'));
     expect(on('joinWaitlist').mock.calls[0][3]).toMatchObject({ budgetUsd: 40 });
     expect(screen.getByText(/You can leave the waitlist under My bookings/)).toBeTruthy();
@@ -612,7 +612,7 @@ describe('what the server takes once', () => {
     expect(alerts()).toEqual([expect.stringMatching(/^No reply yet: .*may or may not have been received/)]);
     on('getReviewRight').mockResolvedValue(ok({ reviews: [{ id: 'r', authored: true }] }));
     await press(screen.getByText(/^Submit/));
-    expect(screen.getByText('Thank you for your review!')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Thank you for your review!' })).toBeTruthy();
     expect(alerts()).toHaveLength(1);
   });
 
@@ -646,8 +646,8 @@ describe('what the server takes once', () => {
     await rate();
     if (after) await press(screen.getByText(/^Submit/)); // the reviews cannot be read either
     await press(screen.getByText(/^Submit/));
-    expect(screen.queryByText('Thank you for your review!') !== null).toBe(after);
-    expect(alerts()).toEqual([expect.stringMatching(after ? /^No reply yet/ : /^Error/)]);
+    expect(screen.queryByRole('header', { name: 'Thank you for your review!' }) !== null).toBe(after);
+    expect(alerts()).toEqual([expect.stringMatching(after ? /^No reply yet/ : /^There was a problem/)]);
   });
 
   it('a proposal that could not be checked was not accepted', async () => {
@@ -755,7 +755,7 @@ it.each([
 
 describe('a package as the server reviews it', () => {
   const kept = { id: 'p1', title: 'Night market', description: null, category: 'food', durationH: 2, maxGroup: 4, priceUsd: 60, isActive: true, stops: [], meetupRules: null };
-  it.each([['approved', 'ACTIVE'], ['pending', 'UNDER REVIEW'], ['disabled', 'TAKEN DOWN']])('%s is shown as %s', async (adminReviewStatus, label) => {
+  it.each([['approved', 'Active'], ['pending', 'Under review'], ['disabled', 'Taken down']])('%s is shown as %s', async (adminReviewStatus, label) => {
     on('getDashboardPackages').mockResolvedValue(ok({ packages: [{ ...kept, adminReviewStatus }] }));
     await render(<Packages />); await settle();
     expect(screen.getByText(label)).toBeTruthy();
@@ -772,7 +772,7 @@ describe('a package as the server reviews it', () => {
     expect(screen.getByText(/checks a changed service again/)).toBeTruthy();
     await press(screen.getByText('Save package'));
     expect(on('updatePackage')).toHaveBeenCalledWith('p1', expect.objectContaining({ category: 'nightlife' }));
-    expect(screen.getByText('UNDER REVIEW')).toBeTruthy();
+    expect(screen.getByText('Under review')).toBeTruthy();
   });
 
   it.each([['approved for four people', 4, 1], ['approved for a large group', 6, 0]])('more than four people, %s: a check is announced only where there is one', async (_, maxGroup, said) => {
@@ -785,6 +785,6 @@ describe('a package as the server reviews it', () => {
     expect(screen.queryAllByText(/for more than 4 people first/)).toHaveLength(said);
     await press(screen.getByText('Save package'));
     expect(on('updatePackage')).toHaveBeenCalledWith('p1', expect.objectContaining({ maxGroup: maxGroup + 1 }));
-    expect(screen.getByText(said ? 'UNDER REVIEW' : 'ACTIVE')).toBeTruthy();
+    expect(screen.getByText(said ? 'Under review' : 'Active')).toBeTruthy();
   });
 });

@@ -2,11 +2,11 @@ import { InboxFollowingHighlights } from '../features/telegraph/inbox/InboxFollo
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, FlatList, Image, Pressable, StyleSheet,
-  ScrollView, TextInput, ActivityIndicator, Alert,
-} from 'react-native'; import { Modal, DraftInput, DraftDismiss } from './ui/Modal.tsx'; import { ClockRoom } from './ui/ClockRoom.tsx';
+  ScrollView, TextInput, ActivityIndicator, Alert, Platform, useWindowDimensions,
+} from 'react-native'; import { Modal, DraftInput, DraftDismiss } from './ui/Modal.tsx'; import { ClockRoom } from './ui/ClockRoom.tsx'; import { CityPhoto } from './ui/CityPhoto.tsx'; import { cityPhotoUri } from '../lib/visuals/cityPhotos.ts'; import { TicketShape } from './ui/Ticket.tsx'; import { TiltHeading } from './ui/TiltHeading.tsx'; import { brand, corner, displayText, voice } from '../theme/brand.ts';
 import { Avatar } from './ui/Avatar.tsx';
 import { router, useFocusEffect } from 'expo-router';
-import { Zap, Users, Globe, BellOff, Search, MessageCirclePlus, Compass, Bot, ShieldOff, Flag, UserCheck, UserMinus } from 'lucide-react-native';
+import { ArrowRight, Zap, Users, Globe, BellOff, Search, MessageCirclePlus, Compass, Bot, Shield, ShieldOff, Check, Flag, UserCheck, UserMinus } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMyThreads, useIncomingMessageRequests } from '../hooks/useMessaging.ts';
 import { useSession } from '../context/SessionContext.tsx';
@@ -16,8 +16,8 @@ import { useBlockedIds } from '../context/BlockedIdsContext.tsx';
 import { HighlightRing } from './HighlightRing.tsx';
 import { HighlightViewer } from './HighlightViewer.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
-import { color, space, radius, type as t, typography, avatar, maxTextScale } from '../theme/tokens.ts';
-import { TG_AVATAR } from '../theme/telegraphTokens.ts'; import { useTelegraphTheme, useTelegraphStyles, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
+import { space, type as t, avatar } from '../theme/tokens.ts'; import { makeSheetLook, pressedLook, say } from '../features/telegraph/ui/look.ts';
+import { useTelegraphTheme, useTelegraphStyles, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
 import { TelegraphAvatar, TelegraphRow } from './telegraph/TelegraphPrimitives.tsx';
 import { KeyboardSafeScrollView, KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { useBottomInset } from '../hooks/useBottomInset.ts';
@@ -104,21 +104,11 @@ function navigateToThread(item: ThreadSummary, messageId?: string) {
   router.push(`/messages/${item.id}?${params.toString()}`);
 }
 
-const TYPE_BADGE: Record<string, { bg: string; text: string; darkBg: string; darkText: string; label: string }> = { // census T123: each scheme has its own tint
-  direct:              { bg: '#E6EEF8', text: '#2B5EA7', darkBg: '#1E2C3E', darkText: '#8FB5EA', label: 'Direct' },
-  trip:                { bg: '#E0EFEC', text: '#0A3D4A', darkBg: '#173A3C', darkText: '#7FCAD8', label: 'Trip' },
-  circle:              { bg: '#F2EBE0', text: '#7A4C20', darkBg: '#3A2E20', darkText: '#E3B98A', label: 'Circle' },
-  rent_buddy_booking:  { bg: '#F0EBF9', text: '#6B21A8', darkBg: '#2E2340', darkText: '#C9A6F2', label: 'Buddy' },
-};
+const TYPE_LABEL: Record<string, string> = { direct: 'Direct', trip: 'Trip', circle: 'Circle', rent_buddy_booking: 'Buddy' };
 function TypeBadge({ threadType }: { threadType: string }) {
-  const { palette, styles: s } = useTelegraphTheme(makeStyles);
-  const cfg = TYPE_BADGE[threadType];
-  if (!cfg) return null;
-  return (
-    <View style={[s.typeBadge, { backgroundColor: palette.scheme === 'dark' ? cfg.darkBg : cfg.bg }]}>
-      <Text style={[s.typeBadgeText, { color: palette.scheme === 'dark' ? cfg.darkText : cfg.text }]}>{cfg.label}</Text>
-    </View>
-  );
+  const s = useTelegraphStyles(makeStyles);
+  const label = TYPE_LABEL[threadType];
+  return label ? <View style={s.typeBadge}><Text style={s.typeBadgeText}>{label}</Text></View> : null;
 }
 function SkeletonRow() {
   const s = useTelegraphStyles(makeStyles);
@@ -136,6 +126,9 @@ function SkeletonRow() {
   );
 }
 type ThreadRing = { ringState: ReturnType<typeof useHighlightRingState>; viewerOpen: boolean; setViewerOpen: (open: boolean) => void }; // held by the row, which opens the highlights too
+/** In a browser the keyboard scrolls to the row it is on. It has to stop above the bar at the foot, which lies over the list. */
+const aboveTheBar = (bottomInset: number) => (Platform.OS === 'web' ? ({ scrollPaddingBottom: bottomInset } as object) : undefined);
+
 function DmThreadAvatar({ item, currentUserId, ring }: { item: ThreadSummary; currentUserId: string | null; ring: ThreadRing }) {
   const s = useTelegraphStyles(makeStyles);
   const other = item.otherMembers[0];
@@ -145,7 +138,7 @@ function DmThreadAvatar({ item, currentUserId, ring }: { item: ThreadSummary; cu
     <Avatar
       uri={other?.avatarUrl}
       name={primaryIdentityText({ name: other?.name, handle: other?.handle }).replace(/^@/, '')}
-      size={48}
+      size={avatar.s56}
       style={s.avatarBox}
     />
   );
@@ -154,9 +147,11 @@ function DmThreadAvatar({ item, currentUserId, ring }: { item: ThreadSummary; cu
 
   return (
     <>
-      <HighlightRing size={48} hasActive allViewed={ringState.allViewed} onPress={() => setViewerOpen(true)} accessibilityLabel={`Open highlights for ${primaryIdentityText({ name: other?.name, handle: other?.handle })}`}>
-        {inner}
-      </HighlightRing>
+      <View style={s.ringBox}>
+        <HighlightRing size={avatar.s56} hasActive allViewed={ringState.allViewed} onPress={() => setViewerOpen(true)} accessibilityLabel={`Open highlights for ${primaryIdentityText({ name: other?.name, handle: other?.handle })}`}>
+          {inner}
+        </HighlightRing>
+      </View>
       <HighlightViewer
         visible={viewerOpen}
         highlights={ringState.highlights}
@@ -168,8 +163,13 @@ function DmThreadAvatar({ item, currentUserId, ring }: { item: ThreadSummary; cu
 }
 
 function ThreadAvatarIcon({ item, currentUserId, ring }: { item: ThreadSummary; currentUserId: string | null; ring: ThreadRing }) {
-  if (item.threadType === 'trip') return <TelegraphAvatar kind="trip" size={TG_AVATAR.row} />;
-  if (item.threadType === 'circle') return <TelegraphAvatar kind="circle" size={TG_AVATAR.row} />;
+  const s = useTelegraphStyles(makeStyles);
+  if (item.threadType === 'trip') {
+    return cityPhotoUri(item.tripCity)
+      ? <CityPhoto city={item.tripCity} width={avatar.s56 * 3} height={avatar.s56 * 3} shade="none" style={s.tripPhoto} />
+      : <TelegraphAvatar kind="trip" size={avatar.s56} />;
+  }
+  if (item.threadType === 'circle') return <TelegraphAvatar kind="circle" size={avatar.s56} />;
   return <DmThreadAvatar item={item} currentUserId={currentUserId} ring={ring} />;
 }
 function ThreadRow({ item, userId }: { item: ThreadSummary; userId: string | null }) {
@@ -211,7 +211,7 @@ function ThreadRow({ item, userId }: { item: ThreadSummary; userId: string | nul
                 style={{ marginLeft: 4 }}
                 testID="telegraph-row-muted"
               >
-                <BellOff size={12} color={palette.mute} />
+                <BellOff size={15} strokeWidth={2.2} color={palette.mute} />
               </View>
             )}
             <TypeBadge threadType={item.threadType} />
@@ -254,7 +254,7 @@ function ThreadRow({ item, userId }: { item: ThreadSummary; userId: string | nul
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
             {isAi && (
               <View style={s.aiBadge}>
-                <Bot size={9} color={palette.operationalOn} />
+                <Bot size={12} strokeWidth={2.4} color={palette.operationalOn} />
                 <Text style={s.aiBadgeText}>AI</Text>
               </View>
             )}
@@ -277,14 +277,14 @@ function ThreadRow({ item, userId }: { item: ThreadSummary; userId: string | nul
     </TelegraphRow>
   );
 }
-/** Slim uppercase divider label between inbox sections (DMs / group threads). */
+/** Heading between inbox sections (DMs / group threads). */
 function SectionDivider({ label }: { label: string }) {
   const s = useTelegraphStyles(makeStyles);
   return (
     <View style={s.sectionDivider}>
-      <Text style={s.sectionDividerText}>{label}</Text>
-      <View style={s.sectionDividerLine} />
-    </View>
+      <Text accessibilityRole="header" style={s.sectionDividerText}>
+        {label}
+      </Text></View>
   );
 }
 
@@ -342,25 +342,25 @@ function EmptyState({ filter, search }: { filter: FilterKey; search: string }) {
   );
   return (
     <View style={s.emptyWrap}>
-      <View style={s.emptyIcon}>
-        <Zap size={28} color={palette.operational} />
+      <View style={s.emptyIcon}><View style={StyleSheet.absoluteFill}><TicketShape width={78} height={56} fill={palette.recvText} tilted /></View>
+        <View><Zap size={28} strokeWidth={2.1} color={palette.surface} /></View>
       </View>
       <Text style={s.emptyTitle}>{FILTER_EMPTY[filter]}</Text>
       <Text style={s.emptyBody}>
         Start a conversation, join a trip, or share a Discovery card.
       </Text>
       <View style={s.emptyActions}>
-        <Pressable accessibilityRole="button" style={s.emptyBtn} onPress={() => router.push('/discover' as any)}>
-          <Compass size={15} color={palette.operational} />
+        <Pressable accessibilityRole="button" style={({ pressed }) => [s.emptyBtn, s.mainBtn, pressed && s.pressed]} onPress={() => router.push('/telegraph/new' as any)}>
+          <MessageCirclePlus size={20} strokeWidth={2.2} color={palette.surface} />
+          <Text style={[s.emptyBtnText, s.mainBtnText]}>Start Telegraph</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [s.emptyBtn, pressed && s.pressed]} onPress={() => router.push('/discover' as any)}>
+          <Compass size={20} strokeWidth={2.2} color={palette.recvText} />
           <Text style={s.emptyBtnText}>Find people</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" style={s.emptyBtn} onPress={() => router.push('/(tabs)/discovery' as any)}>
-          <Globe size={15} color={palette.operational} />
+        <Pressable accessibilityRole="button" style={({ pressed }) => [s.emptyBtn, pressed && s.pressed]} onPress={() => router.push('/(tabs)/discovery' as any)}>
+          <Globe size={20} strokeWidth={2.2} color={palette.recvText} />
           <Text style={s.emptyBtnText}>Explore Discovery</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" style={s.emptyBtn} onPress={() => router.push('/telegraph/new' as any)}>
-          <MessageCirclePlus size={15} color={palette.operational} />
-          <Text style={s.emptyBtnText}>Start Telegraph</Text>
         </Pressable>
       </View>
     </View>
@@ -391,6 +391,8 @@ export function TelegraphInboxScreen({ topInset }: Props) {
   const [search, setSearch] = useState('');
   /** Telegraph §21 — the server-backed message search, opened from the row below. */
   const [messageSearchOpen, setMessageSearchOpen] = useState(false);
+  // The requests are a list of their own, so the row of filters is drawn anew there, and the chosen one stands at its end.
+  const chips = React.useRef<ScrollView>(null);
   const [filter, setFilter] = useState<FilterKey>('all'); const [unarchived, setUnarchived] = useState<ReadonlyMap<string, string>>(() => new Map()); // owner ruling 2026-10-17: unarchives the server confirmed (features/telegraph/inbox/archivedThreads.ts)
   const [blockedIds, setBlockedIds] = useState<Set<string>>(new Set());
   const { blockerIds } = useBlockedIds();
@@ -449,7 +451,9 @@ export function TelegraphInboxScreen({ topInset }: Props) {
     return true;
   });
 
-  const pt = topInset ?? insets.top;
+  // White like every other page of the app. A conversation keeps the tint its bubbles stand out from.
+  const ground = palette.scheme === 'dark' ? palette.surface : palette.surfaceRaised;
+  const pt = topInset ?? insets.top; const { fontScale, width } = useWindowDimensions(); /* The name and the three buttons beside it share one line from 320 points up. */ const brandSize = Math.round(Math.min(46, Math.max(28, (width - 195) / 4.47)) / Math.max(1, Math.min(fontScale, 1.8)));
 
   // Header, search bar, and filter chips — used as ListHeaderComponent so they
   // scroll with the list content rather than staying fixed above it.
@@ -457,12 +461,12 @@ export function TelegraphInboxScreen({ topInset }: Props) {
     <View style={{ paddingTop: pt }}><TelegraphConnectionBanner />{/* §30A.15: says when the inbox cannot update */}
       <View style={s.header}>
         <View style={s.headerBar}>
-          <View style={s.brandRow}>
-            <View style={s.brandIcon}>
-              <Zap size={14} color={palette.operationalOn} fill={palette.operationalOn} />
-            </View>
-            <Text style={s.brandName} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.title}>Telegraph</Text>
-          </View>
+          {/* The last word of a Rumazi headline hangs. Here that is the only word, in the ink of the scheme:
+              §11.1 keeps vermilion out of Telegraph, except for safety and urgent change. */}
+          <TiltHeading
+            accent="Telegraph" size={brandSize}
+            accentColor={palette.recvText} style={s.brandName}
+          />
           {isAuthed && (
             // WP-08: Saved messages and Message settings beside New Telegraph
             // (TEL-F08, TEL-F23). The compose button itself is unchanged.
@@ -471,7 +475,7 @@ export function TelegraphInboxScreen({ topInset }: Props) {
               onCompose={() => router.push('/telegraph/new' as any)}
               onSaved={() => router.push('/messages/saved' as any)}
               onSettings={() => router.push('/settings/messages' as any)}
-              composeIcon={<MessageCirclePlus size={20} color={palette.operational} />}
+              composeIcon={<MessageCirclePlus size={22} strokeWidth={2.2} color={palette.recvText} />}
             />
           )}
         </View>
@@ -480,11 +484,11 @@ export function TelegraphInboxScreen({ topInset }: Props) {
       {isAuthed && (
         <>{userId ? <InboxFollowingHighlights viewerId={userId} excluded={highlightExclusions} /> : null}
           <InboxContextBands onOpenThread={(threadId) => router.push(`/messages/${threadId}`)} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Nearby and availability" onPress={() => router.push('/messages/nearby' as any)} style={{ marginHorizontal: 20, marginBottom: 12, minHeight: 44, justifyContent: 'center' }}>
-            <Text style={{ color: palette.operational, fontSize: 16, fontWeight: '600' }}>Nearby & availability</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Nearby and availability" onPress={() => router.push('/messages/nearby' as any)} style={({ pressed }) => [s.nearby, pressed && s.pressed]}>
+            <Text style={s.nearbyText}>Nearby & availability</Text><ArrowRight size={20} strokeWidth={2.3} color={palette.recvText} />
           </Pressable>
           <View style={s.searchWrap}>
-            <Search size={16} color={palette.mute} style={s.searchIcon} />
+            <Search size={20} strokeWidth={2.2} color={palette.recvText} style={s.searchIcon} />
             <TextInput
               style={s.searchInput}
               placeholder="Search Telegraph…" accessibilityLabel="Search Telegraph"
@@ -509,13 +513,13 @@ export function TelegraphInboxScreen({ topInset }: Props) {
               testID="telegraph-open-message-search"
               accessibilityRole="button"
               accessibilityLabel={`Search messages for ${search.trim()}`}
-              style={s.messageSearchRow}
+              style={({ pressed }) => [s.messageSearchRow, pressed && s.pressed]}
               onPress={() => setMessageSearchOpen(true)}
             >
-              <Search size={14} color={palette.operational} />
-              <Text style={s.messageSearchText} numberOfLines={1}>
+              <Text style={s.messageSearchText} numberOfLines={2}>
                 {`Search messages for “${search.trim()}”`}
               </Text>
+              <ArrowRight size={20} strokeWidth={2.3} color={palette.recvText} />
             </Pressable>
           )}
 
@@ -549,6 +553,7 @@ export function TelegraphInboxScreen({ topInset }: Props) {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={s.chipsRow}
             style={s.chipsScroll}
+            ref={chips} onContentSizeChange={() => { if (filter === 'requests') chips.current?.scrollToEnd({ animated: false }); }}
           >
             {FILTERS.map((f) => {
               const active = filter === f.key;
@@ -576,11 +581,11 @@ export function TelegraphInboxScreen({ topInset }: Props) {
                   <Text style={[s.chipText, active && s.chipTextActive]}>{f.label}</Text>
                   {badge > 0 && (
                     <View
-                      style={s.chipBadge}
+                      style={[s.chipBadge, active && s.chipBadgeActive]}
                       accessibilityElementsHidden
                       importantForAccessibility="no-hide-descendants"
                     >
-                      <Text style={s.chipBadgeText}>{badge > 99 ? '99+' : badge}</Text>
+                      <Text style={[s.chipBadgeText, active && s.chipBadgeTextActive]}>{badge > 99 ? '99+' : badge}</Text>
                     </View>
                   )}
                 </Pressable>
@@ -604,15 +609,15 @@ export function TelegraphInboxScreen({ topInset }: Props) {
   // Not signed in — single FlatList with header + sign-in message
   if (!isAuthed) {
     return (
-      <KeyboardSafeScrollView style={{ backgroundColor: palette.surface }}>
+      <KeyboardSafeScrollView style={{ backgroundColor: ground }}>
         <FlatList keyboardShouldPersistTaps="handled"
           data={[]}
           keyExtractor={() => ''}
           ListHeaderComponent={listHeader}
           ListEmptyComponent={
-            <View style={s.center}>
-              <Text style={s.emptyBody}>Sign in to view your messages.</Text>
-            </View>
+            // The people the messages are from: a page
+            // of nothing but a sentence said that something was missing.
+            <SignedOut />
           }
           contentContainerStyle={{ paddingBottom: bottomInset }}
           renderItem={() => null}
@@ -624,7 +629,7 @@ export function TelegraphInboxScreen({ topInset }: Props) {
   // Requests pane — its own FlatList with the shared header
   if (filter === 'requests') {
     return (
-      <KeyboardSafeScrollView style={{ backgroundColor: palette.surface }}>
+      <KeyboardSafeScrollView style={{ backgroundColor: ground }}>
         <RequestsPane
           requests={filteredRequests}
           loading={reqLoading}
@@ -642,7 +647,7 @@ export function TelegraphInboxScreen({ topInset }: Props) {
 
   // Loading / error / empty / thread list — single FlatList
   return (
-    <KeyboardSafeScrollView style={{ backgroundColor: palette.surface }}>
+    <KeyboardSafeScrollView style={{ backgroundColor: ground }}>
       <FlatList keyboardShouldPersistTaps="handled"
         data={
           error || (loading && !refreshing) || (active.length === 0 && archived.length === 0)
@@ -655,8 +660,8 @@ export function TelegraphInboxScreen({ topInset }: Props) {
         refreshing={refreshing}
         ListEmptyComponent={
           error ? (
-            <View style={s.center}>
-              <Text style={[s.emptyBody, s.failedText]}>{error}</Text>
+            <View style={s.emptyWrap}><Text accessibilityRole="alert" style={s.emptyTitle}>{error}</Text>
+              <Pressable accessibilityRole="button" onPress={() => void refresh()} style={({ pressed }) => [s.emptyBtn, s.mainBtn, pressed && s.pressed]}><Text style={[s.emptyBtnText, s.mainBtnText]}>Try again</Text></Pressable>
             </View>
           ) : loading ? (
             <View style={{ paddingTop: space.sm }}>
@@ -666,7 +671,7 @@ export function TelegraphInboxScreen({ topInset }: Props) {
             <EmptyState filter={filter} search={search.trim()} />
           )
         }
-        contentContainerStyle={{ paddingBottom: bottomInset }}
+        style={aboveTheBar(bottomInset)} contentContainerStyle={{ paddingBottom: bottomInset }}
         renderItem={({ item }) => {
           if (item._t === 'divider') return <SectionDivider label={item.label} />;
           if (item._t === 'requests') {
@@ -674,7 +679,7 @@ export function TelegraphInboxScreen({ topInset }: Props) {
               <TelegraphRow
                 avatar={
                   <View style={s.requestsRowIcon}>
-                    <UserCheck size={20} color={palette.operational} />
+                    <UserCheck size={24} strokeWidth={2.1} color={palette.recvText} />
                   </View>
                 }
                 onPress={() => setFilter('requests')}
@@ -804,9 +809,9 @@ function RequestCard({
     if (res.ok) {
       setShowReportNote(false);
       setReportNote('');
-      showAlert('Report submitted', 'Thank you — our team will review this request.');
+      showAlert('Report submitted', 'Thank you. Our team will review this request.');
     } else {
-      showAlert('Error', errorCopy(res.error, 'Could not submit report'));
+      showAlert('There was a problem', errorCopy(res.error, 'Could not submit report'));
     }
   }
 
@@ -845,11 +850,11 @@ function RequestCard({
             style={rc.avatarBox}
           />
         </UserIdentityLink>
-        <UserIdentityLink groupIdentityText
+        <UserIdentityLink groupIdentityText style={rc.who}
           userId={sender?.id ?? ''}
           handle={sender?.handle ?? null}
         >
-          <View style={{ flex: 1 }}>
+          <View>
             <Text style={rc.name} numberOfLines={1}>{senderName}</Text>
             {senderHandleSub ? (
               <Text style={rc.handle}>{senderHandleSub}</Text>
@@ -862,6 +867,7 @@ function RequestCard({
       {/* §22 contextual origin — stated when verified, attributed when not */}
       {origin ? (
         <View style={origin.verified ? rc.originVerified : rc.originClaimed}>
+          {origin.verified ? <Check size={16} strokeWidth={2.8} color={palette.mainOn} /> : null}
           <Text style={origin.verified ? rc.originVerifiedText : rc.originClaimedText}>
             {origin.text}
           </Text>
@@ -886,24 +892,24 @@ function RequestCard({
       {/* Primary actions: Accept + Decline */}
       {request.acceptedElsewhere ? <Text style={rc.btnDeclineText}>{ALREADY_ACCEPTED_TITLE}</Text> : <View style={rc.primaryRow}>
         <Pressable accessibilityRole="button" accessibilityLabel="Accept" accessibilityState={{ busy: accepting }}
-          style={[rc.btn, rc.btnAccept, busy && { opacity: 0.55 }]}
+          style={({ pressed }) => [rc.btn, rc.btnAccept, busy && rc.btnOff, pressed && pressedLook]}
           onPress={handleAccept}
           disabled={busy}
         >
           {accepting
-            ? <ActivityIndicator size="small" color={palette.operationalOn} style={{ marginRight: 4 }} />
-            : <UserCheck size={14} color={palette.operationalOn} />
+            ? <ActivityIndicator size="small" color={palette.mainOn} />
+            : <UserCheck size={19} strokeWidth={2.3} color={palette.mainOn} />
           }
           <Text style={rc.btnAcceptText}>Accept</Text>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Decline" accessibilityState={{ busy: declining }}
-          style={[rc.btn, rc.btnDecline, busy && { opacity: 0.55 }]}
+          style={({ pressed }) => [rc.btn, rc.btnDecline, busy && rc.btnOff, pressed && pressedLook]}
           onPress={handleDecline}
           disabled={busy}
         >
           {declining
-            ? <ActivityIndicator size="small" color={palette.mute} style={{ marginRight: 4 }} />
-            : <UserMinus size={14} color={palette.mute} />
+            ? <ActivityIndicator size="small" color={palette.recvText} />
+            : <UserMinus size={19} strokeWidth={2.3} color={palette.recvText} />
           }
           <Text style={rc.btnDeclineText}>Decline</Text>
         </Pressable>
@@ -911,13 +917,12 @@ function RequestCard({
 
       {/* Secondary actions: Block + Report */}
       <View style={rc.secondaryRow}>
-        <Pressable accessibilityRole="button" style={rc.secondaryBtn} onPress={handleBlock} disabled={busy}>
-          <ShieldOff size={13} color={palette.mute} />
+        <Pressable accessibilityRole="button" style={({ pressed }) => [rc.secondaryBtn, pressed && pressedLook]} onPress={handleBlock} disabled={busy}>
+          <ShieldOff size={17} strokeWidth={2.2} color={palette.mute} />
           <Text style={rc.secondaryBtnText}>Block</Text>
         </Pressable>
-        <Text style={rc.secondarySep}>·</Text>
-        <Pressable accessibilityRole="button" style={rc.secondaryBtn} onPress={handleReport} disabled={busy}>
-          <Flag size={13} color={palette.mute} />
+        <Pressable accessibilityRole="button" style={({ pressed }) => [rc.secondaryBtn, pressed && pressedLook]} onPress={handleReport} disabled={busy}>
+          <Flag size={17} strokeWidth={2.2} color={palette.mute} />
           <Text style={rc.secondaryBtnText}>Report</Text>
         </Pressable>
       </View>
@@ -928,7 +933,7 @@ function RequestCard({
           <DraftDismiss accessible={false} style={rc.reportOverlay} onPress={() => setShowReportNote(false)} />
           <View style={rc.reportSheet}>
             <View style={rc.reportHandle} />
-            <Text style={rc.reportTitle}>Report this person</Text>
+            <Text style={rc.reportTitle} accessibilityRole="header">Report this person</Text>
             <Text style={rc.reportSub}>Add a note so our team has more context.</Text>
             <DraftInput
               style={rc.reportDetailInput}
@@ -943,12 +948,12 @@ function RequestCard({
               accessibilityRole="button"
               accessibilityLabel="Submit Report"
               accessibilityState={{ busy: Boolean(reportSending) }}
-              style={[rc.reportBtn, reportSending && rc.reportBtnDisabled]}
+              style={({ pressed }) => [rc.reportBtn, reportSending && rc.reportBtnDisabled, pressed && pressedLook]}
               onPress={() => void submitReport('other', reportNote)}
               disabled={reportSending}
             >
               {reportSending
-                ? <ActivityIndicator size="small" color={color.onInk} />
+                ? <ActivityIndicator size="small" color={rc.reportBtnLabel.color} />
                 : <Text style={rc.reportBtnLabel}>Submit Report</Text>}
             </Pressable>
             <DraftDismiss accessibilityRole="button" style={rc.reportBackBtn} onPress={() => setShowReportNote(false)}>
@@ -962,110 +967,55 @@ function RequestCard({
 }
 
 // census T123/T124: the scheme's colours. Accept and a verified origin are
-// ordinary emphasis (operational teal); Report keeps its fixed error red.
-const makeRequestStyles = (p: TelegraphPalette) => StyleSheet.create({
-  reportOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-  reportSheet: {
-    backgroundColor: p.surfaceRaised,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: space.lg,
-    paddingBottom: 34,
-    paddingTop: space.sm,
-  },
-  reportHandle: { width: 36, height: 4, borderRadius: 2, backgroundColor: p.haze, alignSelf: 'center', marginBottom: space.md },
-  reportTitle: { ...t.bodyStrong, color: p.recvText, fontWeight: '700', fontSize: 15, marginBottom: 2 },
-  reportSub: { ...t.small, color: p.mute, marginBottom: space.md },
-  reportDetailInput: { ...t.body, color: p.recvText, borderWidth: 1, borderColor: p.haze, borderRadius: radius.md, paddingHorizontal: space.sm, paddingVertical: 10, minHeight: 64, textAlignVertical: 'top', marginTop: 2 },
-  reportBtn: { marginTop: space.md, backgroundColor: '#EF4444', borderRadius: radius.md, paddingVertical: 13, alignItems: 'center' },
-  reportBtnDisabled: { opacity: 0.45 },
-  reportBtnLabel: { ...t.bodyStrong, color: color.onInk, fontWeight: '700' },
-  reportBackBtn: { paddingVertical: 10, alignItems: 'center' },
-  reportBackLabel: { ...t.body, color: p.mute },
-  card: {
-    marginHorizontal: space.xl,
-    marginTop: space.md,
-    padding: space.lg,
-    backgroundColor: p.surfaceRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: p.recvBorder,
-    gap: space.sm,
-  },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  // Sizing/shape come from <Avatar size>; this carries layout only.
-  avatarBox: { flexShrink: 0 },
-  safetyBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginHorizontal: space.xl,
-    marginTop: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: 8,
-    backgroundColor: p.chipFill,
-    borderRadius: radius.md,
-  },
-  safetyText: { ...t.small, color: p.mute, fontSize: 11, flex: 1, lineHeight: 15 },
-  name: { ...t.bodyStrong, color: p.recvText, fontWeight: '700' },
-  handle: { ...t.small, color: p.mute, fontSize: 12, marginTop: 1 },
-  time: { ...t.small, color: p.mute, fontSize: 11 },
-  metaRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
-  // §22: two different claims, two different weights. The verified one is
-  // solid because it is a fact the server checked; the claimed one is outlined
-  // and muted because it is somebody's word.
-  originVerified: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: p.operational,
-    marginTop: 8,
-  },
-  originVerifiedText: { fontSize: 11, fontWeight: '700', color: p.operationalOn },
-  originClaimed: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: p.haze,
-    marginTop: 8,
-  },
-  originClaimedText: { fontSize: 11, fontWeight: '600', color: p.mute },
-
-  metaChip: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: p.operational,
-    backgroundColor: p.scheme === 'dark' ? '#173A3C' : '#E0EFEC',
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: radius.sm,
-    overflow: 'hidden',
-  },
-  preview: { ...t.body, color: p.mute, lineHeight: 19, fontSize: 13 },
-  previewEmpty: { ...t.small, color: p.mute, fontStyle: 'italic', fontSize: 12 },
-  primaryRow: { flexDirection: 'row', gap: space.sm, marginTop: 2 },
-  btn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingVertical: 9,
-    borderRadius: radius.md,
-    borderWidth: 1,
-  },
-  btnAccept: { backgroundColor: p.operational, borderColor: p.operational },
-  btnAcceptText: { ...t.bodyStrong, color: p.operationalOn, fontWeight: '700', fontSize: 13 },
-  btnDecline: { backgroundColor: p.surface, borderColor: p.haze },
-  btnDeclineText: { ...t.body, color: p.mute, fontWeight: '600', fontSize: 13 },
-  secondaryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  secondarySep: { color: p.mute, fontSize: 13 },
-  secondaryBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: 6 },
-  secondaryBtnText: { ...t.small, color: p.mute, fontSize: 12 },
-});
+// ordinary emphasis (ink); Report keeps the colour of what cannot be undone.
+const makeRequestStyles = (p: TelegraphPalette) => {
+  const look = makeSheetLook(p);
+  const { maxHeight: _notHere, ...tall } = look.sheet; // the note's sheet scrolls as a whole, so nothing cuts it off
+  return StyleSheet.create({
+    reportOverlay: look.overlay,
+    reportSheet: { ...tall, paddingBottom: 30 },
+    reportHandle: look.handle,
+    reportTitle: { ...say.sheet, color: p.recvText, marginBottom: 6 },
+    reportSub: look.intro,
+    reportDetailInput: { ...look.field, minHeight: 96, textAlignVertical: 'top' },
+    reportBtn: { ...look.main, marginTop: 14, backgroundColor: p.danger },
+    reportBtnDisabled: look.mainOff,
+    reportBtnLabel: { ...look.mainText, color: p.scheme === 'dark' ? p.surface : '#FFFFFF' },
+    reportBackBtn: { ...look.quiet, marginTop: 4 },
+    reportBackLabel: look.quietText,
+    /** One request, on one soft panel: who, why, what they wrote, and the two answers. */
+    card: { marginHorizontal: 16, marginTop: 12, padding: 18, gap: 14, backgroundColor: p.soft, borderRadius: corner.card },
+    headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    // Sizing/shape come from <Avatar size>; this carries layout only.
+    avatarBox: { flexShrink: 0 },
+    who: { flex: 1, minWidth: 0 },
+    safetyBar: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginHorizontal: 20, marginTop: 6, marginBottom: 6 },
+    safetyText: { ...say.body, color: p.recvText, flex: 1 },
+    name: { ...say.name, fontSize: 18, lineHeight: 23, color: p.recvText },
+    handle: { ...say.small, fontSize: 14, lineHeight: 19, color: p.mute },
+    time: { ...say.small, color: p.mute },
+    metaRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
+    // §22: two different claims, two different weights. The verified one is solid ink because it is a fact the server
+    // checked; the claimed one is a plain quiet sentence because it is somebody's word.
+    originVerified: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 13, paddingVertical: 7, borderRadius: 18, backgroundColor: p.main },
+    originVerifiedText: { ...say.button, fontSize: 14, lineHeight: 18, color: p.mainOn, flexShrink: 1 },
+    originClaimed: { alignSelf: 'stretch' },
+    originClaimedText: { ...say.body, color: p.mute },
+    metaChip: { ...say.small, fontWeight: '600', color: p.recvText, backgroundColor: p.surfaceRaised, paddingHorizontal: 11, paddingVertical: 5, borderRadius: 14, overflow: 'hidden' },
+    preview: { ...say.words, color: p.recvText },
+    previewEmpty: { ...say.body, color: p.mute },
+    primaryRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    btn: { flexGrow: 1, flexBasis: 116, minHeight: 50, borderRadius: 25, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 12 },
+    btnOff: { opacity: 0.55 },
+    btnAccept: { backgroundColor: p.main },
+    btnAcceptText: { ...say.button, fontSize: 16, lineHeight: 20, color: p.mainOn, flexShrink: 1 },
+    btnDecline: { backgroundColor: p.surfaceRaised },
+    btnDeclineText: { ...say.button, fontSize: 16, lineHeight: 20, color: p.recvText, flexShrink: 1 },
+    secondaryRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', columnGap: 12, marginTop: -4, marginBottom: -8 },
+    secondaryBtn: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, borderRadius: 22 },
+    secondaryBtnText: { ...say.button, color: p.mute },
+  });
+};
 
 // ── Requests pane ─────────────────────────────────────────────────────────────
 
@@ -1109,12 +1059,12 @@ function RequestsPane({
     <FlatList keyboardShouldPersistTaps="handled"
       data={uniqueRequests}
       keyExtractor={(item) => item.requestId}
-      contentContainerStyle={{ paddingBottom: bottomInset }}
+      style={aboveTheBar(bottomInset)} contentContainerStyle={{ paddingBottom: bottomInset }}
       ListHeaderComponent={
         <>
           {listHeader}
           <View style={rc.safetyBar}>
-            <ShieldOff size={13} color={palette.mute} />
+            <Shield size={20} strokeWidth={2.2} color={palette.recvText} />
             <Text style={rc.safetyText}>
               These people aren't in your circles yet. They won't know you've seen their request until you accept.
             </Text>
@@ -1124,17 +1074,17 @@ function RequestsPane({
       ListEmptyComponent={
         loading ? (
           <View style={s.center}>
-            <ActivityIndicator color={palette.operational} />
+            <ActivityIndicator accessible color={palette.recvText} accessibilityLabel="Loading requests" />
           </View>
         ) : error ? (
-          <View style={s.center}>
+          <View style={s.emptyWrap}>
             <Text accessibilityRole="alert" style={s.emptyBody}>{error}</Text>
-            <Pressable accessibilityRole="button" onPress={retry} hitSlop={8}>
-              <Text style={s.emptyTitle}>Retry requests</Text>
+            <Pressable accessibilityRole="button" onPress={retry} style={({ pressed }) => [s.emptyBtn, s.mainBtn, pressed && s.pressed]}>
+              <Text style={[s.emptyBtnText, s.mainBtnText]}>Retry requests</Text>
             </Pressable>
           </View>
         ) : (
-          <View style={s.center}>
+          <View style={s.emptyWrap}>
             <Text style={s.emptyTitle}>No pending requests</Text>
             <Text style={s.emptyBody}>
               Message requests from people you don't know yet will appear here.
@@ -1181,79 +1131,29 @@ function RequestsPane({
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
 
-  header: {
-    paddingHorizontal: space.xl,
-    paddingTop: space.md,
-    paddingBottom: space.sm,
-  },
-  headerBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  composeBtn: { padding: space.xs },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  brandIcon: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    backgroundColor: p.operational,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  brandName: { fontSize: 22, fontWeight: '800', color: p.recvText, letterSpacing: -0.5 },
+  header: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 4 },
+  headerBar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
+  composeBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  brandName: { flexShrink: 1 },
 
-  searchWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginHorizontal: space.xl,
-    marginVertical: space.sm,
-    backgroundColor: p.surfaceRaised,
-    borderWidth: 1,
-    borderColor: p.hairline,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.md,
-    height: 40,
-  },
+  searchWrap: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 16, marginBottom: 12, backgroundColor: p.haze, borderRadius: 26, paddingHorizontal: 18, minHeight: 52 },
   searchIcon: { marginRight: space.sm },
-  messageSearchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginHorizontal: space.xl,
-    marginBottom: space.sm,
-    paddingVertical: space.sm,
-  },
-  messageSearchText: { ...(typography.caption as object), color: p.operational, flexShrink: 1 },
+  messageSearchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginHorizontal: 16, marginBottom: 12, minHeight: 52, paddingHorizontal: 20, paddingVertical: 13, borderRadius: 22, backgroundColor: p.haze },
+  messageSearchText: { ...voice.button, color: p.recvText, flexShrink: 1 },
   messageSearchModal: { flex: 1, backgroundColor: p.surface },
-  searchInput: {
-    flex: 1,
-    height: 40,
-    ...t.body, lineHeight: undefined,
-    color: p.recvText,
-  },
+  searchInput: { flex: 1, minHeight: 52, ...t.body, fontSize: 17, lineHeight: undefined, color: p.recvText },
 
-  chipsScroll: { flexGrow: 0, marginBottom: space.sm },
-  chipsRow: { paddingHorizontal: space.xl, gap: space.sm },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: space.md,
-    paddingVertical: 6,
-    borderRadius: 20,
-    backgroundColor: p.haze,
-  },
+  chipsScroll: { flexGrow: 0, marginBottom: 12 },
+  chipsRow: { paddingHorizontal: 16, gap: 8 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44, paddingHorizontal: 17, paddingVertical: 9, borderRadius: 22, backgroundColor: p.haze },
   // The active chip inverts the surface: ink on light, light on dark.
   chipActive: { backgroundColor: p.recvText },
-  chipText: { ...t.small, color: p.mute, fontWeight: '500' },
+  chipText: { ...voice.button, fontSize: 15, color: p.recvText },
   chipTextActive: { color: p.surface },
-  chipBadge: {
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: p.operational,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 3,
-  },
-  chipBadgeText: { fontSize: 10, fontWeight: '700', color: p.operationalOn },
+  chipBadge: { minWidth: 22, borderRadius: 11, paddingHorizontal: 6, paddingVertical: 2, backgroundColor: p.operational, alignItems: 'center', justifyContent: 'center' },
+  chipBadgeActive: { backgroundColor: p.mainOn },
+  chipBadgeTextActive: { color: p.main },
+  chipBadgeText: { fontSize: 12, lineHeight: 17, fontWeight: '800', color: p.operationalOn },
 
   row: {
     flexDirection: 'row',
@@ -1265,36 +1165,34 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   rowPressed: { opacity: 0.6 },
 
   // Sizing/shape come from <Avatar size>; this carries layout only.
+  ringBox: { margin: -4.5, flexShrink: 0 }, // the ring's own 2.5 + 2, so ringed and plain avatars line up
   avatarBox: { flexShrink: 0 },
+  tripPhoto: { width: avatar.s56, height: avatar.s56, borderRadius: 17, flexShrink: 0 },
   // The loading skeleton has no Avatar to size it, so it keeps its own.
-  avatarSkeleton: { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, backgroundColor: p.haze, flexShrink: 0 },
+  avatarSkeleton: { width: avatar.s56, height: avatar.s56, borderRadius: avatar.s56 / 2, backgroundColor: p.haze, flexShrink: 0 },
   skeletonBar: { backgroundColor: p.haze, borderRadius: 6 },
   groupAvatar: { borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
 
   nameRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   nameLeft: { flexDirection: 'row', alignItems: 'center', flex: 1, gap: 5, flexShrink: 1 },
   nameMeta: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
-  name: { ...t.bodyStrong, color: p.recvText, flexShrink: 1, fontWeight: '600' },
-  nameBold: { fontWeight: '700' },
-  time: { ...t.small, color: p.mute, fontSize: 11 },
+  name: { ...t.bodyStrong, color: p.recvText, flexShrink: 1, fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35 },
+  nameBold: { fontWeight: '800' },
+  time: { ...t.small, color: p.mute, fontSize: 13, lineHeight: 18 },
 
-  typeBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  typeBadgeText: { fontSize: 10, fontWeight: '600', letterSpacing: 0.2 },
+  typeBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, backgroundColor: p.haze },
+  typeBadgeText: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: p.recvText },
 
   unreadBubble: {
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: p.operational,
+    minWidth: 24,
+    minHeight: 24,
+    borderRadius: 12,
+    backgroundColor: p.recvText,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 4,
+    paddingHorizontal: 7,
   },
-  unreadText: { fontSize: 10, fontWeight: '700', color: p.operationalOn },
+  unreadText: { fontSize: 13, lineHeight: 18, fontWeight: '800', color: p.surface },
 
   // §19's "needs action" is deliberately NOT the unread colour: an unread
   // message is something to read, and this is something to answer. Same row,
@@ -1308,9 +1206,9 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
     borderWidth: 1,
     borderColor: p.recvText,
   },
-  needsActionText: { fontSize: 10, fontWeight: '700', color: p.recvText },
+  needsActionText: { fontSize: 12, lineHeight: 16, fontWeight: '700', color: p.recvText },
 
-  preview: { ...t.small, color: p.mute, flex: 1 },
+  preview: { ...t.small, color: p.mute, flex: 1, fontSize: 15, lineHeight: 20 },
   previewBold: { color: p.recvText, fontWeight: '600' },
 
   aiBadge: {
@@ -1319,74 +1217,69 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
     gap: 2,
     paddingHorizontal: 5,
     paddingVertical: 2,
-    borderRadius: 5,
+    borderRadius: 10,
     backgroundColor: p.operational,
   },
-  aiBadgeText: { fontSize: 9, fontWeight: '700', color: p.operationalOn, letterSpacing: 0.3 },
+  aiBadgeText: { fontSize: 12, lineHeight: 16, fontWeight: '700', color: p.operationalOn },
 
   cityTag: {
     alignSelf: 'flex-start',
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 6,
-    backgroundColor: p.scheme === 'dark' ? '#173A3C' : '#E0EFEC',
+    borderRadius: 10,
+    backgroundColor: p.haze,
     marginTop: 1,
   },
-  cityTagText: { fontSize: 10, color: p.operational, fontWeight: '500' },
+  cityTagText: { fontSize: 12, lineHeight: 16, color: p.recvText, fontWeight: '600' },
 
   sep: { height: 1, backgroundColor: p.haze, marginHorizontal: space.xl, opacity: 0.5 },
 
-  sectionDivider: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.xl,
-    paddingTop: space.md,
-    paddingBottom: 4,
-  },
-  sectionDividerText: {
-    fontSize: 10,
-    fontFamily: 'Courier',
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
-    color: p.mute,
-  },
-  sectionDividerLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: p.hairline },
+  sectionDivider: { paddingHorizontal: 20, paddingTop: 26, paddingBottom: 6 },
+  sectionDividerText: { ...voice.card, color: p.recvText },
 
   requestsRowIcon: {
-    width: avatar.s48, height: avatar.s48,
-    borderRadius: avatar.s48 / 2,
-    backgroundColor: p.operational + '14',
+    width: avatar.s56, height: avatar.s56,
+    borderRadius: avatar.s56 / 2,
+    backgroundColor: p.haze,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
-  emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.md },
-  emptyIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    backgroundColor: p.operational + '14',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: space.sm,
-  },
-  emptyTitle: { ...t.bodyStrong, color: p.recvText, textAlign: 'center' },
-  emptyBody: { ...t.body, color: p.mute, textAlign: 'center', lineHeight: 20 }, failedText: { color: '#B33' },
-  emptyActions: { gap: space.sm, marginTop: space.sm, width: '100%' },
-  emptyBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: p.haze,
-    backgroundColor: p.surfaceRaised,
-  },
-  emptyBtnText: { ...t.body, color: p.recvText },
+  emptyWrap: { flex: 1, width: '100%', maxWidth: 520, alignSelf: 'center', alignItems: 'flex-start', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 30, gap: 12 },
+  emptyIcon: { width: 78, height: 56, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
+  emptyTitle: { ...displayText(33), lineHeight: 36, color: p.recvText },
+  emptyBody: { ...t.body, color: p.mute, fontSize: 17, lineHeight: 25 }, failedText: { ...say.body, color: p.danger, marginHorizontal: 20, marginBottom: 12 },
+  emptyActions: { gap: 10, marginTop: 14, width: '100%' },
+  emptyBtn: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 24, paddingVertical: 15, borderRadius: 28, backgroundColor: p.haze },
+  emptyBtnText: { ...voice.button, color: p.recvText, flexShrink: 1 },
+  // The one action to take first inverts the surface, like the filter that is on.
+  mainBtn: { backgroundColor: p.recvText },
+  mainBtnText: { color: p.surface },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  nearby: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginHorizontal: 16, marginTop: 6, marginBottom: 12, minHeight: 56, paddingHorizontal: 20, paddingVertical: 14, borderRadius: 22, backgroundColor: p.haze },
+  nearbyText: { ...voice.button, color: p.recvText, flexShrink: 1 },
+});
+
+/** Before signing in. The photograph brings its own shade, so the panel is the same in the light and in the dark scheme. */
+function SignedOut() {
+  return (
+    <CityPhoto scene="friends" shade="foot" width={900} height={1000} style={signedOut.panel}>
+      <Text accessibilityRole="header" style={signedOut.title}>Sign in to view your messages.</Text>
+      <Pressable accessibilityRole="button" onPress={() => router.push('/(auth)/sign-in' as any)}
+        style={({ pressed }) => [signedOut.button, pressed && signedOut.pressed]}>
+        <Text style={signedOut.buttonText}>Sign in</Text>
+        <ArrowRight size={19} strokeWidth={2.4} color={brand.ink} />
+      </Pressable>
+    </CityPhoto>
+  );
+}
+
+const signedOut = StyleSheet.create({
+  panel: { marginHorizontal: 16, marginTop: 6, minHeight: 440, justifyContent: 'flex-end', alignItems: 'flex-start', gap: 18, padding: 22, paddingTop: 160, borderRadius: corner.card },
+  title: { ...displayText(38), lineHeight: 40, color: brand.paper },
+  button: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, borderRadius: 27, paddingHorizontal: 26, paddingVertical: 14, backgroundColor: brand.paper },
+  buttonText: { ...voice.button, color: brand.ink, flexShrink: 1 },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
 });
 
 /** What a chat of several people is called while it has no title of its own. */

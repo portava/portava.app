@@ -42,7 +42,7 @@ jest.mock('expo-router', () => ({
 
 // ── Nav-bar collapse — spy factory ────────────────────────────────────────────
 // mockNavScrollHandler is returned by useNavBarScrollHandler. event/[id].tsx
-// passes it directly as <ScrollView onScroll={navBarScrollHandler} …>.
+// hands it to useHeroClock (see the second test), so scrolling proves the wiring.
 const mockNavScrollHandler = jest.fn();
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/hooks/useNavBarCollapse', () => ({
@@ -192,35 +192,30 @@ describe('Event Detail screen — nav-bar scroll handler wiring', () => {
     mockNavScrollHandler.mockClear();
   });
 
-  it('primary ScrollView onScroll prop is the useNavBarScrollHandler result once event loads', async () => {
+  /** The page itself: the one list that scrolls downwards and listens to it. */
+  const primaryOf = (tree: any) => findScrollViews(tree).filter((sv) => !sv.props?.horizontal && typeof sv.props?.onScroll === 'function');
+
+  it('once the event loads, exactly one vertical ScrollView listens to scrolling, and it is the page', async () => {
     const { toJSON } = await render(<EventDetailScreen />);
     // Flush getEvent promise so the component exits loading state.
     await act(async () => {});
 
     // waitFor gives extra time for the promise chain to settle and re-render.
-    await waitFor(() => {
-      const tree = toJSON() as any;
-      const scrollViews = findScrollViews(tree);
-      // event/[id].tsx: <ScrollView onScroll={navBarScrollHandler} …>
-      const primary = scrollViews.find((sv) => sv.props?.onScroll === mockNavScrollHandler);
-      expect(primary).toBeDefined();
-    }, { timeout: 3000 });
+    await waitFor(() => { expect(primaryOf(toJSON())).toHaveLength(1); }, { timeout: 3000 });
   });
 
-  it('firing the primary ScrollView onScroll invokes the collapse handler', async () => {
+  it('firing the primary ScrollView onScroll invokes the collapse handler with that same event', async () => {
     const { toJSON } = await render(<EventDetailScreen />);
     await act(async () => {});
+    await waitFor(() => { expect(primaryOf(toJSON())).toHaveLength(1); }, { timeout: 3000 });
 
-    let primary: any;
-    await waitFor(() => {
-      const tree = toJSON() as any;
-      const scrollViews = findScrollViews(tree);
-      primary = scrollViews.find((sv) => sv.props?.onScroll === mockNavScrollHandler);
-      expect(primary).toBeDefined();
-    }, { timeout: 3000 });
-
-    primary.props.onScroll(FAKE_SCROLL_EVENT);
+    // event/[id].tsx hands the handler to useHeroClock, which calls it with every
+    // scroll event before it looks at the event itself (the clock of the phone is
+    // light over the photograph and dark past it). So the wiring is proved by
+    // scrolling, not by the identity of the prop.
+    const [primary] = primaryOf(toJSON());
+    await act(async () => { primary.props.onScroll(FAKE_SCROLL_EVENT); });
     expect(mockNavScrollHandler).toHaveBeenCalledTimes(1);
-    expect(mockNavScrollHandler).toHaveBeenCalledWith(FAKE_SCROLL_EVENT);
+    expect(mockNavScrollHandler.mock.calls[0][0]).toBe(FAKE_SCROLL_EVENT);
   });
 });

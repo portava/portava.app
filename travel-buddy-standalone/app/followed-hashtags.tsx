@@ -5,18 +5,20 @@
  * Reads GET /api/me/hashtag-follows. A list that could not be read says so and is never shown as an empty one.
  */
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { Hash } from 'lucide-react-native';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { EmptyState } from '../src/components/ui/EmptyState';
 import { ErrorState } from '../src/components/ui/ErrorState';
+import { ShimmerBox } from '../src/components/ui/ShimmerBox.tsx';
+import { RoundAction, peopleList } from '../src/components/profile/PersonRow.tsx';
 import { NavBarFiller, useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { useOneAtATime } from '../src/hooks/useOneAtATime';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
 import { notDone } from '../src/lib/notDone';
 import { getFollowedHashtags, unfollowHashtag, type FollowedHashtag } from '../src/services/hashtag';
-import { color, space, radius, type as t } from '../src/theme/tokens';
+import { brand, displayText } from '../src/theme/brand';
 
 export default function FollowedHashtagsScreen() {
   return <FollowedHashtags key={usePrivateSurfaceKey()} />;
@@ -46,26 +48,28 @@ function FollowedHashtags() {
   });
 
   return (
-    <View style={s.root}>
+    <View style={peopleList.page}>
       <AppHeader variant="detail" title="Hashtags you follow" onBack={() => returnToPreviousScreen('/saved')} />
       {tags === null && failed ? (
-        <ErrorState message="We couldn't load the hashtags you follow." onRetry={() => { void read(); }} />
+        <View style={peopleList.middle}><ErrorState message="We couldn't load the hashtags you follow." onRetry={() => { void read(); }} /></View>
       ) : tags === null ? (
-        <View style={s.center}><ActivityIndicator accessible color={color.signal} accessibilityLabel="Loading" /></View>
+        <View accessible accessibilityLabel="Loading" style={s.waiting}>
+          {(['58%', '44%', '72%', '50%'] as const).map((width) => <ShimmerBox key={width} width={width} height={30} borderRadius={15} />)}
+        </View>
       ) : tags.length === 0 ? (
-        <EmptyState icon={Hash} title="No hashtags yet" description="Open a hashtag in a post and tap Follow to keep it here." />
+        <View style={peopleList.middle}><EmptyState icon={Hash} title="No hashtags yet" description="Open a hashtag in a post and tap Follow to keep it here." /></View>
       ) : (
         <FlatList
           data={tags}
           keyExtractor={(tag) => tag.id}
-          contentContainerStyle={s.list}
+          contentContainerStyle={peopleList.content}
           onScroll={onScroll}
           scrollEventThrottle={16}
           ListFooterComponent={<NavBarFiller />}
           renderItem={({ item }) => (
             <View style={s.row}>
               <Pressable
-                style={s.open}
+                style={({ pressed }) => [s.open, pressed && s.pressed]}
                 onPress={() => router.push(`/hashtag/${encodeURIComponent(item.slug)}` as never)}
                 accessibilityRole="button"
                 accessibilityLabel={`Open #${item.name}`} accessibilityValue={{ text: item.usageCount === 1 ? 'Used once' : `Used ${item.usageCount} times` }}
@@ -73,16 +77,14 @@ function FollowedHashtags() {
                 <Text style={s.name} numberOfLines={1}>#{item.name}</Text>
                 <Text style={s.uses}>{item.usageCount === 1 ? 'Used once' : `Used ${item.usageCount} times`}</Text>
               </Pressable>
-              <Pressable
-                style={s.unfollow}
-                onPress={() => unfollow(item)}
+              <RoundAction
+                label="Following"
+                spoken={`Unfollow #${item.name}`}
+                busyLabel="Unfollowing…"
+                busy={leaving === item.id}
                 disabled={leaving !== null}
-                accessibilityRole="button"
-                accessibilityLabel={`Unfollow #${item.name}`}
-                accessibilityState={{ busy: leaving === item.id, disabled: leaving !== null }}
-              >
-                <Text style={s.unfollowText}>{leaving === item.id ? 'Unfollowing…' : 'Following'}</Text>
-              </Pressable>
+                onPress={() => unfollow(item)}
+              />
             </View>
           )}
         />
@@ -92,16 +94,11 @@ function FollowedHashtags() {
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  list: { padding: space.lg, gap: space.sm },
-  row: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md,
-  },
-  open: { flex: 1, minHeight: 44, justifyContent: 'center' },
-  name: { ...t.bodyStrong, color: color.ink },
-  uses: { ...t.small, color: color.mute },
-  unfollow: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  unfollowText: { ...t.small, color: color.ink },
+  waiting: { paddingHorizontal: 20, paddingTop: 24, gap: 38 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', minHeight: 88, paddingVertical: 12, columnGap: 14, rowGap: 8 },
+  open: { flexGrow: 1, flexShrink: 1, flexBasis: 176, minHeight: 44, justifyContent: 'center' },
+  // The words are the picture here: a hashtag has no other.
+  name: { ...displayText(28), lineHeight: 32, color: brand.ink },
+  uses: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
 });

@@ -176,6 +176,13 @@ describe('StrangerMediaShield — §22 stranger media, covered rather than blurr
     expect(v.getByLabelText('Show video')).toBeTruthy();
   });
 
+  it.each([['gif', 'GIF hidden', 'Show GIF'], ['album', 'Album hidden', 'Show album'], ['image', 'Photo hidden', 'Show photo'], ['hologram', 'Photo hidden', 'Show photo']])(
+    'names what is under the cover: %s', async (kind, title, reveal) => {
+      const v = await render(<StrangerMediaShield messageId="s7" mediaKind={kind as 'gif'} senderConnected={false}><Media /></StrangerMediaShield>);
+      expect(v.getByText(title)).toBeTruthy();
+      expect(v.getByLabelText(reveal)).toBeTruthy();
+    });
+
   it('withholds media for §16.2 data saver, with its own reason', async () => {
     const v = await render(
       <StrangerMediaShield messageId="s5" mediaKind="image" senderConnected dataSaverOn>
@@ -194,5 +201,15 @@ describe('StrangerMediaShield — §22 stranger media, covered rather than blurr
     );
     expect(v.getByTestId('stranger-media-reason-stranger')).toBeTruthy();
     expect(v.queryByTestId('stranger-media-reason-data_saver')).toBeNull();
+  });
+
+  it('the conversation covers an album and a GIF of a stranger too, not only a single picture', () => {
+    // Source-level: app/messages/[id].tsx cannot be mounted under jest-expo (§41.7).
+    const { readFileSync } = require('node:fs');
+    const { join } = require('node:path');
+    const dm: string = readFileSync(join(__dirname, '../../../../../app/messages/[id].tsx'), 'utf8');
+    expect(dm).toContain("const covered = !mine && item.senderConnected === false && /^(media_album|gif)$/i.test(item.msgType ?? '');");
+    expect(dm).toMatch(/senderConnected=\{!covered\}[^\n]*><TypedMessageRenderer/);
+    expect(dm).toContain('senderConnected={mine || m.senderConnected !== false}');
   });
 });

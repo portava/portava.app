@@ -56,13 +56,13 @@ const meetup = { sourceType: 'meetup' as const, dayDate: null };
 const event = { sourceType: 'event' as never, startsAt: '2031-05-10T18:30:00+00:00', endsAt: null, timeKind: 'moment', effectiveDay: '2031-05-11' };
 const elsewhere = phone === HANOI ? '' : ' · Ho Chi Minh time';
 it.each<[string, Partial<TripPlanItem>, string]>([
-  ['a written hour', {}, 'Sat, May 10, 2031, 07:00 PM'],
-  ['a copied meetup without a day', meetup, 'Sat, May 10, 2031, 07:00 PM'],
-  ['an event on the clock of the trip', event, `Sun, May 11, 2031, 01:30 AM${elsewhere}`],
+  ['a written hour', {}, 'Sat, May 10, 2031, 7:00 PM'],
+  ['a copied meetup without a day', meetup, 'Sat, May 10, 2031, 7:00 PM'],
+  ['an event on the clock of the trip', event, `Sun, May 11, 2031, 1:30 AM${elsewhere}`],
   ['a booking that names only its date', { sourceType: 'manual', startsAt: '2031-05-10T00:00:00+00:00', timeKind: 'day', timeZone: null }, 'Sat, May 10, 2031'],
-  ['an unsettled hour', { sourceType: 'manual', timeKind: 'unsettled', timeZone: null }, 'Sat, May 10, 2031, 07:00 PM'],
-  ['a private item of another member', { title: 'Private plan', sourceId: null, locationWithheld: true, sourceType: 'manual' }, 'Sat, May 10, 2031, 07:00 PM'],
-  ['an older server, which sends no kind', { ...meetup, timeKind: undefined, timeZone: undefined, effectiveDay: undefined }, 'Sat, May 10, 2031, 07:00 PM'],
+  ['an unsettled hour', { sourceType: 'manual', timeKind: 'unsettled', timeZone: null }, 'Sat, May 10, 2031, 7:00 PM'],
+  ['a private item of another member', { title: 'Private plan', sourceId: null, locationWithheld: true, sourceType: 'manual' }, 'Sat, May 10, 2031, 7:00 PM'],
+  ['an older server, which sends no kind', { ...meetup, timeKind: undefined, timeZone: undefined, effectiveDay: undefined }, 'Sat, May 10, 2031, 7:00 PM'],
 ])('shows %s', async (_name, over, text) => {
   await open(item(over));
   expect(screen.getByText(text)).toBeTruthy();
@@ -210,11 +210,11 @@ describe('an event that its host moved', () => {
   const seen = (...words: Array<string | RegExp>) => words.map((word) => screen.queryAllByText(word).length);
   const zones = { base: HANOI, stages: [] };
   const moved = (over: Partial<TripPlanItem> = {}) => item({ ...event, status: 'moved', movedTo: { startsAt: '2031-05-12T11:00:00+00:00', endsAt: '2031-05-12T15:00:00+00:00' }, ...over });
-  const now = 'The event is now on Mon, May 12, 2031, 06:00 PM · Ho Chi Minh time.'; // on every phone: the hour of the plan beside it can be on another clock
+  const now = 'The event is now on Mon, May 12, 2031, 6:00 PM · Ho Chi Minh time.'; // on every phone: the hour of the plan beside it can be on another clock
 
   it('shows its present hour beside the one of the plan, and asks for the new time: to confirm the old one changes nothing', async () => {
     await open(moved(), false, zones);
-    expect(seen('Moved', now, `Sun, May 11, 2031, 01:30 AM${elsewhere}`, 'Moved, confirm again', 'Mark Confirmed')).toEqual([1, 1, 1, 0, 0]);
+    expect(seen('Moved', now, `Sun, May 11, 2031, 1:30 AM${elsewhere}`, 'Moved, confirm again', 'Mark Confirmed')).toEqual([1, 1, 1, 0, 0]);
     await act(async () => { fireEvent.press(screen.getByText('Set the new time')); });
     expect(mockUpdate).not.toHaveBeenCalled();
     expect(seen(now, 'This hour is read in Ho Chi Minh time.')).toEqual([1, 1]);
@@ -245,7 +245,7 @@ describe('an event that its host moved', () => {
   it('says the new hour on the clock that the trip has then, the one on which the form fills it in', async () => {
     const change = Date.parse('2031-05-11T12:00:00Z'), LA = 'America/Los_Angeles';
     const cities = { base: LA, stages: [{ zone: LA, from: null, to: change }, { zone: 'Asia/Tokyo', from: change, to: null }] };
-    const there = 'The event is now on Tue, May 13, 2031, 01:15 AM · Tokyo time.';
+    const there = 'The event is now on Tue, May 13, 2031, 1:15 AM · Tokyo time.';
     await open(moved({ timeZone: LA, effectiveDay: '2031-05-10', movedTo: { startsAt: '2031-05-12T16:15:00Z', endsAt: null } }), false, cities);
     expect(seen(there)).toEqual([1]);
     await act(async () => { fireEvent.press(screen.getByText('Set the new time')); });
@@ -362,7 +362,7 @@ describe('removing an item', () => {
     await act(async () => { fireEvent.press(screen.getByLabelText('Close plan item')); });
     expect(onClose.mock.calls).toEqual([[true]]);
     await act(async () => refuse(new Error('Not allowed')));
-    expect(asked).toHaveBeenLastCalledWith('Error', 'Not allowed');
+    expect(asked).toHaveBeenLastCalledWith('There was a problem', 'Not allowed');
     await act(async () => { fireEvent.press(screen.getByLabelText('Close plan item')); });
     expect(onClose.mock.calls).toEqual([[true], [false]]);
     expect(onRemoved).not.toHaveBeenCalled();

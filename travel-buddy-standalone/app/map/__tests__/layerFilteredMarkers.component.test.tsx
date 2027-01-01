@@ -37,7 +37,7 @@ import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react-native';
 import FullScreenMapScreen from '../index.tsx';
 import { point, type MapObject } from '../../../src/types/mapObjects.ts';
-import { mapObjectsToEntities } from '../../../src/types/mapTypes.ts';
+import { mapObjectsToEntities } from '../../../src/types/mapTypes.ts'; import { meetingPointObject, memoryObject, placeObject, safetyNoticeObject, savedPlaceObject } from '../../../src/__fixtures__/mapEntities.ts';
 
 // ── Shared test data ──────────────────────────────────────────────────────────
 // Real MapObjects, converted with the real `mapObjectsToEntities`, so the
@@ -351,5 +351,64 @@ describe('FullScreenMapScreen — the Transport layer reaches the map', () => {
     knobs.layerPrefs = { transport: 'on' };
     await mount();
     await waitFor(() => expect(screen.getByTestId('map-transport').props.children).toBe('on'));
+  });
+});
+
+// The four kinds that the legend explains and that had no pin of their own (EntityMarkers.ownSigns.component.test.tsx
+// proves the pin): the layers decide whether they reach the map, and nothing can take a safety notice away.
+describe('FullScreenMapScreen — safety, saved places, memories and meeting points', () => {
+  const FOUR = [safetyNoticeObject(), savedPlaceObject(), memoryObject(), meetingPointObject()];
+  const [SAFETY, SAVED, MEMORY, MEETING] = FOUR.map((o) => o.id);
+  const drawn = async (ids: string[]) => {
+    knobs.params = { zoom: '16' };
+    knobs.objects = FOUR;
+    knobs.entities = mapObjectsToEntities(FOUR);
+    await mount();
+    await waitFor(() => expect(markerIds().sort()).toEqual([...ids].sort()));
+  };
+
+  it('without a choice: all but the memories, which wait to be asked for', () => drawn([SAFETY, SAVED, MEETING]));
+
+  it('memories come when they are switched on', async () => {
+    knobs.layerPrefs = { memories: 'on' };
+    await drawn([SAFETY, SAVED, MEMORY, MEETING]);
+  });
+
+  it('with the other layers off the safety notice stays', async () => {
+    knobs.layerPrefs = { saved: 'off', trip: 'off', memories: 'off' };
+    await drawn([SAFETY]);
+  });
+});
+
+// Owner decision, 2026-12-31: a saved place stays gold where an ordinary place stands at the same spot.
+describe('FullScreenMapScreen — one venue, saved and in the list of places', () => {
+  const SAVED = savedPlaceObject(), PLACE = placeObject({ geometry: SAVED.geometry, title: SAVED.title });
+  const both = async () => {
+    knobs.params = { zoom: '16' };
+    knobs.objects = [PLACE, SAVED];
+    knobs.entities = mapObjectsToEntities(knobs.objects);
+    await mount();
+  };
+
+  it('draws the gold pin, and both keep their card', async () => {
+    await both();
+    await waitFor(() => expect(markerIds()).toEqual([SAVED.id]));
+    expect(cardIds()).toEqual([PLACE.id, SAVED.id]);
+  });
+
+  it('draws the ordinary pin when saved places are switched off', async () => {
+    knobs.layerPrefs = { saved: 'off' };
+    await both();
+    await waitFor(() => expect(markerIds()).toEqual([PLACE.id]));
+  });
+});
+
+describe('FullScreenMapScreen — the Saved switch and the Passport', () => {
+  it('leaves the stamps on the map when saved places are switched off', async () => {
+    knobs.entities = [...STAMP_ENTITIES, ...mapObjectsToEntities([savedPlaceObject()])];
+    knobs.objects = [savedPlaceObject()];
+    knobs.layerPrefs = { saved: 'off' };
+    await mount();
+    await waitFor(() => expect(markerIds()).toEqual(['stamp:PH']));
   });
 });

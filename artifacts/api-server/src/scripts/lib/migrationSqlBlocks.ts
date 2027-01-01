@@ -975,7 +975,10 @@ const installedGuards: Record<string, {
   "4460_trail_departure_after_lost_dispute.sql": {
     sha256: "785e8f7d9dca4402731df42e4a9469369ae12ac24866085f39441428d6e37985", line: 48, turn: [],
     later: [{ file: "4491_rab_confirmed_tax.sql", sha256: "d6cfaa18e49967feb4bc04c8f181078ed794668433b78d5e4bf2f39fa1c03022",
-      turn: [["b203dbc0e3f4b68271434375dd421954", "212d395026d429b399a4ea58790d2819"]] }],
+      turn: [["b203dbc0e3f4b68271434375dd421954", "212d395026d429b399a4ea58790d2819"]] },
+      // 4503 depends on 4491. This substitution only matches after the 4491 check above.
+      { file: "4503_trail_open_buddy_dispute.sql", sha256: "831e729942bc88c3c5d3bff8e757392cd9b187c315052ee70e06145033a1db5b",
+        turn: [["212d395026d429b399a4ea58790d2819", "5fd2e9991bf2a80ae67350586582a6a8"]] }],
   },
   "4467_rab_one_change_decision.sql": {
     sha256: "d0488b9d6c4a7c1756c6b2f33d468db603e78d1341e4a2966e367b8b75028d1f", line: 427, turn: [],

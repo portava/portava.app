@@ -54,11 +54,11 @@ export function bookingTimeKind(b: BookingTimes, field: Field): PlanTimeKind {
   return field === 'endsAt' && b.startsAt && bookingTimeKind(b, 'startsAt') !== 'moment' ? 'unsettled' : 'moment';
 }
 
-/** "May 10, 03:00 PM", or only the date when no hour was named. */
+/** "May 10, 3:00 PM", or only the date when no hour was named. */
 export function bookingTimeText(b: BookingTimes, field: Field, zone?: string | null): string {
   const kind = bookingTimeKind(b, field);
   return meetupWallUtc(shownDigits(kind, b[field], zone))?.toLocaleString([], {
-    month: 'short', day: 'numeric', ...(kind === 'day' ? {} : { hour: '2-digit', minute: '2-digit' }), timeZone: 'UTC',
+    month: 'short', day: 'numeric', ...(kind === 'day' ? {} : { hour: 'numeric', minute: '2-digit' }), timeZone: 'UTC',
   }) ?? '';
 }
 

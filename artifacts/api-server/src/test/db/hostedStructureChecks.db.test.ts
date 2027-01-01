@@ -9,11 +9,12 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import { runHostedCheck } from "../helpers/runSchemaAudit.ts";
+import { PROPOSED_TABLES } from "../../scripts/lib/proposedTables.js";
 import { HAVE_DB, exec } from "./localDb.ts";
 import { onOwnCopy } from "./tripInviteCopy.ts";
 
-/** Tables the server names behind a switch or a refusal, whose migration waits for a number or a decision. */
-const WAITING = ["hidden_gem_admin_levels", "media_visual_embeddings", "media_visual_index_consents", "voice_upload_notes"];
+/** Tables the server names behind a switch or a refusal, whose migration waits for a number or a decision. The other two that wait are in PROPOSED_TABLES. */
+const WAITING = ["media_visual_embeddings", "media_visual_index_consents", "passport_stamp_styles"];
 
 describe("the hosted structure checks on a replayed database", { skip: !HAVE_DB }, () => {
   it("agree with what the migrations build", () => onOwnCopy("hosted_checks", async (url) => {
@@ -44,10 +45,14 @@ describe("the hosted structure checks on a replayed database", { skip: !HAVE_DB 
     const absent = (text: string) => [...text.matchAll(/^ {2}([a-z_]+)\n {6}src\//gm)].map((m) => m[1]);
     const written = run("checkWritePathColumns.ts");
     assert.deepEqual(absent(written.text), WAITING, written.text.slice(-3000));
+    for (const [table, proposal] of PROPOSED_TABLES) assert.ok(written.text.includes(`⚠ ${table} is not in this database: a proposal without a migration number (${proposal}).`), table);
     assert.doesNotMatch(written.text, /unresolvable write\/read sites \(not in|Stale UNRESOLVED_ALLOWLIST|COLUMNS missing/i);
-    // CONTROL: a column the server reads by name.
-    exec("ALTER TABLE public.user_location_state RENAME COLUMN last_known_at TO control_renamed;");
-    assert.match(run("checkWritePathColumns.ts").text, /user_location_state\.last_known_at/);
+    // CONTROL: a column the server reads by name, and a proposed table that is there and lacks one.
+    exec("ALTER TABLE public.user_location_state RENAME COLUMN last_known_at TO control_renamed; CREATE TABLE public.voice_upload_notes (path text);");
+    const changed = run("checkWritePathColumns.ts").text;
+    assert.match(changed, /user_location_state\.last_known_at/);
+    assert.match(changed, /voice_upload_notes\.owner_id/);
+    assert.doesNotMatch(changed, /⚠ voice_upload_notes/);
 
     exec("INSERT INTO auth.users(id, email) VALUES ('00000000-0000-4000-8000-00000000c4ec', 'hosted-checks@example.test');");
     const surfaces = run("checkRankEventsSurfaces.ts");

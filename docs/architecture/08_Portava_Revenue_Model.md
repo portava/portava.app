@@ -313,7 +313,7 @@ There is no subscription in this codebase. Specifically, and verified by search 
 - no billing or IAP integration — no Stripe Billing, RevenueCat, StoreKit or Play Billing;
 - no paywall component, checkout-for-a-plan flow, or "upgrade" surface. The only `checkout` route
   in the app is the Rent-a-Buddy booking form
-  (`travel-buddy-standalone/src/components/BuddyCard.tsx:84`);
+  (`travel-buddy-standalone/src/components/BuddyCard.tsx:88`);
 - every `subscription` hit in the tree is a realtime channel subscription.
 
 ### 4.2 The naming trap: "premium" in this repo means rendering, not paying

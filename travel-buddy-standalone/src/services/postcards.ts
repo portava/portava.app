@@ -95,7 +95,7 @@ const FRIENDLY_BY_CODE: Record<string, string> = {
   db_error: 'Something went wrong while saving. Please try again.',
   server_not_configured: 'The server is temporarily unavailable. Please try again shortly.',
   feature_disabled: 'Posting is temporarily disabled. Please try again later.',
-  rate_limited: 'Too many requests — give it a moment and try again.',
+  rate_limited: 'Too many requests. Give it a moment and try again.',
   unauthenticated: 'Please sign in to continue.',
   forbidden: "You don't have access to this postcard.",
   not_found: "We couldn't find that postcard.",

@@ -15,8 +15,8 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ArchiveRestore } from 'lucide-react-native';
-import { space, radius, type as t } from '../../../theme/tokens.ts';
-import { TG_AVATAR } from '../../../theme/telegraphTokens.ts';
+import { voice } from '../../../theme/brand.ts';
+import { avatar, space, radius } from '../../../theme/tokens.ts';
 import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import { errorCopy } from '../../../lib/errorCopy.ts';
 import { unarchiveThread, type UnarchiveResult } from './archiveApi.ts';
@@ -56,11 +56,11 @@ export function UnarchiveAction({ threadId, conversationName, onUnarchived, unar
         accessibilityState={{ busy: pending, disabled: pending }}
         disabled={pending}
         onPress={() => { void press(); }}
-        style={[s.button, pending && s.buttonPending]}
+        style={({ pressed }) => [s.button, pending && s.buttonPending, pressed && s.buttonPressed]}
       >
         {pending
-          ? <ActivityIndicator size="small" color={palette.operational} />
-          : <ArchiveRestore size={14} color={palette.operational} />}
+          ? <ActivityIndicator size="small" color={palette.main} />
+          : <ArchiveRestore size={18} color={palette.main} strokeWidth={2.2} />}
         <Text style={s.label}>{pending ? 'Unarchiving…' : 'Unarchive'}</Text>
       </Pressable>
       {failure ? (
@@ -77,25 +77,24 @@ export function UnarchiveAction({ threadId, conversationName, onUnarchived, unar
   );
 }
 
-// The scheme's colours: Unarchive is ordinary emphasis (operational teal). The
-// failure line uses the inbox's own error colour (TelegraphInboxScreen's load error).
+// The scheme's colours: Unarchive is an ordinary control, ink on a soft ground (`main` on `soft`). The failure line is
+// `danger`: it did not work, and nobody's safety is concerned.
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
-  // Under the row's text: TelegraphRow's padding, its avatar and the gap after it.
-  wrap: { paddingLeft: space.xl + TG_AVATAR.row + space.md, paddingRight: space.xl, paddingBottom: space.sm, gap: 4 },
+  // Under the row's text: TelegraphRow's padding, the avatar of an inbox row and the gap after it.
+  wrap: { paddingLeft: space.xl + avatar.s56 + space.md, paddingRight: space.xl, paddingBottom: space.md, gap: space.sm },
   button: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: space.md,
-    paddingVertical: 6,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: p.haze,
-    backgroundColor: p.surfaceRaised,
-    minHeight: 32,
+    gap: space.sm,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    borderRadius: radius.pill,
+    backgroundColor: p.soft,
+    minHeight: 44,
   },
   buttonPending: { opacity: 0.7 },
-  label: { ...t.small, color: p.operational, fontWeight: '600', fontSize: 13 },
-  failure: { ...t.small, color: '#B33', fontSize: 12 },
+  buttonPressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  label: { ...voice.button, color: p.main, fontSize: 15, flexShrink: 1 },
+  failure: { color: p.danger, fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.15 },
 });

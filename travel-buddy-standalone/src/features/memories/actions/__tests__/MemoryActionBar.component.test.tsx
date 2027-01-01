@@ -308,7 +308,7 @@ it('Saved from that trip lists what is still waiting, says why the rest stayed b
   await press('memory-action-BRING_FORWARD_SAVED');
   expect(await screen.findByText('Tsukiji Outer Market')).toBeTruthy();
   expect(screen.getByTestId('bring-forward-left-behind')).toBeTruthy();
-  expect(screen.getByText('Closed Izakaya — has closed.')).toBeTruthy();
+  expect(screen.getByText('Closed Izakaya has closed.')).toBeTruthy();
   await press('bring-forward-add-tsukiji');
   expect(await screen.findByText('picker:tsukiji')).toBeTruthy();
 });
@@ -319,7 +319,7 @@ it('does not say of a save it cannot bring forward that Rumazi does not know the
   await render(<MemoryActionBar memoryId={MEM} />);
   await screen.findByTestId('memory-action-BRING_FORWARD_SAVED');
   await press('memory-action-BRING_FORWARD_SAVED');
-  expect(await screen.findByText('Community Stall — cannot be brought forward.')).toBeTruthy();
+  expect(await screen.findByText('Community Stall cannot be brought forward.')).toBeTruthy();
   expect(screen.getByText('Nothing you saved on that trip can be brought forward.')).toBeTruthy(); // not that nothing is left to do there
 });
 

@@ -5,7 +5,7 @@
  * people who are not on the trip and then said that they could not be invited.
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { AccessibilityInfo, Alert } from 'react-native';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 
 // NOTE: the real module imports the Supabase client; these three calls are all the sheet makes of it.
@@ -33,6 +33,9 @@ const FAILED = { ok: false, data: null, message: 'Could not verify who is blocke
 let alert: jest.SpyInstance;
 
 beforeEach(() => {
+  // The rows that stand in for the people while they are read ask the phone about motion; resetAllMocks takes its answer away.
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  jest.spyOn(AccessibilityInfo, 'addEventListener').mockReturnValue({ remove: () => {} } as never);
   alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   mockCreate.mockImplementation(async (p: { inviteeIds?: string[]; tripId?: string }) => ({
     // The server names whoever is not on the trip.

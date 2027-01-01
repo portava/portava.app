@@ -141,6 +141,18 @@ describe('TripTodayCard', () => {
     expect(queryByTestId('trip-today-attention')).toBeNull();
   });
 
+  it('the warning leads to the emergency numbers, and a quiet day has no such button', async () => {
+    const onHelp = jest.fn();
+    const alarm = today({ attention: { mode: 'SAFETY_EVENT', priority: ['safety'], suppression: { commercial: true, discovery: true, reason: null, detail: null } } });
+    const page = await render(<TripTodayCard tripId={TRIP_ID} load={loader({ state: 'ok', today: alarm, lagSeconds: 1 })} onHelp={onHelp} />);
+    await fireEvent.press(await page.findByRole('button', { name: 'Get help' }));
+    expect(onHelp).toHaveBeenCalledTimes(1);
+    await page.unmount();
+    const calm = await render(<TripTodayCard tripId={TRIP_ID} load={loader({ state: 'ok', today: today(), lagSeconds: 1 })} onHelp={onHelp} />);
+    await calm.findByTestId('trip-today-card');
+    expect(calm.queryByRole('button', { name: 'Get help' })).toBeNull();
+  });
+
   it('a SAFETY_EVENT switch puts the banner first and withholds discovery in the server\'s words', async () => {
     const t = today({
       health: 'DISRUPTED', healthReasons: [{ code: 'SAFE_RETURN_ACTIVE', level: 'CRITICAL', subjectIds: ['u2'], detail: 'a Safe Return is active' }],
@@ -154,7 +166,7 @@ describe('TripTodayCard', () => {
     // The suppression sentence is the answer to "what can I do"; the museum is not offered.
     expect(getAllByText('Discovery is paused while a safety event is open').length).toBeGreaterThan(0);
     expect(queryByText(/Museum/)).toBeNull();
-    expect(getByText('• Check on Alex')).toBeTruthy();
+    expect(getByText('Check on Alex')).toBeTruthy();
     // The banner precedes the headline in the rendered tree.
     const json = JSON.stringify(toJSON());
     expect(json.indexOf('Safety first')).toBeLessThan(json.indexOf('Free time'));

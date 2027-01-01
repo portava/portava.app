@@ -234,7 +234,8 @@ describe('a removal whose answer is long in coming', () => {
     api.readTripJson.mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' });
     await comeBack();
     expect(screen.getByText('Noodles')).toBeTruthy();
-    expect(screen.getByText('Saved Places · this device only')).toBeTruthy();
+    expect(screen.getByText('Saved Places')).toBeTruthy();
+    expect(screen.getByText('This device only')).toBeTruthy();
     expect(xState()).toEqual({ disabled: true, busy: true });
     bookmarks.listSaved!.mockResolvedValueOnce([copy]);
     const answerRead = await comeBackSlowly();

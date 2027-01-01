@@ -1,5 +1,5 @@
 /**
- * TelegraphSystemNotice — centered notice pill for system_notice messages.
+ * TelegraphSystemNotice — a centred line of small words for system_notice messages.
  * Used for things like "You matched availability this weekend",
  * "Trip plan updated", or "Activity confirmed by host".
  *
@@ -18,8 +18,7 @@
  */
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Info } from 'lucide-react-native';
-import { space, radius, type as t } from '../theme/tokens.ts';
+import { say } from '../features/telegraph/ui/look.ts';
 import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
 import { safeUnknownBody } from '../features/telegraph/kinds/unsupportedPayload.ts';
 
@@ -27,11 +26,10 @@ interface Props {
   text: string;
 }
 export function TelegraphSystemNotice({ text }: Props) {
-  const { palette, styles } = useTelegraphTheme(makeStyles);
+  const { styles } = useTelegraphTheme(makeStyles);
   return (
     <View style={styles.wrap}>
       <View style={styles.pill} testID="telegraph-system-notice">
-        <Info size={11} color={palette.mute} />
         <Text style={styles.text}>{safeUnknownBody(text)}</Text>
       </View>
     </View>
@@ -39,27 +37,7 @@ export function TelegraphSystemNotice({ text }: Props) {
 }
 
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
-  wrap: {
-    alignItems: 'center',
-    paddingVertical: space.sm,
-  },
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    backgroundColor: p.surfaceRaised,
-    borderWidth: 1,
-    borderColor: p.recvBorder,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.md,
-    paddingVertical: 5,
-    maxWidth: '80%',
-  },
-  text: {
-    ...t.small, flexShrink: 1,
-    color: p.mute,
-    fontSize: 11,
-    textAlign: 'center',
-    fontFamily: 'Courier',
-  },
+  wrap: { alignItems: 'center', paddingVertical: 8 },
+  pill: { maxWidth: '84%', paddingHorizontal: 12, paddingVertical: 2 },
+  text: { ...say.small, color: p.mute, textAlign: 'center' },
 });

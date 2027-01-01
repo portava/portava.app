@@ -15,7 +15,7 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
-import { color, shadow } from '../../src/theme/tokens';
+import { brand, corner } from '../../src/theme/brand.ts';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { AddGemForm } from '../../src/components/media/AddGemForm';
 
@@ -50,17 +50,7 @@ export default function AddGemScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: color.paper,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    maxHeight: '95%',
-    flex: 1,
-    ...shadow.float,
-  },
+  root: { flex: 1, backgroundColor: 'rgba(20,20,22,0.6)' },
+  // On a wide screen the sheet keeps the width of a form one can read.
+  sheet: { flex: 1, width: '100%', maxWidth: 720, alignSelf: 'center', marginTop: 14, overflow: 'hidden', backgroundColor: brand.paper, borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card },
 });

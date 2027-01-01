@@ -386,10 +386,10 @@ describe('MapSearchSheet — refusals', () => {
   });
 
   it('(10) §80: a transport failure shows the service\'s own error line', async () => {
-    mockRequestMapSearchPage.mockResolvedValue({ ok: false, error: 'Network error — check your connection' });
+    mockRequestMapSearchPage.mockResolvedValue({ ok: false, error: 'Network error. Check your connection.' });
     await search();
     await waitFor(() => {
-      expect(screen.getByText('Network error — check your connection')).toBeTruthy();
+      expect(screen.getByText('Network error. Check your connection.')).toBeTruthy();
     });
     expect(screen.queryByText(/Nothing matched/i)).toBeNull();
   });

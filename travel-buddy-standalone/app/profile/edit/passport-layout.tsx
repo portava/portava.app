@@ -8,17 +8,17 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, Animated, PanResponder, ActivityIndicator,
+  View, Text, StyleSheet, Animated, PanResponder, ActivityIndicator, useWindowDimensions,
 } from 'react-native';
 import { markProfileStale } from '../../../src/hooks/usePassport';
 import { useSession } from '../../../src/context/SessionContext';
 import { PassportSectionControls } from '../../../src/components/passport/PassportSectionControls.tsx';
-import { RotateCcw } from 'lucide-react-native';
+import { AlertCircle, RotateCcw } from 'lucide-react-native';
 import {
-  SettingsScreen, SettingsSection, SaveBar, useUnsavedGuard, useSavedThenBack, type SaveState,
+  SettingsButton, SettingsNote, SettingsScreen, SettingsSection, SaveBar, useUnsavedGuard, useSavedThenBack, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
-import { PP } from '../../../src/theme/passportTokens';
-import { space, radius, type as t, icon } from '../../../src/theme/tokens';
+import { brand, voice } from '../../../src/theme/brand.ts';
+import { space, radius } from '../../../src/theme/tokens';
 import { PassportReorderRowIndex } from '../../../src/components/passport/PassportReorderRowIndex';
 import { getMyProfile, updateMyProfile } from '../../../src/services/profile';
 import { resolveProfileSaveOutcome } from '../../../src/services/profileSaveFlow'; import { errorCopy } from '../../../src/lib/errorCopy.ts';
@@ -28,7 +28,8 @@ import {
   type PassportSectionKey,
 } from '../../../src/components/passport/passportSections';
 
-const ROW_HEIGHT = 56;
+/** Room for a label of two lines. It grows with enlarged system text, and the drag counts in the same measure. */
+const ROW_HEIGHT = 60;
 
 function ordersEqual(a: PassportSectionKey[], b: PassportSectionKey[]): boolean {
   return a.length === b.length && a.every((k, i) => k === b[i]);
@@ -44,13 +45,14 @@ export default function PassportLayoutScreen() {
   const { userId } = useSession();
   if (!userId) return (
     <SettingsScreen title="Passport Layout">
-      <Text accessibilityRole="alert" style={sx.errorText}>Sign in to edit your passport.</Text>
+      <Text accessibilityRole="alert" style={sx.signIn}>Sign in to edit your passport.</Text>
     </SettingsScreen>
   );
   return <PassportLayoutEditor key={userId} ownerId={userId} />;
 }
 
 function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
+  const rowHeight = Math.round(ROW_HEIGHT * Math.max(1, useWindowDimensions().fontScale));
   const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -131,19 +133,19 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
         const fromIndex = current.indexOf(key2);
         const targetIndex = Math.min(
           current.length - 1,
-          Math.max(0, fromIndex + Math.round(dy / ROW_HEIGHT)),
+          Math.max(0, fromIndex + Math.round(dy / rowHeight)),
         );
         if (targetIndex !== fromIndex) {
           const next = current.filter((k) => k !== key2);
           next.splice(targetIndex, 0, key2);
           setOrder(next);
-          dyOffsetRef.current += (targetIndex - fromIndex) * ROW_HEIGHT;
+          dyOffsetRef.current += (targetIndex - fromIndex) * rowHeight;
           dragY.setValue(g.dy - dyOffsetRef.current);
         }
       },
       onPanResponderRelease: endDrag,
       onPanResponderTerminate: endDrag,
-    }), [beginDrag, endDrag, dragY]);
+    }), [beginDrag, endDrag, dragY, rowHeight]);
 
   const toggleHidden = useCallback((key: PassportSectionKey) => {
     setHidden((prev) => {
@@ -191,7 +193,7 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
   if (loading) {
     return (
       <SettingsScreen title="Passport Layout" subtitle="Arrange your passport sections">
-        <View style={sx.loading}><ActivityIndicator color={PP.ink} /></View>
+        <View style={sx.loading}><ActivityIndicator color={brand.ink} size="large" /></View>
       </SettingsScreen>
     );
   }
@@ -199,12 +201,10 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
   if (loadError) {
     return (
       <SettingsScreen title="Passport Layout" subtitle="Arrange your passport sections">
-        <View style={sx.loading}>
-          <Text accessibilityRole="alert" style={sx.errorText}>{loadError}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Retry loading passport layout"
-            style={sx.resetBtn} onPress={() => { setLoading(true); setLoadError(null); setAttempt(n => n + 1); }}>
-            <Text style={sx.resetText}>Retry</Text>
-          </Pressable>
+        <View style={sx.failed}>
+          <SettingsNote tone="danger" icon={AlertCircle} alert>{loadError}</SettingsNote>
+          <SettingsButton tone="ink" icon={RotateCcw} label="Retry" accessibilityLabel="Retry loading passport layout"
+            onPress={() => { setLoading(true); setLoadError(null); setAttempt(n => n + 1); }} />
         </View>
       </SettingsScreen>
     );
@@ -218,7 +218,7 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
         title="Section Order & Visibility"
         subtitle="Use the arrows or drag to reorder. Tap the eye to show or hide a section. Visitors always see the classic layout."
       >
-        <View style={{ height: ROW_HEIGHT * order.length }}>
+        <View style={{ height: rowHeight * order.length }}>
           {order.map((key, index) => {
             const isDragging = dragKey === key;
             const isHidden = hidden.has(key);
@@ -227,17 +227,12 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
                 key={key}
                 style={[
                   sx.row,
-                  isHidden && sx.rowHidden,
-                  { top: index * ROW_HEIGHT },
-                  isDragging && {
-                    transform: [{ translateY: dragY }],
-                    zIndex: 10, elevation: 6,
-                    shadowColor: PP.ink, shadowOpacity: 0.18, shadowRadius: 10,
-                    backgroundColor: '#FFFDF7',
-                  },
+                  { top: index * rowHeight, height: rowHeight },
+                  index > 0 && !dragKey && sx.rowLine,
+                  isDragging && [sx.rowDragging, { transform: [{ translateY: dragY }] }],
                 ]}
               >
-                <PassportReorderRowIndex index={index} />
+                <View style={isHidden && sx.indexHidden}><PassportReorderRowIndex index={index} /></View>
                 <Text style={[sx.rowLabel, isHidden && sx.rowLabelHidden]}>
                   {SECTION_LABELS[key]}{isHidden ? ' (Hidden)' : ''}
                 </Text>
@@ -260,16 +255,14 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
 
       {/* Preview strip */}
       <View style={sx.previewBlock}>
-        <Text style={sx.previewLabel}>Preview</Text>
+        <Text accessibilityRole="header" style={sx.previewLabel}>Preview</Text>
         <View style={sx.previewStrip}>
           {order.map((key, index) => {
             const isHidden = hidden.has(key);
             return (
               <View key={key} style={[sx.pill, isHidden && sx.pillHidden]}>
-                <View style={[sx.pillNum, isHidden && sx.pillNumHidden]}>
-                  <Text style={sx.pillNumText}>{index + 1}</Text>
-                </View>
-                <Text style={[sx.pillText, isHidden && sx.pillTextHidden]} numberOfLines={1}>
+                <Text style={[sx.pillNum, isHidden && sx.pillTextHidden]}>{index + 1}</Text>
+                <Text style={[sx.pillText, isHidden && sx.pillTextHidden]}>
                   {SECTION_LABELS[key]}
                 </Text>
               </View>
@@ -279,16 +272,13 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
       </View>
 
       {/* Reset */}
-      <Pressable
-        style={sx.resetBtn}
+      <SettingsButton
+        icon={RotateCcw}
+        label="Reset to classic layout"
         onPress={handleReset}
         disabled={locked || isAtDefault}
-        accessibilityRole="button"
         accessibilityLabel="Reset to classic layout"
-      >
-        <RotateCcw size={14} color={PP.inkMuted} />
-        <Text style={sx.resetText}>Reset to classic layout</Text>
-      </Pressable>
+      />
 
       <SaveBar
         state={saveState}
@@ -302,47 +292,37 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
 }
 
 const sx = StyleSheet.create({
-  loading: { paddingVertical: space.xxxl, alignItems: 'center' },
-  errorText: { ...t.body, color: PP.inkMuted, textAlign: 'center' },
+  loading: { paddingVertical: 80, alignItems: 'center' },
+  signIn: { fontSize: 16, lineHeight: 23, color: brand.secondary },
+  failed: { gap: space.md },
 
   row: {
-    position: 'absolute', left: 0, right: 0, height: ROW_HEIGHT,
+    position: 'absolute', left: 0, right: 0,
     flexDirection: 'row', alignItems: 'center', gap: 2,
-    paddingHorizontal: 4,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: PP.borderLight,
-    backgroundColor: '#FFFDF7',
+    paddingLeft: space.md, paddingRight: 6,
+    backgroundColor: brand.soft,
   },
-  rowHidden: { opacity: 0.45 },
-
-  rowLabel: { ...t.bodyStrong, color: PP.ink, fontSize: 15, flex: 1 },
-  rowLabelHidden: { color: PP.inkMuted },
-
-  previewBlock: { gap: space.sm },
-  previewLabel: {
-    fontFamily: 'Courier', fontSize: 11, fontWeight: '700',
-    color: PP.inkMuted, letterSpacing: 1.4, textTransform: 'uppercase',
+  rowLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#DFE0E5' },
+  // Lifted off the panel while it is dragged.
+  rowDragging: {
+    backgroundColor: brand.paper, borderRadius: 16, zIndex: 10, elevation: 6,
+    shadowColor: brand.ink, shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 4 },
   },
+  indexHidden: { opacity: 0.4 },
+
+  rowLabel: { flex: 1, marginLeft: space.sm, fontSize: 15, lineHeight: 19, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  rowLabelHidden: { color: brand.secondary },
+
+  previewBlock: { gap: space.md },
+  previewLabel: { ...voice.card, color: brand.ink },
   previewStrip: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   pill: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: PP.paperDeep, borderRadius: radius.pill,
-    borderWidth: 1, borderColor: PP.borderLight,
-    paddingLeft: 5, paddingRight: space.md, paddingVertical: 4,
+    flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36,
+    backgroundColor: brand.ink, borderRadius: radius.pill,
+    paddingHorizontal: 14, paddingVertical: space.sm,
   },
-  pillHidden: { opacity: 0.4 },
-  pillNum: {
-    width: icon.s18, height: icon.s18, borderRadius: icon.s18 / 2,
-    backgroundColor: PP.ink, alignItems: 'center', justifyContent: 'center',
-  },
-  pillNumHidden: { backgroundColor: PP.inkMuted },
-  pillNumText: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: PP.paper },
-  pillText: { ...t.small, color: PP.ink, fontSize: 12, fontWeight: '600' },
-  pillTextHidden: { color: PP.inkMuted },
-
-  resetBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    paddingVertical: 12, minHeight: 44,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: PP.borderLight,
-  },
-  resetText: { ...t.small, color: PP.inkMuted, fontWeight: '600' },
+  pillHidden: { backgroundColor: brand.soft },
+  pillNum: { fontSize: 14, lineHeight: 18, fontWeight: '800', color: brand.accent },
+  pillText: { flexShrink: 1, fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.15, color: brand.paper },
+  pillTextHidden: { color: brand.secondary },
 });

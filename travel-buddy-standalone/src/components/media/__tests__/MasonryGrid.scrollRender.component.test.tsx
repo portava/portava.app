@@ -57,6 +57,11 @@ function item(id: string): MediaGridItem {
 }
 const IDS = ['a', 'b', 'c', 'd', 'e', 'f'];
 
+// 390 wide with 8 pt gutters: two 183 pt columns, 4:5 tiles 229 tall, one row every 237 pt from y = 8.
+const TOP = 8, TILE = 229, ROW = TILE + 8;
+/** A viewport in which the third row (y = 482) starts just under half in view: 108 of 229 pt. */
+const VIEW = 590;
+
 const scrollView = () => screen.getByTestId('masonry-grid-scroll');
 async function layout(width: number, height: number) {
   await act(async () => { fireEvent(scrollView(), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width, height } } }); });
@@ -64,7 +69,7 @@ async function layout(width: number, height: number) {
 async function scrollTo(y: number) {
   await act(async () => {
     fireEvent.scroll(scrollView(), {
-      nativeEvent: { contentOffset: { x: 0, y }, contentSize: { width: 390, height: 5000 }, layoutMeasurement: { width: 390, height: 600 } },
+      nativeEvent: { contentOffset: { x: 0, y }, contentSize: { width: 390, height: 5000 }, layoutMeasurement: { width: 390, height: VIEW } },
     });
   });
 }
@@ -82,20 +87,20 @@ describe('MasonryGrid — scroll re-renders', () => {
     await render(
       <MasonryGrid items={IDS.map(item)} loading={false} refreshing={false} onRefresh={() => {}} onLoadMore={() => {}} onTilePress={() => {}} />,
     );
-    // 390 wide: two 192 pt columns, 4:5 tiles 240 tall at y = 2, 244, 486.
-    await layout(390, 600);
+    // Tiles at y = 8, 245, 482.
+    await layout(390, VIEW);
     expect(visibleIds()).toEqual(['a', 'b', 'c', 'd']);
 
     const settled = totalRenders();
-    for (let y = 1; y <= 5; y++) await scrollTo(y);   // e/f stay below half (115..119 of 240 pt)
+    for (let y = 1; y <= 5; y++) await scrollTo(y);   // e/f stay below half (109..113 of 229 pt)
     expect(totalRenders()).toBe(settled);
 
-    await scrollTo(10);                                   // e/f now 124 of 240 pt in view
+    await scrollTo(10);                                   // e/f now 118 of 229 pt in view
     expect(visibleIds()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
     // Only e and f changed. All six statuses are checked above.
     expect(totalRenders()).toBe(settled + 2);
 
-    await scrollTo(130);                                  // a/b now 112 of 240 pt in view
+    await scrollTo(130);                                  // a/b now 107 of 229 pt in view
     expect(visibleIds()).toEqual(['c', 'd', 'e', 'f']);
   });
 
@@ -123,7 +128,7 @@ describe('MasonryGrid — scroll re-renders', () => {
       <MasonryGrid items={rows} loading={false} refreshing={false} onRefresh={() => {}} onLoadMore={() => {}} onTilePress={() => {}} />
     );
     await render(page(items));
-    await layout(390, 600);
+    await layout(390, VIEW);
     expect(screen.getByTestId('tile-55')).toBeTruthy();
     expect(mockMedia['0']).toBe(true);
     expect(mockMedia['5']).toBe(true); // partially visible
@@ -160,7 +165,7 @@ describe('MasonryGrid — scroll re-renders', () => {
     expect(mockVisible['39']).toBe(false);
     const padding = screen.getByTestId('masonry-grid-scroll').props.contentContainerStyle
       .find((s: { paddingBottom?: number }) => typeof s.paddingBottom === 'number').paddingBottom;
-    await scrollTo(2 + 20 * 242 + padding - 600);
+    await scrollTo(TOP + 20 * ROW + padding - 600);
     expect(mockVisible['39']).toBe(true);
     await screen.rerender(page([...items, ...Array.from({ length: 40 }, (_, i) => item(String(40 + i)))]));
     expect(mockMedia['40']).toBe(true);
@@ -186,8 +191,8 @@ describe('MasonryGrid — scroll re-renders', () => {
     for (const y of [6901, 6960, 7100, 7319, 7499, 7500, 0]) {
       await scrollTo(y);
       items.forEach(({ id }, i) => {
-        const top = 2 + Math.floor(i / 2) * 242;
-        if (top < y + 600 && top + 240 > y) expect(mockMedia[id]).toBe(true);
+        const top = TOP + Math.floor(i / 2) * ROW;
+        if (top < y + 600 && top + TILE > y) expect(mockMedia[id]).toBe(true);
       });
       if (y === 6901) expect(mockMedia['74']).toBe(false);
     }
@@ -225,7 +230,7 @@ describe('MasonryGrid — scroll re-renders', () => {
     expect(mockMedia.a).toBe(false);
     expect(listen.mock.calls.slice(initial).filter(([name]) => name === 'change')).toHaveLength(1);
     await focus(true);
-    await layout(390, 600);
+    await layout(390, VIEW);
     expect(visibleIds()).toEqual(['a', 'b', 'c', 'd']);
     expect(mockMedia.a).toBe(true);
     await change('inactive');
@@ -251,17 +256,17 @@ describe('MasonryGrid — scroll re-renders', () => {
     await render(
       <MasonryGrid items={IDS.map(item)} loading={false} refreshing={false} onRefresh={() => {}} onLoadMore={() => {}} onTilePress={() => {}} />,
     );
-    await layout(390, 600);
+    await layout(390, VIEW);
     await scrollTo(130);
     expect(visibleIds()).toEqual(['c', 'd', 'e', 'f']);
 
-    // 600 wide: 297 pt columns, tiles clamp to 340 tall at y = 2, 344, 686.
-    await layout(600, 600);
+    // 600 wide: 288 pt columns, tiles clamp to 340 tall at y = 8, 356, 704.
+    await layout(600, VIEW);
     expect(visibleIds()).toEqual(['a', 'b', 'c', 'd']);
     await scrollTo(131);                                  // same set: nothing to change
     expect(visibleIds()).toEqual(['a', 'b', 'c', 'd']);
 
-    await layout(390, 600);                               // back to 240 pt tiles at offset 131
+    await layout(390, VIEW);                               // back to 229 pt tiles at offset 131
     expect(visibleIds()).toEqual(['c', 'd', 'e', 'f']);
     // The set at offset 0 equals the one last seen by a scroll event (at 600
     // wide), but not the one on screen: the grid must still re-render.

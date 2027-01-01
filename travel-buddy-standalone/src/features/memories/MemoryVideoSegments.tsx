@@ -5,7 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import { useSession } from '../../context/SessionContext.tsx';
 import { supabase } from '../../lib/supabase.ts'; import { typedNumber } from '../../lib/typedNumber.ts';
-import { color, radius, space, type as typography } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
+import { field } from '../../components/ui/formKit.tsx';
 import {
   createMemoryVideoSegment, deleteMemoryVideoSegment, listMemoryVideoSegments, newVideoSegmentOperationId,
   resolveMemoryVideoOriginal, sameVideoSegmentSource,
@@ -498,7 +499,7 @@ function OwnerVideoSegments({ ownerId, memoryId, itemId, uri, style }: MemoryVid
             <Pressable accessibilityRole="button" accessibilityLabel={playing ? 'Pause fullscreen video' : 'Play fullscreen video'}
               disabled={busy} style={[styles.button, busy && styles.disabled]} onPress={playing ? stop : resumeCurrent}>
               <Text style={styles.buttonText}>{playing ? 'Pause' : 'Play'}</Text></Pressable>
-            {busy && <ActivityIndicator accessible accessibilityLabel="Preparing fullscreen video" color={color.paper} />}
+            {busy && <ActivityIndicator accessible accessibilityLabel="Preparing fullscreen video" color={brand.paper} />}
             {!!message && <Text accessibilityLiveRegion="polite" style={styles.fullscreenHint}>{message}</Text>}
           </View>
         </SafeAreaView>
@@ -511,7 +512,7 @@ function OwnerVideoSegments({ ownerId, memoryId, itemId, uri, style }: MemoryVid
             style={[styles.button, (busy || !available) && styles.disabled]} onPress={() => { void switchDisplay(true); }}><Text style={styles.buttonText}>Fullscreen</Text></Pressable>
           {playing && <Pressable accessibilityRole="button" accessibilityLabel="Pause video" disabled={busy} style={styles.button} onPress={stop}><Text style={styles.buttonText}>Pause</Text></Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel="Refresh video segments" style={styles.button} onPress={refresh}><Text style={styles.buttonText}>Refresh</Text></Pressable>
-          {busy && <ActivityIndicator accessible accessibilityLabel="Loading video segments" color={color.deep} />}
+          {busy && <ActivityIndicator accessible accessibilityLabel="Loading video segments" color={brand.ink} />}
         </View>
         {!!message && <Text accessibilityLiveRegion="polite" style={styles.hint}>{message}</Text>}
         {snapshot && <>
@@ -521,24 +522,24 @@ function OwnerVideoSegments({ ownerId, memoryId, itemId, uri, style }: MemoryVid
           {snapshot.segments.length === 0 && <Text style={styles.hint}>No segments yet.</Text>}
           {snapshot.segments.map(segment => <View key={segment.id} style={styles.segment}>
             <Text style={styles.label}>{segment.label ?? 'Untitled segment'}</Text>
-            <Text style={styles.hint}>{seconds(segment.startMs)}–{seconds(segment.endMs)} seconds · Chosen by you</Text>
+            <Text style={styles.hint}>{seconds(segment.startMs)} to {seconds(segment.endMs)} seconds · Chosen by you</Text>
             <View style={styles.row}>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Play segment ${segment.label ?? 'Untitled'} ${seconds(segment.startMs)}–${seconds(segment.endMs)}`}
-                disabled={busy} style={[styles.button, busy && styles.disabled]} onPress={() => { void play(segment); }}><Text style={styles.buttonText}>Play segment</Text></Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Remove segment ${segment.label ?? 'Untitled'} ${seconds(segment.startMs)}–${seconds(segment.endMs)}`}
-                disabled={busy} style={[styles.button, busy && styles.disabled]} onPress={() => { void remove(segment); }}><Text style={styles.buttonText}>Remove</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Play segment ${segment.label ?? 'Untitled'} ${seconds(segment.startMs)} to ${seconds(segment.endMs)}`}
+                disabled={busy} style={[styles.button, styles.onPanel, busy && styles.disabled]} onPress={() => { void play(segment); }}><Text style={styles.buttonText}>Play segment</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove segment ${segment.label ?? 'Untitled'} ${seconds(segment.startMs)} to ${seconds(segment.endMs)}`}
+                disabled={busy} style={[styles.button, styles.onPanel, busy && styles.disabled]} onPress={() => { void remove(segment); }}><Text style={styles.buttonText}>Remove</Text></Pressable>
             </View>
           </View>)}
           {snapshot.segments.length < 100 ? <View style={styles.form}>
             <Text style={styles.label}>Add a segment</Text>
             <Text style={styles.hint}>Enter seconds, optionally with up to three decimal places.</Text>
-            <TextInput accessibilityLabel="Segment start in seconds" placeholder="Start (seconds)" placeholderTextColor={color.mute}
-              value={start} onChangeText={edit(setStart)} keyboardType="decimal-pad" maxLength={14} editable={!busy} style={styles.input} />
-            <TextInput accessibilityLabel="Segment end in seconds" placeholder="End (seconds)" placeholderTextColor={color.mute}
-              value={end} onChangeText={edit(setEnd)} keyboardType="decimal-pad" maxLength={14} editable={!busy} style={styles.input} />
-            <TextInput accessibilityLabel="Segment label" placeholder="Label (optional)" placeholderTextColor={color.mute}
-              value={label} onChangeText={edit(setLabel)} maxLength={160} editable={!busy} style={styles.input} />
-            <Pressable accessibilityRole="button" accessibilityLabel="Save video segment" disabled={busy} style={[styles.button, busy && styles.disabled]} onPress={save}><Text style={styles.buttonText}>Save segment</Text></Pressable>
+            <TextInput accessibilityLabel="Segment start in seconds" placeholder="Start (seconds)" placeholderTextColor={brand.secondary}
+              value={start} onChangeText={edit(setStart)} keyboardType="decimal-pad" maxLength={14} editable={!busy} style={[field.box, field.typed]} />
+            <TextInput accessibilityLabel="Segment end in seconds" placeholder="End (seconds)" placeholderTextColor={brand.secondary}
+              value={end} onChangeText={edit(setEnd)} keyboardType="decimal-pad" maxLength={14} editable={!busy} style={[field.box, field.typed]} />
+            <TextInput accessibilityLabel="Segment label" placeholder="Label (optional)" placeholderTextColor={brand.secondary}
+              value={label} onChangeText={edit(setLabel)} maxLength={160} editable={!busy} style={[field.box, field.typed]} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Save video segment" disabled={busy} style={[styles.button, styles.main, busy && styles.disabled]} onPress={save}><Text style={[styles.buttonText, styles.mainText]}>Save segment</Text></Pressable>
           </View> : <Text style={styles.hint}>100 segments saved. Remove one to add another.</Text>}
         </>}
       </View>
@@ -547,22 +548,25 @@ function OwnerVideoSegments({ ownerId, memoryId, itemId, uri, style }: MemoryVid
 }
 
 const styles = StyleSheet.create({
-  container: { backgroundColor: color.paperRaised },
-  video: { width: '100%', height: 220, backgroundColor: color.ink },
-  fullscreen: { flex: 1, backgroundColor: color.ink },
-  fullscreenVideo: { flex: 1, width: '100%', backgroundColor: color.ink },
-  fullscreenBar: { padding: space.md, gap: space.sm, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
-  fullscreenHint: { ...typography.small, color: color.paper },
-  controls: { padding: space.md, gap: space.sm },
-  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
-  button: { minHeight: 44, paddingHorizontal: space.md, paddingVertical: space.md, backgroundColor: color.haze, borderRadius: radius.sm, justifyContent: 'center' },
-  buttonText: { ...typography.small, fontWeight: '600', color: color.deep },
-  disabled: { opacity: 0.5 },
-  heading: { ...typography.heading, color: color.ink },
-  hint: { ...typography.small, color: color.mute },
-  label: { ...typography.bodyStrong, color: color.ink },
-  segment: { gap: space.xs, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  form: { gap: space.sm, marginTop: space.sm },
-  input: { minHeight: 44, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.md, color: color.ink, ...typography.body, lineHeight: undefined },
+  container: { backgroundColor: brand.paper },
+  video: { width: '100%', height: 220, backgroundColor: brand.ink },
+  fullscreen: { flex: 1, backgroundColor: brand.ink },
+  fullscreenVideo: { flex: 1, width: '100%', backgroundColor: brand.ink },
+  fullscreenBar: { padding: 16, gap: 9, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
+  fullscreenHint: { fontSize: 15.5, lineHeight: 22, letterSpacing: -0.2, color: brand.paper, flexShrink: 1 },
+  controls: { paddingHorizontal: 20, paddingVertical: 16, gap: 10 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  button: { minHeight: 46, paddingHorizontal: 18, paddingVertical: 10, backgroundColor: brand.soft, borderRadius: 23, justifyContent: 'center' },
+  /** On white, in the panel of a segment. */
+  onPanel: { backgroundColor: brand.paper },
+  main: { backgroundColor: brand.ink, minHeight: 50, borderRadius: 25, alignItems: 'center' },
+  buttonText: { fontSize: 15.5, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  mainText: { color: brand.paper },
+  disabled: { opacity: 0.45 },
+  heading: { ...voice.card, color: brand.ink, marginTop: 10 },
+  hint: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  label: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.5, color: brand.ink },
+  segment: { gap: 6, padding: 18, borderRadius: 22, backgroundColor: brand.soft },
+  form: { gap: 10, marginTop: 10 },
 });
 import { isLoadablePlaybackUri } from '../../services/playbackUri.ts'; // 2026-10-24 video playback: the one playback rule

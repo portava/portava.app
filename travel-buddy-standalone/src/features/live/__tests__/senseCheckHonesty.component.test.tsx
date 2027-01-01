@@ -82,7 +82,7 @@ describe('SenseNudgesPanel — Check now is honest about what could not run', ()
     fireEvent.press(getByTestId('sense-check-now'));
     expect(await findByText('1 nudge delivered.')).toBeTruthy();
     const line = await findByTestId('sense-check-partial');
-    expect(line.props.children).toBe("Some checks couldn't run: circle meetup changes, weather for today's plans. Nothing from them is included above — this is not everything.");
+    expect(line.props.children).toBe("Some checks couldn't run: circle meetup changes, weather for today's plans. Nothing from them is included above, so this is not everything.");
   });
 
   it('a partial 200 with nothing delivered never reads as "nothing to nudge you about"', async () => {
@@ -100,7 +100,7 @@ describe('SenseNudgesPanel — Check now is honest about what could not run', ()
     const { findByTestId, getByTestId, findByText } = await render(<SenseNudgesPanel />);
     await findByTestId('sense-nudges-empty');
     fireEvent.press(getByTestId('sense-check-now'));
-    expect(await findByText(/saved event starting held back — today's nudge count couldn't be read, so nothing was sent/)).toBeTruthy();
+    expect(await findByText(/Saved event starting held back: today's nudge count couldn't be read, so nothing was sent/)).toBeTruthy();
     expect((await findByTestId('sense-check-partial')).props.children).toMatch(/today's nudge count/);
   });
 
@@ -112,7 +112,7 @@ describe('SenseNudgesPanel — Check now is honest about what could not run', ()
     fireEvent.press(getByTestId('sense-check-now'));
     const failed = await findByTestId('sense-check-failed');
     expect(failed).toBeTruthy();
-    expect(await findByText(/^Couldn't load the Sense check — Compass could not read any of the signals/)).toBeTruthy();
+    expect(await findByText(/^The Sense check could not be loaded\. That does not mean there is nothing to tell you\. Compass could not read any of the signals/)).toBeTruthy();
     expect(await findByText("Couldn't run: saved events starting soon, route timing (leave earlier), weather for today's plans, circle meetup changes, free time in your day.")).toBeTruthy();
     expect(queryByTestId('sense-check-result')).toBeNull();
     expect(queryByText(/nothing to nudge|No nudge was delivered/i)).toBeNull();

@@ -70,7 +70,7 @@ describe('ballots', () => {
   it('describes a proposal from its payload without inventing one', () => {
     assert.equal(mod.proposalTitle(proposal() as any), 'Move dinner to 8pm');
     assert.equal(mod.proposalTitle(proposal({ payload: {} }) as any), 'Change plan');
-    assert.equal(mod.tallyLine(proposal() as any), '1 yes · 0 no · 0 abstain — 1 of 3 voted');
+    assert.equal(mod.tallyLine(proposal() as any), '1 yes · 0 no · 0 abstain. 1 of 3 voted');
     assert.equal(mod.tallyLine(proposal({ tally: null }) as any), "We couldn't count the votes");
   });
 

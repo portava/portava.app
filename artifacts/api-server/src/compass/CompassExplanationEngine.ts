@@ -130,7 +130,7 @@ const TEMPLATES: Record<TemplateKey, string> = {
   "near_your_area:":      "Close to your current location.",
   "compass_picks:":       "Highly recommended based on your Compass profile.",
   "people_you_may_vibe_with:": "Travelers with similar interests and travel styles to yours.",
-  "rent_a_buddy:":        "A verified travel buddy available in your area.",
+  "rent_a_buddy:":        "A travel buddy in your area.", // not "verified": the section holds every active Buddy of the city
   "hidden_gems:":         "A lesser-known spot loved by locals and experienced travelers.",
   "city_pulse:":          "Trending activity in your current city.",
   "passport_stamp_opportunities:": "A chance to earn a passport stamp for this destination.",

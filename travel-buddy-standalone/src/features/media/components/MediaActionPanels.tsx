@@ -42,7 +42,8 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 
-import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts';
+import { color, type as t, icon as iconToken } from '../../../theme/tokens.ts';
+import { brand, displayText, voice } from '../../../theme/brand.ts';
 import { fetchPlanEditableTrips, createPlanItem, type EditableTripRow } from '../../trips/planning/tripPlan.ts';
 import { searchUsers, type TravelerSearchResult } from '../../../services/follows.ts';
 import { inviteToSharedMoment } from '../../../services/sharedMoments.ts';
@@ -125,8 +126,8 @@ function usePanelRequest(key: unknown) {
 function BackRow({ label, onBack }: { label: string; onBack: () => void }) {
   return (
     <Pressable onPress={onBack} style={s.back} accessibilityRole="button" accessibilityLabel="Back to actions" accessibilityValue={{ text: label }}>
-      <ChevronLeft size={iconToken.s18} color={color.mute} strokeWidth={1.8} />
-      <Text style={s.backLabel}>{label}</Text>
+      <ChevronLeft size={iconToken.s24} color={color.ink} strokeWidth={2.4} />
+      <Text style={s.backLabel} numberOfLines={2}>{label}</Text>
     </Pressable>
   );
 }
@@ -210,17 +211,17 @@ function TripChoiceForPlan({
       {plan.stops.map((st) => (
         <View key={`${st.order}-${st.sourceId}`} style={s.stop}>
           <Text style={s.stopTime}>{hhmm(st.startsAt)}</Text>
-          <Text style={s.stopTitle} numberOfLines={1}>{st.title}</Text>
+          <Text style={s.stopTitle} numberOfLines={2}>{st.title}</Text>
         </View>
       ))}
       <Text style={s.caption}>
         {plan.feasibility === 'verified'
           ? 'Added as tentative stops you can move.'
-          : 'Times are a first draft — opening hours were not checked. Added as tentative stops you can move.'}
+          : 'Times are a first draft. Opening hours were not checked. Added as tentative stops you can move.'}
       </Text>
       <Text style={s.section}>Add to which trip?</Text>
       {loadError ? (
-        <View><Text style={s.caption}>Couldn’t read your trips.</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry trips" onPress={() => setAttempt(value => value + 1)}><Text style={s.caption}>Try again</Text></Pressable></View>
+        <View><Text style={s.caption}>Couldn’t read your trips.</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry trips" onPress={() => setAttempt(value => value + 1)} style={({ pressed }) => [s.act, pressed && s.rowPressed]}><Text style={s.actText}>Try again</Text></Pressable></View>
       ) : trips === null ? (
         <ActivityIndicator size="small" color={color.mute} />
       ) : trips.length === 0 ? (
@@ -241,7 +242,7 @@ function TripChoiceForPlan({
         ))
       )}
       {result ? <Text style={s.caption}>{result}</Text> : null}
-      {reviewTrip ? <Pressable accessibilityRole="button" accessibilityLabel="Open trip to review stops" onPress={() => { if (request.current()) onApplied(reviewTrip); }}><Text style={s.rowLabel}>Open trip</Text></Pressable> : null}
+      {reviewTrip ? <Pressable accessibilityRole="button" accessibilityLabel="Open trip to review stops" onPress={() => { if (request.current()) onApplied(reviewTrip); }} style={({ pressed }) => [s.act, pressed && s.rowPressed]}><Text style={s.actText}>Open trip</Text></Pressable> : null}
     </View>
   );
 }
@@ -309,14 +310,14 @@ function InviteForMoment({
       <TextInput
         value={query}
         onChangeText={onChange}
-        placeholder="Search travellers"
+        placeholder="Search travelers"
         placeholderTextColor={color.mute}
         style={s.input}
         autoCapitalize="none"
         autoCorrect={false}
-        accessibilityLabel="Search travellers to invite"
+        accessibilityLabel="Search travelers to invite"
       />
-      {searching ? <ActivityIndicator size="small" color={color.mute} /> : null}{!searching && outcome === 'failed' ? (<View style={s.row}><Text style={s.rowLabel}>We couldn't search travellers just now.</Text><Pressable onPress={() => onChange(query)} accessibilityRole="button" accessibilityLabel="Retry" hitSlop={8}><Text style={s.caption}>Try again</Text></Pressable></View>) : null}{!searching && outcome === 'ok' && results.length === 0 ? <Text style={s.caption}>No travellers found</Text> : null}
+      {searching ? <ActivityIndicator size="small" color={color.mute} /> : null}{!searching && outcome === 'failed' ? (<View style={s.lost}><Text style={s.rowLabel}>We couldn't search travelers just now.</Text><Pressable onPress={() => onChange(query)} accessibilityRole="button" accessibilityLabel="Retry" style={({ pressed }) => [s.act, pressed && s.rowPressed]}><Text style={s.actText}>Try again</Text></Pressable></View>) : null}{!searching && outcome === 'ok' && results.length === 0 ? <Text style={s.caption}>No travelers found</Text> : null}
       {results.map((u) => {
         const st = state[u.id];
         return (
@@ -326,16 +327,16 @@ function InviteForMoment({
             onPress={() => void invite(u.id)}
             disabled={st === 'sending' || st === 'sent'}
             accessibilityRole="button"
-            accessibilityLabel={`${st === 'sent' ? 'Invitation sent to' : st === 'sending' ? 'Sending invitation to' : 'Invite'} ${primaryIdentityText(u, 'traveller')}`} accessibilityValue={spokenValue(st === 'failed' && 'Couldn’t invite')}
+            accessibilityLabel={`${st === 'sent' ? 'Invitation sent to' : st === 'sending' ? 'Sending invitation to' : 'Invite'} ${primaryIdentityText(u, 'traveler')}`} accessibilityValue={spokenValue(st === 'failed' && 'Couldn’t invite')}
             accessibilityState={{ disabled: st === 'sending' || st === 'sent', busy: st === 'sending' }}
           >
             <Text style={s.rowLabel} numberOfLines={1}>
-              {primaryIdentityText(u, 'Traveller')}
+              {primaryIdentityText(u, 'Traveler')}
             </Text>
             {st === 'sending' ? (
               <ActivityIndicator size="small" color={color.mute} />
             ) : st === 'sent' ? (
-              <Check size={iconToken.s18} color={color.signal} strokeWidth={2} />
+              <Check size={iconToken.s24} color={color.ink} strokeWidth={2.6} />
             ) : st === 'failed' ? (
               <Text style={s.caption}>Couldn’t invite</Text>
             ) : null}
@@ -347,33 +348,20 @@ function InviteForMoment({
 }
 
 const s = StyleSheet.create({
-  back: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.xs },
-  backLabel: { ...t.body, color: color.mute, flex: 1 },
-  stop: { flexDirection: 'row', gap: space.md, paddingVertical: 4 },
-  stopTime: { ...t.body, color: color.mute, width: 48 },
-  stopTitle: { ...t.body, color: color.ink, flex: 1 },
-  section: { ...t.body, color: color.ink, fontWeight: '700', marginTop: space.md, marginBottom: space.xs },
-  caption: { ...t.body, color: color.mute, fontSize: 13, paddingVertical: space.xs },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.xs,
-    borderRadius: radius.md,
-  },
-  rowPressed: { opacity: 0.6 },
-  rowLabel: { ...t.body, color: color.ink, flex: 1 },
-  input: {
-    ...t.body, lineHeight: undefined, minHeight: 44,
-    color: color.ink,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    marginVertical: space.sm,
-  },
+  back: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8 },
+  backLabel: { ...voice.card, color: color.ink, flex: 1 },
+  stop: { flexDirection: 'row', alignItems: 'baseline', gap: 14, paddingVertical: 6, paddingHorizontal: 12 },
+  stopTime: { ...displayText(22), color: color.ink, minWidth: 66, fontVariant: ['tabular-nums'] },
+  stopTitle: { ...t.body, color: color.ink, fontSize: 17, lineHeight: 23, fontWeight: '600', letterSpacing: -0.3, flex: 1 },
+  section: { ...voice.card, color: color.ink, marginTop: 20, marginBottom: 4, paddingHorizontal: 12 },
+  caption: { ...t.body, color: color.mute, fontSize: 15, lineHeight: 21, paddingVertical: 6, paddingHorizontal: 12 },
+  row: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 20 },
+  lost: { gap: 4, paddingTop: 8, paddingHorizontal: 12 },
+  rowPressed: { opacity: 0.7, transform: [{ scale: 0.975 }] },
+  rowLabel: { ...t.body, color: color.ink, fontSize: 18, lineHeight: 24, fontWeight: '700', letterSpacing: -0.4, flexShrink: 1, flexGrow: 1 },
+  act: { minHeight: 46, alignSelf: 'flex-start', justifyContent: 'center', marginVertical: 8, marginHorizontal: 12, paddingHorizontal: 20, borderRadius: 23, backgroundColor: color.ink },
+  actText: { ...voice.button, color: color.onInk },
+  input: { ...t.body, lineHeight: undefined, minHeight: 58, color: color.ink, fontSize: 18, fontWeight: '600', letterSpacing: -0.4, borderRadius: 20, backgroundColor: brand.soft, paddingHorizontal: 18, paddingVertical: 12, marginVertical: 8, marginHorizontal: 8 },
 });
 
 // ── Update this gem ───────────────────────────────────────────────────────────

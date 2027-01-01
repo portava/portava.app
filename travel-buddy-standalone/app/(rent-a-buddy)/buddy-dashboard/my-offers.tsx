@@ -13,12 +13,18 @@
  * true empty.
  */
 import React, { useCallback, useRef, useState } from 'react';
-import { View, Text, FlatList, Pressable, StyleSheet, Alert, RefreshControl, ActivityIndicator } from 'react-native';
+import { View, Text, FlatList, StyleSheet, Alert, RefreshControl } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
-import { ArrowLeft, Undo2, ChevronRight } from 'lucide-react-native';
-import { color, space, radius, type as t, layout } from '../../../src/theme/tokens';
-import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../../src/components/primitives';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ArrowRight, Send, Undo2 } from 'lucide-react-native';
+import { brand, corner } from '../../../src/theme/brand.ts';
+import { TravelErrorState } from '../../../src/components/primitives';
+import { EmptyState } from '../../../src/components/ui/EmptyState.tsx';
+import { TicketTear } from '../../../src/components/ui/Ticket.tsx';
+import { SettingsButton } from '../../../src/components/settings/SettingsUI.tsx';
+import { Big, Words, column } from '../../../src/components/rentabuddy/BookingKit.tsx';
+import { BuddyPageHeader } from '../../../src/components/rentabuddy/BuddyPageHeader';
+import { WorkLoading } from '../../../src/components/buddyWork/WorkKit.tsx';
 import { getMyOffers, withdrawOffer, bookingErrorCopy, type BuddyOffer } from '../../../src/services/rentABuddy';
 import { describeGateRefusal, type GateRefusal } from '../../../src/services/rentABuddyGates';
 import { RabGateRefusalState } from '../../../src/components/rentabuddy/RabGateRefusalState';
@@ -29,7 +35,7 @@ import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey';
 
 const OFFER_STATUS_LABEL: Record<string, string> = {
-  pending: 'Waiting for the traveller',
+  pending: 'Waiting for the traveler',
   accepted: 'Accepted',
   declined: 'Declined',
   expired: 'Expired',
@@ -39,7 +45,7 @@ const OFFER_STATUS_LABEL: Record<string, string> = {
 function when(iso: string | null): string {
   if (!iso) return 'Time to be agreed';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 export default function MyOffers() {
@@ -73,7 +79,7 @@ function BuddyOffers() {
     const g = describeGateRefusal(res.error, res.gate);
     if (g) { setGate(g); return; }
     if (loaded.current && isTemporaryFailure(res)) { setStale(true); return; }
-    setError(bookingErrorCopy(res.error, "Couldn't load your offers."));
+    setError(bookingErrorCopy(res.error, 'Please try again.'));
   }, []);
 
   usePrivateFocusEffect(useCallback(() => {
@@ -95,7 +101,7 @@ function BuddyOffers() {
       const res = await withdrawOffer(offer.id);
       if (visit !== visits.current) return; // left meanwhile: coming back re-reads the result
       if (res.ok) {
-        Alert.alert('Offer withdrawn', 'The traveller can no longer accept it.');
+        Alert.alert('Offer withdrawn', 'The traveler can no longer accept it.');
         await load(true);
         return;
       }
@@ -114,17 +120,10 @@ function BuddyOffers() {
     }
   }, [load]);
 
-  const header = (
-    <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-      <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => (router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/buddy-dashboard' as any))} hitSlop={12}>
-        <ArrowLeft size={20} color={color.onInk} />
-      </Pressable>
-      <Text style={s.headerTitle}>My offers</Text>
-    </View>
-  );
+  const header = <BuddyPageHeader inColumn title="My offers" onBack={() => (router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/buddy-dashboard' as any))} />;
 
   let body: React.ReactNode;
-  if (loading) body = <TravelLoadingState label="Loading your offers…" />;
+  if (loading) body = <WorkLoading label="Loading your offers…" tall={230} rows={2} />;
   else if (gate) body = <RabGateRefusalState refusal={gate} onRetry={() => { void load(); }} testID="offers-gate" />;
   else if (error) body = <TravelErrorState title="Couldn't load your offers" sub={error} onRetry={() => { void load(); }} />;
   else {
@@ -132,52 +131,47 @@ function BuddyOffers() {
       <FlatList
         data={offers.map((o) => (o.status === 'pending' && deadlinePassed(o.expiresAt, now) ? { ...o, status: 'expired' as const } : o))}
         keyExtractor={(o) => o.id}
-        contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: insets.bottom + space.xl }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        contentContainerStyle={[column, s.list, { paddingBottom: insets.bottom + 40 }]}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={brand.orange} />}
         ListEmptyComponent={
-          <TravelEmptyState
+          <EmptyState
+            icon={Send}
             title="No offers yet"
-            sub="Offers you send on travellers' requests appear here."
-            action="See open requests"
-            onAction={() => router.push('/(rent-a-buddy)/buddy-dashboard/requests-inbox' as any)}
+            description="Offers you send on travelers' requests appear here."
+            primaryAction={{ label: 'See open requests', onPress: () => router.push('/(rent-a-buddy)/buddy-dashboard/requests-inbox' as any) }}
           />
         }
-        renderItem={({ item }) => (
-          <View style={s.card} testID={`offer-${item.id}`}>
-            <View style={s.row}>
-              <Text style={s.price}>${item.proposedPriceUsd.toFixed(2)}</Text>
-              <Text style={[s.status, item.status === 'pending' && { color: color.warn }]}>
-                {OFFER_STATUS_LABEL[item.status] ?? item.status}
-              </Text>
+        renderItem={({ item }) => {
+          const on = item.status === 'pending' || item.status === 'accepted';
+          return (
+            <View style={s.card} testID={`offer-${item.id}`}>
+              <View style={s.top}>
+                <View style={[s.pill, on && s.pillOn]}>
+                  <Text style={s.pillText}>{OFFER_STATUS_LABEL[item.status] ?? item.status}</Text>
+                </View>
+                <Big most={50} inset={64} style={s.price}>{`$${item.proposedPriceUsd.toFixed(2)}`}</Big>
+                <Words as="strong">{when(item.proposedStart)}{item.meetupLocation ? ` · ${item.meetupLocation}` : ''}</Words>
+                {item.message ? <Words numberOfLines={3}>{item.message}</Words> : null}
+              </View>
+              <TicketTear ground={brand.paper} line="#A9A9B1" />
+              <View style={s.stub}>
+                <Words as="quiet">No payment goes through the app. You and the traveler settle it directly.</Words>
+                {item.status === 'pending' ? (
+                  <SettingsButton tone="paper" icon={Undo2} label="Withdraw offer" busy={acting === item.id} disabled={acting !== null} testID={`offer-withdraw-${item.id}`}
+                    onPress={() => Alert.alert('Withdraw this offer?', 'The traveler will no longer be able to accept it.', [
+                      { text: 'Keep it', style: 'cancel' },
+                      { text: 'Withdraw', style: 'destructive', onPress: () => { void doWithdraw(item); } },
+                    ])} />
+                ) : null}
+                {item.status === 'accepted' && item.acceptedBookingId ? (
+                  <SettingsButton tone="ink" icon={ArrowRight} label="Open the booking"
+                    onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: item.acceptedBookingId } })} />
+                ) : null}
+              </View>
             </View>
-            <Text style={s.meta}>{when(item.proposedStart)}{item.meetupLocation ? ` · ${item.meetupLocation}` : ''}</Text>
-            {item.message ? <Text style={s.message} numberOfLines={3}>{item.message}</Text> : null}
-            <Text style={s.note}>No payment goes through the app — you and the traveller settle it directly.</Text>
-            {item.status === 'pending' ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="Withdraw offer" accessibilityState={{ busy: acting === item.id }}
-                style={({ pressed }) => [s.withdraw, pressed && { opacity: layout.pressedOpacity }]}
-                disabled={acting !== null}
-                testID={`offer-withdraw-${item.id}`}
-                onPress={() => Alert.alert('Withdraw this offer?', 'The traveller will no longer be able to accept it.', [
-                  { text: 'Keep it', style: 'cancel' },
-                  { text: 'Withdraw', style: 'destructive', onPress: () => { void doWithdraw(item); } },
-                ])}
-              >
-                {acting === item.id ? <ActivityIndicator color={color.signal} /> : <Undo2 size={15} color={color.signal} />}
-                <Text style={s.withdrawText}>Withdraw offer</Text>
-              </Pressable>
-            ) : null}
-            {item.status === 'accepted' && item.acceptedBookingId ? (
-              <Pressable accessibilityRole="button"
-                style={s.row}
-                onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: item.acceptedBookingId } })}
-              >
-                <Text style={s.link}>Open the booking</Text>
-                <ChevronRight size={14} color={color.signal} />
-              </Pressable>
-            ) : null}
-          </View>
-        )}
+          );
+        }}
       />
     );
   }
@@ -192,17 +186,13 @@ function BuddyOffers() {
 }
 
 const s = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: color.paper },
-  header: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingBottom: space.md, backgroundColor: color.ink },
-  headerTitle: { ...t.heading, color: color.onInk },
-  card: { gap: space.xs, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-  price: { ...t.bodyStrong, color: color.ink, fontSize: 17 },
-  status: { ...t.small, color: color.mute, fontWeight: '700' },
-  meta: { ...t.small, color: color.mute },
-  message: { ...t.body, color: color.ink },
-  note: { ...t.small, color: color.mute },
-  withdraw: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, marginTop: space.xs, borderWidth: 1, borderColor: color.signal, borderRadius: radius.md, paddingVertical: space.sm },
-  withdrawText: { ...t.bodyStrong, color: color.signal },
-  link: { ...t.small, color: color.signal, fontWeight: '700' },
+  wrap: { flex: 1, backgroundColor: brand.paper },
+  list: { flexGrow: 1, paddingHorizontal: 12, paddingTop: 10, gap: 14 },
+  card: { borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.soft },
+  top: { padding: 18, paddingBottom: 6, gap: 8 },
+  pill: { alignSelf: 'flex-start', minHeight: 34, justifyContent: 'center', borderRadius: 17, paddingHorizontal: 15, paddingVertical: 5, backgroundColor: brand.paper },
+  pillOn: { backgroundColor: brand.orange },
+  pillText: { fontSize: 15, lineHeight: 20, fontWeight: '800', letterSpacing: -0.3, color: brand.ink },
+  price: { color: brand.ink, fontVariant: ['tabular-nums'], marginTop: 6 },
+  stub: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 18, gap: 14 },
 });

@@ -28,13 +28,22 @@
 import React from 'react';
 import { render, act, fireEvent } from '@testing-library/react-native';
 
+// NOTE: exhaustive by design — a reader of a working app. Without a backend the page is a preview, and shows no city sections at all.
+jest.mock('../../../src/context/SessionContext', () => ({
+  ...jest.requireActual('../../../src/context/SessionContext'),
+  useSession: () => ({ configured: true, isAuthed: false, userId: null }),
+}));
+
 // ── Reanimated ────────────────────────────────────────────────────────────────
 jest.mock('react-native-reanimated', () => {
   const RN = jest.requireActual('react-native');
   return {
     __esModule: true,
-    default: { View: RN.View, ScrollView: RN.ScrollView },
+    default: { View: RN.View, ScrollView: RN.ScrollView, createAnimatedComponent: (component: unknown) => component },
     useAnimatedStyle: () => ({}),
+    // The moving top of Pulse has one frame callback. Here it never runs.
+    useSharedValue: (v: unknown) => ({ value: v, get: () => v, set: () => {} }),
+    useFrameCallback: () => ({ setActive: () => {}, isActive: false, callbackId: 0 }),
     useAnimatedReaction: () => {},
     interpolate: (_v: number, _in: number[], out: number[]) => out[0],
     makeMutable: (v: number) => ({ value: v }),

@@ -2,13 +2,13 @@
  * MapCarousel — card-height regression guard
  *
  * CARD_AREA_HEIGHT was raised from 164 → 200 px to accommodate the worst-case
- * card: a buddy card whose chip row wraps to two lines (rating + city + $/hr +
- * Available) combined with Book + Message action buttons.
+ * card: a buddy card whose chip row wraps to two lines (rating + city + $/hr)
+ * combined with Book + Message action buttons.
  *
  * RNTL does not run a native layout pass, so pixel-perfect measurement is not
  * possible here.  Instead this file:
  *   1. Guards the CARD_AREA_HEIGHT constant at 200 by reading it from source.
- *   2. Renders the worst-case buddy card (4 chips + Book + Message) and asserts
+ *   2. Renders the worst-case buddy card (3 chips + Book + Message) and asserts
  *      every chip and both action buttons are present — confirming no content is
  *      conditionally hidden due to clipping or height mismatch.
  *   3. Renders the worst-case event card (Join + Share + Report) with the same
@@ -144,11 +144,10 @@ const CARD_AREA_HEIGHT = cardAreaHeightMatch
 // noticed. A fixture that builds its own DTO proves nothing about the app.
 
 /**
- * Worst-case buddy entity: all four chips present in BuddyCardBody —
+ * Worst-case buddy entity: all three chips present in BuddyCardBody —
  *   chip 1: averageRating → "4.8"
  *   chip 2: city          → "Lisbon"
  *   chip 3: hourlyRateUsd → "$45/hr"
- *   chip 4: Available status chip (always rendered)
  * Plus Book + Message action capabilities.
  */
 const buddyFixture: MapEntity = {
@@ -190,10 +189,10 @@ describe('MapCarousel card height guard', () => {
     expect(PEEK_HEIGHT + CARD_AREA_HEIGHT).toBe(252);
   });
 
-  // ── 2. Buddy card — all four chips visible at medium detent ──────────────────
+  // ── 2. Buddy card — all three chips visible at medium detent ──────────────────
   //
   // At medium detent previewDetent === 'medium', so isExpanded is true and the
-  // action row is rendered alongside the card body. All four chips must be
+  // action row is rendered alongside the card body. All three chips must be
   // reachable in the rendered tree — if the card were clipped by CARD_AREA_HEIGHT
   // some chips would be pushed off-screen by native layout and the fallback text
   // would not appear in the tree at all.
@@ -225,13 +224,15 @@ describe('MapCarousel card height guard', () => {
     expect(screen.getByText('$45/hr')).toBeTruthy();
   });
 
-  it('buddy card: Available status chip is rendered', async () => {
+  // The server does not tell the map whether a Buddy is free (lib/buddyMapRead.ts), and every card said "Available".
+  it('buddy card: does not say that the Buddy is available, which nobody knows here', async () => {
     await render(
       <MapStoreProvider>
         <MapCarousel entities={[buddyFixture]} activeIndex={0} onIndexChange={jest.fn()} />
       </MapStoreProvider>,
     );
-    expect(screen.getByText('Available')).toBeTruthy();
+    expect(screen.getByText('$45/hr')).toBeTruthy();
+    expect(screen.queryByText(/available/i)).toBeNull();
   });
 
   // ── 3. Buddy card — action row buttons visible ───────────────────────────────

@@ -8,12 +8,17 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 
+import { planPostconditionAmendments } from "../../scripts/lib/migrationSqlBlocks.js";
+import { POSTCONDITION_AMENDMENTS } from "../../scripts/lib/postconditionAmendments.js";
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld } from "./bookingOwnerRoamWorld.ts";
 import { pairWorld, type Pair, type PairWorld } from "./trailPairWorld.ts";
-import { bare, bodyOf, md5, migration, rollback } from "./proposalFixtures.ts";
+import { bare, bodyOf, fixture, md5, migration, rollback } from "./proposalFixtures.ts";
 
+// Under review. Keep these exact files out of the approved migration and rollback lists.
+const OPEN_DISPUTE = fixture("4503_trail_open_buddy_dispute");
+const UNDO_OPEN_DISPUTE = fixture("2026-12-30-4503-trail-open-buddy-dispute-rollback");
 const LAYER = migration(4460), UNDO = rollback(4460), FILE = "4460_trail_departure_after_lost_dispute.sql";
 const quoted = (sql: string, tag: "old" | "new") => { const m = [...sql.matchAll(new RegExp(`\\$${tag}\\$([\\s\\S]*?)\\$${tag}\\$`, "g"))]; assert.equal(m.length, 1, tag); return m[0]![1]!; };
 
@@ -62,6 +67,10 @@ describe("4460: a Buddy payment lost in a bank dispute and the departure", { ski
 
   before(async () => {
     w = await bookingOwnerWorld("lost_dispute"); x = await pairWorld(w, await roamWorld(w));
+    // Unwind the newer dispute rule before testing its historical predecessors.
+    if (await w.root.one("SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex')='72b58db9a991deb7caca0b1070332d5bbe78ca550305b68b7332d031e99be851' FROM pg_proc WHERE oid='public.trail_departure_facts(uuid,uuid,uuid,uuid)'::regprocedure")) {
+      await w.script(UNDO_OPEN_DISPUTE);
+    }
     // Exercise 4460 against its own predecessor even on the newer chain.
     if (await w.root.one("SELECT position('b.service_minor::numeric+b.tax_minor' IN prosrc)>0 FROM pg_proc WHERE oid='public.trail_departure_facts(uuid,uuid,uuid,uuid)'::regprocedure")) {
       await w.script(rollback(4491));
@@ -149,5 +158,70 @@ describe("4460: a Buddy payment lost in a bank dispute and the departure", { ski
     await w.script(rollback(4491));
     assert.deepEqual(await installed(), prior);
     assert.deepEqual(await paid("succeeded", {}, { tax: 8 }), STOPS);
+  });
+
+  it("4503 allows evidenced open disputes for departure, preserves money checks and restores 4491", async () => {
+    const up = OPEN_DISPUTE, down = UNDO_OPEN_DISPUTE;
+    const file = "4503_trail_open_buddy_dispute.sql", tax = "4491_rab_confirmed_tax.sql";
+    const plan = (files: string[], source = up) => {
+      const sql = new Map([[FILE, LAYER], [tax, migration(4491)], [file, source]]);
+      const checks = planPostconditionAmendments({ files, applied: new Set(files), amendments: POSTCONDITION_AMENDMENTS,
+        sqlOf: (name) => sql.get(name) ?? null });
+      assert.deepEqual(checks.refused, []);
+      assert.deepEqual(checks.blocks.map((b) => b.file).sort(), [...files].sort());
+      return checks.blocks.map((b) => b.text).join("\n");
+    };
+    await w.script(LAYER);
+    await undone(async () => { await assert.rejects(w.script(bare(up)), /4503: unexpected departure body/); });
+    await w.script(migration(4491));
+    const previousChecks = plan([FILE, tax]);
+    await w.script(previousChecks);
+    const prior = await installed(), open = { dp: closed("needs_response") };
+    const funding = async () => (await paid("disputed", open, { tax: 8 })).funded;
+    assert.equal(await funding(), false);
+    const evidence = () => w.root.one("SELECT md5(jsonb_agg(to_jsonb(b) ORDER BY id)::text) FROM public.rent_buddy_booking_payments b");
+    const before = await evidence();
+    await w.script(up);
+    const now = await installed();
+    const currentChecks = plan([FILE, tax, file]);
+    await w.script(currentChecks);
+    for (const stale of [previousChecks, plan([FILE, file]), plan([FILE, tax, file], up + "\n-- different migration")])
+      await undone(async () => { await assert.rejects(w.script(stale), /POSTCONDITION FAILED \(4460\)/); });
+    assert.notEqual(now["text"], prior["text"]);
+    assert.deepEqual({ ...now, text: null }, { ...prior, text: null });
+    await w.script(up);
+    assert.deepEqual(await installed(), now);
+    assert.equal(await evidence(), before);
+    await undone(async () => {
+      await w.root.all("GRANT EXECUTE ON FUNCTION public.trail_departure_facts(uuid,uuid,uuid,uuid) TO authenticated");
+      await assert.rejects(w.script(bare(down)), /4503: unexpected departure permissions/);
+    });
+    for (const [state, disputes] of [
+      ["disputed", open], ["disputed", { dp: closed("under_review") }],
+      ["reversed", { dp: closed("lost"), other: closed("under_review") }],
+      ["reversed", { dp: closed("lost") }], ["succeeded", { dp: closed("won") }], ["succeeded", {}],
+    ] as const) {
+      const result = await paid(state, disputes, { tax: 8 });
+      assert.equal(result.booked && result.funded, true, state);
+    }
+    for (const money of [{ captured: 100 }, { refunded: 1 }, { tip: 1 }, { fee: 1 }, { service: 92 }])
+      assert.equal((await paid("disputed", open, { tax: 8, ...money })).funded, false);
+    for (const disputes of [{}, { dp: held("needs_response", "lost") }, { dp: closed("won") }])
+      assert.equal((await paid("disputed", disputes)).funded, false);
+    await w.root.all("INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by) VALUES ($1,repeat('a',64),'ci')", [file]);
+    const kept = await evidence();
+    await w.script(down);
+    await w.script(down);
+    assert.deepEqual(await installed(), prior);
+    await w.script(previousChecks);
+    assert.equal(await evidence(), kept);
+    assert.equal(await w.root.one("SELECT count(*)::int FROM public.schema_migration_ledger WHERE filename=$1", [file]), 0);
+    assert.equal(await funding(), false);
+    await w.script(up);
+    assert.deepEqual(await installed(), now);
+    assert.equal(await funding(), true);
+    await w.script(currentChecks);
+    await w.script(down);
+    await w.script(rollback(4491));
   });
 });

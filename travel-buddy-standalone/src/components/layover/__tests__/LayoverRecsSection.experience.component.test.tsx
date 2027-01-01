@@ -80,7 +80,7 @@ describe('LayoverRecsSection — the card says what its kind typically takes, an
     expect(screen.queryByText(/ there$/)).toBeNull();
     expect(screen.queryByText('45m there')).toBeNull();
     expect(screen.getByText('travel time not measured')).toBeTruthy();
-    expect(screen.getByText('Travel time not measured — leave only when you know your way back.')).toBeTruthy();
+    expect(screen.getByText('Travel time not measured. Leave only when you know your way back.')).toBeTruthy();
   });
 
   test('4. a card with its own stated time keeps it, beside the typical line', async () => {

@@ -138,7 +138,7 @@ describe('TripBudgetSection', () => {
 
   it('shows confidence chip', async () => {
     const view = await mount();
-    await view.findByText('high confidence');
+    await view.findByText('High confidence');
   });
 
   it('shows assumptions list after toggling', async () => {

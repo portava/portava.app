@@ -124,7 +124,7 @@ const BY_CODE: Record<string, (gate?: string) => GateRefusal> = {
     gate: 'rent_buddy_city_rollouts (buddy_applications_open)',
     plain: { title: 'This city is looking for Buddies first', body: 'Bookings here open later.' },
     title: 'This city is recruiting buddies, not taking bookings',
-    body: "The city's rollout is at the buddy-applications stage, so traveller bookings are refused.",
+    body: "The city's rollout is at the buddy-applications stage, so traveler bookings are refused.",
     unblock: `${ROLLOUT_ADMIN} It must be advanced past buddy_applications_open.`,
   }),
   internal_testing: () => ({

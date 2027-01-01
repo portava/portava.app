@@ -106,7 +106,7 @@ import {
   hasMeetupBase,
   mapBuddyPublicProfile as mapProfile,
   stripBuddyPrivateFields,
-} from "../lib/buddyMapRead.js";
+} from "../lib/buddyMapRead.js"; import { meetupArea, roundMeetupCoord } from "../lib/buddyMeetupArea.js"; import { buddyEarningsEstimates } from "../lib/rentBuddyEarningsEstimate.js";
 
 import { flagsForAdministrators } from "../lib/rentBuddyOffAppCases.js";
 import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, logIfOnlyAdministrator, anotherAdministrator, ownBookingIds, ownBookingsOr500, ownCasesOr500, refusedAsOwnBooking, refusedOwnRow, refusedOwnAccount, refusedOwnBuddy } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js"; import { answerAbout, buddySafetyBookings, placeAlert, saidBy, unreadOf, wasGuessed, type AlertPlace } from "../lib/rentBuddySessionNow.js";
@@ -1126,7 +1126,7 @@ router.post("/rent-a-buddy/search", async (req, res) => {
     for (const r of rows) {
       let coords: { lat: number; lng: number } | null = null;
       if (hasMeetupBase(r)) {
-        coords = { lat: r.meetup_base_lat as number, lng: r.meetup_base_lng as number };
+        coords = meetupArea(r); // rounded: many exact distances would give the point away
       } else {
         const c = String(r.city ?? "").trim();
         const k = `${c.toLowerCase()}|${String(r.country ?? "").trim().toLowerCase()}`;
@@ -5676,8 +5676,8 @@ router.patch("/rent-a-buddy/me/profile", async (req, res) => {
       typeof latRaw === "number" && Number.isFinite(latRaw) && latRaw >= -90 && latRaw <= 90 &&
       typeof lngRaw === "number" && Number.isFinite(lngRaw) && lngRaw >= -180 && lngRaw <= 180
     ) {
-      patch.meetup_base_lat = latRaw;
-      patch.meetup_base_lng = lngRaw;
+      patch.meetup_base_lat = roundMeetupCoord(latRaw); // about 100 m, as the page promises, whoever sends it
+      patch.meetup_base_lng = roundMeetupCoord(lngRaw);
     } else {
       return res.status(400).json({
         error: "invalid_meetup_base",
@@ -5936,7 +5936,7 @@ router.get("/rent-a-buddy/dashboard/requests", async (req, res) => {
   const serviceClient = sc(auth.client);
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
-  const { data: bp, error: profileErr } = await serviceClient.from("rent_buddy_profiles").select("id").eq("user_id", auth.user.id).maybeSingle();
+  const { data: bp, error: profileErr } = await serviceClient.from("rent_buddy_profiles").select("id, buddy_level").eq("user_id", auth.user.id).maybeSingle();
   if (profileErr) return sendError(res, "db_error", profileErr.message); if (!bp) return res.json({ requests: [] });
 
   const { data, error } = await serviceClient
@@ -5948,7 +5948,7 @@ router.get("/rent-a-buddy/dashboard/requests", async (req, res) => {
     .in("status", AWAITING_BUDDY_STATUSES as unknown as string[])
     .order("created_at", { ascending: false });
   if (error) return sendError(res, "db_error", error.message); // never "nobody is waiting for an answer"
-  const nowMs = Date.now(); return res.json({ requests: (data ?? []).filter((row: any) => answerWindowOpen(row, nowMs)).map(mapBooking) }); // withhold a request whose window has closed, before the sweeper changes its status (lib/rentBuddyAnswerWindow.ts)
+  const nowMs = Date.now(), open = (data ?? []).filter((row: any) => answerWindowOpen(row, nowMs)), shares = await buddyEarningsEstimates(serviceClient, { userId: auth.user.id, level: (bp as any).buddy_level }, open); return res.json({ requests: open.map((row: any, i: number) => ({ ...mapBooking(row), earningsEstimateUsd: shares[i] ?? null })) }); // withhold a request whose window has closed, before the sweeper changes its status (lib/rentBuddyAnswerWindow.ts)
 });
 
 router.patch("/rent-a-buddy/dashboard/offer", async (req, res) => {

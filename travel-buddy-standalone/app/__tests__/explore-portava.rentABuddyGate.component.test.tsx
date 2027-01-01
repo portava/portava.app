@@ -59,6 +59,7 @@ jest.mock('../../src/components/create/CreateHubSheet', () => ({ CreateHubSheet:
 // NOTE: intentionally exhaustive — the session would build the real Supabase client; only signOut is read.
 jest.mock('../../src/context/SessionContext', () => ({ useSession: () => ({ signOut: mockSignOut }) }));
 const mockSignOut = jest.fn();
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 // NOTE: intentionally exhaustive — the bottom inset reads the tab bar's context.
 jest.mock('../../src/hooks/useBottomInset', () => ({ useBottomInset: () => 0 }));
 
@@ -69,7 +70,7 @@ beforeEach(() => { mockRab.enabled = false; mockFlags.localGuides = false; mockP
 describe('Explore Rumazi — rent_buddy_enabled gate', () => {
   it('E1: flag off → no Rent a Buddy row; the rest of Services is still listed', async () => {
     await render(<ExplorePortavaScreen />);
-    expect(screen.getByText('SERVICES')).toBeTruthy();
+    expect(screen.getByText('Services')).toBeTruthy();
     expect(screen.getByLabelText('Emergency Tools')).toBeTruthy();
     expect(screen.queryByLabelText('Rent a Buddy')).toBeNull();
   });
@@ -85,7 +86,7 @@ describe('Explore Rumazi — rent_buddy_enabled gate', () => {
 describe('Explore Rumazi — local_guides_enabled gate', () => {
   it('G1: flag off → no Become a Local Guide row', async () => {
     await render(<ExplorePortavaScreen />);
-    expect(screen.getByText('DISCOVER')).toBeTruthy();
+    expect(screen.getByText('Discover')).toBeTruthy();
     expect(screen.queryByLabelText('Become a Local Guide')).toBeNull();
   });
 

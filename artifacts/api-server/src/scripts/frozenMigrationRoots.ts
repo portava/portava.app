@@ -376,6 +376,19 @@ export const FROZEN_ROOTS: FrozenRoot[] = [
   // not protect those files; it only guarantees a permanent red that trains
   // people to ignore this check, which is the opposite of what it is for.
   // If those scripts matter, commit them and re-freeze the committed copies.
+  {
+    // Kept as received from the app-links branch at 41b239e5ff, outside the migration runner; see the README there.
+    relPath: "artifacts/api-server/qualification/app-links",
+    label: "App links and Discovery SQL under review - frozen 2026-12-31",
+    files: {
+      "4463_passport_stamp_styles.sql": "ab597571c7c6fc469ad7f9146e1a42a1148c05c8a288a0e953228d2a8b4c09a2",
+      "4464_stamp_print_editions.sql": "471610fd0ba729b7fa0bd41d1213f5ababd7b0e4183cb56249d7db97bad1f376",
+      "4467_rank_events_behavior_observations.sql": "8752b7d887bba02eda6329e33ba599145b4b271bee641c479ca9659de8100705",
+      "4468_coalesce_canonical_discovery_ticks.sql": "7a560c1b35247a394c5702627de957f2b26cc5cbf5a6ecf3113609d88e6a2b17",
+      "4469_discovery_event_range.sql": "589562db8266c20604f932bee50720efd4d81726e555f874a2ee16aac7c5f101",
+      "4470_optimize_discovery_context_and_window_joins.sql": "07fadd98dddb163de40b6c6696193d1e98329f617796ee04891db3dae681ff9c",
+    },
+  },
 ];
 
 /**

@@ -26,7 +26,7 @@ jest.mock('../../context/SessionContext.tsx', () => ({ useSession: () => ({ user
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 // NOTE: intentionally exhaustive stubs — what a story shows beside its caption takes no part here.
-jest.mock('../ui/DisplayMediaImage.tsx', () => ({ DisplayMediaImage: () => null }));
+jest.mock('../ui/DisplayMediaImage.tsx', () => ({ AvatarImage: () => null, DisplayMediaImage: () => null }));
 jest.mock('../ui/SharedVideoPlayer.tsx', () => ({ SharedVideoPlayer: () => null }));
 jest.mock('../../features/capture-stamps/RecordingStamp.tsx', () => ({ RecordingStampBadge: () => null }));
 jest.mock('../interaction/UserIdentityLink.tsx', () => ({ UserIdentityLink: ({ children }: any) => children }));

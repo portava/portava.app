@@ -1,7 +1,9 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import type { TripPlanItem, TripPlanItemStatus, TripPlanLockType } from '../../types/models.ts'; import { eventLeftHour } from '../../lib/planTime.ts';
-import { color, radius, type as t } from '../../theme/tokens.ts';
+import { color } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { choice, field } from '../ui/formKit.tsx';
 
 // ── Lock type metadata (shared by selector + badges) ──────────────────────────
 
@@ -26,9 +28,9 @@ export const LOCK_HINT: Record<TripPlanLockType, string> = {
 };
 
 export const LOCK_STYLE: Record<TripPlanLockType, { bg: string; fg: string }> = {
-  fixed:    { bg: '#E2EDF0', fg: color.deep },
+  fixed:    { bg: brand.ink, fg: brand.paper },
   flexible: { bg: color.haze, fg: color.mute },
-  optional: { bg: '#F5F0E8', fg: '#8B6914' },
+  optional: { bg: brand.tint, fg: brand.ink },
 };
 
 export const LOCK_OPTIONS: TripPlanLockType[] = ['fixed', 'flexible', 'optional'];
@@ -47,33 +49,27 @@ export interface LockTypeSelectorProps {
 export function LockTypeSelector({ value, onChange }: LockTypeSelectorProps) {
   return (
     <View style={ls.wrap}>
-      <View style={ls.row}>
+      <View style={choice.row}>
         {LOCK_OPTIONS.map((lt) => {
           const active = value === lt;
           return (
             <Pressable
               key={lt}
               accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              style={[ls.chip, active && ls.chipActive]}
+              accessibilityState={{ selected: active }} aria-pressed={active}
+              style={({ pressed }) => [choice.chip, active && choice.on, pressed && choice.pressed]}
               onPress={() => onChange(lt)}
             >
-              <Text style={[ls.chipText, active && ls.chipTextActive]}>{LOCK_LABEL[lt]}</Text>
+              <Text style={[choice.text, active && choice.textOn]}>{LOCK_LABEL[lt]}</Text>
             </Pressable>
           );
         })}
       </View>
-      <Text style={ls.hint}>{LOCK_HINT[value]}</Text>
+      <Text style={field.hint}>{LOCK_HINT[value]}</Text>
     </View>
   );
 }
 
 const ls = StyleSheet.create({
-  wrap:           { gap: 4 },
-  row:            { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip:           { borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: color.haze },
-  chipActive:     { backgroundColor: color.deep },
-  chipText:       { ...t.small, color: color.muteStrong, fontWeight: '600' },
-  chipTextActive: { color: '#fff' },
-  hint:           { ...t.small, color: color.mute },
+  wrap: { gap: 10 },
 });

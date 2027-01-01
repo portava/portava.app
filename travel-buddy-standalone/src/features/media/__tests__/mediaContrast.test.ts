@@ -33,8 +33,9 @@
  *
  * THRESHOLDS (WCAG 2.x AA)
  *   text  >= 4.5:1 — applied to ALL text, placeholder text included, and to
- *                    the few pairs that would qualify as large text. No
- *                    large-text relief is claimed; every large pair clears 4.5.
+ *                    large text too. No large-text relief is claimed, not even
+ *                    for the hanging word of a headline: its size follows the
+ *                    length of a name, so it is not always large.
  *   ui    >= 3.0:1 — non-text state indicators, markers and actionable icons
  *                    (1.4.11).
  *   decor  measured and printed, never asserted — marks whose state is carried
@@ -83,8 +84,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { color } from '../../../theme/tokens.ts';
-import { mapBase } from '../../../theme/mapChrome.ts';
+import { color } from '../../../theme/tokens.ts'; import { brand } from '../../../theme/brand.ts';
+import { mapBase } from '../../../theme/mapChrome.ts'; import { readableOn } from '../../../theme/readableOn.ts';
 import { FRESHNESS_COLOR, OBSERVATION_COLOR, ZONE_COLOR } from '../state/stateColors.ts';
 import { RENDER_CLASS_OBSERVATION } from '../state/timeBands.ts';
 import { GEM_ACCENT, gemContourTreatment } from '../state/gemLens.ts';
@@ -225,20 +226,21 @@ function floorRatio(fg: string, layers: readonly string[]): number {
 
 const WASH = (alpha: string) => `rgba(250,249,246,${alpha})`;
 
+/** The first colour of PHOTO_WORDS (components/worldKit.tsx), the thinnest part behind a word. */
+const PHOTO_WORDS_TOP = 'rgba(20,20,22,0.86)';
+
 const S = {
   /** The shell and every Media route ground (`safe: … color.ink`). */
   ink: [color.ink],
   /** Card / row wash (ChangingNowCard, pulse, mosaics, chain cards, place/map/search rows, memory). */
   card: [color.ink, WASH('0.05')],
-  /** ForYouNowStrip chip, contribution media slot and note field. */
+  /** The contribution note field. */
   chip06: [color.ink, WASH('0.06')],
-  /** Media Map selected-cluster card. */
-  chip07: [color.ink, WASH('0.07')],
-  /** Lens tabs, mode bar, icon buttons, group/bucket/search chips, the search field. */
+  /** The contribution's picture slot and audience tiles. */
   chip08: [color.ink, WASH('0.08')],
   /** A selected Media Map row. */
   rowSelected: [color.ink, WASH('0.12')],
-  /** FreshnessBadge / retry button directly on the ground. */
+  /** Chips, round buttons, the search fields and bar tracks on the ground. */
   pill10: [color.ink, WASH('0.10')],
   /** FreshnessBadge / private pill / bar track on a card. */
   pill10OnCard: [color.ink, WASH('0.05'), WASH('0.10')],
@@ -246,49 +248,54 @@ const S = {
   pill10OnRowSelected: [color.ink, WASH('0.12'), WASH('0.10')],
   /** Selected tab / segment / chip / primary button fill. */
   selected: [color.onInk],
-  /** ExperienceMosaic state chip: a teal tint on the card. */
-  tealChipOnCard: [color.ink, WASH('0.05'), 'rgba(61,214,196,0.16)'],
-  /** HiddenGemCard row: a gem-tinted wash on the ground. */
-  gemRow: [color.ink, 'rgba(16,185,129,0.05)'],
-  /** HiddenGemCard tile body and image fallback. */
+  /** The orange that marks what is live now: the NOW lens, the crowd-flow band, the button that shares. */
+  orange: [brand.orange],
+  /** HiddenGemCard: its body without a picture. */
   gemTile: ['#15201C'],
-  /** MediaContextSheet ("What this is part of"), and its "Where was this taken?" button. */
+  /** MediaContextSheet ("What this is part of"), and its round Close. */
   contextSheet: ['#161614'],
   contextSheetButton: ['#161614', WASH('0.1')],
-  /** Light sheets and cards: MediaActionRail + panels, WhyThisSheet, ContributorTrustChips, RequestAViewPrompt chips. */
+  /** Light sheets and cards: MediaActionRail + panels, WhyThisSheet, RequestAViewPrompt chips. */
   paper: [color.paper],
+  /** A soft block or field on paper. */
+  brandSoft: [brand.soft],
   /** MediaActionRail's active "I want this" row. */
   paperSignalTint: [color.paper, 'rgba(255,77,46,0.08)'],
   paperRaised: [color.paperRaised],
   haze: [color.haze],
-  /** A disabled contribution submit: the whole control at opacity 0.4 over the ground. */
-  disabledSubmit: [color.ink, 'rgba(250,249,246,0.4)'],
+  /** Where a picture is missing, and the disc of a person without one. */
+  photoFallback: ['#22221E'],
+  avatarFallback: ['#2C2C27'],
 
   // Over photography: `…Fallback` is the painted no-image fill, `…Photo` the scrim over a photo.
-  tileScrimFallback: ['#22221E', 'rgba(17,17,15,0.71)'], // census-media §31: was 0.55
-  tileScrimPhoto: [PHOTO, 'rgba(17,17,15,0.71)'], // census-media §31: was 0.55
-  tilePlayFallback: ['#22221E', 'rgba(17,17,15,0.5)'],
-  tilePlayPhoto: [PHOTO, 'rgba(17,17,15,0.5)'],
-  cardChipFallback: ['#22221E', 'rgba(17,17,15,0.88)'], // census-media §31: was 0.55
-  cardChipPhoto: [PHOTO, 'rgba(17,17,15,0.88)'], // census-media §31: was 0.55
-  viewerOverlayFallback: ['#1B1B18', 'rgba(17,17,15,0.96)'], // census-media §31: was 0.62 (and on the five lines below)
-  viewerOverlayPhoto: [PHOTO, 'rgba(17,17,15,0.96)'],
-  viewerChipFallback: ['#1B1B18', 'rgba(17,17,15,0.96)', WASH('0.10')],
-  viewerChipPhoto: [PHOTO, 'rgba(17,17,15,0.96)', WASH('0.10')],
-  viewerPillFallback: ['#1B1B18', 'rgba(17,17,15,0.96)', WASH('0.14')],
-  viewerPillPhoto: [PHOTO, 'rgba(17,17,15,0.96)', WASH('0.14')],
-  viewerTitleFallback: ['#1B1B18', 'rgba(17,17,15,0.59)'], viewerBufferingFallback: ['#1B1B18', 'rgba(17,17,15,0.71)'], // census-media §31: each on its own badge (was bare `viewerBareFallback`)
-  viewerTitlePhoto: [PHOTO, 'rgba(17,17,15,0.59)'], viewerBufferingPhoto: [PHOTO, 'rgba(17,17,15,0.71)'], // census-media §31: each on its own badge (was bare `viewerBarePhoto`, 1.00:1)
-  viewerIconBtnPhoto: [PHOTO, 'rgba(17,17,15,0.55)'],
+  // worldKit: PHOTO_WORDS and PHOTO_STATES run from the alpha measured here to a darker one, and `glass` is under buttons and chips.
+  wordsFallback: ['#22221E', PHOTO_WORDS_TOP],
+  wordsPhoto: [PHOTO, PHOTO_WORDS_TOP],
+  /** MediaWorldHeader and the last page of a contribution have a shade of their own. */
+  headerShadePhoto: [PHOTO, 'rgba(20,20,22,0.74)'],
+  doneShadePhoto: [PHOTO, 'rgba(20,20,22,0.74)'],
+  statesFallback: ['#22221E', 'rgba(20,20,22,0.90)'],
+  statesPhoto: [PHOTO, 'rgba(20,20,22,0.90)'],
+  glassPhoto: [PHOTO, 'rgba(20,20,22,0.62)'],
+  /** The shade of a gem's arch (components/media/WordsShade.tsx). */
+  gemPhoto: [PHOTO, 'rgba(20,20,22,0.88)'],
+  /** FreshnessBadge's own pill on the orange crowd-flow band. */
+  freshPillOnOrange: [brand.orange, 'rgba(20,20,22,0.88)'],
+  viewerOverlayFallback: ['#1B1B18', 'rgba(20,20,22,0.95)'],
+  viewerOverlayPhoto: [PHOTO, 'rgba(20,20,22,0.95)'],
+  viewerPillFallback: ['#1B1B18', 'rgba(20,20,22,0.95)', WASH('0.14')],
+  viewerPillPhoto: [PHOTO, 'rgba(20,20,22,0.95)', WASH('0.14')],
+  viewerBufferingFallback: ['#1B1B18', 'rgba(17,17,15,0.74)'],
+  viewerBufferingPhoto: [PHOTO, 'rgba(17,17,15,0.74)'],
   viewerControlPhoto: [PHOTO, 'rgba(17,17,15,0.7)'],
-  viewerPlayBadgePhoto: [PHOTO, 'rgba(17,17,15,0.59)'], // census-media §31: was 0.5
+  viewerPlayBadgePhoto: [PHOTO, 'rgba(17,17,15,0.62)'],
   viewerCaptionPhoto: [PHOTO, 'rgba(17,17,15,0.74)'],
   viewerProgressTrackPhoto: [PHOTO, 'rgba(17,17,15,0.80)'], // census-media §31: a dark track; was WASH('0.26')
 
   // Over the in-tree dark map.
   map: [MAP],
-  mapBubble: [MAP, 'rgba(17,17,15,0.86)'],
-  mapBubbleFallback: ['#1A1A17', 'rgba(17,17,15,0.86)'],
+  mapBubble: [MAP, 'rgba(20,20,22,0.92)'],
+  mapBubbleFallback: ['#1A1A17', 'rgba(20,20,22,0.92)'],
   mapGemMarker: [MAP, 'rgba(16,185,129,0.12)'],
 } as const satisfies Record<string, readonly string[]>;
 
@@ -313,6 +320,11 @@ interface Pair {
 // ── Files ────────────────────────────────────────────────────────────────────
 
 const F = {
+  kit: 'src/features/media/components/worldKit.tsx',
+  stateMark: 'src/features/media/components/StateMark.tsx',
+  cityLead: 'src/features/media/components/CityLead.tsx',
+  worldBack: 'src/features/media/components/WorldBack.tsx',
+  failedUploads: 'src/features/media/components/FailedUploadsSection.tsx',
   shell: 'src/features/media/screens/MediaWorldShell.tsx',
   routeMap: 'app/media-map/index.tsx',
   routeSearch: 'app/media-search/index.tsx',
@@ -358,12 +370,8 @@ const F = {
 // Recurring surface needles.
 const GROUND: Needle = [F.shell, 'safe: { flex: 1, backgroundColor: color.ink }'];
 const ROUTE_GROUND = (file: string): Needle => [file, 'safe: { flex: 1, backgroundColor: color.ink }'];
-const CARD = (file: string): Needle => [file, "backgroundColor: 'rgba(250,249,246,0.05)'"];
-const CHIP08 = (file: string): Needle => [file, "backgroundColor: 'rgba(250,249,246,0.08)'"];
-const PILL10 = (file: string): Needle => [file, "backgroundColor: 'rgba(250,249,246,0.10)'"];
-const VIEWER_OVERLAY: Needle = [F.viewer, "backgroundColor: 'rgba(17,17,15,0.96)'"]; // census-media §31: was 0.62
+const VIEWER_OVERLAY: Needle = [F.viewer, /overlay: \{[^}]*backgroundColor: 'rgba\(20,20,22,0\.95\)'/]; // the least that `generated` needs is 0.91
 const VIEWER_FALLBACK: Needle = [F.viewer, "frameFallback: { backgroundColor: '#1B1B18' }"];
-const VIEWER_CHIP: Needle = [F.viewer, "backgroundColor: 'rgba(250,249,246,0.10)'"];
 
 // ── The pairs ────────────────────────────────────────────────────────────────
 
@@ -375,39 +383,72 @@ for (const [id, file] of [['map', F.routeMap], ['search', F.routeSearch], ['time
   add({ id: `route.${id}.ground`, fg: color.onInk, on: 'ink', kind: 'text', at: [ROUTE_GROUND(file)] });
 }
 
-// ─ MediaWorldHeader — on the ground; icon buttons on the 0.08 wash ─
-add({ id: 'header.wordmark', fg: color.onInk, on: 'ink', kind: 'text', at: [GROUND, [F.header, /wordmark: \{\s*color: color\.onInk,/]] });
-add({ id: 'header.subtitle', fg: color.onInk, on: 'ink', kind: 'text', at: [GROUND, [F.header, /subtitle: \{\s*color: color\.onInk,/]] });
-add({ id: 'header.asOf', fg: color.onInkMute, on: 'ink', kind: 'text', at: [GROUND, [F.header, 'asOf: { color: color.onInkMute, fontSize: 12']] });
-add({ id: 'header.icons', fg: color.onInk, on: 'chip08', kind: 'ui', at: [[F.header, '<Search size={20} color={color.onInk}'], CHIP08(F.header)] });
+// ─ worldKit — what every page is set with: headline, part headings, sentences, round buttons, chips, the white action ─
+const KIT_CHIP: Needle = [F.kit, "borderRadius: radius.pill, backgroundColor: 'rgba(250,249,246,0.10)' },"];
+const GLASS: Needle = [F.kit, "glass: { backgroundColor: 'rgba(20,20,22,0.62)' }"];
+const PHOTO_WORDS_SHADE: Needle = [F.kit, `PHOTO_WORDS = ['${PHOTO_WORDS_TOP}', 'rgba(20,20,22,0.94)'] as const`];
+const PHOTO_STATES_SHADE: Needle = [F.kit, "PHOTO_STATES = ['rgba(20,20,22,0.90)', 'rgba(20,20,22,0.96)'] as const"];
+const KIT_LINE: Needle = [F.kit, 'line: { color: color.onInkMute, fontSize: 16'], KIT_SMALL: Needle = [F.kit, 'small: { color: color.onInkMute, fontSize: 14'], KIT_PART: Needle = [F.kit, 'partTitle: { ...voice.section, color: color.onInk }'];
+const KIT_HEAD: Needle = [F.kit, 'size={headlineSize(lines, room - 2 * EDGE, max, fontScale)} color={color.onInk} />'];
+const TILT: Needle = ['src/components/ui/TiltHeading.tsx', 'accentColor = brand.accent'];
+add({ id: 'kit.headline', fg: color.onInk, on: 'ink', kind: 'text', at: [GROUND, KIT_HEAD] });
+add({ id: 'kit.headline.hangingWord', fg: brand.accent, on: 'ink', kind: 'text', at: [GROUND, KIT_HEAD, TILT] });
+add({ id: 'kit.partTitle', fg: color.onInk, on: 'ink', kind: 'text', at: [GROUND, KIT_PART] });
+add({ id: 'kit.line', fg: color.onInkMute, on: 'ink', kind: 'text', at: [GROUND, KIT_LINE] });
+add({ id: 'kit.small', fg: color.onInkMute, on: 'ink', kind: 'text', at: [GROUND, KIT_SMALL] });
+add({ id: 'kit.round.icon', fg: color.onInk, on: 'pill10', kind: 'ui', at: [[F.kit, '<Icon size={21} color={color.onInk}'], [F.kit, /round: \{[^}]*backgroundColor: 'rgba\(250,249,246,0\.10\)'/]] });
+add({ id: 'kit.round.icon.photoFloor', fg: color.onInk, on: 'glassPhoto', kind: 'ui', at: [[F.kit, '<Icon size={21} color={color.onInk}'], GLASS] });
+add({ id: 'kit.chip', fg: color.onInk, on: 'pill10', kind: 'text', at: [[F.kit, 'const ink = selected ? color.ink : color.onInk;'], KIT_CHIP] });
+add({ id: 'kit.chip.photoFloor', fg: color.onInk, on: 'glassPhoto', kind: 'text', at: [[F.kit, 'const ink = selected ? color.ink : color.onInk;'], GLASS] });
+add({ id: 'kit.chip.selected', fg: color.ink, on: 'selected', kind: 'text', at: [[F.kit, 'const ink = selected ? color.ink : color.onInk;'], [F.kit, 'chipOn: { backgroundColor: color.onInk }']] });
+add({ id: 'kit.chip.selectedFill', fg: color.onInk, on: 'ink', kind: 'ui', at: [GROUND, [F.kit, 'chipOn: { backgroundColor: color.onInk }']] });
+add({ id: 'kit.action', fg: color.ink, on: 'selected', kind: 'text', at: [[F.kit, 'actionText: { ...voice.button, color: color.ink }'], [F.kit, /action: \{[^}]*backgroundColor: color\.onInk/]] });
+add({ id: 'kit.waitingShape', fg: brand.inkLine, on: 'ink', kind: 'decor', at: [[F.kit, 'blank: { backgroundColor: brand.inkLine']] });
+// Headlines and sentences over a picture: NOW's lead, the newest of My World, the hero of a place. Every word on that shade
+// is held to 4.5:1, the hanging one too.
+for (const [id, file, needle] of [['cityLead', F.cityLead, '<WordsShade colors={PHOTO_WORDS}'], ['myWorld.newest', F.myWorld, '<WordsShade colors={PHOTO_WORDS}'], ['places.hero', F.places, '<WordsShade colors={PHOTO_WORDS}']] as const) {
+  add({ id: `${id}.headline.photoFloor`, fg: color.onInk, on: 'wordsPhoto', kind: 'text', at: [[file, needle], PHOTO_WORDS_SHADE, KIT_HEAD] });
+  add({ id: `${id}.hangingWord.photoFloor`, fg: brand.accent, on: 'wordsPhoto', kind: 'text', at: [[file, needle], PHOTO_WORDS_SHADE, TILT] });
+  add({ id: `${id}.line.photoFloor`, fg: color.onInkMute, on: 'wordsPhoto', kind: 'text', at: [[file, needle], PHOTO_WORDS_SHADE, KIT_LINE] });
+}
+add({ id: 'cityLead.source.photoFloor', fg: color.onInkMute, on: 'wordsPhoto', kind: 'text', at: [[F.cityLead, "source: { ...kit.small, fontWeight: '600'"], KIT_SMALL, [F.cityLead, 'Illustrative photo of the city, not a live view'], PHOTO_WORDS_SHADE] });
 
-// ─ LensTabBar ─
-add({ id: 'tabs.label.inactive', fg: color.onInkMute, on: 'chip08', kind: 'text', at: [[F.tabs, 'const tint = isActive ? color.ink : color.onInkMute;'], CHIP08(F.tabs)] });
-add({ id: 'tabs.label.active', fg: color.ink, on: 'selected', kind: 'text', at: [[F.tabs, 'const tint = isActive ? color.ink : color.onInkMute;'], [F.tabs, 'tabActive: { backgroundColor: color.onInk }']] });
+// ─ MediaWorldHeader, LensTabBar, PresentationModeBar — over NOW's picture they stand on the header's own shade ─
+// Its second colour lies at the lower edge of the last control, and it only fades below that.
+const HEADER_SHADE: Needle[] = [
+  [F.header, "colors={['rgba(20,20,22,0.88)', 'rgba(20,20,22,0.74)', 'rgba(20,20,22,0.30)', 'rgba(20,20,22,0)']}"],
+  [F.header, 'const end = height / (height + FADE);'], [F.header, 'locations={[0, end, end + (1 - end) * 0.5, 1]}'], [F.header, 'style={[styles.shade, { height: height + FADE }]}'],
+];
+add({ id: 'header.icons', fg: color.onInk, on: 'pill10', kind: 'ui', at: [[F.header, 'solid: { backgroundColor: color.ink }'], [F.header, '<RoundIcon icon={Search} onPhoto={onPhoto}'], [F.header, '<RoundIcon icon={Compass} onPhoto={onPhoto}']] });
+add({ id: 'header.asOf', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.header, '<Text style={[kit.small, styles.asOf]}'], KIT_SMALL] });
+add({ id: 'tabs.label', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.tabs, 'color: isActive ? color.ink : color.onInk'], [F.header, 'solid: { backgroundColor: color.ink }']] });
+add({ id: 'tabs.label.photoFloor', fg: color.onInk, on: 'headerShadePhoto', kind: 'text', at: [[F.tabs, 'color: isActive ? color.ink : color.onInk'], ...HEADER_SHADE] });
+add({ id: 'tabs.label.active', fg: color.ink, on: 'selected', kind: 'text', at: [[F.tabs, 'color: isActive ? color.ink : color.onInk'], [F.tabs, 'tabActive: { backgroundColor: color.onInk }']] });
+add({ id: 'tabs.label.activeNow', fg: color.ink, on: 'orange', kind: 'text', at: [[F.tabs, 'color: isActive ? color.ink : color.onInk'], [F.tabs, 'tabNow: { backgroundColor: brand.orange }']] });
 add({ id: 'tabs.selectedFill', fg: color.onInk, on: 'ink', kind: 'ui', at: [GROUND, [F.tabs, 'tabActive: { backgroundColor: color.onInk }']] });
+add({ id: 'tabs.selectedFill.now', fg: brand.orange, on: 'ink', kind: 'ui', at: [GROUND, [F.tabs, 'tabNow: { backgroundColor: brand.orange }']] });
+add({ id: 'modes.word', fg: color.onInk, on: 'pill10', kind: 'text', at: [[F.modes, 'word: { color: color.onInk }'], [F.modes, 'kit.chip, onPhoto && kit.glass'], KIT_CHIP] });
+add({ id: 'modes.word.photoFloor', fg: color.onInk, on: 'glassPhoto', kind: 'text', at: [[F.modes, 'word: { color: color.onInk }'], [F.modes, 'kit.chip, onPhoto && kit.glass'], GLASS] });
+add({ id: 'modes.chevron.photoFloor', fg: color.onInk, on: 'glassPhoto', kind: 'ui', at: [[F.modes, '<Chevron size={17} color={color.onInk}'], GLASS] });
+add({ id: 'worldBar.title', fg: color.onInk, on: 'ink', kind: 'text', at: [ROUTE_GROUND(F.routeSearch), [F.worldBack, 'title: { ...voice.card, flex: 1, color: color.onInk }']] });
 
-// ─ PresentationModeBar ─
-add({ id: 'modes.label.inactive', fg: color.onInkMute, on: 'chip08', kind: 'text', at: [[F.modes, 'segText: { color: color.onInkMute'], CHIP08(F.modes)] });
-add({ id: 'modes.label.active', fg: color.ink, on: 'selected', kind: 'text', at: [[F.modes, 'segTextActive: { color: color.ink }'], [F.modes, 'segActive: { backgroundColor: color.onInk }']] });
-add({ id: 'modes.selectedFill', fg: color.onInk, on: 'chip08', kind: 'ui', at: [[F.modes, 'segActive: { backgroundColor: color.onInk }'], CHIP08(F.modes)] });
+// ─ LensStateView — empty and failed are Roam's page on ink ─
+const ROAM_INK: Needle[] = [GROUND, [F.lensState, '<RoamMessage compact title={heading} line={body}'], ['src/components/media/RoamMessage.tsx', 'color={onInk ? brand.paper : brand.ink} accentColor={onInk ? brand.accent : brand.strong}']];
+add({ id: 'lensState.heading', fg: brand.paper, on: 'ink', kind: 'text', at: ROAM_INK });
+add({ id: 'lensState.heading.hangingWord', fg: brand.accent, on: 'ink', kind: 'text', at: ROAM_INK });
 
-// ─ LensStateView — every lens's loading / empty / error state ─
-add({ id: 'lensState.heading', fg: color.onInk, on: 'ink', kind: 'text', at: [GROUND, [F.lensState, 'heading: { color: color.onInk, fontSize: 17']] });
-add({ id: 'lensState.body', fg: color.onInkMute, on: 'ink', kind: 'text', at: [GROUND, [F.lensState, 'body: { color: color.onInkMute, fontSize: 14']] });
-add({ id: 'lensState.retry', fg: color.onInk, on: 'pill10', kind: 'text', at: [[F.lensState, 'retryText: { color: color.onInk'], PILL10(F.lensState)] });
-add({ id: 'lensState.spinner', fg: color.onInkMute, on: 'ink', kind: 'ui', at: [[F.lensState, '<ActivityIndicator color={color.onInkMute} />']] });
-
-// ─ FreshnessBadge — on the ground, on a card, and on a selected Media Map row ─
-const FRESH_TEXT: Needle = [F.freshness, /text: \{\s*color: color\.onInkMute,/];
+// ─ FreshnessBadge — words and a dot straight on the ground, on a selected map row, on the viewer's ink; on a dark pill on the orange band ─
+const FRESH_TEXT: Needle = [F.freshness, 'text: { color: color.onInk, fontSize: 14'];
+const FRESH_PILL: Needle = [F.freshness, "backgroundColor: 'rgba(20,20,22,0.88)' }"];
 const FRESH_DOT: Needle[] = [[F.freshness, 'const dotColor = FRESHNESS_COLOR[freshness];'], [F.freshness, '{ backgroundColor: dotColor }']];
 const MAP_ROW_BADGE: Needle[] = [[F.mapScreen, '{c.freshness ? <FreshnessBadge freshness={c.freshness} /> : null}'], [F.mapScreen, "rowSelected: { backgroundColor: 'rgba(250,249,246,0.12)' }"]];
-add({ id: 'freshness.text.onGround', fg: color.onInkMute, on: 'pill10', kind: 'text', at: [FRESH_TEXT, PILL10(F.freshness)] });
-add({ id: 'freshness.text.onCard', fg: color.onInkMute, on: 'pill10OnCard', kind: 'text', at: [FRESH_TEXT, PILL10(F.freshness), CARD(F.changing), [F.changing, '<FreshnessBadge freshness={item.freshness}']] });
-add({ id: 'freshness.text.onSelectedMapRow', fg: color.onInkMute, on: 'pill10OnRowSelected', kind: 'text', at: [FRESH_TEXT, ...MAP_ROW_BADGE] });
+add({ id: 'freshness.text.onGround', fg: color.onInk, on: 'ink', kind: 'text', at: [FRESH_TEXT, GROUND] });
+add({ id: 'freshness.text.onSelectedMapRow', fg: color.onInk, on: 'rowSelected', kind: 'text', at: [FRESH_TEXT, ...MAP_ROW_BADGE] });
+add({ id: 'freshness.text.onPhotoShade.photoFloor', fg: color.onInk, on: 'statesPhoto', kind: 'text', at: [FRESH_TEXT, PHOTO_STATES_SHADE, [F.changing, '<WordsShade colors={PHOTO_STATES}']] });
 for (const [k, v] of Object.entries(FRESHNESS_COLOR)) {
-  add({ id: `freshness.dot.${k}.onGround`, fg: v, on: 'pill10', kind: 'ui', at: FRESH_DOT });
-  add({ id: `freshness.dot.${k}.onCard`, fg: v, on: 'pill10OnCard', kind: 'ui', at: FRESH_DOT });
-  add({ id: `freshness.dot.${k}.onSelectedMapRow`, fg: v, on: 'pill10OnRowSelected', kind: 'ui', at: [...FRESH_DOT, ...MAP_ROW_BADGE] });
+  add({ id: `freshness.dot.${k}.onGround`, fg: v, on: 'ink', kind: 'ui', at: [...FRESH_DOT, GROUND] });
+  add({ id: `freshness.dot.${k}.onSelectedMapRow`, fg: v, on: 'rowSelected', kind: 'ui', at: [...FRESH_DOT, ...MAP_ROW_BADGE] });
+  add({ id: `freshness.dot.${k}.photoFloor`, fg: v, on: 'statesPhoto', kind: 'ui', at: [...FRESH_DOT, PHOTO_STATES_SHADE, [F.changing, '<WordsShade colors={PHOTO_STATES}']] });
 }
 
 // ─ CurrentPictureBadge — Places detail, tone 'dark', on the ground ─
@@ -417,73 +458,85 @@ for (const [k, v] of [['strong', '#3DD6C4'], ['moderate', '#8B9DFF'], ['low', '#
   add({ id: `picture.bar.${k}`, fg: v, on: 'ink', kind: 'ui', at: [[F.picture, `${k}: '${v}',`], [F.picture, 'backgroundColor: i < filled ? accent']] });
 }
 
-// ─ ChangingNowCard — card body; the state chip rides on the hero photo ─
-add({ id: 'changing.title', fg: color.onInk, on: 'card', kind: 'text', at: [CARD(F.changing), [F.changing, 'title: { color: color.onInk, fontSize: 16']] });
-add({ id: 'changing.subtitle', fg: color.onInkMute, on: 'card', kind: 'text', at: [CARD(F.changing), [F.changing, 'subtitle: { color: color.onInkMute, fontSize: 13']] });
-add({ id: 'changing.whyThis', fg: color.onInkMute, on: 'card', kind: 'text', at: [CARD(F.changing), [F.changing, 'whyText: { color: color.onInkMute, fontSize: 12']] });
-add({ id: 'changing.whyThisIcon', fg: color.onInkMute, on: 'card', kind: 'ui', at: [[F.changing, '<HelpCircle size={13} color={color.onInkMute}']] });
-// Pinned by lane H (census-media §27) on the 0.55 chip scrim, floors:
-//   starting 1.81, building 2.31, peak 2.02, moderate 1.66, quiet 1.40, winding_down 1.45.
-// The scrim is now 0.88, the least alpha at which all six clear 4.5:1 (census-media §31).
+// ─ StateMark — a crowd state in its own colour: on the ground, and over a picture on the darker shade ─
+const STATE_WORD: Needle = [F.stateMark, '<Text style={[styles.stateText, { color: accent }]}>{zoneStateLabel(state)}</Text>'];
+const CHANGING_SHADE: Needle[] = [[F.changing, '<WordsShade colors={PHOTO_STATES}'], PHOTO_STATES_SHADE, [F.changing, "heroFallback: { backgroundColor: '#22221E' }"]];
 for (const [k, v] of Object.entries(ZONE_COLOR)) {
-  const at: Needle[] = [
-    [F.changing, '<Text style={[styles.stateChipText, { color: accent }]}>'],
-    [F.changing, "backgroundColor: 'rgba(17,17,15,0.88)'"], // census-media §31: was 0.55
-    [F.changing, "heroFallback: { backgroundColor: '#22221E' }"],
-  ];
-  add({ id: `changing.stateChip.${k}.fallback`, fg: v, on: 'cardChipFallback', kind: 'text', at });
-  add({ id: `changing.stateChip.${k}.photoFloor`, fg: v, on: 'cardChipPhoto', kind: 'text', at }); // FIXED by lane K (census-media §31)
+  add({ id: `state.${k}.onGround`, fg: v, on: 'ink', kind: 'text', at: [STATE_WORD, GROUND] });
+  add({ id: `changing.state.${k}.fallback`, fg: v, on: 'statesFallback', kind: 'text', at: [STATE_WORD, ...CHANGING_SHADE] });
+  add({ id: `changing.state.${k}.photoFloor`, fg: v, on: 'statesPhoto', kind: 'text', at: [STATE_WORD, ...CHANGING_SHADE] });
+  add({ id: `places.state.${k}.photoFloor`, fg: v, on: 'statesPhoto', kind: 'text', at: [STATE_WORD, [F.places, '<WordsShade colors={PHOTO_STATES}'], PHOTO_STATES_SHADE] });
 }
 
-// ─ CityVisualPulse — on its card ─
-add({ id: 'pulse.heading', fg: color.onInkMute, on: 'card', kind: 'text', at: [CARD(F.pulse), [F.pulse, /heading: \{\s*color: color\.onInkMute,/]] });
-add({ id: 'pulse.zoneName', fg: color.onInk, on: 'card', kind: 'text', at: [CARD(F.pulse), [F.pulse, /zoneName: \{\s*color: color\.onInk,/]] });
-add({ id: 'pulse.coverage', fg: color.faint, on: 'card', kind: 'text', at: [CARD(F.pulse), [F.pulse, 'coverageLabel: { color: color.faint, fontSize: 12']] });
-for (const [k, v] of Object.entries(ZONE_COLOR)) {
-  // The label and its trend glyph / hold dot share this colour on this card.
-  add({ id: `pulse.stateLabel+glyph.${k}`, fg: v, on: 'card', kind: 'text', at: [CARD(F.pulse), [F.pulse, '<Text style={[styles.stateLabel, { color: accent }]}>{stateText}</Text>']] });
-  add({ id: `pulse.bar.${k}`, fg: v, on: 'pill10OnCard', kind: 'ui', at: [[F.pulse, /barTrack: \{[^}]*backgroundColor: 'rgba\(250,249,246,0\.10\)'/], [F.pulse, 'backgroundColor: accent }]}']] });
+// ─ ChangingNowCard — every word on the darker shade over the picture ─
+for (const [id, fg, needle] of [
+  ['title', color.onInk, 'title: { color: color.onInk }'],
+  ['subtitle', color.onInkMute, 'subtitle: { color: color.onInkMute, fontSize: 15'],
+  ['taken', color.onInkMute, 'taken: { color: color.onInkMute, fontSize: 13'],
+  ['uncertainty', color.warn, 'uncertainty: { ...typography.label, fontSize: 14, lineHeight: 19, color: color.warn'],
+] as const) {
+  add({ id: `changing.${id}.fallback`, fg, on: 'statesFallback', kind: 'text', at: [...CHANGING_SHADE, [F.changing, needle]] });
+  add({ id: `changing.${id}.photoFloor`, fg, on: 'statesPhoto', kind: 'text', at: [...CHANGING_SHADE, [F.changing, needle]] });
 }
-add({ id: 'pulse.bar.neutral', fg: 'rgba(250,249,246,0.45)', on: 'pill10OnCard', kind: 'decor', at: [[F.pulse, "const NEUTRAL_ACCENT = 'rgba(250,249,246,0.45)';"]] });
+const WHY: Needle = [F.changing, /whyBtn: \{[^}]*backgroundColor: 'rgba\(20,20,22,0\.62\)'/];
+add({ id: 'changing.whyThis.photoFloor', fg: color.onInk, on: 'glassPhoto', kind: 'text', at: [WHY, [F.changing, 'whyText: { color: color.onInk, fontSize: 14']] });
+add({ id: 'changing.whyThisIcon.photoFloor', fg: color.onInk, on: 'glassPhoto', kind: 'ui', at: [WHY, [F.changing, '<HelpCircle size={17} color={color.onInk}']] });
 
-// ─ ContributorTrustChips — a paper card inside the dark perspective viewer ─
-const TRUST_CARD: Needle = [F.trust, 'backgroundColor: color.paper,'];
-add({ id: 'trust.label', fg: color.ink, on: 'paper', kind: 'text', at: [TRUST_CARD, [F.trust, 'label: { ...t.small, color: color.ink']] });
-add({ id: 'trust.description', fg: color.mute, on: 'paper', kind: 'text', at: [TRUST_CARD, [F.trust, 'desc: { fontSize: 11, lineHeight: 14, color: color.mute }']] }); // FIXED by lane K (census-media §31): was `faint`, 2.73:1
-add({ id: 'trust.percent', fg: color.mute, on: 'paper', kind: 'text', at: [TRUST_CARD, [F.trust, 'pct: { ...t.stamp, color: color.mute']] });
-add({ id: 'trust.caption', fg: color.mute, on: 'paper', kind: 'text', at: [TRUST_CARD, [F.trust, 'caption: { fontSize: 11, lineHeight: 14, color: color.mute']] }); // FIXED by lane K (census-media §31): was `faint`, 2.73:1
-add({ id: 'trust.meterFill', fg: color.deep, on: 'haze', kind: 'ui', at: [[F.trust, 'backgroundColor: color.haze,'], [F.trust, 'backgroundColor: color.deep }']] });
+// ─ CityVisualPulse — on the ground ─
+add({ id: 'pulse.count', fg: color.onInk, on: 'ink', kind: 'text', at: [GROUND, [F.pulse, 'count: { ...displayText(42), minWidth: 56, color: color.onInk']] });
+add({ id: 'pulse.zoneName', fg: color.onInk, on: 'ink', kind: 'text', at: [GROUND, [F.pulse, 'zoneName: { color: color.onInk, fontSize: 20']] });
+add({ id: 'pulse.coverage', fg: color.faint, on: 'ink', kind: 'text', at: [GROUND, [F.pulse, 'coverageLabel: { color: color.faint, fontSize: 15']] });
+add({ id: 'pulse.uncertainty', fg: color.warn, on: 'ink', kind: 'text', at: [GROUND, [F.pulse, 'uncertainty: { ...typography.label, fontSize: 14, lineHeight: 19, color: color.warn']] });
+for (const [k, v] of Object.entries(ZONE_COLOR)) {
+  add({ id: `pulse.bar.${k}`, fg: v, on: 'pill10', kind: 'ui', at: [[F.pulse, /barTrack: \{[^}]*backgroundColor: 'rgba\(250,249,246,0\.10\)'/], [F.pulse, 'backgroundColor: accent }]}']] });
+}
+add({ id: 'pulse.bar.neutral', fg: 'rgba(250,249,246,0.45)', on: 'pill10', kind: 'decor', at: [[F.pulse, "const NEUTRAL_ACCENT = 'rgba(250,249,246,0.45)';"]] });
 
-// ─ ExperienceMosaic ─
-add({ id: 'expMosaic.title', fg: color.onInk, on: 'card', kind: 'text', at: [CARD(F.expMosaic), [F.expMosaic, 'title: { color: color.onInk, fontSize: 17']] });
-add({ id: 'expMosaic.coverage', fg: color.onInkMute, on: 'card', kind: 'text', at: [CARD(F.expMosaic), [F.expMosaic, 'coverage: { color: color.onInkMute, fontSize: 13']] });
-add({ id: 'expMosaic.stateChip', fg: '#3DD6C4', on: 'tealChipOnCard', kind: 'text', at: [[F.expMosaic, "stateChipText: { color: '#3DD6C4'"], [F.expMosaic, "backgroundColor: 'rgba(61,214,196,0.16)'"]] });
+// ─ ContributorTrustChips — on the ink of the perspective viewer ─
+for (const [id, fg, needle] of [
+  ['percent', color.onInk, 'figure: { ...displayText(27), color: color.onInk'],
+  ['label', color.onInkMute, 'label: { color: color.onInkMute, fontSize: 13'],
+  ['caption', color.onInkMute, 'caption: { color: color.onInkMute, fontSize: 14'],
+  ['description', color.onInkMute, 'desc: { color: color.onInkMute, fontSize: 15'],
+  ['descriptionName', color.onInk, "descName: { color: color.onInk, fontWeight: '700' }"],
+] as const) {
+  add({ id: `trust.${id}.fallback`, fg, on: 'viewerOverlayFallback', kind: 'text', at: [[F.trust, needle], [F.viewer, '<ContributorTrustChips'], VIEWER_OVERLAY, VIEWER_FALLBACK] });
+  add({ id: `trust.${id}.photoFloor`, fg, on: 'viewerOverlayPhoto', kind: 'text', at: [[F.trust, needle], [F.viewer, '<ContributorTrustChips'], VIEWER_OVERLAY] });
+}
+add({ id: 'trust.chevron.photoFloor', fg: color.onInkMute, on: 'viewerOverlayPhoto', kind: 'ui', at: [[F.trust, '<Chevron size={18} color={color.onInkMute}'], VIEWER_OVERLAY] });
 
-// ─ ForYouNowStrip ─
-add({ id: 'forYou.heading', fg: color.onInkMute, on: 'ink', kind: 'text', at: [GROUND, [F.forYou, /heading: \{\s*color: color\.onInkMute,/]] });
-add({ id: 'forYou.category', fg: color.onInk, on: 'chip06', kind: 'text', at: [[F.forYou, 'category: { color: color.onInk, fontSize: 15'], [F.forYou, "backgroundColor: 'rgba(250,249,246,0.06)'"]] });
-add({ id: 'forYou.count', fg: color.onInkMute, on: 'chip06', kind: 'text', at: [[F.forYou, 'count: { color: color.onInkMute, fontSize: 12']] });
-add({ id: 'forYou.gemIcon', fg: '#3DD6C4', on: 'chip06', kind: 'ui', at: [[F.forYou, '<Gem size={15} color="#3DD6C4"']] });
-add({ id: 'forYou.sparklesIcon', fg: color.signal, on: 'chip06', kind: 'ui', at: [[F.forYou, '<Sparkles size={15} color={color.signal}']] });
+// ─ ExperienceMosaic — words on the darker shade over its pictures ─
+const EXP_SHADE: Needle[] = [[F.expMosaic, '<WordsShade colors={PHOTO_STATES}'], PHOTO_STATES_SHADE, [F.expMosaic, "heroFallback: { backgroundColor: '#22221E' }"]];
+for (const [id, fg, needle] of [['title', color.onInk, "title: { color: color.onInk, fontWeight: '900' }"], ['coverage', color.onInkMute, 'coverage: { color: color.onInkMute, fontSize: 15'], ['stateWithoutColour', color.onInk, '?? color.onInk;']] as const) {
+  add({ id: `expMosaic.${id}.fallback`, fg, on: 'statesFallback', kind: 'text', at: [...EXP_SHADE, [F.expMosaic, needle]] });
+  add({ id: `expMosaic.${id}.photoFloor`, fg, on: 'statesPhoto', kind: 'text', at: [...EXP_SHADE, [F.expMosaic, needle]] });
+}
+for (const [k, v] of Object.entries(ZONE_COLOR)) add({ id: `expMosaic.state.${k}.photoFloor`, fg: v, on: 'statesPhoto', kind: 'text', at: [...EXP_SHADE, [F.expMosaic, '{ color: stateColor(exp.currentState) }']] });
 
-// ─ Hidden Gems lens: HiddenGemCard rows (gem wash on the ground) and tiles (opaque body) ─
-const GEM_ROW: Needle = [F.gemCard, "backgroundColor: 'rgba(16,185,129,0.05)'"];
-const GEM_TILE: Needle = [F.gemCard, "tileFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#15201C' }"];
+// ─ ForYouNowStrip — ink on white tiles ─
+const FOR_YOU_TILE: Needle = [F.forYou, 'borderRadius: corner.tile, backgroundColor: color.onInk }'];
+add({ id: 'forYou.figure', fg: brand.ink, on: 'selected', kind: 'text', at: [FOR_YOU_TILE, [F.forYou, 'figure: { ...displayText(76), color: brand.ink']] });
+add({ id: 'forYou.category', fg: brand.ink, on: 'selected', kind: 'text', at: [FOR_YOU_TILE, [F.forYou, 'category: { color: brand.ink, fontSize: 19']] });
+add({ id: 'forYou.count', fg: brand.secondary, on: 'selected', kind: 'text', at: [FOR_YOU_TILE, [F.forYou, 'count: { color: brand.secondary, fontSize: 15']] });
+
+// ─ HiddenGemCard — the arch: words on the darker shade over its picture, or on its opaque body without one ─
+const GEM_BODY: Needle = [F.gemCard, "backgroundColor: '#15201C'"];
+const GEM_SHADE: Needle[] = [[F.gemCard, '<WordsShade colors={GEM_SHADE}'], ['src/components/media/WordsShade.tsx', "GEM_SHADE = ['rgba(20,20,22,0.88)', 'rgba(20,20,22,0.96)'] as const"]];
 const GEM_TEXT: ReadonlyArray<readonly [id: string, fg: string, needle: Needle]> = [
-  ['title', color.onInk, [F.gemCard, 'title: { flex: 1, color: color.onInk, fontSize: 15']],
-  ['area', color.onInkMute, [F.gemCard, 'area: { color: color.onInkMute, fontSize: 12']],
-  ['stateLabel', GEM_ACCENT, [F.gemCard, 'state: { color: GEM_ACCENT, fontSize: 12']],
+  ['title', color.onInk, [F.gemCard, 'title: { flexShrink: 1, color: color.onInk, fontSize: 19']],
+  ['area', color.onInkMute, [F.gemCard, 'area: { color: color.onInkMute, fontSize: 14']],
+  ['stateLabel', GEM_ACCENT, [F.gemCard, 'state: { color: GEM_ACCENT, fontSize: 15']],
   ['stateLabelMuted', color.onInkMute, [F.gemCard, 'stateMuted: { color: color.onInkMute }']],
-  ['observation', color.onInk, [F.gemCard, 'observation: { color: color.onInk, fontSize: 12']],
-  ['confidence', color.onInkMute, [F.gemCard, 'confidence: { color: color.onInkMute, fontSize: 12']],
-  ['note', color.onInkMute, [F.gemCard, 'note: { color: color.onInkMute, fontSize: 12']],
+  ['observation', color.onInk, [F.gemCard, 'observation: { color: color.onInk, fontSize: 15']],
+  ['confidence', color.onInkMute, [F.gemCard, 'confidence: { color: color.onInkMute, fontSize: 14']],
+  ['note', color.onInkMute, [F.gemCard, 'note: { color: color.onInkMute, fontSize: 14']],
 ];
 for (const [id, fg, needle] of GEM_TEXT) {
-  add({ id: `gemCard.${id}.row`, fg, on: 'gemRow', kind: 'text', at: [needle, GEM_ROW] });
-  add({ id: `gemCard.${id}.tile`, fg, on: 'gemTile', kind: 'text', at: [needle, GEM_TILE] });
+  add({ id: `gemCard.${id}.body`, fg, on: 'gemTile', kind: 'text', at: [needle, GEM_BODY] });
+  add({ id: `gemCard.${id}.photoFloor`, fg, on: 'gemPhoto', kind: 'text', at: [needle, ...GEM_SHADE] });
 }
-add({ id: 'gemCard.marker.row', fg: GEM_ACCENT, on: 'gemRow', kind: 'ui', at: [[F.gemCard, 'backgroundColor: GEM_ACCENT },'], GEM_ROW] });
-add({ id: 'gemCard.marker.tileFallback', fg: GEM_ACCENT, on: 'gemTile', kind: 'ui', at: [[F.gemCard, 'markerLarge: { width: 18, height: 18 }'], GEM_TILE] });
+add({ id: 'gemCard.marker.body', fg: GEM_ACCENT, on: 'gemTile', kind: 'ui', at: [[F.gemCard, 'backgroundColor: GEM_ACCENT },'], GEM_BODY] });
+add({ id: 'gemCard.marker.photoFloor', fg: GEM_ACCENT, on: 'gemPhoto', kind: 'ui', at: [[F.gemCard, 'backgroundColor: GEM_ACCENT },'], ...GEM_SHADE] });
 // The §46.1 contour: its state is ALSO the card's text label, so it is measured, not asserted.
 const GEM_STATES: HiddenGemState[] = [
   'recently_confirmed', 'still_hidden', 'quiet_now', 'getting_discovered', 'seasonal',
@@ -497,121 +550,126 @@ for (const st of GEM_STATES) {
 for (const [kind, border] of contourKinds) {
   add({ id: `gemCard.contour.${kind}`, fg: border, on: 'ink', kind: 'decor', at: [[F.gemCard, 'borderColor: contour.borderColor,']] });
 }
-add({ id: 'gems.intro', fg: color.onInkMute, on: 'ink', kind: 'text', at: [GROUND, [F.gems, 'intro: { color: color.onInkMute, fontSize: 13']] });
-add({ id: 'gems.partialAndCachedLabel', fg: color.warn, on: 'ink', kind: 'text', at: [[F.gems, 'partial: { color: color.warn, fontSize: 12'], [F.gems, '{cachedLabel ? <Text style={styles.partial} testID="gem-lens-cached">{cachedLabel}</Text> : null}']] });
-add({ id: 'gems.heading', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.gems, /heading: \{\s*color: color\.onInkMute,/]] });
+add({ id: 'gems.headline', fg: color.onInk, on: 'ink', kind: 'text', at: [GROUND, [F.gems, '<PageHead title="Hidden gems"'], KIT_HEAD] });
+add({ id: 'gems.partialAndCachedLabel', fg: color.warn, on: 'ink', kind: 'text', at: [[F.gems, 'partial: { color: color.warn, fontSize: 15'], [F.gems, '{cachedLabel ? <Text style={styles.partial} testID="gem-lens-cached">{cachedLabel}</Text> : null}']] });
+add({ id: 'gems.heading', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.gems, '<PartHead title={section.label} />'], KIT_PART] });
 
-// ─ IntelligenceStrip — on the ground in Places; on the viewer overlay over the photo ─
+// ─ IntelligenceStrip — on the ground in Places; on the ink of the viewer, over its picture ─
 const INTEL_CLASS: Needle[] = [[F.intel, 'const accent = OBSERVATION_COLOR[observationClass];'], [F.intel, '<Text style={[styles.classText, { color: accent }]}>']];
-// Pinned by lane H (census-media §27) on the viewer's 0.62 overlay, floors:
-//   observed 2.93, inferred 2.11, user_claimed 1.84, predicted 2.56, generated 1.58.
-// The overlay is now 0.96; `generated` alone needs 0.91 (census-media §31).
 for (const [k, v] of Object.entries(OBSERVATION_COLOR)) {
-  // The class chip's dot and border share this colour on the same ground.
+  // The class chip's dot and border share this colour on the same ground. `generated` alone needs 0.91.
   add({ id: `intel.class.${k}.onGround`, fg: v, on: 'ink', kind: 'text', at: [...INTEL_CLASS, [F.places, '<IntelligenceStrip']] });
   add({ id: `intel.class.${k}.viewerFallback`, fg: v, on: 'viewerOverlayFallback', kind: 'text', at: [...INTEL_CLASS, VIEWER_OVERLAY, VIEWER_FALLBACK] });
-  add({ id: `intel.class.${k}.viewerPhotoFloor`, fg: v, on: 'viewerOverlayPhoto', kind: 'text', at: [...INTEL_CLASS, VIEWER_OVERLAY] }); // FIXED by lane K (census-media §31)
+  add({ id: `intel.class.${k}.viewerPhotoFloor`, fg: v, on: 'viewerOverlayPhoto', kind: 'text', at: [...INTEL_CLASS, VIEWER_OVERLAY] });
 }
-add({ id: 'intel.perspective.onGround', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.intel, /perspective: \{\s*color: color\.onInkMute,/]] });
+add({ id: 'intel.perspective.onGround', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.intel, 'perspective: { color: color.onInkMute, fontSize: 14']] });
 
 // ─ MediaTimeRail — on the ground; band hues come from the §17 render classes ─
-add({ id: 'time.segmentLabel', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.timeRail, 'label: { color: color.onInkMute, fontSize: 11']] });
-add({ id: 'time.segmentLabelNow', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.timeRail, 'labelNow: { color: color.onInk }']] });
+add({ id: 'time.label', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.timeRail, 'label: { ...voice.card, color: color.onInkMute }']] });
+add({ id: 'time.labelNow', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.timeRail, 'labelNow: { ...voice.section, color: color.onInk }']] });
 for (const [rc, cls] of Object.entries(RENDER_CLASS_OBSERVATION)) {
-  // Band label, segment note, confidence chip text, node border and node dot all paint this hue on the ground.
-  add({ id: `time.band.${rc}`, fg: OBSERVATION_COLOR[cls], on: 'ink', kind: 'text', at: [[F.timeRail, '<Text style={[styles.bandLabel, { color: accent }]}>'], [F.timeRail, 'backgroundColor: color.ink,']] });
+  // Stop label, segment note, confidence chip, node border, node dot and the line between two stops all paint this hue on the ground.
+  add({ id: `time.band.${rc}`, fg: OBSERVATION_COLOR[cls], on: 'ink', kind: 'text', at: [[F.timeRail, '<Text style={[styles.label, isNow && styles.labelNow, !isNow && { color: accent }]}>'], [F.timeRail, "justifyContent: 'center', backgroundColor: color.ink }"]] });
 }
-add({ id: 'time.neutral', fg: color.faint, on: 'ink', kind: 'text', at: [[F.timeRail, 'neutral: { color: color.faint, fontSize: 13']] });
-add({ id: 'time.pattern', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.timeRail, 'patternLine: { color: color.onInkMute, fontSize: 13']] });
-add({ id: 'time.forecastLabel', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.timeRail, 'forecastLabel: { color: color.onInk, fontSize: 13']] });
-add({ id: 'time.forecastNote', fg: color.faint, on: 'ink', kind: 'text', at: [[F.timeRail, 'forecastNote: { color: color.faint, fontSize: 11']] });
-add({ id: 'time.staleNote', fg: color.warn, on: 'ink', kind: 'text', at: [[F.timeRail, 'staleNote: { color: color.warn, fontSize: 11']] });
+add({ id: 'time.neutral', fg: color.faint, on: 'ink', kind: 'text', at: [[F.timeRail, 'neutral: { color: color.faint, fontSize: 16']] });
+add({ id: 'time.pattern', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.timeRail, 'patternLine: { color: color.onInk, fontSize: 16']] });
+add({ id: 'time.forecastLabel', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.timeRail, 'forecastLabel: { color: color.onInk, fontSize: 16']] });
+add({ id: 'time.forecastNote', fg: color.faint, on: 'ink', kind: 'text', at: [[F.timeRail, 'forecastNote: { color: color.faint, fontSize: 14']] });
+add({ id: 'time.staleNote', fg: color.warn, on: 'ink', kind: 'text', at: [[F.timeRail, 'staleNote: { color: color.warn, fontSize: 15']] });
 
 // ─ MediaTimelineScreen — the §17 Time lens and /media-timeline ─
-add({ id: 'timeline.title', fg: color.onInk, on: 'ink', kind: 'text', at: [ROUTE_GROUND(F.routeTimeline), [F.timeline, /title: \{\s*color: color\.onInk,/]] });
-add({ id: 'timeline.note', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.timeline, 'note: { color: color.onInkMute, fontSize: 12']] });
-add({ id: 'timeline.heading', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.timeline, /heading: \{\s*color: color\.onInkMute,/]] });
+add({ id: 'timeline.headline', fg: color.onInk, on: 'ink', kind: 'text', at: [ROUTE_GROUND(F.routeTimeline), [F.timeline, '<PageHead title={label ? '], KIT_HEAD] });
+add({ id: 'timeline.heading', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.timeline, '<PartHead title="Earlier perspectives" />'], KIT_PART] });
 
-// ─ MyWorldMemorySection — on its card ─
-add({ id: 'memory.title', fg: color.onInk, on: 'card', kind: 'text', at: [CARD(F.memory), [F.memory, 'title: { color: color.onInk, fontSize: 17']] });
-add({ id: 'memory.privatePill', fg: color.onInkMute, on: 'pill10OnCard', kind: 'text', at: [[F.memory, 'privatePillText: { color: color.onInkMute'], PILL10(F.memory)] });
-add({ id: 'memory.subtitle', fg: color.onInkMute, on: 'card', kind: 'text', at: [[F.memory, 'subtitle: { color: color.onInkMute, fontSize: 13, lineHeight: 18 }']] });
-add({ id: 'memory.groupLabel', fg: color.onInk, on: 'card', kind: 'text', at: [[F.memory, 'groupLabel: { color: color.onInk, fontSize: 14']] });
-add({ id: 'memory.groupDesc', fg: color.faint, on: 'card', kind: 'text', at: [[F.memory, 'groupDesc: { color: color.faint, fontSize: 12']] });
-add({ id: 'memory.entry', fg: color.onInkMute, on: 'card', kind: 'text', at: [[F.memory, 'entryText: { color: color.onInkMute, fontSize: 13']] });
-add({ id: 'memory.gemName', fg: color.onInk, on: 'card', kind: 'text', at: [[F.memory, "gemName: { color: color.onInk, fontWeight: '700' }"]] });
-add({ id: 'memory.footer', fg: color.faint, on: 'card', kind: 'text', at: [[F.memory, 'footer: { color: color.faint, fontSize: 11']] });
+// ─ MyWorldMemorySection — on the ground ─
+add({ id: 'memory.title', fg: color.onInk, on: 'ink', kind: 'text', at: [GROUND, [F.memory, 'title: { ...kit.partTitle'], KIT_PART] });
+add({ id: 'memory.private', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.memory, 'privatePillText: { color: color.onInk, fontSize: 15']] });
+add({ id: 'memory.privateLock', fg: color.onInk, on: 'ink', kind: 'ui', at: [[F.memory, '<Lock size={15} color={color.onInk}']] });
+add({ id: 'memory.subtitle', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.memory, 'subtitle: { ...kit.line'], KIT_LINE] });
+add({ id: 'memory.groupLabel', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.memory, 'groupLabel: { color: color.onInkMute, fontSize: 16']] });
+add({ id: 'memory.groupDesc', fg: color.faint, on: 'ink', kind: 'text', at: [[F.memory, 'groupDesc: { color: color.faint, fontSize: 14']] });
+add({ id: 'memory.entry', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.memory, 'entryText: { ...voice.card, color: color.onInk }']] });
+add({ id: 'memory.gemName', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.memory, 'gemName: { color: color.onInkMute }']] });
+add({ id: 'memory.footer', fg: color.faint, on: 'ink', kind: 'text', at: [[F.memory, 'footer: { color: color.faint, fontSize: 14']] });
 
-// ─ PerspectiveMosaic — group chips on the ground ─
-add({ id: 'mosaic.chip', fg: color.onInkMute, on: 'chip08', kind: 'text', at: [[F.mosaic, 'chipText: { color: color.onInkMute, fontSize: 13'], CHIP08(F.mosaic)] });
-add({ id: 'mosaic.chipCount', fg: color.faint, on: 'chip08', kind: 'text', at: [[F.mosaic, 'chipCount: { color: color.faint, fontSize: 12'], CHIP08(F.mosaic)] });
-add({ id: 'mosaic.chipActive', fg: color.ink, on: 'selected', kind: 'text', at: [[F.mosaic, 'chipTextActive: { color: color.ink }'], [F.mosaic, 'chipActive: { backgroundColor: color.onInk }']] });
-add({ id: 'mosaic.empty', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.mosaic, 'empty: { color: color.onInkMute, fontSize: 14']] });
+// ─ FailedUploadsSection — on the ground of My World ─
+add({ id: 'failedUploads.row', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.failedUploads, 'rowText: { color: color.onInk, fontSize: 17']] });
+add({ id: 'failedUploads.body', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.failedUploads, 'body: { ...kit.line }'], KIT_LINE] });
+add({ id: 'failedUploads.notice', fg: color.warn, on: 'ink', kind: 'text', at: [[F.failedUploads, 'notice: { color: color.warn, fontSize: 15']] });
 
-// ─ PerspectiveTile — overlay scrim on the tile photo ─
-const TILE_SCRIM: Needle[] = [[F.tile, "backgroundColor: 'rgba(17,17,15,0.71)'"], [F.tile, "fallback: { backgroundColor: '#22221E' }"]]; // census-media §31: was 0.55
-add({ id: 'tile.perspective.fallback', fg: color.onInk, on: 'tileScrimFallback', kind: 'text', at: [...TILE_SCRIM, [F.tile, 'perspective: { color: color.onInk, fontSize: 13']] });
-add({ id: 'tile.perspective.photoFloor', fg: color.onInk, on: 'tileScrimPhoto', kind: 'text', at: [...TILE_SCRIM, [F.tile, 'perspective: { color: color.onInk, fontSize: 13']] }); // FIXED by lane K (census-media §31): was 3.96 on 0.55
-add({ id: 'tile.age.fallback', fg: color.onInkMute, on: 'tileScrimFallback', kind: 'text', at: [...TILE_SCRIM, [F.tile, 'age: { color: color.onInkMute, fontSize: 11']] });
-add({ id: 'tile.age.photoFloor', fg: color.onInkMute, on: 'tileScrimPhoto', kind: 'text', at: [...TILE_SCRIM, [F.tile, 'age: { color: color.onInkMute, fontSize: 11']] }); // FIXED by lane K (census-media §31): was 2.87 on 0.55
-add({ id: 'tile.playIcon.fallback', fg: color.onInk, on: 'tilePlayFallback', kind: 'ui', at: [[F.tile, "backgroundColor: 'rgba(17,17,15,0.5)'"], [F.tile, '<Play size={14} color={color.onInk}']] });
-add({ id: 'tile.playIcon.photoFloor', fg: color.onInk, on: 'tilePlayPhoto', kind: 'ui', at: [[F.tile, "backgroundColor: 'rgba(17,17,15,0.5)'"], [F.tile, '<Play size={14} color={color.onInk}']] });
+// ─ PerspectiveMosaic — its chips are the kit's ─
+add({ id: 'mosaic.chip', fg: color.onInk, on: 'pill10', kind: 'text', at: [[F.mosaic, '<WorldChip key={g.key} title={g.label}'], KIT_CHIP] });
+add({ id: 'mosaic.empty', fg: color.faint, on: 'ink', kind: 'text', at: [[F.mosaic, 'empty: { ...kit.inset, color: color.faint, fontSize: 16']] });
 
-// ─ NOW, Experiences, People, My World, Places — all on the ground ─
-add({ id: 'world.heading', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.world, /heading: \{\s*color: color\.onInkMute,/]] });
+// ─ PerspectiveTile — words on the shade over the tile photo ─
+const TILE_SHADE: Needle[] = [[F.tile, '<WordsShade colors={PHOTO_WORDS}'], PHOTO_WORDS_SHADE, [F.tile, "fallback: { backgroundColor: '#22221E' }"]];
+for (const [id, fg, needle] of [['perspective', color.onInk, 'perspective: { color: color.onInk, fontSize: 16'], ['age', color.onInkMute, 'age: { color: color.onInkMute, fontSize: 13']] as const) {
+  add({ id: `tile.${id}.fallback`, fg, on: 'wordsFallback', kind: 'text', at: [...TILE_SHADE, [F.tile, needle]] });
+  add({ id: `tile.${id}.photoFloor`, fg, on: 'wordsPhoto', kind: 'text', at: [...TILE_SHADE, [F.tile, needle]] });
+}
+add({ id: 'tile.playIcon.photoFloor', fg: color.onInk, on: 'glassPhoto', kind: 'ui', at: [[F.tile, "backgroundColor: 'rgba(20,20,22,0.62)'"], [F.tile, '<Play size={14} color={color.onInk}']] });
 
-add({ id: 'experiences.introAndCachedLabel', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.experiences, 'intro: { color: color.onInkMute, fontSize: 13'], [F.experiences, '{cachedLabel ? <Text style={styles.intro}>{cachedLabel}</Text> : null}']] });
-add({ id: 'experiences.chainHeading', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.experiences, /chainHeading: \{\s*color: color\.onInkMute,/]] });
-add({ id: 'experiences.chainTitle', fg: color.onInk, on: 'card', kind: 'text', at: [CARD(F.experiences), [F.experiences, 'chainTitle: { color: color.onInk, fontSize: 15']] });
-add({ id: 'experiences.chainStep', fg: color.onInkMute, on: 'card', kind: 'text', at: [[F.experiences, 'chainStep: { color: color.onInkMute, fontSize: 13']] });
-add({ id: 'experiences.chainChevron', fg: color.faint, on: 'card', kind: 'ui', at: [[F.experiences, '<ChevronRight size={14} color={color.faint}']] });
+// ─ NOW, Experiences, People, My World, Places — on the ground ─
+add({ id: 'world.heading', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.world, "<PartHead title={leads ? 'Also changing now' : 'Changing now'} />"], KIT_PART] });
+add({ id: 'world.asOf', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.world, 'line={asOfLabel ?? undefined}'], KIT_LINE] });
 
-add({ id: 'people.introAndCachedLabel', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.people, 'intro: { color: color.onInkMute, fontSize: 13'], [F.people, '{cachedLabel ? <Text style={styles.intro}>{cachedLabel}']] });
-add({ id: 'people.name', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.people, 'name: { color: color.onInk, fontSize: 15']] });
-add({ id: 'people.meta', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.people, 'meta: { color: color.onInkMute, fontSize: 12']] });
-add({ id: 'people.verifiedIcon', fg: '#3DD6C4', on: 'ink', kind: 'ui', at: [[F.people, '<BadgeCheck size={15} color="#3DD6C4"']] });
+add({ id: 'experiences.cachedLabel', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.experiences, '{cachedLabel ? <Text style={kit.line}>{cachedLabel}</Text> : null}'], KIT_LINE] });
+add({ id: 'experiences.chainHeading', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.experiences, '<PartHead title="Experience routes" />'], KIT_PART] });
+add({ id: 'experiences.chainTitle', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.experiences, 'chainTitle: { color: color.onInkMute, fontSize: 16']] });
+add({ id: 'experiences.chainStep', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.experiences, 'chainStep: { ...voice.section, color: color.onInk']] });
+add({ id: 'experiences.chainArrow', fg: color.faint, on: 'ink', kind: 'ui', at: [[F.experiences, '<ArrowRight size={20} color={color.faint}']] });
 
-add({ id: 'myWorld.chip', fg: color.onInkMute, on: 'chip08', kind: 'text', at: [[F.myWorld, 'chipText: { color: color.onInkMute, fontSize: 13'], CHIP08(F.myWorld)] });
-add({ id: 'myWorld.chipCount', fg: color.faint, on: 'chip08', kind: 'text', at: [[F.myWorld, 'chipCount: { color: color.faint, fontSize: 12']] });
-add({ id: 'myWorld.chipActive', fg: color.ink, on: 'selected', kind: 'text', at: [[F.myWorld, 'chipTextActive: { color: color.ink }'], [F.myWorld, 'chipActive: { backgroundColor: color.onInk }']] });
-add({ id: 'myWorld.searchChipText', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.myWorld, '<Text style={styles.chipText}>Search my world</Text>']] });
-// The outline is not the chip's only cue: its passing icon and label identify it (1.4.11).
-add({ id: 'myWorld.searchChipOutline', fg: 'rgba(250,249,246,0.24)', on: 'ink', kind: 'decor', at: [[F.myWorld, "borderColor: 'rgba(250,249,246,0.24)',"]] });
-add({ id: 'myWorld.searchIcons', fg: color.onInk, on: 'ink', kind: 'ui', at: [[F.myWorld, '<Search size={14} color={color.onInk}']] });
-add({ id: 'myWorld.searchTitle', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.myWorld, "searchTitle: { color: color.onInk, fontSize: 16, fontWeight: '800' }"]] });
-add({ id: 'myWorld.modeNote', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.myWorld, 'modeNote: { color: color.onInkMute, fontSize: 12']] });
-add({ id: 'myWorld.placeholderTitle', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.myWorld, 'placeholderTitle: { color: color.onInk, fontSize: 18']] });
-add({ id: 'myWorld.placeholderBody', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.myWorld, 'placeholderBody: { color: color.onInkMute, fontSize: 14']] });
+add({ id: 'people.cachedLabel', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.people, '{cachedLabel ? <Text style={kit.line}>{cachedLabel}'], KIT_LINE] });
+add({ id: 'people.name', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.people, 'name: { ...voice.section, color: color.onInk']] });
+add({ id: 'people.meta', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.people, 'meta: { color: color.onInkMute, fontSize: 16']] });
+add({ id: 'people.initial', fg: color.onInk, on: 'avatarFallback', kind: 'text', at: [[F.people, 'initial: { ...voice.section, color: color.onInk }'], [F.people, "avatarFallback: { backgroundColor: '#2C2C27'"]] });
+add({ id: 'people.verifiedIcon', fg: color.onInk, on: 'ink', kind: 'ui', at: [[F.people, '<BadgeCheck size={20} color={color.onInk}']] });
 
-add({ id: 'places.intro', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.places, 'intro: { color: color.onInkMute, fontSize: 13']] });
-add({ id: 'places.placeName', fg: color.onInk, on: 'card', kind: 'text', at: [CARD(F.places), [F.places, 'placeName: { color: color.onInk, fontSize: 16']] });
-add({ id: 'places.placeState', fg: color.onInkMute, on: 'card', kind: 'text', at: [[F.places, 'placeState: { color: color.onInkMute, fontSize: 12']] });
-add({ id: 'places.pinIcon', fg: color.onInkMute, on: 'card', kind: 'ui', at: [[F.places, '<MapPin size={18} color={color.onInkMute}']] });
-add({ id: 'places.rowChevron', fg: color.faint, on: 'card', kind: 'ui', at: [[F.places, '<ChevronRight size={18} color={color.faint}']] });
-add({ id: 'places.detailTitle', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.places, 'detailTitle: { flex: 1, color: color.onInk, fontSize: 20']] });
-add({ id: 'places.stateLabel', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.places, 'stateLabel: { color: color.onInk, fontSize: 22']] });
-add({ id: 'places.areaLabelAndCaveats', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.places, 'areaLabel: { color: color.onInkMute, fontSize: 13'], [F.places, '{cachedLabel ? <Text style={styles.areaLabel} accessibilityRole="text">{cachedLabel}</Text> : null}']] });
-add({ id: 'places.coverage', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.places, 'coverage: { color: color.onInkMute, fontSize: 13']] });
-add({ id: 'places.headerIcons', fg: color.onInk, on: 'ink', kind: 'ui', at: [[F.places, '<ChevronLeft size={24} color={color.onInk}'], [F.places, '<Camera size={22} color={color.onInk}']] });
+const MY_SEARCH: Needle = [F.myWorld, "borderRadius: 28, backgroundColor: 'rgba(250,249,246,0.10)' }"];
+add({ id: 'myWorld.chip', fg: color.onInk, on: 'pill10', kind: 'text', at: [[F.myWorld, '<WorldChip key={b.key} title={b.label}'], KIT_CHIP] });
+add({ id: 'myWorld.search', fg: color.onInk, on: 'pill10', kind: 'text', at: [MY_SEARCH, [F.myWorld, 'searchText: { color: color.onInk, fontSize: 17']] });
+add({ id: 'myWorld.searchIcon', fg: color.onInk, on: 'pill10', kind: 'ui', at: [MY_SEARCH, [F.myWorld, '<Search size={20} color={color.onInk}']] });
+add({ id: 'myWorld.searchTitle', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.myWorld, 'searchTitle: { ...voice.section, color: color.onInk']] });
+add({ id: 'myWorld.libraryLine', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.myWorld, '<PartHead title="Your library" line='], KIT_LINE] });
+add({ id: 'myWorld.placeholderTitle', fg: color.faint, on: 'ink', kind: 'text', at: [[F.myWorld, 'placeholderTitle: { ...voice.card, color: color.faint }']] });
+add({ id: 'myWorld.placeholderBody', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.myWorld, '<Text style={kit.line}>'], KIT_LINE] });
+
+const PLACES_SHADE: Needle[] = [[F.places, '<WordsShade colors={PHOTO_STATES}'], PHOTO_STATES_SHADE];
+add({ id: 'places.largeName.photoFloor', fg: color.onInk, on: 'statesPhoto', kind: 'text', at: [...PLACES_SHADE, [F.places, "largeName: { fontWeight: '900', letterSpacing: -1.6, color: color.onInk }"]] });
+add({ id: 'places.placeState.photoFloor', fg: color.onInkMute, on: 'statesPhoto', kind: 'text', at: [...PLACES_SHADE, [F.places, 'placeState: { color: color.onInkMute, fontSize: 15']] });
+add({ id: 'places.taken.photoFloor', fg: color.onInkMute, on: 'statesPhoto', kind: 'text', at: [...PLACES_SHADE, [F.places, '{facts.taken ? <Text style={kit.small}>{facts.taken}</Text> : null}'], KIT_SMALL] });
+add({ id: 'places.zoneUncertainty.photoFloor', fg: color.warn, on: 'statesPhoto', kind: 'text', at: [...PLACES_SHADE, [F.places, 'zoneUncertainty: { ...typography.label, fontSize: 14, lineHeight: 19, color: color.warn']] });
+add({ id: 'places.placeName', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.places, 'placeName: { ...voice.card, color: color.onInk }']] });
+add({ id: 'places.placeState', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.places, 'placeState: { color: color.onInkMute, fontSize: 15']] });
+add({ id: 'places.zoneUncertainty', fg: color.warn, on: 'ink', kind: 'text', at: [[F.places, 'zoneUncertainty: { ...typography.label, fontSize: 14, lineHeight: 19, color: color.warn']] });
+add({ id: 'places.initial', fg: color.faint, on: 'photoFallback', kind: 'text', at: [[F.places, 'initial: { ...displayText(44), color: color.faint }'], [F.places, "backgroundColor: '#22221E' }"]] });
+add({ id: 'places.detailTitle', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.places, 'detailTitle: { ...voice.section, flex: 1, color: color.onInk }']] });
+add({ id: 'places.stateLabel', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.places, 'stateLabel: { ...voice.section, color: color.onInk }']] });
+add({ id: 'places.areaLabelAndCaveats', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.places, 'areaLabel: { color: color.onInkMute, fontSize: 16']] });
+add({ id: 'places.figure', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.places, 'figure: { ...displayText(64), color: color.onInk']] });
+add({ id: 'places.figureWords', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.places, 'figureWords: { color: color.onInkMute, fontSize: 16']] });
+add({ id: 'places.coverage', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.places, 'coverage: { color: color.onInkMute, fontSize: 16']] });
+add({ id: 'places.playIcon.photoFloor', fg: color.onInk, on: 'glassPhoto', kind: 'ui', at: [[F.places, '<Play size={20} color={color.onInk}'], [F.places, "backgroundColor: 'rgba(20,20,22,0.62)' }"]] });
+add({ id: 'places.askCompass', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.places, 'askText: { color: color.onInk, ...voice.button }']] });
 
 // ─ Media Map — the list screen (on the ground) and the canvas (over the in-tree dark map) ─
-add({ id: 'mapScreen.title', fg: color.onInk, on: 'ink', kind: 'text', at: [ROUTE_GROUND(F.routeMap), [F.mapScreen, 'title: { flex: 1, color: color.onInk, fontSize: 16']] });
-add({ id: 'mapScreen.total', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.mapScreen, 'total: { color: color.onInkMute, fontSize: 12']] });
-add({ id: 'mapScreen.note', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.mapScreen, 'note: { color: color.onInkMute, fontSize: 13']] });
-add({ id: 'mapScreen.legend', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.mapScreen, 'legend: { color: color.onInkMute, fontSize: 12']] });
-add({ id: 'mapScreen.layersIcon', fg: color.onInkMute, on: 'ink', kind: 'ui', at: [[F.mapScreen, '<Layers size={16} color={color.onInkMute}']] });
-add({ id: 'mapScreen.selectedTitle', fg: color.onInk, on: 'chip07', kind: 'text', at: [[F.mapScreen, "backgroundColor: 'rgba(250,249,246,0.07)'"], [F.mapScreen, "selectedTitle: { color: color.onInk, fontSize: 16, fontWeight: '800' }"]] });
-add({ id: 'mapScreen.selectedMeta', fg: color.onInkMute, on: 'chip07', kind: 'text', at: [[F.mapScreen, 'selectedMeta: { color: color.onInkMute, fontSize: 13']] });
-add({ id: 'mapScreen.openButton', fg: color.ink, on: 'selected', kind: 'text', at: [[F.mapScreen, 'openBtnText: { color: color.ink, fontSize: 13'], [F.mapScreen, 'backgroundColor: color.onInk,']] });
-add({ id: 'mapScreen.subhead', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.mapScreen, /subhead: \{\s*color: color\.onInkMute,/]] });
-add({ id: 'mapScreen.rowLabel', fg: color.onInk, on: 'card', kind: 'text', at: [CARD(F.mapScreen), [F.mapScreen, 'rowLabel: { flex: 1, color: color.onInk, fontSize: 15']] });
-add({ id: 'mapScreen.rowCount', fg: color.onInkMute, on: 'card', kind: 'text', at: [[F.mapScreen, 'rowCount: { color: color.onInkMute, fontSize: 12']] });
-add({ id: 'mapScreen.rowLabel.selected', fg: color.onInk, on: 'rowSelected', kind: 'text', at: [[F.mapScreen, "rowSelected: { backgroundColor: 'rgba(250,249,246,0.12)' }"]] });
-add({ id: 'mapScreen.rowCount.selected', fg: color.onInkMute, on: 'rowSelected', kind: 'text', at: [[F.mapScreen, "rowSelected: { backgroundColor: 'rgba(250,249,246,0.12)' }"]] });
-add({ id: 'mapScreen.rowPin', fg: color.onInkMute, on: 'card', kind: 'ui', at: [[F.mapScreen, '<MapPin size={16} color={color.onInkMute}']] });
-add({ id: 'mapScreen.gemDot', fg: '#10B981', on: 'card', kind: 'ui', at: [[F.mapScreen, "backgroundColor: '#10B981' }"]] });
-const BUBBLE: Needle[] = [[F.mapCanvas, "backgroundColor: 'rgba(17,17,15,0.86)',"], [F.mapCanvas, "bubbleText: { color: color.onInk, fontSize: 12, fontWeight: '800' },"]];
-add({ id: 'mapCanvas.bubbleCount.fallback', fg: color.onInk, on: 'mapBubbleFallback', kind: 'text', at: [...BUBBLE, [F.mapCanvas, "backgroundColor: '#1A1A17',"]] });
+add({ id: 'mapScreen.headline', fg: color.onInk, on: 'ink', kind: 'text', at: [ROUTE_GROUND(F.routeMap), [F.mapScreen, '<PageHead title={title ==='], KIT_HEAD] });
+add({ id: 'mapScreen.note', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.mapScreen, 'note: { ...kit.inset, ...kit.line }'], KIT_LINE] });
+add({ id: 'mapScreen.cached', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.mapScreen, 'cached: { color: color.onInkMute, fontSize: 16']] });
+add({ id: 'mapScreen.selectedTitle', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.mapScreen, 'selected: { ...kit.inset, backgroundColor: color.ink'], [F.mapScreen, 'selectedTitle: { ...voice.section, color: color.onInk }']] });
+add({ id: 'mapScreen.selectedMeta', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.mapScreen, '<Text style={kit.line}>{count(selected.perspectiveCount)} here</Text>'], KIT_LINE] });
+add({ id: 'mapScreen.openButton', fg: color.ink, on: 'selected', kind: 'text', at: [[F.mapScreen, '<WorldAction title="See these perspectives"'], [F.kit, 'actionText: { ...voice.button, color: color.ink }']] });
+add({ id: 'mapScreen.subhead', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.mapScreen, 'subhead: { ...kit.partTitle'], KIT_PART] });
+const MAP_ROW_SELECTED: Needle = [F.mapScreen, "rowSelected: { backgroundColor: 'rgba(250,249,246,0.12)' }"];
+for (const [id, fg, needle] of [['rowLabel', color.onInk, 'rowLabel: { ...voice.card, color: color.onInk }'], ['rowFigure', color.onInk, 'figure: { ...displayText(34), color: color.onInk'], ['rowUnit', color.onInkMute, 'unit: { color: color.onInkMute, fontSize: 13']] as const) {
+  add({ id: `mapScreen.${id}`, fg, on: 'ink', kind: 'text', at: [[F.mapScreen, needle]] });
+  add({ id: `mapScreen.${id}.selected`, fg, on: 'rowSelected', kind: 'text', at: [[F.mapScreen, needle], MAP_ROW_SELECTED] });
+}
+const MAP_MARK: Needle = [F.mapScreen, "justifyContent: 'center', backgroundColor: '#22221E' }"];
+add({ id: 'mapScreen.rowPin', fg: color.onInkMute, on: 'photoFallback', kind: 'ui', at: [MAP_MARK, [F.mapScreen, '<MapPin size={26} color={color.onInkMute}']] });
+add({ id: 'mapScreen.gemDot', fg: '#10B981', on: 'photoFallback', kind: 'ui', at: [MAP_MARK, [F.mapScreen, "backgroundColor: '#10B981' }"]] });
+const BUBBLE: Needle[] = [[F.mapCanvas, /bubble: \{[^}]*backgroundColor: 'rgba\(20,20,22,0\.92\)',/], [F.mapCanvas, "bubbleText: { color: color.onInk, fontSize: 17, fontWeight: '900'"]];
+add({ id: 'mapCanvas.bubbleCount.fallback', fg: color.onInk, on: 'mapBubbleFallback', kind: 'text', at: [...BUBBLE, [F.mapCanvas, "backgroundColor: '#1A1A17' }"]] });
 add({ id: 'mapCanvas.bubbleCount.mapFloor', fg: color.onInk, on: 'mapBubble', kind: 'text', at: BUBBLE });
 add({ id: 'mapCanvas.bubbleCount.selected', fg: color.ink, on: 'selected', kind: 'text', at: [[F.mapCanvas, 'bubbleSelected: { backgroundColor: color.onInk },'], [F.mapCanvas, 'bubbleTextSelected: { color: color.ink },'], [F.mapCanvas, '<Text style={[styles.bubbleText, selected && tailStyles.bubbleTextSelected]}']] }); // FIXED by lane I (census-media §29.8): the selected count is `ink` on the `onInk` fill (was onInk on onInk, 1.00:1).
 // The outline is not the bubble's only cue: its count text passes over the map (above).
@@ -622,148 +680,152 @@ add({ id: 'mapCanvas.gemMarkerCore.mapFloor', fg: GEM_ACCENT, on: 'mapGemMarker'
 add({ id: 'mapCanvas.gemZoneContour.mapFloor', fg: GEM_ACCENT, on: 'map', kind: 'ui', at: [[F.mapCanvas, "paint={{ 'line-color': GEM_ACCENT, 'line-width': 1.5, 'line-opacity': 1,"]] }); // FIXED by lane K (census-media §31): 'line-opacity' 0.7 -> 1
 
 // ─ Search (the Search lens entry, /media-search and My World search) ─
-const SEARCH_FIELD: Needle = [F.search, "backgroundColor: 'rgba(250,249,246,0.08)',"];
-add({ id: 'search.input', fg: color.onInk, on: 'chip08', kind: 'text', at: [ROUTE_GROUND(F.routeSearch), SEARCH_FIELD, [F.search, 'input: { flex: 1, color: color.onInk, fontSize: 15']] });
-add({ id: 'search.placeholder', fg: color.faint, on: 'chip08', kind: 'text', at: [SEARCH_FIELD, [F.search, 'placeholderTextColor={color.faint}']] });
-add({ id: 'search.clear', fg: color.onInkMute, on: 'chip08', kind: 'text', at: [[F.search, 'clear: { color: color.onInkMute, fontSize: 12']] });
-add({ id: 'search.fieldIcon', fg: color.onInkMute, on: 'chip08', kind: 'ui', at: [[F.search, '<Search size={18} color={color.onInkMute}']] });
-add({ id: 'search.within', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.search, 'withinText: { color: color.onInkMute, fontSize: 12']] });
-add({ id: 'search.chip', fg: color.onInkMute, on: 'chip08', kind: 'text', at: [[F.search, 'chipText: { color: color.onInkMute, fontSize: 13']] });
-add({ id: 'search.chipActive', fg: color.ink, on: 'selected', kind: 'text', at: [[F.search, 'chipTextActive: { color: color.ink }'], [F.search, 'chipActive: { backgroundColor: color.onInk }']] });
-add({ id: 'search.answer', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.search, "answer: { color: color.onInk, fontSize: 18, fontWeight: '800'"]] });
-add({ id: 'search.heading', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.search, /heading: \{\s*color: color\.onInkMute,/]] });
-add({ id: 'search.rowTitle', fg: color.onInk, on: 'card', kind: 'text', at: [CARD(F.search), [F.search, 'rowTitle: { flex: 1, color: color.onInk, fontSize: 15']] });
-add({ id: 'search.rowMeta', fg: color.onInkMute, on: 'card', kind: 'text', at: [[F.search, 'rowMeta: { color: color.onInkMute, fontSize: 12']] });
-add({ id: 'search.rowIcons', fg: color.onInkMute, on: 'card', kind: 'ui', at: [[F.search, 'icon={<MapPin size={16} color={color.onInkMute}']] });
-add({ id: 'search.gemMark', fg: '#10B981', on: 'card', kind: 'ui', at: [[F.search, "backgroundColor: '#10B981' }"]] });
-add({ id: 'search.undetermined', fg: color.warn, on: 'ink', kind: 'text', at: [[F.search, 'undetermined: { color: color.warn, fontSize: 12']] });
-add({ id: 'search.unsupported', fg: color.faint, on: 'ink', kind: 'text', at: [[F.search, 'unsupported: { color: color.faint, fontSize: 11']] });
+const SEARCH_FIELD: Needle = [F.search, "borderRadius: 32, backgroundColor: 'rgba(250,249,246,0.10)' }"];
+add({ id: 'search.input', fg: color.onInk, on: 'pill10', kind: 'text', at: [ROUTE_GROUND(F.routeSearch), SEARCH_FIELD, [F.search, 'input: { flex: 1, minWidth: 0, color: color.onInk, fontSize: 21']] });
+add({ id: 'search.cityInput', fg: color.onInk, on: 'pill10', kind: 'text', at: [SEARCH_FIELD, [F.search, 'cityInput: { flex: 1, minWidth: 0, color: color.onInk, fontSize: 17']] });
+add({ id: 'search.placeholder', fg: color.faint, on: 'pill10', kind: 'text', at: [SEARCH_FIELD, [F.search, /'Places, moments, nights'\}\s+placeholderTextColor=\{color\.faint\}/], [F.search, /placeholder="In a city \(optional\)"\s+placeholderTextColor=\{color\.faint\}/]] });
+add({ id: 'search.clear', fg: color.onInk, on: 'pill10', kind: 'text', at: [SEARCH_FIELD, [F.search, 'clear: { color: color.onInk, fontSize: 15']] });
+add({ id: 'search.fieldIcon', fg: color.onInk, on: 'pill10', kind: 'ui', at: [SEARCH_FIELD, [F.search, '<Search size={24} color={color.onInk}']] });
+add({ id: 'search.cityIcon', fg: color.onInkMute, on: 'pill10', kind: 'ui', at: [SEARCH_FIELD, [F.search, '<MapPin size={18} color={color.onInkMute}']] });
+add({ id: 'search.within', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.search, 'withinText: { color: color.onInk, fontSize: 15']] });
+add({ id: 'search.chip', fg: color.onInk, on: 'pill10', kind: 'text', at: [[F.search, '<WorldChip title={label} selected={active}'], KIT_CHIP] });
+add({ id: 'search.example', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.search, 'exampleText: { ...displayText(44), color: color.onInk']] });
+add({ id: 'search.exampleArrow', fg: color.onInkMute, on: 'ink', kind: 'ui', at: [[F.search, '<ArrowUpRight size={28} color={color.onInkMute}']] });
+add({ id: 'search.answer', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.search, 'answer: { ...kit.inset, ...voice.section, color: color.onInk }']] });
+add({ id: 'search.heading', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.search, '<PartHead title={title} style={styles.heading} />'], KIT_PART] });
+add({ id: 'search.rowTitle', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.search, 'rowTitle: { ...voice.card, color: color.onInk }']] });
+add({ id: 'search.rowMeta', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.search, 'rowMeta: { color: color.onInkMute, fontSize: 15']] });
+add({ id: 'search.rowIcons', fg: color.onInk, on: 'ink', kind: 'ui', at: [[F.search, 'icon={<MapPin size={24} color={color.onInk}']] });
+add({ id: 'search.gemMark', fg: '#10B981', on: 'ink', kind: 'ui', at: [[F.search, "backgroundColor: '#10B981' }"]] });
+add({ id: 'search.undetermined', fg: color.warn, on: 'ink', kind: 'text', at: [[F.search, 'undetermined: { ...kit.inset, color: color.warn, fontSize: 15']] });
+add({ id: 'search.unsupported', fg: color.faint, on: 'ink', kind: 'text', at: [[F.search, 'unsupported: { ...kit.inset, color: color.faint, fontSize: 15']] });
 
 // ─ Contribution — the sheet and /media-contribute ─
-add({ id: 'contribution.title', fg: color.onInk, on: 'ink', kind: 'text', at: [ROUTE_GROUND(F.routeContribute), [F.contribution, 'title: { color: color.onInk, fontSize: 20']] });
-add({ id: 'contribution.sub', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.contribution, 'sub: { color: color.onInkMute, fontSize: 13']] });
-add({ id: 'contribution.mediaHint', fg: color.onInkMute, on: 'chip06', kind: 'text', at: [[F.contribution, "backgroundColor: 'rgba(250,249,246,0.06)',"], [F.contribution, 'mediaHint: { color: color.onInkMute, fontSize: 14']] });
-add({ id: 'contribution.label', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.contribution, 'label: { color: color.onInkMute, fontSize: 11']] });
-add({ id: 'contribution.chip', fg: color.onInkMute, on: 'chip08', kind: 'text', at: [[F.contribution, "backgroundColor: 'rgba(250,249,246,0.08)' },"], [F.contribution, 'chipText: { color: color.onInkMute, fontSize: 13']] });
-add({ id: 'contribution.chipActive', fg: color.ink, on: 'selected', kind: 'text', at: [[F.contribution, 'chipTextActive: { color: color.ink }'], [F.contribution, 'chipActive: { backgroundColor: color.onInk }']] });
+const PICTURE_SLOT: Needle = [F.contribution, /mediaSlot: \{[^}]*backgroundColor: 'rgba\(250,249,246,0\.08\)'/];
+add({ id: 'contribution.slot.headline', fg: color.onInk, on: 'chip08', kind: 'text', at: [PICTURE_SLOT, [F.contribution, '<TiltHeading lead="Your" accent="view"']] });
+add({ id: 'contribution.slot.hangingWord', fg: brand.accent, on: 'chip08', kind: 'text', at: [PICTURE_SLOT, TILT] });
+add({ id: 'contribution.slot.add', fg: color.ink, on: 'selected', kind: 'text', at: [[F.contribution, 'addText: { ...voice.button, color: color.ink'], [F.contribution, "backgroundColor: color.onInk, maxWidth: '100%' }"]] });
+add({ id: 'contribution.slot.clip', fg: color.onInk, on: 'chip08', kind: 'text', at: [PICTURE_SLOT, [F.contribution, 'clipText: { ...voice.card, color: color.onInk }']] });
+add({ id: 'contribution.change.photoFloor', fg: color.onInk, on: 'glassPhoto', kind: 'text', at: [[F.contribution, "backgroundColor: 'rgba(20,20,22,0.62)' }"], [F.contribution, 'changeText: { ...voice.button, color: color.onInk }']] });
+add({ id: 'contribution.title', fg: color.onInk, on: 'ink', kind: 'text', at: [ROUTE_GROUND(F.routeContribute), [F.contribution, 'title: { color: color.onInk }']] });
+add({ id: 'contribution.sub', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.contribution, '<Text style={kit.line}>A current photo or clip'], KIT_LINE] });
+add({ id: 'contribution.label', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.contribution, '<PartHead title="Who can see it?" />'], KIT_PART] });
+add({ id: 'contribution.chip', fg: color.onInk, on: 'pill10', kind: 'text', at: [[F.contribution, '<WorldChip'], KIT_CHIP] });
+const AUDIENCE: Needle = [F.contribution, /function Audience\([^)]*\) \{\s*const ink = active \? color\.ink : color\.onInk;/], PRECISION: Needle = [F.contribution, /function Precision\([^)]*\) \{\s*const ink = active \? color\.ink : color\.onInk;/];
+add({ id: 'contribution.audience', fg: color.onInk, on: 'chip08', kind: 'text', at: [AUDIENCE, [F.contribution, /audience: \{[^}]*backgroundColor: 'rgba\(250,249,246,0\.08\)'/]] });
+add({ id: 'contribution.precision', fg: color.onInk, on: 'ink', kind: 'text', at: [PRECISION, [F.contribution, 'precision: { minHeight: 58']] });
+add({ id: 'contribution.choice.selected', fg: color.ink, on: 'selected', kind: 'text', at: [AUDIENCE, PRECISION, [F.contribution, 'chosen: { backgroundColor: color.onInk }']] });
 add({ id: 'contribution.noteText', fg: color.onInk, on: 'chip06', kind: 'text', at: [[F.contribution, /note: \{[^}]*color: color\.onInk,[^}]*backgroundColor: 'rgba\(250,249,246,0\.06\)'/]] });
 add({ id: 'contribution.notePlaceholder', fg: color.faint, on: 'chip06', kind: 'text', at: [[F.contribution, 'placeholderTextColor={color.faint}']] });
-add({ id: 'contribution.blocker', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.contribution, 'blocker: { color: color.onInkMute, fontSize: 12 }']] });
-add({ id: 'contribution.submit', fg: color.ink, on: 'selected', kind: 'text', at: [[F.contribution, 'submitText: { color: color.ink, fontSize: 15']] });
-add({ id: 'contribution.submitSpinner', fg: color.ink, on: 'selected', kind: 'ui', at: [[F.contribution, '<ActivityIndicator color={color.ink} />']] });
-add({ id: 'contribution.submitDisabled', fg: 'rgba(17,17,15,0.4)', on: 'disabledSubmit', kind: 'decor', at: [[F.contribution, 'submitDisabled: { opacity: 0.4 },']] });
-add({ id: 'contributionScreen.failed', fg: color.warn, on: 'ink', kind: 'text', at: [[F.contributionScreen, 'failed: { color: color.warn, fontSize: 13']] });
-add({ id: 'contributionScreen.doneTitle', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.contributionScreen, "doneTitle: { color: color.onInk, fontSize: 18, fontWeight: '800'"]] });
-add({ id: 'contributionScreen.doneButton', fg: color.ink, on: 'selected', kind: 'text', at: [[F.contributionScreen, 'doneBtnText: { color: color.ink, fontSize: 14'], [F.contributionScreen, 'backgroundColor: color.onInk },']] });
+add({ id: 'contribution.blocker', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.contribution, 'blocker: { color: color.onInkMute, fontSize: 15']] });
+add({ id: 'contribution.failed', fg: color.warn, on: 'ink', kind: 'text', at: [[F.contribution, 'failed: { color: color.warn, fontSize: 16']] });
+add({ id: 'contribution.submit', fg: color.ink, on: 'orange', kind: 'text', at: [[F.contribution, 'backgroundColor: brand.orange }'], [F.contribution, 'submitText: { ...voice.button, fontSize: 18, lineHeight: 23, color: color.ink }']] });
+add({ id: 'contribution.submitSpinner', fg: color.ink, on: 'orange', kind: 'ui', at: [[F.contribution, '<ActivityIndicator color={color.ink} />']] });
+add({ id: 'contribution.submitDisabled', fg: color.onInkMute, on: 'pill10', kind: 'text', at: [[F.contribution, "submitDisabled: { backgroundColor: 'rgba(250,249,246,0.10)' }"], [F.contribution, 'submitTextOff: { color: color.onInkMute }']] });
+add({ id: 'contributionScreen.doneTitle', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.contributionScreen, 'letterSpacing: -1.2, color: color.onInk }']] });
+add({ id: 'contributionScreen.doneTitle.photoFloor', fg: color.onInk, on: 'doneShadePhoto', kind: 'text', at: [[F.contributionScreen, "doneShade: { backgroundColor: 'rgba(20,20,22,0.74)' }"], [F.contributionScreen, 'letterSpacing: -1.2, color: color.onInk }']] });
+add({ id: 'contributionScreen.doneButton', fg: color.ink, on: 'selected', kind: 'text', at: [[F.contributionScreen, '<WorldAction title={`Back to'], [F.kit, 'actionText: { ...voice.button, color: color.ink }']] });
 
-// ─ MediaPerspectiveViewerScreen — ground, top bar over the photo, bottom overlay over the photo ─
-add({ id: 'viewer.emptyTitle', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.viewer, 'screen: { flex: 1, backgroundColor: color.ink }'], [F.viewer, 'emptyTitle: { color: color.onInk, fontSize: 17']] });
-add({ id: 'viewer.emptyBody', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.viewer, 'emptyBody: { color: color.onInkMute, fontSize: 14']] });
-const TOP_TITLE: Needle = [F.viewer, /topTitle: \{\s*flex: 1,\s*color: color\.onInk,/];
-add({ id: 'viewer.topTitle.fallback', fg: color.onInk, on: 'viewerTitleFallback', kind: 'text', at: [TOP_TITLE, VIEWER_FALLBACK, [F.viewer, '<Text style={[styles.topTitle, tailStyles.topTitleScrim]}'], [F.viewer, "topTitleScrim: { flex: 0, flexShrink: 1, backgroundColor: 'rgba(17,17,15,0.59)'"]] }); // census-media §31: now on its badge
-add({ id: 'viewer.topTitle.photoFloor', fg: color.onInk, on: 'viewerTitlePhoto', kind: 'text', at: [TOP_TITLE, [F.viewer, 'resizeMode="cover"'], [F.viewer, '<Text style={[styles.topTitle, tailStyles.topTitleScrim]}'], [F.viewer, "topTitleScrim: { flex: 0, flexShrink: 1, backgroundColor: 'rgba(17,17,15,0.59)'"]] }); // FIXED by lane K (census-media §31): was 1.00 with no scrim
-add({ id: 'viewer.topBarIcons.photoFloor', fg: color.onInk, on: 'viewerIconBtnPhoto', kind: 'ui', at: [[F.viewer, '<ChevronLeft size={22} color={color.onInk}'], [F.viewer, "backgroundColor: 'rgba(17,17,15,0.55)'"]] });
+// ─ MediaPerspectiveViewerScreen — glass over the photo at the top, the words on ink that the photo runs into ─
+add({ id: 'viewer.emptyHeading', fg: brand.paper, on: 'ink', kind: 'text', at: [[F.viewer, 'screen: { flex: 1, backgroundColor: color.ink }'], [F.viewer, '<LensStateView status="empty" title="Nothing to show here"']] });
+add({ id: 'viewer.topTitle', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.viewer, 'topTitle: { ...voice.card, flex: 1, color: color.onInk }'], [F.viewer, '<TopBar entityLabel={null}']] });
+add({ id: 'viewer.topBarIcons.photoFloor', fg: color.onInk, on: 'glassPhoto', kind: 'ui', at: [[F.viewer, '<RoundIcon icon={ChevronLeft} onPhoto'], [F.viewer, '<RoundIcon icon={MoreHorizontal} onPhoto'], GLASS] });
+add({ id: 'viewer.relatedChip.photoFloor', fg: color.onInk, on: 'glassPhoto', kind: 'text', at: [[F.viewer, /<WorldChip\s+key=\{r\.key\}[\s\S]{0,200}?onPhoto/], GLASS] });
 const OVERLAY_TEXT: ReadonlyArray<readonly [id: string, fg: string, needle: Needle]> = [
-  ['headline', color.onInk, [F.viewer, /headline: \{\s*color: color\.onInk,/]],
-  ['contributorName', color.onInk, [F.viewer, 'contributorName: { color: color.onInk, fontSize: 14']],
-  ['trustLabel', color.onInkMute, [F.viewer, 'trustLabel: { color: color.onInkMute, fontSize: 12']], // census-media §27 pinned its photo floor at 3.48
-  ['note', color.onInk, [F.viewer, "note: { color: color.onInk, fontSize: 15, fontStyle: 'italic'"]],
-  ['relatedHeading', color.onInkMute, [F.viewer, /relatedHeading: \{\s*color: color\.onInkMute,/]], // census-media §27 pinned its photo floor at 3.48
-  ['intelPerspective', color.onInkMute, [F.intel, /perspective: \{\s*color: color\.onInkMute,/]], // census-media §27 pinned its photo floor at 3.48
+  ['name', color.onInk, [F.viewer, 'name: { color: color.onInk }']],
+  ['headline', color.onInk, [F.viewer, 'headline: { flex: 1, color: color.onInk, fontSize: 16']],
+  ['position', color.faint, [F.viewer, 'position: { color: color.faint, fontSize: 15']],
+  ['contributorName', color.onInk, [F.viewer, 'contributorName: { color: color.onInk, fontSize: 17']],
+  ['trustLabel', color.onInkMute, [F.viewer, 'trustLabel: { color: color.onInkMute, fontSize: 14']],
+  ['note', color.onInk, [F.viewer, 'note: { color: color.onInk, fontSize: 19']],
+  ['notice', color.onInk, [F.viewer, 'notice: { color: color.onInk, fontSize: 15']],
+  ['freshnessText', color.onInk, FRESH_TEXT],
 ];
 for (const [id, fg, needle] of OVERLAY_TEXT) {
   add({ id: `viewer.${id}.fallback`, fg, on: 'viewerOverlayFallback', kind: 'text', at: [needle, VIEWER_OVERLAY, VIEWER_FALLBACK] });
-  add({ id: `viewer.${id}.photoFloor`, fg, on: 'viewerOverlayPhoto', kind: 'text', at: [needle, VIEWER_OVERLAY] }); // FIXED by lane K (census-media §31): the three pinned rows above
+  add({ id: `viewer.${id}.photoFloor`, fg, on: 'viewerOverlayPhoto', kind: 'text', at: [needle, VIEWER_OVERLAY] });
 }
-const VIEWER_CHIP_TEXT: ReadonlyArray<readonly [id: string, fg: string, needle: Needle]> = [
-  ['relatedChip', color.onInkMute, [F.viewer, 'chipText: { color: color.onInkMute, fontSize: 13']], // census-media §27 pinned its photo floor at 2.95
-  ['relatedChipCount', color.faint, [F.viewer, 'chipCount: { color: color.faint, fontSize: 12']], // census-media §27 pinned it at 1.50; it sets the overlay's 0.96
-  ['freshnessText', color.onInkMute, FRESH_TEXT], // census-media §27 pinned its photo floor at 2.95
-];
-for (const [id, fg, needle] of VIEWER_CHIP_TEXT) {
-  add({ id: `viewer.${id}.fallback`, fg, on: 'viewerChipFallback', kind: 'text', at: [needle, VIEWER_CHIP, VIEWER_FALLBACK] });
-  add({ id: `viewer.${id}.photoFloor`, fg, on: 'viewerChipPhoto', kind: 'text', at: [needle, VIEWER_CHIP, VIEWER_OVERLAY] }); // FIXED by lane K (census-media §31)
-}
-// Pinned by lane H (census-media §27) on the 0.62 overlay: live 2.39, fresh 1.69, recent 1.45, historical 1.29.
 for (const [k, v] of Object.entries(FRESHNESS_COLOR)) {
-  add({ id: `viewer.freshnessDot.${k}.photoFloor`, fg: v, on: 'viewerChipPhoto', kind: 'ui', at: [[F.freshness, '{ backgroundColor: dotColor }'], VIEWER_CHIP, VIEWER_OVERLAY] }); // FIXED by lane K (census-media §31)
+  add({ id: `viewer.freshnessDot.${k}.photoFloor`, fg: v, on: 'viewerOverlayPhoto', kind: 'ui', at: [...FRESH_DOT, VIEWER_OVERLAY] });
 }
-add({ id: 'viewer.pill.fallback', fg: color.onInk, on: 'viewerPillFallback', kind: 'text', at: [[F.viewer, 'pillText: { color: color.onInk, fontSize: 13'], [F.viewer, "backgroundColor: 'rgba(250,249,246,0.14)'"]] });
-add({ id: 'viewer.pill.photoFloor', fg: color.onInk, on: 'viewerPillPhoto', kind: 'text', at: [[F.viewer, 'pillText: { color: color.onInk, fontSize: 13'], [F.viewer, "backgroundColor: 'rgba(250,249,246,0.14)'"], VIEWER_OVERLAY] }); // FIXED by lane K (census-media §31): was 3.79 on 0.62
-add({ id: 'viewer.chipActive', fg: color.ink, on: 'selected', kind: 'text', at: [[F.viewer, 'chipTextActive: { color: color.ink }'], [F.viewer, 'chipActive: { backgroundColor: color.onInk }']] });
-add({ id: 'viewer.verifiedCheck', fg: color.ink, on: 'selected', kind: 'ui', at: [[F.viewer, '<Check size={10} color={color.ink}'], [F.viewer, 'backgroundColor: color.onInk,']] });
-add({ id: 'viewer.caption.photoFloor', fg: color.onInk, on: 'viewerCaptionPhoto', kind: 'text', at: [[F.viewer, 'captionText: { color: color.onInk, fontSize: 14'], [F.viewer, "backgroundColor: 'rgba(17,17,15,0.74)'"]] });
-add({ id: 'viewer.retryLabel.photoFloor', fg: color.onInk, on: 'viewerPlayBadgePhoto', kind: 'text', at: [[F.viewer, "controlLabel: { color: color.onInk, fontSize: 11, fontWeight: '700' }"], [F.viewer, /playBadge: \{[^}]*backgroundColor: 'rgba\(17,17,15,0\.59\)'/]] }); // FIXED by lane K (census-media §31): was 3.37 on 0.5
-add({ id: 'viewer.playIcons.photoFloor', fg: color.onInk, on: 'viewerPlayBadgePhoto', kind: 'ui', at: [[F.viewer, '<RotateCcw size={18} color={color.onInk}'], [F.viewer, /playBadge: \{[^}]*backgroundColor: 'rgba\(17,17,15,0\.59\)'/]] }); // census-media §31: the badge was 0.5; the needle is anchored on its style block because the title badge also paints 0.59
-add({ id: 'viewer.controlIcons.photoFloor', fg: color.onInk, on: 'viewerControlPhoto', kind: 'ui', at: [[F.viewer, '<Rewind size={16} color={color.onInk} />'], [F.viewer, "backgroundColor: 'rgba(17,17,15,0.7)'"]] });
-add({ id: 'viewer.buffering.fallback', fg: color.onInkMute, on: 'viewerBufferingFallback', kind: 'text', at: [[F.viewer, /bufferingLabel: \{[^}]*color: color\.onInkMute,/], VIEWER_FALLBACK, [F.viewer, '<Text style={[styles.bufferingLabel, tailStyles.bufferingScrim]}>'], [F.viewer, "bufferingScrim: { backgroundColor: 'rgba(17,17,15,0.71)'"]] }); // census-media §31: now on its badge
-add({ id: 'viewer.buffering.photoFloor', fg: color.onInkMute, on: 'viewerBufferingPhoto', kind: 'text', at: [[F.viewer, /bufferingLabel: \{[^}]*color: color\.onInkMute,/], [F.viewer, '<Text style={[styles.bufferingLabel, tailStyles.bufferingScrim]}>'], [F.viewer, "bufferingScrim: { backgroundColor: 'rgba(17,17,15,0.71)'"]] }); // FIXED by lane K (census-media §31): was 1.00 with no scrim
-add({ id: 'viewer.progressFill.photoFloor', fg: color.signal, on: 'viewerProgressTrackPhoto', kind: 'ui', at: [[F.viewer, "backgroundColor: 'rgba(17,17,15,0.80)'"], [F.viewer, 'backgroundColor: color.signal,']] }); // FIXED by lane K (census-media §31): was 1.00 on a 0.26 light track
+const VIEWER_PILL: Needle[] = [[F.viewer, 'pillText: { ...voice.button, color: color.onInk }'], [F.viewer, "backgroundColor: 'rgba(250,249,246,0.14)'"]];
+add({ id: 'viewer.pill.fallback', fg: color.onInk, on: 'viewerPillFallback', kind: 'text', at: [...VIEWER_PILL, VIEWER_OVERLAY, VIEWER_FALLBACK] });
+add({ id: 'viewer.pill.photoFloor', fg: color.onInk, on: 'viewerPillPhoto', kind: 'text', at: [...VIEWER_PILL, VIEWER_OVERLAY] });
+add({ id: 'viewer.viewPlace', fg: color.ink, on: 'selected', kind: 'text', at: [[F.viewer, '<WorldAction title="View Place"'], [F.kit, 'actionText: { ...voice.button, color: color.ink }']] });
+add({ id: 'viewer.verifiedIcon.photoFloor', fg: color.onInk, on: 'viewerOverlayPhoto', kind: 'ui', at: [[F.viewer, '<BadgeCheck size={18} color={color.onInk}'], VIEWER_OVERLAY] });
+add({ id: 'viewer.caption.photoFloor', fg: color.onInk, on: 'viewerCaptionPhoto', kind: 'text', at: [[F.viewer, 'captionText: { color: color.onInk, fontSize: 17'], [F.viewer, /captionBox: \{[^}]*backgroundColor: 'rgba\(17,17,15,0\.74\)'/]] });
+const PLAY_BADGE: Needle = [F.viewer, /playBadge: \{[^}]*backgroundColor: 'rgba\(17,17,15,0\.62\)'/];
+add({ id: 'viewer.retryLabel.photoFloor', fg: color.onInk, on: 'viewerPlayBadgePhoto', kind: 'text', at: [[F.viewer, 'controlLabel: { ...voice.button, color: color.onInk }'], PLAY_BADGE] });
+add({ id: 'viewer.playIcons.photoFloor', fg: color.onInk, on: 'viewerPlayBadgePhoto', kind: 'ui', at: [[F.viewer, '<Play size={30} color={color.onInk}'], [F.viewer, '<RotateCcw size={20} color={color.onInk}'], PLAY_BADGE] });
+add({ id: 'viewer.controlIcons.photoFloor', fg: color.onInk, on: 'viewerControlPhoto', kind: 'ui', at: [[F.viewer, '<Rewind size={20} color={color.onInk}'], [F.viewer, "backgroundColor: 'rgba(17,17,15,0.7)'"]] });
+const BUFFERING: Needle = [F.viewer, /bufferingLabel: \{ color: color\.onInkMute,[^}]*backgroundColor: 'rgba\(17,17,15,0\.74\)'/];
+add({ id: 'viewer.buffering.fallback', fg: color.onInkMute, on: 'viewerBufferingFallback', kind: 'text', at: [BUFFERING, VIEWER_FALLBACK] });
+add({ id: 'viewer.buffering.photoFloor', fg: color.onInkMute, on: 'viewerBufferingPhoto', kind: 'text', at: [BUFFERING] });
+add({ id: 'viewer.progressFill.photoFloor', fg: color.signal, on: 'viewerProgressTrackPhoto', kind: 'ui', at: [[F.viewer, "backgroundColor: 'rgba(17,17,15,0.80)'"], [F.viewer, 'backgroundColor: color.signal }']] }); // FIXED by lane K (census-media §31): was 1.00 on a 0.26 light track
 
-// ─ MediaContextSheet — "What this is part of", opened from the viewer ─
+// ─ MediaContextSheet — "What this is part of" ─
 const CONTEXT_SHEET: Needle = [F.contextSheet, "backgroundColor: '#161614',"];
-add({ id: 'context.title', fg: color.onInk, on: 'contextSheet', kind: 'text', at: [CONTEXT_SHEET, [F.contextSheet, 'title: { color: color.onInk, fontSize: 17']] });
-add({ id: 'context.edgeKind', fg: color.onInkMute, on: 'contextSheet', kind: 'text', at: [[F.contextSheet, 'edgeKind: { width: 104, color: color.onInkMute, fontSize: 12']] });
-add({ id: 'context.edgeLabel', fg: color.onInk, on: 'contextSheet', kind: 'text', at: [[F.contextSheet, 'edgeLabel: { flex: 1, color: color.onInk, fontSize: 15']] });
-add({ id: 'context.unreadable', fg: color.warn, on: 'contextSheet', kind: 'text', at: [[F.contextSheet, 'note: { color: color.warn, fontSize: 12']] });
-add({ id: 'context.whereTaken', fg: color.onInk, on: 'contextSheetButton', kind: 'text', at: [[F.contextSheet, "backgroundColor: 'rgba(250,249,246,0.1)',"], [F.contextSheet, 'whereText: { color: color.onInk, fontSize: 13']] });
-add({ id: 'context.footer', fg: color.faint, on: 'contextSheet', kind: 'text', at: [[F.contextSheet, 'footer: { color: color.faint, fontSize: 11']] });
-add({ id: 'context.edgeChevron', fg: color.faint, on: 'contextSheet', kind: 'ui', at: [[F.contextSheet, '<ChevronRight size={16} color={color.faint}']] });
-add({ id: 'context.close', fg: color.onInk, on: 'contextSheet', kind: 'ui', at: [[F.contextSheet, '<X size={20} color={color.onInk}']] });
+add({ id: 'context.title', fg: color.onInk, on: 'contextSheet', kind: 'text', at: [CONTEXT_SHEET, [F.contextSheet, 'title: { ...voice.section, color: color.onInk']] });
+add({ id: 'context.edgeKind', fg: color.onInkMute, on: 'contextSheet', kind: 'text', at: [[F.contextSheet, 'edgeKind: { color: color.onInkMute, fontSize: 14']] });
+add({ id: 'context.edgeLabel', fg: color.onInk, on: 'contextSheet', kind: 'text', at: [[F.contextSheet, 'edgeLabel: { ...voice.card, color: color.onInk }']] });
+add({ id: 'context.unreadable', fg: color.warn, on: 'contextSheet', kind: 'text', at: [[F.contextSheet, 'note: { color: color.warn, fontSize: 15']] });
+add({ id: 'context.whereTaken', fg: color.ink, on: 'selected', kind: 'text', at: [[F.contextSheet, '<WorldAction title="Where was this taken?"'], [F.kit, 'actionText: { ...voice.button, color: color.ink }']] });
+add({ id: 'context.footer', fg: color.faint, on: 'contextSheet', kind: 'text', at: [[F.contextSheet, 'footer: { color: color.faint, fontSize: 14']] });
+add({ id: 'context.edgeChevron', fg: color.faint, on: 'contextSheet', kind: 'ui', at: [[F.contextSheet, '<ChevronRight size={22} color={color.faint}']] });
+add({ id: 'context.close', fg: color.onInk, on: 'contextSheetButton', kind: 'ui', at: [[F.contextSheet, '<RoundIcon icon={X}']] });
 
 // ─ MediaActionRail — the media viewer's action sheet, on paper — and its panels ─
 const RAIL_SHEET: Needle = [F.actionRail, 'backgroundColor: color.paper,'];
-add({ id: 'rail.title', fg: color.ink, on: 'paper', kind: 'text', at: [RAIL_SHEET, [F.actionRail, /title: \{\s*\.\.\.t\.heading,\s*color: color\.ink,/]] });
-add({ id: 'rail.notice', fg: color.mute, on: 'paper', kind: 'text', at: [RAIL_SHEET, [F.actionRail, /notice: \{[^}]*color: color\.mute,/]] });
-add({ id: 'rail.empty', fg: color.mute, on: 'paper', kind: 'text', at: [RAIL_SHEET, [F.actionRail, /empty: \{\s*\.\.\.t\.body,\s*color: color\.mute,/]] });
-add({ id: 'rail.rowLabel', fg: color.ink, on: 'paper', kind: 'text', at: [RAIL_SHEET, [F.actionRail, /rowLabel: \{\s*\.\.\.t\.body,\s*color: color\.ink,/]] });
-add({ id: 'rail.rowLabel.active', fg: '#C43B23', on: 'paperSignalTint', kind: 'text', at: [[F.actionRail, /rowLabelActive: \{\s*color: ACTIVE_ON_PAPER,/], [F.actionRail, "const ACTIVE_ON_PAPER = '#C43B23';"], [F.actionRail, "backgroundColor: 'rgba(255,77,46,0.08)'"]] }); // FIXED by lane K (census-media §31): was `signal`, 2.85:1
+const ON_PAPER: Needle = [F.actionRail, "const ACTIVE_ON_PAPER = '#C43B23';"], ACTIVE_ROW: Needle = [F.actionRail, "backgroundColor: 'rgba(255,77,46,0.08)'"];
+add({ id: 'rail.title', fg: color.ink, on: 'paper', kind: 'text', at: [RAIL_SHEET, [F.actionRail, 'title: { ...voice.section, color: color.ink']] });
+add({ id: 'rail.notice', fg: color.mute, on: 'paper', kind: 'text', at: [RAIL_SHEET, [F.actionRail, 'notice: { ...t.body, color: color.mute, fontSize: 16']] });
+add({ id: 'rail.empty', fg: color.mute, on: 'paper', kind: 'text', at: [RAIL_SHEET, [F.actionRail, 'empty: { ...t.body, color: color.mute, fontSize: 17']] });
+add({ id: 'rail.retry', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.actionRail, 'retryText: { ...voice.button, color: color.onInk }'], [F.actionRail, /retry: \{[^}]*backgroundColor: color\.ink/]] });
+add({ id: 'rail.rowLabel', fg: color.ink, on: 'paper', kind: 'text', at: [RAIL_SHEET, [F.actionRail, 'rowLabel: { ...t.body, color: color.ink, fontSize: 19']] });
+add({ id: 'rail.rowLabel.active', fg: '#C43B23', on: 'paperSignalTint', kind: 'text', at: [[F.actionRail, 'rowLabelActive: { color: ACTIVE_ON_PAPER }'], ON_PAPER, ACTIVE_ROW] }); // FIXED by lane K (census-media §31): was `signal`, 2.85:1
 add({ id: 'rail.rowIcon', fg: color.ink, on: 'paper', kind: 'ui', at: [[F.actionRail, 'color={active ? ACTIVE_ON_PAPER : color.ink}']] });
-add({ id: 'rail.rowIcon.active', fg: '#C43B23', on: 'paperSignalTint', kind: 'ui', at: [[F.actionRail, 'color={active ? ACTIVE_ON_PAPER : color.ink}'], [F.actionRail, "fill={active ? ACTIVE_ON_PAPER : 'transparent'}"], [F.actionRail, "const ACTIVE_ON_PAPER = '#C43B23';"], [F.actionRail, "backgroundColor: 'rgba(255,77,46,0.08)'"]] }); // FIXED by lane K (census-media §31): was `signal`, 2.85:1
-add({ id: 'rail.headerIcon', fg: color.deep, on: 'paper', kind: 'ui', at: [[F.actionRail, '<Compass size={iconToken.s20} color={color.deep}']] });
-add({ id: 'rail.closeIcon', fg: color.mute, on: 'paper', kind: 'ui', at: [[F.actionRail, '<X size={iconToken.s20} color={color.mute}']] });
+add({ id: 'rail.rowIcon.active', fg: '#C43B23', on: 'paperSignalTint', kind: 'ui', at: [[F.actionRail, 'color={active ? ACTIVE_ON_PAPER : color.ink}'], [F.actionRail, "fill={active ? ACTIVE_ON_PAPER : 'transparent'}"], [F.actionRail, '<Check size={iconToken.s22} color={ACTIVE_ON_PAPER}'], ON_PAPER, ACTIVE_ROW] }); // FIXED by lane K (census-media §31): was `signal`, 2.85:1
+add({ id: 'rail.closeIcon', fg: color.ink, on: 'paper', kind: 'ui', at: [[F.actionRail, '<X size={iconToken.s22} color={color.ink}']] });
 add({ id: 'rail.spinner', fg: color.mute, on: 'paper', kind: 'ui', at: [[F.actionRail, '<ActivityIndicator size="small" color={color.mute} />']] });
-add({ id: 'rail.chevron', fg: color.haze, on: 'paper', kind: 'decor', at: [[F.actionRail, '<ChevronRight size={iconToken.s18} color={color.haze}']] });
-add({ id: 'panels.backLabel', fg: color.mute, on: 'paper', kind: 'text', at: [RAIL_SHEET, [F.actionPanels, 'backLabel: { ...t.body, color: color.mute']] });
-add({ id: 'panels.backIcon', fg: color.mute, on: 'paper', kind: 'ui', at: [[F.actionPanels, '<ChevronLeft size={iconToken.s18} color={color.mute}']] });
-add({ id: 'panels.stopTime', fg: color.mute, on: 'paper', kind: 'text', at: [[F.actionPanels, 'stopTime: { ...t.body, color: color.mute']] });
+add({ id: 'panels.backLabel', fg: color.ink, on: 'paper', kind: 'text', at: [RAIL_SHEET, [F.actionPanels, 'backLabel: { ...voice.card, color: color.ink']] });
+add({ id: 'panels.backIcon', fg: color.ink, on: 'paper', kind: 'ui', at: [[F.actionPanels, '<ChevronLeft size={iconToken.s24} color={color.ink}']] });
+add({ id: 'panels.stopTime', fg: color.ink, on: 'paper', kind: 'text', at: [[F.actionPanels, 'stopTime: { ...displayText(22), color: color.ink']] });
 add({ id: 'panels.stopTitle', fg: color.ink, on: 'paper', kind: 'text', at: [[F.actionPanels, 'stopTitle: { ...t.body, color: color.ink']] });
-add({ id: 'panels.section', fg: color.ink, on: 'paper', kind: 'text', at: [[F.actionPanels, "section: { ...t.body, color: color.ink, fontWeight: '700'"]] });
-add({ id: 'panels.caption', fg: color.mute, on: 'paper', kind: 'text', at: [[F.actionPanels, 'caption: { ...t.body, color: color.mute, fontSize: 13']] });
+add({ id: 'panels.section', fg: color.ink, on: 'paper', kind: 'text', at: [[F.actionPanels, 'section: { ...voice.card, color: color.ink']] });
+add({ id: 'panels.caption', fg: color.mute, on: 'paper', kind: 'text', at: [[F.actionPanels, 'caption: { ...t.body, color: color.mute, fontSize: 15']] });
 add({ id: 'panels.rowLabel', fg: color.ink, on: 'paper', kind: 'text', at: [[F.actionPanels, 'rowLabel: { ...t.body, color: color.ink']] });
-add({ id: 'panels.inputText', fg: color.ink, on: 'paper', kind: 'text', at: [[F.actionPanels, /input: \{\s*\.\.\.t\.body, lineHeight: undefined, minHeight: 44,\s*color: color\.ink,/]] });
-add({ id: 'panels.inputPlaceholder', fg: color.mute, on: 'paper', kind: 'text', at: [[F.actionPanels, 'placeholderTextColor={color.mute}']] });
-// The border is not the field's only cue: its placeholder (5.27:1) and the panel's "Invite people" heading identify it.
-add({ id: 'panels.inputBoundary', fg: color.haze, on: 'paper', kind: 'decor', at: [[F.actionPanels, /input: \{[^}]*borderColor: color\.haze,/]] });
-add({ id: 'panels.invitedCheck', fg: color.signal, on: 'paper', kind: 'ui', at: [[F.actionPanels, '<Check size={iconToken.s18} color={color.signal}']] });
+add({ id: 'panels.act', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.actionPanels, 'actText: { ...voice.button, color: color.onInk }'], [F.actionPanels, /act: \{[^}]*backgroundColor: color\.ink/]] });
+const PANEL_FIELD: Needle = [F.actionPanels, /input: \{ \.\.\.t\.body, lineHeight: undefined, minHeight: 58, color: color\.ink,[^}]*backgroundColor: brand\.soft/];
+add({ id: 'panels.inputText', fg: color.ink, on: 'brandSoft', kind: 'text', at: [PANEL_FIELD] });
+add({ id: 'panels.inputPlaceholder', fg: color.mute, on: 'brandSoft', kind: 'text', at: [PANEL_FIELD, [F.actionPanels, 'placeholderTextColor={color.mute}']] });
+add({ id: 'panels.invitedCheck', fg: color.ink, on: 'paper', kind: 'ui', at: [[F.actionPanels, '<Check size={iconToken.s24} color={color.ink}']] });
 
 // ─ WhyThisSheet — rendered by the shell itself ─
-add({ id: 'whyThis.title', fg: color.ink, on: 'paper', kind: 'text', at: [[F.shell, '<WhyThisSheet'], [F.whyThis, 'backgroundColor: color.paper,'], [F.whyThis, /title: \{\s*\.\.\.t\.heading,\s*color: color\.ink,/]] });
-add({ id: 'whyThis.body', fg: color.ink, on: 'paper', kind: 'text', at: [[F.whyThis, /body: \{\s*\.\.\.t\.body,\s*color: color\.ink,/]] });
-add({ id: 'whyThis.footnote', fg: color.mute, on: 'paper', kind: 'text', at: [[F.whyThis, /footnote: \{\s*\.\.\.t\.small,\s*color: color\.mute,/]] });
-add({ id: 'whyThis.icons', fg: color.mute, on: 'paper', kind: 'ui', at: [[F.whyThis, '<X size={20} color={color.mute}']] });
+const WHY_KIT = 'src/components/ui/SheetParts.tsx', WHY_SHEET: Needle[] = [[F.shell, '<WhyThisSheet'], [F.whyThis, '<View style={[sheetLook.page, sheetLook.pageAtFoot, s.sheet]}>'], [WHY_KIT, /page: \{[^}]*backgroundColor: brand\.paper,/]], WHY_HEAD: Needle = [F.whyThis, '<SheetHeader title="Why am I seeing this?" onClose={onClose} />']; // the page and the header of the sheet kit
+add({ id: 'whyThis.title', fg: brand.ink, on: 'paper', kind: 'text', at: [...WHY_SHEET, WHY_HEAD, [WHY_KIT, 'title: { ...voice.section, color: brand.ink },']] }); add({ id: 'whyThis.body', fg: brand.ink, on: 'paper', kind: 'text', at: [...WHY_SHEET, [F.whyThis, /why: \{[^}]*color: brand\.ink \}/]] });
+add({ id: 'whyThis.footnote', fg: brand.secondary, on: 'paper', kind: 'text', at: [...WHY_SHEET, [F.whyThis, /footnote: \{[^}]*color: brand\.secondary \}/]] });
+add({ id: 'whyThis.icons', fg: brand.ink, on: 'brandSoft', kind: 'ui', at: [WHY_HEAD, [WHY_KIT, /round: \{[^}]*backgroundColor: brand\.soft,/], [WHY_KIT, '<X size={21} color={brand.ink} strokeWidth={2.3} />']] });
 
-// ─ RequestAViewPrompt — a features/media component on the light place page (outside the shell) ─
-const RAV_CARD: Needle = [F.requestView, 'backgroundColor: color.paperRaised,'];
-add({ id: 'requestView.freshness', fg: color.mute, on: 'paperRaised', kind: 'text', at: [RAV_CARD, [F.requestView, 'freshness: { ...t.small, color: color.mute']] });
-add({ id: 'requestView.prompt', fg: color.ink, on: 'paperRaised', kind: 'text', at: [RAV_CARD, [F.requestView, 'prompt: { ...t.bodyStrong, color: color.ink }']] });
-add({ id: 'requestView.chip', fg: color.deep, on: 'paper', kind: 'text', at: [[F.requestView, 'chipText: { ...t.small, color: color.deep'], [F.requestView, 'backgroundColor: color.paper,']] });
-add({ id: 'requestView.resultOk', fg: color.success, on: 'paperRaised', kind: 'text', at: [RAV_CARD, [F.requestView, 'resultOk: { ...t.small, color: color.success }']] });
-add({ id: 'requestView.resultMuted', fg: color.mute, on: 'paperRaised', kind: 'text', at: [RAV_CARD, [F.requestView, 'resultMuted: { ...t.small, color: color.mute }']] });
-add({ id: 'requestView.eyeIcon', fg: color.deep, on: 'paperRaised', kind: 'ui', at: [[F.requestView, "<Eye size={16} color={tone === 'ink' ? color.onInkMute : color.deep}"]] });
-// Integration (census-media §28.6): lane G (§26) gave the prompt an 'ink' tone for
-// the Media World shell's dark surface, and "Mixed reports" lines on the zone
-// surfaces. Measured here like every other pair: the same rules, no relief.
-const RAV_INK_CARD: Needle = [F.requestView, /ink = StyleSheet\.create\(\{\s*card: \{\s*backgroundColor: color\.ink,/];
-add({ id: 'requestView.ink.freshness', fg: color.onInkMute, on: 'ink', kind: 'text', at: [RAV_INK_CARD, [F.requestView, 'freshness: { ...t.small, color: color.onInkMute, flexShrink: 1 }']] });
-add({ id: 'requestView.ink.prompt', fg: color.onInk, on: 'ink', kind: 'text', at: [RAV_INK_CARD, [F.requestView, 'prompt: { ...t.bodyStrong, color: color.onInk }']] });
-add({ id: 'requestView.ink.chip', fg: color.onInk, on: 'ink', kind: 'text', at: [RAV_INK_CARD, [F.requestView, "chipText: { ...t.small, color: color.onInk, fontWeight: '700' }"]] });
-add({ id: 'requestView.ink.resultOk', fg: color.onInk, on: 'ink', kind: 'text', at: [RAV_INK_CARD, [F.requestView, 'resultOk: { ...t.small, color: color.onInk },']] });
-add({ id: 'requestView.ink.resultMuted', fg: color.onInkMute, on: 'ink', kind: 'text', at: [RAV_INK_CARD, [F.requestView, 'resultMuted: { ...t.small, color: color.onInkMute }']] });
-add({ id: 'requestView.ink.eyeIcon', fg: color.onInkMute, on: 'ink', kind: 'ui', at: [[F.requestView, "<Eye size={16} color={tone === 'ink' ? color.onInkMute : color.deep}"]] });
-add({ id: 'changing.uncertainty', fg: color.warn, on: 'card', kind: 'text', at: [CARD(F.changing), [F.changing, 'uncertainty: { ...typography.label, color: color.warn }']] });
-add({ id: 'pulse.uncertainty', fg: color.warn, on: 'card', kind: 'text', at: [CARD(F.pulse), [F.pulse, 'uncertainty: { ...typography.label, color: color.warn, marginTop: -space.xs']] });
-add({ id: 'places.zoneUncertainty', fg: color.warn, on: 'card', kind: 'text', at: [CARD(F.places), [F.places, 'zoneUncertainty: { ...typography.label, color: color.warn, marginTop: space.xs }']] });
+// ─ RequestAViewPrompt — a soft block on the light place page, and without a box on the dark ground of the shell ─
+const RAV_CARD: Needle = [F.requestView, 'card: { backgroundColor: brand.soft, borderRadius: corner.card'];
+const RAV_INK_GROUND: Needle = [F.places, '<RequestAViewPrompt'];
+add({ id: 'requestView.freshness', fg: brand.ink, on: 'brandSoft', kind: 'text', at: [RAV_CARD, [F.requestView, 'freshness: { ...words.freshness, color: brand.ink }']] });
+add({ id: 'requestView.title', fg: brand.ink, on: 'brandSoft', kind: 'text', at: [RAV_CARD, [F.requestView, 'title: { ...words.title, color: brand.ink }']] });
+add({ id: 'requestView.prompt', fg: brand.secondary, on: 'brandSoft', kind: 'text', at: [RAV_CARD, [F.requestView, 'prompt: { ...words.prompt, color: brand.secondary }']] });
+add({ id: 'requestView.chip', fg: brand.ink, on: 'paper', kind: 'text', at: [[F.requestView, 'chipText: { ...words.chipText, color: brand.ink }'], [F.requestView, 'chip: { ...words.chip, backgroundColor: brand.paper }']] });
+add({ id: 'requestView.chipFirst', fg: brand.paper, on: 'ink', kind: 'text', at: [[F.requestView, 'chipFirstText: { color: brand.paper }'], [F.requestView, 'chipFirst: { backgroundColor: brand.ink }']] });
+add({ id: 'requestView.resultOk', fg: brand.ink, on: 'brandSoft', kind: 'text', at: [RAV_CARD, [F.requestView, "resultOk: { ...words.prompt, fontWeight: '700', color: brand.ink }"]] });
+add({ id: 'requestView.resultMuted', fg: brand.secondary, on: 'brandSoft', kind: 'text', at: [RAV_CARD, [F.requestView, 'resultMuted: { ...words.prompt, color: brand.secondary }']] });
+const RAV_EYE: Needle = [F.requestView, "<Eye size={20} color={tone === 'ink' ? color.onInk : brand.ink}"];
+add({ id: 'requestView.eyeIcon', fg: brand.ink, on: 'brandSoft', kind: 'ui', at: [RAV_CARD, RAV_EYE] });
+add({ id: 'requestView.ink.freshness', fg: color.onInk, on: 'ink', kind: 'text', at: [RAV_INK_GROUND, [F.requestView, 'freshness: { ...words.freshness, color: color.onInk }']] });
+add({ id: 'requestView.ink.title', fg: color.onInk, on: 'ink', kind: 'text', at: [RAV_INK_GROUND, [F.requestView, 'title: { ...words.title, color: color.onInk }']] });
+add({ id: 'requestView.ink.prompt', fg: color.onInkMute, on: 'ink', kind: 'text', at: [RAV_INK_GROUND, [F.requestView, 'prompt: { ...words.prompt, color: color.onInkMute }']] });
+add({ id: 'requestView.ink.chip', fg: color.onInk, on: 'pill10', kind: 'text', at: [[F.requestView, 'chipText: { ...words.chipText, color: color.onInk }'], [F.requestView, "chip: { ...words.chip, backgroundColor: 'rgba(250,249,246,0.10)' }"]] });
+add({ id: 'requestView.ink.chipFirst', fg: brand.ink, on: 'selected', kind: 'text', at: [[F.requestView, 'chipFirstText: { color: brand.ink }'], [F.requestView, 'chipFirst: { backgroundColor: color.onInk }']] });
+add({ id: 'requestView.ink.resultOk', fg: color.onInk, on: 'ink', kind: 'text', at: [RAV_INK_GROUND, [F.requestView, "resultOk: { ...words.prompt, fontWeight: '700', color: color.onInk }"]] });
+add({ id: 'requestView.ink.resultMuted', fg: color.onInkMute, on: 'ink', kind: 'text', at: [RAV_INK_GROUND, [F.requestView, 'resultMuted: { ...words.prompt, color: color.onInkMute }']] });
+add({ id: 'requestView.ink.eyeIcon', fg: color.onInk, on: 'ink', kind: 'ui', at: [RAV_INK_GROUND, RAV_EYE] });
 
 // ── Measurement ──────────────────────────────────────────────────────────────
 
@@ -967,7 +1029,7 @@ test('print the measured table when MEDIA_CONTRAST_TABLE=1', () => {
 const FT = {
   watchOverlay: 'src/components/media/WatchItemOverlay.tsx',
   videoCell: 'src/components/media/WatchVideoCell.tsx',
-  feedList: 'src/components/media/WatchFeedList.tsx',
+  feedList: 'src/components/media/WatchFeedList.tsx', timedCaption: 'src/components/media/TimedCaptionOverlay.tsx', watchControls: 'src/components/media/WatchVideoControls.tsx',
   watchFeed: 'src/components/media/WatchFeed.tsx',
   modeSelector: 'src/components/media/MediaModeSelector.tsx',
   gemsOverlay: 'src/components/media/GemsItemOverlay.tsx',
@@ -978,12 +1040,13 @@ const FT = {
   masonry: 'src/components/media/MasonryGrid.tsx',
   gridFeed: 'src/components/media/GridFeed.tsx',
   locationStamp: 'src/components/media/VerifiedLocationStamp.tsx',
+  wordsShade: 'src/components/media/WordsShade.tsx', railGlass: 'src/components/media/railGlass.ts', placeTitle: 'src/components/media/PlaceTitle.tsx', roamExtra: 'src/components/media/RoamExtraTile.tsx', roamNow: 'src/components/media/RoamNowLine.tsx',
   radial: 'src/components/media/WatchRadialMenu.tsx',
   burst: 'src/components/media/StampItBurst.tsx',
   moreMenu: 'src/components/media/MediaMoreMenu.tsx',
   quickCreate: 'src/components/media/MediaQuickCreateSheet.tsx',
   routeIt: 'src/components/media/RouteItPlaceSheet.tsx',
-  addGem: 'src/components/media/AddGemForm.tsx', creationAssist: 'src/platform/input-assistance/creation/CreationAssist.tsx', correctionBanner: 'src/platform/input-assistance/components/CorrectionBanner.tsx', entityRow: 'src/platform/input-assistance/components/EntitySuggestionRow.tsx', // §31.13 (pass 4): CreationAssist, inline in the add-gem sheet
+  addGem: 'src/components/media/AddGemForm.tsx', creationAssist: 'src/platform/input-assistance/creation/CreationAssist.tsx', correctionBanner: 'src/platform/input-assistance/components/CorrectionBanner.tsx', entityRow: 'src/platform/input-assistance/components/EntitySuggestionRow.tsx', rowLook: 'src/platform/input-assistance/components/rowLook.ts', entityIcon: 'src/platform/input-assistance/components/entityIcon.tsx', // §31.13 (pass 4): CreationAssist, inline in the add-gem sheet
   addGemRoute: 'app/media/add-gem.tsx',
   tab: 'app/(tabs)/media.tsx', mediaViewer: 'app/media-viewer/[id].tsx', // the Grid's full-screen viewer (§31.13)
   // Shared components the Media surfaces render — read here; §31.13 adds an optional prop to StampButton, AppHeader and EmptyState.
@@ -994,75 +1057,61 @@ const FT = {
   stampButton: 'src/components/stamps/StampButton.tsx',
   gemStateBadge: 'src/components/gems/GemStateBadge.tsx',
   appHeader: 'src/components/ui/AppHeader.tsx',
-  emptyState: 'src/components/ui/EmptyState.tsx', cachedImage: 'src/components/CachedImage.tsx', mediaFallback: 'src/components/ui/DisplayMediaImage.tsx', avatar: 'src/components/ui/Avatar.tsx', gemContribute: 'src/components/gems/GemContributeSection.tsx', // §31.13
+  roamMessage: 'src/components/media/RoamMessage.tsx', roamPage: 'src/components/media/RoamPage.tsx', postcardFan: 'src/components/media/PostcardFan.tsx', roundButton: 'src/components/auth/RoundButton.tsx', cachedImage: 'src/components/CachedImage.tsx', mediaFallback: 'src/components/ui/DisplayMediaImage.tsx', avatar: 'src/components/ui/Avatar.tsx', gemContribute: 'src/components/gems/GemContributeSection.tsx', formPage: 'src/components/place/FormPage.tsx', photoPage: 'src/components/place/PhotoPage.tsx', formKit: 'src/components/ui/formKit.tsx', // §31.13
 } as const;
 
 /** The shared files a pinned pair may name as its blocker. */
-const SHARED_BLOCKERS: readonly string[] = [FT.stampButton, FT.stampIcon, FT.appHeader, FT.emptyState];
+const SHARED_BLOCKERS: readonly string[] = [FT.stampButton, FT.stampIcon, FT.appHeader];
 
 const W_ = (alpha: string) => `rgba(255,255,255,${alpha})`;
+/** The first colour of WORDS_ON_CITY (components/media/RouteItPlaceSheet.tsx). */
+const ROUTE_WORDS_TOP = 'rgba(20,20,22,0.65)';
 const S_TAIL = {
   // World shell.
   tileEdgePhoto: [PHOTO, 'rgba(17,17,15,0.80)'],
   tileEdgeFallback: ['#22221E', 'rgba(17,17,15,0.80)'],
-  coverCountPhoto: [PHOTO, 'rgba(17,17,15,0.92)'],
-  coverCountMap: [MAP, 'rgba(17,17,15,0.92)'],
-  // Watch: the overlay's two column backings, its create button, the cell, the list, the feed toggle.
-  watchLeftPhoto: [PHOTO, 'rgba(17,17,15,0.71)'],
-  watchLeftChip: [PHOTO, 'rgba(17,17,15,0.71)', W_('0.12')],
-  watchLeftFollowActive: [PHOTO, 'rgba(17,17,15,0.71)', W_('0.08')],
-  watchLeftFeatured: [PHOTO, 'rgba(17,17,15,0.71)', 'rgba(212, 160, 23, 0.22)'],
-  locationStampPhoto: [PHOTO, 'rgba(17,17,15,0.66)'],
-  watchRailPhoto: [PHOTO, 'rgba(17,17,15,0.80)'],
-  watchCreatePhoto: [PHOTO, 'rgba(17,17,15,0.58)'],
-  videoFailurePhoto: [PHOTO, 'rgba(17,17,15,0.71)'],
-  videoFailureFallback: [color.ink, 'rgba(17,17,15,0.71)'],
+  coverCountPhoto: [PHOTO, 'rgba(20,20,22,0.92)'],
+  coverCountMap: [MAP, 'rgba(20,20,22,0.92)'],
+  // Watch: the shade behind the words, the glass of the rail, the create button, the cell, the list, the feed toggle.
+  watchWordsPhoto: [PHOTO, 'rgba(20,20,22,0.74)'],
+  watchWordsChip: [PHOTO, 'rgba(20,20,22,0.74)', W_('0.12')],
+  watchWordsFeatured: [PHOTO, 'rgba(20,20,22,0.74)', 'rgba(212, 160, 23, 0.22)'],
+  locationStampPhoto: [PHOTO, 'rgba(20,20,22,0.76)'],
+  railGlassPhoto: [PHOTO, 'rgba(20,20,22,0.62)'],
+  railGlassOnPhoto: [PHOTO, 'rgba(20,20,22,0.82)'],
+  watchCreatePhoto: [PHOTO, 'rgba(20,20,22,0.62)'],
+  videoFailurePhoto: [PHOTO, 'rgba(20,20,22,0.71)'],
+  videoFailureFallback: [color.ink, 'rgba(20,20,22,0.71)'],
   videoSpinnerPhoto: [PHOTO, 'rgba(17,17,15,0.52)'],
   feedTrackPhoto: [PHOTO, 'rgba(17,17,15,0.80)'],
   feedPausePhoto: [PHOTO, 'rgba(17,17,15,0.57)'],
-  feedMutePhoto: [PHOTO, 'rgba(17,17,15,0.55)'],
+  feedMutePhoto: [PHOTO, 'rgba(20,20,22,0.62)'], timedCaptionPhoto: [PHOTO, 'rgba(20,20,22,0.88)'],
   feedHintPhoto: [PHOTO, 'rgba(0,0,0,0.59)'],
-  feedTogglePhoto: [PHOTO, 'rgba(17,17,15,0.71)'],
-  feedToggleEmpty: [color.ink, 'rgba(17,17,15,0.71)'],
-  modeRowPhoto: [PHOTO, 'rgba(0,0,0,0.66)'],
+  feedTogglePhoto: [PHOTO, 'rgba(20,20,22,0.82)'],
+  feedToggleEmpty: [color.ink, 'rgba(20,20,22,0.82)'],
+  modeRowPhoto: [PHOTO, 'rgba(20,20,22,0.82)'],
   // Gems.
-  gemsBottomPhoto: [PHOTO, 'rgba(0,0,0,0.81)'],
-  gemsTypeBadge: [PHOTO, 'rgba(0,0,0,0.81)', W_('0.18')],
-  gemsChip: [PHOTO, 'rgba(0,0,0,0.81)', 'rgba(0,0,0,0.30)'],
-  gemsQuickActions: [PHOTO, 'rgba(0,0,0,0.81)', W_('0.12')],
-  gemStateConfirmed: [PHOTO, 'rgba(0,0,0,0.81)', 'rgba(46,125,91,0.20)'],
-  gemStateHidden: [PHOTO, 'rgba(0,0,0,0.81)', 'rgba(10,61,74,0.42)'],
-  gemStateCalm: [PHOTO, 'rgba(0,0,0,0.81)', 'rgba(76,139,245,0.16)'],
-  gemStateAware: [PHOTO, 'rgba(0,0,0,0.81)', 'rgba(200,133,26,0.16)'],
-  gemStateCaution: [PHOTO, 'rgba(0,0,0,0.81)', 'rgba(200,133,26,0.20)'],
-  gemStateProtective: [PHOTO, 'rgba(0,0,0,0.81)', 'rgba(230,120,80,0.18)'],
-  gemsRailPhoto: [PHOTO, 'rgba(0,0,0,0.89)'],
+  gemsWordsPhoto: [PHOTO, 'rgba(20,20,22,0.88)'],
+  gemsQuickActions: [PHOTO, 'rgba(20,20,22,0.88)', W_('0.12')],
   gemsBannerPhoto: [PHOTO, 'rgba(0,0,0,0.83)'],
-  gemsFilterPhoto: [PHOTO, 'rgba(17,17,15,0.81)'],
-  gemsFilterArea: [PHOTO, 'rgba(17,17,15,0.81)', W_('0.12')],
-  gemsFilterCat: [PHOTO, 'rgba(17,17,15,0.81)', W_('0.10')],
+  gemsFilterChip: [PHOTO, 'rgba(20,20,22,0.82)'],
   signalFill: [color.signal],
   // Grid.
-  gridScrimPhoto: [PHOTO, 'rgba(0,0,0,0.55)'],
-  gridScrimFallback: [color.haze, 'rgba(0,0,0,0.55)'],
+  gridLinePhoto: [PHOTO, 'rgba(20,20,22,0.64)'],
+  gridLineFallback: [color.haze, 'rgba(20,20,22,0.64)'],
+  gridDurationPhoto: [PHOTO, 'rgba(20,20,22,0.62)'],
+  gemArchPhoto: [PHOTO, 'rgba(20,20,22,0.76)'],
   gridProcessingPhoto: [PHOTO, 'rgba(17,17,15,0.65)'],
   gridStampPhoto: [PHOTO, 'rgba(17,17,15,0.80)'], // §31.13: was 0.95, for the idle `mute` icon
   // Sheets and forms, and the tab's own buttons.
-  errorTint: ['#FEF2F2'],
-  gemGreen: ['#0C875E'],
-  vermilionOnPaper: ['#C43B23'],
-  quickCreateHighlight: [color.paper, 'rgba(16,185,129,0.0314)'],
-  routeItMapThumb: ['#D6E8F0'],
-  radialPurple: ['#8558EC'],
-  radialSignal: ['#D64127'],
-  radialSky: ['#0B7DB1'],
-  radialGreen: ['#0C875E'],
-  addGemBadgePhoto: [PHOTO, 'rgba(17,17,15,0.65)'], mediaFallbackGround: [color.mute], gemContributeCard: ['#13213A'], gemContributeDoneGreen: ['#13213A', 'rgba(111,211,154,0.1333)'], gemContributeDoneBlue: ['#13213A', 'rgba(157,184,232,0.1333)'], gemContributeDoneAmber: ['#13213A', 'rgba(232,178,77,0.1333)'], // §31.13
+  brandTint: [brand.tint], dangerGround: ['#FCEEED'],
+  blankOnInk: [brand.inkLine],
+  routeItPhoto: [PHOTO, 'rgba(20,20,22,0.6)'], routeItWords: [PHOTO, 'rgba(20,20,22,0.6)', ROUTE_WORDS_TOP],
+  mediaFallbackGround: [color.mute], brandInk: [brand.ink], brandInkLine: [brand.inkLine], // §31.13
   worldPillPhoto: [PHOTO, 'rgba(17,17,15,0.58)'],
-  mvTopButtonPhoto: [PHOTO, 'rgba(17,17,15,0.55)'], mvLeftPhoto: [PHOTO, 'rgba(17,17,15,0.71)'], mvLeftChip: [PHOTO, 'rgba(17,17,15,0.71)', W_('0.12')], mvRightPhoto: [PHOTO, 'rgba(17,17,15,0.80)'], mvSpinnerPhoto: [PHOTO, 'rgba(17,17,15,0.47)'], mvDotsPhoto: [PHOTO, 'rgba(17,17,15,0.87)'], mvCloseOnInk: [color.ink, 'rgba(17,17,15,0.6)'], // §31.13: the Grid's full-screen viewer. Then shared components on a photograph.
-  appHeaderOverlayPhoto: [PHOTO, 'rgba(17,17,15,0.58)'], // §31.13: the tab's overlayTint; the header's own default is 0.28 black
-  burstPhoto: [PHOTO, 'rgba(255,60,60,0.12)'],
-  radialBackdropPhoto: [PHOTO, 'rgba(0,0,0,0.35)'], ...SHEET_SURFACES, ...NESTED_SURFACES, // census-media §33 and §33.13: the grounds of the shared sheets Media opens (imported at the tail)
+  mvTopButtonPhoto: [PHOTO, 'rgba(17,17,15,0.55)'], mvSpinnerPhoto: [PHOTO, 'rgba(17,17,15,0.47)'], mvDotsPhoto: [PHOTO, 'rgba(17,17,15,0.87)'], mvCloseOnInk: [brand.dark], // §31.13: the Grid's full-screen viewer. Then shared components on a photograph.
+  appHeaderOverlayPhoto: [PHOTO, 'rgba(20,20,22,0.62)'], // §31.13: the tab's own shade under the header; the header's own default is 0.28 black
+  radialBackdropPhoto: [PHOTO, 'rgba(20,20,22,0.66)'], ...SHEET_SURFACES, ...NESTED_SURFACES, // census-media §33 and §33.13: the grounds of the shared sheets Media opens (imported at the tail)
 } as const satisfies Record<string, readonly string[]>;
 
 /** Layers for a surface id — the tail's surfaces as well as the ones above. Hoisted; S_TAIL is read only for tail ids. */
@@ -1084,15 +1133,15 @@ for (const [k, v] of Object.entries(OBSERVATION_COLOR)) {
   add({ id: `tile.edge.${k}.fallback`, fg: v, on: 'tileEdgeFallback', kind: 'ui', at: [...TILE_EDGE, [F.tile, "fallback: { backgroundColor: '#22221E' }"]] });
 }
 // The viewer's captions toggle: ON is an opaque onInk badge under an ink icon (was onInk on a 0.32 light wash: 1.00).
-const CAPTIONS_ICON: Needle = [F.viewer, '<Captions size={16} color={showCaptions ? color.ink : color.onInk} />'];
+const CAPTIONS_ICON: Needle = [F.viewer, '<Captions size={20} color={showCaptions ? color.ink : color.onInk} strokeWidth={2.2} />'];
 add({ id: 'viewer.captionsToggle.on', fg: color.ink, on: 'selected', kind: 'ui', at: [CAPTIONS_ICON, [F.viewer, 'controlButtonActive: { backgroundColor: color.onInk },']] });
 add({ id: 'viewer.captionsToggle.off.photoFloor', fg: color.onInk, on: 'viewerControlPhoto', kind: 'ui', at: [CAPTIONS_ICON, [F.viewer, "backgroundColor: 'rgba(17,17,15,0.7)'"]] });
 // Lane I's cover-count badge and the selected cover ring on the Media Map.
-const COVER_COUNT: Needle[] = [[F.mapCanvas, "coverCountText: { color: color.onInk, fontSize: 11, fontWeight: '800' },"], [F.mapCanvas, "backgroundColor: 'rgba(17,17,15,0.92)',"]];
+const COVER_COUNT: Needle[] = [[F.mapCanvas, "coverCountText: { color: color.onInk, fontSize: 14, fontWeight: '800'"], [F.mapCanvas, /coverCount: \{[^}]*backgroundColor: 'rgba\(20,20,22,0\.92\)',/]];
 add({ id: 'mapCanvas.coverCount.photoFloor', fg: color.onInk, on: 'coverCountPhoto', kind: 'text', at: COVER_COUNT });
 add({ id: 'mapCanvas.coverCount.mapFloor', fg: color.onInk, on: 'coverCountMap', kind: 'text', at: COVER_COUNT });
-add({ id: 'mapCanvas.coverRing.selected.mapFloor', fg: color.onInk, on: 'map', kind: 'ui', at: [[F.mapCanvas, /coverBubble: \{[^}]*borderColor: color\.onInk,/], [F.mapCanvas, 'coverBubbleSelected: { borderWidth: 3, transform: [{ scale: 1.15 }] },']] });
-// The shared StampButton in the viewer's action row, on the 0.96 overlay.
+add({ id: 'mapCanvas.coverRing.selected.mapFloor', fg: color.onInk, on: 'map', kind: 'ui', at: [[F.mapCanvas, /coverBubble: \{[^}]*borderColor: color\.onInk,/], [F.mapCanvas, 'coverBubbleSelected: { borderWidth: 4, transform: [{ scale: 1.15 }] },']] });
+// The shared StampButton beside the name in the viewer, on its ink.
 const STAMP_ICON_COLOUR: Needle = [FT.stampIcon, 'const c = colorProp ?? (active ? tokens.signal : tokens.mute);'];
 const STAMP_BUTTON_ICON: Needle = [FT.stampButton, "<StampIcon size={iconSize} active={visualIsStamped} {...(tone === 'onDark' && !visualIsStamped ? { color: color.onInk } : {})} />"];
 const STAMP_COUNT_TONE: Needle = [FT.stampButton, "style={tone === 'onDark' ? [s.count, onDark.count] : [s.count, visualIsStamped && s.countActive]}"]; // §31.13: under tone="onDark" the count is onDark.count, idle or stamped
@@ -1105,238 +1154,297 @@ add({ id: 'viewer.stampButton.count.active.photoFloor', fg: color.onInk, on: 'vi
 add({ id: 'viewer.stampButton.count.idle.photoFloor', fg: color.onInk, on: 'viewerOverlayPhoto', kind: 'text', at: [VIEWER_STAMP, STAMP_COUNT_TONE, STAMP_COUNT_ON_DARK, VIEWER_OVERLAY] });
 
 // ─ 2. The shipped Media tab ─
-// WatchItemOverlay — the left column and the action rail each on an ink backing (the gradient is kept, and not relied on).
-const WATCH_LEFT: Needle = [FT.watchOverlay, "paddingRight: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.71)',"];
-const WATCH_CHIP: Needle = [FT.watchOverlay, /chip: \{[^}]*backgroundColor: 'rgba\(255,255,255,0\.12\)'/];
-add({ id: 'watch.displayName', fg: color.onInk, on: 'watchLeftPhoto', kind: 'text', at: [WATCH_LEFT, [FT.watchOverlay, /displayName: \{\s*\.\.\.t\.bodyStrong,\s*color: color\.onInk,/]] });
-add({ id: 'watch.username', fg: color.onInkMute, on: 'watchLeftPhoto', kind: 'text', at: [WATCH_LEFT, [FT.watchOverlay, /username: \{\s*\.\.\.t\.stamp,\s*color: color\.onInkMute,/]] });
-add({ id: 'watch.follow', fg: color.onInk, on: 'watchLeftChip', kind: 'text', at: [WATCH_LEFT, [FT.watchOverlay, /followBtn: \{[^}]*backgroundColor: 'rgba\(255,255,255,0\.12\)'/], [FT.watchOverlay, /followBtnText: \{\s*\.\.\.t\.stamp,\s*color: color\.onInk,/]] });
-add({ id: 'watch.follow.following', fg: color.onInk, on: 'watchLeftFollowActive', kind: 'text', at: [WATCH_LEFT, [FT.watchOverlay, /followBtnActive: \{[^}]*backgroundColor: 'rgba\(255,255,255,0\.08\)'/]] });
-add({ id: 'watch.caption', fg: color.onInk, on: 'watchLeftPhoto', kind: 'text', at: [WATCH_LEFT, [FT.watchOverlay, /caption: \{\s*\.\.\.t\.body,\s*color: color\.onInk,/]] });
-add({ id: 'watch.captionMore', fg: color.onInkMute, on: 'watchLeftPhoto', kind: 'text', at: [WATCH_LEFT, [FT.watchOverlay, /captionMore: \{\s*\.\.\.t\.small,\s*color: color\.onInkMute,/]] });
-add({ id: 'watch.hashtags', fg: 'rgba(250,249,246,0.85)', on: 'watchLeftPhoto', kind: 'text', at: [WATCH_LEFT, [FT.watchOverlay, /hashtags: \{[^}]*color: color\.onInk,[^}]*opacity: 0\.85,/]] });
-add({ id: 'watch.placeAndEntityChip', fg: W_('0.9'), on: 'watchLeftChip', kind: 'text', at: [WATCH_LEFT, WATCH_CHIP, [FT.watchOverlay, /chipText: \{\s*\.\.\.t\.stamp,\s*color: 'rgba\(255,255,255,0\.9\)'/]] });
-add({ id: 'watch.chipIcons', fg: W_('0.85'), on: 'watchLeftChip', kind: 'decor', at: [[FT.watchOverlay, '<MapPin size={11} color="rgba(255,255,255,0.85)" />']] });
-add({ id: 'watch.audio', fg: W_('0.75'), on: 'watchLeftPhoto', kind: 'text', at: [WATCH_LEFT, [FT.watchOverlay, /audioText: \{\s*\.\.\.t\.stamp,\s*color: 'rgba\(255,255,255,0\.75\)'/]] });
-add({ id: 'watch.featuredBadge', fg: '#FDE68A', on: 'watchLeftFeatured', kind: 'text', at: [WATCH_LEFT, [FT.watchOverlay, '<FeaturedBadge category={item.featuredByPortava} size="sm" dark />'], [FT.featuredBadge, "const bg = dark ? 'rgba(212, 160, 23, 0.22)' : '#FEF3C7';"], [FT.featuredBadge, "const textColor = dark ? '#FDE68A' : '#92400E';"]] });
-add({ id: 'watch.verifiedCreator', fg: 'rgba(250,249,246,0.92)', on: 'watchLeftPhoto', kind: 'ui', at: [WATCH_LEFT, [FT.watchOverlay, '<VerifiedStamp size="sm" dark />'], [FT.verifiedBadge, "const ink = dark ? 'rgba(250,249,246,0.92)' : '#1A3A5C';"]] });
-const QUICK_ACTIONS_DARK: Needle[] = [[FT.placeQuickActions, /chipDark: \{[^}]*backgroundColor: 'rgba\(255,255,255,0\.12\)'/], [FT.placeQuickActions, /chipTextDark: \{[^}]*color: 'rgba\(255,255,255,0\.92\)'/]];
-add({ id: 'watch.placeQuickActions', fg: W_('0.92'), on: 'watchLeftChip', kind: 'text', at: [WATCH_LEFT, [FT.watchOverlay, 'variant="dark"'], ...QUICK_ACTIONS_DARK] });
-// VerifiedLocationStamp — now opaque (was opacity 0.38) on its own 0.66 ink backing; also drawn on grid tiles.
-const LOCATION_STAMP: Needle[] = [[FT.locationStamp, 'opacity: 1,'], [FT.locationStamp, "borderStyle: 'dashed', backgroundColor: 'rgba(17,17,15,0.66)',"]];
-add({ id: 'locationStamp.eyebrow.photoFloor', fg: '#E8DFC8', on: 'locationStampPhoto', kind: 'text', at: [...LOCATION_STAMP, [FT.locationStamp, /eyebrow: \{[^}]*color: '#E8DFC8',/], [FT.watchOverlay, '<VerifiedLocationStamp locationName={item.place.name} />']] });
-add({ id: 'locationStamp.name.photoFloor', fg: '#E8DFC8', on: 'locationStampPhoto', kind: 'text', at: [...LOCATION_STAMP, [FT.locationStamp, /name: \{[^}]*color: '#E8DFC8',/], [FT.gridTile, '<VerifiedLocationStamp']] });
-const WATCH_RAIL: Needle = [FT.watchOverlay, "paddingBottom: space.sm, paddingTop: space.md, paddingHorizontal: space.xs, borderRadius: radius.pill, backgroundColor: 'rgba(17,17,15,0.80)',"];
-add({ id: 'watch.rail.counts', fg: color.onInk, on: 'watchRailPhoto', kind: 'text', at: [WATCH_RAIL, [FT.watchOverlay, /actionCount: \{\s*\.\.\.t\.stamp,\s*color: color\.onInk,/]] });
-add({ id: 'watch.rail.icons', fg: WHITE, on: 'watchRailPhoto', kind: 'ui', at: [WATCH_RAIL, [FT.watchOverlay, '<MessageCircle size={28} color="#fff"'], [FT.watchOverlay, '<PortavaShareIcon size={26} color="#fff" />'], [FT.watchOverlay, '<MoreVertical size={26} color="#fff"']] });
-add({ id: 'watch.rail.saved', fg: color.signal, on: 'watchRailPhoto', kind: 'ui', at: [WATCH_RAIL, [FT.watchOverlay, "color={isSaved ? color.signal : '#fff'}"]] });
-const WATCH_STAMP: Needle = [FT.watchOverlay, "<StampIcon size={28} active={stampVisualIsStamped} color={stampVisualIsStamped ? color.signal : '#fff'} />"];
-add({ id: 'watch.rail.stamp.idle', fg: WHITE, on: 'watchRailPhoto', kind: 'ui', at: [WATCH_RAIL, WATCH_STAMP] });
-add({ id: 'watch.rail.stamp.active', fg: color.signal, on: 'watchRailPhoto', kind: 'ui', at: [WATCH_RAIL, WATCH_STAMP] });
-add({ id: 'watch.rail.stampItCount', fg: 'rgba(255,220,80,0.9)', on: 'watchRailPhoto', kind: 'text', at: [WATCH_RAIL, [FT.watchOverlay, /stampCount: \{[^}]*color: 'rgba\(255,220,80,0\.9\)'/]] });
-const WATCH_CREATE: Needle = [FT.watchOverlay, "backgroundColor: 'rgba(17,17,15,0.58)',"];
-add({ id: 'watch.create.label', fg: WHITE, on: 'watchCreatePhoto', kind: 'text', at: [WATCH_CREATE, [FT.watchOverlay, /createBtnText: \{\s*\.\.\.t\.stamp,\s*color: '#fff',/]] });
-add({ id: 'watch.create.icon', fg: WHITE, on: 'watchCreatePhoto', kind: 'ui', at: [WATCH_CREATE, [FT.watchOverlay, '<Camera size={16} color="#fff"']] });
-// WatchVideoCell — the failure overlay (poster, or the ink cell) and the buffering spinner's badge.
-const VIDEO_FAILURE: Needle[] = [[FT.videoCell, "backgroundColor: 'rgba(17,17,15,0.71)',"], [FT.videoCell, /failureText: \{\s*\.\.\.t\.small,\s*color: 'rgba\(255,255,255,0\.7\)'/]];
-add({ id: 'videoCell.failure.photoFloor', fg: W_('0.7'), on: 'videoFailurePhoto', kind: 'text', at: VIDEO_FAILURE });
-add({ id: 'videoCell.failure.fallback', fg: W_('0.7'), on: 'videoFailureFallback', kind: 'text', at: [...VIDEO_FAILURE, [FT.videoCell, /cell: \{[^}]*backgroundColor: color\.ink,/]] });
-add({ id: 'videoCell.failureIcon', fg: W_('0.7'), on: 'videoFailurePhoto', kind: 'decor', at: [[FT.videoCell, '<PlayCircle size={40} color="rgba(255,255,255,0.7)" />']] });
+// WatchItemOverlay — the words on one shade that rises from the bottom edge (WordsShade), the rail on a piece of glass per button (railGlass).
+// The shade is measured at its thinnest behind a word: its first colour, which it has reached 6 pt above the first line and never goes under below it.
+const SHADE_GROWS: Needle[] = [
+  [FT.wordsShade, '({ colors = WORDS_SHADE,'], [FT.wordsShade, 'const fade = Math.min(0.9, above / height);'],
+  [FT.wordsShade, 'locations={[...EASE.map(([at]) => at * fade), fade, 1]'], [FT.wordsShade, '{ top: -(above + HEAD), left: 0 - left, right: 0 - right, bottom: 0 - under }'],
+];
+const WATCH_WORDS: Needle[] = [[FT.wordsShade, "export const WORDS_SHADE = ['rgba(20,20,22,0.74)', 'rgba(20,20,22,0.94)'] as const;"], ...SHADE_GROWS, [FT.watchOverlay, /<WordsShade(?![^>]*colors=)[^>]*>/]];
+const PLACE_TITLE: Needle = [FT.placeTitle, '{ color: brand.paper }, style]'];
+add({ id: 'watch.placeTitle', fg: brand.paper, on: 'watchWordsPhoto', kind: 'text', at: [...WATCH_WORDS, PLACE_TITLE, [FT.watchOverlay, '<PlaceTitle name={place.name} width={width} room={name} />']] });
+add({ id: 'watch.city', fg: brand.paper, on: 'watchWordsPhoto', kind: 'text', at: [...WATCH_WORDS, [FT.watchOverlay, /city: \{ \.\.\.voice\.button, color: brand\.paper,/]] });
+add({ id: 'watch.chevrons', fg: brand.paper, on: 'watchWordsPhoto', kind: 'decor', at: [[FT.watchOverlay, '<ChevronRight size={18} color={brand.paper} strokeWidth={2.6} />'], [FT.watchOverlay, '<ChevronRight size={16} color={brand.paper} strokeWidth={2.4} />']] });
+add({ id: 'watch.displayName', fg: brand.paper, on: 'watchWordsPhoto', kind: 'text', at: [...WATCH_WORDS, [FT.watchOverlay, /displayName: \{[^}]*color: brand\.paper,/]] });
+add({ id: 'watch.username', fg: color.onInkMute, on: 'watchWordsPhoto', kind: 'text', at: [...WATCH_WORDS, [FT.watchOverlay, /username: \{[^}]*color: color\.onInkMute,/]] });
+add({ id: 'watch.follow', fg: brand.paper, on: 'watchWordsPhoto', kind: 'text', at: [...WATCH_WORDS, [FT.watchOverlay, /followBtnText: \{[^}]*color: brand\.paper,/]] });
+add({ id: 'watch.follow.icon', fg: brand.paper, on: 'watchWordsPhoto', kind: 'decor', at: [[FT.watchOverlay, '<UserPlus size={14} color={brand.paper} strokeWidth={2.6} />']] });
+add({ id: 'watch.caption', fg: brand.paper, on: 'watchWordsPhoto', kind: 'text', at: [...WATCH_WORDS, [FT.watchOverlay, /caption: \{[^}]*color: brand\.paper,/]] });
+add({ id: 'watch.captionMore', fg: color.onInkMute, on: 'watchWordsPhoto', kind: 'text', at: [...WATCH_WORDS, [FT.watchOverlay, /captionMore: \{[^}]*color: color\.onInkMute,/]] });
+add({ id: 'watch.hashtags', fg: color.onInkMute, on: 'watchWordsPhoto', kind: 'text', at: [...WATCH_WORDS, [FT.watchOverlay, /hashtags: \{[^}]*color: color\.onInkMute,/]] });
+add({ id: 'watch.entity', fg: brand.paper, on: 'watchWordsPhoto', kind: 'text', at: [...WATCH_WORDS, [FT.watchOverlay, /entityText: \{[^}]*color: brand\.paper,/]] });
+add({ id: 'watch.audio', fg: color.onInkMute, on: 'watchWordsPhoto', kind: 'text', at: [...WATCH_WORDS, [FT.watchOverlay, /audioText: \{[^}]*color: color\.onInkMute,/]] });
+add({ id: 'watch.audio.icon', fg: color.onInkMute, on: 'watchWordsPhoto', kind: 'ui', at: [...WATCH_WORDS, [FT.watchOverlay, '<Music2 size={14} color={color.onInkMute} strokeWidth={2.2} />']] });
+add({ id: 'watch.featuredBadge', fg: '#FDE68A', on: 'watchWordsFeatured', kind: 'text', at: [...WATCH_WORDS, [FT.watchOverlay, '<FeaturedBadge category={item.featuredByPortava} size="sm" dark />'], [FT.featuredBadge, "const bg = dark ? 'rgba(212, 160, 23, 0.22)' : '#FEF3C7';"], [FT.featuredBadge, "const textColor = dark ? '#FDE68A' : '#92400E';"]] });
+add({ id: 'watch.verifiedCreator', fg: 'rgba(250,249,246,0.92)', on: 'watchWordsPhoto', kind: 'ui', at: [...WATCH_WORDS, [FT.watchOverlay, '<VerifiedStamp size="sm" dark />'], [FT.verifiedBadge, "const ink = dark ? 'rgba(250,249,246,0.92)' : brand.ink;"]] });
+// PlaceQuickActions on a picture: two round pills, and the third of them as a link on the shade itself. On paper (Pulse, Discovery) all three are soft pills.
+const QUICK_ICONS: Needle = [FT.placeQuickActions, 'color: light ? brand.ink : brand.paper, strokeWidth: 2.4 }'];
+const QUICK_ACTIONS_DARK: Needle[] = [[FT.placeQuickActions, /chipDark: \{[^}]*backgroundColor: 'rgba\(255,255,255,0\.12\)'/], [FT.placeQuickActions, /chipTextDark: \{[^}]*color: brand\.paper,/], QUICK_ICONS];
+const QUICK_LINK: Needle[] = [[FT.placeQuickActions, 'link: { ...chipBase, gap: 6, minHeight: 44, paddingHorizontal: 6 },'], [FT.placeQuickActions, 'light ? s.chipLight : s.link'], [FT.placeQuickActions, /chipTextDark: \{[^}]*color: brand\.paper,/]];
+add({ id: 'watch.placeQuickActions', fg: brand.paper, on: 'watchWordsChip', kind: 'text', at: [...WATCH_WORDS, [FT.watchOverlay, 'variant="dark"'], ...QUICK_ACTIONS_DARK] });
+add({ id: 'watch.placeQuickActions.link', fg: brand.paper, on: 'watchWordsPhoto', kind: 'text', at: [...WATCH_WORDS, [FT.watchOverlay, 'variant="dark"'], ...QUICK_LINK] });
+add({ id: 'placeQuickActions.light', fg: brand.ink, on: 'brandSoft', kind: 'text', at: [[FT.placeQuickActions, /chipLight: \{[^}]*backgroundColor: brand\.soft,/], [FT.placeQuickActions, /chipTextLight: \{[^}]*color: brand\.ink,/], QUICK_ICONS] });
+// VerifiedLocationStamp — a ticket with its own 0.76 ink ground, so it holds wherever it hangs: on the shade, on a tile, in the viewer.
+const LOCATION_STAMP: Needle[] = [[FT.locationStamp, /stamp: \{[^}]*backgroundColor: 'rgba\(20,20,22,0\.76\)',/], [FT.locationStamp, /words: \{[^}]*color: brand\.paper,/]];
+const LOCATION_PIN: Needle = [FT.locationStamp, '<MapPinCheckInside size={wordless ? 16 : small ? 12 : 15} color={brand.accent} strokeWidth={2.4} />'];
+add({ id: 'locationStamp.words.photoFloor', fg: brand.paper, on: 'locationStampPhoto', kind: 'text', at: [...LOCATION_STAMP, [FT.watchOverlay, '<VerifiedLocationStamp locationName={item.place.name} style={s.verified} />']] });
+add({ id: 'locationStamp.pin.photoFloor', fg: brand.accent, on: 'locationStampPhoto', kind: 'ui', at: [...LOCATION_STAMP, LOCATION_PIN] });
+add({ id: 'gridTile.locationStamp.words.photoFloor', fg: brand.paper, on: 'locationStampPhoto', kind: 'text', at: [...LOCATION_STAMP, [FT.gridTile, /<VerifiedLocationStamp\s+small wordless=\{[^}]*\} locationName=\{item\.locationLabel\}/]] });
+// The rail: each button on its own glass, a darker one under what is stamped or saved.
+const RAIL_GLASS: Needle = [FT.railGlass, /button: \{[^}]*backgroundColor: 'rgba\(20,20,22,0\.62\)',/];
+const RAIL_GLASS_ON: Needle = [FT.railGlass, "buttonOn: { backgroundColor: 'rgba(20,20,22,0.82)' },"];
+const RAIL_COUNT: Needle = [FT.railGlass, /count: \{[^}]*color: brand\.paper \}/];
+const WATCH_RAIL: Needle[] = [RAIL_GLASS, [FT.watchOverlay, 'style={[railGlass.button, active && railGlass.buttonOn, counted && railGlass.counted]}']];
+add({ id: 'watch.rail.counts', fg: brand.paper, on: 'railGlassPhoto', kind: 'text', at: [...WATCH_RAIL, RAIL_COUNT, [FT.watchOverlay, '<Text style={[railGlass.count, { fontSize: countPrint(formatCompactCount(count), fontScale) }]}>{formatCompactCount(count)}</Text>']] });
+add({ id: 'watch.rail.icons', fg: WHITE, on: 'railGlassPhoto', kind: 'ui', at: [...WATCH_RAIL, [FT.watchOverlay, '<MessageCircle size={23} color="#fff"'], [FT.watchOverlay, '<ShareGlyph size={22} color="#fff"'], [FT.watchOverlay, '<Send size={21} color="#fff"'], [FT.watchOverlay, '<Ellipsis size={24} color="#fff"']] });
+add({ id: 'watch.rail.saved', fg: color.signal, on: 'railGlassOnPhoto', kind: 'ui', at: [...WATCH_RAIL, RAIL_GLASS_ON, [FT.watchOverlay, "color={isSaved ? color.signal : '#fff'}"], [FT.watchOverlay, 'active={isSaved}']] });
+const WATCH_STAMP: Needle = [FT.watchOverlay, "<StampIcon size={34} active={stampVisualIsStamped} color={stampVisualIsStamped ? color.signal : '#fff'} />} active={stampVisualIsStamped}"];
+add({ id: 'watch.rail.stamp.idle', fg: WHITE, on: 'railGlassPhoto', kind: 'ui', at: [...WATCH_RAIL, WATCH_STAMP] });
+add({ id: 'watch.rail.stamp.active', fg: color.signal, on: 'railGlassOnPhoto', kind: 'ui', at: [...WATCH_RAIL, RAIL_GLASS_ON, WATCH_STAMP] });
+add({ id: 'watch.rail.stampItCount', fg: brand.paper, on: 'railGlassPhoto', kind: 'text', at: [[FT.watchOverlay, /stampRow: \{[^}]*backgroundColor: 'rgba\(20,20,22,0\.62\)',/], RAIL_COUNT, [FT.watchOverlay, '<Text style={[railGlass.count, { fontSize: countPrint(formatCompactCount(item.stampItCount!), fontScale) }]}>{formatCompactCount(item.stampItCount!)}</Text>']] });
+const WATCH_CREATE: Needle = [FT.watchOverlay, /createBtn: \{[^}]*backgroundColor: 'rgba\(20,20,22,0\.62\)',/];
+add({ id: 'watch.create.label', fg: WHITE, on: 'watchCreatePhoto', kind: 'text', at: [WATCH_CREATE, [FT.watchOverlay, /createBtnText: \{[^}]*color: '#fff',/]] });
+add({ id: 'watch.create.icon', fg: WHITE, on: 'watchCreatePhoto', kind: 'ui', at: [WATCH_CREATE, [FT.watchOverlay, /<Camera size=\{\d+\} color="#fff"/]] });
+// WatchVideoCell — the failure badge (over the poster, or the ink cell) and the buffering spinner's badge.
+const VIDEO_FAILURE: Needle[] = [[FT.videoCell, /failureBadge: \{[^}]*backgroundColor: 'rgba\(20,20,22,0\.71\)',/], [FT.videoCell, /failureText: \{[^}]*color: '#fff',/]];
+add({ id: 'videoCell.failure.photoFloor', fg: WHITE, on: 'videoFailurePhoto', kind: 'text', at: VIDEO_FAILURE });
+add({ id: 'videoCell.failure.fallback', fg: WHITE, on: 'videoFailureFallback', kind: 'text', at: [...VIDEO_FAILURE, [FT.videoCell, /cell: \{[^}]*backgroundColor: color\.ink,/]] });
+add({ id: 'videoCell.failureIcon', fg: WHITE, on: 'videoFailurePhoto', kind: 'decor', at: [[FT.videoCell, '<PlayCircle size={20} color="#fff" strokeWidth={2.2} />']] });
 add({ id: 'videoCell.spinner.photoFloor', fg: W_('0.8'), on: 'videoSpinnerPhoto', kind: 'ui', at: [[FT.videoCell, '<View style={tailStyles.spinnerBadge}><ActivityIndicator size="large" color="rgba(255,255,255,0.8)" /></View>'], [FT.videoCell, "spinnerBadge: { padding: 10, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.52)' },"]] });
 // WatchFeedList — the progress bar, the pause mark, the mute button, the swipe hint.
 const FEED_TRACK: Needle = [FT.feedList, "backgroundColor: 'rgba(17,17,15,0.80)',"];
 add({ id: 'feedList.progressFill.photoFloor', fg: color.signal, on: 'feedTrackPhoto', kind: 'ui', at: [FEED_TRACK, [FT.feedList, /progressFill: \{[^}]*backgroundColor: color\.signal,/]] });
 add({ id: 'feedList.scrubHandle.photoFloor', fg: WHITE, on: 'feedTrackPhoto', kind: 'ui', at: [FEED_TRACK, [FT.feedList, /scrubHandle: \{[^}]*backgroundColor: '#fff',/]] });
 add({ id: 'feedList.pauseBars.photoFloor', fg: W_('0.7'), on: 'feedPausePhoto', kind: 'ui', at: [[FT.feedList, "width: 44, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.57)',"], [FT.feedList, /pauseBar: \{[^}]*backgroundColor: 'rgba\(255,255,255,0\.7\)'/]] });
-add({ id: 'feedList.muteIcon.photoFloor', fg: WHITE, on: 'feedMutePhoto', kind: 'ui', at: [[FT.feedList, /muteBtn: \{[^}]*backgroundColor: 'rgba\(17,17,15,0\.55\)'/], [FT.feedList, '<VolumeX size={18} color="#fff" />']] });
+add({ id: 'feedList.muteIcon.photoFloor', fg: WHITE, on: 'feedMutePhoto', kind: 'ui', at: [[FT.feedList, /muteBtn: \{[^}]*backgroundColor: 'rgba\(20,20,22,0\.62\)'/], [FT.feedList, '<VolumeX size={18} color="#fff" strokeWidth={2.2} />'], [FT.feedList, '<Volume2 size={18} color="#fff" strokeWidth={2.2} />']] }); add({ id: 'timedCaption.words.photoFloor', fg: WHITE, on: 'timedCaptionPhoto', kind: 'text', at: [[FT.timedCaption, /panel: \{[^}]*backgroundColor: 'rgba\(20,20,22,0\.88\)' \}/], [FT.timedCaption, /text: \{ color: '#fff',/]] }); add({ id: 'watch.paused.word', fg: brand.ink, on: 'paper', kind: 'text', at: [[FT.watchControls, /paused: \{[^}]*backgroundColor: brand\.paper \}/], [FT.watchControls, /pausedText: \{[^}]*color: brand\.ink \}/]] });
 const FEED_HINT: Needle = [FT.feedList, "backgroundColor: 'rgba(0,0,0,0.59)',"];
 add({ id: 'feedList.swipeHint.arrow.photoFloor', fg: W_('0.85'), on: 'feedHintPhoto', kind: 'text', at: [FEED_HINT, [FT.feedList, /swipeHintArrow: \{[^}]*color: 'rgba\(255,255,255,0\.85\)'/]] });
 add({ id: 'feedList.swipeHint.label.photoFloor', fg: W_('0.85'), on: 'feedHintPhoto', kind: 'text', at: [FEED_HINT, [FT.feedList, /swipeHintLabel: \{[^}]*color: 'rgba\(255,255,255,0\.85\)'/]] });
 // WatchFeed — the For You / Following toggle (over the feed, and on the empty feed), the empty and error states.
-const FEED_TOGGLE: Needle = [FT.watchFeed, "gap: space.md, paddingHorizontal: space.md, paddingTop: space.xs, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.71)',"];
+const FEED_TOGGLE: Needle = [FT.watchFeed, "minHeight: 44, padding: TOGGLE_EDGE, borderRadius: 32, backgroundColor: 'rgba(20,20,22,0.82)',"];
 for (const [where, on] of [['photoFloor', 'feedTogglePhoto'], ['emptyFeed', 'feedToggleEmpty']] as const) {
-  add({ id: `watchFeed.toggle.label.${where}`, fg: color.onInkMute, on, kind: 'text', at: [FEED_TOGGLE, [FT.watchFeed, /label: \{\s*\.\.\.t\.bodyStrong,\s*color: color\.onInkMute,/]] });
-  add({ id: `watchFeed.toggle.labelActive.${where}`, fg: color.onInk, on, kind: 'text', at: [FEED_TOGGLE, [FT.watchFeed, /labelActive: \{\s*color: color\.onInk,/]] });
-  add({ id: `watchFeed.toggle.underline.${where}`, fg: color.onInk, on, kind: 'ui', at: [FEED_TOGGLE, [FT.watchFeed, /tabActive: \{\s*borderBottomColor: color\.onInk,/]] });
+  add({ id: `watchFeed.toggle.label.${where}`, fg: brand.onInk, on, kind: 'text', at: [FEED_TOGGLE, [FT.watchFeed, /label: \{\s*\.\.\.voice\.button, fontSize: 15,\s*color: brand\.onInk,/]] });
+  add({ id: `watchFeed.toggle.labelActive.${where}`, fg: brand.ink, on: 'paper', kind: 'text', at: [FEED_TOGGLE, [FT.watchFeed, /tabActive: \{\s*backgroundColor: brand\.paper,/], [FT.watchFeed, /labelActive: \{\s*color: brand\.ink,/]] });
+  add({ id: `watchFeed.toggle.selectedFill.${where}`, fg: brand.paper, on, kind: 'ui', at: [FEED_TOGGLE, [FT.watchFeed, /tabActive: \{\s*backgroundColor: brand\.paper,/]] });
 }
-const FEED_EMPTY: Needle = [FT.watchFeed, /container: \{[^}]*backgroundColor: color\.ink,/];
-add({ id: 'watchFeed.empty.title', fg: color.onInk, on: 'ink', kind: 'text', at: [FEED_EMPTY, [FT.watchFeed, /title: \{\s*\.\.\.t\.heading,\s*color: color\.onInk,/]] });
-add({ id: 'watchFeed.empty.subtitle', fg: color.onInkMute, on: 'ink', kind: 'text', at: [FEED_EMPTY, [FT.watchFeed, /subtitle: \{\s*\.\.\.t\.body,\s*color: color\.onInkMute,/]] });
-add({ id: 'watchFeed.empty.retry', fg: color.onInk, on: 'ink', kind: 'text', at: [FEED_EMPTY, [FT.watchFeed, /btnText: \{\s*\.\.\.t\.bodyStrong,\s*color: color\.onInk,/]] });
-add({ id: 'watchFeed.empty.icon', fg: color.onInkMute, on: 'ink', kind: 'decor', at: [[FT.watchFeed, '<WifiOff size={48} color={color.onInkMute} />']] });
-add({ id: 'watchFeed.loading', fg: color.signal, on: 'ink', kind: 'ui', at: [[FT.watchFeed, '<ActivityIndicator size="large" color={color.signal} />'], [FT.watchFeed, /centered: \{[^}]*backgroundColor: color\.ink,/]] });
-// MediaModeSelector — immersive (Watch/Gems, over the frame) and solid (Grid, on haze).
-const MODE_ROW: Needle = [FT.modeSelector, "backgroundColor: 'rgba(0,0,0,0.66)',"];
-add({ id: 'modeSelector.label.photoFloor', fg: color.onInkMute, on: 'modeRowPhoto', kind: 'text', at: [MODE_ROW, [FT.modeSelector, /labelImmersive: \{\s*color: color\.onInkMute,/]] });
-add({ id: 'modeSelector.selectedFill.photoFloor', fg: color.onInk, on: 'modeRowPhoto', kind: 'ui', at: [MODE_ROW, [FT.modeSelector, /itemActiveImmersive: \{\s*backgroundColor: color\.onInk,/]] });
-add({ id: 'modeSelector.labelActive', fg: color.ink, on: 'selected', kind: 'text', at: [[FT.modeSelector, /itemActiveImmersive: \{\s*backgroundColor: color\.onInk,/], [FT.modeSelector, /labelActiveImmersive: \{\s*color: color\.ink,/]] });
-add({ id: 'modeSelector.solid.label', fg: '#696660', on: 'haze', kind: 'text', at: [[FT.modeSelector, /rowSolid: \{\s*backgroundColor: color\.haze,/], [FT.modeSelector, /labelSolid: \{\s*color: '#696660',/]] });
-add({ id: 'modeSelector.solid.selectedFill', fg: color.ink, on: 'haze', kind: 'ui', at: [[FT.modeSelector, /rowSolid: \{\s*backgroundColor: color\.haze,/], [FT.modeSelector, /itemActiveSolid: \{\s*backgroundColor: color\.ink,/]] });
-add({ id: 'modeSelector.solid.labelActive', fg: color.onInk, on: 'ink', kind: 'text', at: [[FT.modeSelector, /itemActiveSolid: \{\s*backgroundColor: color\.ink,/], [FT.modeSelector, /labelActiveSolid: \{\s*color: color\.onInk,/]] });
-// GemsItemOverlay — the bottom content and the action column each on a black backing; the illustrative banner.
-const GEMS_BOTTOM: Needle = [FT.gemsOverlay, "gap: space.sm, paddingTop: space.md, backgroundColor: 'rgba(0,0,0,0.81)',"];
-const GEMS_TYPE_BADGE: Needle = [FT.gemsOverlay, /placeTypeBadge: \{[^}]*backgroundColor: 'rgba\(255,255,255,0\.18\)'/];
-add({ id: 'gems.placeType', fg: color.onInk, on: 'gemsTypeBadge', kind: 'text', at: [GEMS_BOTTOM, GEMS_TYPE_BADGE, [FT.gemsOverlay, /placeTypeBadgeText: \{\s*\.\.\.t\.stamp,\s*color: color\.onInk,/]] });
-add({ id: 'gems.verifiedPlaceMark', fg: '#B6D2C6', on: 'gemsTypeBadge', kind: 'text', at: [GEMS_BOTTOM, GEMS_TYPE_BADGE, [FT.gemsOverlay, /verifiedDot: \{\s*\.\.\.t\.stamp,\s*color: '#B6D2C6',/]] });
-add({ id: 'gems.placeName', fg: color.onInk, on: 'gemsBottomPhoto', kind: 'text', at: [GEMS_BOTTOM, [FT.gemsOverlay, /placeName: \{\s*\.\.\.t\.title,\s*color: color\.onInk,/]] });
-add({ id: 'gems.placeArea', fg: color.onInkMute, on: 'gemsBottomPhoto', kind: 'text', at: [GEMS_BOTTOM, [FT.gemsOverlay, /placeArea: \{\s*\.\.\.t\.small,\s*color: color\.onInkMute,/]] });
-add({ id: 'gems.viewPlaceChip', fg: color.onInk, on: 'gemsChip', kind: 'text', at: [GEMS_BOTTOM, [FT.gemsOverlay, /chip: \{[^}]*backgroundColor: 'rgba\(0,0,0,0\.30\)'/], [FT.gemsOverlay, /chipText: \{\s*\.\.\.t\.stamp,\s*color: color\.onInk,/]] });
-add({ id: 'gems.placeQuickActions', fg: W_('0.92'), on: 'gemsQuickActions', kind: 'text', at: [GEMS_BOTTOM, [FT.gemsOverlay, 'variant="dark"'], ...QUICK_ACTIONS_DARK] });
-add({ id: 'gems.creatorName', fg: color.onInk, on: 'gemsBottomPhoto', kind: 'text', at: [GEMS_BOTTOM, [FT.gemsOverlay, /creatorName: \{\s*\.\.\.t\.bodyStrong,\s*color: color\.onInk,/]] });
-add({ id: 'gems.creatorUsername', fg: color.onInkMute, on: 'gemsBottomPhoto', kind: 'text', at: [GEMS_BOTTOM, [FT.gemsOverlay, /creatorUsername: \{\s*\.\.\.t\.small,\s*color: color\.onInkMute,/]] });
-add({ id: 'gems.follow', fg: color.onInk, on: 'gemsBottomPhoto', kind: 'text', at: [GEMS_BOTTOM, [FT.gemsOverlay, /followBtnText: \{\s*\.\.\.t\.stamp,\s*color: color\.onInk,/]] });
-add({ id: 'gems.caption', fg: color.onInkMute, on: 'gemsBottomPhoto', kind: 'text', at: [GEMS_BOTTOM, [FT.gemsOverlay, /caption: \{\s*\.\.\.t\.small,\s*color: color\.onInkMute,/]] });
-const GEM_STATE_TONES: ReadonlyArray<readonly [tone: string, fg: string, bg: string, on: SurfaceId]> = [
-  ['confirmed', '#6FD39A', 'rgba(46,125,91,0.20)', 'gemStateConfirmed'],
-  ['hidden', '#7FD4E0', 'rgba(10,61,74,0.42)', 'gemStateHidden'],
-  ['calm', '#9DB8E8', 'rgba(76,139,245,0.16)', 'gemStateCalm'],
-  ['aware', '#E0B36A', 'rgba(200,133,26,0.16)', 'gemStateAware'],
-  ['caution', '#E8B24D', 'rgba(200,133,26,0.20)', 'gemStateCaution'],
-  ['protective', '#F0A98C', 'rgba(230,120,80,0.18)', 'gemStateProtective'],
-];
-for (const [tone, fg, bg, on] of GEM_STATE_TONES) {
-  add({ id: `gems.gemState.${tone}`, fg, on, kind: 'text', at: [GEMS_BOTTOM, [FT.gemsOverlay, '<GemStateBadge'], [FT.gemStateBadge, `fg: '${fg}', bg: '${bg}'`]] });
-}
-for (const [tone, fg] of [['strong', '#6FD39A'], ['good', '#9DB8E8'], ['emerging', '#C9B382'], ['faint', '#8A9BB5']] as const) {
-  add({ id: `gems.confidence.${tone}`, fg, on: 'gemsBottomPhoto', kind: 'text', at: [GEMS_BOTTOM, [FT.gemsOverlay, 'showConfidence'], [FT.gemStateBadge, new RegExp(`${tone}:\\s*'${fg}',`)]] });
-}
-const GEMS_RAIL: Needle = [FT.gemsOverlay, "gap: space.lg, paddingVertical: space.sm, paddingHorizontal: space.xs, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.89)',"];
-add({ id: 'gems.rail.glyphs', fg: color.onInk, on: 'gemsRailPhoto', kind: 'ui', at: [GEMS_RAIL, [FT.gemsOverlay, /actionBtnIcon: \{\s*fontSize: 26,\s*color: color\.onInk,/], [FT.gemsOverlay, 'label="⋯"']] });
-add({ id: 'gems.rail.counts', fg: color.onInkMute, on: 'gemsRailPhoto', kind: 'text', at: [GEMS_RAIL, [FT.gemsOverlay, /actionBtnSublabel: \{\s*\.\.\.t\.stamp,\s*color: color\.onInkMute,/]] });
-const GEMS_STAMP: Needle = [FT.gemsOverlay, /<StampButton[^>]*tone="onDark"/];
-add({ id: 'gems.rail.stampButton.icon.idle', fg: color.onInk, on: 'gemsRailPhoto', kind: 'ui', at: [GEMS_RAIL, GEMS_STAMP, STAMP_BUTTON_ICON] });
-add({ id: 'gems.rail.stampButton.icon.active', fg: color.signal, on: 'gemsRailPhoto', kind: 'ui', at: [GEMS_RAIL, GEMS_STAMP, STAMP_BUTTON_ICON, STAMP_ICON_COLOUR] });
-add({ id: 'gems.rail.stampButton.count.active', fg: color.onInk, on: 'gemsRailPhoto', kind: 'text', at: [GEMS_RAIL, GEMS_STAMP, STAMP_COUNT_TONE, STAMP_COUNT_ON_DARK] });
+const FEED_EMPTY: Needle[] = [[FT.watchFeed, '<RoamPage'], [FT.roamPage, /page: \{ flex: 1, backgroundColor: brand\.ink \}/]]; const ROAM_WORDS: Needle = [FT.roamMessage, 'color={onInk ? brand.paper : brand.ink} accentColor={onInk ? brand.accent : brand.strong}']; const ROAM_LINE: Needle = [FT.roamMessage, 'color: onInk ? brand.onInk : brand.secondary']; const ROAM_ASIDE: Needle = [FT.roamMessage, "look={action.main ? 'main' : onInk ? 'light' : 'ink'}"]; const POSTCARD_ICON: Needle = [FT.postcardFan, "<Icon size={44} strokeWidth={2} color={brand.orange} />"]; const ROAM_BUTTON_WORDS: Needle = [FT.roundButton, '{ color: words }']; // the message of every mode: the headline, its hanging last word, one line and one button
+add({ id: 'watchFeed.empty.title', fg: brand.paper, on: 'ink', kind: 'text', at: [...FEED_EMPTY, ROAM_WORDS] }); add({ id: 'watchFeed.empty.title.hangingWord', fg: brand.accent, on: 'ink', kind: 'text', at: [...FEED_EMPTY, ROAM_WORDS] });
+add({ id: 'watchFeed.empty.subtitle', fg: brand.onInk, on: 'ink', kind: 'text', at: [...FEED_EMPTY, ROAM_LINE] });
+add({ id: 'watchFeed.empty.retry', fg: brand.ink, on: 'paper', kind: 'text', at: [ROAM_ASIDE, [FT.roundButton, 'light: { ground: brand.paper, words: brand.ink }'], ROAM_BUTTON_WORDS] }); add({ id: 'watchFeed.empty.create', fg: brand.ink, on: 'signalFill', kind: 'text', at: [ROAM_ASIDE, [FT.watchFeed, "label: 'Create a post', onPress: onCreate, icon: Camera, main: true"], [FT.roundButton, 'main: { ground: brand.orange, words: brand.ink }'], ROAM_BUTTON_WORDS] });
+add({ id: 'watchFeed.empty.icon', fg: brand.orange, on: 'blankOnInk', kind: 'ui', at: [[FT.watchFeed, 'missing={isOffline ? WifiOff : RefreshCw}'], [FT.postcardFan, 'blankOnInk: { backgroundColor: brand.inkLine,'], POSTCARD_ICON] });
+add({ id: 'watchFeed.loading', fg: brand.orange, on: 'blankOnInk', kind: 'ui', at: [[FT.watchFeed, '<RoamPage loading="Loading videos" />'], [FT.roamMessage, '<ActivityIndicator size="large" accessible accessibilityLabel={loading} color={brand.orange} />'], [FT.postcardFan, 'blankOnInk: { backgroundColor: brand.inkLine,']] });
+// MediaModeSelector — an ink pill on both grounds: immersive (Watch/Gems, over the frame) and solid (Grid, on paper). The selected fill is orange.
+const MODE_ROW: Needle = [FT.modeSelector, "backgroundColor: 'rgba(20,20,22,0.82)',"]; const MODE_LABEL: Needle = [FT.modeSelector, /label: \{\s*\.\.\.voice\.button, fontSize: 15,\s*color: brand\.onInk,/]; const MODE_FILL: Needle = [FT.modeSelector, /selected: \{[^}]*backgroundColor: brand\.orange,/]; const MODE_ACTIVE: Needle = [FT.modeSelector, /labelActive: \{\s*color: brand\.ink,/]; const MODE_SOLID: Needle = [FT.modeSelector, /rowSolid: \{\s*backgroundColor: brand\.ink,/];
+add({ id: 'modeSelector.label.photoFloor', fg: brand.onInk, on: 'modeRowPhoto', kind: 'text', at: [MODE_ROW, MODE_LABEL] });
+add({ id: 'modeSelector.selectedFill.photoFloor', fg: brand.orange, on: 'modeRowPhoto', kind: 'ui', at: [MODE_ROW, MODE_FILL] });
+add({ id: 'modeSelector.labelActive', fg: brand.ink, on: 'signalFill', kind: 'text', at: [MODE_FILL, MODE_ACTIVE] });
+add({ id: 'modeSelector.solid.label', fg: brand.onInk, on: 'ink', kind: 'text', at: [MODE_SOLID, MODE_LABEL] });
+add({ id: 'modeSelector.solid.selectedFill', fg: brand.orange, on: 'ink', kind: 'ui', at: [MODE_SOLID, MODE_FILL] });
+add({ id: 'modeSelector.solid.labelActive', fg: brand.ink, on: 'signalFill', kind: 'text', at: [MODE_FILL, MODE_ACTIVE] });
+// GemsItemOverlay — the same shade, darker for the quiet colours of a gem's state, and the same glass; the illustrative banner.
+const GEMS_WORDS: Needle[] = [[FT.wordsShade, "export const GEM_SHADE = ['rgba(20,20,22,0.88)', 'rgba(20,20,22,0.96)'] as const;"], ...SHADE_GROWS, [FT.gemsOverlay, '<WordsShade colors={GEM_SHADE} />']];
+add({ id: 'gems.placeType', fg: brand.accent, on: 'gemsWordsPhoto', kind: 'text', at: [...GEMS_WORDS, [FT.gemsOverlay, /placeKind: \{[^}]*color: brand\.accent,/]] });
+add({ id: 'gems.verifiedPlaceMark', fg: brand.paper, on: 'gemsWordsPhoto', kind: 'ui', at: [...GEMS_WORDS, [FT.gemsOverlay, '<BadgeCheck size={17} color={brand.paper} strokeWidth={2.3} accessible accessibilityLabel="Verified place" />']] });
+add({ id: 'gems.placeName', fg: brand.paper, on: 'gemsWordsPhoto', kind: 'text', at: [...GEMS_WORDS, PLACE_TITLE, [FT.gemsOverlay, '<PlaceTitle name={name}']] });
+add({ id: 'gems.placeArea', fg: brand.paper, on: 'gemsWordsPhoto', kind: 'text', at: [...GEMS_WORDS, [FT.gemsOverlay, /placeArea: \{[^}]*color: brand\.paper,/]] });
+const GEMS_LINK: Needle = [FT.gemsOverlay, /linkText: \{[^}]*color: brand\.paper,/];
+add({ id: 'gems.viewPlace', fg: brand.paper, on: 'gemsWordsPhoto', kind: 'text', at: [...GEMS_WORDS, GEMS_LINK, [FT.gemsOverlay, '<Text style={styles.linkText}>View Place</Text>']] });
+add({ id: 'gems.placeQuickActions', fg: brand.paper, on: 'gemsQuickActions', kind: 'text', at: [...GEMS_WORDS, [FT.gemsOverlay, 'variant="dark"'], ...QUICK_ACTIONS_DARK] });
+add({ id: 'gems.placeQuickActions.link', fg: brand.paper, on: 'gemsWordsPhoto', kind: 'text', at: [...GEMS_WORDS, [FT.gemsOverlay, 'variant="dark"'], ...QUICK_LINK] });
+add({ id: 'gems.creatorName', fg: brand.paper, on: 'gemsWordsPhoto', kind: 'text', at: [...GEMS_WORDS, [FT.gemsOverlay, /creatorName: \{[^}]*color: brand\.paper,/]] });
+add({ id: 'gems.creatorUsername', fg: color.onInkMute, on: 'gemsWordsPhoto', kind: 'text', at: [...GEMS_WORDS, [FT.gemsOverlay, /creatorUsername: \{[^}]*color: color\.onInkMute,/]] });
+add({ id: 'gems.follow', fg: brand.paper, on: 'gemsWordsPhoto', kind: 'text', at: [...GEMS_WORDS, GEMS_LINK, [FT.gemsOverlay, "<Text style={styles.linkText}>{followedAs ?? 'Follow'}</Text>"]] });
+add({ id: 'gems.caption', fg: brand.paper, on: 'gemsWordsPhoto', kind: 'text', at: [...GEMS_WORDS, [FT.gemsOverlay, /caption: \{[^}]*color: brand\.paper,/]] }); add({ id: 'gems.captionMore', fg: color.onInkMute, on: 'gemsWordsPhoto', kind: 'text', at: [...GEMS_WORDS, [FT.gemsOverlay, /captionMore: \{[^}]*color: color\.onInkMute /]] });
+// The state of a gem is one white line with a mark beside it, whatever the state is: no tone of its own, and no pill.
+const GEM_STATE: Needle[] = [...GEMS_WORDS, [FT.gemsOverlay, '<GemStateBadge'], [FT.gemStateBadge, "ground = 'dark',"]];
+add({ id: 'gems.gemState.label', fg: brand.paper, on: 'gemsWordsPhoto', kind: 'text', at: [...GEM_STATE, [FT.gemStateBadge, "strong = ground === 'paper' ? brand.ink : brand.paper"], [FT.gemStateBadge, '<Text style={[text, styles.strong, { color: strong }]}>{treatment.label}</Text>']] });
+add({ id: 'gems.gemState.mark', fg: brand.paper, on: 'gemsWordsPhoto', kind: 'decor', at: [...GEM_STATE, [FT.gemStateBadge, '<Mark size={full ? 22 : 15} color={strong} strokeWidth={2.3} />']] });
+add({ id: 'gems.confidence', fg: brand.paper, on: 'gemsWordsPhoto', kind: 'text', at: [...GEM_STATE, [FT.gemsOverlay, 'showConfidence'], [FT.gemStateBadge, "quiet = ground === 'paper' ? brand.secondary : brand.paper"], [FT.gemStateBadge, '<Text style={[text, { color: quiet }]} accessibilityLabel={`Confidence: ${confInd.label}`}>']] });
+const GEMS_RAIL: Needle[] = [RAIL_GLASS, [FT.gemsOverlay, 'style={({ pressed }) => [railGlass.button, active && railGlass.buttonOn, !!sublabel && railGlass.counted, pressed && styles.pressed]}']];
+add({ id: 'gems.rail.icons', fg: brand.paper, on: 'railGlassPhoto', kind: 'ui', at: [...GEMS_RAIL, [FT.gemsOverlay, '<MessageCircle size={23} color={brand.paper}'], [FT.gemsOverlay, '<ShareGlyph size={22} color={brand.paper}'], [FT.gemsOverlay, '<Ellipsis size={24} color={brand.paper}']] });
+add({ id: 'gems.rail.saved', fg: color.signal, on: 'railGlassOnPhoto', kind: 'ui', at: [...GEMS_RAIL, RAIL_GLASS_ON, [FT.gemsOverlay, '<Bookmark size={23} color={saved ? color.signal : brand.paper}'], [FT.gemsOverlay, 'active={saved}']] });
+add({ id: 'gems.rail.counts', fg: brand.paper, on: 'railGlassPhoto', kind: 'text', at: [...GEMS_RAIL, RAIL_COUNT, [FT.gemsOverlay, '<Text style={railGlass.count}>{sublabel}</Text>']] });
+const GEMS_STAMP: Needle[] = [RAIL_GLASS, [FT.gemsOverlay, /<StampButton[^>]*tone="onDark"/], [FT.gemsOverlay, 'style={[railGlass.button, stamp.isStamped && railGlass.buttonOn, styles.stampGlass]}']];
+add({ id: 'gems.rail.stampButton.icon.idle', fg: color.onInk, on: 'railGlassPhoto', kind: 'ui', at: [...GEMS_STAMP, STAMP_BUTTON_ICON] });
+add({ id: 'gems.rail.stampButton.icon.active', fg: color.signal, on: 'railGlassOnPhoto', kind: 'ui', at: [...GEMS_STAMP, RAIL_GLASS_ON, STAMP_BUTTON_ICON, STAMP_ICON_COLOUR] });
+add({ id: 'gems.rail.stampButton.count.active', fg: color.onInk, on: 'railGlassOnPhoto', kind: 'text', at: [...GEMS_STAMP, RAIL_GLASS_ON, STAMP_COUNT_TONE, STAMP_COUNT_ON_DARK] });
 // FIXED by lane K (census-media §31.13): was pinned at 3.07, as viewer.stampButton.count.idle; the gems rail passes tone="onDark".
-add({ id: 'gems.rail.stampButton.count.idle', fg: color.onInk, on: 'gemsRailPhoto', kind: 'text', at: [GEMS_RAIL, GEMS_STAMP, STAMP_COUNT_TONE, STAMP_COUNT_ON_DARK] });
+add({ id: 'gems.rail.stampButton.count.idle', fg: color.onInk, on: 'railGlassPhoto', kind: 'text', at: [...GEMS_STAMP, STAMP_COUNT_TONE, STAMP_COUNT_ON_DARK] });
 add({ id: 'gems.illustrativeBanner', fg: color.warn, on: 'gemsBannerPhoto', kind: 'text', at: [[FT.gemsOverlay, "backgroundColor: 'rgba(0,0,0,0.83)',"], [FT.gemsOverlay, /illustrativeBannerText: \{\s*\.\.\.t\.stamp,\s*color: color\.warn,/]] });
 const GEMS_MENU: Needle = [FT.gemsOverlay, /moreMenu: \{[^}]*backgroundColor: color\.paperRaised,/];
 add({ id: 'gems.moreMenu.item', fg: color.ink, on: 'paperRaised', kind: 'text', at: [GEMS_MENU, [FT.gemsOverlay, /moreMenuItemText: \{\s*\.\.\.t\.body,\s*color: color\.ink,/]] });
 add({ id: 'gems.moreMenu.cancel', fg: color.mute, on: 'paperRaised', kind: 'text', at: [GEMS_MENU, [FT.gemsOverlay, /moreMenuItemCancel: \{\s*color: color\.mute,/]] });
-// GemsFilterBar — floats over the gem image, now on an ink backing.
-const GEMS_FILTER: Needle = [FT.gemsFilter, "paddingTop: space.sm, paddingBottom: space.sm, backgroundColor: 'rgba(17,17,15,0.81)',"];
-add({ id: 'gemsFilter.area.label', fg: color.onInkMute, on: 'gemsFilterArea', kind: 'text', at: [GEMS_FILTER, [FT.gemsFilter, /areaChip: \{[^}]*backgroundColor: 'rgba\(255,255,255,0\.12\)'/], [FT.gemsFilter, /areaChipLabel: \{\s*\.\.\.t\.stamp,\s*color: color\.onInkMute,/]] });
-add({ id: 'gemsFilter.area.selectedFill', fg: color.onInk, on: 'gemsFilterPhoto', kind: 'ui', at: [GEMS_FILTER, [FT.gemsFilter, /areaChipActive: \{\s*backgroundColor: color\.onInk,/]] });
-add({ id: 'gemsFilter.area.labelActive', fg: color.ink, on: 'selected', kind: 'text', at: [[FT.gemsFilter, /areaChipActive: \{\s*backgroundColor: color\.onInk,/], [FT.gemsFilter, /areaChipLabelActive: \{\s*color: color\.ink,/]] });
-add({ id: 'gemsFilter.area.spinner', fg: color.onInk, on: 'gemsFilterArea', kind: 'ui', at: [GEMS_FILTER, [FT.gemsFilter, '<ActivityIndicator size="small" color={color.onInk} style={styles.chipSpinner} />']] });
-add({ id: 'gemsFilter.category.label', fg: color.onInkMute, on: 'gemsFilterCat', kind: 'text', at: [GEMS_FILTER, [FT.gemsFilter, /catChip: \{[^}]*backgroundColor: 'rgba\(255,255,255,0\.10\)'/], [FT.gemsFilter, /catChipLabel: \{\s*\.\.\.t\.small,\s*color: color\.onInkMute,/]] });
-add({ id: 'gemsFilter.category.selectedFill', fg: color.signal, on: 'gemsFilterPhoto', kind: 'ui', at: [GEMS_FILTER, [FT.gemsFilter, /catChipActive: \{\s*backgroundColor: color\.signal,/]] });
-add({ id: 'gemsFilter.category.labelActive', fg: color.ink, on: 'signalFill', kind: 'text', at: [[FT.gemsFilter, /catChipActive: \{\s*backgroundColor: color\.signal,/], [FT.gemsFilter, /catChipLabelActive: \{\s*color: color\.ink,/]] });
+// GemsFilterBar — floats over the gem image: each chip on its own ink ground, and no bar behind them.
+const AREA_CHIP: Needle = [FT.gemsFilter, /areaChip: \{[^}]*backgroundColor: 'rgba\(20,20,22,0\.82\)',/]; const CAT_CHIP: Needle = [FT.gemsFilter, /catChip: \{[^}]*backgroundColor: 'rgba\(20,20,22,0\.82\)',/];
+add({ id: 'gemsFilter.area.label', fg: brand.paper, on: 'gemsFilterChip', kind: 'text', at: [AREA_CHIP, [FT.gemsFilter, /areaChipLabel: \{\s*\.\.\.voice\.button, fontSize: 14,\s*color: brand\.paper,/]] });
+// The chosen chip is told by its fill from the chips beside it, so it is measured on the ground of those.
+add({ id: 'gemsFilter.area.selectedFill', fg: brand.paper, on: 'gemsFilterChip', kind: 'ui', at: [AREA_CHIP, [FT.gemsFilter, /areaChipActive: \{\s*backgroundColor: brand\.paper,/]] });
+add({ id: 'gemsFilter.area.labelActive', fg: brand.ink, on: 'paper', kind: 'text', at: [[FT.gemsFilter, /areaChipActive: \{\s*backgroundColor: brand\.paper,/], [FT.gemsFilter, /areaChipLabelActive: \{\s*color: brand\.ink,/]] });
+add({ id: 'gemsFilter.area.spinner', fg: color.onInk, on: 'gemsFilterChip', kind: 'ui', at: [AREA_CHIP, [FT.gemsFilter, '<ActivityIndicator size="small" color={color.onInk} style={styles.chipSpinner} />']] });
+add({ id: 'gemsFilter.category.label', fg: brand.paper, on: 'gemsFilterChip', kind: 'text', at: [CAT_CHIP, [FT.gemsFilter, /catChipLabel: \{\s*\.\.\.voice\.button, fontSize: 14,\s*color: brand\.paper,/]] }); add({ id: 'gemsFilter.category.icon', fg: brand.accent, on: 'gemsFilterChip', kind: 'ui', at: [CAT_CHIP, [FT.gemsFilter, 'color={active ? brand.ink : brand.accent}']] });
+add({ id: 'gemsFilter.category.selectedFill', fg: brand.orange, on: 'gemsFilterChip', kind: 'ui', at: [CAT_CHIP, [FT.gemsFilter, /catChipActive: \{\s*backgroundColor: brand\.orange,/]] });
+add({ id: 'gemsFilter.category.labelActive', fg: brand.ink, on: 'signalFill', kind: 'text', at: [[FT.gemsFilter, /catChipActive: \{\s*backgroundColor: brand\.orange,/], [FT.gemsFilter, /catChipLabelActive: \{\s*color: brand\.ink,/]] });
 // GemsFeed — its loaders and empty/error copy sit on the ink ground.
-const GEMS_EMPTY: Needle = [FT.gemsFeed, /emptyState: \{[^}]*backgroundColor: color\.ink,/];
-add({ id: 'gemsFeed.empty.title', fg: color.onInk, on: 'ink', kind: 'text', at: [GEMS_EMPTY, [FT.gemsFeed, /emptyTitle: \{\s*\.\.\.t\.heading,\s*color: color\.onInk,/]] });
-add({ id: 'gemsFeed.empty.body', fg: color.onInkMute, on: 'ink', kind: 'text', at: [GEMS_EMPTY, [FT.gemsFeed, /emptyBody: \{\s*\.\.\.t\.body,\s*color: color\.onInkMute,/]] });
+const GEMS_EMPTY: Needle[] = [[FT.gemsFeed, '<RoamMessage compact'], [FT.gemsFeed, /emptyState: \{[^}]*backgroundColor: color\.ink,/]];
+add({ id: 'gemsFeed.empty.title', fg: brand.paper, on: 'ink', kind: 'text', at: [...GEMS_EMPTY, ROAM_WORDS] }); add({ id: 'gemsFeed.empty.title.hangingWord', fg: brand.accent, on: 'ink', kind: 'text', at: [...GEMS_EMPTY, ROAM_WORDS] });
+add({ id: 'gemsFeed.empty.body', fg: brand.onInk, on: 'ink', kind: 'text', at: [...GEMS_EMPTY, ROAM_LINE] });
 add({ id: 'gemsFeed.loading', fg: color.onInk, on: 'ink', kind: 'ui', at: [[FT.gemsFeed, '<ActivityIndicator size="large" color={color.onInk} />'], [FT.gemsFeed, /container: \{\s*flex: 1,\s*backgroundColor: color\.ink,/]] });
-// GridTile — badges and meta row on black backings (poster, or the haze cell), the processing overlay, the stamp's backing.
-const GRID_BADGE: Needle = [FT.gridTile, /badge: \{[^}]*backgroundColor: 'rgba\(0,0,0,0\.55\)'/];
-const GRID_META: Needle[] = [[FT.gridTile, "const SCRIM_BOTTOM = 'rgba(0,0,0,0.55)';"], [FT.gridTile, 'backgroundColor: SCRIM_BOTTOM']];
-add({ id: 'gridTile.badge.photoFloor', fg: color.onInk, on: 'gridScrimPhoto', kind: 'text', at: [GRID_BADGE, [FT.gridTile, /badgeText: \{[^}]*color: color\.onInk,/]] });
-add({ id: 'gridTile.badge.fallback', fg: color.onInk, on: 'gridScrimFallback', kind: 'text', at: [GRID_BADGE, [FT.gridTile, /cell: \{[^}]*backgroundColor: color\.haze,/]] });
-add({ id: 'gridTile.meta.photoFloor', fg: color.onInk, on: 'gridScrimPhoto', kind: 'text', at: [...GRID_META, [FT.gridTile, /metaText: \{[^}]*color: color\.onInk,/]] });
-add({ id: 'gridTile.meta.fallback', fg: color.onInk, on: 'gridScrimFallback', kind: 'text', at: [...GRID_META, [FT.gridTile, /cell: \{[^}]*backgroundColor: color\.haze,/]] });
-add({ id: 'gridTile.badgeIcons', fg: color.onInk, on: 'gridScrimPhoto', kind: 'decor', at: [[FT.gridTile, '<MapPin size={8} color={color.onInk}'], [FT.gridTile, '<VideoIcon size={8} color={color.onInk}']] });
+// GridTile — one line of words on a shade as tall as that line (0.64 at its top edge and more below), the length of a video on its own ground.
+const GRID_LINE: Needle[] = [
+  [FT.gridTile, "const LINE_SHADE = ['rgba(20,20,22,0)', 'rgba(20,20,22,0.64)', 'rgba(20,20,22,0.80)'] as const;"], [FT.gridTile, 'pointerEvents="none" colors={LINE_SHADE}'],
+  [FT.gridTile, 'locations={[0, LINE_FADE / (LINE_FADE + LINE_TALL * fontScale + LINE_PAD), 1]}'], [FT.gridTile, 'height: LINE_FADE + LINE_TALL * fontScale + LINE_PAD'],
+];
+const GRID_PLACE: Needle = [FT.gridTile, /place: \{[^}]*color: brand\.paper \}/], GRID_META: Needle = [FT.gridTile, /metaText: \{[^}]*color: brand\.paper \}/], GRID_CELL: Needle = [FT.gridTile, /cell: \{[^}]*backgroundColor: color\.haze,/];
+add({ id: 'gridTile.place.photoFloor', fg: brand.paper, on: 'gridLinePhoto', kind: 'text', at: [...GRID_LINE, GRID_PLACE] });
+add({ id: 'gridTile.place.fallback', fg: brand.paper, on: 'gridLineFallback', kind: 'text', at: [...GRID_LINE, GRID_PLACE, GRID_CELL] });
+add({ id: 'gridTile.meta.photoFloor', fg: brand.paper, on: 'gridLinePhoto', kind: 'text', at: [...GRID_LINE, GRID_META] });
+add({ id: 'gridTile.meta.fallback', fg: brand.paper, on: 'gridLineFallback', kind: 'text', at: [...GRID_LINE, GRID_META, GRID_CELL] });
+add({ id: 'gridTile.viewsIcon.photoFloor', fg: brand.paper, on: 'gridLinePhoto', kind: 'ui', at: [...GRID_LINE, [FT.gridTile, '<Eye size={12} color={brand.paper} strokeWidth={2.4} />']] });
+add({ id: 'gridTile.duration.photoFloor', fg: brand.paper, on: 'gridDurationPhoto', kind: 'text', at: [[FT.gridTile, /duration: \{[^}]*backgroundColor: 'rgba\(20,20,22,0\.62\)',/], GRID_META] });
 const GRID_PROCESSING: Needle = [FT.gridTile, /processingOverlay: \{[^}]*backgroundColor: 'rgba\(17,17,15,0\.65\)'/];
-add({ id: 'gridTile.processing.photoFloor', fg: 'rgba(250,249,246,0.85)', on: 'gridProcessingPhoto', kind: 'text', at: [GRID_PROCESSING, [FT.gridTile, /processingText: \{[^}]*color: color\.onInk,[^}]*opacity: 0\.85,/]] });
+add({ id: 'gridTile.processing.photoFloor', fg: brand.paper, on: 'gridProcessingPhoto', kind: 'text', at: [GRID_PROCESSING, [FT.gridTile, /processingText: \{[^}]*color: brand\.paper,/]] });
 add({ id: 'gridTile.processingSpinner.photoFloor', fg: color.onInk, on: 'gridProcessingPhoto', kind: 'ui', at: [GRID_PROCESSING, [FT.gridTile, '<ActivityIndicator size="small" color={color.onInk} />']] });
-const GRID_STAMP: Needle[] = [[FT.gridTile, "zIndex: 6, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.80)',"], [FT.gridTile, /<StampButton[^>]*tone="onDark"/]];
+const GRID_STAMP: Needle[] = [[FT.gridTile, /stampGlass: \{[^}]*borderRadius: 999, backgroundColor: 'rgba\(17,17,15,0\.80\)',/], [FT.gridTile, /<StampButton[^>]*tone="onDark"/]];
 add({ id: 'gridTile.stampButton.icon.idle.photoFloor', fg: color.onInk, on: 'gridStampPhoto', kind: 'ui', at: [...GRID_STAMP, STAMP_BUTTON_ICON] });
 add({ id: 'gridTile.stampButton.icon.active.photoFloor', fg: color.signal, on: 'gridStampPhoto', kind: 'ui', at: [...GRID_STAMP, STAMP_BUTTON_ICON, STAMP_ICON_COLOUR] });
 add({ id: 'gridTile.stampButton.count.active.photoFloor', fg: color.onInk, on: 'gridStampPhoto', kind: 'text', at: [...GRID_STAMP, STAMP_COUNT_TONE, STAMP_COUNT_ON_DARK] });
 // FIXED by lane K (census-media §31.13): was pinned at 3.04, as viewer.stampButton.count.idle; the tile passes tone="onDark", and its disc drops from 0.95 to 0.80.
 add({ id: 'gridTile.stampButton.count.idle.photoFloor', fg: color.onInk, on: 'gridStampPhoto', kind: 'text', at: [...GRID_STAMP, STAMP_COUNT_TONE, STAMP_COUNT_ON_DARK] });
-// GridFilterBar, MasonryGrid, GridFeed — on paper.
-add({ id: 'gridFilter.chip', fg: '#696660', on: 'haze', kind: 'text', at: [[FT.gridFilter, /chip: \{[^}]*backgroundColor: color\.haze,/], [FT.gridFilter, /chipText: \{\s*\.\.\.t\.small,\s*color: '#696660',/]] });
-add({ id: 'gridFilter.chipActive', fg: color.onInk, on: 'ink', kind: 'text', at: [[FT.gridFilter, /chipActive: \{\s*backgroundColor: color\.ink,/], [FT.gridFilter, /chipTextActive: \{\s*color: color\.onInk,/]] });
-add({ id: 'gridFilter.selectedFill', fg: color.ink, on: 'paper', kind: 'ui', at: [[FT.gridFilter, /wrapper: \{\s*backgroundColor: color\.paper,/], [FT.gridFilter, /chipActive: \{\s*backgroundColor: color\.ink,/]] });
-add({ id: 'gridFilter.nearbyIcon', fg: color.mute, on: 'haze', kind: 'decor', at: [[FT.gridFilter, 'color={active ? color.paper : color.mute}']] });
-add({ id: 'gridFilter.locationError', fg: color.mute, on: 'paper', kind: 'text', at: [[FT.gridFilter, /locationErrorText: \{\s*\.\.\.t\.small,\s*color: color\.mute,/]] });
-add({ id: 'masonry.refresh', fg: color.signal, on: 'paper', kind: 'ui', at: [[FT.masonry, 'tintColor={color.signal}'], [FT.masonry, /scroll: \{\s*flex: 1,\s*backgroundColor: color\.paper,/]] });
-const EMPTY_STATE: Needle[] = [[FT.gridFeed, '<EmptyState'], [FT.gridFeed, /container: \{\s*flex: 1,\s*backgroundColor: color\.paper,/]];
-add({ id: 'gridFeed.emptyState.title', fg: color.ink, on: 'paper', kind: 'text', at: [...EMPTY_STATE, [FT.emptyState, /title: \{\s*\.\.\.typography\.sectionTitle,\s*color: color\.ink,/]] });
-add({ id: 'gridFeed.emptyState.description', fg: color.mute, on: 'paper', kind: 'text', at: [...EMPTY_STATE, [FT.emptyState, /description: \{\s*\.\.\.typography\.body,\s*color: color\.mute,/]] });
-// FIXED by lane K (census-media §31.13): was pinned at 3.14 (onInk on `signal`). The Grid's error state passes EmptyState's optional primaryAction.fill, the Media-local vermilion #C43B23.
-add({ id: 'gridFeed.emptyState.retryButton', fg: color.onInk, on: 'vermilionOnPaper', kind: 'text', at: [...EMPTY_STATE, [FT.gridFeed, "primaryAction={{ label: 'Try again', onPress: handlePageAction, fill: '#C43B23'"], [FT.emptyState, '[styles.btn, { backgroundColor: primaryAction.fill }, pressed && { opacity: layout.pressedOpacity }]'], [FT.emptyState, /btnText: \{\s*\.\.\.typography\.button,\s*color: color\.onInk,/]] });
-// WatchRadialMenu — each arc button's fill darkened in its own hue until its white 8 px label reads 4.5:1.
-const RADIAL_LABEL: Needle = [FT.radial, /arcLabel: \{[^}]*color: '#fff',/];
-for (const [id, fill, on] of [['gem', '#8558EC', 'radialPurple'], ['route', '#D64127', 'radialSignal'], ['announce', '#0B7DB1', 'radialSky'], ['verify', '#0C875E', 'radialGreen']] as const) {
-  add({ id: `radial.${id}.label`, fg: WHITE, on, kind: 'text', at: [[FT.radial, `bgColor: '${fill}',`], RADIAL_LABEL] });
-  add({ id: `radial.${id}.icon`, fg: WHITE, on, kind: 'decor', at: [[FT.radial, `bgColor: '${fill}',`], [FT.radial, "{item.icon(18, '#fff')}"]] });
+// RoamExtraTile — what is on in the city between the posts: a ticket on plain paper of one colour, and the arch of a gem on the same kind of shade.
+const TICKET_WORDS: Needle[] = [[FT.roamExtra, 'color: paper.words'], [FT.roamExtra, 'color: paper.big'], [FT.roamExtra, 'color: paper.quiet'], [FT.roamExtra, '{ backgroundColor: paper.ground }']];
+const TICKETS = [
+  ['running', 'signalFill', [brand.ink, brand.ink, brand.ink], 'running: { ground: brand.orange, words: brand.ink, big: brand.ink, quiet: brand.ink,'],
+  ['soon', 'ink', [brand.paper, brand.accent, brand.onInk], 'soon: { ground: brand.ink, words: brand.paper, big: brand.accent, quiet: brand.onInk,'],
+  ['later', 'ink', [brand.paper, brand.paper, brand.onInk], 'later: { ground: brand.ink, words: brand.paper, big: brand.paper, quiet: brand.onInk,'],
+  ['gone', 'brandSoft', [brand.ink, brand.ink, '#5D5D64'], "gone: { ground: brand.soft, words: brand.ink, big: brand.ink, quiet: '#5D5D64',"],
+] as const;
+for (const [phase, on, inks, needle] of TICKETS) {
+  (['words', 'big', 'quiet'] as const).forEach((part, i) => add({ id: `roamExtra.ticket.${phase}.${part}`, fg: inks[i]!, on, kind: 'text', at: [[FT.roamExtra, needle], ...TICKET_WORDS] }));
 }
-add({ id: 'radial.hub', fg: WHITE, on: 'radialBackdropPhoto', kind: 'decor', at: [[FT.radial, /hubInner: \{[^}]*backgroundColor: '#fff',/], [FT.radial, "backgroundColor: 'rgba(0,0,0,0.35)',"]] });
-// StampItBurst — a transient celebration; decorative (1.4.3). Measured and printed, not asserted.
-add({ id: 'burst.stampedLabel', fg: color.signal, on: 'burstPhoto', kind: 'decor', at: [[FT.burst, /stampLabel: \{[^}]*color: color\.signal,/], [FT.burst, "backgroundColor: 'rgba(255,60,60,0.12)',"]] });
-// MediaMoreMenu, MediaQuickCreateSheet, RouteItPlaceSheet — paper sheets.
-const MORE_SHEET: Needle = [FT.moreMenu, /sheet: \{[^}]*backgroundColor: color\.paper,/];
-add({ id: 'moreMenu.title', fg: color.ink, on: 'paper', kind: 'text', at: [MORE_SHEET, [FT.moreMenu, /sheetTitle: \{\s*\.\.\.t\.heading,\s*color: color\.ink,/]] });
-add({ id: 'moreMenu.row', fg: color.ink, on: 'paper', kind: 'text', at: [MORE_SHEET, [FT.moreMenu, /rowLabel: \{\s*\.\.\.t\.body,\s*color: color\.ink,/]] });
-add({ id: 'moreMenu.rowDestructive', fg: '#C43B23', on: 'paper', kind: 'text', at: [MORE_SHEET, [FT.moreMenu, /rowLabelDestructive: \{\s*color: '#C43B23',/]] });
-add({ id: 'moreMenu.close', fg: color.mute, on: 'paper', kind: 'ui', at: [MORE_SHEET, [FT.moreMenu, '<X size={20} color={color.mute}']] });
-add({ id: 'moreMenu.rowIcons', fg: color.ink, on: 'paper', kind: 'decor', at: [[FT.moreMenu, 'const iconColor = color.ink;']] });
+const GEM_ARCH: Needle[] = [[FT.wordsShade, "export const ARCH_SHADE = ['rgba(20,20,22,0.76)', 'rgba(20,20,22,0.92)'] as const;"], ...SHADE_GROWS, [FT.roamExtra, '<WordsShade colors={ARCH_SHADE} fade={72} />']];
+add({ id: 'roamExtra.gem.words.photoFloor', fg: brand.paper, on: 'gemArchPhoto', kind: 'text', at: [...GEM_ARCH, [FT.roamExtra, 'light: { color: brand.paper },'], [FT.roamExtra, '<Text style={[displayText(size), s.light, s.name]}']] });
+add({ id: 'roamExtra.gem.icon.photoFloor', fg: brand.accent, on: 'gemArchPhoto', kind: 'ui', at: [...GEM_ARCH, [FT.roamExtra, '<Gem size={14} color={brand.accent} strokeWidth={2.4} />']] });
+// RoamNowLine — above the grid, on paper.
+const NOW_LINE: Needle = [FT.gridFeed, '<RoamNowLine {...weave.words} />'];
+add({ id: 'roamNow.words', fg: brand.ink, on: 'paper', kind: 'text', at: [NOW_LINE, [FT.roamNow, /words: \{[^}]*color: brand\.ink \}/], [FT.roamNow, /count: \{ color: brand\.ink,/]] });
+add({ id: 'roamNow.arrow', fg: brand.ink, on: 'paper', kind: 'ui', at: [NOW_LINE, [FT.roamNow, '<ArrowRight size={22} strokeWidth={2.4} color={brand.ink} />']] });
+add({ id: 'roamNow.liveDot', fg: brand.orange, on: 'paper', kind: 'ui', at: [NOW_LINE, [FT.roamNow, /dot: \{[^}]*backgroundColor: brand\.orange \}/]] });
+// GridFilterBar, MasonryGrid, GridFeed — on paper.
+add({ id: 'gridFilter.chip', fg: brand.ink, on: 'brandSoft', kind: 'text', at: [[FT.gridFilter, /chip: \{[^}]*backgroundColor: brand\.soft,/], [FT.gridFilter, /chipText: \{\s*\.\.\.voice\.button, fontSize: 15,\s*color: brand\.ink,/]] });
+add({ id: 'gridFilter.chipActive', fg: brand.paper, on: 'ink', kind: 'text', at: [[FT.gridFilter, /chipActive: \{\s*backgroundColor: brand\.ink,/], [FT.gridFilter, /chipTextActive: \{\s*color: brand\.paper,/]] });
+add({ id: 'gridFilter.selectedFill', fg: brand.ink, on: 'paper', kind: 'ui', at: [[FT.gridFilter, /wrapper: \{\s*backgroundColor: color\.paper,/], [FT.gridFilter, /chipActive: \{\s*backgroundColor: brand\.ink,/]] });
+add({ id: 'gridFilter.nearbyIcon', fg: brand.ink, on: 'brandSoft', kind: 'decor', at: [[FT.gridFilter, 'color={active ? brand.accent : brand.ink}']] });
+add({ id: 'gridFilter.locationError', fg: brand.secondary, on: 'paper', kind: 'text', at: [[FT.gridFilter, /locationErrorText: \{\s*fontSize: 14, lineHeight: 20, letterSpacing: -0\.15,\s*color: brand\.secondary,/]] });
+add({ id: 'masonry.refresh', fg: color.signal, on: 'paper', kind: 'ui', at: [[FT.masonry, 'tintColor={color.signal}'], [FT.masonry, /scroll: \{\s*flex: 1,\s*backgroundColor: color\.paper,/]] });
+const EMPTY_STATE: Needle[] = [[FT.gridFeed, '<RoamMessage ground="paper"'], [FT.gridFeed, /container: \{\s*flex: 1,\s*backgroundColor: color\.paper,/]];
+add({ id: 'gridFeed.emptyState.title', fg: brand.ink, on: 'paper', kind: 'text', at: [...EMPTY_STATE, ROAM_WORDS] }); add({ id: 'gridFeed.emptyState.title.hangingWord', fg: brand.strong, on: 'paper', kind: 'text', at: [...EMPTY_STATE, ROAM_WORDS] });
+add({ id: 'gridFeed.emptyState.description', fg: brand.secondary, on: 'paper', kind: 'text', at: [...EMPTY_STATE, ROAM_LINE] });
+// FIXED by lane K (census-media §31.13): was pinned at 3.14 (onInk on `signal`). Since 2026-12-30 the Grid's messages are RoamMessage and no longer the shared EmptyState: their button is ink with white words.
+add({ id: 'gridFeed.emptyState.retryButton', fg: brand.paper, on: 'ink', kind: 'text', at: [...EMPTY_STATE, [FT.gridFeed, "action={{ label: 'Try again', onPress: handlePageAction, icon: RotateCw }}"], ROAM_ASIDE, [FT.roundButton, 'ink: { ground: brand.ink, words: brand.paper }'], ROAM_BUTTON_WORDS] });
+// WatchRadialMenu — an ink icon in a white circle, and its name below it on the dimmed picture.
+const RADIAL_GROUND: Needle = [FT.radial, /container: \{[^}]*backgroundColor: 'rgba\(20,20,22,0\.66\)',/];
+add({ id: 'radial.label.photoFloor', fg: brand.paper, on: 'radialBackdropPhoto', kind: 'text', at: [RADIAL_GROUND, [FT.radial, /label: \{[^}]*color: brand\.paper \}/]] });
+add({ id: 'radial.icon', fg: brand.ink, on: 'paper', kind: 'ui', at: [[FT.radial, /circle: \{[^}]*backgroundColor: brand\.paper,/], [FT.radial, '<Icon size={24} color={brand.ink} strokeWidth={2.2} />']] });
+add({ id: 'radial.circle.photoFloor', fg: brand.paper, on: 'radialBackdropPhoto', kind: 'ui', at: [RADIAL_GROUND, [FT.radial, /circle: \{[^}]*backgroundColor: brand\.paper,/]] });
+// StampItBurst — ink on the orange ticket.
+add({ id: 'burst.word', fg: brand.ink, on: 'signalFill', kind: 'text', at: [[FT.burst, 'word: { color: brand.ink },'], [FT.burst, '<TicketShape width={WIDTH} height={HEIGHT} />']] });
+add({ id: 'burst.icon', fg: brand.ink, on: 'signalFill', kind: 'ui', at: [[FT.burst, '<StampIcon size={44} color={brand.ink} active />']] });
+// MediaMoreMenu, MediaQuickCreateSheet, RouteItPlaceSheet — paper sheets. The header, the rows and the messages of the first and the last come from ui/SheetParts.
+const KIT = 'src/components/ui/SheetParts.tsx';
+const KIT_PAGE: Needle = [KIT, /page: \{[^}]*backgroundColor: brand\.paper,/];
+const KIT_TITLE: Needle = [KIT, 'title: { ...voice.section, color: brand.ink },'];
+const KIT_CLOSE: Needle[] = [[KIT, /round: \{[^}]*backgroundColor: brand\.soft,/], [KIT, '<X size={21} color={brand.ink} strokeWidth={2.3} />']];
+const KIT_ROW: Needle[] = [[KIT, 'const ink = danger ? brand.strong : brand.ink;'], [KIT, '<Text style={[s.rowLabel, { color: ink }]} numberOfLines={labelLines}>{label}</Text>']];
+const MORE_SHEET: Needle[] = [[FT.moreMenu, '<View style={[sheetLook.page, sheetLook.pageAtFoot, s.sheet]}>'], KIT_PAGE];
+const MORE_TILE: Needle = [FT.moreMenu, /tile: \{[^}]*backgroundColor: brand\.soft,/];
+add({ id: 'moreMenu.title', fg: brand.ink, on: 'paper', kind: 'text', at: [...MORE_SHEET, [FT.moreMenu, "<SheetHeader title={choosing && !isOwner ? 'Mute a topic' : 'Options'} onClose={onClose} />"], KIT_TITLE] });
+add({ id: 'moreMenu.row', fg: brand.ink, on: 'paper', kind: 'text', at: [...MORE_SHEET, [FT.moreMenu, '<SheetRow icon={Flag} label="Report"'], ...KIT_ROW] });
+add({ id: 'moreMenu.rowDestructive', fg: brand.strong, on: 'paper', kind: 'text', at: [...MORE_SHEET, [FT.moreMenu, '<SheetRow danger icon={Ban} label="Block creator"'], ...KIT_ROW] });
+add({ id: 'moreMenu.close', fg: brand.ink, on: 'brandSoft', kind: 'ui', at: [...MORE_SHEET, ...KIT_CLOSE] });
+add({ id: 'moreMenu.rowIcons', fg: brand.ink, on: 'paper', kind: 'decor', at: [[KIT, '<Icon size={24} color={ink} strokeWidth={2.1} />']] });
+add({ id: 'moreMenu.tile', fg: brand.ink, on: 'brandSoft', kind: 'text', at: [MORE_TILE, [FT.moreMenu, /tileLabel: \{[^}]*color: brand\.ink \}/]] });
+add({ id: 'moreMenu.tileIcon', fg: brand.ink, on: 'brandSoft', kind: 'decor', at: [MORE_TILE, [FT.moreMenu, '<Icon size={27} color={brand.ink} strokeWidth={2.1} />']] });
+add({ id: 'moreMenu.note', fg: brand.secondary, on: 'paper', kind: 'text', at: [...MORE_SHEET, [FT.moreMenu, /note: \{[^}]*color: brand\.secondary,/]] });
+add({ id: 'moreMenu.pending', fg: brand.ink, on: 'paper', kind: 'text', at: [...MORE_SHEET, [FT.moreMenu, /waitingText: \{[^}]*color: brand\.ink \}/]] });
 const QC_SHEET: Needle = [FT.quickCreate, /sheet: \{\s*backgroundColor: color\.paper,/];
-add({ id: 'quickCreate.title', fg: color.ink, on: 'paper', kind: 'text', at: [QC_SHEET, [FT.quickCreate, /headerTitle: \{\s*\.\.\.t\.heading,\s*color: color\.ink,/]] });
-add({ id: 'quickCreate.rowLabel', fg: color.ink, on: 'paper', kind: 'text', at: [QC_SHEET, [FT.quickCreate, /rowLabel: \{\s*\.\.\.t\.bodyStrong,\s*color: color\.ink,/]] });
-add({ id: 'quickCreate.rowSub', fg: color.mute, on: 'paper', kind: 'text', at: [QC_SHEET, [FT.quickCreate, /rowSub: \{\s*\.\.\.t\.small,\s*color: color\.mute,/]] });
-add({ id: 'quickCreate.gemLabel', fg: '#065F46', on: 'quickCreateHighlight', kind: 'text', at: [[FT.quickCreate, "backgroundColor: '#10B98108',"], [FT.quickCreate, /rowLabelHighlight: \{\s*color: '#065F46',/]] });
-add({ id: 'quickCreate.gemSub', fg: color.mute, on: 'quickCreateHighlight', kind: 'text', at: [[FT.quickCreate, "backgroundColor: '#10B98108',"], [FT.quickCreate, /rowSub: \{\s*\.\.\.t\.small,\s*color: color\.mute,/]] });
-add({ id: 'quickCreate.close', fg: color.ink, on: 'paperRaised', kind: 'ui', at: [[FT.quickCreate, '<X size={18} color={color.ink} />'], [FT.quickCreate, /closeBtn: \{[^}]*backgroundColor: color\.paperRaised,/]] });
-add({ id: 'quickCreate.entryIcons', fg: color.signal, on: 'paper', kind: 'decor', at: [[FT.quickCreate, '<IconComponent size={20} color={entry.iconColor} strokeWidth={1.8} />']] });
-add({ id: 'routeIt.title', fg: color.ink, on: 'paper', kind: 'text', at: [[FT.routeIt, /title: \{\s*\.\.\.t\.heading,\s*color: color\.ink,/]] });
-add({ id: 'routeIt.placeName', fg: color.ink, on: 'paperRaised', kind: 'text', at: [[FT.routeIt, /placeCard: \{[^}]*backgroundColor: color\.paperRaised,/], [FT.routeIt, /placeName: \{\s*\.\.\.t\.bodyStrong,\s*color: color\.ink,/]] });
-add({ id: 'routeIt.placeMeta', fg: color.mute, on: 'paperRaised', kind: 'text', at: [[FT.routeIt, /placeMeta: \{\s*\.\.\.t\.small,\s*color: color\.mute,/]] });
-add({ id: 'routeIt.mapLabel', fg: color.deep, on: 'routeItMapThumb', kind: 'text', at: [[FT.routeIt, "backgroundColor: '#D6E8F0',"], [FT.routeIt, /mapThumbLabel: \{\s*\.\.\.t\.small,\s*color: color\.deep,/]] });
-add({ id: 'routeIt.addToTrip', fg: color.onInk, on: 'vermilionOnPaper', kind: 'text', at: [[FT.routeIt, "backgroundColor: '#C43B23',"], [FT.routeIt, /addBtnText: \{\s*\.\.\.t\.bodyStrong,\s*color: color\.onInk,/]] });
-add({ id: 'routeIt.emptyTitle', fg: color.ink, on: 'paper', kind: 'text', at: [[FT.routeIt, /emptyTitle: \{\s*\.\.\.t\.bodyStrong,\s*color: color\.ink,/]] });
-add({ id: 'routeIt.emptyBody', fg: color.mute, on: 'paper', kind: 'text', at: [[FT.routeIt, /emptyBody: \{\s*\.\.\.t\.body,\s*color: color\.mute,/]] });
-add({ id: 'routeIt.close', fg: color.ink, on: 'paperRaised', kind: 'ui', at: [[FT.routeIt, '<X size={18} color={color.ink} />']] });
-// AddGemForm — the add-gem route's paper sheet.
-const ADD_GEM_SHEET: Needle = [FT.addGemRoute, /sheet: \{\s*backgroundColor: color\.paper,/];
-const VERMILION = '#C43B23';
-const ADD_GEM_TEXT: ReadonlyArray<readonly [id: string, fg: string, on: SurfaceId, needle: Needle, surface?: Needle]> = [
-  ['stepTitle', color.ink, 'paper', [FT.addGem, /stepTitle: \{\s*\.\.\.t\.heading,\s*color: color\.ink,/]],
-  ['stepSubtitle', color.mute, 'paper', [FT.addGem, /stepSubtitle: \{\s*\.\.\.t\.small,\s*color: color\.mute,/]],
-  ['back', VERMILION, 'paper', [FT.addGem, /backBtnText: \{\s*\.\.\.t\.small,\s*color: '#C43B23',/]],
-  ['description', color.mute, 'paper', [FT.addGem, /stepDescription: \{\s*\.\.\.t\.body,\s*color: color\.mute,/]],
-  ['mediaPicker', color.mute, 'paperRaised', [FT.addGem, /mediaPickerBtnText: \{\s*\.\.\.t\.small,\s*color: color\.mute,/]],
-  ['hint', color.mute, 'paper', [FT.addGem, /hint: \{\s*\.\.\.t\.small,\s*color: color\.mute,/]],
-  ['label', color.mute, 'paper', [FT.addGem, /label: \{[^}]*color: color\.mute,/]],
-  ['requiredMark', VERMILION, 'paper', [FT.addGem, /required: \{\s*color: '#C43B23',/]],
-  ['input', color.ink, 'paperRaised', [FT.addGem, /input: \{\s*\.\.\.t\.body, lineHeight: undefined, minHeight: 44,\s*color: color\.ink,\s*backgroundColor: color\.paperRaised,/]],
-  ['placeholder', color.mute, 'paperRaised', [FT.addGem, 'placeholderTextColor={color.mute}']],
-  ['fieldError', VERMILION, 'paper', [FT.addGem, /fieldError: \{\s*\.\.\.t\.small,\s*color: '#C43B23',/]],
-  ['placeButton', color.ink, 'paperRaised', [FT.addGem, /placeBtnText: \{[^}]*color: color\.ink,/]],
-  ['placeButtonPlaceholder', color.mute, 'paperRaised', [FT.addGem, /placeBtnPlaceholder: \{\s*color: color\.mute,/]],
-  ['chip', color.ink, 'paperRaised', [FT.addGem, /chipText: \{\s*\.\.\.t\.small,\s*color: color\.ink,/]],
-  ['chipActive', WHITE, 'gemGreen', [FT.addGem, /chipTextActive: \{\s*color: '#fff',/], [FT.addGem, /chipActive: \{\s*backgroundColor: '#0C875E',/]],
-  ['confirm', color.ink, 'paperRaised', [FT.addGem, /checkboxText: \{\s*\.\.\.t\.body,\s*color: color\.ink,/]],
-  ['confirmError', VERMILION, 'errorTint', [FT.addGem, /checkboxTextError: \{\s*color: '#C43B23',/], [FT.addGem, /checkboxRowError: \{[^}]*backgroundColor: '#FEF2F2',/]],
-  ['optionalSection', color.mute, 'paper', [FT.addGem, /optionalSection: \{\s*\.\.\.t\.small,\s*color: color\.mute,/]],
-  ['optionalBadge', color.mute, 'paper', [FT.addGem, /optionalBadge: \{\s*\.\.\.t\.small,\s*color: color\.mute,/]],
-  ['error', VERMILION, 'errorTint', [FT.addGem, /errorText: \{\s*\.\.\.t\.small,\s*color: '#C43B23',/], [FT.addGem, /errorBox: \{\s*backgroundColor: '#FEF2F2',/]],
-  ['primaryButton', WHITE, 'gemGreen', [FT.addGem, /primaryBtnText: \{\s*\.\.\.t\.bodyStrong,\s*color: '#fff',/], [FT.addGem, /primaryBtn: \{\s*backgroundColor: '#0C875E',/]],
-  ['centeredTitle', color.ink, 'paper', [FT.addGem, /centeredTitle: \{\s*\.\.\.t\.heading,\s*color: color\.ink,/]],
-  ['centeredBody', color.mute, 'paper', [FT.addGem, /centeredBody: \{\s*\.\.\.t\.body,\s*color: color\.mute,/]],
-  ['closeText', VERMILION, 'paper', [FT.addGem, /closeTextBtnLabel: \{\s*\.\.\.t\.bodyStrong,\s*color: '#C43B23',/]],
+add({ id: 'quickCreate.title', fg: brand.ink, on: 'paper', kind: 'text', at: [QC_SHEET, [FT.quickCreate, /headerTitle: \{\s*\.\.\.voice\.section,\s*color: brand\.ink,/]] });
+add({ id: 'quickCreate.rowLabel', fg: brand.ink, on: 'paper', kind: 'text', at: [QC_SHEET, [FT.quickCreate, /rowLabel: \{\s*\.\.\.voice\.button, fontSize: 18, lineHeight: 23,\s*color: brand\.ink,/]] });
+add({ id: 'quickCreate.rowSub', fg: brand.secondary, on: 'paper', kind: 'text', at: [QC_SHEET, [FT.quickCreate, /rowSub: \{\s*fontSize: 14, lineHeight: 19, letterSpacing: -0\.15,\s*color: brand\.secondary,/]] });
+add({ id: 'quickCreate.gemLabel', fg: brand.paper, on: 'ink', kind: 'text', at: [[FT.quickCreate, /rowHighlight: \{\s*backgroundColor: brand\.ink,/], [FT.quickCreate, /rowLabelHighlight: \{\s*color: brand\.paper,/]] });
+add({ id: 'quickCreate.gemSub', fg: brand.onInk, on: 'ink', kind: 'text', at: [[FT.quickCreate, /rowHighlight: \{\s*backgroundColor: brand\.ink,/], [FT.quickCreate, /rowSubHighlight: \{\s*color: brand\.onInk,/]] });
+add({ id: 'quickCreate.close', fg: brand.ink, on: 'brandSoft', kind: 'ui', at: [[FT.quickCreate, '<X size={20} strokeWidth={2.3} color={brand.ink} />'], [FT.quickCreate, /closeBtn: \{[^}]*backgroundColor: brand\.soft,/]] });
+add({ id: 'quickCreate.entryIcons', fg: brand.ink, on: 'paper', kind: 'decor', at: [[FT.quickCreate, '<IconComponent size={highlight ? 20 : 25} color={brand.ink} strokeWidth={2.1} />']] }); add({ id: 'quickCreate.gemIcon', fg: brand.ink, on: 'signalFill', kind: 'ui', at: [[FT.quickCreate, '<TicketShape width={50} height={36} tilted />'], [FT.quickCreate, '<IconComponent size={highlight ? 20 : 25} color={brand.ink} strokeWidth={2.1} />']] });
+const ROUTE_PHOTO: Needle = [FT.routeIt, '<CityPhoto city={where} shade="even"']; const ROUTE_EVEN: Needle = ['src/components/ui/CityPhoto.tsx', "even: { colors: ['rgba(20,20,22,0.6)', 'rgba(20,20,22,0.66)'], locations: [0, 1] },"];
+const ROUTE_WORDS: Needle[] = [ROUTE_PHOTO, ROUTE_EVEN, [FT.routeIt, `const WORDS_ON_CITY = ['${ROUTE_WORDS_TOP}', 'rgba(20,20,22,0.7)'] as const;`], [FT.routeIt, '<WordsShade colors={WORDS_ON_CITY}'], ...SHADE_GROWS];
+add({ id: 'routeIt.title.photoFloor', fg: brand.paper, on: 'routeItPhoto', kind: 'text', at: [ROUTE_PHOTO, ROUTE_EVEN, [FT.routeIt, /title: \{[^}]*color: brand\.paper \}/]] });
+add({ id: 'routeIt.placeName.photoFloor', fg: brand.paper, on: 'routeItWords', kind: 'text', at: [...ROUTE_WORDS, [FT.routeIt, /<TiltHeading key=\{place\.name\}[^>]*color=\{brand\.paper\} \/>/]] });
+add({ id: 'routeIt.placeNameTilted.photoFloor', fg: brand.accent, on: 'routeItWords', kind: 'text', at: [...ROUTE_WORDS, [FT.routeIt, /<TiltHeading key=\{place\.name\}/], [FT.routeIt, 'nameSize(place.name, room / scale, 56, 3)']] }); // 56 points at the most, and 17 for a long name
+add({ id: 'routeIt.placeMeta.photoFloor', fg: brand.paper, on: 'routeItWords', kind: 'text', at: [...ROUTE_WORDS, [FT.routeIt, /whereText: \{[^}]*color: brand\.paper \}/]] });
+add({ id: 'routeIt.mapPin', fg: brand.ink, on: 'signalFill', kind: 'ui', at: [[FT.routeIt, '<TicketShape width={48} height={36} tilted />'], [FT.routeIt, '<MapPin size={20} strokeWidth={2.4} color={brand.ink} />']] });
+add({ id: 'routeIt.addToTrip', fg: brand.ink, on: 'signalFill', kind: 'text', at: [[FT.routeIt, '<SheetButton icon={Navigation} label="Add to Trip" onPress={handleAddToTrip} />'], [KIT, 'main: { backgroundColor: brand.orange, minHeight: 56 },'], [KIT, '<Text style={[s.buttonText, small && s.buttonTextSmall, { color: ink }]}>{label}</Text>']] });
+add({ id: 'routeIt.emptyTitle', fg: brand.ink, on: 'paper', kind: 'text', at: [KIT_PAGE, [FT.routeIt, 'title="No location on this video"'], [KIT, 'messageTitle: { ...voice.card, color: brand.ink },']] });
+add({ id: 'routeIt.emptyBody', fg: brand.secondary, on: 'paper', kind: 'text', at: [KIT_PAGE, [FT.routeIt, 'text="The creator hasn\'t added a place to this video yet."'], [KIT, /messageText: \{[^}]*color: brand\.secondary \}/]] });
+add({ id: 'routeIt.close', fg: brand.ink, on: 'paper', kind: 'ui', at: [[FT.routeIt, '<X size={21} strokeWidth={2.3} color={brand.ink} />'], [FT.routeIt, /closeBtn: \{[^}]*backgroundColor: brand\.paper,/]] });
+// AddGemForm: a page to fill in (components/place/FormPage.tsx, with the fields of ui/formKit.tsx) on the add-gem route's white sheet.
+const ADD_GEM_SHEET: Needle[] = [[FT.addGemRoute, /sheet: \{[^}]*backgroundColor: brand\.paper,/], [FT.addGem, '<FormPage'], [FT.formPage, 'page: { backgroundColor: brand.paper },']];
+const FORM_BOX: Needle = [FT.formKit, /box: \{[^}]*backgroundColor: brand\.soft,/];
+const GO_ON: Needle[] = [[FT.addGem, '<GoOn label="Publish Gem"'], [FT.formPage, /go: \{[^}]*backgroundColor: brand\.orange \},/]];
+const GEM_DANGER = '#B3261E';
+const ADD_GEM_TEXT: ReadonlyArray<readonly [id: string, fg: string, on: SurfaceId, ...needles: Needle[]]> = [
+  ['title', brand.ink, 'paper', [FT.addGem, 'title="What makes it special?"'], [FT.formPage, '<TiltHeading key={title}'], ['src/components/ui/TiltHeading.tsx', 'color = brand.ink']],
+  ['title.hangingWord', brand.strong, 'paper', [FT.formPage, 'accentColor={brand.strong} />']],
+  ['intro', brand.secondary, 'paper', [FT.addGem, 'intro="Add a photo or video'], [FT.formPage, /intro: \{[^}]*color: brand\.secondary,/]],
+  ['label', brand.ink, 'paper', [FT.formPage, /label: \{[^}]*color: brand\.ink \},/]],
+  ['label.note', brand.secondary, 'paper', [FT.addGem, 'note="optional"'], [FT.formPage, /note: \{[^}]*color: brand\.secondary \},/]],
+  ['label.hint', brand.secondary, 'paper', [FT.formKit, /hint: \{[^}]*color: brand\.secondary \},/]],
+  ['fieldError', GEM_DANGER, 'paper', [FT.formKit, `export const DANGER = '${GEM_DANGER}';`], [FT.formKit, /error: \{[^}]*color: DANGER \},/]],
+  ['mediaPicker', brand.ink, 'brandSoft', [FT.addGem, 'dropTitle: { ...voice.section, color: brand.ink },'], [FT.addGem, /photo: \{[^}]*backgroundColor: brand\.soft \},/]],
+  ['mediaHint', brand.secondary, 'paper', [FT.addGem, /hint: \{[^}]*color: brand\.secondary,/]],
+  ['input', brand.ink, 'brandSoft', FORM_BOX, [FT.formKit, /typed: \{[^}]*color: brand\.ink,/]],
+  ['placeholder', brand.secondary, 'brandSoft', FORM_BOX, [FT.addGem, '<FieldInput'], [FT.formKit, '<Input placeholderTextColor={brand.secondary} {...props}']],
+  ['placeholder.writing', brand.secondary, 'paper', [FT.addGem, '<FieldInput'], [FT.formKit, '<Input placeholderTextColor={brand.secondary} {...props}'], [FT.formKit, 'on: { borderColor: brand.ink, backgroundColor: brand.paper },']], // and in a field that is wrong, which is white too
+  ['input.wrong', brand.ink, 'paper', [FT.addGem, 'wrong={!!errors.caption}'], [FT.formKit, 'wrong: { borderColor: DANGER, backgroundColor: brand.paper },']],
+  ['placeButton', brand.secondary, 'brandSoft', FORM_BOX, [FT.addGem, 'selectedPlace ? s.placeTextLinked : field.empty'], [FT.formKit, "empty: { fontWeight: '500', color: brand.secondary },"]],
+  ['placeButton.linked', brand.paper, 'brandInk', [FT.addGem, 'placeLinked: { backgroundColor: brand.ink,'], [FT.addGem, 'placeTextLinked: { color: brand.paper,']],
+  ['chip', brand.ink, 'brandSoft', [FT.addGem, '<PickChip'], [FT.formKit, /chip: \{[^}]*backgroundColor: brand\.soft,/], [FT.formKit, /  text: \{ fontSize: 15,[^}]*color: brand\.ink \},/]],
+  ['chip.on', brand.paper, 'brandInk', [FT.addGem, '<PickChip'], [FT.formKit, 'on: { backgroundColor: brand.ink },'], [FT.formKit, 'textOn: { color: brand.paper },']],
+  ['quietWords', brand.secondary, 'paper', [FT.addGem, '<Words quiet>'], [FT.photoPage, /quietWords: \{[^}]*color: brand\.secondary/]],
+  ['moreDetails', brand.ink, 'brandSoft', [FT.addGem, '<PillButton tone="soft"'], [FT.photoPage, 'soft: { backgroundColor: brand.soft },'], [FT.photoPage, '<Text style={[s.pillText, { color: words }]}>{label}</Text>']],
+  ['confirm', brand.ink, 'brandSoft', [FT.addGem, /confirm: \{[^}]*backgroundColor: brand\.soft \},/], [FT.addGem, /confirmText: \{[^}]*color: brand\.ink \},/]],
+  ['confirm.wrong', brand.ink, 'paper', [FT.addGem, 'errors.confirms && field.wrong'], [FT.formKit, 'wrong: { borderColor: DANGER, backgroundColor: brand.paper },']],
+  ['failed', brand.ink, 'brandTint', [FT.addGem, /failed: \{[^}]*backgroundColor: brand\.tint \},/], [FT.addGem, /failedText: \{[^}]*color: brand\.ink \},/]],
+  ['failed.retry', brand.ink, 'paper', [FT.addGem, '<PillButton tone="paper" label="Retry"'], [FT.photoPage, 'pillPaper: { backgroundColor: brand.paper },']],
+  ['goOn', brand.ink, 'signalFill', ...GO_ON, [FT.formPage, /goText: \{[^}]*color: brand\.ink,/]],
+  ['goOn.notYet', brand.secondary, 'brandSoft', [FT.addGem, 'disabled={composer.items.length === 0}'], [FT.formPage, 'goOff: { backgroundColor: brand.soft },'], [FT.formPage, 'goTextOff: { color: brand.secondary },']],
+  ['wholeSheet.close', brand.paper, 'brandInk', [FT.addGem, '<PillButton tone="ink" label="Close"'], [FT.photoPage, 'ink: { backgroundColor: brand.ink },'], [FT.photoPage, "const words = tone === 'ink' ? brand.paper : brand.ink;"]],
+  ['wholeSheet.done', brand.ink, 'signalFill', [FT.addGem, '<PillButton tone="main" label="Done"'], [FT.photoPage, 'pillMain: { backgroundColor: brand.orange },']],
+  ['duration', brand.paper, 'brandInk', [FT.addGem, /seconds: \{[^}]*backgroundColor: brand\.ink \},/], [FT.addGem, /secondsText: \{[^}]*color: brand\.paper,/]],
 ];
-for (const [id, fg, on, needle, surface] of ADD_GEM_TEXT) add({ id: `addGem.${id}`, fg, on, kind: 'text', at: surface ? [ADD_GEM_SHEET, needle, surface] : [ADD_GEM_SHEET, needle] });
-add({ id: 'addGem.chipSelectedFill', fg: '#0C875E', on: 'paper', kind: 'ui', at: [ADD_GEM_SHEET, [FT.addGem, /chipActive: \{\s*backgroundColor: '#0C875E',/]] });
-add({ id: 'addGem.confirmChecked', fg: '#0C875E', on: 'paperRaised', kind: 'ui', at: [[FT.addGem, '<CheckSquare size={20} color="#0C875E" strokeWidth={2} />'], [FT.addGem, /checkboxRow: \{[^}]*backgroundColor: color\.paperRaised,/]] });
-add({ id: 'addGem.confirmUnchecked', fg: color.mute, on: 'paperRaised', kind: 'ui', at: [[FT.addGem, '<Square size={20} color={errors.confirms ? color.signal : color.mute} strokeWidth={1.8} />']] });
-add({ id: 'addGem.confirmUncheckedError', fg: color.signal, on: 'errorTint', kind: 'ui', at: [[FT.addGem, '<Square size={20} color={errors.confirms ? color.signal : color.mute} strokeWidth={1.8} />'], [FT.addGem, "backgroundColor: '#FEF2F2',"]] });
-add({ id: 'addGem.spinner', fg: color.signal, on: 'paper', kind: 'ui', at: [[FT.addGem, '<ActivityIndicator size="large" color={color.signal} />']] });
-add({ id: 'addGem.submitSpinner', fg: WHITE, on: 'gemGreen', kind: 'ui', at: [[FT.addGem, '<ActivityIndicator size="small" color="#fff" />'], [FT.addGem, /primaryBtn: \{\s*backgroundColor: '#0C875E',/]] });
-add({ id: 'addGem.close', fg: color.ink, on: 'paperRaised', kind: 'ui', at: [[FT.addGem, '<X size={18} color={color.ink} />'], [FT.addGem, /closeBtn: \{[^}]*backgroundColor: color\.paperRaised,/]] });
-const ADD_GEM_PREVIEW: Needle = [FT.addGem, /durationBadge: \{[^}]*backgroundColor: 'rgba\(17,17,15,0\.65\)'/];
-add({ id: 'addGem.duration.photoFloor', fg: WHITE, on: 'addGemBadgePhoto', kind: 'text', at: [ADD_GEM_PREVIEW, [FT.addGem, /durationText: \{[^}]*color: '#fff',/]] });
-add({ id: 'addGem.removeMedia.photoFloor', fg: WHITE, on: 'addGemBadgePhoto', kind: 'ui', at: [[FT.addGem, /mediaRemoveBtn: \{[^}]*backgroundColor: 'rgba\(17,17,15,0\.65\)'/], [FT.addGem, '<X size={14} color="#fff" />']] });
-add({ id: 'addGem.submitDisabled', fg: 'rgba(255,255,255,0.4)', on: 'gemGreen', kind: 'decor', at: [[FT.addGem, /btnDisabled: \{\s*opacity: 0\.4,/]] });
+for (const [id, fg, on, ...needles] of ADD_GEM_TEXT) add({ id: `addGem.${id}`, fg, on, kind: 'text', at: [...ADD_GEM_SHEET, ...needles] });
+add({ id: 'addGem.chip.selectedFill', fg: brand.ink, on: 'paper', kind: 'ui', at: [...ADD_GEM_SHEET, [FT.addGem, '<PickChip'], [FT.formPage, 'style={({ pressed }) => [choice.chip, on && choice.on,'], [FT.formKit, 'on: { backgroundColor: brand.ink },']] });
+add({ id: 'addGem.field.wrongEdge', fg: GEM_DANGER, on: 'paper', kind: 'ui', at: [...ADD_GEM_SHEET, [FT.formKit, 'wrong: { borderColor: DANGER, backgroundColor: brand.paper },']] });
+add({ id: 'addGem.placeButton.icons', fg: brand.ink, on: 'brandSoft', kind: 'ui', at: [FORM_BOX, [FT.addGem, '<MapPin size={21} strokeWidth={2.2} color={selectedPlace ? brand.orange : brand.ink} />'], [FT.addGem, '<ChevronDown size={20} strokeWidth={2.2} color={brand.ink} />']] });
+add({ id: 'addGem.placeButton.linkedPin', fg: brand.orange, on: 'brandInk', kind: 'ui', at: [[FT.addGem, '<MapPin size={21} strokeWidth={2.2} color={selectedPlace ? brand.orange : brand.ink} />'], [FT.addGem, 'placeLinked: { backgroundColor: brand.ink,']] });
+add({ id: 'addGem.placeButton.clear', fg: brand.paper, on: 'brandInk', kind: 'ui', at: [[FT.addGem, '<X size={20} strokeWidth={2.4} color={brand.paper} />'], [FT.addGem, 'placeLinked: { backgroundColor: brand.ink,']] });
+add({ id: 'addGem.confirm.tick', fg: brand.ink, on: 'signalFill', kind: 'ui', at: [[FT.addGem, '<Check size={18} strokeWidth={3} color={brand.ink} />'], [FT.addGem, 'tickOn: { backgroundColor: brand.orange, borderColor: brand.orange },']] });
+add({ id: 'addGem.confirm.unticked', fg: brand.secondary, on: 'brandSoft', kind: 'ui', at: [[FT.addGem, /tick: \{[^}]*borderColor: brand\.secondary,/]] });
+add({ id: 'addGem.confirm.untickedWrong', fg: GEM_DANGER, on: 'paper', kind: 'ui', at: [[FT.addGem, 'errors.confirms && !confirmedDepicts && { borderColor: DANGER }']] });
+add({ id: 'addGem.goOn.spinner', fg: brand.ink, on: 'signalFill', kind: 'ui', at: [...GO_ON, [FT.formPage, '<ActivityIndicator size="small" color={brand.ink} />']] });
+add({ id: 'addGem.wholeSheet.mark', fg: brand.ink, on: 'signalFill', kind: 'decor', at: [[FT.addGem, '<Icon size={38} strokeWidth={2.1} color={brand.ink} />'], [FT.addGem, '<ActivityIndicator size="large" color={brand.ink} />']] });
+add({ id: 'addGem.step.done', fg: brand.orange, on: 'paper', kind: 'ui', at: [[FT.addGem, 'at={2} of={2}'], [FT.formPage, 'stepDone: { backgroundColor: brand.orange },']] });
+add({ id: 'addGem.close', fg: brand.ink, on: 'brandSoft', kind: 'ui', at: [[FT.formPage, '<PhotoButton soft icon={backIcon}'], [FT.formPage, '<PhotoButton soft icon={X}'], [FT.photoPage, 'roundOnPaper: { backgroundColor: brand.soft },']] });
+add({ id: 'addGem.removeMedia', fg: brand.ink, on: 'paper', kind: 'ui', at: [[FT.addGem, '<X size={21} strokeWidth={2.4} color={brand.ink} />'], [FT.addGem, /remove: \{[^}]*backgroundColor: brand\.paper \},/]] });
 // The tab route — its floating buttons and the World pill.
-add({ id: 'tab.fab.icon', fg: WHITE, on: 'signalFill', kind: 'ui', at: [[FT.tab, /fab: \{[^}]*backgroundColor: color\.signal,/], [FT.tab, '<Camera size={22} color="#fff"']] });
-add({ id: 'tab.fabGems.icon', fg: WHITE, on: 'gemGreen', kind: 'ui', at: [[FT.tab, /fabGems: \{[^}]*backgroundColor: '#0C875E',/], [FT.tab, '<Gem size={22} color="#fff"']] });
-add({ id: 'tab.worldEntry.headerIcon.photoFloor', fg: WHITE, on: 'appHeaderOverlayPhoto', kind: 'ui', at: [[FT.tab, 'variant="overlay" overlayTint="rgba(17,17,15,0.58)"'], [FT.tab, '<Globe size={20} color="#fff" strokeWidth={2.2} />'], [FT.appHeader, 'backgroundColor: overlayTint !== undefined && !transparent ? overlayTint : overlayBg']] }); // 2026-10-22: in Watch / Gems the World entry is a white Globe action IN the overlay header (as a white-on-dark pill over the frame it was drawn under that header's tint), so it is measured on the tint the header title is
-add({ id: 'tab.worldPill.light', fg: color.ink, on: 'paperRaised', kind: 'text', at: [[FT.tab, /worldEntryBtnLight: \{\s*backgroundColor: color\.paperRaised,/], [FT.tab, "<Text style={[styles.worldEntryText, { color: color.ink }]}>World</Text>"]] }); // only in Grid since 2026-10-22, so always the light pill
+add({ id: 'tab.fab.icon', fg: brand.ink, on: 'signalFill', kind: 'ui', at: [[FT.tab, /fab: \{[^}]*backgroundColor: brand\.orange,/], [FT.tab, '<Camera size={24} color={brand.ink} strokeWidth={2.2} />']] });
+add({ id: 'tab.fabGems.icon', fg: brand.ink, on: 'signalFill', kind: 'ui', at: [[FT.tab, /fab: \{[^}]*backgroundColor: brand\.orange,/], [FT.tab, '<Gem size={24} color={brand.ink} strokeWidth={2.2} />']] });
+// The header itself is transparent: one shade from the top edge carries it, the mode selector and what lies between them. At the lower edge of the bar it is 0.62, and more above.
+const TAB_TOP: Needle[] = [[FT.tab, "const TOP_SHADE = ['rgba(20,20,22,0.70)', 'rgba(20,20,22,0.62)', 'rgba(20,20,22,0)'] as const;"], [FT.tab, 'colors={TOP_SHADE} locations={[0, headerTall / topShadeTall, 1]} style={[styles.topShade, { height: topShadeTall }]}'], [FT.tab, 'const headerTall = getOverlayHeaderTotalHeight(insets.top), topShadeTall = headerTall + 110;'], [FT.tab, 'variant="overlay" transparent']];
+add({ id: 'tab.worldEntry.headerIcon.photoFloor', fg: WHITE, on: 'appHeaderOverlayPhoto', kind: 'ui', at: [...TAB_TOP, [FT.tab, '<Globe size={22} color="#fff" strokeWidth={2.2} />']] }); // 2026-10-22: in Watch / Gems the World entry is a white Globe action IN the overlay header (as a white-on-dark pill over the frame it was drawn under that header's tint), so it is measured on the tint the header title is
+add({ id: 'tab.headerIcons.photoFloor', fg: WHITE, on: 'appHeaderOverlayPhoto', kind: 'ui', at: [...TAB_TOP, [FT.tab, '<Users size={22} color="#fff" strokeWidth={2.2} />'], [FT.tab, '<CalendarDays size={22} color="#fff" strokeWidth={2.2} />']] });
+add({ id: 'tab.worldPill', fg: brand.paper, on: 'ink', kind: 'text', at: [[FT.tab, /worldEntryBtn: \{[^}]*backgroundColor: brand\.ink,/], [FT.tab, /worldEntryText: \{[^}]*color: brand\.paper,/]] }); add({ id: 'tab.worldPill.icon', fg: brand.accent, on: 'ink', kind: 'ui', at: [[FT.tab, /worldEntryBtn: \{[^}]*backgroundColor: brand\.ink,/], [FT.tab, '<Globe size={16} color={brand.accent} strokeWidth={2.2} />'], [FT.tab, '<Globe size={20} color={brand.accent} strokeWidth={2.2} />']] }); // only in Grid since 2026-10-22; an ink pill, as the mode selector beside it, since 2026-12-30
 // tab.gridCreate.icon retired 2026-11-04 (PR #818): Grid's top-right create button is gone; the FAB (tab.fab.icon) is Grid's create button.
-// FIXED by lane K (census-media §31.13): was pinned at 1.99 (#fff on the header's 0.28 black tint over the frame). The tab passes AppHeader's optional overlayTint, an ink tint at 0.58.
-add({ id: 'tab.appHeaderOverlay.title.photoFloor', fg: WHITE, on: 'appHeaderOverlayPhoto', kind: 'text', at: [[FT.tab, 'variant="overlay" overlayTint="rgba(17,17,15,0.58)"'], [FT.appHeader, 'backgroundColor: overlayTint !== undefined && !transparent ? overlayTint : overlayBg'], [FT.appHeader, "{centeredTitle('#fff')}"]] });
+// FIXED by lane K (census-media §31.13): was pinned at 1.99 (#fff on the header's 0.28 black tint over the frame). The tab lays its own shade under the header.
+add({ id: 'tab.appHeaderOverlay.title.photoFloor', fg: WHITE, on: 'appHeaderOverlayPhoto', kind: 'text', at: [...TAB_TOP, [FT.appHeader, /overlayTitle: \{[^}]*color: '#fff' \}/], [FT.appHeader, "const overlayBg = transparent ? 'transparent' : 'rgba(0,0,0,0.28)';"]] });
 
 // Measure every pair added since MEASURED was first built.
 MEASURED.push(...PAIRS.slice(MEASURED.length).map(measurePair));
@@ -1383,126 +1491,129 @@ test('dynamic type (the shipped Media tab): no Text opts out of, or caps, OS fon
 //   2. Measures the Grid's full-screen viewer, app/media-viewer/[id].tsx, under
 //      the same rules, and fixes it in that file (backings and badges) and
 //      through StampButton's tone.
-//   3. Records the EmptyState icon as `decor` (the title beside it names it).
+//   3. Measures the icon of a message (the title beside it names it).
 // The shared sheets opened from Media (CommentsSheet, ShareSheet, — SUPERSEDED by census-media §33: the owner ruled H7 YES on 2026-09-27, and they are measured at the tail —
 // GlobalPlacePicker, CreationAssist, PlanPickerController) are not pairs here:
 // census-media §31.13 records their measurement and the ruling that §46 does
 // not govern them, with the spec text. (That was the case §31.13.6 put to the owner, not a ruling; the owner ruled the other way.)
 
 const MV = FT.mediaViewer;
-add({ id: 'gridFeed.emptyState.icon', fg: color.mute, on: 'paper', kind: 'decor', at: [...EMPTY_STATE, [FT.emptyState, '<Icon size={36} color={color.mute} strokeWidth={1.5} />']] });
+add({ id: 'gridFeed.emptyState.icon', fg: brand.orange, on: 'ink', kind: 'ui', at: [...EMPTY_STATE, [FT.postcardFan, 'frontOnPaper: { backgroundColor: brand.ink }'], POSTCARD_ICON] });
 
 // ─ The Grid's full-screen viewer ─
 // Top bar: the back and mute buttons sit on their own 0.55 ink discs (unchanged; they clear).
 const MV_TOP: Needle = [MV, /iconBtn: \{[^}]*backgroundColor: 'rgba\(17,17,15,0\.55\)'/];
-add({ id: 'mediaViewer.back.photoFloor', fg: WHITE, on: 'mvTopButtonPhoto', kind: 'ui', at: [MV_TOP, [MV, '<ChevronLeft size={22} color="#fff" strokeWidth={2.5} />']] });
-add({ id: 'mediaViewer.mute.photoFloor', fg: WHITE, on: 'mvTopButtonPhoto', kind: 'ui', at: [MV_TOP, [MV, '? <VolumeX size={18} color="#fff" />'], [MV, ': <Volume2 size={18} color="#fff" />']] });
-// Left column: now on a 0.71 ink backing (was straight on the frame under a gradient: every line floored at 1.00).
-const MV_LEFT: Needle = [MV, /leftCol: \{[^}]*backgroundColor: 'rgba\(17,17,15,0\.71\)'/];
-const MV_CHIP: Needle = [MV, /placeChip: \{[^}]*backgroundColor: 'rgba\(255,255,255,0\.12\)'/];
-add({ id: 'mediaViewer.authorName.photoFloor', fg: color.onInk, on: 'mvLeftPhoto', kind: 'text', at: [MV_LEFT, [MV, /authorName: \{\s*\.\.\.t\.bodyStrong,\s*color: color\.onInk,/]] }); // FIXED by lane K (census-media §31.13)
-add({ id: 'mediaViewer.authorHandle.photoFloor', fg: color.onInkMute, on: 'mvLeftPhoto', kind: 'text', at: [MV_LEFT, [MV, /authorHandle: \{\s*\.\.\.t\.stamp,\s*color: color\.onInkMute,/]] }); // FIXED by lane K (census-media §31.13)
-add({ id: 'mediaViewer.caption.photoFloor', fg: color.onInk, on: 'mvLeftPhoto', kind: 'text', at: [MV_LEFT, [MV, /caption: \{\s*\.\.\.t\.body,\s*color: color\.onInk,/]] }); // FIXED by lane K (census-media §31.13)
-add({ id: 'mediaViewer.placeText.photoFloor', fg: W_('0.9'), on: 'mvLeftChip', kind: 'text', at: [MV_LEFT, MV_CHIP, [MV, /placeText: \{\s*\.\.\.t\.stamp,\s*color: 'rgba\(255,255,255,0\.9\)',/]] }); // FIXED by lane K (census-media §31.13)
-add({ id: 'mediaViewer.placePin', fg: W_('0.85'), on: 'mvLeftChip', kind: 'decor', at: [MV_CHIP, [MV, '<MapPin size={10} color="rgba(255,255,255,0.85)" />']] });
-add({ id: 'mediaViewer.placeQuickActions.photoFloor', fg: W_('0.92'), on: 'mvLeftChip', kind: 'text', at: [MV_LEFT, [MV, 'variant="dark"'], ...QUICK_ACTIONS_DARK] }); // FIXED by lane K (census-media §31.13)
-add({ id: 'mediaViewer.locationStamp.name.photoFloor', fg: '#E8DFC8', on: 'locationStampPhoto', kind: 'text', at: [...LOCATION_STAMP, [MV, '<VerifiedLocationStamp locationName={locationName} />']] });
-add({ id: 'mediaViewer.loading.photoFloor', fg: W_('0.5'), on: 'mvLeftPhoto', kind: 'ui', at: [MV_LEFT, [MV, '<ActivityIndicator size="small" color="rgba(255,255,255,0.5)" />']] }); // FIXED by lane K (census-media §31.13)
-add({ id: 'mediaViewer.avatarRing', fg: W_('0.6'), on: 'mvLeftPhoto', kind: 'decor', at: [[MV, /avatarRing: \{[^}]*borderColor: 'rgba\(255,255,255,0\.6\)'/]] });
-// Right column: now on a 0.80 ink backing (was straight on the frame: every icon and count floored at 1.00).
-const MV_RIGHT: Needle = [MV, /rightCol: \{[^}]*backgroundColor: 'rgba\(17,17,15,0\.80\)'/];
-const MV_STAMP: Needle = [MV, /<StampButton[^>]*tone="onDark"/];
-add({ id: 'mediaViewer.stampButton.icon.idle.photoFloor', fg: color.onInk, on: 'mvRightPhoto', kind: 'ui', at: [MV_RIGHT, MV_STAMP, STAMP_BUTTON_ICON] }); // FIXED by lane K (census-media §31.13)
-add({ id: 'mediaViewer.stampButton.icon.active.photoFloor', fg: color.signal, on: 'mvRightPhoto', kind: 'ui', at: [MV_RIGHT, MV_STAMP, STAMP_BUTTON_ICON, STAMP_ICON_COLOUR] }); // FIXED by lane K (census-media §31.13)
-add({ id: 'mediaViewer.stampButton.count.idle.photoFloor', fg: color.onInk, on: 'mvRightPhoto', kind: 'text', at: [MV_RIGHT, MV_STAMP, STAMP_COUNT_TONE, STAMP_COUNT_ON_DARK] }); // FIXED by lane K (census-media §31.13)
-add({ id: 'mediaViewer.stampButton.count.active.photoFloor', fg: color.onInk, on: 'mvRightPhoto', kind: 'text', at: [MV_RIGHT, MV_STAMP, STAMP_COUNT_TONE, STAMP_COUNT_ON_DARK] }); // FIXED by lane K (census-media §31.13)
-add({ id: 'mediaViewer.comment.photoFloor', fg: WHITE, on: 'mvRightPhoto', kind: 'ui', at: [MV_RIGHT, [MV, '<MessageCircle size={28} color="#fff" strokeWidth={1.8} />']] }); // FIXED by lane K (census-media §31.13)
-const MV_BOOKMARK: Needle = [MV, "<Bookmark size={28} color={isSaved ? color.signal : '#fff'} fill={isSaved ? color.signal : 'transparent'}"];
-add({ id: 'mediaViewer.save.idle.photoFloor', fg: WHITE, on: 'mvRightPhoto', kind: 'ui', at: [MV_RIGHT, MV_BOOKMARK] }); // FIXED by lane K (census-media §31.13)
-add({ id: 'mediaViewer.save.saved.photoFloor', fg: color.signal, on: 'mvRightPhoto', kind: 'ui', at: [MV_RIGHT, MV_BOOKMARK] }); // FIXED by lane K (census-media §31.13)
-add({ id: 'mediaViewer.counts.photoFloor', fg: color.onInk, on: 'mvRightPhoto', kind: 'text', at: [MV_RIGHT, [MV, /actionCount: \{\s*\.\.\.t\.stamp,\s*color: color\.onInk,/]] }); // FIXED by lane K (census-media §31.13)
-add({ id: 'mediaViewer.creatorStamps.photoFloor', fg: 'rgba(255,220,80,0.9)', on: 'mvRightPhoto', kind: 'ui', at: [MV_RIGHT, [MV, '<Zap size={26} color="rgba(255,220,80,0.9)"']] }); // FIXED by lane K (census-media §31.13)
-add({ id: 'mediaViewer.share.photoFloor', fg: WHITE, on: 'mvRightPhoto', kind: 'ui', at: [MV_RIGHT, [MV, '<PortavaShareIcon size={26} color="#fff" />']] }); // FIXED by lane K (census-media §31.13)
-add({ id: 'mediaViewer.actions.photoFloor', fg: WHITE, on: 'mvRightPhoto', kind: 'ui', at: [MV_RIGHT, [MV, '<Compass size={28} color="#fff" strokeWidth={1.8} />']] }); // FIXED by lane K (census-media §31.13)
+add({ id: 'mediaViewer.back.photoFloor', fg: WHITE, on: 'mvTopButtonPhoto', kind: 'ui', at: [MV_TOP, [MV, '<ChevronLeft size={25} color="#fff" strokeWidth={2.4} />']] });
+add({ id: 'mediaViewer.mute.photoFloor', fg: WHITE, on: 'mvTopButtonPhoto', kind: 'ui', at: [MV_TOP, [MV, '? <VolumeX size={21} color="#fff" strokeWidth={2.2} />'], [MV, ': <Volume2 size={21} color="#fff" strokeWidth={2.2} />']] });
+// The words: on the shared shade that rises from the bottom edge (WordsShade), as in Watch. It was a box of 0.71 ink.
+const MV_WORDS: Needle[] = [[FT.wordsShade, "export const WORDS_SHADE = ['rgba(20,20,22,0.74)', 'rgba(20,20,22,0.94)'] as const;"], ...SHADE_GROWS, [MV, /<WordsShade(?![^>]*colors=)[^>]*>/]];
+add({ id: 'mediaViewer.authorName.photoFloor', fg: brand.paper, on: 'watchWordsPhoto', kind: 'text', at: [...MV_WORDS, [MV, /authorName: \{[^}]*color: brand\.paper/]] });
+add({ id: 'mediaViewer.authorHandle.photoFloor', fg: color.onInkMute, on: 'watchWordsPhoto', kind: 'text', at: [...MV_WORDS, [MV, /authorHandle: \{[^}]*color: color\.onInkMute/]] });
+add({ id: 'mediaViewer.caption.photoFloor', fg: brand.paper, on: 'watchWordsPhoto', kind: 'text', at: [...MV_WORDS, [MV, /caption: \{[^}]*color: brand\.paper/]] });
+add({ id: 'mediaViewer.placeText.photoFloor', fg: brand.paper, on: 'watchWordsPhoto', kind: 'text', at: [...MV_WORDS, PLACE_TITLE, [MV, '<PlaceTitle name={post.locationName} width={wordsWidth} />']] });
+add({ id: 'mediaViewer.city.photoFloor', fg: brand.paper, on: 'watchWordsPhoto', kind: 'text', at: [...MV_WORDS, [MV, 'city: { ...voice.button, color: brand.paper },']] });
+add({ id: 'mediaViewer.placeQuickActions.link.photoFloor', fg: brand.paper, on: 'watchWordsPhoto', kind: 'text', at: [...MV_WORDS, [MV, 'variant="dark"'], ...QUICK_LINK] });
+add({ id: 'mediaViewer.placeQuickActions.photoFloor', fg: brand.paper, on: 'watchWordsChip', kind: 'text', at: [...MV_WORDS, [MV, 'variant="dark"'], ...QUICK_ACTIONS_DARK] }); // FIXED by lane K (census-media §31.13)
+add({ id: 'mediaViewer.locationStamp.words.photoFloor', fg: brand.paper, on: 'locationStampPhoto', kind: 'text', at: [...LOCATION_STAMP, [MV, '<VerifiedLocationStamp locationName={locationName} style={ov.verified} />']] });
+add({ id: 'mediaViewer.loading.photoFloor', fg: brand.paper, on: 'watchWordsPhoto', kind: 'ui', at: [...MV_WORDS, [MV, '<ActivityIndicator accessible accessibilityLabel="Loading" size="small" color={brand.paper} />']] }); // FIXED by lane K (census-media §31.13)
+add({ id: 'mediaViewer.avatarRing', fg: W_('0.85'), on: 'watchWordsPhoto', kind: 'decor', at: [[MV, /avatarRing: \{[^}]*borderColor: 'rgba\(255,255,255,0\.85\)'/]] });
+// The actions: each on its own dark glass (railGlass), as in Watch, in one row below the words.
+const MV_GLASS: Needle[] = [RAIL_GLASS, [MV, 'style={({ pressed }) => [railGlass.button,']];
+const MV_STAMP: Needle[] = [RAIL_GLASS_ON, [MV, /<StampButton[^>]*tone="onDark"\s*style=\{\[railGlass\.button, railGlass\.buttonOn,/]]; // stamped or not, the darker glass: the button keeps its own state
+add({ id: 'mediaViewer.stampButton.icon.idle.photoFloor', fg: color.onInk, on: 'railGlassOnPhoto', kind: 'ui', at: [...MV_STAMP, STAMP_BUTTON_ICON] }); // FIXED by lane K (census-media §31.13)
+add({ id: 'mediaViewer.stampButton.icon.active.photoFloor', fg: color.signal, on: 'railGlassOnPhoto', kind: 'ui', at: [...MV_STAMP, STAMP_BUTTON_ICON, STAMP_ICON_COLOUR] }); // FIXED by lane K (census-media §31.13)
+add({ id: 'mediaViewer.stampButton.count.idle.photoFloor', fg: color.onInk, on: 'railGlassOnPhoto', kind: 'text', at: [...MV_STAMP, STAMP_COUNT_TONE, STAMP_COUNT_ON_DARK] }); // FIXED by lane K (census-media §31.13)
+add({ id: 'mediaViewer.stampButton.count.active.photoFloor', fg: color.onInk, on: 'railGlassOnPhoto', kind: 'text', at: [...MV_STAMP, STAMP_COUNT_TONE, STAMP_COUNT_ON_DARK] }); // FIXED by lane K (census-media §31.13)
+add({ id: 'mediaViewer.comment.photoFloor', fg: WHITE, on: 'railGlassPhoto', kind: 'ui', at: [...MV_GLASS, [MV, '<MessageCircle size={23} color="#fff" strokeWidth={2.1} />']] }); // FIXED by lane K (census-media §31.13)
+const MV_BOOKMARK: Needle = [MV, "<Bookmark size={23} color={isSaved ? color.signal : '#fff'} fill={isSaved ? color.signal : 'transparent'}"];
+add({ id: 'mediaViewer.save.idle.photoFloor', fg: WHITE, on: 'railGlassPhoto', kind: 'ui', at: [...MV_GLASS, MV_BOOKMARK] }); // FIXED by lane K (census-media §31.13)
+add({ id: 'mediaViewer.save.saved.photoFloor', fg: color.signal, on: 'railGlassOnPhoto', kind: 'ui', at: [RAIL_GLASS_ON, [MV, 'isSaved && railGlass.buttonOn'], MV_BOOKMARK] }); // FIXED by lane K (census-media §31.13)
+add({ id: 'mediaViewer.counts.photoFloor', fg: brand.paper, on: 'railGlassPhoto', kind: 'text', at: [...MV_GLASS, RAIL_COUNT, [MV, '<Text style={railGlass.count}>{fmtCount(commentCount)}</Text>']] }); // FIXED by lane K (census-media §31.13)
+add({ id: 'mediaViewer.creatorStamps.photoFloor', fg: WHITE, on: 'railGlassPhoto', kind: 'ui', at: [RAIL_GLASS, [MV, '<Zap size={19} color="#fff"']] }); // FIXED by lane K (census-media §31.13)
+add({ id: 'mediaViewer.share.photoFloor', fg: WHITE, on: 'railGlassPhoto', kind: 'ui', at: [...MV_GLASS, [MV, '<PortavaShareIcon size={30} color="#fff" />']] }); // FIXED by lane K (census-media §31.13)
+add({ id: 'mediaViewer.actions.photoFloor', fg: WHITE, on: 'railGlassPhoto', kind: 'ui', at: [...MV_GLASS, [MV, '<Compass size={23} color="#fff" strokeWidth={2.1} />']] }); // FIXED by lane K (census-media §31.13)
 // The page: the loading spinner on a badge over the poster, the page dots on a pill over the frame.
 add({ id: 'mediaViewer.pageSpinner.photoFloor', fg: color.onInk, on: 'mvSpinnerPhoto', kind: 'ui', at: [[MV, '<View style={tailStyles.spinnerBadge}><ActivityIndicator size="large" color={color.onInk} /></View>'], [MV, "spinnerBadge: { padding: 10, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.47)' },"]] }); // FIXED by lane K (census-media §31.13)
 const MV_DOTS: Needle[] = [[MV, '<View style={tailStyles.dotsPill}>{items.map((_, i) => ('], [MV, /dotsPill: \{[^}]*backgroundColor: 'rgba\(17,17,15,0\.87\)'/]];
 add({ id: 'mediaViewer.pageDot.active.photoFloor', fg: WHITE, on: 'mvDotsPhoto', kind: 'ui', at: [...MV_DOTS, [MV, /dotActive: \{\s*backgroundColor: '#fff',/]] }); // FIXED by lane K (census-media §31.13)
 add({ id: 'mediaViewer.pageDot.inactive.photoFloor', fg: W_('0.35'), on: 'mvDotsPhoto', kind: 'ui', at: [...MV_DOTS, [MV, /dot: \{[^}]*backgroundColor: 'rgba\(255,255,255,0\.35\)'/]] }); // FIXED by lane K (census-media §31.13)
 // The "Media not available" state, on the ink screen.
-add({ id: 'mediaViewer.unavailable.text', fg: W_('0.45'), on: 'ink', kind: 'text', at: [[MV, /errText: \{\s*color: 'rgba\(255,255,255,0\.45\)',/], [MV, /screen: \{\s*flex: 1,\s*backgroundColor: color\.ink,/]] });
-add({ id: 'mediaViewer.unavailable.close', fg: color.onInk, on: 'mvCloseOnInk', kind: 'ui', at: [[MV, '<X size={20} color={color.onInk} strokeWidth={2.5} />'], [MV, /closeBtnInner: \{[^}]*backgroundColor: 'rgba\(17,17,15,0\.6\)'/]] });
+add({ id: 'mediaViewer.unavailable.text', fg: brand.paper, on: 'ink', kind: 'text', at: [[MV, /errText: \{\s*\.\.\.voice\.section, color: brand\.paper,/], [MV, /screen: \{\s*flex: 1,\s*backgroundColor: color\.ink,/]] });
+add({ id: 'mediaViewer.unavailable.close', fg: color.onInk, on: 'mvCloseOnInk', kind: 'ui', at: [[MV, '<X size={22} color={color.onInk} strokeWidth={2.4} />'], [MV, /closeBtnInner: \{[^}]*backgroundColor: brand\.dark/]] });
 
 // ─ Shared components drawn inside Media's own layouts that no pass had measured ─
 // The image-error fallback. CachedImage and DisplayMediaImage draw MediaFallback when an image
 // fails: a box with the caption "Image unavailable" in paper on `haze` (1.19:1). Each Media site
 // that shows the caption now passes a `mute` ground (CachedImage's optional fallbackBg, §31.13;
 // DisplayMediaImage already had one). Sites that pass fallbackLabel="" show no caption.
-const FALLBACK_CAPTION: Needle[] = [[FT.mediaFallback, "label: { ...t.small, color: color.paper, fontWeight: '600'"], [FT.mediaFallback, 'bg ? { backgroundColor: bg } : undefined']];
+const FALLBACK_CAPTION: Needle[] = [[FT.mediaFallback, '[fb.label, { color: caption }]'], [FT.mediaFallback, 'caption = readableOn(typeof ground ==='], [FT.mediaFallback, 'bg ? { backgroundColor: bg } : undefined']]; // paper or ink, whichever reads better on the ground
 const CACHED_BG: Needle = [FT.cachedImage, '{...(fallbackBg !== undefined ? { bg: fallbackBg } : {})}'];
 for (const [id, file, line] of [
-  ['world.gemCard', F.gemCard, '<CachedImage source={{ uri: gem.imageUrl }} style={styles.tileImg} resizeMode="cover" fallbackBg={color.mute} />'],
-  ['world.changingNow', F.changing, '<CachedImage source={{ uri: hero.thumbnailUrl }} style={styles.heroImg} resizeMode="cover" fallbackBg={color.mute} />'],
+  ['world.gemCard', F.gemCard, '<CachedImage source={{ uri: gem.imageUrl }} style={styles.img} resizeMode="cover" fallbackBg={color.mute} />'],
+  ['world.changingNow', F.changing, '<CachedImage source={{ uri: picture }} style={styles.heroImg} resizeMode="cover" fallbackBg={color.mute} />'],
   ['world.contribution', F.contribution, '<CachedImage source={{ uri: draft.media.uri }} style={styles.preview} resizeMode="cover" fallbackBg={color.mute} />'],
   ['world.perspectiveTile', F.tile, '<CachedImage source={{ uri: media.thumbnailUrl }} style={styles.img} resizeMode="cover" fallbackBg={color.mute} />'],
-  ['world.experienceMosaic', F.expMosaic, '<CachedImage source={{ uri: m.thumbnailUrl }} style={styles.heroImg} resizeMode="cover" fallbackBg={color.mute} />'],
+  ['world.experienceMosaic', F.expMosaic, '<CachedImage source={{ uri }} style={styles.heroImg} resizeMode="cover" fallbackBg={color.mute} />'],
   ['world.people', F.people, '<CachedImage source={{ uri: avatarImageUri(c.avatarUrl) ?? undefined }} style={styles.avatar} resizeMode="cover" fallbackBg={color.mute} />'], // PRIV-FIX-3: the avatar source goes through avatarImageUri; the measured style and fallback ground are unchanged
 ] as const) {
-  add({ id: `${id}.imageFallback.caption`, fg: color.paper, on: 'mediaFallbackGround', kind: 'text', at: [[file, line], CACHED_BG, ...FALLBACK_CAPTION] }); // FIXED by lane K (census-media §31.13): was 1.19 (paper on haze)
+  add({ id: `${id}.imageFallback.caption`, fg: readableOn(color.mute), on: 'mediaFallbackGround', kind: 'text', at: [[file, line], CACHED_BG, ...FALLBACK_CAPTION] }); // FIXED by lane K (census-media §31.13): was 1.19 (paper on haze)
 }
-add({ id: 'mediaViewer.imageFallback.caption', fg: color.paper, on: 'ink', kind: 'text', at: [[MV, '<CachedImage source={{ uri: mediaUrl }} style={StyleSheet.absoluteFill} resizeMode="contain" fallbackBg={color.ink} />'], CACHED_BG, ...FALLBACK_CAPTION] });
-add({ id: 'gridTile.imageFallback.caption', fg: color.paper, on: 'mediaFallbackGround', kind: 'text', at: [[FT.gridTile, 'resizeMode="cover" fallbackBg={color.mute}'], [FT.mediaFallback, 'bg={fallbackBg}'], ...FALLBACK_CAPTION] }); // FIXED by lane K (census-media §31.13): was 1.19
+add({ id: 'mediaViewer.imageFallback.caption', fg: readableOn(color.ink), on: 'ink', kind: 'text', at: [[MV, '<CachedImage source={{ uri: mediaUrl }} style={StyleSheet.absoluteFill} resizeMode="contain" fallbackBg={color.ink} />'], CACHED_BG, ...FALLBACK_CAPTION] });
+add({ id: 'gridTile.imageFallback.caption', fg: readableOn(color.mute), on: 'mediaFallbackGround', kind: 'text', at: [[FT.gridTile, 'resizeMode="cover" fallbackBg={color.mute}'], [FT.mediaFallback, 'bg={fallbackBg}'], ...FALLBACK_CAPTION] }); // FIXED by lane K (census-media §31.13): was 1.19
 add({ id: 'imageFallback.dot', fg: 'rgba(250,249,246,0.6)', on: 'mediaFallbackGround', kind: 'decor', at: [[FT.mediaFallback, 'backgroundColor: color.paper, opacity: 0.6 }']] });
 // Avatar: with no photo, initials in ink on a `haze` disc (its own ground). The name beside it is the label.
 const AVATAR_INITIALS: Needle[] = [[FT.avatar, "initial: { ...t.small, fontWeight: '700', color: color.ink },"], [FT.avatar, /fallback: \{\s*backgroundColor: color\.haze,/]];
 for (const [id, file] of [['watch', FT.watchOverlay], ['gems', FT.gemsOverlay], ['viewer', F.viewer], ['mediaViewer', MV]] as const) {
   add({ id: `${id}.avatar.initials`, fg: color.ink, on: 'haze', kind: 'text', at: [[file, '<Avatar'], ...AVATAR_INITIALS] });
 }
-// GemContributeSection, inside the action rail's "Update this gem" panel: its own navy card.
-const GEM_CARD: Needle = [FT.gemContribute, "backgroundColor: '#13213A',"];
-add({ id: 'railPanel.gemContribute.title', fg: '#E8F0FE', on: 'gemContributeCard', kind: 'text', at: [[F.actionPanels, '<GemContributeSection'], GEM_CARD, [FT.gemContribute, "color: '#E8F0FE',"]] });
-add({ id: 'railPanel.gemContribute.subtitle', fg: '#8A9BB5', on: 'gemContributeCard', kind: 'text', at: [GEM_CARD, [FT.gemContribute, /subtitle: \{[^}]*color: '#8A9BB5',/]] });
-add({ id: 'railPanel.gemContribute.signedOut', fg: '#8A9BB5', on: 'gemContributeCard', kind: 'text', at: [GEM_CARD, [FT.gemContribute, /signedOutText: \{[^}]*color: '#8A9BB5',/]] });
-for (const [tone, fg, done] of [['positive', '#6FD39A', 'gemContributeDoneGreen'], ['neutral', '#9DB8E8', 'gemContributeDoneBlue'], ['caution', '#E8B24D', 'gemContributeDoneAmber']] as const) {
-  const toneNeedle: Needle = [FT.gemContribute, `${tone}: '${fg}',`];
-  add({ id: `railPanel.gemContribute.chip.${tone}`, fg, on: 'gemContributeCard', kind: 'text', at: [GEM_CARD, toneNeedle, [FT.gemContribute, '<Text style={[styles.chipText, { color: fg }]}>']] });
-  add({ id: `railPanel.gemContribute.chip.${tone}.done`, fg, on: done, kind: 'text', at: [GEM_CARD, toneNeedle, [FT.gemContribute, 'isDoneThis && { backgroundColor: `${fg}22`']] });
-  add({ id: `railPanel.gemContribute.spinner.${tone}`, fg, on: 'gemContributeCard', kind: 'ui', at: [GEM_CARD, toneNeedle, [FT.gemContribute, '<ActivityIndicator size="small" color={fg} />']] });
-}
-add({ id: 'railPanel.gemContribute.feedback', fg: '#6FD39A', on: 'gemContributeCard', kind: 'text', at: [GEM_CARD, [FT.gemContribute, /feedback: \{[^}]*color: '#6FD39A',/]] });
-add({ id: 'railPanel.gemContribute.error', fg: '#FF6B6B', on: 'gemContributeCard', kind: 'text', at: [GEM_CARD, [FT.gemContribute, /feedbackError: \{[^}]*color: '#FF6B6B',/]] });
+// GemContributeSection, inside the action rail's "Update this gem" panel: its own ink card.
+const GEM_CARD: Needle[] = [[F.actionPanels, '<GemContributeSection'], [FT.gemContribute, 'card: { backgroundColor: brand.ink,']];
+const GEM_CHIP: Needle[] = [...GEM_CARD, [FT.gemContribute, /chip: \{[^}]*backgroundColor: brand\.inkLine \},/], [FT.gemContribute, 'fg = isDoneThis ? brand.ink : brand.paper;']];
+const GEM_CHIP_DONE: Needle[] = [...GEM_CARD, [FT.gemContribute, 'chipDone: { backgroundColor: brand.orange },'], [FT.gemContribute, 'fg = isDoneThis ? brand.ink : brand.paper;']];
+add({ id: 'railPanel.gemContribute.title', fg: brand.paper, on: 'brandInk', kind: 'text', at: [...GEM_CARD, [FT.gemContribute, 'title: { ...voice.section, color: brand.paper },']] });
+add({ id: 'railPanel.gemContribute.subtitle', fg: brand.onInk, on: 'brandInk', kind: 'text', at: [...GEM_CARD, [FT.gemContribute, /subtitle: \{[^}]*color: brand\.onInk,/]] });
+add({ id: 'railPanel.gemContribute.signedOut', fg: brand.paper, on: 'brandInk', kind: 'text', at: [...GEM_CARD, [FT.gemContribute, '<Text style={styles.feedback}>Sign in to share an update.</Text>'], [FT.gemContribute, '<Lock size={18} strokeWidth={2.3} color={brand.paper} />']] });
+add({ id: 'railPanel.gemContribute.chip', fg: brand.paper, on: 'brandInkLine', kind: 'text', at: [...GEM_CHIP, [FT.gemContribute, '<Text style={[styles.chipText, { color: fg }]}>']] });
+add({ id: 'railPanel.gemContribute.chip.mark', fg: brand.paper, on: 'brandInkLine', kind: 'ui', at: [...GEM_CHIP, [FT.gemContribute, '<Mark size={18} strokeWidth={2.3} color={fg} />']] });
+add({ id: 'railPanel.gemContribute.chip.done', fg: brand.ink, on: 'signalFill', kind: 'text', at: [...GEM_CHIP_DONE, [FT.gemContribute, '<Text style={[styles.chipText, { color: fg }]}>']] });
+add({ id: 'railPanel.gemContribute.chip.doneFill', fg: brand.orange, on: 'brandInk', kind: 'ui', at: GEM_CHIP_DONE });
+add({ id: 'railPanel.gemContribute.spinner', fg: brand.paper, on: 'brandInkLine', kind: 'ui', at: [...GEM_CHIP, [FT.gemContribute, '<ActivityIndicator size="small" color={fg} />']] });
+add({ id: 'railPanel.gemContribute.feedback', fg: brand.paper, on: 'brandInk', kind: 'text', at: [...GEM_CARD, [FT.gemContribute, /feedback: \{[^}]*color: brand\.paper,/]] });
+add({ id: 'railPanel.gemContribute.error', fg: brand.accent, on: 'brandInk', kind: 'text', at: [...GEM_CARD, [FT.gemContribute, 'feedbackError: { color: brand.accent },']] });
 
 // ─ Lane K pass 4 (census-media §31.13) ─
 // The gems rail's comment and save controls were colour emoji (💬, 🔖/🏷), whose colours come from
 // the platform font and could not be measured. They are now lucide glyphs in source colours, as on
-// the Watch rail and the Grid viewer: comment and idle save in onInk, saved a filled `signal` bookmark.
-const GEMS_ICON: Needle = [FT.gemsOverlay, '{icon ?? <Text style={[styles.actionBtnIcon, active && styles.actionBtnIconActive]}>'];
-const GEMS_BOOKMARK: Needle = [FT.gemsOverlay, "icon={<Bookmark size={26} color={(isSaved ?? item.viewerState.hasSaved) ? color.signal : color.onInk} fill={(isSaved ?? item.viewerState.hasSaved) ? color.signal : 'transparent'}"];
-add({ id: 'gems.rail.comment.icon', fg: color.onInk, on: 'gemsRailPhoto', kind: 'ui', at: [GEMS_RAIL, GEMS_ICON, [FT.gemsOverlay, 'icon={<MessageCircle size={26} color={color.onInk} strokeWidth={1.8} />}']] }); // FIXED by lane K (census-media §31.13): was an unmeasurable emoji
-add({ id: 'gems.rail.save.idle', fg: color.onInk, on: 'gemsRailPhoto', kind: 'ui', at: [GEMS_RAIL, GEMS_ICON, GEMS_BOOKMARK] }); // FIXED by lane K (census-media §31.13): was an unmeasurable emoji
-add({ id: 'gems.rail.save.saved', fg: color.signal, on: 'gemsRailPhoto', kind: 'ui', at: [GEMS_RAIL, GEMS_ICON, GEMS_BOOKMARK] }); // FIXED by lane K (census-media §31.13): was an unmeasurable emoji swap
-// CreationAssist, inline in the add-gem sheet on its `paperRaised` card. The sheet passes
-// quietColor={color.mute}; CreationAssist hands it to CorrectionBanner (dismissColor) and to
+// the Watch rail and the Grid viewer: gems.rail.icons and gems.rail.saved above.
+// CreationAssist, inline in the add-gem sheet: a soft block with its matches on white, and a soft or pale red notice. The
+// sheet passes quietColor={brand.secondary}; CreationAssist hands it to CorrectionBanner (dismissColor) and to
 // EntitySuggestionRow (reasonColor). The banner's accept button is not drawn here (no accept handler).
-const ASSIST: Needle = [FT.addGem, 'onPickExisting={pickExistingGem} quietColor={color.mute}'];
-const ASSIST_CARD: Needle = [FT.creationAssist, /dupCard: \{[^}]*backgroundColor: color\.paperRaised,/];
-const BANNER: Needle = [FT.correctionBanner, /banner: \{[^}]*backgroundColor: color\.paperRaised,/];
-const BANNER_ACCENT: Needle = [FT.correctionBanner, "const accent = tone === 'error' ? color.signal : color.warn;"];
-add({ id: 'addGem.creationAssist.bannerDismiss', fg: color.mute, on: 'paperRaised', kind: 'ui', at: [ASSIST, BANNER, [FT.creationAssist, '{...(quietColor !== undefined ? { dismissColor: quietColor } : {})}'], [FT.correctionBanner, 'color={dismissColor ?? color.mute}']] }); // FIXED by lane K (census-media §31.13): was `faint`, 2.88
-add({ id: 'addGem.creationAssist.duplicateReason', fg: color.mute, on: 'paperRaised', kind: 'text', at: [ASSIST, ASSIST_CARD, [FT.creationAssist, '{...(quietColor !== undefined ? { reasonColor: quietColor } : {})}'], [FT.entityRow, '[styles.reason, { color: reasonColor }]']] }); // FIXED by lane K (census-media §31.13): was `faint`, 2.88
-add({ id: 'addGem.creationAssist.bannerMessage', fg: color.ink, on: 'paperRaised', kind: 'text', at: [ASSIST, BANNER, [FT.correctionBanner, /message: \{[^}]*color: color\.ink,/]] });
-add({ id: 'addGem.creationAssist.bannerBorder.warning', fg: color.warn, on: 'paperRaised', kind: 'ui', at: [ASSIST, BANNER, BANNER_ACCENT, [FT.correctionBanner, 'style={[styles.banner, { borderColor: accent }]}']] });
-add({ id: 'addGem.creationAssist.bannerBorder.error', fg: color.signal, on: 'paperRaised', kind: 'ui', at: [ASSIST, BANNER, BANNER_ACCENT, [FT.correctionBanner, 'style={[styles.banner, { borderColor: accent }]}']] });
-add({ id: 'addGem.creationAssist.bannerIcon', fg: color.warn, on: 'paperRaised', kind: 'decor', at: [BANNER_ACCENT, [FT.correctionBanner, '<AlertCircle size={iconToken.s16} color={accent} />']] });
-add({ id: 'addGem.creationAssist.header', fg: color.deep, on: 'paperRaised', kind: 'text', at: [ASSIST, ASSIST_CARD, [FT.creationAssist, /dupHeaderText: \{[^}]*color: color\.deep,/]] });
-add({ id: 'addGem.creationAssist.headerIcon', fg: color.deep, on: 'paperRaised', kind: 'decor', at: [ASSIST_CARD, [FT.creationAssist, '<Copy size={iconToken.s16} color={color.deep} />']] });
-add({ id: 'addGem.creationAssist.seeAll', fg: color.deep, on: 'paperRaised', kind: 'text', at: [ASSIST, ASSIST_CARD, [FT.creationAssist, /dupActionText: \{[^}]*color: color\.deep,/]] });
-add({ id: 'addGem.creationAssist.keepCreating', fg: color.mute, on: 'paperRaised', kind: 'text', at: [ASSIST, ASSIST_CARD, [FT.creationAssist, /dupDismissText: \{[^}]*color: color\.mute,/]] });
-add({ id: 'addGem.creationAssist.rowTitle', fg: color.ink, on: 'paperRaised', kind: 'text', at: [ASSIST, ASSIST_CARD, [FT.entityRow, /title: \{[^}]*color: color\.ink,/]] });
-add({ id: 'addGem.creationAssist.rowSubtitle', fg: color.mute, on: 'paperRaised', kind: 'text', at: [ASSIST, ASSIST_CARD, [FT.entityRow, /subtitle: \{[^}]*color: color\.mute,/]] });
-add({ id: 'addGem.creationAssist.rowBadge', fg: color.deep, on: 'paper', kind: 'text', at: [ASSIST, [FT.entityRow, /badge: \{[^}]*backgroundColor: color\.paper,/], [FT.entityRow, /badgeText: \{[^}]*color: color\.deep,/]] });
-add({ id: 'addGem.creationAssist.rowFresh', fg: color.deep, on: 'paper', kind: 'text', at: [ASSIST, [FT.entityRow, /freshBadge: \{[^}]*backgroundColor: color\.paper,/], [FT.entityRow, /freshText: \{[^}]*color: color\.deep,/]] });
-add({ id: 'addGem.creationAssist.rowIcon', fg: color.deep, on: 'paper', kind: 'decor', at: [[FT.entityRow, '<EntityIcon entityType={suggestion.entityType} tint={color.deep} />']] });
+const ASSIST: Needle = [FT.addGem, 'onPickExisting={pickExistingGem} quietColor={brand.secondary}'];
+const ASSIST_CARD: Needle = [FT.creationAssist, /dupCard: \{[^}]*backgroundColor: brand\.soft,/], ASSIST_LIST: Needle[] = [ASSIST, [FT.creationAssist, 'dupList: { backgroundColor: brand.paper,'], [FT.creationAssist, '<EntitySuggestionRow']];
+const BANNER_ACCENT: Needle = [FT.correctionBanner, "const accent = tone === 'error' ? DANGER : brand.ink;"], BANNER_ICON: Needle = [FT.correctionBanner, '<AlertCircle size={iconToken.s22} strokeWidth={2.3} color={accent} />'];
+// What is only advice stands on soft, what is wrong on pale red. The banner has no outline any more: its ground and the colour of its icon tell the two apart, so the icon is a state mark now.
+for (const [tone, on, accent, ...ground] of [
+  ['warning', 'brandSoft', brand.ink, [FT.correctionBanner, /banner: \{[^}]*backgroundColor: brand\.soft \}/]],
+  ['error', 'dangerGround', GEM_DANGER, [FT.correctionBanner, "[styles.banner, tone === 'error' && styles.wrong]"], [FT.correctionBanner, 'wrong: { backgroundColor: DANGER_GROUND },'], [FT.formKit, `export const DANGER = '${GEM_DANGER}';`], [FT.formKit, "export const DANGER_GROUND = '#FCEEED';"]],
+] as ReadonlyArray<readonly [tone: string, on: SurfaceId, accent: string, ...ground: Needle[]]>) {
+  add({ id: `addGem.creationAssist.bannerMessage.${tone}`, fg: brand.ink, on, kind: 'text', at: [ASSIST, ...ground, [FT.correctionBanner, /message: \{[^}]*color: brand\.ink,/]] });
+  add({ id: `addGem.creationAssist.bannerIcon.${tone}`, fg: accent, on, kind: 'ui', at: [ASSIST, ...ground, BANNER_ACCENT, BANNER_ICON] });
+  add({ id: `addGem.creationAssist.bannerDismiss.${tone}`, fg: brand.secondary, on, kind: 'ui', at: [ASSIST, ...ground, [FT.creationAssist, '{...(quietColor !== undefined ? { dismissColor: quietColor } : {})}'], [FT.correctionBanner, 'color={dismissColor ?? color.mute}']] }); // FIXED by lane K (census-media §31.13): was `faint`, 2.88
+}
+add({ id: 'addGem.creationAssist.header', fg: brand.ink, on: 'brandSoft', kind: 'text', at: [ASSIST, ASSIST_CARD, [FT.creationAssist, /dupHeaderText: \{[^}]*color: brand\.ink,/]] }); add({ id: 'addGem.creationAssist.headerIcon', fg: brand.ink, on: 'brandSoft', kind: 'decor', at: [ASSIST_CARD, [FT.creationAssist, '<Copy size={iconToken.s22} strokeWidth={2.3} color={brand.ink} />']] });
+add({ id: 'addGem.creationAssist.seeAll', fg: brand.ink, on: 'paper', kind: 'text', at: [ASSIST, [FT.creationAssist, '<Text style={[people.actText, styles.secondText]}>'], [FT.creationAssist, 'second: { backgroundColor: brand.paper },'], [FT.creationAssist, 'secondText: { color: brand.ink },']] });
+add({ id: 'addGem.creationAssist.keepCreating', fg: brand.paper, on: 'brandInk', kind: 'text', at: [ASSIST, [FT.creationAssist, '<Text style={people.actText}>Keep creating</Text>'], [FT.formKit, /act: \{[^}]*backgroundColor: brand\.ink,/], [FT.formKit, /actText: \{[^}]*color: brand\.paper \}/]] });
+// The rows on white, and on soft while one is pressed.
+const ROW_PRESSED: Needle[] = [...ASSIST_LIST, [FT.entityRow, '(active || pressed) && rowLook.rowActive'], [FT.rowLook, 'rowActive: { backgroundColor: brand.soft },']];
+for (const [state, on, ground] of [['', 'paper', ASSIST_LIST], ['.pressed', 'brandSoft', ROW_PRESSED]] as const) {
+  add({ id: `addGem.creationAssist.rowTitle${state}`, fg: brand.ink, on, kind: 'text', at: [...ground, [FT.entityRow, '<Text style={rowLook.title}'], [FT.rowLook, /title: \{[^}]*color: brand\.ink,/]] });
+  add({ id: `addGem.creationAssist.rowSubtitle${state}`, fg: color.mute, on, kind: 'text', at: [...ground, [FT.entityRow, '<Text style={rowLook.subtitle}'], [FT.rowLook, /subtitle: \{[^}]*color: color\.mute,/]] });
+  add({ id: `addGem.creationAssist.duplicateReason${state}`, fg: brand.secondary, on, kind: 'text', at: [...ground, [FT.creationAssist, '{...(quietColor !== undefined ? { reasonColor: quietColor } : {})}'], [FT.entityRow, '[rowLook.subtitle, { color: reasonColor }]']] }); // FIXED by lane K (census-media §31.13): was `faint`, 2.88
+}
+const ROW_TAG: Needle[] = [[FT.rowLook, /tag: \{[^}]*backgroundColor: brand\.soft \}/], [FT.rowLook, /tagText: \{[^}]*color: brand\.ink \}/]];
+add({ id: 'addGem.creationAssist.rowBadge', fg: brand.ink, on: 'brandSoft', kind: 'text', at: [ASSIST, [FT.entityRow, '<View key={b.id} style={rowLook.tag}'], ...ROW_TAG] });
+add({ id: 'addGem.creationAssist.rowFresh', fg: brand.ink, on: 'brandSoft', kind: 'text', at: [ASSIST, [FT.entityRow, /<View style=\{rowLook\.tag\}>\s*<Text style=\{rowLook\.tagText\}[^>]*>\s*\{fresh\}/], ...ROW_TAG] });
+add({ id: 'addGem.creationAssist.rowIcon', fg: brand.ink, on: 'paper', kind: 'decor', at: [...ASSIST_LIST, [FT.entityRow, '<EntityIcon entityType={suggestion.entityType} />'], [FT.entityIcon, 'tint = brand.ink,']] });
 
 // Measure every pair added since the last push.
 MEASURED.push(...PAIRS.slice(MEASURED.length).map(measurePair));
@@ -1591,14 +1702,13 @@ test('census-media §33: dynamic type — no Text in the shared sheets opts out 
 // owner flips it — which is why they are measured now, before that decision.
 // The tap-to-play mark sits on a 0.71 ink badge over the frame: the same layers
 // as `videoFailurePhoto`, so that surface is reused rather than duplicated.
-const CTX_DISC: Needle = [FT.watchOverlay, "compassDisc: { width: avatar.s52, height: avatar.s52, borderRadius: avatar.s52 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: color.onInk },"];
-const TAP_BADGE: Needle = [FT.feedList, "paddingVertical: 12, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.71)' },"];
-add({ id: 'watch.context.compass.icon', fg: color.ink, on: 'selected', kind: 'ui', at: [CTX_DISC, [FT.watchOverlay, '<Compass size={26} color={color.ink} strokeWidth={2.2} />']] });
-add({ id: 'watch.context.compass.disc.photoFloor', fg: color.onInk, on: 'watchRailPhoto', kind: 'ui', at: [WATCH_RAIL, CTX_DISC] });
-add({ id: 'watch.context.compass.label.photoFloor', fg: color.onInk, on: 'watchRailPhoto', kind: 'text', at: [WATCH_RAIL, [FT.watchOverlay, "compassLabel: { ...t.stamp, color: color.onInk, fontWeight: '700' },"]] });
-add({ id: 'watch.context.placeName.photoFloor', fg: color.onInk, on: 'watchLeftPhoto', kind: 'text', at: [WATCH_LEFT, [FT.watchOverlay, 'placeName: { ...t.bodyStrong, color: color.onInk },']] });
-add({ id: 'watch.context.placeHint.photoFloor', fg: color.onInkMute, on: 'watchLeftPhoto', kind: 'text', at: [WATCH_LEFT, [FT.watchOverlay, 'placeHint: { ...t.stamp, color: color.onInkMute },']] });
-add({ id: 'watch.context.placePin', fg: color.onInk, on: 'watchLeftPhoto', kind: 'decor', at: [[FT.watchOverlay, '<MapPin size={14} color={color.onInk} />']] });
+// The Compass pill is opaque paper, the only one of the rail; the place header is the place title of Watch (PlaceWords) with a hint below it.
+const TAP_BADGE: Needle = [FT.feedList, "paddingVertical: 12, borderRadius: radius.md, backgroundColor: 'rgba(20,20,22,0.71)' },"];
+const COMPASS_PILL: Needle = [FT.watchOverlay, /compassBtn: \{[^}]*backgroundColor: brand\.paper \}/];
+add({ id: 'watch.context.compass.icon', fg: color.ink, on: 'paper', kind: 'ui', at: [COMPASS_PILL, [FT.watchOverlay, '<Compass size={24} color={color.ink} strokeWidth={2.2} />']] });
+add({ id: 'watch.context.compass.label', fg: brand.ink, on: 'paper', kind: 'text', at: [COMPASS_PILL, [FT.watchOverlay, /compassLabel: \{[^}]*color: brand\.ink,/]] });
+add({ id: 'watch.context.placeName.photoFloor', fg: brand.paper, on: 'watchWordsPhoto', kind: 'text', at: [...WATCH_WORDS, PLACE_TITLE, [FT.watchOverlay, /const body = <PlaceWords place=\{place\} width=\{width\} hint=/]] });
+add({ id: 'watch.context.placeHint.photoFloor', fg: color.onInkMute, on: 'watchWordsPhoto', kind: 'text', at: [...WATCH_WORDS, [FT.watchOverlay, /placeHint: \{[^}]*color: color\.onInkMute,/]] });
 add({ id: 'watch.tapToPlay.label.photoFloor', fg: WHITE, on: 'videoFailurePhoto', kind: 'text', at: [TAP_BADGE, [FT.feedList, "label: { fontSize: 13, fontWeight: '700', color: '#fff' },"]] });
 add({ id: 'watch.tapToPlay.icon.photoFloor', fg: WHITE, on: 'videoFailurePhoto', kind: 'ui', at: [TAP_BADGE, [FT.feedList, '<Play size={26} color="#fff" fill="#fff" />']] });
 MEASURED.push(...PAIRS.slice(MEASURED.length).map(measurePair));
@@ -1637,12 +1747,20 @@ test('census-media §33.13: the nested sheets the comment sheet opens are measur
   assert.deepEqual(nested.filter((m) => m.threshold !== null && m.ratio < m.threshold).map((m) => `${m.pair.id}: ${m.ratio.toFixed(2)}`), []);
 });
 
+/** The header, the rows, the buttons and the messages of these sheets, and the passport page of a person, are written once and drawn by all of them: their words are scanned there. */
+const NESTED_PARTS = ['src/components/ui/SheetParts.tsx', 'src/components/interaction/PersonPassport.tsx'] as const;
+/** The one exception: the two machine-readable lines of the passport page. They are a pattern of 34 columns as wide as the page, no words, and a screen reader does not see them. */
+const PASSPORT_PATTERN = /<View aria-hidden [^>]*>\s*\{machineReadable\([^)]*\)\.map\(line => \([\s\S]*?<\/View>/;
+
 test('census-media §33.13: dynamic type — no Text in the nested sheets opts out of, or caps, OS font scaling', () => {
   let textElements = 0;
   const offenders: string[] = [];
-  for (const file of NESTED_FILES) {
-    const text = source(file);
-    textElements += (text.match(/<Text\b/g) ?? []).length;
+  for (const part of NESTED_PARTS) assert.ok(NESTED_FILES.some((file) => source(file).includes(`${part.split('/').pop()}'`)), `${part} is drawn by no nested sheet`);
+  assert.match(source(NESTED_PARTS[1]), PASSPORT_PATTERN, 'the pattern this test leaves out is still hidden from a screen reader');
+  for (const file of [...NESTED_FILES, ...NESTED_PARTS]) {
+    const text = source(file).replace(PASSPORT_PATTERN, '');
+    // A line of words is a Text of the sheet's own, or a part of the kit that draws it.
+    textElements += (text.match(/<(?:Text|Sheet(?:Header|Row|Button|Label|Message)|PersonPassport)\b/g) ?? []).length;
     if (/allowFontScaling\s*=\s*\{\s*false\s*\}/.test(text)) offenders.push(`${file}: allowFontScaling={false}`);
     if (/maxFontSizeMultiplier/.test(text)) offenders.push(`${file}: maxFontSizeMultiplier`);
   }
@@ -1651,25 +1769,61 @@ test('census-media §33.13: dynamic type — no Text in the nested sheets opts o
 });
 
 // ═══ census-media §51 (MD162) — appended at the TAIL so no line cited above moves ═══
-// The NOW dashboard's "WHERE THE NIGHT IS MOVING" card (components/CrowdFlowCard.tsx)
-// paints on the same 0.05 card wash as the City Visual State above it, and its
-// FreshnessBadge is the same pill on the same card. Each pair is tied to the
-// card's source by a needle, so a colour change there turns this file red.
+// The NOW dashboard's crowd-flow band (components/CrowdFlowCard.tsx): ink on the orange of what is live now, and its
+// FreshnessBadge on a dark pill of its own. Each pair is tied to the band's source by a needle, so a colour change there
+// turns this file red.
 const F_FLOW = 'src/features/media/components/CrowdFlowCard.tsx';
-add({ id: 'nightFlow.heading', fg: color.onInkMute, on: 'card', kind: 'text', at: [CARD(F_FLOW), [F_FLOW, /heading: \{\s*color: color\.onInkMute,/]] });
-add({ id: 'nightFlow.zoneName', fg: color.onInk, on: 'card', kind: 'text', at: [CARD(F_FLOW), [F_FLOW, "zoneName: { color: color.onInk, fontSize: 15"]] });
-add({ id: 'nightFlow.count', fg: color.onInkMute, on: 'card', kind: 'text', at: [CARD(F_FLOW), [F_FLOW, "count: { color: color.onInkMute, fontSize: 12"]] });
-add({ id: 'nightFlow.toward', fg: color.onInkMute, on: 'card', kind: 'text', at: [CARD(F_FLOW), [F_FLOW, "toward: { color: color.onInkMute, fontSize: 15"]] });
-add({ id: 'nightFlow.sentence', fg: color.onInk, on: 'card', kind: 'text', at: [CARD(F_FLOW), [F_FLOW, "sentence: { color: color.onInk, fontSize: 13"]] });
-add({ id: 'nightFlow.freshness.text', fg: color.onInkMute, on: 'pill10OnCard', kind: 'text', at: [FRESH_TEXT, PILL10(F.freshness), CARD(F_FLOW), [F_FLOW, '<FreshnessBadge freshness={end.freshness} />']] });
+const FLOW_BAND: Needle = [F_FLOW, 'card: { backgroundColor: brand.orange'];
+add({ id: 'nightFlow.heading', fg: brand.ink, on: 'orange', kind: 'text', at: [FLOW_BAND, [F_FLOW, 'heading: { ...voice.section, color: brand.ink']] });
+add({ id: 'nightFlow.zoneName', fg: brand.ink, on: 'orange', kind: 'text', at: [FLOW_BAND, [F_FLOW, 'zoneName: { color: brand.ink']] });
+add({ id: 'nightFlow.count', fg: brand.ink, on: 'orange', kind: 'text', at: [FLOW_BAND, [F_FLOW, 'count: { color: brand.ink, fontSize: 17']] });
+add({ id: 'nightFlow.toward', fg: brand.ink, on: 'orange', kind: 'ui', at: [FLOW_BAND, [F_FLOW, '<ArrowDown size={34} color={brand.ink}']] });
+add({ id: 'nightFlow.sentence', fg: brand.ink, on: 'orange', kind: 'text', at: [FLOW_BAND, [F_FLOW, 'sentence: { color: brand.ink, fontSize: 17']] });
+add({ id: 'nightFlow.freshness.text', fg: color.onInk, on: 'freshPillOnOrange', kind: 'text', at: [FRESH_TEXT, FRESH_PILL, FLOW_BAND, [F_FLOW, '<FreshnessBadge onPhoto freshness={end.freshness}']] });
 for (const [k, v] of Object.entries(FRESHNESS_COLOR)) {
-  add({ id: `nightFlow.freshness.dot.${k}`, fg: v, on: 'pill10OnCard', kind: 'ui', at: [...FRESH_DOT, CARD(F_FLOW)] });
+  add({ id: `nightFlow.freshness.dot.${k}`, fg: v, on: 'freshPillOnOrange', kind: 'ui', at: [...FRESH_DOT, FRESH_PILL, FLOW_BAND] });
 }
 MEASURED.push(...PAIRS.slice(MEASURED.length).map(measurePair));
 
-test('census-media §51: the night-flow card is a measured surface, and every pair on it clears AA', () => {
+test('census-media §51: the night-flow band is a measured surface, and every pair on it clears AA', () => {
   const flow = MEASURED.filter((m) => m.pair.id.startsWith('nightFlow.'));
   assert.ok(flow.length >= 6 + Object.keys(FRESHNESS_COLOR).length, `expected the card's pairs, got ${flow.length}`);
   assert.deepEqual(flow.filter((m) => m.threshold !== null && m.ratio < m.threshold).map((m) => `${m.pair.id}: ${m.ratio.toFixed(2)}`), []);
   assert.equal(MEASURED.length, PAIRS.length);
 });
+
+// ═══ The redesign of 2026-12-30 — what it drew beside the elements measured above, appended at the TAIL ═══
+// Messages, notices, the ways on at the end of a list, and spinners, each in a file that already had pairs.
+const UNREAD_NOTE: Needle = [MV, /box: \{[^}]*backgroundColor: 'rgba\(17,17,15,0\.87\)' \}/]; // the same layers as the pill under the page dots
+add({ id: 'mediaViewer.unread.text.photoFloor', fg: color.onInk, on: 'mvDotsPhoto', kind: 'text', at: [UNREAD_NOTE, [MV, 'text: { ...voice.card, color: color.onInk,']] });
+add({ id: 'mediaViewer.unread.again', fg: brand.ink, on: 'signalFill', kind: 'text', at: [[MV, /again: \{[^}]*backgroundColor: brand\.orange,/], [MV, 'retry: { ...voice.button, color: brand.ink },']] });
+add({ id: 'imageFallback.retry', fg: color.paper, on: 'brandInk', kind: 'text', at: [[FT.mediaFallback, /retry: \{[^}]*backgroundColor: brand\.ink,/], [FT.mediaFallback, 'retryText: { ...t.small, color: color.paper,']] });
+const GRID_PAGE: Needle = [FT.gridFeed, /container: \{\s*flex: 1,\s*backgroundColor: color\.paper,/];
+add({ id: 'gridFeed.firstPost', fg: brand.secondary, on: 'paper', kind: 'text', at: [GRID_PAGE, [FT.gridFeed, /first: \{[^}]*color: brand\.secondary,/]] });
+add({ id: 'gridFeed.notice', fg: color.ink, on: 'paper', kind: 'text', at: [GRID_PAGE, [FT.gridFeed, 'notice: { ...typography.body, color: color.ink,']] });
+add({ id: 'gridFeed.more', fg: brand.paper, on: 'ink', kind: 'text', at: [[FT.gridFeed, 'title={pageLabel} look="ink"'], [FT.roundButton, 'ink: { ground: brand.ink, words: brand.paper }'], ROAM_BUTTON_WORDS] });
+add({ id: 'gridTile.playMark.photoFloor', fg: brand.paper, on: 'gridDurationPhoto', kind: 'ui', at: [[FT.gridTile, /duration: \{[^}]*backgroundColor: 'rgba\(20,20,22,0\.62\)',/], [FT.gridTile, '<Play size={11} color={brand.paper} fill={brand.paper} strokeWidth={2.2} />']] });
+add({ id: 'watchFeed.continuation.text', fg: brand.paper, on: 'ink', kind: 'text', at: [[FT.watchFeed, /continuation: \{[^}]*backgroundColor: color\.ink,/], [FT.watchFeed, /continuationText: \{[^}]*color: brand\.paper,/]] });
+add({ id: 'watchFeed.continuation.button', fg: brand.ink, on: 'signalFill', kind: 'text', at: [[FT.watchFeed, '<RoundButton title={pageLabel} accessibilityLabel={pageLabel}'], [FT.roundButton, "look = 'main'"], [FT.roundButton, 'main: { ground: brand.orange, words: brand.ink }'], ROAM_BUTTON_WORDS] });
+// The same button among those of the place, on a screen whose rail has no room for it.
+const COMPASS_LEAD: Needle = [FT.watchOverlay, /compassLead: \{[^}]*backgroundColor: brand\.paper \}/];
+add({ id: 'watch.context.compass.lead.icon', fg: color.ink, on: 'paper', kind: 'ui', at: [COMPASS_LEAD, [FT.watchOverlay, '<Compass size={19} color={color.ink} strokeWidth={2.4} />']] });
+add({ id: 'watch.context.compass.lead.label', fg: brand.ink, on: 'paper', kind: 'text', at: [COMPASS_LEAD, [FT.watchOverlay, /compassLeadLabel: \{[^}]*color: brand\.ink \}/]] });
+const MENU_FAILED: Needle[] = [[FT.moreMenu, /failed: \{[^}]*backgroundColor: DANGER_GROUND,/], [FT.formKit, `export const DANGER = '${GEM_DANGER}';`], [FT.formKit, "export const DANGER_GROUND = '#FCEEED';"]];
+add({ id: 'moreMenu.failed.text', fg: GEM_DANGER, on: 'dangerGround', kind: 'text', at: [...MENU_FAILED, [FT.moreMenu, 'failedText: { ...field.error,'], [FT.formKit, /error: \{[^}]*color: DANGER \},/]] });
+add({ id: 'moreMenu.failed.icon', fg: GEM_DANGER, on: 'dangerGround', kind: 'ui', at: [...MENU_FAILED, [FT.moreMenu, '<CircleAlert size={21} color={DANGER} strokeWidth={2.3} />']] });
+add({ id: 'moreMenu.pending.spinner', fg: brand.ink, on: 'paper', kind: 'ui', at: [...MORE_SHEET, [FT.moreMenu, '<ActivityIndicator size="small" color={brand.ink} />']] });
+add({ id: 'gems.moreMenu.icon', fg: color.ink, on: 'paperRaised', kind: 'decor', at: [GEMS_MENU, [FT.gemsOverlay, '<TriangleAlert size={18} color={color.ink} strokeWidth={2.2} />']] });
+add({ id: 'panels.spinner', fg: color.mute, on: 'paper', kind: 'ui', at: [RAIL_SHEET, [F.actionPanels, '<ActivityIndicator size="small" color={color.mute} />']] });
+add({ id: 'failedUploads.spinner', fg: color.onInk, on: 'ink', kind: 'ui', at: [[F.failedUploads, '<ActivityIndicator accessible color={color.onInk} accessibilityLabel="Requesting upload retry"']] });
+add({ id: 'search.clear.icon', fg: color.onInk, on: 'pill10', kind: 'ui', at: [SEARCH_FIELD, [F.search, '<X size={16} color={color.onInk} strokeWidth={2.6} />']] });
+add({ id: 'addGem.mediaPicker.mark', fg: brand.ink, on: 'signalFill', kind: 'ui', at: [[FT.addGem, '<TicketShape width={112} height={78} tilted />'], [FT.addGem, '<Camera size={38} strokeWidth={2.1} color={brand.ink} />']] });
+add({ id: 'addGem.trips.spinner', fg: brand.ink, on: 'paper', kind: 'ui', at: [...ADD_GEM_SHEET, [FT.addGem, '<ActivityIndicator size="small" color={brand.ink} style={s.spinner} />']] });
+// RouteItPlaceSheet: the line that says what the photograph shows, and the two orange marks beside words that say the same.
+add({ id: 'routeIt.photoNote.photoFloor', fg: brand.paper, on: 'routeItWords', kind: 'text', at: [...ROUTE_WORDS, [FT.routeIt, '<PhotoWords line={null} city={where} />'], ['src/components/place/PhotoWords.tsx', /small: \{[^}]*color: brand\.paper \}/]] });
+add({ id: 'routeIt.titleMark.photoFloor', fg: brand.accent, on: 'routeItPhoto', kind: 'decor', at: [ROUTE_PHOTO, ROUTE_EVEN, [FT.routeIt, '<Navigation size={19} strokeWidth={2.4} color={brand.accent} />']] });
+add({ id: 'routeIt.placeMark.photoFloor', fg: brand.accent, on: 'routeItWords', kind: 'decor', at: [...ROUTE_WORDS, [FT.routeIt, '<MapPin size={18} strokeWidth={2.4} color={brand.accent} />']] });
+// RoamExtraTile: what the picture of a ticket is, on a white pill whatever kind of picture it is.
+const SOURCE_BADGE = 'src/components/visuals/ImageSourceBadge.tsx';
+add({ id: 'roamExtra.source', fg: brand.ink, on: 'paper', kind: 'text', at: [[FT.roamExtra, '<ImageSourceBadge'], [FT.roamExtra, 'sourcePill: { backgroundColor: brand.paper,'], [SOURCE_BADGE, 'bs.pillNote, style]'], [SOURCE_BADGE, /pillText: \{[^}]*color: brand\.ink,/]] });
+MEASURED.push(...PAIRS.slice(MEASURED.length).map(measurePair));

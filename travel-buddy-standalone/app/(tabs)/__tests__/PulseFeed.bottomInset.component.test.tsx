@@ -29,12 +29,12 @@ const MIN_EXPECTED_PADDING = 120;
 
 // ── Layover-active inset constants ────────────────────────────────────────────
 // These mirror the exported constants in ActiveLayoverPill + useBottomInset.
-const LAYOVER_PILL_BOTTOM_OFFSET = 74;
+const LAYOVER_PILL_BOTTOM_OFFSET = 86;
 const LAYOVER_PILL_HEIGHT        = 44;
 const LAYOVER_PILL_TOP_GAP       = 16;
 /**
  * Minimum paddingBottom when a layover session IS active (iPhone 14):
- *   insets.bottom (34) + 74 + 44 + 16 = 168
+ *   insets.bottom (34) + 86 + 44 + 16 = 180
  * We assert ≥ 155 to leave a small tolerance while still confirming the pill
  * is fully cleared.
  */
@@ -48,8 +48,11 @@ jest.mock('react-native-reanimated', () => {
   const RN = jest.requireActual('react-native');
   return {
     __esModule: true,
-    default: { View: RN.View, ScrollView: RN.ScrollView },
+    default: { View: RN.View, ScrollView: RN.ScrollView, createAnimatedComponent: (component: unknown) => component },
     useAnimatedStyle: () => ({}),
+    // The moving top of Pulse has one frame callback. Here it never runs.
+    useSharedValue: (v: unknown) => ({ value: v, get: () => v, set: () => {} }),
+    useFrameCallback: () => ({ setActive: () => {}, isActive: false, callbackId: 0 }),
     useAnimatedReaction: () => {},
     interpolate: (_v: number, _in: number[], out: number[]) => out[0],
     makeMutable: (v: number) => ({ value: v }),
@@ -284,9 +287,9 @@ describe('Pulse FlatList — clearance constants', () => {
 
 // ── Layover-active clearance ───────────────────────────────────────────────────
 // When a layover session is active the pill floats above the tab bar:
-//   bottom: insets.bottom + 74,  height ~44 pt.
+//   bottom: insets.bottom + 86,  height ~44 pt.
 // The FlatList's paddingBottom must clear the pill top edge
-// (insets.bottom + 74 + 44 + 16 = insets.bottom + 134).
+// (insets.bottom + 86 + 44 + 16 = insets.bottom + 146).
 
 describe('Pulse FlatList — layover-active increases bottom clearance', () => {
   const FAKE_SESSION = {
@@ -330,7 +333,7 @@ describe('Pulse FlatList — layover-active increases bottom clearance', () => {
 
     const paddings = collectContentContainerPaddingBottoms(toJSON());
     const max = Math.max(...paddings);
-    // 34 (insets.bottom) + 74 + 44 + 16 = 168
+    // 34 (insets.bottom) + 86 + 44 + 16 = 180
     const exactExpected = IPHONE_BOTTOM + LAYOVER_PILL_BOTTOM_OFFSET + LAYOVER_PILL_HEIGHT + LAYOVER_PILL_TOP_GAP;
     expect(max).toBeGreaterThanOrEqual(exactExpected);
   });

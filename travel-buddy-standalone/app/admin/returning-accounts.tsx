@@ -1,21 +1,24 @@
 /** New accounts of somebody who was banned before. The worst offences, and a phone number that fits, wait here for the
  * team. Which account it was before is not said: that one is deleted, or somebody else's. */
 import React, { useEffect, useRef, useState } from 'react';
-import { Text, TextInput, View, type ScrollView } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AdminButton, AdminEmpty, AdminError, AdminHeader, AdminLoading, adminStyles as a } from '../../src/components/admin/AdminConsoleParts.tsx';
-import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+import { Text, type ScrollView } from 'react-native';
+import { Ban, Check, UserRound } from 'lucide-react-native';
+import { ConsolePage } from '../../src/components/admin/AdminConsoleParts.tsx';
+import {
+  AdminActions, AdminButton, AdminEmpty, AdminError, AdminFacts, AdminField, AdminFilters, AdminLoading, AdminNotice, AdminPanel, AdminRecord, AdminScroll, StatusWord, adminLook, type AdminTone,
+} from '../../src/components/admin/AdminKit.tsx';
 import { useSession } from '../../src/context/SessionContext.tsx';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin.ts';
 import { staffErrorCopy } from '../../src/lib/errorCopy.ts';
 import { decideReturningAccount, listReturningAccounts, offenceOf, type ReturningAccount, type ReturningDecision } from '../../src/services/adminReturningAccounts.ts';
-import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts'; import { dayOnly } from '../../src/lib/dateTime/dayTime.ts';
 
 const HOLD: Record<ReturningAccount['hold'], string> = {
   none: 'Can use everything meanwhile.', limited: 'Cannot host, send messages, or join private or nearby plans meanwhile.', account: 'Cannot use the app meanwhile.',
 };
 const STATE: Record<ReturningAccount['state'], string> = { open: 'Waits for a decision', started: 'Began with a low score', let_in: 'Let in with a low score', not_them: 'Was somebody else', kept_out: 'Banned again' };
+const STATE_TONE: Record<ReturningAccount['state'], AdminTone> = { open: 'wait', started: 'on', let_in: 'good', not_them: 'good', kept_out: 'bad' };
 const ASK: Record<ReturningDecision, { label: string; what: (start: number) => string; done: string }> = {
   let_in: { label: 'Let in', what: start => `The account opens and begins with a trust score of ${start}. The person is told.`, done: 'Let in with a low score.' },
   not_them: { label: 'Somebody else', what: () => 'The account opens like every new one, without a low score.', done: 'The account is open like every new one.' },
@@ -23,11 +26,10 @@ const ASK: Record<ReturningDecision, { label: string; what: (start: number) => s
 };
 
 export default function ReturningAccountsScreen() {
-  const pending = useRequireAdmin(), { isAuthed, role } = useSession(), scope = usePrivateSurfaceKey(), insets = useSafeAreaInsets();
-  return <View style={[a.screen, { paddingTop: insets.top }]}>
-    <AdminHeader title="Back after a ban" subtitle="New accounts of people who were banned before" />
+  const pending = useRequireAdmin(), { isAuthed, role } = useSession(), scope = usePrivateSurfaceKey();
+  return <ConsolePage title="Back after a ban" subtitle="New accounts of people who were banned before">
     {pending ? <AdminLoading /> : isAuthed && role === 'admin' ? <Accounts key={scope} /> : null}
-  </View>;
+  </ConsolePage>;
 }
 
 function Accounts() {
@@ -64,35 +66,34 @@ function List({ owner }: { owner: MessagingOwnerRequest }) {
     setRows(before => before.filter(row => row.id !== picked.row.id)); setNotice(ASK[picked.decision].done); setPicked(null); setReason('');
   }
 
-  return <FormScrollView ref={list} contentContainerStyle={a.body} automaticallyAdjustKeyboardInsets>
-    <View style={a.row}>
-      <AdminButton label="Waiting" selected={state === 'open'} tone={state === 'open' ? 'primary' : 'neutral'} disabled={saving} onPress={() => show('open')} />
-      <AdminButton label="Decided" selected={state === 'decided'} tone={state === 'decided' ? 'primary' : 'neutral'} disabled={saving} onPress={() => show('decided')} />
-    </View>
-    {works !== 'yes' ? <Text style={a.formError} testID="returning-not-working">{works === 'off' ? 'This is switched off. Nobody is recognised.' : 'The key is missing on the server. Nobody new is recognised.'}</Text> : null}
-    {notice ? <Text style={a.notice} accessibilityLiveRegion="polite">{notice}</Text> : null}
+  return <AdminScroll ref={list}>
+    <AdminFilters value={state} onChange={show} disabled={saving} choices={[{ key: 'open', label: 'Waiting' }, { key: 'decided', label: 'Decided' }]} />
+    {works !== 'yes' ? <AdminNotice tone="warn" testID="returning-not-working">{works === 'off' ? 'This is switched off. Nobody is recognised.' : 'The key is missing on the server. Nobody new is recognised.'}</AdminNotice> : null}
+    {notice ? <AdminNotice tone="good" polite>{notice}</AdminNotice> : null}
     {error ? <AdminError message={error} onRetry={() => { if (!busy.current) { setPicked(null); void load(state); } }} /> : null}
-    {picked ? <View style={a.card} testID="returning-confirmation">
-      <Text style={a.cardTitle}>{ASK[picked.decision].label}: {nameOf(picked.row)}?</Text>
-      <Text style={a.meta}>{ASK[picked.decision].what(offenceOf(picked.row.offence).start)}</Text>
-      <TextInput accessibilityLabel="Reason" placeholder="Why" value={reason} onChangeText={setReason} multiline maxLength={1000} editable={!saving} style={a.input} />
-      <View style={a.row}>
-        <AdminButton label={saving ? 'Saving…' : 'Confirm'} tone={picked.decision === 'keep_out' ? 'danger' : 'primary'} disabled={saving || reason.trim().length < 3} onPress={() => { void confirm(); }} />
+    {picked ? <AdminPanel testID="returning-confirmation">
+      <Text style={adminLook.title}>{ASK[picked.decision].label}: {nameOf(picked.row)}?</Text>
+      <Text style={adminLook.body}>{ASK[picked.decision].what(offenceOf(picked.row.offence).start)}</Text>
+      <AdminField label="Reason" placeholder="Why" value={reason} onChangeText={setReason} multiline maxLength={1000} editable={!saving} />
+      <AdminActions>
+        <AdminButton label={saving ? 'Saving…' : 'Confirm'} busy={saving} tone={picked.decision === 'keep_out' ? 'destroy' : 'primary'} disabled={saving || reason.trim().length < 3} onPress={() => { void confirm(); }} />
         <AdminButton label="Cancel" disabled={saving} onPress={() => { setPicked(null); setReason(''); }} />
-      </View>
-    </View> : null}
+      </AdminActions>
+    </AdminPanel> : null}
     {rows.length || loading || error || works === 'off' ? null : <AdminEmpty message={state === 'open' ? 'Nobody waits for a decision.' : 'Nothing was decided yet.'} />}
-    {rows.map(item => <View key={item.id} style={a.card} testID={`returning-${item.id}`}>
-      <Text style={a.cardTitle}>{nameOf(item)}</Text>
-      <Text style={a.meta}>Banned before for: {offenceOf(item.offence).label}</Text>
-      <Text style={a.meta}>{item.matched_on === 'email' ? 'The same email address.' : 'The same phone number. Numbers are passed on, so it can be somebody else.'}</Text>
-      <Text style={a.meta}>{state === 'open' ? HOLD[item.hold] : `${STATE[item.state]}${item.start_score === null ? '' : ` (${item.start_score})`}`} · {new Date(item.created_at).toLocaleDateString()}</Text>
-      {state === 'open' ? <View style={a.row}>
-        {(['let_in', 'not_them', 'keep_out'] as const).map(decision => <AdminButton key={decision} label={ASK[decision].label} tone={decision === 'keep_out' ? 'danger' : 'neutral'} disabled={saving} testID={`${decision}-${item.id}`}
+    {rows.map(item => <AdminRecord key={item.id} testID={`returning-${item.id}`} title={nameOf(item)}
+      status={<StatusWord tone={STATE_TONE[item.state]} label={state === 'open' ? STATE.open : `${STATE[item.state]}${item.start_score === null ? '' : ` (${item.start_score})`}`} />}
+      side={<AdminFacts facts={[['New account from', dayOnly(item.created_at)]]} />}
+      decision={state === 'open' ? <AdminActions>
+        {(['let_in', 'not_them', 'keep_out'] as const).map(decision => <AdminButton key={decision} label={ASK[decision].label} icon={ICON[decision]} tone={decision === 'keep_out' ? 'danger' : 'neutral'} disabled={saving} testID={`${decision}-${item.id}`}
           onPress={() => { if (busy.current) return; setPicked({ row: item, decision }); setReason(''); setError(null); setNotice(null); list.current?.scrollTo({ y: 0, animated: true }); }} />)}
-      </View> : null}
-    </View>)}
-    {loading ? <AdminLoading /> : more ? <AdminButton label="Load more" disabled={saving} onPress={() => { void load(state, page + 1); }} /> : null}
-  </FormScrollView>;
+      </AdminActions> : null}>
+      <Text style={adminLook.bodyStrong}>Banned before for: {offenceOf(item.offence).label}</Text>
+      <Text style={adminLook.body}>{item.matched_on === 'email' ? 'The same email address.' : 'The same phone number. Numbers are passed on, so it can be somebody else.'}</Text>
+      {state === 'open' ? <Text style={adminLook.meta}>{HOLD[item.hold]}</Text> : null}
+    </AdminRecord>)}
+    {loading ? <AdminLoading /> : more ? <AdminActions><AdminButton label="Load more" disabled={saving} onPress={() => { void load(state, page + 1); }} /></AdminActions> : null}
+  </AdminScroll>;
 }
+const ICON = { let_in: Check, not_them: UserRound, keep_out: Ban };
 const nameOf = (row: ReturningAccount) => row.display_name ?? (row.handle ? `@${row.handle}` : `${row.user_id.slice(0, 8)}…`);

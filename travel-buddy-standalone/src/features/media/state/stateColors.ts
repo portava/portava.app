@@ -17,7 +17,7 @@ export const FRESHNESS_COLOR: Record<FreshnessClass, string> = {
   live: '#3DD6C4',
   fresh: '#35B4A6',
   recent: '#7C9C98',
-  historical: '#908C84', // was #6B6862, a light-ground grey: 1.83:1 as a dot on a selected Media Map row (mediaContrast.test.ts)
+  historical: '#96928A', // was #6B6862, a light-ground grey: 1.83:1 as a dot on a selected Media Map row (mediaContrast.test.ts)
 };
 
 /**

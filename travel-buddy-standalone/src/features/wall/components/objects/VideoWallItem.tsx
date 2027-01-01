@@ -23,8 +23,8 @@
 
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { PlayCircle, Maximize2 } from 'lucide-react-native';
-import { color, space, radius, type as t, icon, aspect } from '../../../../theme/tokens.ts';
+import { Play, Maximize2 } from 'lucide-react-native';
+import { color, space, radius, avatar, icon, aspect } from '../../../../theme/tokens.ts';
 import {
   ActorByline,
   ContextualActionChips,
@@ -84,8 +84,10 @@ export function VideoWallItem({ projection }: { projection: VideoProjection }) {
           actor={projection.actor}
           publishedAt={projection.publishedAt}
           experienceAt={projection.experienceAt}
+          onDark
         />
       </View>
+      <Perforation />
       {posterOpen ? <View style={s.frame} /> : showPlayer ? (
         <View style={s.frame}>
           <SharedVideoPlayer
@@ -104,10 +106,9 @@ export function VideoWallItem({ projection }: { projection: VideoProjection }) {
             onPress={openViewer}
             accessibilityRole="button"
             accessibilityLabel="Open video"
-            hitSlop={{ top: 8, right: 8, bottom: 12, left: 12 }}
             testID={`wall-video-open-${projection.projectionId}`}
           >
-            <Maximize2 size={icon.s16} color={color.onInk} />
+            <Maximize2 size={icon.s20} strokeWidth={2.2} color={color.onInk} />
           </Pressable>
         </View>
       ) : (
@@ -121,21 +122,22 @@ export function VideoWallItem({ projection }: { projection: VideoProjection }) {
         >
           <WallImage media={media} ratio={aspect.wide} rounded={false} />
           <View style={s.playOverlay} pointerEvents="none">
-            <PlayCircle size={icon.s26} color={color.onInk} />
+            {videoUri && !media?.processing ? <View style={s.playFace}><Play size={icon.s26} strokeWidth={2.2} color={color.ink} fill={color.ink} style={s.playMark} /></View> : null}
           </View>
         </Pressable>
       )}
       {posterOpen && <PostTakeover postId={projection.canonicalObjectId} initialMediaUri={videoUri ?? undefined}
         initialPositionMillis={playbackPosition.current} onPositionChange={notePosition} onClose={() => setPosterOpen(false)} />}
+      <Perforation />
       <View style={s.body}>
         {isVisible && videoUri && <RecordingStampBadge targetType="post" targetId={projection.canonicalObjectId} />}
         {projection.text ? (
-          <Text style={s.text} numberOfLines={3}>
+          <Text style={s.text} numberOfLines={4}>
             {projection.text}
           </Text>
         ) : null}
         <PlaceLine projection={projection} onDark />
-        <ContextualActionChips projection={projection} />
+        <ContextualActionChips projection={projection} onDark />
         <SocialActionRow projection={projection} onDark onOpenPost={() => setPosterOpen(true)} />
         {projection.contextThread ? (
           <ContextThreadView thread={projection.contextThread} projection={projection} />
@@ -145,33 +147,44 @@ export function VideoWallItem({ projection }: { projection: VideoProjection }) {
   );
 }
 
+/** The holes along a strip of film, above the picture and below it. They have no name and no role, so nothing speaks them. */
+function Perforation() {
+  return (
+    <View style={s.holes} pointerEvents="none">
+      {Array.from({ length: 13 }, (_, hole) => <View key={hole} style={s.hole} />)}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
   card: {
     backgroundColor: color.ink,
-    borderRadius: radius.lg,
+    borderRadius: space.xxl,
     overflow: 'hidden',
   },
-  header: {
-    backgroundColor: color.paperRaised,
-    paddingHorizontal: space.lg,
-    paddingTop: space.lg,
-    paddingBottom: space.sm,
-  },
+  header: { paddingHorizontal: space.lg, paddingTop: space.lg },
+  holes: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: space.md, paddingVertical: space.md },
+  hole: { width: 13, height: 9, borderRadius: 3, backgroundColor: '#3A3A40' },
   frame: { width: '100%', aspectRatio: aspect.wide, backgroundColor: '#000' },
   playOverlay: {
     ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  playFace: { width: avatar.s72, height: avatar.s72, borderRadius: radius.pill, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center' },
+  playMark: { marginLeft: space.xs }, // a triangle looks off its middle
   openBtn: {
     position: 'absolute',
     top: space.sm,
     right: space.sm,
-    padding: space.xs,
+    width: avatar.s44,
+    height: avatar.s44,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: radius.pill,
-    backgroundColor: 'rgba(17,17,15,0.55)',
+    backgroundColor: 'rgba(17,17,15,0.62)',
     zIndex: 2,
   },
-  body: { padding: space.lg },
-  text: { ...t.body, color: color.onInk },
+  body: { paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: space.md },
+  text: { fontSize: 19, lineHeight: 27, fontWeight: '500', letterSpacing: -0.3, color: color.onInk },
 });

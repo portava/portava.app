@@ -4,19 +4,21 @@ import { notDone } from '../../lib/notDone.ts';
 import {
   View, Text, Pressable,
   Alert, StyleSheet,
-} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../ui/Modal.tsx';
+} from 'react-native'; import { Modal, DraftChoices, DraftDismiss } from '../ui/Modal.tsx';
 import {
-  MapPin, Clock, Tag, FileText, AlertTriangle, Pencil, Trash2, X, CheckCircle2, ChevronDown, Shield, ChevronRight, Gem, Plane,
+  MapPin, Clock, AlertTriangle, Pencil, Shield, ChevronRight, Gem, Plane,
 } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanItemStatus, TripPlanCategory, TripPlanLockType } from '../../types/models.ts';
 import type { PlanEditBuffer, PlanEditDraft } from '../../features/trips/planning/planEditBuffer.ts';
 import { updatePlanItem, removePlanItem, type UpdatePlanItemPayload } from '../../features/trips/planning/tripPlan.ts'; import { planChangeWords } from '../../features/trips/planning/planChangeError.ts';
 import { DAY_NEEDED, eventLeftHour, movedEventText, planDateTimeText, planWhen, planWhenNote, planTimeKey, planWhenPatch, wallOf } from '../../lib/planTime.ts'; import { planHourZone, tripZoneAt, whenAt, type TripZones } from '../../lib/bookingTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { mayChangePlanItem, mayEditPlanItem } from '../../lib/privatePlan.ts'; import { followsLayover, isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts'; import { useOncePerVisit } from '../../hooks/useOncePerVisit.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { FieldInput, choice, field, people, sheet } from '../ui/formKit.tsx'; import { SheetButton, SheetEnd, SheetHandle, SheetHeader, SheetRow, sheetLook } from '../ui/SheetParts.tsx';
+import { FormLabel, KindField, PLAN_KINDS } from './planForm.tsx'; import { Outcome, PlanButton } from '../../features/trips/planning/planKit.tsx';
 import { DatePickerField } from '../DateTimePickerField';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
-import { LockTypeSelector, LOCK_LABEL, LOCK_STYLE, STATUS_LABEL, statusLabel } from './LockTypeSelector.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { intentKey } from '../../features/trips/shared/tripApi.ts';
+import { LockTypeSelector, LOCK_LABEL, STATUS_LABEL, statusLabel } from './LockTypeSelector.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { intentKey } from '../../features/trips/shared/tripApi.ts';
 
 // ── Category / status maps ────────────────────────────────────────────────────
 
@@ -31,43 +33,19 @@ const CAT_LABEL: Record<TripPlanCategory, string> = {
   other:         'Other',
 };
 
-const CAT_COLOR: Record<TripPlanCategory, { bg: string; fg: string }> = {
-  accommodation: { bg: '#E2EDF0', fg: color.deep },
-  activity:      { bg: '#E3F1EA', fg: color.success },
-  dining:        { bg: '#FCE9E4', fg: color.signal },
-  transport:     { bg: '#EFE7FA', fg: '#7A4DBF' },
-  free_time:     { bg: '#F5F0E8', fg: '#8B6914' },
-  meeting_point: { bg: '#FFF0D0', fg: '#B07000' },
-  layover:       { bg: '#E3F2FD', fg: '#1565C0' },
-  other:         { bg: color.haze, fg: color.mute },
-};
-
-const STATUS_COLOR: Record<TripPlanItemStatus, { bg: string; fg: string }> = {
-  confirmed: { bg: '#E3F1EA', fg: color.success },
-  tentative: { bg: '#F5F0E8', fg: '#8B6914' },
-  done:      { bg: color.haze, fg: color.mute },
-  cancelled: { bg: '#FCE9E4', fg: '#B0291A' }, moved: { bg: '#FFF0D0', fg: '#B07000' },
-};
-
 const WARN_LABEL: Record<string, string> = {
-  time_overlap:       '⚠ Time conflict with another item',
-  duplicate:          '⚠ Duplicate source item in plan',
-  outside_trip_dates: '⚠ Scheduled outside trip dates', missing_location: '⚠ No location', unmapped_location: '⚠ Its place cannot be shown on the map', cancelled_source: '⚠ This event or meetup was cancelled',
+  time_overlap:       'Time conflict with another item',
+  duplicate:          'Duplicate source item in plan',
+  outside_trip_dates: 'Scheduled outside trip dates',
+  missing_location:   'No location',
+  unmapped_location:  'This location cannot be shown on the map',
+  cancelled_source:   'What this came from was cancelled',
 };
 
 const STATUS_OPTIONS: TripPlanItemStatus[] = ['tentative', 'confirmed', 'done', 'cancelled'];
 
-// ── Category options ──────────────────────────────────────────────────────────
-
-const CAT_OPTIONS: { value: TripPlanCategory; label: string }[] = [
-  { value: 'activity',      label: 'Activity' },
-  { value: 'dining',        label: 'Dining' },
-  { value: 'accommodation', label: 'Stay / Accommodation' },
-  { value: 'transport',     label: 'Transport' },
-  { value: 'meeting_point', label: 'Meetup / Meeting point' },
-  { value: 'free_time',     label: 'Free time' },
-  { value: 'other',         label: 'Other' },
-];
+/** What a field was opened with: DraftInput, under it, asks only when that changed. */
+const held = (saved: string) => ({ saved });
 
 // ── Edit form ─────────────────────────────────────────────────────────────────
 
@@ -88,7 +66,6 @@ function EditForm({
   const [sent] = useState(() => new Set<string>()); // what a save that failed, or was not answered, may still have changed
   const [title, setTitle] = useState(resume?.title ?? item.title);
   const [category, setCategory] = useState<TripPlanCategory>(resume?.category ?? item.category);
-  const [catPickerOpen, setCatPickerOpen] = useState(false);
   const [opened] = useState(() => planWhen(item)); const eventWhen = item.movedTo ? whenAt(item.movedTo.startsAt, tripZones) : null; const [start] = useState((atNew && eventWhen) || opened);
   const [dayDate, setDayDate] = useState<Date | null>(resume ? resume.dayDate : start.day);
   const [startsAt, setStartsAt] = useState<Date | null>(resume ? resume.startsAt : start.hour);
@@ -121,7 +98,7 @@ function EditForm({
   }, [editBuffer, submitting, viewer, item, tripId, title, category,
       dayDate, startsAt, locationName, status, lockType, notes]);
 
-  const selectedCat = CAT_OPTIONS.find((c) => c.value === category) ?? { value: category, label: CAT_LABEL[category] ?? 'Other' };
+  const selectedCat = PLAN_KINDS.find((c) => c.value === category) ?? { value: category, label: CAT_LABEL[category] ?? 'Other' };
   const when = { day: dayDate, hour: startsAt }, read = planHourZone(when, tripZones), whenNote = planWhenNote(item, opened, when, read), moved = movedEventText(item, tripZoneAt(item.movedTo?.startsAt, tripZones));
 
   const handleSave = async () => {
@@ -157,52 +134,26 @@ function EditForm({
   };
 
   return (
-    <View style={ef.wrap}>
+    <View>
       <DraftChoices now={[category, dayDate, startsAt, locationName, status, lockType]}
         saved={[item.category, opened.day, opened.hour, item.locationName ?? '', item.status, item.lockType ?? 'flexible']} />
-      <View style={ef.row}>
-        <Text style={ef.sectionLabel}>Edit Item</Text>
-        <DraftDismiss accessibilityRole="button" accessibilityLabel="Cancel item editing" onPress={leave} hitSlop={13}>
-          <X size={18} color={color.mute} />
-        </DraftDismiss>
-      </View>
-
       {!submitting && onReloadRevision && (
-        <View>
-          <Text accessibilityRole="alert" style={ef.error}>
+        <View style={ef.stale}>
+          <Text accessibilityRole="alert" style={ef.staleText}>
             This stop changed while you were editing. Copy any text you want to keep before reloading. Saving is paused.
           </Text>
-          <Pressable accessibilityRole="button" onPress={onReloadRevision}>
-            <Text style={ef.sectionLabel}>Discard my edits and reload</Text>
-          </Pressable>
+          <PlanButton label="Discard my edits and reload" onPress={onReloadRevision} style={ef.reload} />
         </View>
       )}
-      {follows ? <Text style={ef.follows}>This follows your layover. Change it there.</Text> : <>
-      <Text style={ef.label}>Title</Text>
-      <DraftInput saved={item.title} accessibilityLabel="Title" style={ef.input} value={title} onChangeText={setTitle} placeholderTextColor={color.muteStrong} />
+      {follows ? <Text style={sh.follows}>This follows your layover. Change it there.</Text> : <>
+      <FormLabel>Title</FormLabel>
+      <FieldInput draft {...held(item.title)} accessibilityLabel="Title" style={ef.title} value={title} onChangeText={setTitle} wrong={!!err && !title.trim()} />
 
-      <Text style={ef.label}>Category</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Category, ${selectedCat.label}`} accessibilityState={{ expanded: catPickerOpen }} style={ef.picker} onPress={() => setCatPickerOpen(!catPickerOpen)}>
-        <Text style={ef.pickerText}>{selectedCat.label}</Text>
-        <ChevronDown size={15} color={color.mute} />
-      </Pressable>
-      {catPickerOpen && (
-        <View style={ef.catList}>
-          {CAT_OPTIONS.map((c) => (
-            <Pressable
-              key={c.value} accessibilityRole="radio" accessibilityState={{ checked: c.value === category }}
-              style={[ef.catOption, c.value === category && ef.catOptionActive]}
-              onPress={() => { setCategory(c.value); setCatPickerOpen(false); }}
-            >
-              <Text style={[ef.catOptionText, c.value === category && ef.catOptionTextActive]}>
-                {c.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      )}
+      <FormLabel>Category</FormLabel>
+      <KindField value={category} shown={selectedCat.label} onChange={setCategory} role="radio" spoken={`Category, ${selectedCat.label}`} />
 
-      {moved && <Text style={ef.moved}>{moved}</Text>}<Text style={ef.label}>Date</Text>
+      {moved && <Text style={ef.staleText}>{moved}</Text>}
+      <FormLabel>Date</FormLabel>
       <DatePickerField
         value={dayDate} label="Date"
         onChange={setDayDate}
@@ -210,7 +161,7 @@ function EditForm({
         placeholder="Select a date (optional)"
       />
 
-      <Text style={ef.label}>Time <Text style={ef.opt}>(optional)</Text></Text>
+      <FormLabel optional>Time</FormLabel>
       <DatePickerField
         mode="time"
         value={startsAt} label="Time"
@@ -218,14 +169,15 @@ function EditForm({
         onClear={() => setStartsAt(null)}
         placeholder="Pick a time"
       />
-      {whenNote ? <Text style={ef.opt}>{whenNote}</Text> : null}
+      {whenNote ? <Text style={[field.hint, ef.note]}>{whenNote}</Text> : null}
 
-      <Text style={ef.label}>Location <Text style={ef.opt}>(optional)</Text></Text>
-      <Pressable accessibilityRole="button" style={[ef.input, ef.locationRow]} onPress={() => setLocationPickerOpen(true)}>
-        <Text style={locationName ? ef.locationText : ef.locationPlaceholder} numberOfLines={1}>
+      <FormLabel optional>Location</FormLabel>
+      <Pressable accessibilityRole="button" style={({ pressed }) => [field.box, field.row, pressed && ef.pressed]} onPress={() => setLocationPickerOpen(true)}>
+        <MapPin size={20} strokeWidth={2.2} color={brand.ink} />
+        <Text style={[field.text, !locationName && field.empty, ef.grow]} numberOfLines={1}>
           {locationName || 'e.g. Ayala Mall, Cebu'}
         </Text>
-        <ChevronRight size={14} color={color.mute} />
+        <ChevronRight size={20} strokeWidth={2.4} color={brand.ink} />
       </Pressable>
       <GlobalPlacePicker
         visible={locationPickerOpen}
@@ -240,31 +192,35 @@ function EditForm({
         onClose={() => setLocationPickerOpen(false)}
       />
 
-      <Text style={ef.label}>Status</Text>
-      <View style={ef.statusRow}>
+      <FormLabel>Status</FormLabel>
+      <View style={choice.row}>
         {STATUS_OPTIONS.map((s) => (
-          <Pressable key={s} accessibilityRole="radio" accessibilityState={{ checked: status === s }} style={[ef.statusChip, status === s && ef.statusChipActive]} onPress={() => setStatus(s)}>
-            <Text style={[ef.statusChipText, status === s && ef.statusChipTextActive]}>{STATUS_LABEL[s]}</Text>
+          <Pressable key={s} accessibilityRole="radio" accessibilityState={{ checked: status === s }} aria-checked={status === s} style={({ pressed }) => [choice.chip, status === s && choice.on, pressed && choice.pressed]} onPress={() => setStatus(s)}>
+            <Text style={[choice.text, status === s && choice.textOn]}>{STATUS_LABEL[s]}</Text>
           </Pressable>
         ))}
       </View>
 
-      <Text style={ef.label}>Autopilot handling</Text>
+      <FormLabel>Autopilot handling</FormLabel>
       <LockTypeSelector value={lockType} onChange={setLockType} />
       </>}
 
-      <Text style={ef.label}>Notes <Text style={ef.opt}>(optional)</Text></Text>
-      <DraftInput saved={item.notes ?? ''}
-        accessibilityLabel="Notes" style={[ef.input, ef.inputMulti]} value={notes} onChangeText={setNotes}
-        placeholder="Any extra details…" placeholderTextColor={color.muteStrong}
-        multiline numberOfLines={3} textAlignVertical="top"
+      <FormLabel optional>Notes</FormLabel>
+      <FieldInput draft {...held(item.notes ?? '')}
+        accessibilityLabel="Notes" value={notes} onChangeText={setNotes}
+        placeholder="Any extra details…"
+        multiline numberOfLines={3}
       />
 
-      {err ? <Text accessibilityRole="alert" style={ef.error}>{err}</Text> : null}
+      {err ? <Outcome alert>{err}</Outcome> : null}
 
-      <Pressable style={[ef.saveBtn, (submitting || !!onReloadRevision) && ef.saveBtnDim]} accessibilityRole="button" accessibilityLabel="Save changes" accessibilityState={{ disabled: submitting || !!onReloadRevision, busy: submitting }} onPress={() => { void handleSave(); }} disabled={submitting || !!onReloadRevision}>
-        <Text style={ef.saveText}>{submitting ? 'Saving…' : 'Save Changes'}</Text>
-      </Pressable>
+      <SheetButton
+        label="Save Changes" accessibilityLabel="Save changes" busy={submitting} disabled={submitting || !!onReloadRevision}
+        onPress={() => { void handleSave(); }} style={ef.save}
+      />
+      <DraftDismiss accessibilityRole="button" accessibilityLabel="Cancel item editing" onPress={leave} style={({ pressed }) => [sheet.second, ef.cancel, pressed && ef.pressed]}>
+        <Text style={sheet.secondText}>Cancel</Text>
+      </DraftDismiss>
     </View>
   );
 }
@@ -311,8 +267,6 @@ export function PlanItemSheet({
   if (!item) return null;
 
   const viewer = { id: currentUserId, isOwner, canEdit }, canAct = mayChangePlanItem(item, viewer), mayEdit = mayEditPlanItem(item, viewer), formOpen = editing !== false && mayEdit;
-  const cat = CAT_COLOR[item.category] ?? CAT_COLOR.other;
-  const st  = STATUS_COLOR[item.status] ?? STATUS_COLOR.tentative;
   const dateTimeStr = planDateTimeText(item), moved = movedEventText(item, tripZoneAt(item.movedTo?.startsAt, tripZones));
   const layover = ownLayoverOf(item, currentUserId), follows = followsLayover(item, currentUserId);
 
@@ -333,7 +287,7 @@ export function PlanItemSheet({
             onDiscard?.();
             onRemoved(item.id);
           } catch (e: any) {
-            Alert.alert('Error', errorCopy(e, 'Could not remove item'));
+            Alert.alert('There was a problem', errorCopy(e, 'Could not remove item'));
           } finally {
             if (removing.current === item.id) removing.current = null;
           }
@@ -345,30 +299,10 @@ export function PlanItemSheet({
   return (
     <Modal visible animationType="slide" transparent onRequestClose={close}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-        <DraftDismiss accessible={false} style={StyleSheet.absoluteFill} onPress={close} />
-        <View style={sh.sheet}>
-          <View style={sh.handle} />
-
-          {/* Header */}
-          <View style={sh.header}>
-            <DraftDismiss accessibilityRole="button" accessibilityLabel="Close plan item" onPress={close} hitSlop={8} style={sh.closeBtn}>
-              <X size={20} color={color.mute} />
-            </DraftDismiss>
-            {canAct && !formOpen && (
-              <View style={sh.actionBtns}>
-                {mayEdit && <Pressable accessibilityRole="button" style={sh.editBtn} onPress={() => setEditing(true)}>
-                  <Pencil size={14} color={color.deep} />
-                  <Text style={sh.editBtnText}>Edit</Text>
-                </Pressable>}
-                {!follows && (
-                  <Pressable accessibilityRole="button" style={sh.removeBtn} onPress={handleRemove}>
-                    <Trash2 size={14} color={color.signal} />
-                    <Text style={sh.removeBtnText}>Remove</Text>
-                  </Pressable>
-                )}
-              </View>
-            )}
-          </View>
+        <DraftDismiss accessible={false} tabIndex={-1} style={sheetLook.scrim} onPress={close} />
+        <View style={[sheetLook.page, sh.sheet]}>
+          <SheetHandle />
+          <SheetHeader title={formOpen ? 'Edit plan' : item.title} closeLabel="Close plan item" onClose={close} />
 
           <FormScrollView
             contentContainerStyle={sh.body}
@@ -390,152 +324,120 @@ export function PlanItemSheet({
               />
             ) : (
               <>
+                {/* What kind of plan it is, and how sure */}
+                <View style={sh.tags}>
+                  <Tag words={CAT_LABEL[item.category] ?? 'Other'} />
+                  <Tag words={statusLabel(item)} />
+                  {item.lockType && item.lockType !== 'flexible' && <Tag words={LOCK_LABEL[item.lockType]} />}
+                  {item.sourceType !== 'manual' && item.category !== 'layover' && (
+                    <Tag words={item.sourceType === 'meetup' ? 'From Meetup' : isGemPlanSource(item.sourceType) ? 'From Hidden Gem' : isLayoverPlanSource(item.sourceType) ? 'From Layover' : 'From Place'} />
+                  )}
+                </View>
+
                 {/* Warnings */}
                 {item.warnings.length > 0 && (
-                  <View style={sh.warnBox}>
+                  <View style={sh.warnings}>
                     {item.warnings.map((w) => (
-                      <View key={w} style={sh.warnRow}>
-                        <AlertTriangle size={13} color="#B07000" />
-                        <Text style={sh.warnText}>{WARN_LABEL[w] ?? w}</Text>
+                      <View key={w} style={sh.warning}>
+                        <AlertTriangle size={20} strokeWidth={2.3} color={brand.ink} />
+                        <Text style={sh.warningText}>{WARN_LABEL[w] ?? w}</Text>
                       </View>
                     ))}
                   </View>
                 )}
 
-                {/* Title */}
-                <Text style={sh.title}>{item.title}</Text>
-
-                {/* Badges */}
-                <View style={sh.badgeRow}>
-                  <View style={[sh.badge, { backgroundColor: cat.bg }]}>
-                    <Text style={[sh.badgeText, { color: cat.fg }]}>{CAT_LABEL[item.category] ?? 'Other'}</Text>
-                  </View>
-                  <View style={[sh.badge, { backgroundColor: st.bg }]}>
-                    <Text style={[sh.badgeText, { color: st.fg }]}>{statusLabel(item)}</Text>
-                  </View>
-                  {item.lockType && item.lockType !== 'flexible' && (
-                    <View style={[sh.badge, { backgroundColor: LOCK_STYLE[item.lockType].bg }]}>
-                      <Text style={[sh.badgeText, { color: LOCK_STYLE[item.lockType].fg }]}>
-                        {LOCK_LABEL[item.lockType]}
-                      </Text>
-                    </View>
-                  )}
-                  {item.sourceType !== 'manual' && item.category !== 'layover' && (
-                    <View style={[sh.badge, { backgroundColor: color.haze }]}>
-                      <Tag size={10} color={color.mute} />
-                      <Text style={[sh.badgeText, { color: color.mute }]}>
-                        {item.sourceType === 'meetup' ? 'From Meetup' : isGemPlanSource(item.sourceType) ? 'From Hidden Gem' : isLayoverPlanSource(item.sourceType) ? 'From Layover' : 'From Place'}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-
                 {/* Date / time */}
                 {dateTimeStr && (
-                  <View style={sh.field}>
-                    <Clock size={14} color={color.mute} style={sh.fieldIcon} />
-                    <Text style={sh.fieldText}>{dateTimeStr}</Text>
+                  <View style={sh.fact}>
+                    <Clock size={24} strokeWidth={2.1} color={brand.ink} />
+                    <Text style={sh.factText}>{dateTimeStr}</Text>
                   </View>
-                )}{moved && <Text style={sh.moved}>{moved}</Text>}{moved && item.movedTo && mayEdit && (
-                  <Pressable accessibilityRole="button" style={sh.safeReturnBtn} onPress={() => setEditing('atNew')}>
-                    <Clock size={14} color={color.deep} />
-                    <Text style={sh.safeReturnBtnText}>Set the new time</Text>
+                )}
+                {moved && <Text style={ef.staleText}>{moved}</Text>}
+                {moved && item.movedTo && mayEdit && (
+                  <Pressable accessibilityRole="button" style={choice.row} onPress={() => setEditing('atNew')}>
+                    <Clock size={22} color={brand.ink} />
+                    <Text style={sh.factText}>Set the new time</Text>
                   </Pressable>
                 )}
 
                 {/* Location */}
                 {item.locationName && (
-                  <View style={sh.field}>
-                    <MapPin size={14} color={color.mute} style={sh.fieldIcon} />
-                    <Text style={sh.fieldText}>{item.locationName}</Text>
-                    {item.locationIsPrivate && (
-                      <Text style={sh.privateTag}> · Private</Text>
-                    )}
+                  <View style={sh.fact}>
+                    <MapPin size={24} strokeWidth={2.1} color={brand.ink} />
+                    <View style={ef.grow}>
+                      <Text style={sh.factText}>{item.locationName}</Text>
+                      {item.locationIsPrivate && <Text style={people.more}>Private</Text>}
+                    </View>
                   </View>
                 )}
 
                 {/* Notes */}
                 {item.notes && (
-                  <View style={sh.notesBox}>
-                    <View style={sh.field}>
-                      <FileText size={14} color={color.mute} style={sh.fieldIcon} />
-                      <Text style={sh.notesLabel}>Notes</Text>
-                    </View>
+                  <View style={sh.notes}>
+                    <Text style={field.label}>Notes</Text>
                     <Text style={sh.notesText}>{item.notes}</Text>
                   </View>
                 )}
 
                 {/* Source ID for non-manual items */}
                 {item.sourceId && !isGemPlanSource(item.sourceType) && !layover && (
-                  <Text style={sh.sourceHint}>Source ID: {item.sourceId}</Text>
+                  <Text style={[field.hint, ef.note]}>Source ID: {item.sourceId}</Text>
                 )}
                 {follows && <Text style={sh.follows}>This follows your layover. Change it there.</Text>}
-                {layover && (
-                  <Pressable
-                    style={[sh.safeReturnBtn, { minHeight: 44 }]}
-                    accessibilityRole="button"
-                    onPress={() => once(() => closeThenNavigate(close, `/layover/${encodeURIComponent(layover)}`))}
-                  >
-                    <Plane size={14} color={color.deep} />
-                    <Text style={sh.safeReturnBtnText}>Open this layover</Text>
-                  </Pressable>
-                )}
-                {/* A gem opens with this trip: some show their exact place only on it. */}
-                {item.sourceId && isGemPlanSource(item.sourceType) && (
-                  <Pressable
-                    style={sh.safeReturnBtn}
-                    accessibilityRole="button"
-                    onPress={() => {
-                      // The page opens once the sheet is gone: under a sheet that is still closing it takes no touch.
-                      closeThenNavigate(close, `/gems/${encodeURIComponent(item.sourceId!)}?tripId=${encodeURIComponent(tripId)}`);
-                    }}
-                  >
-                    <Gem size={14} color={color.deep} />
-                    <Text style={sh.safeReturnBtnText}>Open this hidden gem</Text>
-                  </Pressable>
+
+                {canAct && (
+                  <View style={sh.actions}>
+                    {mayEdit && <PlanButton tone="ink" icon={Pencil} label="Edit" onPress={() => setEditing(true)} style={sh.action} />}
+                    {!follows && <SheetButton tone="danger" label="Remove" onPress={handleRemove} style={sh.action} />}
+                  </View>
                 )}
 
                 {/* Status quick-change */}
                 {canAct && !follows && (
-                  <View style={sh.statusSection}>
-                    <Text style={sh.statusLabel}>Status</Text>
-                    <View style={sh.statusRow}>
-                      {STATUS_OPTIONS.filter((s) => s !== item.status && !(s === 'confirmed' && eventLeftHour(item))).map((s) => {
-                        const sc = STATUS_COLOR[s];
-                        return (
-                          <Pressable accessibilityRole="button"
-                            key={s}
-                            style={[sh.statusChip, { backgroundColor: sc.bg }]}
-                            onPress={async () => {
-                              try {
-                                const updated = await updatePlanItem(tripId, item.id, { status: s });
-                                onUpdated(updated);
-                              } catch (e) { Alert.alert(`Could not mark this as ${STATUS_LABEL[s].toLowerCase()}`, planChangeWords(e, 'Please try again.')); }
-                            }}
-                          >
-                            <CheckCircle2 size={11} color={sc.fg} />
-                            <Text style={[sh.statusChipText, { color: sc.fg }]}>
-                              Mark {STATUS_LABEL[s]}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
+                  <>
+                    <FormLabel>Status</FormLabel>
+                    <View style={choice.row}>
+                      {STATUS_OPTIONS.filter((s) => s !== item.status && !(s === 'confirmed' && eventLeftHour(item))).map((s) => (
+                        <Pressable accessibilityRole="button"
+                          key={s}
+                          style={({ pressed }) => [choice.chip, pressed && choice.pressed]}
+                          onPress={async () => {
+                            try {
+                              const updated = await updatePlanItem(tripId, item.id, { status: s });
+                              onUpdated(updated);
+                            } catch (e) { Alert.alert(`Could not mark this as ${STATUS_LABEL[s].toLowerCase()}`, planChangeWords(e, 'Please try again.')); }
+                          }}
+                        >
+                          <Text style={choice.text}>Mark {STATUS_LABEL[s]}</Text>
+                        </Pressable>
+                      ))}
                     </View>
-                  </View>
+                  </>
                 )}
 
-                {/* Safe Return entry point — visible when a callback is wired */}
-                {onSetupSafeReturn && (
-                  <Pressable accessibilityRole="button"
-                    style={sh.safeReturnBtn}
-                    onPress={() => { close(); onSetupSafeReturn(item); }}
-                  >
-                    <Shield size={14} color={color.deep} />
-                    <Text style={sh.safeReturnBtnText}>Set up Safe Return for this activity</Text>
-                  </Pressable>
-                )}
+                <View style={sh.ways}>
+                  {layover && (
+                    <SheetRow chevron icon={Plane} label="Open this layover" style={sh.way} onPress={() => once(() => closeThenNavigate(close, `/layover/${encodeURIComponent(layover)}`))} />
+                  )}
+                  {/* A gem opens with this trip: some show their exact place only on it. */}
+                  {item.sourceId && isGemPlanSource(item.sourceType) && (
+                    <SheetRow
+                      chevron icon={Gem} label="Open this hidden gem" style={sh.way}
+                      onPress={() => {
+                        // The page opens once the sheet is gone: under a sheet that is still closing it takes no touch.
+                        closeThenNavigate(close, `/gems/${encodeURIComponent(item.sourceId!)}?tripId=${encodeURIComponent(tripId)}`);
+                      }}
+                    />
+                  )}
+                  {/* Safe Return entry point — visible when a callback is wired */}
+                  {onSetupSafeReturn && (
+                    <SheetRow chevron icon={Shield} label="Set up Safe Return for this activity" style={sh.way} onPress={() => { close(); onSetupSafeReturn(item); }} />
+                  )}
+                </View>
               </>
             )}
+            <SheetEnd />
           </FormScrollView>
         </View>
       </KeyboardSafeScrollView>
@@ -543,77 +445,37 @@ export function PlanItemSheet({
   );
 }
 
+/** One fact about a plan, in a word or two. */
+const Tag = ({ words }: { words: string }) => <View style={people.tag}><Text style={people.tagText}>{words}</Text></View>;
+
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const sh = StyleSheet.create({
-  overlay:       { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-  sheet:         { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '90%' },
-  handle:        { width: 36, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginTop: 10, marginBottom: 4 },
-  header:        { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm },
-  closeBtn:      { padding: 4 },
-  actionBtns:    { flexDirection: 'row', gap: 8, marginLeft: 'auto' },
-  editBtn:       { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#E9F0FB', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
-  editBtnText:   { ...t.small, color: color.deep, fontWeight: '600' },
-  removeBtn:     { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FDEAEA', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
-  removeBtnText: { ...t.small, color: color.signal, fontWeight: '600' },
-  body:          { paddingHorizontal: space.lg, paddingBottom: 40, gap: 12 },
-  warnBox:       { backgroundColor: '#FFF8E7', borderRadius: radius.md, padding: 10, gap: 4 },
-  warnRow:       { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  warnText:      { ...t.small, color: '#8B6914', flex: 1 },
-  title:         { ...t.title, fontSize: 20, color: color.ink },
-  badgeRow:      { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  badge:         { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
-  badgeText:     { ...t.small, fontWeight: '600', fontSize: 11 },
-  field:         { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  fieldIcon:     {},
-  fieldText:     { ...t.body, color: color.ink, flex: 1 },
-  privateTag:    { ...t.small, color: color.mute },
-  notesBox:      { gap: 4 },
-  notesLabel:    { ...t.small, color: color.mute, fontWeight: '600' },
-  notesText:     { ...t.body, color: color.ink, lineHeight: 22 },
-  sourceHint:    { ...t.small, color: color.mute },
-  follows:       { ...t.small, color: color.mute }, moved: { ...t.small, color: '#8B6914' },
-  statusSection: { gap: 8, marginTop: 4 },
-  statusLabel:   { ...t.small, color: color.mute, fontWeight: '600' },
-  statusRow:     { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  statusChip:    { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
-  statusChipText:{ ...t.small, fontWeight: '600', fontSize: 11 },
-  safeReturnBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    borderWidth: 1, borderColor: color.deep + '40',
-    backgroundColor: '#EAF2F4', borderRadius: radius.md,
-    paddingHorizontal: space.md, paddingVertical: 10, marginTop: 4,
-  },
-  safeReturnBtnText: { ...t.small, color: color.deep, fontWeight: '600', fontSize: 12, flex: 1 },
+  sheet: { maxHeight: '92%' },
+  body: { paddingHorizontal: 20 },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 6 },
+  warnings: { borderRadius: 20, padding: 16, gap: 10, marginTop: 8, backgroundColor: brand.tint },
+  warning: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  warningText: { flex: 1, fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  fact: { flexDirection: 'row', alignItems: 'flex-start', gap: 14, marginTop: 14 },
+  factText: { flexShrink: 1, fontSize: 19, lineHeight: 25, fontWeight: '700', letterSpacing: -0.5, color: brand.ink },
+  notes: { borderRadius: 20, padding: 18, gap: 4, marginTop: 18, backgroundColor: brand.soft },
+  notesText: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.ink },
+  follows: { fontSize: 16, lineHeight: 22, letterSpacing: -0.2, color: brand.secondary, marginTop: 16 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 22 },
+  action: { flexGrow: 1, minHeight: 54, borderRadius: 27 },
+  ways: { marginTop: 18, marginHorizontal: -20 },
+  way: { minHeight: 64 },
 });
 
 const ef = StyleSheet.create({
-  wrap:                 { gap: 10 },
-  row:                  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
-  sectionLabel:         { ...t.title, fontSize: 16, color: color.ink },
-  label:                { ...t.small, color: color.mute, fontWeight: '600', marginTop: 2 },
-  opt:                  { fontWeight: '400', color: color.mute },
-  follows:              { ...t.small, color: color.mute }, moved: { ...t.small, color: '#8B6914' },
-  input:                { backgroundColor: color.haze, borderRadius: radius.md, padding: 10, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
-  inputMulti:           { minHeight: 72 },
-  picker:               { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: color.haze, borderRadius: radius.md, padding: 10 },
-  dateField:            { borderWidth: 0, backgroundColor: color.haze, borderRadius: radius.md, padding: 10 },
-  pickerText:           { ...t.body, color: color.ink },
-  catList:              { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, overflow: 'hidden', marginTop: 2 },
-  catOption:            { paddingHorizontal: space.md, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: color.haze },
-  catOptionActive:      { backgroundColor: color.deep },
-  catOptionText:        { ...t.body, color: color.ink },
-  catOptionTextActive:  { color: '#fff', fontWeight: '700' },
-  statusRow:            { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  statusChip:           { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: color.haze },
-  statusChipActive:     { backgroundColor: color.deep },
-  statusChipText:       { ...t.small, color: color.mute, fontWeight: '600' },
-  statusChipTextActive: { color: '#fff' },
-  error:                { ...t.small, color: color.signal },
-  locationRow:          { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  locationText:         { ...t.body, color: color.ink, flex: 1 },
-  locationPlaceholder:  { ...t.body, color: color.muteStrong, flex: 1 },
-  saveBtn:              { backgroundColor: color.deep, borderRadius: radius.md, padding: 13, alignItems: 'center', marginTop: 4 },
-  saveBtnDim:           { opacity: 0.55 },
-  saveText:             { ...t.body, color: '#fff', fontWeight: '700' },
+  pressed: { opacity: 0.85 },
+  grow: { flex: 1 },
+  title: { minHeight: 64, fontSize: 20, fontWeight: '700', letterSpacing: -0.5 },
+  note: { marginTop: 8 },
+  stale: { borderRadius: 20, padding: 18, marginTop: 4, backgroundColor: brand.tint },
+  staleText: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
+  reload: { marginTop: 14 },
+  save: { marginTop: 24 },
+  cancel: { marginTop: 10 },
 });

@@ -120,7 +120,7 @@ describe('one place under its two served ids', () => {
     mockApply.mockImplementation(async (_trip, entry) => entry.id === COMPASS ? { state: 'failed', detail: 'HTTP 500' } : { state: 'synced' });
     const view = await open(COMPASS);
     await fireEvent.press(view.getByText('Lisbon'));
-    await waitFor(() => view.getByText("Couldn't save — tap to retry"));
+    await waitFor(() => view.getByText("Couldn't save. Tap to try again."));
     expect(view.getByText('Already saved')).toBeTruthy();
   });
 

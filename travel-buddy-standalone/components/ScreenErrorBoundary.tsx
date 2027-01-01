@@ -19,8 +19,8 @@ import { useSession } from "@/src/context/SessionContext";
  * When a crash occurs:
  *   - reportCrash() is called with the error, component stack, and the
  *     current user's ID (no email or name — no PII beyond the opaque ID).
- *   - ScreenErrorFallback is shown: "Try Again" remounts only this screen;
- *     "Go Back" navigates away. The tab bar and other screens stay active.
+ *   - ScreenErrorFallback is shown: "Try again" remounts only this screen;
+ *     "Go back" navigates away. The tab bar and other screens stay active.
  */
 export function ScreenErrorBoundary({ children }: PropsWithChildren) {
   const { userId } = useSession();

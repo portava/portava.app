@@ -26,20 +26,19 @@ import { recordCardEvidence } from '../../src/services/eventMenuEvidence'; impor
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator,
-  StyleSheet, Alert, Image, ActionSheetIOS, Platform, Linking,
+  StyleSheet, Alert, ActionSheetIOS, Platform, Linking,
   Animated,
 } from 'react-native'; import { Modal } from '../../src/components/ui/Modal.tsx'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
-import { CachedImage } from '../../src/components/CachedImage';
-import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import { router, useLocalSearchParams, useFocusEffect } from 'expo-router'; import { clearPostAuthRedirect, getPostAuthRedirect, setPostAuthRedirect } from '../../src/lib/postAuthRedirect.ts'; import { webState } from '../../src/lib/spokenOnWeb.ts';
 import { closeThenRun } from '../../src/lib/deferredNavigate';
 import { openMapsNavigation } from '../../src/lib/maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, MapPin, CalendarClock, Users, Clock, Check,
-  ChevronDown, MessageSquare, Shield, Star, Link, Settings,
-  Bookmark, BookmarkCheck, MoreVertical, Flag,
-  Bell, Briefcase, Compass, Map, Lock,
+  ArrowLeft, ArrowRight, MapPin, CalendarX2, Clock, Check, CircleHelp,
+  ChevronDown, ChevronRight, EyeOff, MessageSquare, Navigation, Shield, Star, Settings,
+  Bookmark, MoreHorizontal, Flag, SearchX, Ticket, TriangleAlert, UserCheck, UserRoundCheck, X,
+  Bell, BellRing, Briefcase, Lock, type LucideIcon,
 } from 'lucide-react-native';
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon.tsx';
 import {
@@ -65,9 +64,9 @@ import { ReviewsSection } from '../../src/components/ReviewsSection';
 import { ReportSheet } from '../../src/components/ReportSheet';
 import { SharedVideoPlayer } from '../../src/components/ui/SharedVideoPlayer';
 import { Avatar } from '../../src/components/ui';
-import { UserAvatarButton } from '../../src/components/interaction/UserAvatarButton';
 import { useSession } from '../../src/context/SessionContext';
-import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens';
+import { color, space, avatar } from '../../src/theme/tokens'; import { brand, corner, voice } from '../../src/theme/brand.ts';
+import { useWordGrowth } from '../../src/theme/textRoom.ts';
 import { primaryIdentityText } from '../../src/lib/displayIdentity';
 import { getWaitlistUiState } from '../../src/lib/waitlistState';
 import { getAttendeeActionSet, effectiveEventState, type EventLifecycleState } from '../../src/lib/eventRoleActions';
@@ -77,8 +76,12 @@ import { FOCUS_REFETCH_TTL_MS } from '../../src/hooks/usePosts';
 import { PrivateEventCard, type PrivateEventPreview } from '../../src/components/privacy/PrivateEventCard';
 import { useVisualStatusChannel } from '../../src/hooks/useVisualStatusChannel.ts';
 import { AiRepresentationLabel } from '../../src/components/visuals/AiRepresentationLabel.tsx';
-import { resolveHeaderImage } from '../../src/lib/visuals/resolveHeaderImage';
-import { fallbackUriFor } from '../../src/lib/visuals/fallbackAssets';
+import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx'; import { PageClock } from '../../src/components/ui/DarkPage.tsx'; import { useHeroClock } from '../../src/components/trips/PageHero.tsx';
+import { useOnScreen } from '../../src/hooks/useIsOnScreen.ts'; import { useMinuteClock } from '../../src/components/pulse/useMinuteClock.ts';
+import { FootBar, FootNote, PAGE_EDGE, PillButton, RoundButton, Section } from '../../src/components/events/EventKit.tsx';
+import { EventHero } from '../../src/components/events/EventHero.tsx'; import { EventStub, STUB } from '../../src/components/events/EventStub.tsx';
+import { PhotoShade } from '../../src/components/events/PhotoShade.tsx'; import { ageWords, kindWords } from '../../src/components/events/eventWords.ts';
+import { Demand, EventNotice, EventWaiting, Faces, PlacePanel, PlainPanel, Story, Tool, WayRow, noticeText, panelText } from '../../src/components/events/EventPageParts.tsx';
 import { PlaceInfoSection } from '../../src/components/place/PlaceInfoSection';
 import { getVenueInfoByCoords, clearVenueInfoCache, getCanonicalPlace, type VenueContactInfo } from '../../src/services/places';
 import type { CanonicalPlace } from '../../src/types/canonicalPlace';
@@ -102,22 +105,23 @@ function formatEventLocationLine(locationName?: string | null, city?: string | n
   return `${name}, ${c}`;
 }
 
+/** The word on the ticket. Its ground stands out from the paper of the ticket: ink to come, orange while it is on, pale once it is over. */
 const STATE_BADGE: Record<string, { label: string; bg: string; fg: string }> = {
-  draft:     { label: 'Draft',          bg: color.haze, fg: color.mute },
-  open:      { label: 'Open',           bg: '#DCFCE7', fg: '#16A34A' },
-  full:      { label: 'Full',           bg: '#FEF3C7', fg: '#92400E' },
-  waitlist:  { label: 'Waitlist open',  bg: '#EFF6FF', fg: '#2563EB' },
-  started:   { label: 'Happening now',  bg: '#DCFCE7', fg: '#16A34A' },
-  completed: { label: 'Completed',      bg: color.haze, fg: color.mute },
-  cancelled: { label: 'Cancelled',      bg: '#FEE2E2', fg: '#DC2626' },
+  draft:     { label: 'Draft',          bg: brand.paper, fg: brand.ink },
+  open:      { label: 'Open',           bg: brand.inkLine, fg: brand.paper },
+  full:      { label: 'Full',           bg: brand.paper, fg: brand.ink },
+  waitlist:  { label: 'Waitlist open',  bg: brand.paper, fg: brand.ink },
+  started:   { label: 'Happening now',  bg: brand.ink, fg: brand.paper },
+  completed: { label: 'Completed',      bg: brand.ink, fg: brand.paper },
+  cancelled: { label: 'Cancelled',      bg: '#B3261E', fg: brand.paper },
   archived:  { label: 'Archived',       bg: color.haze, fg: color.muteStrong },
 };
 
-const RSVP_OPTIONS: { key: EventRsvpStatus; label: string; emoji: string }[] = [
-  { key: 'going',      label: 'Going',      emoji: '✅' },
-  { key: 'maybe',      label: 'Maybe',      emoji: '🤔' },
-  { key: 'interested', label: 'Interested', emoji: '👀' },
-  { key: 'cant_go',   label: "Can't go",   emoji: '❌' },
+const RSVP_OPTIONS: { key: EventRsvpStatus; label: string; icon: LucideIcon }[] = [
+  { key: 'going',      label: 'Going',      icon: Check },
+  { key: 'maybe',      label: 'Maybe',      icon: CircleHelp },
+  { key: 'interested', label: 'Interested', icon: Star },
+  { key: 'cant_go',   label: "Can't go",   icon: X },
 ];
 
 const REPORT_REASONS = [
@@ -143,7 +147,7 @@ function openMap(locationName: string | null, lat: number | null, lng: number | 
 /** It names the start: "starting soon" is not so a day before. */
 const alertFor = (event: EventDetail) => ({
   title: event.title,
-  body: [`Starts ${eventWhen(event.startsAt, event.timezone)}`, formatEventLocationLine(event.locationName, event.city)].filter(Boolean).join(' — '),
+  body: [`Starts ${eventWhen(event.startsAt, event.timezone)}`, formatEventLocationLine(event.locationName, event.city)].filter(Boolean).join(' · '),
   data: { actionUrl: `/event/${event.id}`, url: `/event/${event.id}` },
 });
 
@@ -167,16 +171,20 @@ export default function EventDetailScreen() {
 type EventDetailParams = { id: string; tripId?: string; sessionId?: string; menuResponse?: string; share?: string };
 
 function EventDetail({ params }: { params: EventDetailParams }) {
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(), growth = useWordGrowth();
   const { inset: barInset, onBarLayout } = useStickyBarInset();
   const { id, tripId: tripIdParam, sessionId: rawFeedSession, menuResponse, share: shareToken } = params;
   // Present only when this screen was opened from a feed card; null for deep
   // links, notifications and search. See src/lib/feedAttribution.ts.
   const evidence = typeof menuResponse === 'string' ? menuResponse : undefined;
   const feedSessionId = readFeedSession(rawFeedSession);
-  const { userId } = useSession();
+  const { userId, loading: sessionLoading } = useSession();
+  /** Where signing in from a shared link comes back to. */
+  const here = `/event/${encodeURIComponent(id ?? '')}${typeof shareToken === 'string' ? `?share=${encodeURIComponent(shareToken)}` : ''}`;
   const { enabled: rentBuddyEnabled } = useRentABuddyFlag();
   const navBarScrollHandler = useNavBarScrollHandler();
+  const { onScroll, onHeroLayout, past } = useHeroClock(navBarScrollHandler, insets.top);
+  const now = useMinuteClock(useOnScreen());
   const { markFirstContent, epoch } = useScreenTiming('EventDetail');
 
   const [event, setEvent] = useState<EventDetail | null>(null);
@@ -243,6 +251,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
     const res = await getEvent(id, evidence, { isCurrent: () => revision === loadRevision.current }).catch(() => null);
     if (revision !== loadRevision.current) return;
     readStartedAt.current = null;
+    if (res?.ok && getPostAuthRedirect() === here) clearPostAuthRedirect(); // signed in and back on the event: the detour is finished
     const d = res?.data as (EventDetail & Partial<PrivateEventPreview> & {
       eventId?: string; locked?: boolean; coverImageUrl?: string;
     }) | undefined;
@@ -286,7 +295,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       setHasPendingRequest(d.myJoinRequestStatus === 'pending');
     }
     setLoading(false);
-  }, [id, evidence]);
+  }, [id, evidence, here]);
 
   // Tracks when the last load fired so focus-driven reloads are skipped within
   // the TTL window (60 s) — avoids redundant fetches on rapid back-navigation.
@@ -730,87 +739,62 @@ function EventDetail({ params }: { params: EventDetailParams }) {
   // Does the event have a known location to show on map?
   const hasMapLocation = !!(event?.locationLat || event?.locationLng || event?.locationName);
 
+  const leave = () => returnToPreviousScreen('/(tabs)/events');
+  const paper = displayState === 'started' ? STUB.now : displayState === 'completed' ? STUB.past : STUB.ahead;
+  const ages = event ? ageWords(event.ageMin, event.ageMax) : null;
+  const answer = RSVP_OPTIONS.find((o) => o.key === event?.myRsvp) ?? RSVP_OPTIONS[0];
+  const seeBuddies = () => {
+    const url = event ? buildRentBuddyCtaUrl(event) : null;
+    if (!url) return;
+    router.push(url as any);
+  };
+
   return (
     <View style={styles.container}>
       {loading && !event ? (
-        <>
-          {/* Minimal back header for loading state */}
-          <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
-              <ArrowLeft size={22} color={color.ink} />
-            </Pressable>
-            <Text style={styles.headerTitle} numberOfLines={1}>Event</Text>
-            <View style={styles.headerRight} />
-          </View>
-          <View style={styles.center}><ActivityIndicator color={color.signal} /></View>
-        </>
+        <EventWaiting onBack={leave} />
       ) : isLocked ? (
-        <>
-          {/* Private-wall header */}
-          <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
-              <ArrowLeft size={22} color={color.ink} />
-            </Pressable>
-            <Text style={styles.headerTitle} numberOfLines={1}>Event</Text>
-            <View style={styles.headerRight} />
-          </View>
-          <View style={styles.center}>
-            <Lock size={36} color={color.mute} style={{ marginBottom: space.md }} />
-            <Text style={styles.errorText}>This event is private.</Text>
-            <Text style={[styles.errorText, { color: color.mute, marginTop: space.xs, fontSize: 13 }]}>
-              You need an invitation to view the details.
-            </Text>
-            <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/(tabs)/events')} style={[styles.retryBtn, { marginTop: space.lg }]}>
-              <Text style={styles.retryText}>Go back</Text>
-            </Pressable>
-          </View>
-        </>
+        /* Private wall */
+        <EventNotice name="Event" onBack={leave} icon={Lock} lead="This event is" accent="private">
+          <Text style={noticeText}>You need an invitation to view the details.</Text>
+          <PillButton label="Go back" tone="ink" onPress={leave} style={styles.noticeBtn} />
+        </EventNotice>
+      ) : error && !userId && !sessionLoading ? (
+        /* The server shows an event to signed-in people only, so trying again would not help. */
+        <EventNotice name="Event" onBack={leave} icon={Lock} lead="Sign in to" accent="see it">
+          <Text style={noticeText}>You need a Rumazi account to view this event.</Text>
+          <PillButton label="Sign in" onPress={() => { setPostAuthRedirect(here); router.replace('/(auth)/sign-in'); }} style={styles.noticeBtn} />
+        </EventNotice>
       ) : error ? (
-        <>
-          {/* Minimal back header for error state */}
-          <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
-              <ArrowLeft size={22} color={color.ink} />
-            </Pressable>
-            <Text style={styles.headerTitle} numberOfLines={1}>Event</Text>
-            <View style={styles.headerRight} />
-          </View>
-          {(error.includes('404') || error.toLowerCase().includes('not found')) ? (
-            <View style={styles.center}>
-              <Text style={styles.errorText}>This event is unavailable or your account may not meet its requirements.</Text>
-              <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/(tabs)/events')} style={styles.retryBtn}>
-                <Text style={styles.retryText}>Go back</Text>
-              </Pressable>
-            </View>
-          ) : seatUnconfirmed ? (
-            /* An admission answer was lost and the read after it failed: the seat is
-               unknown. Offer only another read — never a second Accept. */
-            <View style={styles.center}>
-              <Text style={styles.errorText} accessibilityRole="alert" accessibilityLiveRegion="polite">
-                We could not confirm your RSVP or waitlist status. Check again before trying to join.
-              </Text>
-              <Pressable onPress={load} style={styles.retryBtn} accessibilityRole="button" accessibilityLabel="Check again">
-                <Text style={styles.retryText}>Check again</Text>
-              </Pressable>
-            </View>
-          ) : (
-            <View style={styles.center}>
-              <Text style={styles.errorText} accessibilityRole="alert" accessibilityLiveRegion="polite">{error}</Text>
-              <Pressable onPress={load} style={styles.retryBtn} accessibilityRole="button" accessibilityLabel="Retry"><Text style={styles.retryText}>Retry</Text></Pressable>
-            </View>
-          )}
-        </>
+        (error.includes('404') || error.toLowerCase().includes('not found')) ? (
+          <EventNotice name="Event" onBack={leave} icon={SearchX} lead="Nothing to see" accent="here">
+            <Text style={noticeText}>This event is unavailable or your account may not meet its requirements.</Text>
+            <PillButton label="Go back" tone="ink" onPress={leave} style={styles.noticeBtn} />
+          </EventNotice>
+        ) : seatUnconfirmed ? (
+          /* An admission answer was lost and the read after it failed: the seat is
+             unknown. Offer only another read, never a second Accept. */
+          <EventNotice name="Event" onBack={leave} icon={CircleHelp} lead="Are you" accent="in?">
+            <Text style={noticeText} accessibilityRole="alert" accessibilityLiveRegion="polite">
+              We could not confirm your RSVP or waitlist status. Check again before trying to join.
+            </Text>
+            <PillButton label="Check again" accessibilityLabel="Check again" onPress={load} style={styles.noticeBtn} />
+          </EventNotice>
+        ) : (
+          <EventNotice name="Event" onBack={leave} icon={TriangleAlert} lead="Something went" accent="wrong">
+            <Text style={noticeText} accessibilityRole="alert" accessibilityLiveRegion="polite">{error}</Text>
+            <PillButton label="Retry" accessibilityLabel="Retry" tone="ink" onPress={load} style={styles.noticeBtn} />
+          </EventNotice>
+        )
       ) : privateEvent ? (
         /* Private / invite-only event — show minimal wall, no address/times/attendees */
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: barInset }} showsVerticalScrollIndicator={false}>
-          <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
-              <ArrowLeft size={22} color={color.ink} />
-            </Pressable>
-            <Text style={styles.headerTitle} numberOfLines={1}>
+          <FrontStatusBar style="dark" />
+          <View style={[styles.bar, { paddingTop: insets.top + 10 }]}>
+            <RoundButton label="Go back" icon={ArrowLeft} onPress={leave} />
+            <Text style={styles.barName} numberOfLines={1}>
               {privateEvent.title ?? 'Private Event'}
             </Text>
-            <View style={styles.headerRight} />
           </View>
           {typeof shareToken === 'string' && shareToken.length >= 8 ? <SharedEventLinkPreview token={shareToken} /> : null}<PrivateEventCard
             event={privateEvent}
@@ -818,465 +802,288 @@ function EventDetail({ params }: { params: EventDetailParams }) {
           />
         </ScrollView>
       ) : event && (event.state === 'cancelled' || event.state === 'archived') ? (
-        <>
-          <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
-              <ArrowLeft size={22} color={color.ink} />
-            </Pressable>
-            <Text style={styles.headerTitle} numberOfLines={1}>{event.title ?? 'Event'}</Text>
-            <View style={styles.headerRight} />
-          </View>
-          <View style={styles.center}>
-            <Text style={styles.errorText}>This event is no longer available.</Text>
-            <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/(tabs)/events')} style={styles.retryBtn}>
-              <Text style={styles.retryText}>Go back</Text>
-            </Pressable>
-          </View>
-        </>
-      ) : event ? (
-        <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: barInset }} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
-          {/* Header scrolls with event content */}
-          <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-            <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
-              <ArrowLeft size={22} color={color.ink} />
-            </Pressable>
-            <Text style={styles.headerTitle} numberOfLines={1}>{event?.title ?? 'Event'}</Text>
-            <View style={styles.headerRight}>
-              {event && (
-                <StampButton
-                  entityType="event"
-                  entityId={event.id}
-                  initialCount={0}
-                  initialIsStamped={false}
-                  iconSize={20}
-                />
-              )}
-              {event && !isHost && (
-                <Pressable style={styles.headerBtn} onPress={handleSaveToggle} disabled={saveLoading || loading} hitSlop={8}
-                  accessibilityRole="button" accessibilityLabel={saveLabel} accessibilityState={{ busy: saveLoading }}>
-                  {saveLoading
-                    ? <ActivityIndicator size="small" color={color.mute} />
-                    : isSaved === null
-                      ? <Text style={styles.entryBtnText}>Retry</Text>
-                    : isSaved
-                      ? <BookmarkCheck size={20} color={color.signal} />
-                      : <Bookmark size={20} color={color.mute} />}
-                </Pressable>
-              )}
-              {event && (
-                <Pressable
-                  style={styles.headerBtn}
-                  onPress={handleShare}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Share this event"
-                >
-                  <PortavaShareIcon size={20} color={color.mute} />
-                </Pressable>
-              )}
-              {isHost ? (
-                <Pressable style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Open host dashboard" onPress={() => setShowDashboard(true)} hitSlop={8}>
-                  <Settings size={20} color={color.ink} />
-                </Pressable>
-              ) : event ? (
-                <Pressable style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Event options" onPress={handleOverflow} hitSlop={8}>
-                  <MoreVertical size={20} color={color.mute} />
-                </Pressable>
-              ) : null}
-            </View>
-          </View>
-          {/* Cover photo / video */}
-          {event.coverUrl && event.coverMediaType === 'video' ? (
-            <>
-              <SharedVideoPlayer
-                uri={event.coverUrl}
-                autoplay={false}
-                muted
-                style={styles.cover}
-              />
-              <View style={styles.promoVideoBadge}>
-                <Text style={styles.promoVideoText}>Promotional video</Text>
-              </View>
-            </>
-          ) : (
-            <View style={styles.cover}>
-              {/* Base layer: original cover or placeholder */}
-              {event.coverUrl ? (
-                <CachedImage source={{ uri: event.coverUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-              ) : (
-                (() => {
-                  // Category-keyed fallback so the hero is never blank grey.
-                  const resolved = resolveHeaderImage([], {
-                    entityType: 'event',
-                    category: event.category ?? undefined,
-                    fallbackUrlFor: fallbackUriFor,
-                  });
-                  return resolved?.url ? (
-                    <>
-                      <Image source={{ uri: resolved.url }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-                      <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(17,17,15,0.3)' }]} />
-                    </>
+        <EventNotice name={event.title ?? 'Event'} onBack={leave} icon={CalendarX2} lead="This event is" accent="off" badge={STATE_BADGE[event.state]}>
+          <Text style={noticeText}>This event is no longer available.</Text>
+          <PillButton label="Go back" tone="ink" onPress={leave} style={styles.noticeBtn} />
+        </EventNotice>
+      ) : event ? (<>
+        <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={Platform.OS === 'web' && ({ scrollPaddingBottom: barInset } as object) /* the keyboard stops above the bar */} contentContainerStyle={{ paddingBottom: barInset }} onScroll={onScroll} scrollEventThrottle={16} showsVerticalScrollIndicator={false}>
+          <View onLayout={onHeroLayout}>
+            {/* The photograph and its buttons scroll with the event */}
+            <EventHero
+              name={event.title}
+              coverUrl={event.coverUrl}
+              category={event.category}
+              bar={<>
+                <RoundButton label="Go back" icon={ArrowLeft} on="glass" onPress={leave} />
+                <View style={styles.barRight}>
+                  <View style={styles.stamp}>
+                    <StampButton
+                      entityType="event"
+                      entityId={event.id}
+                      initialCount={0}
+                      initialIsStamped={false}
+                      iconSize={25}
+                      tone="onDark"
+                    />
+                  </View>
+                  {!isHost && (isSaved === null && !saveLoading ? (
+                    <Pressable style={styles.glassPill} onPress={handleSaveToggle} disabled={loading} hitSlop={6}
+                      accessibilityRole="button" accessibilityLabel={saveLabel} accessibilityState={{ busy: false }}>
+                      <Text style={styles.glassText}>Retry</Text>
+                    </Pressable>
                   ) : (
-                    <View style={[StyleSheet.absoluteFill, styles.coverPlaceholder]}>
-                      <CalendarClock size={48} color={color.mute} />
-                    </View>
-                  );
-                })()
-              )}
-              {/* AI cover crossfade layer — fades in when generated_visuals row transitions to ready */}
-              {localAiCoverUrl && (
-                <Animated.Image
-                  source={{ uri: localAiCoverUrl }}
-                  style={[StyleSheet.absoluteFill, { opacity: aiCoverOpacity }]}
-                  resizeMode="cover"
+                    <RoundButton label={saveLabel} icon={Bookmark} on="glass" onPress={handleSaveToggle} disabled={saveLoading || loading} busy={saveLoading}
+                      tint={isSaved ? brand.orange : brand.paper} fill={isSaved ? brand.orange : 'transparent'} />
+                  ))}
+                  <Pressable
+                    style={({ pressed }) => [styles.glass, pressed && styles.pressed]}
+                    onPress={handleShare}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel="Share this event"
+                  >
+                    <PortavaShareIcon size={21} color={brand.paper} />
+                  </Pressable>
+                  {isHost
+                    ? <RoundButton label="Open host dashboard" icon={Settings} on="glass" onPress={() => setShowDashboard(true)} />
+                    : <RoundButton label="Event options" icon={MoreHorizontal} on="glass" onPress={handleOverflow} />}
+                </View>
+              </>}
+              video={event.coverUrl && event.coverMediaType === 'video' ? (
+                <SharedVideoPlayer
+                  uri={event.coverUrl}
+                  autoplay={false}
+                  muted
+                  style={[styles.video, { height: 300 + insets.top }]}
                 />
+              ) : undefined}
+              layer={localAiCoverUrl ? (
+                /* AI cover crossfade layer — fades in when generated_visuals row transitions to ready */
+                <Animated.View style={[StyleSheet.absoluteFill, { opacity: aiCoverOpacity }]}>
+                  <Animated.Image source={{ uri: localAiCoverUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                  <PhotoShade shade="hero" />
+                </Animated.View>
+              ) : null}
+            >
+              {event.coverUrl && event.coverMediaType === 'video' ? (
+                <View style={styles.promo}><Text style={styles.promoText}>Promotional video</Text></View>
+              ) : localAiCoverUrl ? (
+                /* AI-generated representation disclosure */
+                <AiRepresentationLabel testID="event-detail-ai-label" />
+              ) : null}
+            </EventHero>
+
+            <EventStub
+              startsAt={event.startsAt}
+              endsAt={event.endsAt}
+              timezone={event.timezone}
+              now={now}
+              open={displayState !== 'completed' && displayState !== 'draft'}
+              paper={paper}
+              badge={stateBadge}
+              kind={event.category ? kindWords(event.category) : null}
+              note={postponed ? 'The host postponed this event. The date below may change.' : null}
+              going={event.counts?.going ?? 0}
+              most={event.maxAttendees}
+              waiting={event.waitlistCount ?? 0}
+              price={event.priceType === 'external' && event.priceUrl ? (
+                <PillButton
+                  small
+                  accessibilityRole="link"
+                  label="Get tickets"
+                  icon={Ticket}
+                  tone={paper === STUB.ahead ? 'light' : 'ink'}
+                  onPress={async () => {
+                    // REV-020: only an https link is handed to the OS. A stored link with any
+                    // other scheme (javascript:, intent:, http:) is never opened.
+                    const url = openableTicketLink(event.priceUrl);
+                    if (!url) { Alert.alert('Ticket link', 'This ticket link cannot be opened. Ask the host for the link.'); return; }
+                    const supported = await Linking.canOpenURL(url).catch(() => false);
+                    if (supported) {
+                      Linking.openURL(url).catch(() =>
+                        Alert.alert('Could not open link', 'Copy the URL and open it in your browser.'),
+                      );
+                    } else {
+                      Alert.alert('Ticket link', url);
+                    }
+                  }}
+                />
+              ) : (
+                // The server names the ticket link only to those who come. Without the link the event is no less a ticketed one.
+                <Text style={[styles.free, { color: paper.words }]}>{event.priceType === 'external' ? 'Ticketed event' : 'Free event'}</Text>
               )}
-              {/* AI-generated representation disclosure */}
-              {localAiCoverUrl && (
-                <AiRepresentationLabel style={styles.aiCoverLabel} testID="event-detail-ai-label" />
+            >
+              {/* The place opens the map */}
+              {event.locationName && (
+                <Pressable accessibilityRole="link"
+                  style={({ pressed }) => [styles.where, pressed && styles.pressed]}
+                  hitSlop={4}
+                  onPress={() => openMap(event.locationName, event.locationLat, event.locationLng, event.city)}
+                >
+                  <MapPin size={22} color={paper.words} strokeWidth={2.2} />
+                  <Text style={[styles.whereText, { color: paper.words }]}>
+                    {formatEventLocationLine(event.locationName, event.city)}
+                  </Text>
+                  <ChevronRight size={20} color={paper.quiet} strokeWidth={2.2} />
+                </Pressable>
               )}
-            </View>
-          )}
+            </EventStub>
+          </View>
 
-          <View style={styles.body}>
-            {/* State badge */}
-            {stateBadge && (
-              <View style={[styles.stateBadge, { backgroundColor: stateBadge.bg }]}>
-                <Text style={[styles.stateBadgeText, { color: stateBadge.fg }]}>{stateBadge.label}</Text>
-              </View>
-            )}
-            {postponed && <Text style={styles.meta}>The host postponed this event. The date below may change.</Text>}
-
-            {/* Title */}
-            <Text style={styles.title}>{event.title}</Text>
-
-            {/* Category */}
-            {event.category ? (
-              <View style={styles.metaRow}>
-                <Star size={14} color={color.mute} />
-                <Text style={styles.meta}>{event.category.charAt(0).toUpperCase() + event.category.slice(1).replace(/_/g, ' ')}</Text>
+          <View style={styles.page}>
+            {/* What stands between the viewer and a place comes first */}
+            {eligibilityBlock || event.myWaitlistPosition != null ? (
+              <View style={styles.notices}>
+                {/* Eligibility gate notice */}
+                {eligibilityBlock && <PlainPanel tone="tint" icon={Shield} title="You can't join this event">{eligibilityBlock}</PlainPanel>}
+                {/* Waitlist position banner */}
+                {event.myWaitlistPosition != null && (
+                  <PlainPanel tone="tint" icon={Clock}>
+                    <Text style={styles.queue}>
+                      Waitlisted, #{event.myWaitlistPosition} in queue
+                      {offerDeadline !== null
+                        ? ` · Offer expires ${new Date(offerDeadline).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                        : ''}
+                    </Text>
+                  </PlainPanel>
+                )}
               </View>
             ) : null}
-
-            {/* Dates */}
-            <View style={styles.metaRow}>
-              <CalendarClock size={14} color={color.mute} />
-              <Text style={styles.meta}>{eventWhen(event.startsAt, event.timezone)}</Text>
-            </View>
-            {event.endsAt && (
-              <View style={styles.metaRow}>
-                <Clock size={14} color={color.mute} />
-                <Text style={styles.meta}>Ends {eventWhen(event.endsAt, event.timezone, false)}</Text>
-              </View>
-            )}
-
-            {/* Location row — tappable to open map */}
-            {event.locationName && (
-              <Pressable accessibilityRole="link"
-                style={styles.metaRow}
-                onPress={() => openMap(event.locationName, event.locationLat, event.locationLng, event.city)}
-              >
-                <MapPin size={14} color={color.signal} />
-                <Text style={[styles.meta, { color: color.signal }]}>
-                  {formatEventLocationLine(event.locationName, event.city)}
-                </Text>
-              </Pressable>
-            )}
-
-            {/* Map tile — native deep link with platform fallback */}
-            {hasMapLocation && (
-              <Pressable
-                style={styles.mapTile}
-                onPress={() => openMap(event.locationName, event.locationLat, event.locationLng, event.city)}
-                accessibilityRole="button"
-                accessibilityLabel="Open location in maps" accessibilityValue={spokenValue([event.locationName ?? `${event.locationLat?.toFixed(4)}, ${event.locationLng?.toFixed(4)}`, event.city, !event.showExactLocation && !event.isHost && event.myRsvp !== 'going' && 'Exact location shown after RSVP'].filter(Boolean).join(', '))}
-              >
-                <View style={styles.mapTileInner}>
-                  <Map size={22} color={color.signal} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.mapTileTitle}>
-                      {event.locationName ?? `${event.locationLat?.toFixed(4)}, ${event.locationLng?.toFixed(4)}`}
-                    </Text>
-                    {event.city && <Text style={styles.mapTileCity}>{event.city}</Text>}
-                  </View>
-                  <Compass size={16} color={color.mute} />
-                </View>
-                {!event.showExactLocation && !event.isHost && event.myRsvp !== 'going' && (
-                  <View style={styles.mapTilePrivate}>
-                    <Lock size={11} color={color.mute} />
-                    <Text style={styles.mapTilePrivateText}>Exact location shown after RSVP</Text>
-                  </View>
-                )}
-              </Pressable>
-            )}
-
-            {/* Capacity */}
-            <View style={styles.metaRow}>
-              <Users size={14} color={color.mute} />
-              <Text style={styles.meta}>
-                {event.counts?.going ?? 0} going{event.maxAttendees ? ` · ${event.maxAttendees} max` : ''}
-                {(event.waitlistCount ?? 0) > 0 ? ` · ${event.waitlistCount} waitlisted` : ''}
-              </Text>
-            </View>
-
-            {/* Eligibility gate notice */}
-            {eligibilityBlock && (
-              <View style={styles.eligibilityBlock}>
-                <Shield size={15} color="#B45309" />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.eligibilityTitle}>You can't join this event</Text>
-                  <Text style={styles.eligibilityDesc}>{eligibilityBlock}</Text>
-                </View>
-              </View>
-            )}
-
-            {/* Eligibility requirements box */}
-            {(event.trustScoreMin || event.ageMin || event.ageMax || event.verifiedOnly || (event.priceType === 'external' && event.priceUrl)) && (
-              <View style={styles.gateBox}>
-                <Text style={styles.gateBoxTitle}>Requirements</Text>
-                {event.verifiedOnly && (
-                  <View style={styles.gateRow}>
-                    <Shield size={13} color="#7C3AED" />
-                    <Text style={styles.gateText}>Verified identity required</Text>
-                  </View>
-                )}
-                {event.trustScoreMin ? (
-                  <View style={styles.gateRow}>
-                    <Star size={13} color="#D97706" />
-                    <Text style={styles.gateText}>Trust score ≥ {event.trustScoreMin}</Text>
-                  </View>
-                ) : null}
-                {(event.ageMin || event.ageMax) && (
-                  <View style={styles.gateRow}>
-                    <Check size={13} color="#059669" />
-                    <Text style={styles.gateText}>
-                      Ages {event.ageMin ? `${event.ageMin}+` : ''}
-                      {event.ageMin && event.ageMax ? '–' : ''}
-                      {event.ageMax ?? ''}
-                    </Text>
-                  </View>
-                )}
-                {event.priceType === 'external' && event.priceUrl && (
-                  <View style={styles.gateRow}>
-                    <Link size={13} color="#2563EB" />
-                    <Text style={[styles.gateText, { color: '#2563EB' }]}>External ticketing required</Text>
-                  </View>
-                )}
-              </View>
-            )}
 
             {/* Live voice room entry (visible only inside the event context) */}
             <EventVoiceRoomCard eventId={event.id} viewerId={userId} /><EventCheckInCard event={event} viewerId={userId} onCheckedIn={refreshLoad} />
 
-            {/* Host */}
-            {event.host && (
-              <Pressable accessibilityRole={event.host?.handle ? "button" : "text"} disabled={!event.host?.handle}
-                style={styles.hostRow}
-                onPress={event.host!.handle ? () => router.push(`/u/${encodeURIComponent(event.host!.handle!)}` as any) : undefined}
-              >
-                <Avatar uri={event.host.avatarUrl ?? ''} user={event.host} size={36} />
-                <View>
-                  <Text style={styles.hostLabel}>Hosted by</Text>
-                  <Text style={styles.hostName}>{primaryIdentityText({ displayName: event.host.displayName, handle: event.host.handle })}</Text>
-                </View>
-              </Pressable>
-            )}
+            {event.description ? <Section><Story>{event.description}</Story></Section> : null}
 
-            {/* Attendee strip */}
-            {(event.goingAttendees?.length ?? 0) > 0 && (
-              <View style={styles.attendeeRow}>
-                {(event.goingAttendees ?? []).slice(0, 5).map((a) => (
-                  <View key={a.id} style={styles.avatarOverlap}>
-                    <UserAvatarButton userId={a.id} handle={a.handle} avatarUrl={a.avatarUrl} size={32} />
-                  </View>
-                ))}
-                {(event.counts?.going ?? 0) > 5 && (
-                  <View style={[styles.avatarOverlap, styles.avatarMore]}>
-                    <Text style={styles.avatarMoreText}>+{(event.counts?.going ?? 0) - 5}</Text>
-                  </View>
-                )}
-              </View>
-            )}
-
-            {/* Waitlist position banner */}
-            {event.myWaitlistPosition != null && (
-              <View style={styles.waitlistBanner}>
-                <Clock size={14} color="#2563EB" />
-                <Text style={styles.waitlistText}>
-                  Waitlisted — #{event.myWaitlistPosition} in queue
-                  {offerDeadline !== null
-                    ? ` · Offer expires ${new Date(offerDeadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                    : ''}
-                </Text>
-              </View>
-            )}
-
-            {/* Venue info — FSQ-enriched phone/website/hours when coordinates
-                available; falls back to event description text only. */}
-            <PlaceInfoSection
-              description={event.description}
-              phone={venueInfo?.phone}
-              website={venueInfo?.website}
-              openingHours={venueInfo?.openingHours}
-            />
-
-            {/* "See destination" — shown when the event is linked to a canonical
-                place; taps through to the Living Destination Page. */}
-            {canonicalEventPlace ? (
-              <Pressable
-                style={styles.seeDestinationRow}
-                onPress={() => router.push(`/place/${(event as any).canonicalPlaceId}` as any)}
-                accessibilityRole="link"
-                accessibilityLabel={`See ${canonicalEventPlace.name} destination page`}
-              >
-                <MapPin size={14} color={color.signal} />
-                <Text style={styles.seeDestinationText}>
-                  📍 {canonicalEventPlace.name} — See destination →
-                </Text>
-              </Pressable>
-            ) : null}
-
-            {/* Safety notes */}
-            {(event as any).safetyNotes ? (
-              <View style={styles.safetyBox}>
-                <View style={styles.safetyHeader}>
-                  <Shield size={14} color="#7C3AED" />
-                  <Text style={styles.safetyTitle}>Safety notes</Text>
-                </View>
-                <Text style={styles.safetyText}>{(event as any).safetyNotes}</Text>
-              </View>
-            ) : null}
-
-            {/* Ticket link */}
-            {event.priceType === 'external' && event.priceUrl ? (
-              <Pressable accessibilityRole="link"
-                style={styles.ticketBtn}
-                onPress={async () => {
-                  // REV-020: only an https link is handed to the OS. A stored link with any
-                  // other scheme (javascript:, intent:, http:) is never opened.
-                  const url = openableTicketLink(event.priceUrl);
-                  if (!url) { Alert.alert('Ticket link', 'This ticket link cannot be opened. Ask the host for the link.'); return; }
-                  const supported = await Linking.canOpenURL(url).catch(() => false);
-                  if (supported) {
-                    Linking.openURL(url).catch(() =>
-                      Alert.alert('Could not open link', 'Copy the URL and open it in your browser.'),
-                    );
-                  } else {
-                    Alert.alert('Ticket link', url);
-                  }
-                }}
-              >
-                <Link size={14} color="#2563EB" />
-                <Text style={styles.ticketBtnText}>Get tickets</Text>
-              </Pressable>
-            ) : (
-              <View style={styles.freeTag}>
-                <Check size={12} color="#16A34A" />
-                <Text style={styles.freeTagText}>Free event</Text>
-              </View>
-            )}
-
-            {/* Entry points row: Chat · Reminders · Add to trip · Map */}
-            <View style={styles.entryRow}>
-              {event.chatEnabled && (
-                <Pressable accessibilityRole="button" style={styles.entryBtn} onPress={handleJoinChat}>
-                  <MessageSquare size={16} color={color.signal} />
-                  <Text style={styles.entryBtnText}>Event chat</Text>
-                </Pressable>
-              )}
+            {/* Entry points: Chat · Reminders · Add to trip */}
+            <View style={styles.tools}>
+              {event.chatEnabled && <Tool label="Event chat" icon={MessageSquare} tone="ink" onPress={handleJoinChat} />}
               {/* Reminders */}
-              <Pressable accessibilityRole="button" accessibilityLabel={reminder ? 'Reminder set' : 'Reminders'} accessibilityState={{ busy: reminderBusy }}
-                style={[styles.entryBtn, reminder && { borderColor: '#16A34A' }]}
+              <Tool
+                label={reminder ? 'Reminder set' : 'Reminders'}
+                icon={reminder ? BellRing : Bell}
+                tone={reminder ? 'on' : 'soft'}
+                accessibilityLabel={reminder ? 'Reminder set' : 'Reminders'}
+                accessibilityState={{ busy: reminderBusy }}
                 onPress={handleReminderPress}
                 disabled={reminderBusy}
-              >
-                {reminderBusy
-                  ? <ActivityIndicator size="small" color={color.signal} />
-                  : <Bell size={16} color={reminder ? '#16A34A' : color.signal} />}
-                <Text style={[styles.entryBtnText, reminder && { color: '#16A34A' }]}>
-                  {reminder ? 'Reminder set' : 'Reminders'}
-                </Text>
-              </Pressable>
+                busy={reminderBusy ? <ActivityIndicator size="small" color={brand.ink} /> : undefined}
+              />
               {/* Add to trip / Add to Itinerary */}
               {tripIdParam ? (
-                <Pressable accessibilityRole="button" accessibilityLabel={addedToTrip ? 'Added!' : 'Add to Itinerary'} accessibilityState={{ busy: addingToTrip }}
-                  style={[styles.entryBtn, addedToTrip && { borderColor: '#16A34A' }]}
+                <Tool
+                  label={addedToTrip ? 'Added!' : 'Add to Itinerary'}
+                  icon={addedToTrip ? Check : Briefcase}
+                  tone={addedToTrip ? 'on' : 'soft'}
+                  accessibilityLabel={addedToTrip ? 'Added!' : 'Add to Itinerary'}
+                  accessibilityState={{ busy: addingToTrip }}
                   onPress={handleAddToItinerary}
                   disabled={addingToTrip || addedToTrip}
-                >
-                  {addingToTrip
-                    ? <ActivityIndicator size="small" color={color.signal} />
-                    : addedToTrip
-                      ? <Check size={16} color="#16A34A" />
-                      : <Briefcase size={16} color={color.signal} />}
-                  <Text style={[styles.entryBtnText, addedToTrip && { color: '#16A34A' }]}>
-                    {addedToTrip ? 'Added!' : 'Add to Itinerary'}
-                  </Text>
-                </Pressable>
+                  busy={addingToTrip ? <ActivityIndicator size="small" color={brand.ink} /> : undefined}
+                />
               ) : (
-                <Pressable accessibilityRole="button"
-                  style={styles.entryBtn}
+                <Tool
+                  label="Add to trip"
+                  icon={Briefcase}
                   onPress={() => router.push({ pathname: '/trips', params: { addEventId: event.id, ...(evidence ? { menuResponse: evidence } : {}) } } as any)}
-                >
-                  <Briefcase size={16} color={color.signal} />
-                  <Text style={styles.entryBtnText}>Add to trip</Text>
-                </Pressable>
-              )}
-              {evidence && (
-                <Pressable
-                  style={styles.entryBtn}
-                  accessibilityRole="button"
-                  disabled={hiding}
-                  accessibilityLabel={hiding ? 'Hiding suggestion…' : 'Hide from my suggestions'} accessibilityState={{ busy: hiding, disabled: hiding }}
-                  onPress={async () => {
-                    if (hideAttempt.current) return;
-                    const attempt = Symbol();
-                    hideAttempt.current = attempt;
-                    setHiding(true);
-                    const hidden = await recordCardEvidence(event.id, evidence, 'hide').catch(() => false);
-                    if (hideAttempt.current !== attempt) return;
-                    hideAttempt.current = null;
-                    setHiding(false);
-                    if (hidden) returnToPreviousScreen('/(tabs)/events');
-                    else Alert.alert('Could not hide event', 'Refresh the event list and try again.');
-                  }}
-                >
-                  <Text style={styles.entryBtnText}>{hiding ? 'Hiding suggestion…' : 'Hide from my suggestions'}</Text>
-                </Pressable>
-              )}
-              {/* Map — open native maps */}
-              {hasMapLocation && (
-                <Pressable accessibilityRole="link"
-                  style={styles.entryBtn}
-                  onPress={() => openMap(event.locationName, event.locationLat, event.locationLng, event.city)}
-                >
-                  <Compass size={16} color={color.signal} />
-                  <Text style={styles.entryBtnText}>Directions</Text>
-                </Pressable>
+                />
               )}
             </View>
 
-            {/* Find a Travel Buddy — inline preview section */}
+            {/* Who is there: the host, then the people who go */}
+            {event.host || (event.goingAttendees?.length ?? 0) > 0 ? (
+              <Section>
+                {event.host && (
+                  <Pressable accessibilityRole={event.host?.handle ? "button" : "text"} disabled={!event.host?.handle}
+                    accessibilityLabel={`Hosted by ${primaryIdentityText({ displayName: event.host.displayName, handle: event.host.handle })}`}
+                    style={({ pressed }) => [styles.host, pressed && styles.pressed]}
+                    onPress={event.host!.handle ? () => router.push(`/u/${encodeURIComponent(event.host!.handle!)}` as any) : undefined}
+                  >
+                    <Avatar uri={event.host.avatarUrl ?? ''} user={event.host} size={68} />
+                    <View style={styles.hostWords}>
+                      <Text style={styles.hostLabel}>Hosted by</Text>
+                      <Text style={styles.hostName} maxFontSizeMultiplier={growth(primaryIdentityText({ displayName: event.host.displayName, handle: event.host.handle }), 25, 180)}>{primaryIdentityText({ displayName: event.host.displayName, handle: event.host.handle })}</Text>
+                    </View>
+                    {event.host.handle ? <ChevronRight size={24} color={brand.ink} strokeWidth={2.2} /> : null}
+                  </Pressable>
+                )}
+                {(event.goingAttendees?.length ?? 0) > 0 && (
+                  <View style={styles.people}>
+                    <Text accessibilityRole="header" style={styles.peopleTitle}>{displayState === 'completed' ? 'Who said yes' : 'Who is going'}</Text>
+                    <Faces people={event.goingAttendees ?? []} going={event.counts?.going ?? 0} />
+                  </View>
+                )}
+              </Section>
+            ) : null}
+
+            {/* Where: the panel opens the maps of the phone, natively or on the web */}
+            {hasMapLocation ? (
+              <Section title="Getting there">
+                <PlacePanel
+                  name={event.locationName ?? `${event.locationLat?.toFixed(4)}, ${event.locationLng?.toFixed(4)}`}
+                  city={event.city}
+                  held={!event.showExactLocation && !event.isHost && event.myRsvp !== 'going'}
+                  spoken={spokenValue([event.locationName ?? `${event.locationLat?.toFixed(4)}, ${event.locationLng?.toFixed(4)}`, event.city, !event.showExactLocation && !event.isHost && event.myRsvp !== 'going' && 'Exact location shown after RSVP'].filter(Boolean).join(', '))}
+                  onOpen={() => openMap(event.locationName, event.locationLat, event.locationLng, event.city)}
+                >
+                  <PillButton small accessibilityRole="link" tone="light" label="Directions" icon={Navigation}
+                    onPress={() => openMap(event.locationName, event.locationLat, event.locationLng, event.city)} />
+                </PlacePanel>
+                {/* Venue contact, FSQ-enriched, when coordinates are available. The description stands above. */}
+                <PlaceInfoSection
+                  phone={venueInfo?.phone}
+                  website={venueInfo?.website}
+                  openingHours={venueInfo?.openingHours}
+                />
+              </Section>
+            ) : null}
+
+            {/* "See destination": shown when the event is linked to a canonical
+                place; taps through to the Living Destination Page. */}
+            {canonicalEventPlace ? (
+              <View style={styles.way}>
+                <WayRow
+                  title={canonicalEventPlace.name}
+                  note="See destination"
+                  onPress={() => router.push(`/place/${(event as any).canonicalPlaceId}` as any)}
+                  accessibilityRole="link"
+                  accessibilityLabel={`See ${canonicalEventPlace.name} destination page`}
+                />
+              </View>
+            ) : null}
+
+            {/* Eligibility requirements */}
+            {(event.trustScoreMin || ages || event.verifiedOnly || event.priceType === 'external') && (
+              <Section title="Requirements">
+                {event.verifiedOnly && <Demand icon={UserCheck}>Verified identity required</Demand>}
+                {event.trustScoreMin ? <Demand icon={Star}>Trust score {event.trustScoreMin} or higher</Demand> : null}
+                {ages && <Demand icon={UserRoundCheck}>{ages}</Demand>}
+                {event.priceType === 'external' && <Demand icon={Ticket}>External ticketing required</Demand>}
+              </Section>
+            )}
+
+            {/* Safety notes */}
+            {(event as any).safetyNotes ? (
+              <Section>
+                <PlainPanel icon={Shield} title="Safety notes"><Text style={panelText}>{(event as any).safetyNotes}</Text></PlainPanel>
+              </Section>
+            ) : null}
+
+            {/* Find a Travel Buddy: inline preview section */}
             {shouldShowRentBuddyCta(event, rentBuddyEnabled, buddyCityAvailable) && (
-              <View style={styles.findBuddySection}>
-                {/* Header — tapping navigates to the full search screen */}
+              <Section>
+                {/* Header: tapping navigates to the full search screen */}
                 <Pressable
                   ref={buddyCta} accessibilityRole="button" testID="find-buddy-cta"
-                  style={({ pressed }) => [styles.findBuddyCta, pressed && { opacity: 0.8 }]}
-                  onPress={() => {
-                    const url = buildRentBuddyCtaUrl(event);
-                    if (!url) return;
-                    router.push(url as any);
-                  }}
+                  style={({ pressed }) => [styles.buddyCta, pressed && styles.pressed]}
+                  onPress={seeBuddies}
                 >
-                  <View style={styles.findBuddyIcon}>
-                    <Users size={18} color="#0369A1" />
+                  <View style={styles.buddyWords}>
+                    <Text style={styles.buddyTitle}>Find a Buddy</Text>
+                    <Text style={styles.buddySub}>Connect with a local buddy in {event.city}</Text>
                   </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.findBuddyTitle}>Find a Buddy</Text>
-                    <Text style={styles.findBuddySub}>Connect with a local buddy in {event.city}</Text>
-                  </View>
-                  <ChevronDown size={14} color="#0369A1" style={{ transform: [{ rotate: '-90deg' }] }} />
+                  <View style={styles.buddyGo}><ArrowRight size={22} color={brand.ink} strokeWidth={2.4} /></View>
                 </Pressable>
 
                 {/* Buddy preview cards */}
@@ -1291,23 +1098,12 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                       {previewBuddies.map((buddy) => (
                         <BuddyCard key={buddy.id} buddy={buddy} compact />
                       ))}
-                      {/* See all — navigates to full search screen */}
-                      <Pressable accessibilityRole="button"
-                        testID="see-all-buddies"
-                        style={({ pressed }) => [styles.seeAllBuddies, pressed && { opacity: 0.7 }]}
-                        onPress={() => {
-                          const url = buildRentBuddyCtaUrl(event);
-                          if (!url) return;
-                          router.push(url as any);
-                        }}
-                      >
-                        <Text style={styles.seeAllBuddiesText}>See all buddies in {event.city}</Text>
-                        <ChevronDown size={13} color="#0369A1" style={{ transform: [{ rotate: '-90deg' }] }} />
-                      </Pressable>
+                      {/* See all: navigates to the full search screen */}
+                      <PillButton tone="soft" testID="see-all-buddies" label={`See all buddies in ${event.city}`} trailing={ArrowRight} onPress={seeBuddies} />
                     </>
                   ) : null}
                 </MenuFocusList>
-              </View>
+              </Section>
             )}
 
             {/* Posts, photos and comments (PLAT-F30) — participants only: the scope the three GET routes apply */}
@@ -1324,196 +1120,177 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 once the event is over, so this condition is the affordance's
                 floor, never its authority. */}
             {(event.myRsvp === 'going' || event.myRsvp === 'interested' || isHost) && (
-              <EventPassportShareCard eventId={event.id} />
-            )}
-
-            {/* Report link */}
-            {!isHost && (
-              <Pressable accessibilityRole="button" style={styles.reportLink} onPress={handleReport}>
-                <Flag size={13} color={color.mute} />
-                <Text style={styles.reportLinkText}>Report this event</Text>
-              </Pressable>
+              <View style={styles.edge}><EventPassportShareCard eventId={event.id} /></View>
             )}
 
             {/* Reviews — shown once event is completed (including past events whose
                 stored state hasn't been swept to 'completed' server-side yet) */}
             {displayState === 'completed' && (
-              <ReviewsSection
-                entityType="event"
-                entityId={event.id}
-                entityName={event.title}
-                canReview={!!userId && event.myRsvp === 'going'}
-              />
+              <View style={styles.edge}>
+                <ReviewsSection
+                  entityType="event"
+                  entityId={event.id}
+                  entityName={event.title}
+                  canReview={!!userId && event.myRsvp === 'going'}
+                />
+              </View>
             )}
+
+            {/* The two things a person rarely needs */}
+            {evidence || !isHost ? (
+              <View style={styles.quiet}>
+                {evidence && (
+                  <Pressable
+                    style={({ pressed }) => [styles.quietBtn, pressed && styles.pressed]}
+                    accessibilityRole="button"
+                    disabled={hiding}
+                    accessibilityLabel={hiding ? 'Hiding suggestion…' : 'Hide from my suggestions'} accessibilityState={{ busy: hiding, disabled: hiding }}
+                    onPress={async () => {
+                      if (hideAttempt.current) return;
+                      const attempt = Symbol();
+                      hideAttempt.current = attempt;
+                      setHiding(true);
+                      const hidden = await recordCardEvidence(event.id, evidence, 'hide').catch(() => false);
+                      if (hideAttempt.current !== attempt) return;
+                      hideAttempt.current = null;
+                      setHiding(false);
+                      if (hidden) returnToPreviousScreen('/(tabs)/events');
+                      else Alert.alert('Could not hide event', 'Refresh the event list and try again.');
+                    }}
+                  >
+                    <EyeOff size={19} color={brand.secondary} strokeWidth={2.2} />
+                    <Text style={styles.quietText}>{hiding ? 'Hiding suggestion…' : 'Hide from my suggestions'}</Text>
+                  </Pressable>
+                )}
+                {!isHost && (
+                  <Pressable accessibilityRole="button" style={({ pressed }) => [styles.quietBtn, pressed && styles.pressed]} onPress={handleReport}>
+                    <Flag size={19} color={brand.secondary} strokeWidth={2.2} />
+                    <Text style={styles.quietText}>Report this event</Text>
+                  </Pressable>
+                )}
+              </View>
+            ) : null}
           </View>
         </FormScrollView>
+        <PageClock past={past} /></>
       ) : null}
 
       {/* RSVP / action bar */}
       {event && !isBanned && !loading && (
-        <View style={[styles.actionBar, { paddingBottom: insets.bottom + space.md }]} onLayout={onBarLayout}>
+        <FootBar bottom={insets.bottom} onLayout={onBarLayout}>
+          <View style={styles.footIn}>
           {displayState === 'completed' ? (
             /* ① Ended — show no actions; reviews are shown in the scroll body */
-            <View style={styles.cancelledNote}>
-              <Text style={styles.cancelledText}>This event has ended</Text>
-            </View>
+            <FootNote>This event has ended</FootNote>
           ) : event.state === 'cancelled' || event.state === 'archived' ? (
             /* ② Cancelled / archived */
-            <View style={styles.cancelledNote}>
-              <Text style={styles.cancelledText}>This event was {event.state}</Text>
-            </View>
+            <FootNote>This event was {event.state}</FootNote>
           ) : seatUnconfirmed ? (
             /* No seat action until a fresh read decides. */
-            <View style={styles.cancelledNote}>
-              <Text style={styles.cancelledText} accessibilityRole="alert" accessibilityLiveRegion="polite">Checking your RSVP and waitlist status…</Text>
-            </View>
+            <FootNote alert>Checking your RSVP and waitlist status…</FootNote>
           ) : eligibilityBlock ? (
             /* ③ Eligibility gate */
-            <View style={styles.blockedRow}>
-              <Shield size={15} color="#B45309" />
-              <Text style={styles.blockedText} numberOfLines={2}>{eligibilityBlock}</Text>
-            </View>
+            <FootNote icon={Shield}>{eligibilityBlock}</FootNote>
           ) : isHost ? (
             /* ③b Owner — RSVP is meaningless for the host; open the same
                Host Dashboard the Settings icon opens, instead of showing RSVP. */
-            <Pressable accessibilityRole="button" style={styles.rsvpBtn} onPress={() => setShowDashboard(true)}>
-              <Text style={styles.rsvpBtnText}>Manage Event</Text>
-            </Pressable>
+            <PillButton label="Manage Event" icon={Settings} onPress={() => setShowDashboard(true)} />
           ) : event.rsvpClosed && !event.myRsvp ? (
             /* ④ RSVPs closed — already RSVP'd viewers still see their status above */
-            <View style={styles.cancelledNote}>
-              <Text style={styles.cancelledText}>RSVPs are closed for this event</Text>
-            </View>
+            <FootNote>RSVPs are closed for this event</FootNote>
           ) : event.myRsvp ? (
             /* ⑤ Already RSVP'd — show current status + change dropdown */
-            <View style={styles.rsvpRow}>
+            <View style={styles.footRow}>
               <Pressable
-                style={styles.rsvpCurrentBtn}
+                style={({ pressed }) => [styles.answer, pressed && styles.pressed]}
                 ref={rsvpFocus.opener}
                 accessibilityRole="button"
-                accessibilityLabel={`Change RSVP, ${RSVP_OPTIONS.find(o => o.key === event.myRsvp)?.label ?? 'Going'}`}
-                accessibilityState={{ expanded: showRsvpMenu, busy: rsvpLoading }}
+                accessibilityLabel={`Change RSVP, ${answer.label}`}
+                accessibilityState={{ expanded: showRsvpMenu, busy: rsvpLoading }} {...webState({ expanded: showRsvpMenu, busy: rsvpLoading })}
                 onPress={() => setShowRsvpMenu(true)}
                 disabled={rsvpLoading}
               >
-                <Text style={styles.rsvpCurrentText}>
-                  {RSVP_OPTIONS.find((o) => o.key === event.myRsvp)?.label ?? 'Going'}{' '}
-                  {RSVP_OPTIONS.find((o) => o.key === event.myRsvp)?.emoji}
-                </Text>
-                <ChevronDown size={14} color={color.ink} />
+                <answer.icon size={22} color={brand.accent} strokeWidth={2.8} />
+                <Text style={styles.answerText}>{answer.label}</Text>
+                <ChevronDown size={20} color={brand.onInk} strokeWidth={2.4} />
               </Pressable>
               {event.chatThreadId && event.chatEnabled && (
-                <Pressable style={styles.chatBtn} accessibilityRole="button" accessibilityLabel="Open event chat" onPress={handleJoinChat}>
-                  <MessageSquare size={18} color={color.ink} />
+                <Pressable style={({ pressed }) => [styles.chat, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel="Open event chat" onPress={handleJoinChat}>
+                  <MessageSquare size={23} color={brand.ink} strokeWidth={2.3} />
                 </Pressable>
               )}
             </View>
           ) : event.visibility === 'invite_only' && hasPendingRequest ? (
             /* ⑤ Invite-only — request sent, waiting */
-            <View style={styles.requestSentRow}>
-              <Check size={15} color="#059669" />
-              <Text style={styles.requestSentText}>Request sent — waiting for host approval</Text>
-            </View>
+            <FootNote icon={Check}>Request sent, waiting for host approval</FootNote>
           ) : event.visibility === 'invite_only' && event.state !== 'started' ? (
             /* ⑥ Invite-only — no request yet */
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Request to join"
-              accessibilityState={{ busy: Boolean(rsvpLoading) }}
-              style={styles.rsvpBtn} onPress={handleSendRequest} disabled={rsvpLoading}>
-              {rsvpLoading
-                ? <ActivityIndicator color={color.onInk} />
-                : <Text style={styles.rsvpBtnText}>Request to join</Text>}
-            </Pressable>
+            <PillButton label="Request to join" accessibilityLabel="Request to join" busy={Boolean(rsvpLoading)} onPress={handleSendRequest} disabled={rsvpLoading} />
           ) : waitlistUiState === 'offer_pending' ? (
             /* ⑦ Waitlist offer active — user must accept before expiry */
-            <View style={styles.offerRow}>
-              <Pressable style={styles.rsvpBtn} onPress={handleAcceptOffer} disabled={rsvpLoading}
-                accessibilityRole="button" accessibilityLabel="Accept spot offer" accessibilityState={{ disabled: rsvpLoading, busy: rsvpLoading }}>
-                {rsvpLoading
-                  ? <ActivityIndicator color={color.onInk} />
-                  : <Text style={styles.rsvpBtnText}>Accept spot offer</Text>}
-              </Pressable>
-              <Pressable style={styles.leaveWaitlistBtn} onPress={handleLeaveWaitlist} disabled={rsvpLoading}
-                accessibilityRole="button" accessibilityLabel="Leave waitlist" accessibilityState={{ disabled: rsvpLoading }}>
-                <Text style={styles.leaveWaitlistText}>Leave waitlist</Text>
-              </Pressable>
+            <View style={styles.footStack}>
+              <PillButton label="Accept spot offer" accessibilityLabel="Accept spot offer" busy={rsvpLoading} onPress={handleAcceptOffer} disabled={rsvpLoading} />
+              <PillButton label="Leave waitlist" accessibilityLabel="Leave waitlist" tone="light" accessibilityState={{ disabled: rsvpLoading }} onPress={handleLeaveWaitlist} disabled={rsvpLoading} style={styles.footSecond} />
             </View>
           ) : waitlistUiState === 'offer_expired' ? (
             /* ⑧ Offer window passed — stay on waitlist or leave */
-            <View style={styles.offerRow}>
-              <View style={[styles.cancelledNote, { flex: 1 }]}>
-                <Text style={styles.cancelledText}>Your spot offer expired</Text>
-              </View>
-              <Pressable style={styles.leaveWaitlistBtn} onPress={handleLeaveWaitlist} disabled={rsvpLoading}
-                accessibilityRole="button" accessibilityLabel="Leave waitlist" accessibilityState={{ disabled: rsvpLoading }}>
-                <Text style={styles.leaveWaitlistText}>Leave waitlist</Text>
-              </Pressable>
+            <View style={styles.footStack}>
+              <FootNote icon={Clock}>Your spot offer expired</FootNote>
+              <PillButton label="Leave waitlist" accessibilityLabel="Leave waitlist" tone="soft" accessibilityState={{ disabled: rsvpLoading }} onPress={handleLeaveWaitlist} disabled={rsvpLoading} />
             </View>
           ) : waitlistUiState === 'on_waitlist' ? (
             /* ⑨ On waitlist, no offer yet */
-            <Pressable style={styles.leaveWaitlistBtn} onPress={handleLeaveWaitlist} disabled={rsvpLoading}
-              accessibilityRole="button" accessibilityLabel="Leave waitlist" accessibilityState={{ disabled: rsvpLoading }}>
-              <Text style={styles.leaveWaitlistText}>Leave waitlist</Text>
-            </Pressable>
+            <PillButton label="Leave waitlist" accessibilityLabel="Leave waitlist" tone="soft" accessibilityState={{ disabled: rsvpLoading }} onPress={handleLeaveWaitlist} disabled={rsvpLoading} />
           ) : attendeeActions.canJoinWaitlist && event.waitlistEnabled ? (
             /* ⑩ Full + waitlist enabled — join waitlist */
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Join waitlist"
-              accessibilityState={{ busy: Boolean(rsvpLoading) }}
-              style={styles.waitlistBtn} onPress={handleJoinWaitlist} disabled={rsvpLoading}>
-              {rsvpLoading
-                ? <ActivityIndicator color="#fff" />
-                : <Text style={styles.waitlistBtnText}>Join waitlist</Text>}
-            </Pressable>
+            <PillButton label="Join waitlist" accessibilityLabel="Join waitlist" busy={Boolean(rsvpLoading)} onPress={handleJoinWaitlist} disabled={rsvpLoading} />
           ) : ['full', 'waitlist'].includes(event.state) && !event.waitlistEnabled ? (
             /* ⑪ Full, no waitlist */
-            <View style={styles.cancelledNote}>
-              <Text style={styles.cancelledText}>This event is full — no waitlist available</Text>
-            </View>
+            <FootNote>This event is full, no waitlist available</FootNote>
           ) : attendeeActions.canRsvp ? (
             /* ⑫ Open and not banned — RSVP picker */
-            <Pressable
-              style={styles.rsvpBtn}
+            <PillButton
               ref={rsvpFocus.opener}
-              accessibilityRole="button" accessibilityLabel="RSVP"
-              accessibilityState={{ expanded: showRsvpMenu, busy: rsvpLoading }}
+              label="RSVP" accessibilityLabel="RSVP"
+              accessibilityState={{ expanded: showRsvpMenu }}
+              busy={rsvpLoading}
               onPress={() => setShowRsvpMenu(true)}
               disabled={rsvpLoading}
-            >
-              {rsvpLoading
-                ? <ActivityIndicator color={color.onInk} />
-                : <Text style={styles.rsvpBtnText}>RSVP</Text>}
-            </Pressable>
+            />
           ) : event.state === 'started' ? (
-            <Text style={styles.cancelledText}>This event has already started</Text>
+            <FootNote>This event has already started</FootNote>
           ) : null}
-        </View>
+          </View>
+        </FootBar>
       )}
 
       {/* RSVP dropdown menu */}
       <Modal visible={showRsvpMenu && !!event} transparent animationType="none"
         onRequestClose={dismissRsvpMenu} onDismiss={rsvpFocus.onDismiss}>
-        <View style={styles.rsvpMenuOverlay} accessibilityViewIsModal onAccessibilityEscape={dismissRsvpMenu}>
-          <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
+        <View style={styles.menuOver} accessibilityViewIsModal onAccessibilityEscape={dismissRsvpMenu}>
+          <Pressable style={styles.menuScrim} accessibilityRole="button"
             accessibilityLabel="Close RSVP menu" onPress={dismissRsvpMenu} />
-          {event && <View style={[styles.rsvpMenu, { bottom: insets.bottom + 80 }]}>
-            {RSVP_OPTIONS.filter((o) => !postponed && (event.state !== 'started' || o.key === event.myRsvp || o.key === 'cant_go') && (event.rsvpOptions ?? []).includes(o.key)).map((o) => (
-              <Pressable
-                key={o.key}
-                style={[styles.rsvpMenuItem, event.myRsvp === o.key && styles.rsvpMenuItemActive]}
-                accessibilityRole="button" accessibilityLabel={o.label}
-                accessibilityState={{ selected: event.myRsvp === o.key }}
-                disabled={rsvpLoading}
-                onPress={() => handleRsvpWithMenu(o.key)}
-              >
-                <Text style={styles.rsvpMenuItemText}>{o.emoji} {o.label}</Text>
-              </Pressable>
-            ))}
+          {event && <View style={[styles.menu, { marginBottom: insets.bottom + 12 }]}>
+            <Text accessibilityRole="header" style={styles.menuTitle}>Your answer</Text>
+            {RSVP_OPTIONS.filter((o) => !postponed && (event.state !== 'started' || o.key === event.myRsvp || o.key === 'cant_go') && (event.rsvpOptions ?? []).includes(o.key)).map((o) => {
+              const chosen = event.myRsvp === o.key;
+              return (
+                <Pressable
+                  key={o.key}
+                  style={({ pressed }) => [styles.menuItem, chosen && styles.menuItemOn, pressed && styles.pressed]}
+                  accessibilityRole="button" accessibilityLabel={o.label}
+                  accessibilityState={{ selected: chosen }} {...webState({ selected: chosen })}
+                  disabled={rsvpLoading}
+                  onPress={() => handleRsvpWithMenu(o.key)}
+                >
+                  <o.icon size={24} color={chosen ? brand.accent : brand.ink} strokeWidth={2.4} />
+                  <Text style={[styles.menuItemText, chosen && styles.menuItemTextOn]}>{o.label}</Text>
+                </Pressable>
+              );
+            })}
             {event.myRsvp && (
-              <Pressable style={styles.rsvpMenuLeave} accessibilityRole="button" disabled={rsvpLoading} onPress={() => { setShowRsvpMenu(false); handleLeave(); }}>
-                <Text style={styles.rsvpMenuLeaveText}>Remove RSVP</Text>
+              <Pressable style={({ pressed }) => [styles.menuLeave, pressed && styles.pressed]} accessibilityRole="button" disabled={rsvpLoading} onPress={() => { setShowRsvpMenu(false); handleLeave(); }}>
+                <Text style={styles.menuLeaveText}>Remove RSVP</Text>
               </Pressable>
             )}
           </View>}
@@ -1554,111 +1331,61 @@ function EventDetail({ params }: { params: EventDetailParams }) {
   );
 }
 
+const GLASS = 'rgba(20,20,22,0.62)';
 const styles = StyleSheet.create({
-  container:          { flex: 1, backgroundColor: color.paper },
-  header:             { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze, backgroundColor: color.paperRaised, gap: space.sm },
-  headerBtn:          { padding: 4 },
-  headerTitle:        { ...t.title, color: color.ink, fontWeight: '800', flex: 1 },
-  headerRight:        { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  center:             { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xxl, gap: space.md },
-  errorText:          { ...t.body, color: color.mute, textAlign: 'center' },
-  retryBtn:           { paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: color.signal, borderRadius: radius.pill },
-  retryText:          { ...t.small, color: color.onInk, fontWeight: '700' },
-  cover:              { width: '100%', height: 220 },
-  coverPlaceholder:   { backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center' },
-  aiCoverLabel:       { position: 'absolute', bottom: 8, left: 8 },
-  promoVideoBadge:    { backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: space.md, paddingVertical: 4, alignSelf: 'flex-start', marginLeft: space.lg, marginTop: -28, borderRadius: radius.pill, zIndex: 1 },
-  promoVideoText:     { color: '#fff', fontSize: 11, fontWeight: '700' },
-  body:               { padding: space.lg, gap: space.md },
-  stateBadge:         { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill },
-  stateBadgeText:     { fontSize: 12, fontWeight: '700' },
-  title:              { ...t.title, color: color.ink, fontWeight: '800', fontSize: 22 },
-  metaRow:            { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  meta:               { ...t.body, color: color.mute },
-
-  seeDestinationRow:  { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: color.paperRaised, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm, borderWidth: 1, borderColor: color.haze },
-  seeDestinationText: { ...t.small, color: color.signal, fontWeight: '600', flex: 1 },
-
-  mapTile:            { borderRadius: radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  mapTileInner:       { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md },
-  mapTileTitle:       { ...t.body, color: color.ink, fontWeight: '600' },
-  mapTileCity:        { ...t.small, color: color.mute, marginTop: 1 },
-  mapTilePrivate:     { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.md, paddingBottom: space.sm },
-  mapTilePrivateText: { ...t.stamp, color: color.mute },
-
-  eligibilityBlock:   { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: '#FEF3C7', borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: '#F59E0B' },
-  eligibilityTitle:   { ...t.body, color: '#92400E', fontWeight: '700' },
-  eligibilityDesc:    { ...t.small, color: '#92400E', marginTop: 2 },
-  gateBox:            { backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, gap: 6 },
-  gateBoxTitle:       { ...t.small, color: color.mute, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 2 },
-  gateRow:            { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  gateText:           { ...t.small, color: color.mute, fontWeight: '600' },
-  hostRow:            { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze },
-  hostLabel:          { ...t.small, color: color.mute },
-  hostName:           { ...t.body, color: color.ink, fontWeight: '700' },
-  attendeeRow:        { flexDirection: 'row', alignItems: 'center', marginLeft: 4 },
-  avatarOverlap:      { marginRight: -8 },
-  avatarMore:         { width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center' },
-  avatarMoreText:     { ...t.stamp, color: color.mute, fontSize: 11 },
-  waitlistBanner:     { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#EFF6FF', borderRadius: radius.md, padding: space.md },
-  waitlistText:       { ...t.small, color: '#2563EB', flex: 1 },
-  descBox:            { backgroundColor: color.paperRaised, borderRadius: radius.md, padding: space.md },
-  descText:           { ...t.body, color: color.ink, lineHeight: 22 },
-  safetyBox:          { backgroundColor: '#F5F3FF', borderRadius: radius.md, padding: space.md, gap: 6, borderWidth: 1, borderColor: '#DDD6FE' },
-  safetyHeader:       { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  safetyTitle:        { ...t.body, color: '#7C3AED', fontWeight: '700' },
-  safetyText:         { ...t.body, color: '#4C1D95', lineHeight: 20 },
-  ticketBtn:          { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, padding: space.md, backgroundColor: '#EFF6FF', borderRadius: radius.md, borderWidth: 1, borderColor: '#BFDBFE' },
-  ticketBtnText:      { ...t.body, color: '#2563EB', fontWeight: '700' },
-  freeTag:            { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
-  freeTagText:        { ...t.small, color: '#16A34A', fontWeight: '600' },
-  reportLink:         { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', paddingVertical: space.sm },
-  reportLinkText:     { ...t.small, color: color.mute },
-
-  entryRow:           { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
-  entryBtn:           { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: 8, backgroundColor: color.paperRaised, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  entryBtnText:       { ...t.small, color: color.signal, fontWeight: '600' },
-  entryBtnDisabled:   { opacity: 0.45 },
-  entryBtnTextDisabled: { color: color.faint },
-
-  commentsRow:        { flexDirection: 'row', alignItems: 'center', gap: 8, padding: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze },
-  commentsText:       { ...t.body, color: color.mute, flex: 1 },
-  commentsRowDisabled: { opacity: 0.45 },
-  commentsTextDisabled: { color: color.faint },
-
-  findBuddySection:   { gap: space.sm },
-  findBuddyCta:       { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#F0F9FF', borderRadius: radius.md, borderWidth: 1, borderColor: '#BAE6FD', paddingHorizontal: space.md, paddingVertical: 12 },
-  findBuddyIcon:      { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: '#E0F2FE', alignItems: 'center', justifyContent: 'center' },
-  findBuddyTitle:     { ...t.bodyStrong, color: '#0C4A6E', fontSize: 14 },
-  findBuddySub:       { ...t.small, color: '#0369A1', marginTop: 1 },
-  seeAllBuddies:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: space.sm },
-  seeAllBuddiesText:  { ...t.small, color: '#0369A1', fontWeight: '600' },
-
-  actionBar:          { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: color.paperRaised, borderTopWidth: 1, borderTopColor: color.haze, padding: space.lg, ...shadow.card },
-  blockedRow:         { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FEF3C7', borderRadius: radius.md, padding: space.md },
-  blockedText:        { ...t.small, color: '#92400E', flex: 1, fontWeight: '600' },
-  rsvpRow:            { flexDirection: 'row', gap: space.sm },
-  rsvpBtn:            { flex: 1, backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center' },
-  rsvpBtnText:        { ...t.body, color: color.onInk, fontWeight: '700' },
-  rsvpCurrentBtn:     { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.paperRaised, borderRadius: radius.pill, paddingVertical: space.md, borderWidth: 1, borderColor: color.haze },
-  rsvpCurrentText:    { ...t.body, color: color.ink, fontWeight: '700' },
-  chatBtn:            { backgroundColor: color.haze, borderRadius: radius.pill, width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  waitlistBtn:        { flex: 1, backgroundColor: '#2563EB', borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center' },
-  waitlistBtnText:    { ...t.body, color: '#fff', fontWeight: '700' },
-  offerRow:           { flex: 1, gap: space.sm },
-  leaveWaitlistBtn:   { flex: 1, backgroundColor: color.paperRaised, borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center', borderWidth: 1, borderColor: color.haze },
-  leaveWaitlistText:  { ...t.body, color: color.mute, fontWeight: '600' },
-  cancelledNote:      { flex: 1, alignItems: 'center', paddingVertical: space.sm },
-  cancelledText:      { ...t.body, color: color.mute },
-  requestSentRow:     { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#F0FDF4', borderRadius: radius.md, padding: space.md },
-  requestSentText:    { ...t.small, color: '#16A34A', flex: 1, fontWeight: '600' },
-  rsvpMenuOverlay:    { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 49 },
-  rsvpMenu:           { position: 'absolute', left: space.lg, right: space.lg, backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden', zIndex: 50 },
-  rsvpMenuItem:       { padding: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
-  rsvpMenuItemActive: { backgroundColor: '#F0FDF4' },
-  rsvpMenuItemText:   { ...t.body, color: color.ink },
-  rsvpMenuLeave:      { padding: space.md },
-  rsvpMenuLeaveText:  { ...t.body, color: '#DC2626', fontWeight: '600' },
+  container:    { flex: 1, backgroundColor: brand.paper },
+  pressed:      { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  noticeBtn:    { marginTop: 12, alignSelf: 'flex-start', paddingHorizontal: 30 },
+  bar:          { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 },
+  barName:      { ...voice.card, flex: 1, color: brand.ink },
+  barRight:     { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  glass:        { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: GLASS },
+  stamp:        { minWidth: 44, height: 44, borderRadius: 22, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,20,22,0.82)' /* its orange mark needs more than the glass gives over a white picture */ },
+  glassPill:    { height: 44, borderRadius: 22, paddingHorizontal: 14, justifyContent: 'center', backgroundColor: GLASS },
+  glassText:    { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.paper },
+  video:        { width: '100%' },
+  promo:        { alignSelf: 'flex-start', borderRadius: 15, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: brand.inkLine },
+  promoText:    { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.2, color: brand.paper },
+  free:         { fontSize: 17, lineHeight: 21, fontWeight: '800', letterSpacing: -0.4 },
+  where:        { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, marginBottom: -8 },
+  whereText:    { flex: 1, fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35 },
+  page:         { width: '100%', maxWidth: 720, alignSelf: 'center', paddingBottom: 16 },
+  notices:      { paddingHorizontal: 16, paddingTop: 16, gap: 10 },
+  queue:        { fontSize: 17, lineHeight: 23, fontWeight: '800', letterSpacing: -0.35, color: brand.ink, fontVariant: ['tabular-nums'] },
+  tools:        { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: 16, marginTop: 34 },
+  host:         { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  hostWords:    { flex: 1 },
+  hostLabel:    { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, color: brand.secondary },
+  hostName:     { ...voice.section, fontSize: 25, lineHeight: 29, color: brand.ink },
+  people:       { gap: 12, marginTop: 14 },
+  peopleTitle:  { ...voice.card, color: brand.ink },
+  way:          { paddingHorizontal: PAGE_EDGE, marginTop: 18 },
+  edge:         { paddingHorizontal: 16, marginTop: 36 },
+  buddyCta:     { flexDirection: 'row', alignItems: 'center', gap: 16, borderRadius: corner.card, padding: 22, backgroundColor: brand.ink },
+  buddyWords:   { flex: 1, gap: 4 },
+  buddyTitle:   { ...voice.section, color: brand.paper },
+  buddySub:     { fontSize: 16, lineHeight: 22, letterSpacing: -0.25, color: brand.onInk },
+  buddyGo:      { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.orange },
+  quiet:        { alignItems: 'center', marginTop: 44, gap: space.xs },
+  quietBtn:     { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 16 },
+  quietText:    { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, color: brand.secondary },
+  footIn:       { width: '100%', maxWidth: 688, alignSelf: 'center' },
+  footRow:      { flexDirection: 'row', gap: 10 },
+  footStack:    { gap: 6 },
+  footSecond:   { minHeight: 44, paddingVertical: 8 },
+  answer:       { flex: 1, minHeight: 56, borderRadius: 28, paddingHorizontal: 22, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: brand.ink },
+  answerText:   { ...voice.button, fontSize: 17, lineHeight: 21, fontWeight: '800', color: brand.paper },
+  chat:         { width: avatar.s56, height: avatar.s56, borderRadius: avatar.s56 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  menuOver:     { flex: 1, justifyContent: 'flex-end', paddingHorizontal: 12 },
+  menuScrim:    { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(20,20,22,0.5)' },
+  menu:         { width: '100%', maxWidth: 480, alignSelf: 'center', padding: 12, borderRadius: corner.card + 4, gap: 4, backgroundColor: brand.paper },
+  menuTitle:    { ...voice.section, color: brand.ink, paddingHorizontal: 12, paddingTop: 12, paddingBottom: 8 },
+  menuItem:     { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60, borderRadius: 30, paddingHorizontal: 20 },
+  menuItemOn:   { backgroundColor: brand.ink },
+  menuItemText: { ...voice.card, flex: 1, color: brand.ink },
+  menuItemTextOn: { color: brand.paper },
+  menuLeave:    { minHeight: 52, justifyContent: 'center', paddingHorizontal: 20 },
+  menuLeaveText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: '#B3261E' },
 });
 
 /** Leaving does not end a read: the in-flight rule reuses its answer. */

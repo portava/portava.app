@@ -1,24 +1,16 @@
+/** A day that is stored without a clock is that day everywhere: west of London it was shown as the day before. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clockTime, dayTime } from './dayTime.ts';
+import { dayOnly } from './dayTime.ts';
 
-const at = new Date(2026, 11, 24, 17, 43, 12);
-
-test('a moment is told with its day and without the seconds', () => {
-  for (const given of [at, at.getTime(), at.toISOString()]) {
-    const text = dayTime(given);
-    assert.match(text, /24/);
-    assert.match(text, /2026/);
-    assert.match(text, /43/);
-    assert.doesNotMatch(text, /43.12/);
-  }
-});
-
-test('the clock alone has no seconds either', () => {
-  assert.match(clockTime(at), /43/);
-  assert.doesNotMatch(clockTime(at), /12|2026/);
-});
-
-test('an unreadable moment does not throw', () => {
-  assert.equal(dayTime('never'), 'Invalid Date');
+const zone = process.env.TZ;
+test('dayOnly keeps a calendar day, and reads a moment on the clock of the phone', () => {
+  try {
+    for (const [TZ, moment] of [['America/Los_Angeles', 'Dec 23, 2026'], ['UTC', 'Dec 24, 2026'], ['Asia/Tokyo', 'Dec 24, 2026']]) {
+      process.env.TZ = TZ;
+      assert.equal(dayOnly('2026-12-24'), 'Dec 24, 2026', TZ);
+      assert.equal(dayOnly('2026-12-24T03:00:00Z'), moment, TZ);
+      assert.equal(dayOnly(new Date('2026-12-24T03:00:00Z')), moment, TZ);
+    }
+  } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
 });

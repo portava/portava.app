@@ -1,7 +1,7 @@
 import { checks, disk, keychain } from '../../../services/media/__tests__/storyStorageFixture.ts';
 import React from 'react';
 import { act, render, fireEvent, screen, waitFor, cleanup } from '@testing-library/react-native';
-import { Alert } from 'react-native'; import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Alert, Dimensions } from 'react-native'; import AsyncStorage from '@react-native-async-storage/async-storage';
 import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
 import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { StoryComposer } from '../../../components/StoryComposer.tsx';
@@ -86,6 +86,23 @@ it('keeps gallery videos eligible for ordinary sharing without offering a record
  await waitFor(() => expect(createStory).toHaveBeenCalled());
  expect(issueRecordingStamp).not.toHaveBeenCalled();
 });
+const scrolled = (text: string) => { for (let at: any = screen.getByText(text); at; at = at.parent) if (/ScrollView/.test(String(at.type))) return true; return false; };
+it('says how long a story is kept beside Share, and never only further down the page', async () => {
+ await render(<StoryComposer visible onClose={jest.fn()} />);
+ expect(await screen.findByText('Story retention available')).toBeTruthy();
+ expect(scrolled('Hide viewer list')).toBe(true);
+ expect(scrolled('Story retention available')).toBe(false);
+ expect(scrolled('Share')).toBe(false);
+});
+it('on a screen too low for all of it, the words give way and the audience and Share stay', async () => {
+ const usual = Dimensions.get('window');
+ await act(async () => { Dimensions.set({ window: { width: 320, height: 430, scale: 2, fontScale: 1 } }); });
+ await render(<StoryComposer visible onClose={jest.fn()} />);
+ expect(await screen.findByText('Story retention available')).toBeTruthy();
+ expect([scrolled('Story retention available'), scrolled('Public'), scrolled('Share')]).toEqual([true, false, false]);
+ await act(async () => { Dimensions.set({ window: usual }); });
+});
+
 it('lets a screen reader replace or remove an attachment independently without opening the picker on removal', async () => {
   tagCameraResult();
   await render(<UnifiedPostComposer onClose={jest.fn()} initialText="New clip" />);

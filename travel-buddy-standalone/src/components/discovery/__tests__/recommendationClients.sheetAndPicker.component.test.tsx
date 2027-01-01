@@ -6,6 +6,7 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
+import { AccessibilityInfo } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 
@@ -67,6 +68,9 @@ function deferred<T>() {
 }
 beforeEach(() => {
   jest.resetAllMocks();
+  // The skeleton asks the phone; its answer was reset with the rest.
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  jest.spyOn(AccessibilityInfo, 'addEventListener').mockReturnValue({ remove: () => {} } as never);
   mockCheck.mockResolvedValue({ ok: true, saved: false });
   mockSavedLists.mockResolvedValue(new Set());
   _resetDiscoveryViewerScopeForTests();

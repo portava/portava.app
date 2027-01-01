@@ -18,12 +18,14 @@
  *   (so the card never reappears after full dismissal).
  */
 import React, { useState, useEffect } from 'react';
-import {
-  View, Text, Pressable, StyleSheet, ActivityIndicator, Switch, Alert,
-} from 'react-native';
-import { Sparkles, ArrowRight, Check } from 'lucide-react-native';
+import { View, Text, Pressable, StyleSheet, Alert } from 'react-native';
+import { ArrowRight, Check } from 'lucide-react-native';
 import { router } from 'expo-router';
-import { color, space, radius, type as t, icon, dot} from '../../theme/tokens.ts';
+import { space } from '../../theme/tokens.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
+import { brand, corner, displayText, voice } from '../../theme/brand.ts';
+import { SettingsSwitch } from '../settings/SettingsUI.tsx';
+import { Pill } from './compassLook.tsx';
 import {
   fetchCompassSettings,
   patchCompassSettings,
@@ -62,11 +64,11 @@ function Chip({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ selected: Boolean(selected) }}
-      style={[s.chip, selected && s.chipSelected]}
+      accessibilityState={{ selected: Boolean(selected) }} {...webState({ selected: Boolean(selected) })}
+      style={({ pressed }) => [s.chip, selected && s.chipSelected, pressed && s.pressed]}
       onPress={onPress}
     >
-      {selected && <Check size={10} color={color.onInk} style={s.chipCheck} />}
+      {selected && <Check size={18} strokeWidth={2.6} color={brand.ink} />}
       <Text style={[s.chipText, selected && s.chipTextSelected]}>
         {label}
       </Text>
@@ -201,7 +203,7 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
     return (
       <>
         <Text style={s.stepTitle}>What interests you?</Text>
-        <Text style={s.stepDesc}>Pick at least one — Compass will prioritise these.</Text>
+        <Text style={s.stepDesc}>Pick at least one. Compass will prioritise these.</Text>
         <View style={s.chipGrid}>
           {INTERESTS.map((item) => (
             <Chip
@@ -219,16 +221,9 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
           ))}
         </View>
         <View style={s.footer}>
-          <Pressable accessibilityRole="button" style={s.secondaryBtn} onPress={skipStep}>
-            <Text style={s.secondaryText}>Skip</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" disabled={interests.size === 0} accessibilityState={{ disabled: interests.size === 0 }}
-            style={[s.nextBtn, interests.size === 0 && s.nextBtnDisabled]}
-            onPress={() => setStep(1)}
-          >
-            <Text style={s.nextText}>Next</Text>
-            <ArrowRight size={14} color={color.onInk} />
-          </Pressable>
+          <Pill large tone="onInk" label="Skip" onPress={skipStep} />
+          <Pill large tone="main" label="Next" icon={ArrowRight} iconLast style={s.next} dark disabled={interests.size === 0} accessibilityState={{ disabled: interests.size === 0 }}
+            onPress={() => setStep(1)} />
         </View>
       </>
     );
@@ -243,34 +238,23 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
           {TRAVEL_STYLES.map(({ value, label }) => (
             <Pressable
               accessibilityRole="button"
-              accessibilityState={{ selected: Boolean(travelStyle === value) }}
+              accessibilityState={{ selected: Boolean(travelStyle === value) }} {...webState({ selected: Boolean(travelStyle === value) })}
               key={value}
-              style={[s.optionRow, travelStyle === value && s.optionRowSelected]}
+              style={({ pressed }) => [s.optionRow, travelStyle === value && s.optionRowSelected, pressed && s.pressed]}
               onPress={() => setTravelStyle(value)}
             >
-              {travelStyle === value
-                ? <Check size={14} color={color.signal} />
-                : <View style={s.optionDot} />}
               <Text style={[s.optionText, travelStyle === value && s.optionTextSelected]}>
                 {label}
               </Text>
+              {travelStyle === value ? <Check size={24} strokeWidth={2.6} color={brand.ink} /> : null}
             </Pressable>
           ))}
         </View>
         <View style={s.footer}>
-          <Pressable accessibilityRole="button" style={s.secondaryBtn} onPress={() => setStep(0)}>
-            <Text style={s.secondaryText}>Back</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" style={s.secondaryBtn} onPress={skipStep}>
-            <Text style={s.secondaryText}>Skip</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" disabled={!travelStyle} accessibilityState={{ disabled: !travelStyle }}
-            style={[s.nextBtn, !travelStyle && s.nextBtnDisabled]}
-            onPress={() => setStep(2)}
-          >
-            <Text style={s.nextText}>Next</Text>
-            <ArrowRight size={14} color={color.onInk} />
-          </Pressable>
+          <Pill large tone="onInk" label="Back" onPress={() => setStep(0)} />
+          <Pill large tone="onInk" label="Skip" onPress={skipStep} />
+          <Pill large tone="main" label="Next" icon={ArrowRight} iconLast style={s.next} dark disabled={!travelStyle} accessibilityState={{ disabled: !travelStyle }}
+            onPress={() => setStep(2)} />
         </View>
       </>
     );
@@ -280,7 +264,7 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
     return (
       <>
         <Text style={s.stepTitle}>Safety preference</Text>
-        <Text style={s.stepDesc}>Should Compass only show verified travellers?</Text>
+        <Text style={s.stepDesc}>Should Compass only show verified travelers?</Text>
         <View style={s.toggleRow}>
           <View style={s.toggleText}>
             <Text style={s.toggleLabel}>Verified users only</Text>
@@ -288,33 +272,17 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
               ? 'Included in your safety preference “Very safe only”. You can change that in Compass Preferences.'
               : 'Compass will suggest only verified people. You can change this in Compass Preferences.'}</Text>
           </View>
-          <Switch
+          <SettingsSwitch
             accessibilityLabel="Verified users only"
             value={verifiedOnly}
             disabled={verySafe}
             onValueChange={setVerifiedOnly}
-            trackColor={{ false: color.haze, true: color.signal + 'AA' }}
-            thumbColor={color.paper}
           />
         </View>
         <View style={s.footer}>
-          <Pressable accessibilityRole="button" style={s.secondaryBtn} onPress={() => setStep(1)}>
-            <Text style={s.secondaryText}>Back</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityState={{ disabled: saving }} style={s.secondaryBtn} onPress={skipStep}>
-            <Text style={s.secondaryText}>Skip</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Done"
-            accessibilityState={{ busy: Boolean(saving) }}
-            style={[s.nextBtn, saving && s.nextBtnDisabled]}
-            onPress={handleFinish}
-          >
-            {saving
-              ? <ActivityIndicator size="small" color={color.onInk} />
-              : <Text style={s.nextText}>Done</Text>}
-          </Pressable>
+          <Pill large tone="onInk" label="Back" onPress={() => setStep(1)} />
+          <Pill large tone="onInk" label="Skip" accessibilityState={{ disabled: saving }} onPress={skipStep} />
+          <Pill large tone="main" label="Done" accessibilityLabel="Done" style={s.next} busy={saving} accessibilityState={{ busy: Boolean(saving) }} onPress={handleFinish} />
         </View>
       </>
     );
@@ -327,11 +295,8 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
     <View style={s.card}>
       {/* Header */}
       <View style={s.cardHeader}>
-        <View style={s.iconWrap}>
-          <Sparkles size={16} color={color.signal} />
-        </View>
         <Text style={s.cardTitle}>Personalise Compass</Text>
-        <Pressable accessibilityRole="button" accessibilityState={{ disabled: saving }} style={s.notNowBtn} onPress={handleNotNow} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityState={{ disabled: saving }} style={({ pressed }) => [s.notNowBtn, pressed && s.pressed]} onPress={handleNotNow} hitSlop={8}>
           <Text style={s.notNowText}>Not now</Text>
         </Pressable>
       </View>
@@ -352,198 +317,32 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
 }
 
 const s = StyleSheet.create({
-  card: {
-    marginHorizontal: space.lg,
-    marginTop: space.xl,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.signal + '25',
-    padding: space.lg,
-    gap: space.sm,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  iconWrap: {
-    width: 28,
-    height: 28,
-    borderRadius: radius.sm,
-    backgroundColor: color.signal + '12',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cardTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    flex: 1,
-    fontSize: 14,
-  },
-  notNowBtn: {
-    padding: 4,
-  },
-  notNowText: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 12,
-  },
-  dots: {
-    flexDirection: 'row',
-    gap: 4,
-    marginVertical: space.xs,
-  },
-  dot: {
-    width: dot.s6,
-    height: dot.s6,
-    borderRadius: dot.s6 / 2,
-    backgroundColor: color.haze,
-  },
-  dotActive: {
-    backgroundColor: color.signal,
-    width: 16,
-  },
-  stepTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 15,
-    marginTop: space.xs,
-  },
-  stepDesc: {
-    ...t.body,
-    color: color.mute,
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  chipGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.xs,
-    marginTop: space.xs,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    backgroundColor: color.haze,
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  chipSelected: {
-    backgroundColor: color.ink,
-    borderColor: color.ink,
-  },
-  chipCheck: {
-    marginRight: 1,
-  },
-  chipText: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 12,
-    textTransform: 'capitalize',
-  },
-  chipTextSelected: {
-    color: color.onInk,
-    fontWeight: '600' as const,
-  },
-  optionList: {
-    gap: space.xs,
-    marginTop: space.xs,
-  },
-  optionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: 10,
-    paddingHorizontal: space.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  optionRowSelected: {
-    borderColor: color.signal + '60',
-    backgroundColor: color.signal + '08',
-  },
-  optionDot: {
-    width: icon.s14, height: icon.s14,
-    borderRadius: icon.s14 / 2,
-    borderWidth: 1.5,
-    borderColor: color.haze,
-  },
-  optionText: {
-    ...t.body,
-    color: color.mute,
-    fontSize: 13,
-  },
-  optionTextSelected: {
-    color: color.ink,
-    fontWeight: '600' as const,
-  },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    backgroundColor: color.haze + '60',
-    borderRadius: radius.md,
-    padding: space.md,
-    marginTop: space.xs,
-  },
-  toggleText: {
-    flex: 1,
-    gap: 3,
-  },
-  toggleLabel: {
-    ...t.body,
-    color: color.ink,
-    fontSize: 13,
-    fontWeight: '600' as const,
-  },
-  toggleDesc: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 11,
-    lineHeight: 14,
-  },
-  footer: {
-    flexDirection: 'row',
-    gap: space.sm,
-    marginTop: space.sm,
-  },
-  secondaryBtn: {
-    paddingVertical: 10,
-    paddingHorizontal: space.md,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  secondaryText: {
-    ...t.body,
-    color: color.mute,
-    fontSize: 13,
-  },
-  nextBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    gap: 5,
-    backgroundColor: color.ink,
-    borderRadius: radius.sm,
-    paddingVertical: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  nextBtnDisabled: {
-    opacity: 0.4,
-  },
-  nextText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-    fontSize: 13,
-  },
+  // Ink, so that three questions stand out from the pictures around them.
+  card: { marginHorizontal: space.lg, marginTop: space.xl, backgroundColor: brand.ink, borderRadius: corner.card, padding: 22, gap: space.md },
+  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  cardTitle: { ...voice.button, color: brand.onInk, flex: 1 },
+  notNowBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.sm },
+  notNowText: { ...voice.button, color: brand.paper },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  dots: { flexDirection: 'row', gap: 6 },
+  dot: { flex: 1, height: 5, borderRadius: 3, backgroundColor: brand.inkLine },
+  dotActive: { backgroundColor: brand.orange },
+  stepTitle: { ...displayText(34), color: brand.paper, marginTop: space.sm },
+  stepDesc: { fontSize: 17, lineHeight: 25, letterSpacing: -0.2, color: brand.onInk },
+  chipGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.xs },
+  chip: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 18, paddingVertical: 11, borderRadius: 24, backgroundColor: brand.inkLine },
+  chipSelected: { backgroundColor: brand.paper },
+  chipText: { ...voice.button, color: brand.paper, textTransform: 'capitalize' },
+  chipTextSelected: { color: brand.ink },
+  optionList: { gap: space.sm, marginTop: space.xs },
+  optionRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, paddingVertical: 14, paddingHorizontal: 20, borderRadius: corner.ticket, backgroundColor: brand.inkLine },
+  optionRowSelected: { backgroundColor: brand.paper },
+  optionText: { ...voice.card, color: brand.paper },
+  optionTextSelected: { color: brand.ink },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: space.lg, backgroundColor: brand.paper, borderRadius: corner.ticket, padding: 18, marginTop: space.xs },
+  toggleText: { flex: 1, gap: 4 },
+  toggleLabel: { fontSize: 18, lineHeight: 24, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
+  toggleDesc: { fontSize: 15, lineHeight: 22, letterSpacing: -0.15, color: brand.secondary },
+  footer: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
+  next: { flexGrow: 1 },
 });

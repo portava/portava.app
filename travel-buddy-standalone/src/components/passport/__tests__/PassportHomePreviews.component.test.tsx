@@ -222,6 +222,19 @@ describe('PassportHomePreviews — Shared-Context entry (F1)', () => {
     expect(screen.getByText('Strong travel overlap')).toBeTruthy();
     expect(screen.queryByText(/\d+%/)).toBeNull();
   });
+
+  it('is spoken with the words that stand on it, whatever they are', async () => {
+    const view = await render(
+      <PassportHomePreviews userId="them-1" isOwner={false} hookOverride={hook(makeProjection())} />,
+    );
+    expect(screen.getByTestId('passport-shared-context-entry').props.accessibilityLabel).toBe('You two, Strong travel overlap');
+    await view.rerender(
+      <PassportHomePreviews userId="them-1" isOwner={false} hookOverride={hook(makeProjection({ sharedContext: null }))} />,
+    );
+    const entry = screen.getByTestId('passport-shared-context-entry').props;
+    expect([entry.accessibilityLabel, entry.accessibilityValue.text]).toEqual(['You two, See what you could do', 'What you share, and things to do together']);
+    expect(screen.getByText('What you share, and things to do together')).toBeTruthy();
+  });
 });
 
 // ── Viewer Memories/Plans lists (F3) ──────────────────────────────────────────
@@ -255,6 +268,18 @@ describe('PassportViewerMemoriesList (F3)', () => {
     expect(screen.getByTestId('viewer-memories-empty')).toBeTruthy();
     expect(screen.queryByTestId('viewer-memories-list')).toBeNull();
   });
+});
+
+it('a list that could not be read is not called empty, and can be read again', async () => {
+  const again = jest.fn();
+  const view = await render(<PassportViewerMemoriesList memories={[]} onRetry={again} />);
+  expect(screen.getByText("Memories didn't load")).toBeTruthy();
+  expect(screen.queryByTestId('viewer-memories-empty')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+  await view.rerender(<PassportViewerPlansList plans={[]} onRetry={again} />);
+  expect(screen.getByText("Plans didn't load")).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+  expect(again).toHaveBeenCalledTimes(2);
 });
 
 describe('PassportViewerPlansList (F3)', () => {

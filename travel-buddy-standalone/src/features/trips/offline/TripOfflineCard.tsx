@@ -14,10 +14,11 @@ import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts'; imp
 import { formatISODay } from '../../../lib/dateTime/formatters.ts';
 import { errorCopy } from '../../../lib/errorCopy.ts';
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Download, RefreshCw, CloudOff } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts'; import { TripOfflineTiles, type TripTileSeams } from './TripOfflineTiles.tsx'; // census-trips TR340
+import { brand, voice } from '../../../theme/brand.ts';
+import { CardWaiting, tripCard } from '../shared/tripLook.tsx'; import { TripOfflineTiles, type TripTileSeams } from './TripOfflineTiles.tsx'; // census-trips TR340
 import {
   fetchOfflineBundle, storeBundle, loadStoredBundle, loadQueue, replayQueue, revalidateOperation, bundleStaleness, plansUnread, resolveOfflineConflict, enqueueOperation,
   type StoredBundle, type QueuedEntry, type ReplayResult,
@@ -86,7 +87,7 @@ function OfflineTrip({
       else if (r.state === 'revoked') { setStored(null); setPending([]); setNote('Access ended. The saved itinerary was removed.'); }
       else if (r.state === 'off') setNote('Offline copies are not available yet.');
       else setNote(`The offline copy could not be refreshed. ${stored ? 'The one you have is unchanged. ' : ''}${errorCopy(r.detail, 'Try again later.')}`);
-    } catch { setNote('The offline copy could not be saved on this phone.'); }
+    } catch { setNote('The offline copy could not be saved on this device.'); }
     finally { setBusy(null); }
   }, [tripId, fetchBundle, store, now, stored]);
 
@@ -121,7 +122,7 @@ function OfflineTrip({
   }
 
   if (stored === undefined) {
-    return <View style={s.wrap} testID="trip-offline-loading"><ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} /></View>;
+    return <CardWaiting testID="trip-offline-loading" />;
   }
 
   const latest = stored?.replayVersion===undefined ? currentTripVersion : Math.max(currentTripVersion??0,stored.replayVersion);
@@ -135,14 +136,14 @@ function OfflineTrip({
   return (
     <View style={[s.wrap, staleness?.stale && s.wrapWarn]} testID="trip-offline-card">
       <View style={s.row}>
-        {stored ? <Download size={16} color={staleness?.stale ? color.warn : color.success} /> : <CloudOff size={16} color={color.mute} />}
+        {stored ? <Download size={26} strokeWidth={2.1} color={brand.ink} /> : <CloudOff size={26} strokeWidth={2.1} color={brand.ink} />}
         <View style={{ flex: 1 }}>
-          <Text style={s.title} testID="trip-offline-headline">
+          <Text accessibilityRole="header" style={s.head} testID="trip-offline-headline">
             {stored ? (staleness?.stale ? 'Offline copy is out of date' : plansUnread(stored.signed.bundle) ? 'Offline copy is not complete' : 'Offline copy ready') : 'No offline copy yet'}
           </Text>
           {stored && c ? (
             <Text style={s.detail} testID="trip-offline-summary">
-              Good until {tripMoment(stored.signed.bundle.expiresAt, null, now())}. In it: {countOf(c.plans.length, 'plan')}, {countOf(c.nextCommitments.length, 'fixed time')}, {countOf(c.criticalAddresses.length, 'address', 'addresses')}, {countOf(c.meetingPoints.length, 'meeting place')}.
+              {Number.isFinite(Date.parse(stored.signed.bundle.generatedAt)) ? `Saved ${tripMoment(stored.signed.bundle.generatedAt, null, now())}. ` : ''}{staleness?.because === 'expired' ? 'It was good until' : 'Good until'} {tripMoment(stored.signed.bundle.expiresAt, null, now())}. In it: {countOf(c.plans.length, 'plan')}, {countOf(c.nextCommitments.length, 'fixed time')}, {countOf(c.criticalAddresses.length, 'address', 'addresses')}, {countOf(c.meetingPoints.length, 'meeting place')}.
             </Text>
           ) : (
             <Text style={s.detail}>Refresh once while online to keep the plan, the addresses and the meeting points with you.</Text>
@@ -157,21 +158,21 @@ function OfflineTrip({
           {stored && c ? (
             <Text style={s.detail} testID="trip-offline-windows">
               {c.certifiedContext.freeWindows
-                ? `Your free time is in it: ${countOf(c.certifiedContext.freeWindows.length, 'slot')}${c.certifiedContext.freeWindows.some((w) => !w.certified) ? ' (estimate)' : ''}.`
+                ? c.certifiedContext.freeWindows.length === 0 ? 'No free time is in it. That does not mean that you have none.' : `Your free time is in it: ${countOf(c.certifiedContext.freeWindows.length, 'slot')}${c.certifiedContext.freeWindows.some((w) => !w.certified) ? ' (estimate)' : ''}.`
                 : 'Your free time is not in it.'}
             </Text>
           ) : null}
-          {stored?.signed.bundle.notCarried?.moreReservations ? <Text style={s.detail} testID="trip-offline-more">{stored.signed.bundle.notCarried.moreReservations}</Text> : null}{stored && plansUnread(stored.signed.bundle) ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-incomplete">Not complete: {plansUnread(stored.signed.bundle)}. Refresh it while online.</Text> : null}{staleness?.stale ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-stale">{staleness.because === 'version_behind' ? 'The trip has changed since this copy was saved.' : 'This copy is too old to rely on.'} Refresh it while online.</Text> : null}{tileOwner ? <TripOfflineTiles tripId={tileOwner} stored={stored} destination={destination} {...tiles} /> : null}{/* census-trips TR340 */}
+          {stored?.signed.bundle.notCarried?.moreReservations ? <Text style={s.detail} testID="trip-offline-more">{stored.signed.bundle.notCarried.moreReservations}</Text> : null}{stored && plansUnread(stored.signed.bundle) ? <Text style={[s.detail, { color: brand.strong }]} testID="trip-offline-incomplete">Not complete: {plansUnread(stored.signed.bundle)}. Refresh it while online.</Text> : null}{staleness?.stale ? <Text style={[s.detail, { color: brand.strong }]} testID="trip-offline-stale">{staleness.because === 'version_behind' ? 'The trip has changed since this copy was saved.' : 'This copy is too old to rely on.'} Refresh it while online.</Text> : null}{tileOwner ? <TripOfflineTiles tripId={tileOwner} stored={stored} destination={destination} {...tiles} /> : null}{/* census-trips TR340 */}
         </View>
       </View>
 
       {stored && c && !staleness?.stale && c.plans.filter(p=>(p.status==='confirmed' || p.status==='moved' || p.status==='active') && p.mayChange!==false).map(plan=>{
         const queued=pending.some(e=>e.op.type==='COMPLETE_ACTIVITY' && e.op.payload.item_id===plan.id);
         return <Pressable key={plan.id} accessibilityRole="button" disabled={busy!==null || queued}
-          style={s.button} testID={'trip-offline-complete-'+plan.id}
+          style={s.mark} testID={'trip-offline-complete-'+plan.id}
           onPress={()=>void edit(async()=> (await enqueue(tripId,{type:'COMPLETE_ACTIVITY',
             expectedTripVersion:stored.signed.bundle.sourceTripVersion,payload:{item_id:plan.id,patch:{status:'done'}}})).ok,
-            'Saved on this phone. Send it when you are online.')}>
+            'Saved on this device. Send it when you are online.')}>
           <Text style={s.buttonText}>{queued ? 'Waiting to be sent: ' : 'Mark as done: '}{plan.title}</Text>
         </Pressable>;
       })}
@@ -194,21 +195,21 @@ function OfflineTrip({
                   }
                   return <>
                     {item && <Text style={s.detail}>In the plan now: {[item.title, item.dayDate ? formatISODay(item.dayDate, undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : ''].filter(Boolean).join(', ')}</Text>}
-                    <Pressable accessibilityRole="button" disabled={busy!==null} style={s.button}
+                    <Pressable accessibilityRole="button" disabled={busy!==null} style={({ pressed }) => [s.button, s.onWhite, pressed && s.pressed]}
                       testID={'trip-offline-retry-'+e.op.operationId}
                       onPress={()=>void edit(()=>resolveConflict(tripId,e.op.operationId,refreshed),'Your change is ready to be sent.')}>
                       <Text style={s.buttonText}>Keep my change</Text>
                     </Pressable>
                   </>;
                 })()}
-                <Pressable accessibilityRole="button" disabled={busy!==null} style={s.button}
+                <Pressable accessibilityRole="button" disabled={busy!==null} style={({ pressed }) => [s.button, s.onWhite, pressed && s.pressed]}
                   testID={'trip-offline-discard-'+e.op.operationId}
                   onPress={()=>void edit(()=>resolveConflict(tripId,e.op.operationId,'discard'),'Your change was dropped.')}>
                   <Text style={s.buttonText}>Drop my change</Text>
                 </Pressable>
               </View>}
               {e.state === 'revalidate' && version !== null ? (
-                <Pressable disabled={busy!==null} onPress={() => void edit(()=>revalidate(tripId,e.op.operationId,version),'Your change is ready to be sent.')} style={s.button} testID={`trip-offline-confirm-${e.op.operationId}`} accessibilityRole="button">
+                <Pressable disabled={busy!==null} onPress={() => void edit(()=>revalidate(tripId,e.op.operationId,version),'Your change is ready to be sent.')} style={({ pressed }) => [s.button, s.onWhite, pressed && s.pressed]} testID={`trip-offline-confirm-${e.op.operationId}`} accessibilityRole="button">
                   <Text style={s.buttonText}>Yes, still do this</Text>
                 </Pressable>
               ) : null}
@@ -223,7 +224,7 @@ function OfflineTrip({
             {sentWords(lastReplay.counts)}
           </Text>
           {lastReplay.settled.filter((x) => x.outcome === 'conflict' || x.outcome === 'rejected').map((x) => (
-            <Text key={x.op.operationId} style={[s.detail, { color: color.warn }]}>{changeWords(x.op.type)}. {errorCopy(x.detail ?? '', x.outcome === 'conflict' ? WHY.conflict : 'The trip did not accept it.')}</Text>
+            <Text key={x.op.operationId} style={[s.detail, { color: brand.strong }]}>{changeWords(x.op.type)}. {errorCopy(x.detail ?? '', x.outcome === 'conflict' ? WHY.conflict : 'The trip did not accept it.')}</Text>
           ))}
         </View>
       ) : null}
@@ -231,11 +232,11 @@ function OfflineTrip({
       {note ? <Text style={[s.detail, s.pad]} testID="trip-offline-note">{note}</Text> : null}
 
       <View style={s.buttons}>
-        <Pressable onPress={() => void refresh()} disabled={busy !== null} style={s.button} testID="trip-offline-refresh" accessibilityRole="button">
-          <RefreshCw size={12} color={color.ink} /><Text style={s.buttonText}>{busy === 'refresh' ? 'Refreshing…' : 'Refresh offline copy'}</Text>
+        <Pressable onPress={() => void refresh()} disabled={busy !== null} style={({ pressed }) => [s.button, s.main, busy !== null && { opacity: 0.6 }, pressed && s.pressed]} testID="trip-offline-refresh" accessibilityRole="button">
+          <RefreshCw size={18} strokeWidth={2.4} color={brand.paper} /><Text style={[s.buttonText, s.mainText]}>{busy === 'refresh' ? 'Refreshing…' : 'Refresh offline copy'}</Text>
         </Pressable>
         {pending.some((e) => e.state === 'pending' || e.state === 'held') ? (
-          <Pressable onPress={() => void doReplay()} disabled={busy !== null} style={s.button} testID="trip-offline-replay" accessibilityRole="button">
+          <Pressable onPress={() => void doReplay()} disabled={busy !== null} style={({ pressed }) => [s.button, pressed && s.pressed]} testID="trip-offline-replay" accessibilityRole="button">
             <Text style={s.buttonText}>{busy === 'replay' ? 'Sending…' : 'Send my changes'}</Text>
           </Pressable>
         ) : null}
@@ -245,15 +246,22 @@ function OfflineTrip({
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden' },
-  wrapWarn: { borderColor: color.warn },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
-  pad: { paddingHorizontal: space.lg, paddingBottom: space.sm },
-  queue: { paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.xs },
-  queueRow: { gap: space.xs },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.md },
-  button: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  buttonText: { ...t.small, color: color.ink },
+  wrap: { ...tripCard.wrap, paddingVertical: 14 },
+  wrapWarn: tripCard.wrapAlarm,
+  row: tripCard.row,
+  head: { ...voice.card, color: brand.ink },
+  title: tripCard.title,
+  detail: { ...tripCard.detail, marginTop: 5 },
+  pad: { paddingHorizontal: 20, paddingBottom: 8 },
+  queue: { marginHorizontal: 12, marginTop: 8, padding: 16, gap: 10, borderRadius: 20, backgroundColor: brand.paper },
+  queueRow: { gap: 8 },
+  buttons: { ...tripCard.buttons, marginTop: 4, paddingHorizontal: 20, paddingVertical: 8 },
+  button: { ...tripCard.button, marginTop: 8 },
+  /** The saved changes stand on white, where a white button cannot be seen. */
+  onWhite: { backgroundColor: brand.soft },
+  buttonText: tripCard.buttonText,
+  main: { minHeight: 50, borderRadius: 25, backgroundColor: brand.ink },
+  mainText: { color: brand.paper },
+  mark: { ...tripCard.button, marginHorizontal: 20, marginTop: 8 },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
 });

@@ -20,39 +20,34 @@ import { showAlert } from '../lib/showAlert.ts';
 import {
   View,
   Text,
-  Pressable,
   Share,
   StyleSheet,
   Platform,
   Alert,
   ScrollView,
   ToastAndroid,
-  TextInput,
-  Image,
-  ActivityIndicator,
-  FlatList,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import {
+  BookHeart,
   Link,
   MessageCircle,
+  Repeat2,
+  SearchX,
   Send,
-  Globe,
-  Users,
-  PlusCircle,
-  X,
-  Search,
-  Bookmark,
-  Star,
+  Sparkles,
+  WifiOff,
 } from 'lucide-react-native';
 import { PortavaShareIcon } from './icons/PortavaShareIcon.tsx';
 import { closeThenNavigate, closeThenRun } from '../lib/deferredNavigate.ts'; import { primaryIdentityText, handleUnderName } from '../lib/displayIdentity.ts';
 import { canonicalUrl, canonicalOrigin } from '../constants/canonicalUrl.ts'; import { withLink } from '../lib/shareLink.ts';
-import { color, space, radius, shadow, avatar, icon } from '../theme/tokens.ts';
-import { PortavaSheet } from './ui/PortavaSheet.tsx'; import { DraftDismiss, DraftInput } from './ui/Modal.tsx';
-import { Avatar } from './ui/Avatar.tsx';
-import { SectionHeader } from './ui/SectionHeader.tsx';
+import { space } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
+import { PortavaSheet } from './ui/PortavaSheet.tsx';
+import { ActionShareIcon } from './ui/ActionRowIcon.tsx';
+import { SHEET_PAD, SheetButton, SheetFoot, SheetHeader, SheetLabel, SheetMessage, SheetRow, SheetSkeleton } from './ui/SheetParts.tsx';
+import { ChatFaces, FacesLoading, FoundChats, FoundPerson, NewTelegraphRow, SearchPeople, ShareNote } from './share/ShareFaces.tsx';
 import { getMyThreads, openDirectThread } from '../services/messaging.ts'; import { ChatsNotLoaded } from './ChatsNotLoaded.tsx';
 import type { ThreadSummary } from '../services/messaging.ts';
 import { chatIsEncrypted, sendSharedCard, sendSharedReference, CHAT_NOT_CHECKED, type SharedCardSend } from '../features/telegraph/sharing/sendSharedCard.ts';
@@ -66,6 +61,7 @@ import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/disc
 import { tellAlreadyThere, tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { useShareOpening } from '../features/telegraph/sharing/useShareOpening.ts';
 import { chatNotOpened, hasListedChat } from '../features/telegraph/sharing/chatNotOpened.ts'; import { listedEncryption } from '../features/telegraph/sharing/listedEncryption.ts';
 import { PostSaveDestinationPanel } from './PostSaveDestinationPanel.tsx';
+import { PostSharePreview } from './PostReferenceCard.tsx';
 
 export type ShareTarget = 'external' | 'copy_link' | 'dm' | 'group_chat' | 'trip_crew' | 'circle';
 
@@ -514,144 +510,71 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
           }}
         /> : mode === 'menu' ? (
           <>
-            <View style={s.header}>
-              <Text style={s.title}>{shareTitle}</Text>
-              <DraftDismiss onPress={handleClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
-                <X size={20} color={color.ink} />
-              </DraftDismiss>
-            </View>
+            <SheetHeader title={shareTitle} onClose={handleClose} />
 
             <ScrollView
+              style={s.scroll}
               showsVerticalScrollIndicator={false}
               bounces={false}
-              contentContainerStyle={s.scrollContent}
             >
-              {shareUrl === null ? <Text style={s.emptyLabel}>This link is unavailable.</Text> : <ShareOption
-                iconBg="#EEF1FF"
-                icon={<PortavaShareIcon size={20} color="#4A6CF7" />}
+              {/* What the people it goes to will see: the server's own answer, not a copy of this page. */}
+              {!linkOnly && <View style={s.postcard}><PostSharePreview postcard target={{ legacyPostId: postId }} active={visible} /></View>}
+
+              {shareUrl === null ? <Text style={s.unavailable}>This link is unavailable.</Text> : <SheetRow
+                mark={<View style={s.mark}><ActionShareIcon color={brand.ink} /></View>}
                 label={linkOnly ? 'Share Link' : 'Share Post'}
                 sub="Open share menu"
                 onPress={handleNativeShare}
               />}
 
-              <ShareOption
-                iconBg="#EDF7EE"
-                icon={<Link size={20} color={color.success} />}
+              <SheetRow
+                icon={Link}
                 label="Copy Link"
                 sub={linkOnly ? 'Copy the link' : 'Share the post URL'}
                 onPress={handleCopyLink}
               />
 
-              <SectionHeader>Share in app</SectionHeader>
+              {!linkOnly && <SheetLabel>Share in app</SheetLabel>}
 
-              {!linkOnly && <ShareOption
-                iconBg="#EEF1FF"
-                icon={<Globe size={20} color="#4A6CF7" />}
+              {!linkOnly && <SheetRow
+                icon={Repeat2}
                 label="Share to my profile"
                 sub="Repost with your own note and audience"
                 onPress={openProfileComposer}
               />}
 
-              {!linkOnly && <ShareOption
-                iconBg="#EDF7EE"
-                icon={<Bookmark size={20} color={color.success} />}
+              {!linkOnly && <SheetRow
+                icon={BookHeart}
                 label="Add to Memories"
                 sub="Choose a Memory or create one"
                 onPress={() => { if (isCurrent()) setMode('memory'); }}
               />}
-              {!linkOnly && <ShareOption
-                iconBg="#FFF3EE"
-                icon={<Star size={20} color="#F97316" />}
+              {!linkOnly && <SheetRow
+                icon={Sparkles}
                 label="Add to Highlights"
                 sub="Choose who can see it"
                 onPress={() => { if (isCurrent()) setMode('highlight'); }}
               />}
-
-              <ShareOption
-                iconBg="#FFF3EE"
-                icon={<MessageCircle size={20} color="#F97316" />}
-                label="Send in a chat"
-                sub={linkOnly ? 'Send the link to a Telegraph chat, trip crew, or circle' : 'Send this post to a Telegraph chat, trip crew, or circle'}
-                onPress={openPicker}
-              />
             </ScrollView>
 
-            <DraftDismiss accessibilityRole="button" style={s.cancel} onPress={handleClose}>
-              <Text style={s.cancelText}>Cancel</Text>
-            </DraftDismiss>
+            <SheetFoot>
+              <SheetButton
+                icon={MessageCircle}
+                label="Send in a chat"
+                accessibilityHint={linkOnly ? 'Send the link to a Telegraph chat, trip crew, or circle' : 'Send this post to a Telegraph chat, trip crew, or circle'}
+                onPress={openPicker}
+              />
+            </SheetFoot>
           </>
         ) : (
           <>
-            <View style={s.header}>
-              <Pressable accessibilityRole="button" onPress={closePicker} hitSlop={10}>
-                <Text style={s.backText}>‹ Back</Text>
-              </Pressable>
-              <Text style={s.title}>Send to</Text>
-              <DraftDismiss onPress={handleClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
-                <X size={20} color={color.ink} />
-              </DraftDismiss>
-            </View>
+            <SheetHeader title="Send to" onBack={closePicker} onClose={handleClose} />
 
-            <DraftInput saved=""
-              style={s.captionInput}
-              accessibilityLabel="Note (optional)" placeholder="Add a note (optional)…"
-              placeholderTextColor={color.mute}
-              value={caption}
-              onChangeText={setCaption}
-              maxLength={200}
-              multiline
-            />
-
-            <Text style={s.chooseLabel}>CHOOSE A CHAT OR PERSON</Text>
+            <SearchPeople value={threadSearch} onChangeText={handleSearchChange} editable={!sending} />
 
             {someMissing && !loadingThreads && <ChatsNotLoaded onRetry={() => { void loadThreads(); }} />}
             {threadsFailed && !someMissing && (
-              <View style={s.loadingRow}>
-                <Text style={s.emptyLabel}>Couldn't load your chats.</Text>
-                <Pressable onPress={() => { void loadThreads(); }} accessibilityRole="button" accessibilityLabel="Retry loading chats" hitSlop={8}>
-                  <Text style={s.startChatText}>Try again</Text>
-                </Pressable>
-              </View>
-            )}
-
-            {/* Search input */}
-            <View style={s.searchRow}>
-              <Search size={14} color={color.mute} style={{ flexShrink: 0 }} />
-              <TextInput
-                style={s.searchInput}
-                accessibilityLabel="Search chats or find someone" placeholder="Search chats or find someone…"
-                placeholderTextColor={color.mute}
-                value={threadSearch}
-                onChangeText={handleSearchChange}
-                editable={!sending}
-                autoCorrect={false}
-                autoCapitalize="none"
-                returnKeyType="search"
-              />
-              {threadSearch.length > 0 && (
-                <Pressable onPress={() => handleSearchChange('')} hitSlop={{ top: 16, right: 23, bottom: 16, left: 8 }} accessibilityRole="button" accessibilityLabel="Clear search">
-                  <X size={13} color={color.mute} />
-                </Pressable>
-              )}
-            </View>
-
-            {/* New Telegraph — only when not in search mode */}
-            {!threadSearch.trim() && (
-              <DraftDismiss accessibilityRole="button"
-                style={s.newThreadRow}
-                onPress={() => {
-                  // BUG CC/CD fix: defer navigation until after the sheet close animation.
-                  closeThenNavigate(handleClose, '/(tabs)/messages');
-                }}
-              >
-                <View style={s.newThreadIcon}>
-                  <PlusCircle size={16} color={color.signal} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.newThreadLabel}>New Telegraph</Text>
-                  <Text style={s.newThreadSub}>Start a new conversation</Text>
-                </View>
-              </DraftDismiss>
+              <SheetMessage icon={WifiOff} failed title="Couldn't load your chats." action={{ label: 'Try again', accessibilityLabel: 'Retry loading chats', onPress: () => { void loadThreads(); } }} />
             )}
 
             {(() => {
@@ -668,398 +591,74 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                     );
                   })
                 : threads;
-              if (loadingThreads) {
-                return (
-                  <View style={s.loadingRow}>
-                    <ActivityIndicator size="small" color={color.signal} />
-                  </View>
-                );
-              }
+              // BUG CC/CD fix: defer navigation until after the sheet close animation.
+              const startNew = () => closeThenNavigate(handleClose, '/(tabs)/messages');
+              if (loadingThreads) return <>{!threadSearch.trim() && <NewTelegraphRow onPress={startNew} />}<FacesLoading /></>;
 
               if (!isSearchActive) {
                 if (filteredThreads.length === 0) {
-                  if (threadsFailed || someMissing) return null;
                   return (
-                    <View style={s.loadingRow}>
-                      <MessageCircle size={24} color={color.mute} />
-                      <Text style={s.emptyLabel}>No existing chats yet.</Text>
-                    </View>
+                    <>
+                      {!threadSearch.trim() && <NewTelegraphRow onPress={startNew} />}
+                      {threadsFailed || someMissing ? null : <SheetMessage icon={MessageCircle} title="No existing chats yet." />}
+                    </>
                   );
                 }
-                return (
-                  <FlatList keyboardShouldPersistTaps="handled"
-                    data={filteredThreads}
-                    keyExtractor={(th) => th.id}
-                    style={s.list}
-                    renderItem={({ item: thread }) => (
-                      <ThreadRow
-                        thread={thread}
-                        selected={selectedId === thread.id}
-                        onPress={() => selectThread(thread)}
-                      />
-                    )}
-                    ItemSeparatorComponent={() => (
-                      <View style={{ height: 1, backgroundColor: color.haze }} />
-                    )}
-                  />
-                );
+                return <ChatFaces threads={filteredThreads} selectedId={selectedId} onSelect={selectThread} onNew={startNew} named />;
               }
 
               // Search active — show threads and user results together
               const noneFound = filteredThreads.length === 0 && !searchingUsers && !userSearchFailed && userResults.length === 0;
               if (noneFound) {
                 return (
-                  <View style={s.loadingRow}>
-                    <MessageCircle size={24} color={color.mute} />
-                    <Text style={s.emptyLabel}>{someMissing || threadsFailed ? `No people found for "${threadSearch.trim()}". Not all of your chats could be searched.` : `No people or chats found for "${threadSearch.trim()}".`}</Text>
-                    <Text style={s.emptyLabel}>Try another name or @username. Your own account is not included.</Text>
-                  </View>
+                  <SheetMessage
+                    icon={SearchX}
+                    title={someMissing || threadsFailed ? `No people found for "${threadSearch.trim()}". Not all of your chats could be searched.` : `No people or chats found for "${threadSearch.trim()}".`}
+                    text="Try another name or @username. Your own account is not included."
+                  />
                 );
               }
 
               return (
-                <ScrollView style={s.list} keyboardShouldPersistTaps="handled">
-                  {filteredThreads.map((thread, i) => (
-                    <View key={thread.id}>
-                      <ThreadRow
-                        thread={thread}
-                        selected={selectedId === thread.id}
-                        onPress={() => selectThread(thread)}
-                      />
-                      {i < filteredThreads.length - 1 && (
-                        <View style={{ height: 1, backgroundColor: color.haze }} />
-                      )}
-                    </View>
-                  ))}
-                  {filteredThreads.length > 0 && <View style={{ height: 1, backgroundColor: color.haze }} />}
-                  <View style={s.peopleDividerRow}>
-                    <Text style={s.peopleDividerText}>PEOPLE</Text>
-                  </View>
+                <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+                  {filteredThreads.length > 0 && <FoundChats threads={filteredThreads} selectedId={selectedId} onSelect={selectThread} named />}
+                  <SheetLabel>People</SheetLabel>
                   {searchingUsers ? (
-                    <View style={s.loadingRow}>
-                      <ActivityIndicator size="small" color={color.signal} />
-                    </View>
-                  ) : userSearchFailed ? (<View style={s.loadingRow}><Text style={s.emptyLabel}>We couldn't search people just now.</Text><Pressable onPress={() => handleSearchChange(threadSearch)} accessibilityRole="button" accessibilityLabel="Retry" hitSlop={8}><Text style={s.startChatText}>Try again</Text></Pressable></View>) : userResults.length > 0 ? (
-                    userResults.map((user, i) => (
-                      <View key={user.id}>
-                        <UserResultRow user={user} onPress={() => handleUserResultPress(user)} />
-                        {i < userResults.length - 1 && (
-                          <View style={{ height: 1, backgroundColor: color.haze }} />
-                        )}
-                      </View>
-                    ))
+                    <SheetSkeleton rows={3} face={56} label="Searching people" />
+                  ) : userSearchFailed ? (
+                    <SheetMessage icon={WifiOff} failed title="We couldn't search people just now." action={{ label: 'Try again', accessibilityLabel: 'Retry', onPress: () => handleSearchChange(threadSearch) }} />
+                  ) : userResults.length > 0 ? (
+                    userResults.map((user) => <FoundPerson key={user.id} user={user} onPress={() => handleUserResultPress(user)} />)
                   ) : (
-                    <View style={s.loadingRow}>
-                      <MessageCircle size={20} color={color.mute} />
-                      <Text style={s.emptyLabel}>No people found.</Text>
-                    </View>
+                    <Text style={s.nobody}>No people found.</Text>
                   )}
                 </ScrollView>
               );
             })()}
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Send"
-              accessibilityState={{ busy: Boolean(sending) }}
-              style={[s.sendBtn, (!selectedId || sending) && s.sendBtnDisabled]}
-              onPress={handleSend}
-              disabled={!selectedId || sending || !shareUrl}
-            >
-              {sending ? (
-                <ActivityIndicator size="small" color={color.onInk} />
-              ) : (
-                <>
-                  <Send size={15} color={color.onInk} />
-                  <Text style={s.sendLabel}>Send</Text>
-                </>
-              )}
-            </Pressable>
+            <ShareNote saved="" value={caption} onChangeText={setCaption} />
+
+            <SheetFoot>
+              <SheetButton
+                icon={Send}
+                label="Send"
+                onPress={handleSend}
+                busy={sending}
+                disabled={!selectedId || sending || !shareUrl}
+              />
+            </SheetFoot>
           </>
         )}
     </PortavaSheet>
   );
 }
 
-/** What the line under the name says of a chat; any other is a direct message. */
-const THREAD_KIND: Record<string, string> = {
-  trip: 'Trip chat', circle: 'Circle', group: 'Group chat', rent_buddy_booking: 'Travel partner chat',
-};
-
-function ThreadRow({
-  thread,
-  selected,
-  onPress,
-}: {
-  thread: ThreadSummary;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  const isDirect = thread.threadType === 'direct' || thread.threadType === 'rent_buddy_booking';
-  const other = thread.otherMembers[0];
-  const displayName = thread.title ?? (isDirect && other ? other.name : 'Chat');
-  const avatarUrl = isDirect && other ? other.avatarUrl : null;
-  const kind = THREAD_KIND[thread.threadType] ?? 'Direct message';
-  return (
-    <Pressable style={[s.threadRow, selected && s.threadRowSelected]} onPress={onPress} accessibilityRole="button" accessibilityLabel={`Select ${displayName}`} accessibilityValue={{ text: kind }} accessibilityState={{ selected }}>
-      <Avatar
-        uri={avatarUrl}
-        name={displayName}
-        kind={thread.threadType === 'trip' ? 'trip' : thread.threadType === 'circle' ? 'circle' : 'person'}
-        size={36}
-        selected={selected}
-      />
-      <View style={{ flex: 1 }}>
-        <Text style={[s.threadName, selected && s.threadNameSelected]} numberOfLines={1}>
-          {displayName}
-        </Text>
-        <Text style={s.threadSub} numberOfLines={1}>
-          {kind}
-        </Text>
-      </View>
-      {selected && (
-        <View style={s.checkBadge}>
-          <Text style={s.checkText}>✓</Text>
-        </View>
-      )}
-    </Pressable>
-  );
-}
-
-function UserResultRow({
-  user,
-  onPress,
-}: {
-  user: TravelerSearchResult;
-  onPress: () => void;
-}) {
-  const handle = handleUnderName(user); // beside a shown name only
-  const displayName = primaryIdentityText(user, 'Unknown');
-
-  return (
-    <Pressable accessibilityRole="button" style={s.threadRow} onPress={onPress}>
-      <Avatar uri={user.avatarUrl} name={displayName} kind="person" size={36} />
-      <View style={{ flex: 1 }}>
-        <Text style={s.threadName} numberOfLines={1}>{displayName}</Text>
-        {handle ? <Text style={s.threadSub} numberOfLines={1}>{handle}</Text> : null}
-      </View>
-      <View style={s.startChatBadge}>
-        <Text style={s.startChatText}>Send</Text>
-      </View>
-    </Pressable>
-  );
-}
-
-function ShareOption({
-  iconBg,
-  icon,
-  label,
-  sub,
-  onPress,
-}: {
-  iconBg: string;
-  icon: React.ReactNode;
-  label: string;
-  sub: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable accessibilityRole="button" style={s.option} onPress={onPress}>
-      <View style={[s.iconWrap, { backgroundColor: iconBg }]}>{icon}</View>
-      <View style={s.optionText}>
-        <Text style={s.optionLabel}>{label}</Text>
-        <Text style={s.optionSub}>{sub}</Text>
-      </View>
-    </Pressable>
-  );
-}
-
 const s = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingBottom: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  title: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: color.ink,
-  },
-  backText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: color.signalStrong,
-  },
-  scrollContent: {
-    gap: 0,
-  },
-  option: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-  },
-  iconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  optionText: {
-    flex: 1,
-    gap: 2,
-  },
-  optionLabel: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: color.ink,
-  },
-  optionSub: {
-    fontSize: 12,
-    color: color.mute,
-  },
-  cancel: {
-    marginHorizontal: space.lg,
-    marginTop: space.sm,
-    paddingVertical: space.md,
-    borderRadius: radius.md,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-  },
-  cancelText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: color.ink,
-  },
-
-  // Picker
-  captionInput: {
-    marginHorizontal: space.lg,
-    marginTop: space.md,
-    backgroundColor: color.paper,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.md,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: color.ink,
-    minHeight: 42,
-    maxHeight: 80,
-  },
-  chooseLabel: {
-    fontSize: 10,
-    fontFamily: 'Courier',
-    color: color.mute,
-    letterSpacing: 0.5,
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    paddingBottom: space.sm,
-  },
-  newThreadRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    marginHorizontal: space.lg,
-    paddingHorizontal: space.md,
-    paddingVertical: 12,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.signal + '40',
-    backgroundColor: color.signal + '07',
-    marginBottom: space.sm,
-  },
-  newThreadIcon: {
-    width: avatar.s36, height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    backgroundColor: color.signal + '15',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  newThreadLabel: { fontSize: 14, fontWeight: '700', color: color.signalStrong },
-  newThreadSub: { fontSize: 11, color: color.mute, marginTop: 1 },
-
-  loadingRow: { alignItems: 'center', justifyContent: 'center', paddingVertical: space.xl, gap: space.sm },
-  emptyLabel: { fontSize: 13, color: color.mute, textAlign: 'center' },
-
-  list: {
-    maxHeight: 240,
-    marginHorizontal: space.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    marginBottom: space.md,
-  },
-  threadRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md, paddingVertical: 12 },
-  threadRowSelected: { backgroundColor: color.signal + '0A' },
-  threadName: { fontSize: 14, fontWeight: '700', color: color.ink },
-  threadNameSelected: { color: color.signalStrong },
-  threadSub: { fontSize: 11, color: color.mute, marginTop: 1 },
-  checkBadge: { width: icon.s20, height: icon.s20, borderRadius: icon.s20 / 2, backgroundColor: color.signalStrong, alignItems: 'center', justifyContent: 'center' },
-  checkText: { fontSize: 12, color: color.onInk, fontWeight: '700' },
-
-  sendBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    marginTop: space.sm,
-    backgroundColor: color.signalStrong,
-    borderRadius: radius.md,
-    paddingVertical: 14,
-  },
-  sendBtnDisabled: { opacity: 0.45 },
-  sendLabel: { fontSize: 15, fontWeight: '700', color: color.onInk },
-
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    backgroundColor: color.paper,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.md,
-    paddingVertical: 8,
-    marginHorizontal: space.lg,
-    marginBottom: space.sm,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    color: color.ink,
-    padding: 0,
-  },
-  peopleDividerRow: {
-    paddingHorizontal: space.md,
-    paddingVertical: 6,
-    backgroundColor: color.paper,
-  },
-  peopleDividerText: {
-    fontSize: 10,
-    fontFamily: 'Courier',
-    fontWeight: '700',
-    color: color.mute,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase' as const,
-  },
-
-  startChatBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    backgroundColor: color.signal + '15',
-    borderWidth: 1,
-    borderColor: color.signal + '40',
-  },
-  startChatText: { fontSize: 12, fontWeight: '700', color: color.signalStrong },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  postcard: { paddingHorizontal: SHEET_PAD, paddingBottom: space.sm },
+  mark: { width: 28, alignItems: 'center' },
+  unavailable: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.2, color: brand.ink, paddingHorizontal: SHEET_PAD, paddingVertical: space.md },
+  nobody: { fontSize: 16, lineHeight: 22, letterSpacing: -0.2, color: brand.secondary, paddingHorizontal: SHEET_PAD, paddingBottom: space.lg },
 });
 
 const UNAVAILABLE = { title: 'Sharing unavailable', message: 'This post could not be shared. Check your connection or reopen the post.' };

@@ -231,7 +231,7 @@ describe('CompassFeedbackMenu in a pick — target and dismissal', () => {
       body: expect.objectContaining({ action: 'show_more', recommendationId: GEM.recommendationToken, servedItemId: GEM.id }),
     }));
     await act(async () => { jest.advanceTimersByTime(1500); });
-    expect(announce).toHaveBeenLastCalledWith('Got it — showing more like this', { queue: true });
+    expect(announce).toHaveBeenLastCalledWith('Got it. Showing more like this', { queue: true });
     expect(analytics).toHaveBeenCalledTimes(1);
     expect(analytics).toHaveBeenCalledWith(expect.objectContaining({ event_name: 'compass_feedback_submitted' }), expect.anything());
     expect(push).not.toHaveBeenCalled();
@@ -328,7 +328,7 @@ describe.each(['ios', 'android'] as const)('screen reader focus after a Compass 
     expect(focused()).toEqual(['More options']);
     expect(announce).not.toHaveBeenCalled();
     await act(async () => { jest.advanceTimersByTime(1500); });
-    expect(announce).toHaveBeenCalledWith('Got it — showing more like this', { queue: true });
+    expect(announce).toHaveBeenCalledWith('Got it. Showing more like this', { queue: true });
   });
 
   it('returns from Why to the control that opened it', async () => {

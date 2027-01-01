@@ -1,23 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FlatList, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FlatList, Text } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin.ts';
 import { useSession } from '../../src/context/SessionContext.tsx';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch.ts';
-import { AdminButton, AdminEmpty, AdminError, AdminHeader, AdminLoading, adminStyles as a } from '../../src/components/admin/AdminConsoleParts.tsx';
-import { decidePendingTrailReview, getPendingTrailReviews, type PendingTrailReview, type TrailReviewCursor } from '../../src/services/trailReviewsAdmin.ts'; import { staffErrorCopy } from '../../src/lib/errorCopy.ts';
+import { Check, RefreshCw, X } from 'lucide-react-native';
+import { ConsolePage } from '../../src/components/admin/AdminConsoleParts.tsx';
+import {
+  AdminActions, AdminButton, AdminEmpty, AdminError, AdminFacts, AdminField, AdminLoading, AdminNotice, AdminPanel, AdminRecord, StatusWord, adminLook,
+} from '../../src/components/admin/AdminKit.tsx';
+import { decidePendingTrailReview, getPendingTrailReviews, type PendingTrailReview, type TrailReviewCursor } from '../../src/services/trailReviewsAdmin.ts'; import { staffErrorCopy } from '../../src/lib/errorCopy.ts'; import { dayOnly } from '../../src/lib/dateTime/dayTime.ts';
 
 export default function TrailReviewsScreen() {
   const pending = useRequireAdmin();
   const { isAuthed, role } = useSession();
   const epoch = useInputAccountEpoch();
   const focused = useIsFocused();
-  const insets = useSafeAreaInsets();
-  return <View style={[a.screen, { paddingTop: insets.top }]}>
-    <AdminHeader title="Trail review" subtitle="Review new Trails before they appear in Discovery" />
+  return <ConsolePage title="Trail review" subtitle="Review new Trails before they appear in Discovery">
     {pending ? <AdminLoading /> : isAuthed && role === 'admin' && focused ? <ReviewQueue key={epoch} /> : null}
-  </View>;
+  </ConsolePage>;
 }
 
 function ReviewQueue() {
@@ -77,33 +78,32 @@ function ReviewQueue() {
     } finally { if (alive.current) { busy.current = false; setSaving(false); } }
   }
 
-  return <FlatList ref={list} data={rows} keyExtractor={item => item.id} contentContainerStyle={a.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+  return <FlatList ref={list} data={rows} keyExtractor={item => item.id} contentContainerStyle={adminLook.list} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+    ListHeaderComponentStyle={{ gap: 12 }}
     ListHeaderComponent={<>
-      <AdminButton label="Refresh queue" disabled={saving || loading} onPress={() => { setSelected(null); setReason(''); void load(); }} />
-      {notice ? <Text style={a.notice} accessibilityLiveRegion="polite">{notice}</Text> : null}
+      <AdminActions><AdminButton label="Refresh queue" icon={RefreshCw} disabled={saving || loading} onPress={() => { setSelected(null); setReason(''); void load(); }} /></AdminActions>
+      {notice ? <AdminNotice tone="good" polite>{notice}</AdminNotice> : null}
       {error ? <AdminError message={error} onRetry={() => { if (!busy.current) { setSelected(null); void load(); } }} /> : null}
-      {selected ? <View style={a.card} testID="trail-review-confirmation">
-        <Text style={a.cardTitle}>{selected.decision === 'approve' ? 'Approve' : 'Reject'} “{selected.trail.title}”?</Text>
-        <Text style={a.meta}>{selected.decision === 'approve' ? 'This Trail will become eligible to appear in Discovery.' : 'The Trail stays private to its creator. Explain what needs to change.'}</Text>
-        <TextInput accessibilityLabel={selected.decision === 'reject' ? 'Rejection reason' : 'Review note (optional)'}
+      {selected ? <AdminPanel testID="trail-review-confirmation">
+        <Text style={adminLook.title}>{selected.decision === 'approve' ? 'Approve' : 'Reject'} “{selected.trail.title}”?</Text>
+        <Text style={adminLook.body}>{selected.decision === 'approve' ? 'This Trail will become eligible to appear in Discovery.' : 'The Trail stays private to its creator. Explain what needs to change.'}</Text>
+        <AdminField label={selected.decision === 'reject' ? 'Rejection reason' : 'Review note (optional)'}
           placeholder={selected.decision === 'reject' ? 'Reason for rejection' : 'Review note (optional)'} value={reason} onChangeText={setReason}
-          multiline maxLength={500} editable={!saving} style={a.input} />
-        <View style={a.row}>
-          <AdminButton label={saving ? 'Saving decision…' : 'Confirm decision'} onPress={() => { void confirm(); }} disabled={saving || (selected.decision === 'reject' && !reason.trim())} tone="primary" />
+          multiline maxLength={500} editable={!saving} />
+        <AdminActions>
+          <AdminButton label={saving ? 'Saving decision…' : 'Confirm decision'} busy={saving} onPress={() => { void confirm(); }} disabled={saving || (selected.decision === 'reject' && !reason.trim())} tone={selected.decision === 'reject' ? 'destroy' : 'primary'} />
           <AdminButton label="Cancel" onPress={() => { setSelected(null); setReason(''); }} disabled={saving} />
-        </View>
-      </View> : null}
+        </AdminActions>
+      </AdminPanel> : null}
     </>}
-    ListEmptyComponent={loading ? null : error ? null : <AdminEmpty message="No pending Trails in this page." />}
-    ListFooterComponent={loading ? <AdminLoading /> : next ? <AdminButton label="Load more Trails" disabled={saving} onPress={() => { void load(next); }} /> : null}
-    renderItem={({ item }) => <View style={a.card}>
-      <Text style={a.cardTitle}>{item.title}</Text>
-      {item.description ? <Text style={a.meta}>{item.description}</Text> : null}
-      <Text style={a.meta}>{item.destination ?? 'No destination'} · {new Date(item.createdAt).toLocaleDateString()}</Text>
-      <Text style={a.meta}>Status: {item.lifecycle}</Text>
-      <View style={a.row}>
-        <AdminButton label={`Approve ${item.title}`} disabled={saving} onPress={() => select(item, 'approve')} tone="primary" />
-        <AdminButton label={`Reject ${item.title}`} disabled={saving} onPress={() => select(item, 'reject')} tone="danger" />
-      </View>
-    </View>} />;
+    ListEmptyComponent={loading ? null : error ? null : <AdminEmpty inList message="No pending Trails in this page." />}
+    ListFooterComponent={loading ? <AdminLoading /> : next ? <AdminActions><AdminButton label="Load more Trails" disabled={saving} onPress={() => { void load(next); }} /></AdminActions> : null}
+    renderItem={({ item }) => <AdminRecord title={item.title} status={<StatusWord state={item.lifecycle} />}
+      side={<AdminFacts facts={[['Destination', item.destination ?? 'No destination'], ['Sent in', dayOnly(item.createdAt)]]} />}
+      decision={<AdminActions>
+        <AdminButton label="Approve" accessibilityLabel={`Approve ${item.title}`} icon={Check} disabled={saving} onPress={() => select(item, 'approve')} tone="primary" />
+        <AdminButton label="Reject" accessibilityLabel={`Reject ${item.title}`} icon={X} disabled={saving} onPress={() => select(item, 'reject')} tone="danger" />
+      </AdminActions>}>
+      {item.description ? <Text style={adminLook.body}>{item.description}</Text> : null}
+    </AdminRecord>} />;
 }

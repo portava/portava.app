@@ -101,5 +101,5 @@ const styles = StyleSheet.create({
 
   backdrop: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden', backgroundColor: color.deep },
   mrz: { position: 'absolute', bottom: 4, left: 0, right: 0, paddingHorizontal: space.md },
-  mrzText: { fontFamily: 'Courier', fontSize: 9, color: color.onInk, opacity: 0.3, letterSpacing: 1 },
+  mrzText: { fontVariant: ['tabular-nums'], fontSize: 9, color: color.onInk, opacity: 0.3, letterSpacing: 1 },
 });

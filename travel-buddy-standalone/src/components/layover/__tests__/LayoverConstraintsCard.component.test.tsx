@@ -130,7 +130,7 @@ describe('LayoverConstraintsCard — the read', () => {
     await mount();
     await waitFor(() => expect(screen.getByTestId('layover-constraints-card')).toBeTruthy());
     expect(String(fetchSpy.mock.calls[0][0])).toMatch(/\/api\/airport\/sessions\/sess-1\/constraints$/);
-    expect(screen.getByTestId('layover-constraints-baggage-current').props.children.join('')).toMatch(/Checked through/);
+    expect(screen.getByTestId('layover-constraints-baggage-current')).toHaveTextContent(/Checked through/);
     // verdict `yes`, gate open, LANDSIDE_AVAILABLE: the one combination that is green.
     expect(screen.getByTestId('layover-badge-open').props.children).toBe('You can go out');
     expect(screen.queryByTestId('layover-constraints-question')).toBeNull();
@@ -229,7 +229,7 @@ describe('LayoverConstraintsCard — what the server decided', () => {
     await mount();
     await waitFor(() => expect(screen.getByTestId('layover-constraints-card')).toBeTruthy());
     expect(screen.queryByTestId('layover-constraints-question')).toBeNull();
-    expect(screen.getByTestId('layover-constraints-baggage-current').props.children.join('')).toMatch(/Not sure/);
+    expect(screen.getByTestId('layover-constraints-baggage-current')).toHaveTextContent(/Not sure/);
   });
 
   it('8. closures are listed in the server\'s order; a field the server cannot keep is not offered', async () => {
@@ -295,7 +295,7 @@ describe('LayoverConstraintsCard — declaring', () => {
     expect(screen.getByTestId('layover-constraints-save-error').props.children)
       .toBe('Your bag and connection details could not be saved. Please try again.');
     // Still the answer the server last certified — not the option that was pressed.
-    expect(screen.getByTestId('layover-constraints-baggage-current').props.children.join('')).toMatch(/Checked through/);
+    expect(screen.getByTestId('layover-constraints-baggage-current')).toHaveTextContent(/Checked through/);
     expect(screen.getByTestId('layover-constraints-baggage-CHECKED_THROUGH').props.accessibilityState.selected).toBe(true);
     expect(screen.getByTestId('layover-constraints-baggage-COLLECT_RECHECK').props.accessibilityState.selected).toBe(false);
     expect(onChanged).not.toHaveBeenCalled();
@@ -397,7 +397,7 @@ describe('LayoverConstraintsCard — the badge follows the verdict', () => {
     })));
     const view = await mount({ refreshKey: 1 });
     await waitFor(() => expect(screen.getByTestId('layover-badge-caution')).toBeTruthy());
-    expect(screen.getByTestId('layover-badge-caution').props.children).toBe('Tight — stay close');
+    expect(screen.getByTestId('layover-badge-caution').props.children).toBe('Tight, stay close');
     expect(screen.getByTestId('layover-landside-caution-tight_window')).toBeTruthy();
 
     fetchSpy.mockResolvedValueOnce(jsonResponse(200, answer({

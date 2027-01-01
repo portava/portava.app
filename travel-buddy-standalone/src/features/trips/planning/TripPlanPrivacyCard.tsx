@@ -27,7 +27,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { Eye } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { brand, voice } from '../../../theme/brand.ts';
+import { Outcome, PanelLead, PlanButton, planCard } from './planKit.tsx';
 import { useLatestRead } from '../shared/latestRead.ts';
 import type { ApiRead } from '../shared/tripApi.ts';
 import { answerWithin } from '../../../lib/answerWithin.ts';
@@ -238,101 +239,96 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, foundInSear
   }, [view, tripId, currentUserId, setScope, readScopes, reload]);
 
   return (
-    <View style={s.wrap} testID="trip-plan-privacy-card">
-      <View style={s.row}>
-        <Eye size={14} color={color.deep} />
-        <View style={{ flex: 1 }}>
-          <Text style={s.title}>Who can see your plans</Text>
-          {foundInSearch ? (
-            <Text style={s.detail}>This trip is shown in Discover. Other travelers can find the names of plans marked &quot;Trip crew&quot; or &quot;Public&quot; in search.</Text>
-          ) : null}
-          {unconfirmed ? (
-            <Text accessibilityRole="alert" style={[s.detail, { color: color.signalStrong }]}>
-              {settling && !lastLost ? 'We could not confirm an earlier change.' : 'We could not confirm your change.'} {settling
-                ? `It may still take effect.${checkPlanned ? ' We are checking again.' : ''}`
-                : read?.state === 'ok'
-                ? 'The current settings are shown below.'
-                : 'Check who can see your plans before changing them again.'}
-            </Text>
-          ) : null}
-          {lastOvertaken && read?.state !== 'ok' ? (
-            <Text accessibilityRole="alert" style={s.detail} testID="plan-privacy-not-saved">
-              Your change was not saved, because the plan was changed after you last saw it.
-            </Text>
-          ) : null}
-          {read === undefined ? (
-            <ActivityIndicator accessible size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="plan-privacy-reading" accessibilityLabel="Reading your plans" />
-          ) : read.state !== 'ok' ? (
-            <View testID="plan-privacy-read-failed">
-              <Text style={[s.detail, { color: color.signalStrong }]}>
-                Couldn&apos;t read this trip&apos;s plan — {read.state === 'off' ? 'not signed in' : errorCopy(read.detail, 'the server gave no usable answer')}
-              </Text>
-              <Pressable onPress={() => { setRead(undefined); void reload(); }} style={s.button} testID="plan-privacy-reread" accessibilityRole="button" accessibilityLabel="Read your plans again">
-                <Text style={s.buttonText}>Try again</Text>
-              </Pressable>
-            </View>
-          ) : read.data.length === 0 ? (
-            <Text style={s.detail} testID="plan-privacy-empty">You haven&apos;t added any plans to this trip.</Text>
-          ) : read.data.map((item) => {
-            const change = changes[item.id];
-            const res = change && change.result !== 'pending' ? change.result : null;
-            const pending = change?.result === 'pending';
-            const known = isSettling(item) ? null : item.scope;
-            // An earlier choice may have been stored after the one that was saved.
-            const kept = res?.state === 'saved' && !isSettling(item)
-              && (item.scope === res.scope || (res.scope === null && item.scope === change.scope));
-            return (
-              <View key={item.id} style={s.item} testID={`plan-privacy-${item.id}`}>
-                <Text style={s.itemTitle} numberOfLines={1}>{item.title || 'Untitled plan'}</Text>
-                <Text style={s.detail} testID={`plan-privacy-scope-${item.id}`}>
-                  Seen by: {known ? PRIVACY_SCOPE_LABEL[known] : 'not known'}
-                </Text>
-                <View style={s.buttons}>
-                  {OFFERED_PRIVACY_SCOPES.map((scope) => {
-                    const on = known === scope;
-                    return (
-                      <Pressable
-                        key={scope}
-                        disabled={pending}
-                        onPress={() => void choose(item, scope)}
-                        style={[s.button, on && s.buttonOn, pending && { opacity: 0.5 }]}
-                        testID={`plan-privacy-set-${item.id}-${scope}`}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${item.title || 'Untitled plan'}: ${PRIVACY_SCOPE_LABEL[scope]}`}
-                        accessibilityState={{ selected: on, disabled: pending }}
-                      >
-                        <Text style={[s.buttonText, on && s.buttonTextOn]}>{PRIVACY_SCOPE_LABEL[scope]}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                {pending ? <ActivityIndicator accessible size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID={`plan-privacy-saving-${item.id}`} accessibilityLabel="Saving" /> : null}
-                {kept ? (
-                  <Text style={[s.detail, { color: color.success }]} testID={`plan-privacy-saved-${item.id}`}>Saved</Text>
-                ) : res?.state === 'saved' && known ? (
-                  <Text accessibilityRole="alert" style={s.detail} testID={`plan-privacy-replaced-${item.id}`}>Changed again after your choice</Text>
-                ) : res?.state === 'refused' ? (
-                  <Text style={[s.detail, { color: color.signalStrong }]} testID={`plan-privacy-refused-${item.id}`}>Not changed — {res.detail}</Text>
-                ) : null}
-              </View>
-            );
-          })}
+    <View style={planCard.panel} testID="trip-plan-privacy-card">
+      <PanelLead icon={Eye} title="Who can see your plans" />
+      {foundInSearch ? (
+        <Text style={s.detail}>This trip is shown in Discover. Other travelers can find the names of plans marked &quot;Trip crew&quot; or &quot;Public&quot; in search.</Text>
+      ) : null}
+      {unconfirmed ? (
+        <Outcome alert>
+          {settling && !lastLost ? 'We could not confirm an earlier change.' : 'We could not confirm your change.'} {settling
+            ? `It may still take effect.${checkPlanned ? ' We are checking again.' : ''}`
+            : read?.state === 'ok'
+            ? 'The current settings are shown below.'
+            : 'Check who can see your plans before changing them again.'}
+        </Outcome>
+      ) : null}
+      {lastOvertaken && read?.state !== 'ok' ? (
+        <Text accessibilityRole="alert" style={s.detail} testID="plan-privacy-not-saved">
+          Your change was not saved, because the plan was changed after you last saw it.
+        </Text>
+      ) : null}
+      {read === undefined ? (
+        <ActivityIndicator accessible size="small" color={brand.ink} style={s.busy} testID="plan-privacy-reading" accessibilityLabel="Reading your plans" />
+      ) : read.state !== 'ok' ? (
+        <View testID="plan-privacy-read-failed">
+          <Outcome>
+            Couldn&apos;t read this trip&apos;s plan: {read.state === 'off' ? 'not signed in' : errorCopy(read.detail, 'the server gave no usable answer')}
+          </Outcome>
+          <PlanButton label="Try again" onPress={() => { setRead(undefined); void reload(); }} testID="plan-privacy-reread" accessibilityLabel="Read your plans again" style={s.again} />
         </View>
-      </View>
+      ) : read.data.length === 0 ? (
+        <Text style={s.detail} testID="plan-privacy-empty">You haven&apos;t added any plans to this trip.</Text>
+      ) : read.data.map((item) => {
+        const change = changes[item.id];
+        const res = change && change.result !== 'pending' ? change.result : null;
+        const pending = change?.result === 'pending';
+        const known = isSettling(item) ? null : item.scope;
+        // An earlier choice may have been stored after the one that was saved.
+        const kept = res?.state === 'saved' && !isSettling(item)
+          && (item.scope === res.scope || (res.scope === null && item.scope === change.scope));
+        return (
+          <View key={item.id} style={s.item} testID={`plan-privacy-${item.id}`}>
+            <Text style={s.itemTitle} numberOfLines={1}>{item.title || 'Untitled plan'}</Text>
+            <Text style={s.detail} testID={`plan-privacy-scope-${item.id}`}>
+              Seen by: {known ? PRIVACY_SCOPE_LABEL[known] : 'not known'}
+            </Text>
+            <View style={s.scopes}>
+              {OFFERED_PRIVACY_SCOPES.map((scope) => {
+                const on = known === scope;
+                return (
+                  <Pressable
+                    key={scope}
+                    disabled={pending}
+                    onPress={() => void choose(item, scope)}
+                    style={({ pressed }) => [s.scope, on && s.scopeOn, pending && s.off, pressed && s.pressed]}
+                    testID={`plan-privacy-set-${item.id}-${scope}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${item.title || 'Untitled plan'}: ${PRIVACY_SCOPE_LABEL[scope]}`}
+                    accessibilityState={{ selected: on, disabled: pending }} aria-pressed={on}
+                  >
+                    <Text style={[s.scopeText, on && s.scopeTextOn]}>{PRIVACY_SCOPE_LABEL[scope]}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {pending ? <ActivityIndicator accessible size="small" color={brand.ink} style={s.busy} testID={`plan-privacy-saving-${item.id}`} accessibilityLabel="Saving" /> : null}
+            {kept ? (
+              <Outcome kept testID={`plan-privacy-saved-${item.id}`}>Saved</Outcome>
+            ) : res?.state === 'saved' && known ? (
+              <Text accessibilityRole="alert" style={s.detail} testID={`plan-privacy-replaced-${item.id}`}>Changed again after your choice</Text>
+            ) : res?.state === 'refused' ? (
+              <Outcome alert testID={`plan-privacy-refused-${item.id}`}>Not changed: {res.detail}</Outcome>
+            ) : null}
+          </View>
+        );
+      })}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden', paddingVertical: space.xs },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  item: { marginTop: space.sm },
-  itemTitle: { ...t.small, color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: space.xs },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs },
-  button: { alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
-  buttonOn: { backgroundColor: color.deep, borderColor: color.deep },
-  buttonText: { ...t.small, color: color.ink },
-  buttonTextOn: { color: '#fff' },
+  item: { marginTop: 22 },
+  itemTitle: planCard.title,
+  detail: { ...planCard.detail, marginTop: 8 },
+  // One track with as many places as there are answers. Large print breaks it into lines.
+  scopes: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 12, borderRadius: 26, padding: 4, backgroundColor: brand.paper },
+  scope: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44, borderRadius: 22, paddingHorizontal: 8, paddingVertical: 10 },
+  scopeOn: { backgroundColor: brand.ink },
+  scopeText: { ...voice.button, fontSize: 15, color: brand.ink },
+  scopeTextOn: { color: brand.paper },
+  off: { opacity: 0.5 },
+  pressed: { opacity: 0.7 },
+  busy: { alignSelf: 'flex-start', marginTop: 14 },
+  again: { marginTop: 12 },
 });

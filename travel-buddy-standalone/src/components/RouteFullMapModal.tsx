@@ -3,8 +3,8 @@
  * Uses MapLibre (replaces react-native-maps).
  * Metro picks RouteFullMapModal.web.tsx instead when bundling for web.
  */
-import React, { useState } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native'; import { Modal } from './ui/Modal.tsx';
+import React, { useContext, useState } from 'react';
+import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native'; import { Modal } from './ui/Modal.tsx';
 // Safe-require pattern: a static import triggers TurboModuleRegistry at module
 // evaluation time, which crashes route registration ("Tried to register two
 // views with the same name MLRNCamera") on dev builds. See
@@ -14,7 +14,9 @@ const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
 const { Map, Camera, GeoJSONSource, Layer } = _ml as typeof import('@maplibre/maplibre-react-native');
 import { Minimize2 } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar, icon } from '../theme/tokens.ts';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import { brand, corner } from '../theme/brand.ts';
+import { RouteStopMark } from './RouteStopMark.tsx';
 import type { RouteStop, RouteLeg } from '../services/routePlan.ts';
 import { SpokenMarker } from './map/SpokenMarker.tsx';
 import { routeStopPin } from './map/pinName.ts';
@@ -68,6 +70,7 @@ export function RouteFullMapModal({
   userLng,
 }: RouteFullMapModalProps) {
   void _legs;
+  const insets = useContext(SafeAreaInsetsContext) ?? { top: 0, bottom: 0 };
   const [mapStyle, setMapStyle] = useState(MAP_STYLE);
 
   const viewport = computeViewport(stops);
@@ -98,7 +101,7 @@ export function RouteFullMapModal({
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: '#000' }}>
+      <View style={{ flex: 1, backgroundColor: brand.ink }}>
         {viewport ? (
           <Map
             style={{ flex: 1 }}
@@ -120,8 +123,8 @@ export function RouteFullMapModal({
                   id="fm-route-line-layer"
                   type="line"
                   paint={{
-                    'line-color': color.deep,
-                    'line-width': 3,
+                    'line-color': brand.ink,
+                    'line-width': 4,
                     'line-dasharray': [8, 4],
                   }}
                 />
@@ -131,9 +134,6 @@ export function RouteFullMapModal({
             {stops.map((stop, idx) => {
               const loc = stop.structuredLocation;
               if (loc?.lat == null || loc?.lng == null) return null;
-              const isNext    = stop.id === nextStopId;
-              const isDone    = stop.checkpointStatus === 'arrived';
-              const isSkipped = stop.checkpointStatus === 'skipped';
               const { name, value } = routeStopPin(stop, idx, nextStopId);
               return (
                 <SpokenMarker
@@ -142,13 +142,8 @@ export function RouteFullMapModal({
                   value={value}
                   lngLat={[loc.lng, loc.lat]}
                 >
-                  <View accessible accessibilityLabel={name} accessibilityValue={spokenValue(value)} style={[
-                    fm.pin,
-                    isDone    && fm.pinDone,
-                    isSkipped && fm.pinSkipped,
-                    isNext    && fm.pinNext,
-                  ]}>
-                    <Text style={fm.pinLabel}>{idx + 1}</Text>
+                  <View accessible accessibilityLabel={name} accessibilityValue={spokenValue(value)}>
+                    <RouteStopMark number={idx + 1} status={stop.checkpointStatus} next={stop.id === nextStopId} size="map" onMap />
                   </View>
                 </SpokenMarker>
               );
@@ -161,9 +156,9 @@ export function RouteFullMapModal({
                   type="circle"
                   paint={{
                     'circle-radius': 10,
-                    'circle-color': color.deep + 'CC',
-                    'circle-stroke-color': color.deep,
-                    'circle-stroke-width': 2,
+                    'circle-color': brand.orange,
+                    'circle-stroke-color': brand.paper,
+                    'circle-stroke-width': 3,
                   }}
                 />
               </GeoJSONSource>
@@ -171,29 +166,23 @@ export function RouteFullMapModal({
           </Map>
         ) : (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ color: '#fff' }}>No location data</Text>
+            <Text style={fm.none}>No location data</Text>
           </View>
         )}
 
-        <Pressable accessibilityRole="button" style={fm.closeBtn} onPress={onClose} hitSlop={12}>
-          <Minimize2 size={18} color={color.ink} />
+        <Pressable accessibilityRole="button" style={({ pressed }) => [fm.closeBtn, { top: Math.max(insets.top, 12) + 8 }, pressed && fm.pressed]} onPress={onClose} hitSlop={12}>
+          <Minimize2 size={20} strokeWidth={2.3} color={brand.ink} />
           <Text style={fm.closeBtnText}>Close map</Text>
         </Pressable>
 
-        <View style={fm.legend}>
+        <ScrollView style={[fm.legend, { bottom: insets.bottom + 28 }]} contentContainerStyle={fm.legendIn} showsVerticalScrollIndicator={false}>
           {stops.map((s, idx) => (
             <View key={s.id} style={fm.legendRow}>
-              <View style={[
-                fm.legendDot,
-                s.checkpointStatus === 'arrived' && fm.legendDotDone,
-                s.id === nextStopId && fm.legendDotNext,
-              ]}>
-                <Text style={fm.legendDotLabel}>{idx + 1}</Text>
-              </View>
-              <Text style={fm.legendTitle} numberOfLines={1}>{s.title}</Text>
+              <RouteStopMark number={idx + 1} status={s.checkpointStatus} next={s.id === nextStopId} />
+              <Text style={fm.legendTitle} numberOfLines={2}>{s.title}</Text>
             </View>
           ))}
-        </View>
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -202,36 +191,15 @@ export function RouteFullMapModal({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const fm = StyleSheet.create({
-  pin: {
-    width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2,
-    backgroundColor: '#E76F51', alignItems: 'center', justifyContent: 'center',
-    borderWidth: 2, borderColor: '#fff',
-    shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 3, shadowOffset: { width: 0, height: 1 },
-    elevation: 4,
-  },
-  pinDone:    { backgroundColor: '#999', borderColor: '#ddd' },
-  pinSkipped: { backgroundColor: '#ccc', borderColor: '#eee' },
-  pinNext:    { backgroundColor: color.deep, borderColor: '#fff', shadowColor: color.deep, shadowOpacity: 0.5, shadowRadius: 6, elevation: 6 },
-  pinLabel:   { color: '#fff', fontSize: 12, fontWeight: '700' },
+  none: { fontSize: 19, lineHeight: 26, fontWeight: '700', letterSpacing: -0.35, color: brand.paper },
   closeBtn: {
-    position: 'absolute', top: 54, right: 16,
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: 'rgba(255,255,255,0.95)', borderRadius: radius.md,
-    paddingHorizontal: 14, paddingVertical: 8,
-    shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, elevation: 4,
+    position: 'absolute', right: 16, flexDirection: 'row', alignItems: 'center', gap: 8,
+    minHeight: 48, borderRadius: 24, paddingHorizontal: 20, backgroundColor: brand.paper,
   },
-  closeBtnText: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  legend: {
-    position: 'absolute', bottom: 40, left: 16,
-    backgroundColor: 'rgba(255,255,255,0.95)', borderRadius: radius.md,
-    paddingVertical: space.sm, paddingHorizontal: space.md,
-    maxHeight: 200,
-    shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, elevation: 4,
-  },
-  legendRow:      { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 3 },
-  legendDot:      { width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2, backgroundColor: '#E76F51', alignItems: 'center', justifyContent: 'center' },
-  legendDotDone:  { backgroundColor: '#999' },
-  legendDotNext:  { backgroundColor: color.deep },
-  legendDotLabel: { color: '#fff', fontSize: 10, fontWeight: '700' },
-  legendTitle:    { ...t.small, color: color.ink, fontSize: 12, maxWidth: 140 },
+  pressed: { opacity: 0.9, transform: [{ scale: 0.975 }] },
+  closeBtnText: { fontSize: 16, lineHeight: 21, fontWeight: '800', letterSpacing: -0.3, color: brand.ink },
+  legend: { position: 'absolute', left: 12, right: 12, maxHeight: 224, borderRadius: corner.card, backgroundColor: brand.paper },
+  legendIn: { paddingHorizontal: 18, paddingVertical: 10 },
+  legendRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 46 },
+  legendTitle: { flex: 1, fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
 });

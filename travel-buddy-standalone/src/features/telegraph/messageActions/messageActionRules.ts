@@ -43,13 +43,29 @@ export function editErrorCopy(code: string | undefined, message: string | undefi
     case 'e2ee_thread': return 'Messages in an end-to-end encrypted conversation cannot be edited.';
     case 'forbidden': return 'You can no longer edit this message.';
     case 'not_found': return 'This message is no longer available.';
-    case 'degraded_unavailable': return 'We could not verify this conversation right now. Your message is unchanged — please try again.';
+    case 'degraded_unavailable': return 'We could not verify this conversation right now. Your message is unchanged. Please try again.';
     case 'network_unreachable': return 'You appear to be offline. Your message is unchanged.';
     // Without a message the edit had already left the phone (services/messaging.ts), so it may have been saved.
     case 'sign_in_unchecked': return message ? 'We could not check your sign-in, so your edit was not saved. Your message is unchanged. Try again.'
       : 'We could not confirm your edit. Check the message before you try again.';
     default: return errorCopy(message, 'Your edit was not saved. The message is unchanged.', 'We could not confirm your edit. Check the message before you try again.');
   }
+}
+
+/** One's own picture or card can be answered, kept and taken back once the server has it. Until then there is nothing to act on: it has its own cancel and retry. */
+export function isOnItsWay(msg: Pick<Message, 'uploadState' | 'deliveryStatus'>): boolean {
+  return !!msg.uploadState || msg.deliveryStatus === 'sending' || msg.deliveryStatus === 'failed';
+}
+
+/** What the menu and a reply call a picture or a video: it has no words of its own. */
+export function pictureWord(msg: Partial<Pick<Message, 'msgType' | 'mediaType' | 'body' | 'displayBody' | 'deleted'>> | null | undefined): string | null {
+  if (!msg || msg.deleted || msg.msgType !== 'media' || (msg.displayBody ?? msg.body)) return null;
+  return msg.mediaType === 'video' ? 'Video' : 'Photo';
+}
+
+/** The server quotes the words of the message that was answered, and a picture has none. It is named while it is among the messages read. */
+export function quotedPicture(msg: Pick<Message, 'replyToId' | 'replyToBody'>, read: readonly Message[]): string | null {
+  return msg.replyToId && !msg.replyToBody ? pictureWord(read.find((one) => one.id === msg.replyToId)) : null;
 }
 
 /**
@@ -64,7 +80,7 @@ export function editErrorCopy(code: string | undefined, message: string | undefi
  * that matters: nothing changed. An answer that does not confirm the block stands alone: then nobody knows.
  */
 export function blockFailedCopy(error: string | undefined): string {
-  const base = 'Nothing was changed — they can still message you. Please try again.';
+  const base = 'Nothing was changed: they can still message you. Please try again.';
   const said = errorCopy(error, '').replace(/\.$/, ''); return !said ? base : /not confirmed/i.test(said) ? `${said}.` : `${said}. ${base}`;
 }
 

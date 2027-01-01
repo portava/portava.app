@@ -2,19 +2,21 @@ import React, { useState } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet, Linking } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppHeader } from '../../src/components/ui/AppHeader';
+import { ChevronRight, ExternalLink } from 'lucide-react-native';
+import { SettingsHeader } from '../../src/components/settings/SettingsUI.tsx';
 import { VERIFICATION_KEPT, VERIFICATION_NEVER_STORED } from '../../src/lib/verificationDisclosure';
-import { color, space, type as t, radius, layout } from '../../src/theme/tokens';
+import { brand, corner, voice } from '../../src/theme/brand.ts';
+import { space, radius, layout } from '../../src/theme/tokens';
 import { publicOwnerLink } from '../../src/lib/publicOwnerLink';
 
 function Paragraph({ children }: { children: React.ReactNode }) {
   return <Text selectable style={styles.body}>{children}</Text>;
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, large, children }: { title: string; large?: boolean; children: React.ReactNode }) {
   return (
     <View style={styles.section}>
-      <Text accessibilityRole="header" selectable style={styles.heading}>{title}</Text>
+      <Text accessibilityRole="header" selectable style={large ? styles.headline : styles.heading}>{title}</Text>
       {children}
     </View>
   );
@@ -34,7 +36,7 @@ export default function PrivacyInformationScreen() {
   }
   function externalLink(label: string, url: string) {
     return <Pressable accessibilityRole="link" accessibilityLabel={label} style={styles.link}
-      onPress={() => { void openLink(url); }}><Text style={styles.linkText}>{label}</Text></Pressable>;
+      onPress={() => { void openLink(url); }}><Text style={styles.linkText}>{label}</Text><ExternalLink size={19} color={brand.secondary} strokeWidth={2.2} /></Pressable>;
   }
 
   function goBack() {
@@ -44,13 +46,13 @@ export default function PrivacyInformationScreen() {
 
   return (
     <View style={styles.root}>
-      <AppHeader variant="detail" title="Privacy information" onBack={goBack} />
+      <SettingsHeader title="Privacy information" onBack={goBack} backLabel="Back" />
       <ScrollView
         testID="privacy-information-content"
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space.xxxl }]}
       >
         <View style={styles.notice}>
-          <Section title={policy ? 'Published privacy policy' : 'About identity checks'}>
+          <Section large title={policy ? 'Published privacy policy' : 'About identity checks'}>
             {policy ? <>
               <Paragraph>Read the published privacy policy below. This screen also explains the documented identity-check flow.</Paragraph>
               {externalLink('Read privacy policy', policy)}
@@ -123,7 +125,7 @@ export default function PrivacyInformationScreen() {
             onPress={() => router.push('/profile/edit/privacy')}
             style={({ pressed }) => [styles.link, pressed && { opacity: layout.pressedOpacity }]}
           >
-            <Text style={styles.linkText}>Privacy settings</Text>
+            <Text style={styles.linkText}>Privacy settings</Text><ChevronRight size={20} color={brand.secondary} strokeWidth={2.2} />
           </Pressable>
           <Pressable
             accessibilityRole="link"
@@ -132,7 +134,7 @@ export default function PrivacyInformationScreen() {
             onPress={() => router.push('/profile/verification')}
             style={({ pressed }) => [styles.link, pressed && { opacity: layout.pressedOpacity }]}
           >
-            <Text style={styles.linkText}>Identity verification</Text>
+            <Text style={styles.linkText}>Identity verification</Text><ChevronRight size={20} color={brand.secondary} strokeWidth={2.2} />
           </Pressable>
         </Section>
       </ScrollView>
@@ -141,18 +143,16 @@ export default function PrivacyInformationScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  content: { padding: space.lg, gap: space.xl, width: '100%', maxWidth: 720, alignSelf: 'center' },
+  root: { flex: 1, backgroundColor: brand.paper },
+  content: { paddingHorizontal: space.xl, paddingTop: space.lg, gap: space.xxl, width: '100%', maxWidth: 720, alignSelf: 'center' },
   section: { gap: space.md },
-  notice: {
-    padding: space.lg, backgroundColor: color.paperRaised,
-    borderWidth: 1, borderColor: color.deep, borderRadius: radius.md,
-  },
-  heading: { ...t.heading, color: color.ink },
-  body: { ...t.body, color: color.ink },
+  notice: { padding: space.xl, backgroundColor: brand.soft, borderRadius: corner.card },
+  headline: { ...voice.section, color: brand.ink },
+  heading: { ...voice.card, color: brand.ink },
+  body: { fontSize: 16, lineHeight: 24, letterSpacing: -0.15, color: brand.ink },
   link: {
-    minHeight: 48, padding: space.lg, justifyContent: 'center',
-    backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
+    flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56, paddingHorizontal: space.xl, paddingVertical: space.md,
+    backgroundColor: brand.soft, borderRadius: radius.pill,
   },
-  linkText: { ...t.bodyStrong, color: color.deep },
+  linkText: { ...voice.button, flex: 1, color: brand.ink },
 });

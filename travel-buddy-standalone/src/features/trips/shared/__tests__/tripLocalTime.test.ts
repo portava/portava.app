@@ -91,7 +91,7 @@ describe('a field being typed', () => {
   it('every state that cannot be sent has words; the two that can have none', () => {
     assert.equal(typedTimeProblem({ kind: 'empty' }, 'UTC'), null);
     assert.equal(typedTimeProblem({ kind: 'ok', iso: 'x' }, 'UTC'), null);
-    assert.match(typedTimeProblem({ kind: 'skipped' }, 'Europe/Lisbon')!, /doesn't happen that day in Europe\/Lisbon — the clocks go forward/);
+    assert.match(typedTimeProblem({ kind: 'skipped' }, 'Europe/Lisbon')!, /doesn't happen that day in Europe\/Lisbon, because the clocks go forward/);
     assert.match(typedTimeProblem({ kind: 'twice', earlier: 'a', later: 'b' }, 'Europe/Lisbon')!, /happens twice .* Choose which one/);
     assert.match(typedTimeProblem({ kind: 'no_zone' }, null)!, /No time zone is known/);
   });

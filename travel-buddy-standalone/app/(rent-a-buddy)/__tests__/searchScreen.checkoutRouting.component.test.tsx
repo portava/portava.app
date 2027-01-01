@@ -1,12 +1,11 @@
 /**
  * search.tsx (RentABuddySearch) — results list checkout routing.
  *
- * Verifies that ProfileCard rendered in the results list receives an `onPress`
- * callback that navigates to `/(rent-a-buddy)/checkout` — not to request-buddy.
+ * Verifies that a person in the results list leads to
+ * `/(rent-a-buddy)/checkout` — not to request-buddy.
  *
- * Strategy: stub ProfileCard to capture the `onPress` prop, render the search
- * screen in results mode (via params), flush async search, then call the
- * captured callback and assert the destination.
+ * Strategy: render the search screen in results mode (via params), flush the
+ * async search, then press the row and assert the destination.
  *
  * Run with: pnpm --dir travel-buddy-standalone test -- --watchAll=false
  */
@@ -15,7 +14,7 @@ import React from 'react';
 import type { FlatListProps } from 'react-native';
 import type { BuddyProfile } from '../../../src/services/rentABuddy';
 import { searchBuddies } from '../../../src/services/rentABuddy';
-import { render, act, screen } from '@testing-library/react-native';
+import { render, act, screen, fireEvent } from '@testing-library/react-native';
 
 // ── expo-router ───────────────────────────────────────────────────────────────
 // NOTE: intentional stub — expo-router is mocked so we can assert on router.push.
@@ -58,31 +57,8 @@ jest.mock('../../../src/services/rentABuddy', () => ({
   }),
 }));
 
-// ── ProfileCard — prop-capture stub ───────────────────────────────────────────
-// NOTE: intentional stub — we capture onPress to verify the destination
-// without pressing through ProfileCard's internals.
-let capturedOnPress: (() => void) | undefined;
-jest.mock('../../../src/components/cards/ProfileCard', () => ({
-  ProfileCard: ({ id, onPress }: { id: string; onPress?: () => void }) => {
-    if (id === RESULT_BUDDY.id) capturedOnPress = onPress;
-    return null;
-  },
-}));
-
-// ── ProfileSkeleton ────────────────────────────────────────────────────────────
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/loading/ProfileSkeleton', () => ({
-  ProfileSkeleton: () => null,
-}));
-
-// ── EmptyState / ErrorState ────────────────────────────────────────────────────
-// NOTE: intentional stubs — not under test here.
-jest.mock('../../../src/components/ui/EmptyState', () => ({
-  EmptyState: () => null,
-}));
-jest.mock('../../../src/components/ui/ErrorState', () => ({
-  ErrorState: () => null,
-}));
+/** The whole row is one button, named by what it does and for whom. */
+const result = () => screen.getByRole('button', { name: 'Book Sophie' });
 
 // ── LocationContext ───────────────────────────────────────────────────────────
 // NOTE: intentional stub — RentABuddySearch reads resolvedLocation for a
@@ -122,18 +98,16 @@ import RentABuddySearch from '../search';
 
 beforeEach(() => {
   routerPush.mockClear();
-  capturedOnPress = undefined;
   // Start in results mode with a city pre-filled so doSearch fires on mount.
   mockParams = { city: 'Paris', category: 'culture' };
 });
 
 describe('search.tsx — results list onPress routing', () => {
-  it('ProfileCard in results receives onPress that navigates to checkout', async () => {
+  it('a person in the results navigates to checkout', async () => {
     await render(<RentABuddySearch />);
     await act(async () => {});
 
-    expect(capturedOnPress).toBeDefined();
-    capturedOnPress!();
+    await fireEvent.press(result());
 
     expect(routerPush).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -147,7 +121,7 @@ describe('search.tsx — results list onPress routing', () => {
     await render(<RentABuddySearch />);
     await act(async () => {});
 
-    capturedOnPress?.();
+    await fireEvent.press(result());
 
     const wentToRequestBuddy = routerPush.mock.calls.some(([arg]: [any]) =>
       typeof arg === 'object' && String(arg?.pathname ?? '').includes('request-buddy'),
@@ -176,7 +150,7 @@ it('opens the full results list for View all using the city from Pulse', async (
   await render(<RentABuddySearch />);
   await act(async () => {});
   expect(searchBuddies.mock.calls[0][0]).toEqual({ city: 'Paris', category: undefined, page: 1, perPage: 10 });
-  expect(capturedOnPress).toBeDefined();
+  expect(result()).toBeTruthy();
 });
 
 it('keeps offscreen image sources deferred and activates the visible rows after a fast jump', async () => {
@@ -205,4 +179,24 @@ it('every kind of Buddy can be reached: the filters above the results move sidew
   let list = screen.getByText('Custom Request').parent;
   while (list && !list.props.horizontal) list = list.parent;
   expect(list).toBeTruthy();
+});
+
+it('Match and the five questions open the radar of the city, and never with the position of the person', async () => {
+  // Tokyo is where the person is, so the search may be near them. The address of the radar only names the city.
+  mockParams = { city: 'Tokyo', mode: 'results' };
+  await render(<RentABuddySearch />);
+  await act(async () => {});
+  await fireEvent.press(screen.getByRole('button', { name: 'Match' }));
+  expect(routerPush).toHaveBeenLastCalledWith({ pathname: '/(rent-a-buddy)/radar', params: { city: 'Tokyo' } });
+  await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+  await fireEvent.press(screen.getByText('Let us match you'));
+  expect(routerPush).toHaveBeenLastCalledWith({ pathname: '/(rent-a-buddy)/radar', params: { city: 'Tokyo', quiz: '1' } });
+});
+
+it('takes the point of the city and the day along to the radar', async () => {
+  mockParams = { city: 'Paris', lat: '48.86', lng: '2.35', mode: 'results', tripId: 'trip-1', bookingDate: '2026-09-01' };
+  await render(<RentABuddySearch />);
+  await act(async () => {});
+  await fireEvent.press(screen.getByRole('button', { name: 'Match' }));
+  expect(routerPush).toHaveBeenLastCalledWith({ pathname: '/(rent-a-buddy)/radar', params: { city: 'Paris', lat: '48.86', lng: '2.35', tripId: 'trip-1', bookingDate: '2026-09-01' } });
 });

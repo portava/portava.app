@@ -13,10 +13,14 @@ import React, { useState } from 'react';
 import { useReportOpening } from '../hooks/useReportOpening.ts';
 import {
   View, Text, Pressable, StyleSheet,
-  ActivityIndicator, ScrollView, Alert, Linking,
+  ScrollView, Alert, Linking,
 } from 'react-native'; import { Modal, DraftDismiss, DraftInput } from './ui/Modal.tsx';
-import { X, ShieldAlert } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { Check, ShieldAlert } from 'lucide-react-native';
+import { space } from '../theme/tokens.ts';
+import { brand, corner } from '../theme/brand.ts';
+import { fieldBox, RadioMark } from './settings/SettingsUI.tsx';
+import { FormScrollView } from './ui/FormScrollView.tsx';
+import { SHEET_PAD, SheetButton, SheetEnd, SheetFoot, SheetHandle, SheetHeader, SheetMessage, SheetRow, sheetLook } from './ui/SheetParts.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import {
   submitModerationReport,
@@ -146,7 +150,7 @@ export function ReportSheet({
       setStep(3);
       onReported?.();
     } else {
-      Alert.alert('Error', errorCopy(res.error, 'Could not submit report'));
+      Alert.alert('There was a problem', errorCopy(res.error, 'Could not submit report'));
     }
   }
 
@@ -159,7 +163,7 @@ export function ReportSheet({
       if (res.ok) {
         removeBlock(subjectUserId);
       } else {
-        Alert.alert('Error', errorCopy(res.error, 'Could not unblock user'));
+        Alert.alert('There was a problem', errorCopy(res.error, 'Could not unblock user'));
       }
     } else {
       const res = await blockUser(subjectUserId);
@@ -167,7 +171,7 @@ export function ReportSheet({
       if (res.ok) {
         addBlock(subjectUserId);
       } else {
-        Alert.alert('Error', errorCopy(res.error, 'Could not block user'));
+        Alert.alert('There was a problem', errorCopy(res.error, 'Could not block user'));
       }
     }
   }
@@ -182,165 +186,125 @@ export function ReportSheet({
       animationType="slide"
       onRequestClose={handleClose}
     >
-      <KeyboardSafeScrollView style={rs.overlay}>
+      <KeyboardSafeScrollView style={sheetLook.scrimAround}>
         <DraftDismiss accessible={false} testID="report-sheet-backdrop" style={StyleSheet.absoluteFill} onPress={handleClose} />
-        <View style={rs.sheet}>
-          <View style={rs.handle} />
+        <View style={[sheetLook.page, rs.sheet]}>
+          <SheetHandle />
 
           {/* Step 1 — Category picker */}
           {step === 1 && (
             <>
-              <View style={rs.header}>
-                <Text style={rs.title}>Report</Text>
-                <DraftDismiss onPress={handleClose} hitSlop={12} testID="report-sheet-close" accessibilityRole="button" accessibilityLabel="Close report">
-                  <X size={20} color={color.ink} />
-                </DraftDismiss>
-              </View>
-              <Text style={rs.sub}>What's the issue?</Text>
-              <ScrollView showsVerticalScrollIndicator={false}>
+              <SheetHeader title="Report" subtitle="What's the issue?" onClose={handleClose} closeLabel="Close report" closeTestID="report-sheet-close" />
+              <ScrollView style={rs.body} showsVerticalScrollIndicator={false}>
                 {CATEGORIES.map((cat) => (
-                  <Pressable
+                  <SheetRow
                     key={cat}
                     testID={`report-cat-${cat}`}
-                    style={[rs.optionRow, category === cat && rs.optionRowSelected]}
-                    accessibilityRole="button"
+                    label={MODERATION_CATEGORY_LABELS[cat]}
                     accessibilityLabel={MODERATION_CATEGORY_LABELS[cat]}
                     accessibilityState={{ selected: category === cat }}
                     onPress={() => setCategory(cat)}
-                  >
-                    <Text style={[rs.optionLabel, category === cat && rs.optionLabelSelected]}>
-                      {MODERATION_CATEGORY_LABELS[cat]}
-                    </Text>
-                    {category === cat && <Text style={rs.check}>✓</Text>}
-                  </Pressable>
+                    trailing={<RadioMark on={category === cat} />}
+                  />
                 ))}
               </ScrollView>
-              <Pressable
-                testID="report-sheet-next"
-                style={[rs.primaryBtn, !category && rs.btnDisabled]}
-                accessibilityRole="button"
-                onPress={() => setStep(2)}
-                disabled={!category}
-              >
-                <Text style={rs.primaryBtnLabel}>Next</Text>
-              </Pressable>
+              <SheetFoot>
+                <SheetButton testID="report-sheet-next" label="Next" onPress={() => setStep(2)} disabled={!category} />
+              </SheetFoot>
             </>
           )}
 
           {/* Step 2 — Optional details */}
           {step === 2 && (
             <>
-              <View style={rs.header}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Back"
-                  disabled={submitting} onPress={() => setStep(1)} hitSlop={8} style={rs.backBtn}>
-                  <Text style={rs.backLabel}>← Back</Text>
-                </Pressable>
-                <DraftDismiss onPress={handleClose} hitSlop={12} testID="report-sheet-close-2" accessibilityRole="button" accessibilityLabel="Close report">
-                  <X size={20} color={color.ink} />
-                </DraftDismiss>
-              </View>
-              <Text style={rs.title}>Additional details</Text>
-              <Text style={rs.sub}>Optional — helps our team understand the issue.</Text>
-              <DraftInput
-                testID="report-sheet-details"
-                accessibilityLabel="Additional report details (optional)"
-                editable={!submitting}
-                style={rs.detailInput}
-                placeholder="Describe what happened…"
-                placeholderTextColor={color.mute}
-                value={details}
-                onChangeText={setDetails}
-                multiline
-                maxLength={500}
-                textAlignVertical="top"
+              <SheetHeader
+                title="Additional details" subtitle="Optional. Helps our team understand the issue."
+                onBack={() => setStep(1)} backDisabled={submitting}
+                onClose={handleClose} closeLabel="Close report" closeTestID="report-sheet-close-2"
               />
-              <Text style={rs.charCount}>{charCount}/500</Text>
+              <FormScrollView style={rs.body} contentContainerStyle={rs.form} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+                <DraftInput
+                  testID="report-sheet-details"
+                  accessibilityLabel="Additional report details (optional)"
+                  editable={!submitting}
+                  style={rs.detailInput}
+                  placeholder="Describe what happened…"
+                  placeholderTextColor={brand.secondary}
+                  value={details}
+                  onChangeText={setDetails}
+                  multiline
+                  maxLength={500}
+                  textAlignVertical="top"
+                />
+                <Text style={rs.charCount}>{charCount}/500</Text>
 
-              {/* Optional photo evidence — shown only for safety concerns */}
-              {category === 'safety_concern' && (
-                <View style={rs.photoRow}>
-                  <Text style={rs.photoLabel}>Photo evidence (optional)</Text>
-                  <MediaPickerButton
-                    disabled={submitting}
-                    composer={safetyPhotoComposer}
-                    label={safetyPhotoComposer.items.length > 0 ? 'Replace photo' : 'Add photo'}
-                  />
-                  <MediaAttachmentTray composer={safetyPhotoComposer} testID="safety-photo-tray" />
-                </View>
-              )}
+                {/* Optional photo evidence — shown only for safety concerns */}
+                {category === 'safety_concern' && (
+                  <View style={rs.photoRow}>
+                    <Text style={rs.photoLabel}>Photo evidence (optional)</Text>
+                    <MediaPickerButton
+                      disabled={submitting}
+                      composer={safetyPhotoComposer}
+                      label={safetyPhotoComposer.items.length > 0 ? 'Replace photo' : 'Add photo'}
+                    />
+                    <MediaAttachmentTray composer={safetyPhotoComposer} testID="safety-photo-tray" />
+                  </View>
+                )}
+              </FormScrollView>
 
-              <Pressable
-                testID="report-sheet-submit"
-                style={[rs.primaryBtn, submitting && rs.btnDisabled]}
-                accessibilityRole="button"
-                accessibilityLabel="Submit report"
-                accessibilityState={{ busy: submitting, disabled: submitting }}
-                onPress={handleSubmit}
-                disabled={submitting}
-              >
-                {submitting
-                  ? <ActivityIndicator size="small" color={color.onInk} />
-                  : <Text style={rs.primaryBtnLabel}>Submit report</Text>}
-              </Pressable>
+              <SheetFoot>
+                <SheetButton
+                  testID="report-sheet-submit"
+                  label="Submit report"
+                  onPress={handleSubmit}
+                  busy={submitting}
+                  disabled={submitting}
+                />
+              </SheetFoot>
             </>
           )}
 
           {/* Step 3 — Confirmation */}
           {step === 3 && (
             <>
-              <View style={rs.header}>
-                <Text style={rs.title}>Report submitted</Text>
-                <DraftDismiss onPress={handleClose} hitSlop={12} testID="report-sheet-done-close" accessibilityRole="button" accessibilityLabel="Close report">
-                  <X size={20} color={color.ink} />
-                </DraftDismiss>
-              </View>
-              <View style={rs.doneRow}>
-                <Text style={rs.doneIcon}>✓</Text>
-                <Text style={rs.doneSub}>
-                  Thanks — our team will review this.
-                </Text>
-              </View>
+              <SheetHeader title="Report submitted" onClose={handleClose} closeLabel="Close report" closeTestID="report-sheet-done-close" />
+              <ScrollView style={rs.body} showsVerticalScrollIndicator={false}>
+                <SheetMessage icon={Check} title="Thanks. Our team will review this." />
 
-              {/* Safety concern: show emergency resource pointer */}
-              {category === 'safety_concern' && (
-                <View style={rs.safetyBanner}>
-                  <ShieldAlert size={16} color="#B45309" />
-                  <View style={{ flex: 1 }}>
-                    <Text style={rs.safetyTitle}>If you or someone is in immediate danger</Text>
-                    <Text style={rs.safetySub}>
-                      Contact local emergency services (911 / 999 / 112) or reach out via Safe Return in your settings.
-                    </Text>
-                    <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://www.travel.state.gov/content/travel/en/international-travel/emergencies.html')}>
-                      <Text style={rs.safetyLink}>Emergency resources →</Text>
-                    </Pressable>
+                {/* Safety concern: show emergency resource pointer */}
+                {category === 'safety_concern' && (
+                  <View style={rs.safetyBanner}>
+                    <ShieldAlert size={24} color={brand.ink} strokeWidth={2.2} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={rs.safetyTitle}>If you or someone is in immediate danger</Text>
+                      <Text style={rs.safetySub}>
+                        Contact local emergency services (911 / 999 / 112) or reach out via Safe Return in your settings.
+                      </Text>
+                      <Pressable accessibilityRole="link" style={rs.safetyLinkRow} onPress={() => Linking.openURL('https://www.travel.state.gov/content/travel/en/international-travel/emergencies.html')}>
+                        <Text style={rs.safetyLink}>Emergency resources →</Text>
+                      </Pressable>
+                    </View>
                   </View>
-                </View>
-              )}
+                )}
+              </ScrollView>
 
-              {/* Block / Unblock CTA — only when subject is a user */}
-              {subjectUserId && (
-                <Pressable
-                  testID="report-sheet-block-cta"
-                  style={[rs.blockBtn, blockBusy && rs.btnDisabled]}
-                  accessibilityRole="button"
-                  accessibilityLabel={isBlocked ? `Unblock ${displayName}` : `Also block ${displayName}`}
-                  accessibilityState={{ busy: blockBusy, disabled: blockBusy }}
-                  onPress={handleBlock}
-                  disabled={blockBusy}
-                >
-                  {blockBusy
-                    ? <ActivityIndicator size="small" color={color.signal} />
-                    : <Text style={rs.blockBtnLabel}>
-                        {isBlocked ? `Unblock ${displayName}` : `Also block ${displayName}`}
-                      </Text>}
-                </Pressable>
-              )}
-
-              <DraftDismiss accessibilityRole="button" style={rs.doneBtn} onPress={handleClose}>
-                <Text style={rs.doneBtnLabel}>Done</Text>
-              </DraftDismiss>
+              <SheetFoot>
+                <SheetButton tone="ink" label="Done" onPress={handleClose} />
+                {/* Block / Unblock CTA — only when subject is a user */}
+                {subjectUserId && (
+                  <SheetButton
+                    testID="report-sheet-block-cta"
+                    tone={isBlocked ? 'quiet' : 'danger'}
+                    label={isBlocked ? `Unblock ${displayName}` : `Also block ${displayName}`}
+                    onPress={handleBlock}
+                    busy={blockBusy}
+                    disabled={blockBusy}
+                  />
+                )}
+              </SheetFoot>
             </>
           )}
+          <SheetEnd />
         </View>
       </KeyboardSafeScrollView>
     </Modal>
@@ -350,115 +314,22 @@ export function ReportSheet({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const rs = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: space.lg,
-    paddingBottom: 40,
-    paddingTop: space.sm,
-    maxHeight: '85%',
-  },
-  handle: {
-    width: 36, height: 4, borderRadius: 2,
-    backgroundColor: color.haze,
-    alignSelf: 'center', marginBottom: space.md,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: space.sm,
-  },
-  title: { ...t.bodyStrong, color: color.ink, fontWeight: '700', fontSize: 16 },
-  sub:   { ...t.small, color: color.mute, marginBottom: space.md },
+  sheet: { maxHeight: '88%' },
+  body: { flexGrow: 0, flexShrink: 1 },
+  form: { paddingHorizontal: SHEET_PAD },
 
-  optionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    paddingHorizontal: space.sm,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    marginBottom: 6,
-  },
-  optionRowSelected: { borderColor: color.signal, backgroundColor: color.signal + '0A' },
-  optionLabel:         { ...t.body, color: color.ink },
-  optionLabelSelected: { color: color.signalStrong, fontWeight: '700' },
-  check: { fontSize: 14, color: color.signalStrong, fontWeight: '700' },
+  detailInput: { ...fieldBox, minHeight: 128, paddingTop: 14 },
+  charCount: { fontSize: 13, lineHeight: 18, color: brand.secondary, textAlign: 'right', marginTop: 6, fontVariant: ['tabular-nums'] },
 
-  detailInput: {
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    padding: space.md,
-    ...t.body,
-    color: color.ink,
-    minHeight: 96,
-    marginBottom: 4,
-  },
-  charCount: { ...t.small, color: color.mute, textAlign: 'right', marginBottom: space.sm },
-
-  primaryBtn: {
-    marginTop: space.md,
-    backgroundColor: color.signalStrong,
-    borderRadius: radius.md,
-    paddingVertical: 13,
-    alignItems: 'center',
-  },
-  btnDisabled:    { opacity: 0.45 },
-  primaryBtnLabel: { ...t.bodyStrong, color: color.onInk, fontWeight: '700' },
-
-  backBtn:  {},
-  backLabel: { ...t.body, color: color.signalStrong },
-
-  doneRow:  { alignItems: 'center', paddingVertical: space.md },
-  doneIcon: { fontSize: 38, marginBottom: space.sm },
-  doneSub:  { ...t.body, color: color.mute, textAlign: 'center' },
-
-  photoRow: {
-    marginTop: space.sm,
-    marginBottom: space.xs,
-    gap: 4,
-  },
-  photoLabel: { ...t.small, color: color.mute, fontWeight: '600', marginBottom: 2 },
-  photoPickerBtn: {},
+  photoRow: { marginTop: space.sm, gap: space.sm },
+  photoLabel: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
 
   safetyBanner: {
-    flexDirection: 'row',
-    gap: space.sm,
-    backgroundColor: '#FEF3C7',
-    borderRadius: radius.md,
-    padding: space.md,
-    marginTop: space.md,
-    borderWidth: 1,
-    borderColor: '#F59E0B',
+    flexDirection: 'row', gap: space.md, marginHorizontal: SHEET_PAD, marginBottom: space.sm,
+    backgroundColor: brand.tint, borderRadius: corner.tile, padding: 18,
   },
-  safetyTitle: { ...t.small, fontWeight: '700', color: '#92400E', marginBottom: 2 },
-  safetySub:   { ...t.small, color: '#92400E', lineHeight: 16 },
-  safetyLink:  { ...t.small, color: '#92400E', fontWeight: '700', textDecorationLine: 'underline', marginTop: 4 },
-
-  blockBtn: {
-    marginTop: space.lg,
-    borderWidth: 1,
-    borderColor: color.signal,
-    borderRadius: radius.md,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  blockBtnLabel: { ...t.bodyStrong, color: color.signalStrong, fontWeight: '700' },
-
-  doneBtn: {
-    marginTop: space.sm,
-    paddingVertical: 10,
-    alignItems: 'center',
-  },
-  doneBtnLabel: { ...t.body, color: color.mute },
+  safetyTitle: { fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.35, color: brand.ink, marginBottom: 4 },
+  safetySub: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.ink },
+  safetyLinkRow: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  safetyLink: { fontSize: 15, lineHeight: 21, fontWeight: '700', color: brand.ink, textDecorationLine: 'underline' },
 });

@@ -5,16 +5,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View, type AppStateStatus } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowRight, CalendarClock, CalendarX, CheckCircle } from 'lucide-react-native';
+import { CalendarCheck, CalendarClock, CalendarX, Check, Clock, HelpCircle, MapPin, X, type LucideIcon } from 'lucide-react-native';
 import { Avatar } from './ui/Avatar.tsx';
-import { RsvpBar } from './RsvpBar.tsx';
+import { MessageTicket, useTicketInk } from '../features/telegraph/ui/MessageTicket.tsx';
+import { pressedLook, say } from '../features/telegraph/ui/look.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { useTelegraphStyles, useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
+import { useTelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
 import { showClock, showMeetupDay, showMeetupTime } from '../lib/meetupTime.ts';
 import { getMeetup, rsvpMeetup } from '../services/meetups.ts'; import { ageRefusalPresentation } from '../lib/ageRefusal.ts'; import { showAlert } from '../lib/showAlert.ts';
 import type { AttendeePreview, MeetupCounts, MeetupCreator, MeetupTimeOption, RsvpStatus } from '../services/meetups.ts';
 import type { Message } from '../services/messaging.ts';
-import { icon, radius, space, type as t } from '../theme/tokens.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { knownIdentityText } from '../lib/identityLine.ts';
+import { avatar } from '../theme/tokens.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { knownIdentityText } from '../lib/identityLine.ts';
+import { webState } from '../lib/spokenOnWeb.ts';
 
 /** "YYYY-MM-DD" or full ISO → "Fri Jun 27" */
 function fmtDate(isoDate: string): string {
@@ -108,62 +110,63 @@ export function parseMeetupCard(
 
 type RsvpAction = 'going' | 'maybe' | 'declined';
 
-const RSVP_BTNS: { key: RsvpAction; label: string; emoji: string }[] = [
-  { key: 'going',    label: 'Going', emoji: '✅' },
-  { key: 'maybe',   label: 'Maybe', emoji: '🤔' },
-  { key: 'declined', label: "Can't", emoji: '❌' },
+const RSVP_BTNS: { key: RsvpAction; label: string; Icon: LucideIcon }[] = [
+  { key: 'going',    label: 'Going', Icon: Check },
+  { key: 'maybe',   label: 'Maybe', Icon: HelpCircle },
+  { key: 'declined', label: "Can't", Icon: X },
 ];
 
 function CreatorAvatar({ creator }: { creator: MeetupCreator | null }) {
-  return <Avatar uri={creator?.avatarUrl} name={knownIdentityText(creator)} size={20} />;
+  return <Avatar uri={creator?.avatarUrl} name={knownIdentityText(creator)} size={avatar.s28} />;
 }
 
-const AVATAR_SIZE = 26;
+const AVATAR_SIZE = avatar.s30;
 const AVATAR_OVERLAP = 8;
 
-function AttendeeAvatar({ attendee }: { attendee: AttendeePreview }) { const as = useTelegraphStyles(makeAvatarStackStyles);
+function AttendeeAvatar({ attendee, ground }: { attendee: AttendeePreview; ground: string }) {
   const onPress = () => {
     if (attendee.handle) router.push(`/u/${attendee.handle}` as any);
   };
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={as.avatarWrap}>
-      <Avatar uri={attendee.avatarUrl} name={knownIdentityText(attendee)} size={AVATAR_SIZE} style={as.avatarRing} />
+    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={{ top: 7, bottom: 7 }}>
+      <Avatar uri={attendee.avatarUrl} name={knownIdentityText(attendee)} size={AVATAR_SIZE} style={[as.avatarRing, { borderColor: ground }]} />
     </Pressable>
   );
 }
 
-function AvatarStack({ attendees, totalGoing }: { attendees: AttendeePreview[]; totalGoing: number }) { const as = useTelegraphStyles(makeAvatarStackStyles);
+function AvatarStack({ attendees, totalGoing, mine }: { attendees: AttendeePreview[]; totalGoing: number; mine: boolean }) {
+  const ink = useTicketInk(mine);
   if (attendees.length === 0) return null;
   const overflow = totalGoing - attendees.length;
   return (
     <View style={as.row}>
       {attendees.map((a, i) => (
         <View key={a.id} style={[as.avatarSlot, { marginLeft: i === 0 ? 0 : -AVATAR_OVERLAP }]}>
-          <AttendeeAvatar attendee={a} />
+          <AttendeeAvatar attendee={a} ground={ink.ground} />
         </View>
       ))}
       {overflow > 0 && (
-        <View style={[as.overflowBadge, { marginLeft: -AVATAR_OVERLAP }]}>
-          <Text style={as.overflowText}>+{overflow}</Text>
+        <View style={[as.overflowBadge, { marginLeft: -AVATAR_OVERLAP, backgroundColor: ink.words, borderColor: ink.ground }]}>
+          <Text style={[as.overflowText, { color: ink.ground }]}>+{overflow}</Text>
         </View>
       )}
-      <Text style={as.goingLabel}>going</Text>
+      <Text style={[as.goingLabel, { color: ink.quiet }]}>going</Text>
     </View>
   );
 }
 
-const makeAvatarStackStyles = (p: TelegraphPalette) => StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+const as = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', marginTop: 6 },
   avatarSlot: { zIndex: 1 },
-  avatarWrap: {},
   // Sizing/shape come from <Avatar size>; this is the overlap ring only.
-  avatarRing: { borderWidth: 2, borderColor: p.surfaceRaised },
-  overflowBadge: { width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: AVATAR_SIZE / 2, borderWidth: 2, borderColor: p.surfaceRaised, backgroundColor: p.haze, alignItems: 'center', justifyContent: 'center', zIndex: 1 },
-  overflowText: { fontSize: 9, fontWeight: '700', color: p.mute },
-  goingLabel: { fontSize: 10, color: p.mute, fontWeight: '500', marginLeft: 2 },
+  avatarRing: { borderWidth: 2 },
+  overflowBadge: { width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: AVATAR_SIZE / 2, borderWidth: 2, alignItems: 'center', justifyContent: 'center', zIndex: 1 },
+  overflowText: { ...say.tiny, fontSize: 11, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  goingLabel: { ...say.small, marginLeft: 7 },
 });
 
-export function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boolean }) { const { palette, styles: mc } = useTelegraphTheme(makeMeetupStyles);
+export function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boolean }) {
+  const palette = useTelegraphPalette(); const ink = useTicketInk(mine);
   const { isAuthed } = useSession();
   const [counts, setCounts] = useState<MeetupCounts | null>(null);
   const [myRsvp, setMyRsvp] = useState<RsvpStatus | null>(null);
@@ -254,7 +257,7 @@ export function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine
         setMyRsvp(prev);
         setCounts(prevCounts);
         const age = ageRefusalPresentation(res.reason, res.message, 'meetup'); const act = age?.action;
-        if (!age) showAlert('Error', errorCopy(res.message, 'Could not RSVP'));
+        if (!age) showAlert('There was a problem', errorCopy(res.message, 'Could not RSVP'));
         else showAlert(age.title, age.body, act ? [{ text: 'Not now', style: 'cancel' }, { text: act.label, onPress: () => router.push(act.route as never) }] : undefined);
       }
     } finally {
@@ -294,134 +297,113 @@ export function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine
   const showRsvpButtons = isAuthed && !isCancelled;
   const openMeetup = () => router.push(`/meetup/${payload.meetupId}` as any);
 
+  const place = fetchedLive ? fetchedLive.locationName : payload.locationName;
+  const WhenIcon = isConfirmed ? CalendarCheck : Clock;
+
   return (
-    <Pressable
-      style={[mc.card, mine && mc.cardMine, isConfirmed && mc.cardConfirmed]}
-      accessible={false} onPress={openMeetup}
-    >
-      <View style={mc.row}>
-        <View style={[mc.icon, isConfirmed && mc.iconConfirmed]}>
+    <Pressable accessible={false} onPress={openMeetup}>
+      <MessageTicket mine={mine}
+        // What the whole card does, under the tear line; the answers are above it, so that they are seen first.
+        foot={isConfirmed ? 'View details' : 'View meetup'}
+      >
+        <View style={mc.row}>
           {isConfirmed
-            ? <CheckCircle size={14} color={palette.success} />
-            : isCancelled ? <CalendarX size={14} color={palette.attention} /> : <CalendarClock size={14} color={palette.operational} />}
-        </View>
-        <Text style={[mc.label, isConfirmed && mc.labelConfirmed, isCancelled && mc.labelCancelled]}>
-          {isCancelled ? 'Cancelled' : isConfirmed ? 'Confirmed' : 'Meetup'}
-        </Text>
-        {!isConfirmed && !isCancelled && (
-          <View style={mc.pendingBadge}>
-            <Text style={mc.pendingBadgeText}>Voting in progress</Text>
-          </View>
-        )}
-      </View>
-
-      {/* Creator row — shown once getMeetup() resolves */}
-      {creator !== undefined ? (
-        <Pressable
-          style={mc.creatorRow} accessibilityRole="button"
-          onPress={() => { if (creator?.handle) router.push(`/u/${creator.handle}` as any); }}
-          disabled={!creator?.handle}
-        >
-          <CreatorAvatar creator={creator} />
-          <Text style={mc.creatorText} numberOfLines={1}>
-            {knownIdentityText(creator) ?? 'Someone'} planned a meetup
+            ? <CalendarCheck size={15} strokeWidth={2.3} color={ink.quiet} />
+            : isCancelled ? <CalendarX size={15} strokeWidth={2.3} color={mine ? ink.words : palette.attentionText} /> : <CalendarClock size={15} strokeWidth={2.3} color={ink.quiet} />}
+          <Text style={[mc.kind, { color: isCancelled ? (mine ? ink.words : palette.attentionText) : ink.quiet }]}>
+            {isCancelled ? 'Cancelled' : isConfirmed ? 'Confirmed' : 'Meetup'}
           </Text>
+          {!isConfirmed && !isCancelled && (
+            <View style={[mc.pendingBadge, { backgroundColor: ink.fill }]}>
+              <Text style={[mc.pendingBadgeText, { color: ink.words }]}>Voting in progress</Text>
+            </View>
+          )}
+        </View>
+
+        <Pressable accessibilityRole="button" accessibilityLabel={isCancelled ? `Cancelled: ${fetchedLive?.title ?? payload.title}` : undefined} onPress={openMeetup}>
+          <Text style={[mc.title, { color: ink.words }]} numberOfLines={3}>{fetchedLive?.title ?? payload.title}</Text>
         </Pressable>
-      ) : null}
+        {when ? (
+          <View style={mc.metaRow}>
+            <WhenIcon size={16} strokeWidth={2.2} color={ink.quiet} style={mc.metaIcon} />
+            <Text style={[mc.meta, { color: ink.words }]} testID="meetup-card-when">{when}</Text>
+          </View>
+        ) : null}
+        {place ? (
+          <View style={mc.metaRow}>
+            <MapPin size={16} strokeWidth={2.2} color={ink.quiet} style={mc.metaIcon} />
+            <Text style={[mc.meta, { color: ink.words }]} numberOfLines={2}>{place}</Text>
+          </View>
+        ) : null}
 
-      <Pressable accessibilityRole="button" accessibilityLabel={isCancelled ? `Cancelled: ${fetchedLive?.title ?? payload.title}` : undefined} onPress={openMeetup}>
-        <Text style={[mc.title, mine && mc.titleMine]} numberOfLines={2}>{fetchedLive?.title ?? payload.title}</Text>
-      </Pressable>
-      {goingAttendees.length > 0 && (
-        <AvatarStack attendees={goingAttendees} totalGoing={counts?.going ?? totalGoing} />
-      )}
-      {(fetchedLive ? fetchedLive.locationName : payload.locationName) ? (
-        <View style={mc.metaRow}>
-          <Text style={mc.meta} numberOfLines={1}>📍 {fetchedLive ? fetchedLive.locationName : payload.locationName}</Text>
-        </View>
-      ) : null}
-      {when ? (
-        <View style={mc.metaRow}>
-          <Text style={[mc.meta, isConfirmed && mc.metaConfirmed]}>
-            {isConfirmed ? '✅' : '🗓'} {when}
+        {/* Creator row — shown once getMeetup() resolves */}
+        {creator !== undefined ? (
+          <Pressable
+            style={mc.creatorRow} accessibilityRole="button"
+            onPress={() => { if (creator?.handle) router.push(`/u/${creator.handle}` as any); }}
+            disabled={!creator?.handle} hitSlop={{ top: 6, bottom: 6 }}
+          >
+            <CreatorAvatar creator={creator} />
+            <Text style={[mc.creatorText, { color: ink.quiet }]} numberOfLines={2}>
+              {knownIdentityText(creator) ?? 'Someone'} planned a meetup
+            </Text>
+          </Pressable>
+        ) : null}
+
+        {goingAttendees.length > 0 && (
+          <AvatarStack attendees={goingAttendees} totalGoing={counts?.going ?? totalGoing} mine={mine} />
+        )}
+        {counts ? (
+          <Text style={[mc.counts, { color: ink.quiet }]}>
+            {`${counts.going} going · ${counts.maybe} maybe · ${counts.pending} invited`}
           </Text>
-        </View>
-      ) : null}
-      {counts ? (
-        <RsvpBar
-          style={mc.rsvpBar}
-          going={counts.going}
-          maybe={counts.maybe}
-          pending={counts.pending}
-          total={counts.going + counts.maybe + counts.pending}
-        />
-      ) : null}
+        ) : null}
 
-      {showRsvpButtons ? (
-        <View style={mc.rsvpRow}>
-          {RSVP_BTNS.map((opt) => {
-            const isActive = myRsvp === opt.key;
-            const isBusy = rsvping === opt.key;
-            return (
-              <Pressable
-                key={opt.key}
-                style={[mc.rsvpBtn, isActive && mc.rsvpBtnActive]}
-                accessibilityRole="button" accessibilityLabel={opt.label}
-                accessibilityState={{ selected: isActive, busy: isBusy }}
-                onPress={() => handleRsvp(opt.key)}
-                disabled={rsvping !== null}
-              >
-                {isBusy
-                  ? <ActivityIndicator size="small" color={isActive ? palette.operationalOn : palette.operational} style={{ width: 14, height: 14 }} />
-                  : <Text style={mc.rsvpEmoji}>{opt.emoji}</Text>
-                }
-                <Text style={[mc.rsvpLabel, isActive && mc.rsvpLabelActive]}>{opt.label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : isConfirmed ? (
-        <View style={mc.footer}>
-          <Text style={[mc.see, mine && mc.seeMine]}>Tap to view details</Text>
-          <ArrowRight size={12} color={mine ? palette.mute : palette.success} />
-        </View>
-      ) : (
-        <View style={mc.footer}>
-          <Text style={[mc.see, mine && mc.seeMine]}>Tap to view meetup</Text>
-          <ArrowRight size={12} color={mine ? palette.mute : palette.operational} />
-        </View>
-      )}
+        {showRsvpButtons ? (
+          <View style={mc.rsvpRow}>
+            {RSVP_BTNS.map((opt) => {
+              const isActive = myRsvp === opt.key;
+              const isBusy = rsvping === opt.key;
+              const words = isActive ? ink.buttonText : ink.words;
+              return (
+                <Pressable
+                  key={opt.key}
+                  style={({ pressed }) => [mc.rsvpBtn, { backgroundColor: isActive ? ink.button : ink.fill }, pressed && pressedLook]}
+                  accessibilityRole="button" accessibilityLabel={opt.label}
+                  accessibilityState={{ selected: isActive, busy: isBusy }} {...webState({ selected: isActive, busy: isBusy })}
+                  onPress={() => handleRsvp(opt.key)}
+                  disabled={rsvping !== null}
+                >
+                  {isBusy
+                    ? <ActivityIndicator size="small" color={words} style={mc.rsvpIcon} />
+                    : <opt.Icon size={16} strokeWidth={2.5} color={words} />
+                  }
+                  <Text style={[mc.rsvpLabel, { color: words }]}>{opt.label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+      </MessageTicket>
     </Pressable>
   );
 }
 
-const makeMeetupStyles = (p: TelegraphPalette) => StyleSheet.create({ // census T123/T124: the scheme's colours; a meetup is ordinary emphasis (teal)
-  card: { borderRadius: radius.md, borderWidth: 1, borderColor: p.haze, backgroundColor: p.surfaceRaised, padding: space.md, gap: space.sm, minWidth: 200, maxWidth: 280 },
-  cardMine: { backgroundColor: p.operational + '22', borderColor: p.operational + '55' },
-  cardConfirmed: { borderColor: p.success + '55', backgroundColor: p.success + '0A' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  icon: { width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2, backgroundColor: p.scheme === 'dark' ? '#1B3442' : '#E0F2FE', alignItems: 'center', justifyContent: 'center' },
-  iconConfirmed: { backgroundColor: p.success + '22' },
-  label: { ...t.small, color: p.mute, fontWeight: '700', fontSize: 10, letterSpacing: 0.5, textTransform: 'uppercase' },
-  labelConfirmed: { color: p.success }, labelCancelled: { color: p.attention },
-  pendingBadge: { marginLeft: 'auto', backgroundColor: p.scheme === 'dark' ? '#3D3416' : '#FFF3CD', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1 },
-  pendingBadgeText: { fontSize: 9, fontWeight: '600', color: p.scheme === 'dark' ? '#E8C766' : '#856404', letterSpacing: 0.3 },
-  title: { ...t.bodyStrong, color: p.recvText, fontWeight: '700' },
-  titleMine: { color: p.recvText },
-  metaRow: { flexDirection: 'row', alignItems: 'center' },
-  rsvpBar: { marginTop: 2 },
-  meta: { ...t.small, color: p.mute, fontSize: 11 },
-  metaConfirmed: { color: p.success, fontWeight: '600' },
-  plannedBy: { ...t.small, color: p.mute, fontSize: 10, fontStyle: 'italic' },
-  creatorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  creatorText: { ...t.small, color: p.mute, fontSize: 11, flex: 1 },
-  footer: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  see: { ...t.small, color: p.operational, fontSize: 11 },
-  seeMine: { color: p.operational },
-  rsvpRow: { flexDirection: 'row', gap: 5, marginTop: 6 },
-  rsvpBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, paddingVertical: 5, paddingHorizontal: 4, borderRadius: radius.pill, borderWidth: 1, borderColor: p.haze, backgroundColor: p.surface, minWidth: 0 },
-  rsvpBtnActive: { backgroundColor: p.operational, borderColor: p.operational },
-  rsvpEmoji: { fontSize: 11 },
-  rsvpLabel: { ...t.small, fontWeight: '700', color: p.recvText, fontSize: 10 },
-  rsvpLabelActive: { color: p.operationalOn },
+// census T123/T124: every colour is the scheme's (useTicketInk); a cancelled meetup is the one that is urgent.
+const mc = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 2 },
+  kind: { ...say.small, fontWeight: '600' },
+  pendingBadge: { borderRadius: 12, paddingHorizontal: 9, paddingVertical: 3, marginLeft: 2 },
+  pendingBadgeText: { ...say.tiny, fontWeight: '600' },
+  title: { ...say.title },
+  metaRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 7, marginTop: 2 },
+  metaIcon: { marginTop: 2 },
+  meta: { ...say.body, flex: 1 },
+  creatorRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
+  creatorText: { ...say.small, flex: 1 },
+  counts: { ...say.small, fontVariant: ['tabular-nums'], marginTop: 4 },
+  rsvpRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  rsvpBtn: { flexGrow: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 10, borderRadius: 22 },
+  rsvpIcon: { width: 16, height: 16 },
+  rsvpLabel: { ...say.button, fontSize: 14, lineHeight: 18 },
 });

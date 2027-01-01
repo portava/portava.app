@@ -33,17 +33,17 @@
 import { ClearOutcomeFeedback } from '../memory/ClearOutcomeFeedback.tsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { router } from 'expo-router';
-import { View, Text, ActivityIndicator, StyleSheet, Switch } from 'react-native';
+import { CircleAlert } from 'lucide-react-native';
+import { View, ActivityIndicator } from 'react-native';
 import {
   getMyMessageSettings,
   updateMyMessageSettings,
   type MessageSettings,
 } from '../../../services/messaging.ts';
 import {
-  SettingsScreen, SettingsSection, SettingsRow, SettingsDivider,
+  RadioMark, SettingsDivider, SettingsNote, SettingsRow, SettingsScreen, SettingsSection, SettingsSwitch,
 } from '../../../components/settings/SettingsUI.tsx';
-import { PP } from '../../../theme/passportTokens.ts';
-import { space, type as t, icon } from '../../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts';
+import { brand } from '../../../theme/brand.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts';
 
 type Privacy = MessageSettings['message_privacy'];
 
@@ -101,8 +101,13 @@ export function MessageSettingsScreen() {
     const r = await updateMyMessageSettings(patch);
     if (r.ok && r.data) setSettings(r.data);
     else {
-      setSettings(previous);
-      setSaveError(errorCopy(r.message, 'That change was not saved. Your previous setting is still in place.', UNCONFIRMED_CHANGE));
+      // The change may have arrived all the same: then what the server holds now is shown, not what stood here before.
+      const now = r.unconfirmed ? await getMyMessageSettings() : null;
+      const held = now?.ok && now.data ? now.data : null;
+      const arrived = held !== null && (Object.keys(patch) as (keyof typeof patch)[]).every((key) => held[key] === patch[key]);
+      setSettings(held ?? previous);
+      if (!arrived) setSaveError(held ? 'That change is not saved. This is what is saved now. Please try again.'
+        : errorCopy(r.message, 'That change was not saved. Your previous setting is still in place.', UNCONFIRMED_CHANGE));
     }
     setSaving(false);
     lock.current = false;
@@ -111,7 +116,7 @@ export function MessageSettingsScreen() {
   if (loading) {
     return (
       <SettingsScreen title="Message settings">
-        <View style={st.center} testID="message-settings-loading"><ActivityIndicator color={PP.inkLight} /></View>
+        <View style={{ paddingVertical: 48, alignItems: 'center' }} testID="message-settings-loading"><ActivityIndicator color={brand.ink} /></View>
       </SettingsScreen>
     );
   }
@@ -131,7 +136,7 @@ export function MessageSettingsScreen() {
   return (
     <SettingsScreen title="Message settings" subtitle={saving ? 'Saving…' : undefined}>
       {saveError ? (
-        <Text style={st.error} testID="message-settings-save-error">{saveError}</Text>
+        <SettingsNote tone="danger" icon={CircleAlert} testID="message-settings-save-error">{saveError}</SettingsNote>
       ) : null}
 
       <SettingsSection
@@ -151,7 +156,7 @@ export function MessageSettingsScreen() {
                 onPress={() => { if (!checked) void apply({ message_privacy: opt.value }); }}
                 accessibilityRole="radio"
                 accessibilityState={{ checked, disabled: saving }}
-                right={<View style={[st.radio, checked && st.radioChecked]} />}
+                right={<RadioMark on={checked} />}
               />
             </React.Fragment>
           );
@@ -166,14 +171,12 @@ export function MessageSettingsScreen() {
               title={tg.label}
               subtitle={tg.sub}
               right={
-                <Switch
+                <SettingsSwitch
                   testID={`message-setting-${tg.key}`}
                   accessibilityLabel={tg.label}
                   value={settings[tg.key]}
                   disabled={saving}
                   onValueChange={(v) => { void apply({ [tg.key]: v } as Partial<MessageSettings>); }}
-                  trackColor={{ true: PP.inkLight, false: PP.paperShadow }}
-                  thumbColor="#FFFFFF"
                 />
               }
             />
@@ -188,24 +191,13 @@ export function MessageSettingsScreen() {
       <SettingsSection title="Coordination feedback"><ClearOutcomeFeedback /></SettingsSection>
 
       <SettingsSection title="Read receipts">
-        <View style={st.info} testID="message-settings-receipts-note">
-          <Text style={st.infoText}>
-            Read receipts are always on. When someone opens your message you see “Seen”, and once a
-            message has been seen it can no longer be unsent. There is no setting to hide them.
-          </Text>
-        </View>
+        <SettingsNote testID="message-settings-receipts-note">
+          Read receipts are always on. When someone opens your message you see “Seen”, and once a
+          message has been seen it can no longer be unsent. There is no setting to hide them.
+        </SettingsNote>
       </SettingsSection>
     </SettingsScreen>
   );
 }
-
-const st = StyleSheet.create({
-  center: { paddingVertical: space.xxl, alignItems: 'center', justifyContent: 'center' },
-  radio: { width: icon.s20, height: icon.s20, borderRadius: icon.s20 / 2, borderWidth: 2, borderColor: PP.border },
-  radioChecked: { borderColor: PP.inkLight, backgroundColor: PP.inkLight },
-  error: { ...t.small, color: '#B42318', paddingHorizontal: space.lg, paddingTop: space.md },
-  info: { backgroundColor: PP.paperDeep, paddingHorizontal: space.lg, paddingVertical: space.md },
-  infoText: { ...t.small, color: PP.inkMuted },
-});
 
 export default MessageSettingsScreen;

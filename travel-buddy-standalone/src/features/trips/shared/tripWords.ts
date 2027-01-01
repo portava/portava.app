@@ -74,10 +74,10 @@ export function tripMoment(iso: string, zone: string | null | undefined, known: 
   return day && tripDate(iso, zone) !== (typeof known === 'string' ? known : tripDate(known, zone)) ? `${day}, ${tripClock(iso, zone)}` : tripClock(iso, zone);
 }
 
-/** "13:00–17:00", "Tue 29 Sep, 13:00–17:00", or both days named when it runs into another one. */
+/** "13:00 to 17:00", "Tue 29 Sep, 13:00 to 17:00", or both days named when it runs into another one. */
 export function tripSpan(from: string, to: string, zone: string | null | undefined, now: number = Date.now()): string {
   const [a, b] = [tripDay(from, zone), tripDay(to, zone)];
-  return a === b ? `${tripMoment(from, zone, now)}–${tripClock(to, zone)}` : `${a}, ${tripClock(from, zone)} – ${b}, ${tripClock(to, zone)}`;
+  return a === b ? `${tripMoment(from, zone, now)} to ${tripClock(to, zone)}` : `${a}, ${tripClock(from, zone)} to ${b}, ${tripClock(to, zone)}`;
 }
 
 /** A clash in the plan, in words. */

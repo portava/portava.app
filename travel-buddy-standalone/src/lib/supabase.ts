@@ -42,7 +42,7 @@ let ended: unknown[] = []; // both tokens of the login that was signed out last
  * late. So they end with their login, see endRequestsOf, by a refusal: the client would repeat a refresh that merely
  * failed. A refresh ends after a while too, as one that failed: the start of the app and every request wait for it.
  */
-async function loginFetch(input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> {
+async function loginFetch(input: Parameters<typeof fetch>[0] | URL, init?: RequestInit): Promise<Response> {
   const token = /"refresh_token":"([^"]+)"/.exec(String(init?.body))?.[1]
     ?? new Headers(init?.headers).get('Authorization')?.replace('Bearer ', '') ?? '';
   const stop = new AbortController();

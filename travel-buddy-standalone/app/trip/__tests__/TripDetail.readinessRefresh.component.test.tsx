@@ -212,7 +212,8 @@ jest.mock('../../../src/components/TripInviteLinksSheet',  () => ({ TripInviteLi
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/layover/LayoverModeSheet', () => ({ LayoverModeSheet: () => null }));
 
-import TripDetail from '../[id].tsx';
+import TripDetail from '../[id].tsx'; import { tripBarRoom } from '../../../src/components/trip/tripChapters';
+import { clearPostAuthRedirect, getPostAuthRedirect } from '../../../src/lib/postAuthRedirect.ts';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -252,6 +253,14 @@ describe('Trip return after an invite', () => {
     expect(router.replace).toHaveBeenCalledWith('/(tabs)/trips');
     expect(router.back).not.toHaveBeenCalled();
     if (state === 'signed-out' || state === 'unavailable') expect(fetchTripPrivatePreview).not.toHaveBeenCalled();
+  });
+  it('takes a signed-out visitor to the sign-in page and back to this trip', async () => {
+    mockTripState = 'signed-out';
+    await render(<TripDetail />);
+    await fireEvent.press(screen.getByText('Sign in'));
+    expect(router.replace.mock.calls).toEqual([['/(auth)/sign-in']]);
+    expect(getPostAuthRedirect()).toBe('/trip/trip-abc');
+    clearPostAuthRedirect();
   });
   it('returns to the prior screen without replacing history on a warm entry',async()=>{
     router.canGoBack.mockReturnValue(true);
@@ -393,7 +402,7 @@ it('brings the reservations into view when their readiness row says Fix', async 
     await render(<TripDetail />);
     await fireEvent(screen.getByTestId('trip-reservations-place'), 'layout', { nativeEvent: { layout: { x: 0, y: 900, width: 390, height: 200 } } });
     await fireEvent.press(await screen.findByRole('button', { name: /^Cancellation deadline soon/ }));
-    expect(scroll).toHaveBeenCalledWith({ y: 884, animated: true });
+    expect(scroll).toHaveBeenCalledWith({ y: 900 - tripBarRoom(44), animated: true }); // under the bar that lies over the page
   } finally {
     flags.mockRestore();
     scroll.mockRestore();

@@ -11,7 +11,7 @@ import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 let mockRail: any;
 jest.mock('../sharedContext/SharedContextRail.tsx', () => ({
   ...jest.requireActual('../sharedContext/SharedContextRail.tsx'),
-  SharedContextRail: (props: any) => { mockRail = props; return null; },
+  SharedContextRail: (props: any) => { mockRail = props; return props.row?.(null) ?? null; }, // the rail draws the row it is given under its cards
 }));
 let mockUser = 'viewer';
 // NOTE: synthetic authentication and HTTP boundaries keep this fixture off the network.

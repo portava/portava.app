@@ -82,7 +82,7 @@ export function makeChoicesDb(tables: Record<string, Row[]> = {}): ChoicesDb {
           const key = options?.onConflict ?? "id";
           const held = rowsOf(name).find((row) => row[key] === sent[key]);
           if (held && options?.ignoreDuplicates) return [];
-          if (held) Object.assign(held, structuredClone(sent)); else rowsOf(name).push(structuredClone(sent));
+          const written = JSON.parse(JSON.stringify(sent)); if (held) Object.assign(held, written); else rowsOf(name).push(written); // as the client sends it: without what is undefined
           return [held ?? sent]; // the whole row as it is stored, as PostgREST answers
         };
         return b;

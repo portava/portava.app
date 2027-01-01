@@ -55,7 +55,7 @@ jest.mock('../../services/mediaUrl.ts', () => ({
 
 // NOTE: intentionally exhaustive — DisplayMediaImage/AvatarImage pull expo-image.
 jest.mock('../ui/DisplayMediaImage.tsx', () => ({
-  DisplayMediaImage: () => null,
+  DisplayMediaImage: ({ onLoad }: { onLoad?: () => void }) => { require('react').useEffect(() => { onLoad?.(); }, []); return null; },
   AvatarImage: () => null,
 }));
 
@@ -288,6 +288,21 @@ describe('HighlightViewer — named controls', () => {
       expect(onHighlightChange).not.toHaveBeenCalled();
       expect(offered('Previous highlight')).toEqual([{ name: 'longpress', label: 'Resume' }]);
       await act_('Previous highlight');
+      await act(async () => { jest.advanceTimersByTime(5_100); });
+      expect(onHighlightChange).toHaveBeenCalledWith(1);
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('has a Pause button of its own, for whoever cannot hold a finger on it', async () => {
+    jest.useFakeTimers();
+    try {
+      const onHighlightChange = jest.fn();
+      await mount({ onHighlightChange });
+      expectSeparateAction(button('Pause highlight'));
+      await fireEvent.press(button('Pause highlight'));
+      await act(async () => { jest.advanceTimersByTime(20_000); });
+      expect(onHighlightChange).not.toHaveBeenCalled();
+      await fireEvent.press(button('Resume highlight'));
       await act(async () => { jest.advanceTimersByTime(5_100); });
       expect(onHighlightChange).toHaveBeenCalledWith(1);
     } finally { jest.useRealTimers(); }

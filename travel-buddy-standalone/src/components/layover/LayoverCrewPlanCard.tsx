@@ -16,8 +16,8 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ActivityIndicator } from 'react-native';
-import { GitBranch, CheckCircle2, AlertTriangle } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { AlertTriangle, CheckCircle2, Circle } from 'lucide-react-native';
+import { brand } from '../../theme/brand.ts'; import { lay, press, WARN } from './layoverKit.tsx'; import { webState } from '../../lib/spokenOnWeb.ts';
 import { fmtClock } from './layoverFormat.ts';
 import { getLayoverCrew, type CrewMemberCard } from '../../services/layover.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
@@ -111,45 +111,45 @@ export function LayoverCrewPlanCard({ sessionId, timezone, refreshKey = 0, now =
   if (load.kind === 'loading') return null;
   if (load.kind === 'failed') {
     return (
-      <View style={styles.card} testID="layover-crew-plan-failed">
+      <View style={lay.panel} testID="layover-crew-plan-failed">
         <Header />
-        <Text style={styles.body}>{load.message}</Text>
+        <Text style={lay.body}>{load.message}</Text>
       </View>
     );
   }
 
   const plan = load.plan;
   return (
-    <View style={styles.card} testID="layover-crew-plan">
+    <View style={lay.panel} testID="layover-crew-plan">
       <Header />
       {plan ? (
-        <View style={{ gap: space.sm }}>
+        <View style={styles.parts}>
           <View style={styles.statusRow} testID={plan.feasible ? 'layover-crew-plan-certified' : 'layover-crew-plan-not-certified'}>
-            {plan.feasible ? <CheckCircle2 size={13} color={color.deep} /> : <AlertTriangle size={13} color={color.warn} />}
-            <Text style={styles.body}>
+            {plan.feasible ? <CheckCircle2 size={24} strokeWidth={2.3} color={brand.ink} /> : <AlertTriangle size={24} strokeWidth={2.3} color={WARN} />}
+            <Text style={[lay.lead, styles.words]}>
               {plan.feasible
-                ? 'Certified against every crewmate’s own layover.'
-                : 'Not certified right now — at least one group no longer fits someone’s layover.'}
+                ? 'Confirmed for every crewmate’s own layover.'
+                : 'Not confirmed right now. At least one group no longer fits someone’s layover.'}
             </Text>
           </View>
           {plan.branches.map((b) => <BranchRow key={b.key} b={b} timezone={timezone} />)}
-          {plan.certifiedAt ? <Text style={styles.footnote}>Checked {fmtClock(plan.certifiedAt, timezone)}. Each crewmate still checks their own gate.</Text> : null}
-          <Pressable onPress={() => { void withdraw(plan.id); }} disabled={busy} accessibilityRole="button" accessibilityLabel="Withdraw the split plan" style={styles.secondaryBtn}>
-            <Text style={styles.secondaryBtnText}>Withdraw plan</Text>
+          {plan.certifiedAt ? <Text style={lay.quiet}>Checked {fmtClock(plan.certifiedAt, timezone)}. Each crewmate still checks their own gate.</Text> : null}
+          <Pressable onPress={() => { void withdraw(plan.id); }} disabled={busy} accessibilityRole="button" accessibilityLabel="Withdraw the split plan" style={press(lay.second, lay.start, busy && lay.off)}>
+            <Text style={lay.secondText}>Withdraw plan</Text>
           </Pressable>
         </View>
       ) : !composing ? (
-        <View style={{ gap: space.sm }}>
-          <Text style={styles.body}>No split. Everyone follows the crew’s shared deadline.</Text>
-          <Pressable onPress={() => { void startComposing(); }} accessibilityRole="button" accessibilityLabel="Propose a split" style={styles.secondaryBtn}>
-            <Text style={styles.secondaryBtnText}>Propose a split</Text>
+        <View style={styles.parts}>
+          <Text style={lay.body}>No split. Everyone follows the crew’s shared deadline.</Text>
+          <Pressable onPress={() => { void startComposing(); }} accessibilityRole="button" accessibilityLabel="Propose a split" style={press(lay.button, lay.start)}>
+            <Text style={lay.buttonText}>Propose a split</Text>
           </Pressable>
         </View>
       ) : null}
 
       {composing ? (
         <View style={styles.composer} testID="layover-crew-plan-composer">
-          <Text style={styles.label}>Who heads back first?</Text>
+          <Text style={lay.label}>Who heads back first?</Text>
           {[{ id: 'me', label: 'You' }, ...(mates ?? []).map((m) => ({ id: m.id, label: memberLabel(m) }))].map((o) => {
             const on = leaving.has(o.id);
             return (
@@ -158,32 +158,33 @@ export function LayoverCrewPlanCard({ sessionId, timezone, refreshKey = 0, now =
                 onPress={() => { const next = new Set(leaving); if (on) next.delete(o.id); else next.add(o.id); setLeaving(next); }}
                 accessibilityRole="checkbox"
                 accessibilityLabel={`${o.label} heads back first`}
-                accessibilityState={{ checked: on }}
-                style={[styles.choice, on ? styles.choiceOn : null]}
+                accessibilityState={{ checked: on }} {...webState({ checked: on }, 'checkbox')}
+                style={press(styles.choice, on && lay.chipOn)}
               >
-                <Text style={styles.body}>{o.label}</Text>
+                {on ? <CheckCircle2 size={22} strokeWidth={2.4} color={brand.paper} /> : <Circle size={22} strokeWidth={2} color="#85858D" />}
+                <Text style={[lay.lead, styles.words, on && lay.chipTextOn]}>{o.label}</Text>
               </Pressable>
             );
           })}
           <TimeStepper label="First group back at the airport by" value={t1} timezone={timezone} onChange={setT1} testID="layover-crew-plan-t1" />
           <TimeStepper label="Everyone else back by" value={t2} timezone={timezone} onChange={setT2} testID="layover-crew-plan-t2" />
           <View style={styles.actions}>
-            <Pressable onPress={() => { setComposing(false); setRefused(null); setNotice(null); }} accessibilityRole="button" accessibilityLabel="Cancel the split" style={styles.secondaryBtn}>
-              <Text style={styles.secondaryBtnText}>Cancel</Text>
+            <Pressable onPress={() => { setComposing(false); setRefused(null); setNotice(null); }} accessibilityRole="button" accessibilityLabel="Cancel the split" style={press(lay.second)}>
+              <Text style={lay.secondText}>Cancel</Text>
             </Pressable>
-            <Pressable onPress={() => { void propose(); }} disabled={busy} accessibilityRole="button" accessibilityLabel="Propose this split" accessibilityState={{ busy }} style={styles.primaryBtn}>
-              {busy ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={styles.primaryBtnText}>Propose</Text>}
+            <Pressable onPress={() => { void propose(); }} disabled={busy} accessibilityRole="button" accessibilityLabel="Propose this split" accessibilityState={{ busy }} style={press(lay.button, busy && lay.off)}>
+              {busy ? <ActivityIndicator size="small" color={brand.paper} /> : <Text style={lay.buttonText}>Propose</Text>}
             </Pressable>
           </View>
         </View>
       ) : null}
 
       {refused ? (
-        <View style={{ gap: space.xs }} testID="layover-crew-plan-refused">
+        <View style={styles.parts} testID="layover-crew-plan-refused">
           {refused.branches.map((b) => <BranchRow key={b.key} b={b} timezone={timezone} />)}
         </View>
       ) : null}
-      {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+      {notice ? <Text style={lay.warn}>{notice}</Text> : null}
     </View>
   );
 }
@@ -191,13 +192,13 @@ export function LayoverCrewPlanCard({ sessionId, timezone, refreshKey = 0, now =
 function BranchRow({ b, timezone }: { b: CrewPlanBranch; timezone: string | null }) {
   const who = [b.includesYou ? 'You' : null, b.memberIds.length - (b.includesYou ? 1 : 0) > 0 ? `${b.memberIds.length - (b.includesYou ? 1 : 0)} crewmate${b.memberIds.length - (b.includesYou ? 1 : 0) === 1 ? '' : 's'}` : null, b.hiddenMemberCount > 0 ? `${b.hiddenMemberCount} not showing a profile` : null].filter(Boolean).join(', ');
   return (
-    <View style={styles.branch} testID={`layover-crew-plan-branch-${b.key}`}>
-      <Text style={styles.branchTitle}>{b.key === 'rest' ? 'Everyone else' : 'Heads back first'} — back by {fmtClock(b.returnBy, timezone)}</Text>
-      <Text style={styles.footnote}>{who || 'Nobody'}</Text>
-      {b.feasible && b.landside === 'caution' ? <Text style={styles.footnote} testID={`layover-crew-plan-branch-${b.key}-caution`}>Leaves the airport: each crewmate checks their own entry before going.</Text> : null}
+    <View style={lay.inset} testID={`layover-crew-plan-branch-${b.key}`}>
+      <Text style={[lay.lead, styles.figures]}>{b.key === 'rest' ? 'Everyone else' : 'Heads back first'}: back by {fmtClock(b.returnBy, timezone)}</Text>
+      <Text style={lay.quiet}>{who || 'Nobody'}</Text>
+      {b.feasible && b.landside === 'caution' ? <Text style={lay.quiet} testID={`layover-crew-plan-branch-${b.key}-caution`}>Leaves the airport: each crewmate checks their own entry before going.</Text> : null}
       {b.feasible
-        ? <Text style={styles.ok} testID={`layover-crew-plan-branch-${b.key}-ok`}>Fits everyone in this group.</Text>
-        : (b.reasons.length > 0 ? b.reasons : ['not_certified']).map((r) => <Text key={r} style={styles.warnText}>{crewPlanReasonText(r)}</Text>)}
+        ? <Text style={lay.body} testID={`layover-crew-plan-branch-${b.key}-ok`}>Fits everyone in this group.</Text>
+        : (b.reasons.length > 0 ? b.reasons : ['not_certified']).map((r) => <Text key={r} style={lay.warn}>{crewPlanReasonText(r)}</Text>)}
     </View>
   );
 }
@@ -205,11 +206,11 @@ function BranchRow({ b, timezone }: { b: CrewPlanBranch; timezone: string | null
 function TimeStepper({ label, value, timezone, onChange, testID }: { label: string; value: number; timezone: string | null; onChange: (v: number) => void; testID: string }) {
   return (
     <View style={styles.stepper} testID={testID}>
-      <Text style={styles.label}>{label}</Text>
-      <View style={styles.actions}>
-        <Pressable onPress={() => onChange(value - CREW_PLAN_STEP_MS)} accessibilityRole="button" accessibilityLabel={`${label}: 15 minutes earlier`} style={styles.stepBtn}><Text style={styles.secondaryBtnText}>−15</Text></Pressable>
+      <Text style={lay.label}>{label}</Text>
+      <View style={styles.steps}>
+        <Pressable onPress={() => onChange(value - CREW_PLAN_STEP_MS)} accessibilityRole="button" accessibilityLabel={`${label}: 15 minutes earlier`} style={press(lay.chip, styles.stepBtn)}><Text style={[lay.chipText, styles.figures]}>−15</Text></Pressable>
         <Text style={styles.stepValue}>{fmtClock(new Date(value).toISOString(), timezone)}</Text>
-        <Pressable onPress={() => onChange(value + CREW_PLAN_STEP_MS)} accessibilityRole="button" accessibilityLabel={`${label}: 15 minutes later`} style={styles.stepBtn}><Text style={styles.secondaryBtnText}>+15</Text></Pressable>
+        <Pressable onPress={() => onChange(value + CREW_PLAN_STEP_MS)} accessibilityRole="button" accessibilityLabel={`${label}: 15 minutes later`} style={press(lay.chip, styles.stepBtn)}><Text style={[lay.chipText, styles.figures]}>+15</Text></Pressable>
       </View>
     </View>
   );
@@ -217,35 +218,21 @@ function TimeStepper({ label, value, timezone, onChange, testID }: { label: stri
 
 function Header() {
   return (
-    <View style={styles.headerRow}>
-      <GitBranch size={15} color={color.deep} />
-      <Text style={styles.heading}>Crew plan</Text>
-    </View>
+    <Text accessibilityRole="header" style={styles.heading}>Crew plan</Text>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.sm },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  heading: { ...t.heading, color: color.ink },
-  body: { ...t.small, color: color.ink },
-  label: { ...t.small, color: color.mute, fontWeight: '600' },
-  statusRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.xs },
-  branch: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.md, gap: 2 },
-  branchTitle: { ...t.small, color: color.ink, fontWeight: '600' },
-  ok: { ...t.small, color: color.deep, fontSize: 12 },
-  warnText: { ...t.small, color: color.warn, fontSize: 12, lineHeight: 17 },
-  footnote: { ...t.small, color: color.mute, fontSize: 11 },
-  notice: { ...t.small, color: color.warn },
-  composer: { gap: space.sm },
-  choice: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.sm, minHeight: 36, justifyContent: 'center' },
-  choiceOn: { borderColor: color.deep, borderWidth: 1.5 },
-  stepper: { gap: space.xs },
-  stepBtn: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingHorizontal: space.md, minHeight: 36, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
-  stepValue: { ...t.bodyStrong, color: color.ink, minWidth: 64, textAlign: 'center' },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  primaryBtn: { backgroundColor: color.deep, borderRadius: radius.pill, paddingVertical: space.sm, paddingHorizontal: space.lg, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
-  primaryBtnText: { ...t.small, color: color.onInk, fontWeight: '700' },
-  secondaryBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingVertical: space.sm, paddingHorizontal: space.lg, minHeight: 36, alignSelf: 'flex-start' },
-  secondaryBtnText: { ...t.small, color: color.deep, fontWeight: '600' },
+  heading: { ...lay.title, flex: undefined },
+  parts: { gap: 12 },
+  words: { flex: 1, minWidth: 0 },
+  figures: { fontVariant: ['tabular-nums'] },
+  statusRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 11 },
+  composer: { gap: 12 },
+  choice: { ...lay.inset, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 },
+  stepper: { ...lay.inset, gap: 10 },
+  steps: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  stepBtn: { ...lay.soft, minWidth: 66 },
+  stepValue: { ...lay.title, flex: undefined, flexShrink: 1, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 10 },
 });

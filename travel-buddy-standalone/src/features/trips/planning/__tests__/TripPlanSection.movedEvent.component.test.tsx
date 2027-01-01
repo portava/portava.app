@@ -53,7 +53,7 @@ const walk = {
   locationIsPrivate: false, lockType: 'flexible', warnings: [] as string[], createdAt: '2031-01-01T00:00:00Z', updatedAt: '2031-01-01T00:00:00Z',
 };
 const movedTo = (startsAt: string) => ({ ...walk, status: 'moved', movedTo: { startsAt, endsAt: null } });
-const text = (at: string) => new RegExp(new Date(at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', timeZone: zone }));
+const text = (at: string) => new RegExp(new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone }));
 const safeReturn = { session: null, asking: false, failed: false, reading: false, answers: 0, layoverFailed: false, update: jest.fn(), dismiss: jest.fn(), refresh: jest.fn(), recheck: jest.fn() };
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
@@ -128,7 +128,7 @@ it('the row and the opened stop say the same new hour when the trip is in anothe
   globalThis.fetch = jest.fn(async () => new Response(JSON.stringify({ items: plan, canEdit: true, tripZones }))) as never;
   await act(async () => { fireEvent.press(screen.getByText('Timeline')); });
   await act(async () => { fireEvent.press(screen.getByLabelText('Refresh trip plan')); });
-  expect(seen(/The event is now on .*01:15 AM · Tokyo time/)).toEqual([1]);
+  expect(seen(/The event is now on .*1:15 AM · Tokyo time/)).toEqual([1]);
   await fireEvent.press(screen.getByText('Walk'));
-  expect(seen(/The event is now on .*01:15 AM · Tokyo time/, /The event is now on /)).toEqual([2, 2]);
+  expect(seen(/The event is now on .*1:15 AM · Tokyo time/, /The event is now on /)).toEqual([2, 2]);
 });

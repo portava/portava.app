@@ -175,10 +175,10 @@ function findScrollViews(node: any): any[] {
   return res;
 }
 
-function subtreeHasText(node: any, text: string): boolean {
-  if (typeof node === 'string') return node === text || node.includes(text);
+function subtreeHasHeader(node: any, name: string): boolean {
   if (!node || typeof node !== 'object') return false;
-  return (node.children ?? []).some((c: any) => subtreeHasText(c, text));
+  if (node.props?.accessibilityRole === 'header' && node.props?.accessibilityLabel === name) return true;
+  return (node.children ?? []).some((c: any) => subtreeHasHeader(c, name));
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -205,7 +205,9 @@ describe('Event Detail screen — scroll architecture', () => {
     expect(scrollViews.length).toBeGreaterThan(0);
 
     // "Lisbon Sunset Hike" is the event title rendered in the header inside the ScrollView.
-    const titleInScroll = scrollViews.some((sv) => subtreeHasText(sv, 'Lisbon Sunset Hike'));
+    // Its last word hangs from the line and is a text of its own, so the whole title is
+    // the name of the header (what a screen reader says).
+    const titleInScroll = scrollViews.some((sv) => subtreeHasHeader(sv, 'Lisbon Sunset Hike'));
     expect(titleInScroll).toBe(true);
   });
 

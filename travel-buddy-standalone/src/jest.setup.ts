@@ -110,3 +110,13 @@ jest.mock('@react-navigation/native', () => {
   };
   return { ...library, usePreventRemove };
 });
+
+// React Native's test setup makes performance.now() a mock, and a mock keeps a
+// record of every call. React asks for the time for each part of a screen it
+// draws, so a long file filled the 4 GB that Node allows and was stopped on
+// GitHub (messageTarget.component.test.tsx, 175,000 calls a test). This is the
+// same clock without the records; jest.spyOn(performance, 'now') works as before.
+if (jest.isMockFunction(globalThis.performance?.now)) {
+  const now = Date.now;
+  globalThis.performance.now = () => now();
+}

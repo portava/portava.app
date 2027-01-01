@@ -135,7 +135,7 @@ describe('ActiveSafeReturnCard — unreadable session contacts', () => {
 
     await waitFor(() => expect(alertSpy).toHaveBeenCalled());
     const [title, body] = alertSpy.mock.calls[0] as [string, string];
-    expect(title).toBe('Error');
+    expect(title).toBe('There was a problem');
     expect(body).toBe("Could not load this session's contacts. Please try again.");
     expect(body).not.toMatch(/No contacts/);
     expect(mockStartLiveShare).not.toHaveBeenCalled();

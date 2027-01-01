@@ -16,11 +16,12 @@
  *    finished Follow never falls through to the profile (touch path);
  *  - a refused follow restores Follow and opens nothing;
  *  - opening the profile never follows; a private traveler offers no profile;
- *  - More options asks before reporting or blocking and never follows or navigates;
+ *  - More options is the menu of the house: it asks before reporting or blocking, says when a block failed,
+ *    and never follows or navigates;
  *  - labels carry no ids.
  */
 import React from 'react';
-import { AccessibilityInfo, Alert } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
@@ -28,7 +29,7 @@ import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewer
 import { CompassTravelerRow } from '../CompassTravelerRow.tsx';
 import { fetchCompassSettings, fetchCompassTravelerMatches, type CompassTravelerResult } from '../../../services/compass.ts';
 import { followUser } from '../../../services/follows.ts';
-import { reportContent } from '../../../services/reports.ts';
+import { submitReport } from '../../../services/reports.ts';
 import { blockUser } from '../../../services/blocks.ts';
 
 jest.mock('expo-router', () => ({
@@ -47,7 +48,7 @@ jest.mock('../../../services/follows.ts', () => ({
   ...jest.requireActual('../../../services/follows.ts'), followUser: jest.fn(),
 }));
 jest.mock('../../../services/reports.ts', () => ({
-  ...jest.requireActual('../../../services/reports.ts'), reportContent: jest.fn(),
+  ...jest.requireActual('../../../services/reports.ts'), submitReport: jest.fn(),
 }));
 jest.mock('../../../services/blocks.ts', () => ({
   ...jest.requireActual('../../../services/blocks.ts'), blockUser: jest.fn(),
@@ -55,7 +56,7 @@ jest.mock('../../../services/blocks.ts', () => ({
 
 const push = jest.mocked(router.push);
 const follow = jest.mocked(followUser);
-const report = jest.mocked(reportContent);
+const report = jest.mocked(submitReport);
 const block = jest.mocked(blockUser);
 
 function traveler(userId: string, displayName: string, over: Partial<CompassTravelerResult['data']> = {}): CompassTravelerResult {
@@ -76,7 +77,8 @@ function deferred<T>() {
 }
 
 const button = (name: string) => screen.getByRole('button', { name });
-type AlertButton = { text?: string; style?: string; onPress?: () => unknown };
+/** The menu of the card. On iOS the next sheet waits for a native event, which UserOverflowMenu's own tests play. */
+const choose = (name: string) => fireEvent.press(button(name));
 
 async function mount() {
   await render(<CompassTravelerRow city="Bath" />);
@@ -85,6 +87,7 @@ async function mount() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.replaceProperty(Platform, 'OS', 'android');
   jest.mocked(fetchCompassSettings).mockResolvedValue({ ok: true, data: { show_people_recommendations: true } } as never);
   jest.mocked(fetchCompassTravelerMatches).mockResolvedValue({ ok: true, data: [ADA, SAM, KIM] } as never);
 });
@@ -168,52 +171,56 @@ describe('CompassTravelerRow — separate profile, Follow and More options', () 
   });
 
   it('More options asks before reporting or blocking, and never follows or opens the profile', async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     report.mockResolvedValue({ ok: true } as never);
     block.mockResolvedValue({ ok: true } as never);
     await mount();
 
     await fireEvent.press(button('More options for Ada'));
-    expect(alert).toHaveBeenCalledTimes(1);
-    expect(alert.mock.calls[0]![0]).toBe('Ada');
-    const menu = alert.mock.calls[0]![2] as AlertButton[];
-    expect(menu.map((b) => b.text)).toEqual(['Report', 'Block', 'Cancel']);
-    expect(report).not.toHaveBeenCalled();
-    expect(block).not.toHaveBeenCalled();
+    for (const name of ['Mute', 'Restrict', 'Report', 'Block', 'Cancel']) expect(button(name)).toBeTruthy();
 
-    // Report → reasons; only a chosen reason reports.
-    await act(async () => { menu[0]!.onPress!(); });
-    const reasons = alert.mock.calls[1]![2] as AlertButton[];
-    expect(reasons.map((b) => b.text)).toEqual(['Spam', 'Harassment', 'Impersonation', 'Other', 'Cancel']);
+    // Report: a page of reasons; only a chosen reason reports.
+    await choose('Report');
     expect(report).not.toHaveBeenCalled();
-    await act(async () => { await reasons[0]!.onPress!(); });
-    expect(report).toHaveBeenCalledWith({ target_type: 'user', target_id: 'synthetic-user-ada', reason_code: 'spam' });
+    await fireEvent.press(screen.getByText('Spam'));
+    expect(report).not.toHaveBeenCalled();
+    await fireEvent.press(button('Submit report'));
+    expect(report).toHaveBeenCalledWith({ targetUserId: 'synthetic-user-ada', reason: 'spam', details: undefined });
 
-    // Block → confirmation; only the confirmed choice blocks, and the card leaves.
-    await act(async () => { menu[1]!.onPress!(); });
-    const confirm = alert.mock.calls.at(-1)!;
-    expect(confirm[0]).toBe('Block Ada?');
+    // Block: a question; only the confirmed choice blocks, and the card leaves.
+    await fireEvent.press(button('More options for Ada'));
+    await choose('Block');
+    expect(screen.getByText('Block Ada?')).toBeTruthy();
     expect(block).not.toHaveBeenCalled();
-    await act(async () => { await (confirm[2] as AlertButton[])[0]!.onPress!(); });
+    await fireEvent.press(button('Block'));
     expect(block).toHaveBeenCalledWith('synthetic-user-ada');
-    expect(screen.queryByText('Ada')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('Ada')).toBeNull());
 
     expect(follow).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
   });
 
-  it('a report or a block that somebody else answers after signing in sends nothing', async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    const press = (call: number, text: string) => act(async () => { await (alert.mock.calls[call]![2] as AlertButton[]).find((b) => b.text === text)!.onPress!(); });
+  it('a block that the server refuses keeps the card and says so', async () => {
+    block.mockResolvedValue({ ok: false, error: 'Network request failed' } as never);
     await mount();
     await fireEvent.press(button('More options for Ada'));
-    await press(0, 'Report'); await press(0, 'Block');
-    setDiscoveryViewerFromSession('somebody-else');
-    for (const reason of ['Spam', 'Harassment', 'Impersonation', 'Other']) await press(1, reason);
-    await press(2, 'Block'); await press(0, 'Report'); await press(0, 'Block');
-    expect(report).not.toHaveBeenCalled();
+    await choose('Block');
+    await fireEvent.press(button('Block'));
+    expect(await screen.findByText(/Could not|could not|not confirm/)).toBeTruthy();
+    expect(screen.getByText('Ada')).toBeTruthy();
+  });
+
+  it('after somebody else signed in, what was open for the first account is gone and sends nothing', async () => {
+    report.mockResolvedValue({ ok: true } as never);
+    block.mockResolvedValue({ ok: true } as never);
+    await mount();
+    await fireEvent.press(button('More options for Ada'));
+    await choose('Block');
+    const stale = button('Block').props.onClick as (e: unknown) => unknown;
+    await act(async () => { setDiscoveryViewerFromSession('somebody-else'); });
+    expect(screen.queryByText('Block Ada?')).toBeNull();
+    await act(async () => { await stale({ nativeEvent: {}, stopPropagation() {}, persist() {} }); });
     expect(block).not.toHaveBeenCalled();
-    expect(alert).toHaveBeenCalledTimes(3);
+    expect(report).not.toHaveBeenCalled();
   });
 });
 

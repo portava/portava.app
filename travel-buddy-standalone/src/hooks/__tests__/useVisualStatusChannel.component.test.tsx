@@ -3,6 +3,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { useVisualStatusChannel } from '../useVisualStatusChannel.ts';
 import { supabase } from '../../lib/supabase.ts';
 
+// NOTE: intentionally exhaustive — the hook opens and closes one channel, and nothing here may reach a real client.
 jest.mock('../../lib/supabase.ts', () => ({
   ...jest.requireActual('../../lib/supabase.ts'),
   isSupabaseConfigured: true,

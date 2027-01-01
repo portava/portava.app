@@ -87,7 +87,7 @@ async function openFeed(items: FeedPostItem[], page: { hasMore?: boolean; nextCu
   });
   await render(<HashtagFeedScreen />);
   if (items.length === 0) await screen.findByText('No recent content yet');
-  else await waitFor(() => expect(screen.getAllByText(/^♡ /)).toHaveLength(items.length));
+  else await waitFor(() => expect(screen.getAllByRole('button', { name: /^Open post/ })).toHaveLength(items.length));
 }
 
 let alertSpy: jest.SpiedFunction<typeof Alert.alert>;
@@ -252,6 +252,19 @@ describe('Hashtag feed — post rows', () => {
     expect(getHashtagFeed).toHaveBeenCalledTimes(1);
     expect(getHashtagFeed).toHaveBeenCalledWith('nightmarket', 'recent', 'global', null, 'cursor-1');
     expect(button('Open post 1 by Mai Tran')).toBeTruthy();
+  });
+
+  it('asks for a page that failed again only when Try again is pressed', async () => {
+    await openFeed([post('post-1')], { hasMore: true, nextCursor: 'cursor-2' });
+    jest.mocked(getHashtagFeed).mockResolvedValue({ ok: false, status: 503, error: 'offline' });
+    await fireEvent(screen.getByText('Plain words'), 'endReached');
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    const asked = jest.mocked(getHashtagFeed).mock.calls.length;
+    // The list is short now, and so its end is reached at once.
+    await fireEvent(again, 'endReached');
+    expect(getHashtagFeed).toHaveBeenCalledTimes(asked);
+    await fireEvent.press(again);
+    expect(getHashtagFeed).toHaveBeenCalledTimes(asked + 1);
   });
 });
 

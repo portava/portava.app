@@ -13,8 +13,10 @@
  * reply is bound to the account that asked for it.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { Clock, Plane, RefreshCw, ShieldAlert, User } from 'lucide-react-native';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { SafetyButton, SafetyNotice, safety } from './safetyKit.tsx';
 import {
   cancelSession, readTimerRecovery, resumePendingTimer,
   type SafeReturnSession, type SessionContact, type TimerRecoveryRead,
@@ -22,6 +24,7 @@ import {
 import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { forgetShareStarts } from '../../services/safeReturnShareReceipt.ts';
 import { showAlert } from '../../lib/showAlert.ts';
+import { fmtClock } from '../layover/layoverFormat.ts';
 
 interface Props {
   session: SafeReturnSession;
@@ -32,13 +35,18 @@ interface Props {
   /** Layover: returning to the airport closes the timer under the airport rules. */
   onConfirmArrival?: () => Promise<{ ok: boolean }>;
   linkedCard?: boolean;
+  /** The zone of a layover's airport, for a timer whose page gives every other time on the airport's clock. */
+  timeZone?: string | null;
 }
 
 type Review = { session: SafeReturnSession; contacts: SessionContact[] | null };
 
-const timeLabel = (iso: string) => new Date(iso).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+const timeLabel = (iso: string, timeZone?: string | null) => {
+  try { return new Date(iso).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: timeZone ?? undefined }); }
+  catch { return fmtClock(iso, timeZone); } // a zone this phone does not know: the same words as on the airport's page
+};
 
-export function SafeReturnPendingReview({ session, onStarted, onEnded, onConfirmArrival, linkedCard }: Props) {
+export function SafeReturnPendingReview({ session, onStarted, onEnded, onConfirmArrival, linkedCard, timeZone }: Props) {
   // As in the setup sheet: a failed token refresh makes Discovery anonymous, not the person.
   const [owner] = useState(() => captureMessagingOwnerRequest() ?? captureMessagingLogin());
   const mounted = useRef(true);
@@ -153,7 +161,7 @@ export function SafeReturnPendingReview({ session, onStarted, onEnded, onConfirm
     if (result.ok && owner) void forgetShareStarts(owner.ownerId, session.id);
     if (!isCurrent()) return;
     busyRef.current = false; setBusy(false);
-    if (!result.ok) showAlert('Error', 'Could not confirm. Please try again.');
+    if (!result.ok) showAlert('There was a problem', 'Could not confirm. Please try again.');
   }
 
   const s = review.session;
@@ -164,63 +172,69 @@ export function SafeReturnPendingReview({ session, onStarted, onEnded, onConfirm
 
   return (
     <View style={styles.box} testID="safe-return-pending-review">
-      <Text style={styles.title} accessibilityRole="header">Monitoring has not started</Text>
-      <Text style={styles.body}>
-        This Safe Return timer was set up but never started. No one is being alerted, and nothing happens at the end time unless you start it.
-      </Text>
-      <Text style={styles.row}>
-        {endsAt === null ? 'End time: none (until you confirm)' : `${expired ? 'End time passed' : 'Ends'}: ${timeLabel(endsAt)}`}
-      </Text>
-      <Text style={styles.row}>{source}</Text>
-      <Text style={styles.row}>{alerts}</Text>
-      {s.liveShareEnabled ? <Text style={styles.row}>Live sharing is enabled for this timer.</Text> : null}
-      {s.notifyHostEnabled ? <Text style={styles.row}>The trip host is notified if you miss the check-in.</Text> : null}
-      {s.notifyTripCrewEnabled ? <Text style={styles.row}>The trip crew is notified if you miss the check-in.</Text> : null}
-      {checking ? <ActivityIndicator color={color.deep} style={{ marginVertical: space.sm }} />
-        : review.contacts === null ? <Text style={styles.warn}>Couldn't load who this timer would alert. Check again before starting.</Text>
-        : review.contacts.length === 0 ? <Text style={styles.row}>No contacts on this timer.</Text>
+      <View style={styles.top}>
+        <ShieldAlert size={30} strokeWidth={2.2} color={brand.ink} />
+        <Text style={styles.title} accessibilityRole="header">Monitoring has not started</Text>
+        <Text style={safety.body}>
+          This Safe Return timer was set up but never started. No one is being alerted, and nothing happens at the end time unless you start it.
+        </Text>
+      </View>
+      <View style={styles.rest}>
+      <View style={styles.time}>
+        <Clock size={24} strokeWidth={2.2} color={brand.ink} />
+        <Text style={styles.timeText}>
+          {endsAt === null ? 'End time: none (until you confirm)' : `${expired ? 'End time passed' : 'Ends'}: ${timeLabel(endsAt, timeZone)}`}
+        </Text>
+      </View>
+      <Text style={safety.body}>{source}</Text>
+      <Text style={safety.body}>{alerts}</Text>
+      {s.liveShareEnabled ? <Text style={safety.body}>Live sharing is enabled for this timer.</Text> : null}
+      {s.notifyHostEnabled ? <Text style={safety.body}>The trip host is notified if you miss the check-in.</Text> : null}
+      {s.notifyTripCrewEnabled ? <Text style={safety.body}>The trip crew is notified if you miss the check-in.</Text> : null}
+      {checking ? <ActivityIndicator accessible accessibilityLabel="Checking the timer" color={brand.ink} style={styles.wait} />
+        : review.contacts === null ? <SafetyNotice>Couldn't load who this timer would alert. Check again before starting.</SafetyNotice>
+        : review.contacts.length === 0 ? <Text style={safety.strong}>No contacts on this timer.</Text>
         : review.contacts.map(c => (
-          <Text key={c.id} style={styles.contact}>
-            {(c.contactName ?? 'Contact') + (c.canReceiveLiveLocation ? ' · can see approximate area' : '')}
-          </Text>
+          <View key={c.id} style={styles.contact}>
+            <User size={21} strokeWidth={2.2} color={brand.ink} />
+            <Text style={styles.contactText}>
+              {(c.contactName ?? 'Contact') + (c.canReceiveLiveLocation ? ' · can see approximate area' : '')}
+            </Text>
+          </View>
         ))}
-      {unavailable ? <Text accessibilityRole="alert" style={styles.warn}>A contact cannot receive in-app alerts. Cancel this timer and choose in-app contacts.</Text> : null}
+      {unavailable ? <SafetyNotice alert>A contact cannot receive in-app alerts. Cancel this timer and choose in-app contacts.</SafetyNotice> : null}
       {expired ? (
-        <Text style={styles.warn}>This timer&apos;s end time passed before monitoring started. Cancel it and set up a new one.</Text>
+        <SafetyNotice alarm>This timer&apos;s end time passed before monitoring started. Cancel it and set up a new one.</SafetyNotice>
       ) : null}
-      {notice ? <Text style={styles.warn} accessibilityLiveRegion="polite">{notice}</Text> : null}
+      {notice ? <SafetyNotice polite>{notice}</SafetyNotice> : null}
+      <View style={styles.buttons}>
       {!expired ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="Start monitoring" accessibilityState={{ disabled: busy || !reviewComplete, busy }}
-          disabled={busy || !reviewComplete} onPress={start} style={[styles.primary, (busy || !reviewComplete) && { opacity: 0.5 }]}>
-          {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>Start monitoring</Text>}
-        </Pressable>
+        <SafetyButton tone="ink" label="Start monitoring" busy={busy} disabled={busy || !reviewComplete} onPress={start} />
       ) : null}
       {(!reviewComplete || notice) && !checking ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="Check again" disabled={busy} onPress={() => { setNotice(null); void check(); }} style={styles.secondary}>
-          <Text style={styles.secondaryText}>Check again</Text>
-        </Pressable>
+        <SafetyButton tone="soft" style={styles.second} icon={RefreshCw} label="Check again" disabled={busy} onPress={() => { setNotice(null); void check(); }} />
       ) : null}
       {onConfirmArrival ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="I'm back at the airport" disabled={busy || checking} onPress={arrive} style={styles.secondary}>
-          <Text style={styles.secondaryText}>I&apos;m back at the airport</Text>
-        </Pressable>
+        <SafetyButton tone="soft" style={styles.second} icon={Plane} label="I'm back at the airport" disabled={busy || checking} onPress={arrive} />
       ) : null}
-      <Pressable accessibilityRole="button" accessibilityLabel="Cancel this timer" disabled={busy || checking} onPress={cancel} style={styles.secondary}>
-        <Text style={styles.secondaryText}>Cancel this timer</Text>
-      </Pressable>
+      <SafetyButton tone="soft" style={styles.second} label="Cancel this timer" disabled={busy || checking} onPress={cancel} />
+      </View>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  box: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: '#F5A623', padding: space.md, marginVertical: space.sm, gap: 6 },
-  title: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
-  body: { ...t.small, color: color.ink, fontSize: 13, lineHeight: 18 },
-  row: { ...t.small, color: color.mute, fontSize: 12 },
-  contact: { ...t.small, color: color.ink, fontSize: 12 },
-  warn: { ...t.small, color: color.signal, fontSize: 12 },
-  primary: { backgroundColor: color.deep, borderRadius: radius.md, padding: space.md, alignItems: 'center', marginTop: space.sm },
-  primaryText: { ...t.bodyStrong, color: '#fff', fontSize: 14 },
-  secondary: { borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.sm, alignItems: 'center' },
-  secondaryText: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
+  box: { backgroundColor: brand.soft, borderRadius: corner.card, overflow: 'hidden', marginVertical: 8 },
+  // It looks unlike a running timer on purpose: that one is ink.
+  top: { backgroundColor: brand.orange, padding: 20, gap: 10 },
+  title: { ...voice.section, color: brand.ink },
+  rest: { padding: 20, gap: 12 },
+  time: { flexDirection: 'row', alignItems: 'flex-start', gap: 11 },
+  timeText: { ...voice.card, flex: 1, color: brand.ink },
+  contact: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, borderRadius: 18, backgroundColor: brand.paper, paddingHorizontal: 15, paddingVertical: 14 },
+  contactText: { flex: 1, fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  wait: { alignSelf: 'flex-start', marginVertical: 8 },
+  buttons: { gap: 10, marginTop: 6 },
+  second: { backgroundColor: brand.paper },
 });

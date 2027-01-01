@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import type { FlatList, NativeScrollEvent, NativeSyntheticEvent, ViewToken } from 'react-native';
+import { Platform, type FlatList, type NativeScrollEvent, type NativeSyntheticEvent, type ViewToken } from 'react-native';
 import type { ReadStateMessage } from './useThreadReadState.ts';
 
 /** A message that is on its way, or waits on this phone, has the time of this phone and no number: nothing can be told from it about the others. */
@@ -9,6 +9,13 @@ export const before = (a: ReadStateMessage, b: ReadStateMessage) => Number.isSaf
 /** How long the list may take to scroll to its end. */
 const TO_THE_END_MS = 1000;
 export const CONVERSATION_VIEWABILITY = { itemVisiblePercentThreshold: 65, minimumViewTime: 200 };
+/**
+ * The list works its end out from rows it has not measured, so its own jump can land short of it. A browser stops at the
+ * real end by itself when asked for a place below it; a phone would show the empty room there, so there the list decides
+ * and `onScroll` puts it right.
+ */
+const toTheEnd = (list: Pick<FlatList, 'scrollToEnd' | 'scrollToOffset'> | null, animated: boolean) =>
+  Platform.OS === 'web' ? list?.scrollToOffset({ offset: 1e7, animated }) : list?.scrollToEnd({ animated });
 /**
  * Loaded rows are not seen rows. Keep the reader's position when new rows arrive.
  * Who reads the newest message keeps it (`follow`), also when a row grows or a bar takes some of the list's height.
@@ -63,7 +70,7 @@ export function useConversationViewport(threadId: string | null, viewerId: strin
   const holdTheEnd = useCallback(() => {
     if (!scope.current.follow || !currentMessages.current.length) return;
     scope.current.jumped = true;
-    list.current?.scrollToEnd({ animated: false });
+    toTheEnd(list.current, false);
   }, [list]);
   /** Until `release` nothing but the caller moves the list. */
   const holdPosition = useCallback(() => {
@@ -82,7 +89,7 @@ export function useConversationViewport(threadId: string | null, viewerId: strin
   const jumpToLatest = useCallback(() => {
     const { last } = scope.current, away = !!last && last.content - last.height - last.y > 40;
     Object.assign(scope.current, { held: false, follow: true, toEndUntil: away ? Date.now() + TO_THE_END_MS : 0 });
-    list.current?.scrollToEnd({ animated: true });
+    toTheEnd(list.current, true);
   }, [list]);
   /** For a list that was just built: it stands at its top, whatever the one before it did. */
   const startAtTheEnd = useCallback(() => { Object.assign(scope.current, { held: false, follow: true, toEndUntil: 0 }); holdTheEnd(); }, [holdTheEnd]);

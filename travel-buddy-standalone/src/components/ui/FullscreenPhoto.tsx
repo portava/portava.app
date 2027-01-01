@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, PanResponder, Pressable, StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native'; import { Modal } from './Modal.tsx';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight, Maximize2, Minus, Plus, X } from 'lucide-react-native';
+import { brand } from '../../theme/brand.ts';
 import { avatar } from '../../theme/tokens.ts';
 import { DisplayMediaImage } from './DisplayMediaImage.tsx';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
@@ -130,12 +131,12 @@ function PhotoForViewer({ uri, photos, children, style, filterId, filterIntensit
   </View>;
 }
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#000' },
-  toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 },
-  text: { color: '#fff', fontSize: 16 },
-  button: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  root: { flex: 1, backgroundColor: brand.ink },
+  toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 8 },
+  text: { color: '#fff', fontSize: 17, fontWeight: '700', letterSpacing: -0.3, fontVariant: ['tabular-nums'] },
+  button: { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' },
   reset: { minWidth: 64, height: 48, alignItems: 'center', justifyContent: 'center' },
-  tools: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' },
+  tools: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingVertical: 8 },
   canvas: { flex: 1, overflow: 'hidden' },
-  expand: { position: 'absolute', top: 10, right: 10, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center' },
+  expand: { position: 'absolute', top: 10, right: 10, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: 'rgba(20,20,22,0.66)', alignItems: 'center', justifyContent: 'center' },
 });

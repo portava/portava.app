@@ -15,9 +15,9 @@
  * invitation" — the one thing they had.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context'; import { ArrowLeft, Flag } from 'lucide-react-native'; import { usePageReport } from '../../src/hooks/usePageReport.tsx'; import { useSession } from '../../src/context/SessionContext.tsx'; // on this line so no cited line moves
+import { SafeAreaView } from 'react-native-safe-area-context'; import { ArrowLeft, Flag, MessageCircle, Users } from 'lucide-react-native'; import { usePageReport } from '../../src/hooks/usePageReport.tsx'; import { useSession } from '../../src/context/SessionContext.tsx'; // on this line so no cited line moves
 import {
   archiveSharedMoment, getSharedMomentPreview, leaveAndTakeBack, leaveSharedMoment, loadSharedMoment,
   type SharedMomentDetail, type SharedMomentPreview,
@@ -27,7 +27,7 @@ import { SharedMomentJoinPanel } from '../../src/features/sharedMoments/SharedMo
 import {
   ContributePanel, JoinRequestsPanel, MomentFeedPanel, PendingContributionsPanel,
 } from '../../src/features/sharedMoments/SharedMomentPanels.tsx';
-import { color, radius, space, type as t, typography } from '../../src/theme/tokens.ts'; import { errorCopy } from '../../src/lib/errorCopy.ts';
+import { avatar, layout } from '../../src/theme/tokens.ts'; import { brand, corner, voice } from '../../src/theme/brand.ts'; import { choice, sheet } from '../../src/components/ui/formKit.tsx'; import { ShimmerBox } from '../../src/components/ui/ShimmerBox.tsx'; import { TiltName } from '../../src/components/SavedListHead.tsx'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 type State =
   | { kind: 'loading' }
@@ -62,14 +62,16 @@ function MomentPage({ onReport, userId }: { onReport: (momentId: string) => void
   useEffect(() => { void load(); }, [load]);
   const exitAfterLeaving = useExitAfterLeaving(); const sending = useRef(false);
   if (state.kind === 'loading') {
-    return <SafeAreaView style={styles.safe} edges={['bottom']}><MomentHeader /><ActivityIndicator style={styles.loader} color={color.signal} /></SafeAreaView>;
+    return <SafeAreaView style={styles.safe} edges={['bottom']}><MomentHeader /><View style={styles.content} accessible accessibilityLabel="Loading this Moment" accessibilityState={{ busy: true }}>
+      <ShimmerBox height={42} width="70%" borderRadius={12} /><ShimmerBox height={20} width="90%" borderRadius={8} /><ShimmerBox height={110} borderRadius={corner.tile} /><ShimmerBox height={260} borderRadius={corner.tile} />
+    </View></SafeAreaView>;
   }
   if (state.kind === 'error') {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom']}><MomentHeader /><View style={styles.center}>
         <Text style={styles.title}>Couldn’t open this Moment</Text>
         <Text style={styles.body}>{state.message}</Text>
-        <Pressable testID="moment-retry" onPress={load} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Try again</Text></Pressable>
+        <Pressable testID="moment-retry" onPress={load} style={({ pressed }) => [sheet.main, pressed && choice.pressed]} accessibilityRole="button"><Text style={sheet.mainText}>Try again</Text></Pressable>
       </View></SafeAreaView>
     );
   }
@@ -86,7 +88,7 @@ function MomentPage({ onReport, userId }: { onReport: (momentId: string) => void
       <SafeAreaView style={styles.safe} edges={['bottom']}><MomentHeader /><View style={styles.center} testID="moment-closed">
         <Text style={styles.title}>This Moment is closed to you</Text>
         <Text style={styles.body}>You are still in it. You can leave it or report it.</Text>
-        <Pressable onPress={() => askToLeave(momentId, sending, exitAfterLeaving)} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Leave Moment</Text></Pressable>
+        <Pressable onPress={() => askToLeave(momentId, sending, exitAfterLeaving)} style={({ pressed }) => [sheet.second, pressed && choice.pressed]} accessibilityRole="button"><Text style={sheet.secondText}>Leave Moment</Text></Pressable>
         {momentId ? <ReportMoment onPress={() => onReport(momentId)} /> : null}
       </View></SafeAreaView>
     );
@@ -113,10 +115,10 @@ function MomentPage({ onReport, userId }: { onReport: (momentId: string) => void
     <SafeAreaView style={styles.safe} edges={['bottom']}>
       <MomentHeader title={detail.moment.title} />
       <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content} testID="moment-member-view">
-        <Text style={styles.heading}>{detail.moment.title}</Text>
+        <TiltName name={detail.moment.title} />
         {detail.moment.description ? <Text style={styles.body}>{detail.moment.description}</Text> : null}
-        <Text style={styles.member}>{detail.members.length} {detail.members.length === 1 ? 'person' : 'people'} joined by choice</Text>
-        <View style={styles.chat}><Text style={styles.title}>Moment chat</Text><Text style={styles.body}>{detail.chat.available ? 'Chat is available for this Moment.' : detail.chat.reason}</Text></View>
+        <View style={styles.memberRow}><Users size={20} strokeWidth={2.3} color={brand.ink} /><Text style={styles.member}>{detail.members.length} {detail.members.length === 1 ? 'person' : 'people'} joined by choice</Text></View>
+        <View style={styles.chat}><MessageCircle size={26} strokeWidth={2.2} color={brand.accent} /><Text style={styles.chatTitle}>Moment chat</Text><Text style={styles.chatText}>{detail.chat.available ? 'Chat is available for this Moment.' : detail.chat.reason}</Text></View>
         {active ? <RoamOutingsPanel key={detail.moment.id} momentId={detail.moment.id} canSchedule={canManage} /> : null}
         {canManage && active ? <JoinRequestsPanel momentId={detail.moment.id} onMembersChanged={load} /> : null}
         {active ? <ContributePanel key={addKey} momentId={detail.moment.id} onContributed={() => setPendingKey((k) => k + 1)} /> : null}
@@ -125,8 +127,8 @@ function MomentPage({ onReport, userId }: { onReport: (momentId: string) => void
         {active ? (
           <View style={styles.actions}>
             {canManage
-              ? <Pressable onPress={askArchive} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Archive Moment</Text></Pressable>
-              : <Pressable onPress={() => askToLeave(momentId, sending, exitAfterLeaving)} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Leave Moment</Text></Pressable>}
+              ? <Pressable onPress={askArchive} style={({ pressed }) => [sheet.second, pressed && choice.pressed]} accessibilityRole="button"><Text style={sheet.secondText}>Archive Moment</Text></Pressable>
+              : <Pressable onPress={() => askToLeave(momentId, sending, exitAfterLeaving)} style={({ pressed }) => [sheet.second, pressed && choice.pressed]} accessibilityRole="button"><Text style={sheet.secondText}>Leave Moment</Text></Pressable>}
           </View>
         ) : <Text style={styles.member}>Archived</Text>}
         {detail.moment.role !== 'owner' ? <ReportMoment onPress={() => onReport(detail.moment.id)} /> : null}
@@ -136,11 +138,15 @@ function MomentPage({ onReport, userId }: { onReport: (momentId: string) => void
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: color.paper }, loader: { flex: 1 }, center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: space.xl, gap: space.sm }, content: { padding: space.lg, gap: space.md },
-  heading: { ...t.heading, color: color.ink }, title: { ...t.bodyStrong, color: color.ink }, body: { ...typography.body, color: color.mute }, member: { ...typography.caption, color: color.signal },
-  chat: { borderLeftWidth: 3, borderLeftColor: color.signal, paddingLeft: space.md, gap: space.xs },
-  actions: { marginTop: space.lg }, secondary: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, alignItems: 'center' }, secondaryText: { ...t.bodyStrong, color: color.deep },
-  report: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, minHeight: 44, paddingHorizontal: space.lg }, reportText: { ...t.bodyStrong, color: color.mute },
+  safe: { flex: 1, backgroundColor: brand.paper },
+  center: { flex: 1, width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', justifyContent: 'center', alignItems: 'flex-start', paddingHorizontal: 24, paddingVertical: 32, gap: 14 },
+  content: { width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 36, gap: 18 },
+  title: { ...voice.section, color: brand.ink }, body: { fontSize: 17, lineHeight: 24, letterSpacing: -0.25, color: brand.secondary },
+  memberRow: { flexDirection: 'row', alignItems: 'center', gap: 9 }, member: { flexShrink: 1, fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink, fontVariant: ['tabular-nums'] },
+  chat: { borderRadius: corner.tile, backgroundColor: brand.ink, padding: 20, gap: 4 }, chatTitle: { ...voice.card, color: brand.paper, marginTop: 10 }, chatText: { fontSize: 16, lineHeight: 22, letterSpacing: -0.2, color: brand.onInk },
+  actions: { marginTop: 18 },
+  report: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 48, paddingHorizontal: 20 }, reportText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.25, color: brand.secondary },
+  headerBack: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft, marginLeft: Platform.OS === 'web' ? 16 : 0 },
 });
 
 /**
@@ -158,7 +164,7 @@ export default function SharedMomentDetailScreen() {
 function ReportMoment({ onPress }: { onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={styles.report} accessibilityRole="button" accessibilityLabel="Report this Moment" testID="moment-report">
-      <Flag size={16} color={color.mute} /><Text style={styles.reportText}>Report this Moment</Text>
+      <Flag size={18} strokeWidth={2.2} color={brand.secondary} /><Text style={styles.reportText}>Report this Moment</Text>
     </Pressable>
   );
 }
@@ -166,7 +172,7 @@ function ReportMoment({ onPress }: { onPress: () => void }) {
 /** A Moment opened from a shared link is the only screen in the stack. */
 function returnFromMoment() {
   if (router.canGoBack()) router.back();
-  else router.replace('/(tabs)/');
+  else router.replace('/(tabs)');
 }
 
 /**
@@ -177,10 +183,11 @@ function returnFromMoment() {
  */
 function MomentHeader({ title = 'Shared Moment' }: { title?: string }) {
   return <Stack.Screen options={{
-    title, headerShown: true,
+    title, headerShown: true, headerShadowVisible: false, headerStyle: { backgroundColor: brand.paper }, headerTintColor: brand.ink,
+    headerTitle: '', // the page says it large, right under it; `title` still names the browser tab
     headerLeft: ({ canGoBack }) => (canGoBack && Platform.OS !== 'web' ? null : (
-      <Pressable onPress={returnFromMoment} hitSlop={11} accessibilityRole="button" accessibilityLabel="Back">
-        <ArrowLeft size={22} color={color.ink} />
+      <Pressable onPress={returnFromMoment} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back" style={({ pressed }) => [styles.headerBack, pressed && choice.pressed]}>
+        <ArrowLeft size={22} strokeWidth={2.3} color={brand.ink} />
       </Pressable>
     )),
   }} />;
@@ -208,7 +215,7 @@ function askToLeave(momentId: string | undefined, sending: { current: boolean },
     const answer = takeBack ? await leaveAndTakeBack(momentId) : await leaveSharedMoment(momentId) ? 'done' : 'failed';
     sending.current = false;
     if (answer === 'failed') { Alert.alert('Couldn’t leave Moment'); return; }
-    if (answer === 'left') Alert.alert('You left this Moment', 'What you added could not be taken back. The organiser can remove it.');
+    if (answer === 'left') Alert.alert('You left this Moment', 'What you added could not be taken back. The organizer can remove it.');
     exit();
   })(); };
   if (sending.current) return;

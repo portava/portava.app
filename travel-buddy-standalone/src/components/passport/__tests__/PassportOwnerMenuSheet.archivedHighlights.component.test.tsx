@@ -15,6 +15,8 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
+import { Alert, Linking } from 'react-native';
+import { ACCOUNT_SUPPORT_EMAIL } from '../../../lib/accountAppealContact.ts';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react-native';
 
 const mockPush = jest.fn();
@@ -51,17 +53,44 @@ describe('§21 archived highlights are explicitly requestable', () => {
     expect(entry?.ownerOnly).toBe(true);
   });
 
-  it.each(['edit-profile', 'preview-public'])('dismisses before opening %s', async key => {
+  it.each(['edit-profile', 'preview-public', 'change-photo', 'change-cover', 'reorder-sections', 'reorder-tabs', 'highlights', 'create', 'my-stamps'])('dismisses before opening %s', async key => {
     const onClose = jest.fn();
     const open = jest.fn();
     await render(
-      <PassportOwnerMenuSheet visible onClose={onClose} username="me" onEditProfile={open} onViewAsPublic={open} />,
+      <PassportOwnerMenuSheet visible onClose={onClose} username="me" onEditProfile={open} onViewAsPublic={open}
+        onChangeAvatar={open} onChangeCover={open} onArrangeSections={open} onArrangeTabs={open}
+        onManageHighlights={open} onCreatePress={open} onViewMyStamps={open} />,
     );
     await fireEvent.press(screen.getByTestId(`owner-menu-${key}`));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(open).not.toHaveBeenCalled();
     jest.advanceTimersByTime(320);
     expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the same availability editor as the Passport chip', async () => {
+    await render(<PassportOwnerMenuSheet visible onClose={jest.fn()} username="me" onEditProfile={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId('owner-menu-availability'));
+    jest.advanceTimersByTime(320);
+    expect(mockPush).toHaveBeenCalledWith('/passport/availability');
+  });
+
+  it('asks before opening the support email composer', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    try {
+      await render(<PassportOwnerMenuSheet visible onClose={jest.fn()} username="me" onEditProfile={jest.fn()} />);
+      await fireEvent.press(screen.getByTestId('owner-menu-help'));
+      jest.advanceTimersByTime(320);
+      expect(open).not.toHaveBeenCalled();
+      const [, message, actions] = alert.mock.calls[0];
+      expect(message).toContain(ACCOUNT_SUPPORT_EMAIL);
+      actions?.find(action => action.text === 'Open email')?.onPress?.();
+      expect(open).toHaveBeenCalledWith(`mailto:${ACCOUNT_SUPPORT_EMAIL}`);
+    } finally {
+      alert.mockRestore();
+      open.mockRestore();
+    }
   });
 
   it('the owner menu offers it and navigates there', async () => {

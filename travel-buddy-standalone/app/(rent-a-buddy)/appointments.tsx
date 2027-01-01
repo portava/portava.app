@@ -2,8 +2,14 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ArrowRight, BadgeCheck, CalendarClock, CircleHelp, MapPin } from 'lucide-react-native';
 import { appointmentCivilTime, appointmentWords } from '../../src/lib/rentBuddyAppointmentTime';
-import { color, space, radius, type as typography } from '../../src/theme/tokens';
+import { brand, corner, voice } from '../../src/theme/brand.ts';
+import { buddyServiceName } from '../../src/lib/buddyServices.ts';
+import { EmptyState } from '../../src/components/ui/EmptyState.tsx';
+import { ShimmerBox } from '../../src/components/ui/ShimmerBox.tsx';
+import { SettingsButton } from '../../src/components/settings/SettingsUI.tsx';
+import { Big, DayBlock, Heading, Line, PAD, Words, column } from '../../src/components/rentabuddy/BookingKit.tsx';
 import {
   changeSlotAlert, openSlotAlert, listSlotAlerts, type SlotWatch,
   findExactBuddies,
@@ -22,6 +28,7 @@ import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
 import { useCriterionNames } from '../../src/hooks/useCriterionNames.ts';
 import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader.tsx';
 import { currencyDigits } from '../../src/lib/currencyDigits.ts';
+import { webState } from '../../src/lib/spokenOnWeb.ts';
 
 /** A price of an offer. Without a currency it is no price. */
 const quoteWords = (minor: number, currency: string | null | undefined) =>
@@ -38,39 +45,40 @@ const factorLabels = {
 function MatchExplanation({ match }: { match: ExactBuddyMatch }) {
   const [expanded, setExpanded] = useState(false);
   return (
-    <View>
+    <View style={styles.why}>
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ expanded }}
+        accessibilityState={{ expanded }} {...webState({ expanded })}
         onPress={() => setExpanded(!expanded)}
-        style={styles.button}
+        style={({ pressed }) => [styles.whyButton, pressed && styles.pressed]}
       >
-        <Text style={styles.label}>{expanded ? 'Hide match details' : 'Why this match?'}</Text>
+        <Text style={styles.whyText}>{expanded ? 'Hide match details' : 'Why this match?'}</Text>
       </Pressable>
       {expanded && (
-        <View style={styles.card}>
+        <View style={styles.whyList}>
           {Object.entries(factorLabels).map(([key, label]) => {
             const points = match.features[key];
             if (points === undefined) return null;
             if (key === 'arrival' && !match.arrivalKnown)
-              return <Text key={key}>Arrival margin unknown · scored at {(points / 100).toFixed(2)}%.</Text>;
+              return <Words key={key}>Arrival margin unknown · scored at {(points / 100).toFixed(2)}%.</Words>;
             return (
-              <Text key={key}>
+              <Words key={key}>
                 {label} · {(points / 100).toFixed(2)}%
-              </Text>
+              </Words>
             );
           })}
-          <Text>Price does not affect the match score.</Text>
+          <Words as="strong">Price does not affect the match score.</Words>
         </View>
       )}
     </View>
   );
 }
 
-function Button({ label, onPress }: { label: string; onPress: () => void }) {
+/** The order of the offers: the one in force is ink. */
+function Sort({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={styles.button}>
-      <Text style={styles.label}>{label}</Text>
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} {...webState({ selected: on })} onPress={onPress} style={({ pressed }) => [styles.sort, on && styles.sortOn, pressed && styles.pressed]}>
+      <Text style={[styles.sortText, on && styles.sortTextOn]}>{label}</Text>
     </Pressable>
   );
 }
@@ -118,23 +126,26 @@ function LaterBuddyTimes({ original, buddyId, tripId }: { original: PublishedApp
       if (generation.current === current) setLoading(false);
     }
   }
-  return <View style={styles.card}>
-    <Button label="Find later times for this Buddy" onPress={() => void load()} />
-    {loading && <Text>Checking later times…</Text>}
-    {!!notice && <Text accessibilityRole="alert">{notice}</Text>}
-    {page && !page.options.length && <Text>No verified later time for this Buddy in these requests.</Text>}
+  return <View style={styles.later}>
+    <SettingsButton tone="paper" label="Find later times for this Buddy" onPress={() => void load()} />
+    {loading && <Words as="quiet">Checking later times…</Words>}
+    {!!notice && <Words as="strong" accessibilityRole="alert">{notice}</Words>}
+    {page && !page.options.length && <Words>No verified later time for this Buddy in these requests.</Words>}
     {page?.options.map(({ request, match, validUntil }) => {
       const civil = appointmentCivilTime(request.appointment.start, match.timeZone);
-      return <View key={request.termsDigest}>
-        <Text>{match.displayName ?? 'Buddy'} · {appointmentWords(civil, match.timeZone)} · {match.meetingPlace}</Text>
-        <Text>{match.quoteMinor === null ? 'Price unavailable' : quoteWords(match.quoteMinor, match.currency)}</Text>
-        {match.currency === 'USD' && match.quoteMinor !== null && <Button label="Review later offer" onPress={() => {
-          if (Date.now() < validUntil * 1000) reviewOffer(request, match, tripId);
-          else void load();
-        }} />}
+      return <View key={request.termsDigest} style={styles.laterRow}>
+        <DayBlock date={civil.date} />
+        <View style={styles.words}>
+          <Words as="strong">{match.displayName ?? 'Buddy'} · {appointmentWords(civil, match.timeZone)} · {match.meetingPlace}</Words>
+          <Text style={styles.laterPrice}>{match.quoteMinor === null ? 'Price unavailable' : quoteWords(match.quoteMinor, match.currency)}</Text>
+          {match.currency === 'USD' && match.quoteMinor !== null && <SettingsButton small tone="ink" label="Review later offer" onPress={() => {
+            if (Date.now() < validUntil * 1000) reviewOffer(request, match, tripId);
+            else void load();
+          }} />}
+        </View>
       </View>;
     })}
-    {page?.next && <Button label="Check more published times" onPress={() => void load(page.next!)} />}
+    {page?.next && <SettingsButton tone="paper" label="Check more published times" onPress={() => void load(page.next!)} />}
   </View>;
 }
 
@@ -258,33 +269,63 @@ function AppointmentSearch() {
     setMatches((prev) => (more ? [...prev, ...r.data.results] : r.data.results));
   }
   return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
-    <BuddyPageHeader title="Fixed appointments" onBack={current ? () => void loadRequests() : undefined} />
-    <ScrollView
-      style={{ backgroundColor: color.paper }}
-      contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xl, gap: space.sm }}
-    >
-      {!!alertNotice && <Text accessibilityRole="alert">{alertNotice}</Text>}
-      {alertId && <Button label="Review the alerted appointment" onPress={()=>void resolveAlert(alertId)} />}
-      {!current && <Button label="My exact-slot alerts" onPress={()=>void loadAlerts()} />}
-      {!current && watchPage && <View>
-        {!watchPage.watches.length && <Text>No active slot alerts.</Text>}
-        {watchPage.watches.map(w=><View key={w.id}>
-          <Text>{dayTime(w.starts_at)} · {w.notified_at?'Alert issued':'Watching'}</Text>
-          <Button label="Check exact slot" onPress={()=>void resolveAlert(w.id)}/>
-          <Button label="Cancel alert" onPress={async()=>{
-            const seq=++alertSeq.current;
-            const r=await changeSlotAlert('cancel',w.buddy_id,w.digest);
-            if(seq!==alertSeq.current)return;
-            if(r.ok) await loadAlerts();
-            else if(noReply(r)) {if(await loadAlerts())setAlertNotice('Rumazi did not answer. The alerts below were read again just now.');else setAlertNotice(REPEAT_IS_SAFE);}
-            else setAlertNotice('Cancellation could not be confirmed.');
-          }}/>
-        </View>)}
-        {watchPage.next && <Button label="More alerts" onPress={()=>void loadAlerts(watchPage.next!)} />}
+    <View style={styles.page}>
+    <BuddyPageHeader inColumn title="Fixed appointments" onBack={current ? () => void loadRequests() : undefined} />
+    <ScrollView contentContainerStyle={[column, styles.body, { paddingBottom: insets.bottom + 40 }]} showsVerticalScrollIndicator={false}>
+      {!!alertNotice && <View style={styles.notice}><Words as="strong" accessibilityRole="alert">{alertNotice}</Words></View>}
+      {alertId && <SettingsButton tone="ink" label="Review the alerted appointment" onPress={()=>void resolveAlert(alertId)} />}
+      {!current && !!market && <Big most={44} inset={2 * PAD} style={styles.city}>{market}</Big>}
+      {requested === '1' && !current && (
+        <Words as="lead">{occurrences ? `Published results for ${requests.length} of ${occurrences.split(',').length} requested starts. Refresh to check the others.` : 'Request recorded. Verified offers will appear here when available.'}</Words>
+      )}
+      {error ? (
+        <View style={styles.notice}>
+          <Words as="strong" accessibilityRole="alert">{error}</Words>
+          <SettingsButton tone="ink" label="Refresh appointments" onPress={loadRequests} />
+        </View>
+      ) : null}
+      {current && (
+        <View style={styles.pass}>
+          <Big most={40} inset={4 * PAD} style={styles.passCity}>{current.appointment.market}</Big>
+          <Text style={styles.passFacts}>{buddyServiceName(current.appointment.service)} · Party of {current.appointment.party}</Text>
+        </View>
+      )}
+      {loading && <View style={styles.loading}>
+        <Words as="quiet">Checking availability…</Words>
+        {current ? <ShimmerBox width="100%" height={240} borderRadius={corner.card} /> : [0, 1, 2].map((i) => (
+          <View key={i} style={styles.row}>
+            <ShimmerBox width={66} height={82} borderRadius={20} />
+            <View style={styles.words}><ShimmerBox width="52%" height={18} borderRadius={9} /><ShimmerBox width="78%" height={13} borderRadius={7} /></View>
+          </View>
+        ))}
       </View>}
+      {!current && requests.length > 0 && <View>
+        {requests.map((r) => {
+          const at = new Date(r.appointment.start * 1000).toISOString().replace('T', ' ').slice(0, 16);
+          return (
+            <Pressable
+              key={r.termsDigest}
+              accessibilityRole="button"
+              accessibilityLabel={`${r.appointment.market} · ${r.appointment.service} · ${at} UTC · Party of ${r.appointment.party}`}
+              onPress={() => void rank(r, 'compatibility')}
+              style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+            >
+              <DayBlock date={at.slice(0, 10)} below="UTC" />
+              <View style={styles.words}>
+                <Text style={styles.rowTitle}>{buddyServiceName(r.appointment.service)}</Text>
+                <Words as="quiet">{r.appointment.market} · {at.slice(11)} UTC · Party of {r.appointment.party}</Words>
+              </View>
+              <ArrowRight size={22} strokeWidth={2.3} color={brand.ink} />
+            </Pressable>
+          );
+        })}
+      </View>}
+      {!current && !loading && !error && !requests.length && (
+        <View style={styles.empty}><EmptyState icon={CalendarClock} title="No appointments yet" description="No verified appointment requests are available for this market." /></View>
+      )}
       {!current && (
-        <Button
+        <SettingsButton
+          tone="main"
           label="Request matching offers"
           onPress={() =>
             router.push({
@@ -294,48 +335,44 @@ function AppointmentSearch() {
           }
         />
       )}
-      {requested === '1' && !current && (
-        <Text>{occurrences ? `Published results for ${requests.length} of ${occurrences.split(',').length} requested starts. Refresh to check the others.` : 'Request recorded. Verified offers will appear here when available.'}</Text>
-      )}
-      {error ? (
-        <>
-          <Text accessibilityRole="alert">{error}</Text>
-          <Button label="Refresh appointments" onPress={loadRequests} />
-        </>
-      ) : null}
-      {loading && <Text>Checking availability…</Text>}
-      {!current && !loading && <Button label="Refresh offers" onPress={loadRequests} />}
-      {!current &&
-        requests.map((r) => (
-          <Button
-            key={r.termsDigest}
-            label={`${r.appointment.market} · ${r.appointment.service} · ${new Date(r.appointment.start * 1000).toISOString().replace('T', ' ').slice(0, 16)} UTC · Party of ${r.appointment.party}`}
-            onPress={() => void rank(r, 'compatibility')}
-          />
-        ))}
-      {!current && !loading && !error && !requests.length && (
-        <Text>No verified appointment requests are available for this market.</Text>
-      )}
+      {!current && !loading && <SettingsButton label="Refresh offers" onPress={loadRequests} />}
+      {!current && <SettingsButton label="My exact-slot alerts" onPress={()=>void loadAlerts()} />}
+      {!current && watchPage && <View style={styles.later}>
+        {!watchPage.watches.length && <Words>No active slot alerts.</Words>}
+        {watchPage.watches.map(w=><View key={w.id} style={styles.watch}>
+          <Text style={styles.rowTitle}>{dayTime(w.starts_at)}</Text>
+          <Words as="quiet">{w.notified_at?'Alert issued':'Watching'}</Words>
+          <View style={styles.sorts}>
+            <SettingsButton small tone="ink" label="Check exact slot" onPress={()=>void resolveAlert(w.id)}/>
+            <SettingsButton small tone="paper" label="Cancel alert" onPress={async()=>{
+              const seq=++alertSeq.current;
+              const r=await changeSlotAlert('cancel',w.buddy_id,w.digest);
+              if(seq!==alertSeq.current)return;
+              if(r.ok) await loadAlerts();
+              else if(noReply(r)) {if(await loadAlerts())setAlertNotice('Rumazi did not answer. The alerts below were read again just now.');else setAlertNotice(REPEAT_IS_SAFE);}
+              else setAlertNotice('Cancellation could not be confirmed.');
+            }}/>
+          </View>
+        </View>)}
+        {watchPage.next && <SettingsButton tone="paper" label="More alerts" onPress={()=>void loadAlerts(watchPage.next!)} />}
+      </View>}
       {current && (
         <>
-          <Text style={styles.label}>
-            {current.appointment.market} · {current.appointment.service} · Party of{' '}
-            {current.appointment.party}
-          </Text>
           {buddyId && <>
-            <Button label="Alert me about this Buddy at the original time" onPress={async()=>{
+            <SettingsButton label="Alert me about this Buddy at the original time" onPress={async()=>{
               const seq=++alertSeq.current;
               const r=await changeSlotAlert('watch',buddyId,current.termsDigest,current.sourceVersion);
               if(seq===alertSeq.current) setAlertNotice(r.ok && r.data.watchId?'Slot alert saved. You will still need to review and request the offer.':noReply(r)?REPEAT_IS_SAFE:'The alert could not be saved. Refresh this appointment.');
             }}/>
             <LaterBuddyTimes key={buddyId + current.termsDigest + current.sourceVersion} original={current} buddyId={buddyId} tripId={tripId} />
-            <Text style={styles.label}>All eligible Buddies at the original time</Text>
+            <Heading style={styles.all}>All eligible Buddies at the original time</Heading>
           </>}
           <View style={styles.sorts}>
             {(['compatibility', 'price_asc', 'price_desc'] as const).map((s, i) => (
-              <Button
+              <Sort
                 key={s}
-                label={['Best match', 'Price low to high', 'Price high to low'][i]}
+                on={order === s}
+                label={['Best match', 'Price low to high', 'Price high to low'][i]!}
                 onPress={() => void rank(current, s)}
               />
             ))}
@@ -346,34 +383,38 @@ function AppointmentSearch() {
                   !(k.startsWith('transport:') && current.appointment.required[k]),
               )
               .map(([k]) => (
-                <Button
+                <Sort
                   key={k}
+                  on={order === 'priority' && priority === k}
                   label={`Prioritize ${criterion.name(k)}`}
                   onPress={() => void rank(current, 'priority', k)}
                 />
               ))}
           </View>
-          {!loading && !error && !matches.length && <Text>No eligible Buddies at this time.</Text>}
+          {!loading && !error && !matches.length && <Words as="lead">No eligible Buddies at this time.</Words>}
           {matches.map((m) => {
             const a = current.appointment;
             const civil = appointmentCivilTime(a.start, m.timeZone);
             return (
-              <View key={m.buddyId} style={styles.card}>
-                <Text style={styles.label}>
-                  {m.displayName ?? 'Buddy'} · {(m.scoreBp / 100).toFixed(2)}% match
-                </Text>
-                <Text>
-                  {m.meetingPlace} · {appointmentWords(civil, m.timeZone)}
-                </Text>
-                <Text>{m.arrivalKnown ? 'Arrival estimate verified' : 'Arrival estimate unavailable'}</Text>
-                <Text>
+              <View key={m.buddyId} style={styles.offer}>
+                <View style={styles.offerTop}>
+                  <Text style={styles.offerName}>{m.displayName ?? 'Buddy'}</Text>
+                  <View style={styles.score}><Text style={styles.scoreText}>{(m.scoreBp / 100).toFixed(2)}% match</Text></View>
+                </View>
+                <View style={styles.facts}>
+                  <Line icon={CalendarClock} words={styles.fact}>{appointmentWords(civil, m.timeZone)}</Line>
+                  <Line icon={MapPin} words={styles.fact}>{m.meetingPlace}</Line>
+                  <Line icon={m.arrivalKnown ? BadgeCheck : CircleHelp} words={styles.fact}>{m.arrivalKnown ? 'Arrival estimate verified' : 'Arrival estimate unavailable'}</Line>
+                </View>
+                <Big most={38} inset={4 * PAD} style={[styles.offerPrice, m.quoteMinor === null && styles.offerNoPrice]}>
                   {m.quoteMinor === null
                     ? 'Price unavailable'
                     : quoteWords(m.quoteMinor, m.currency)}
-                </Text>
+                </Big>
                 <MatchExplanation match={m} />
                 {a.currency === 'USD' && m.currency === a.currency && m.quoteMinor !== null && (
-                  <Button
+                  <SettingsButton
+                    tone="main"
                     label="Review offer"
                     onPress={() => reviewOffer(current, m, tripId)}
                   />
@@ -382,7 +423,7 @@ function AppointmentSearch() {
             );
           })}
           {!loading && !error && matches.length < total && (
-            <Button label="More Buddies" onPress={() => void rank(current, order, priority, true)} />
+            <SettingsButton label="More Buddies" onPress={() => void rank(current, order, priority, true)} />
           )}
         </>
       )}
@@ -391,14 +432,45 @@ function AppointmentSearch() {
   );
 }
 const styles = StyleSheet.create({
-  label: { ...typography.bodyStrong, color: color.ink },
-  button: {
-    padding: space.sm,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    alignSelf: 'flex-start',
-  },
-  sorts: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
-  card: { gap: space.xs, paddingVertical: space.md },
+  page: { flex: 1, backgroundColor: brand.paper },
+  pressed: { transform: [{ scale: 0.98 }], opacity: 0.88 },
+  body: { paddingHorizontal: PAD, paddingTop: 10, gap: 14 },
+  words: { flex: 1, gap: 5, alignItems: 'flex-start' },
+  city: { color: brand.ink },
+  notice: { gap: 14, borderRadius: corner.tile, padding: PAD, backgroundColor: brand.tint },
+  loading: { gap: 14 },
+  empty: { marginHorizontal: -24 },
+
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 98, paddingVertical: 8 },
+  rowTitle: { ...voice.card, color: brand.ink },
+
+  pass: { borderRadius: corner.card, padding: 22, gap: 2, backgroundColor: brand.ink },
+  passCity: { color: brand.paper },
+  passFacts: { fontSize: 17, lineHeight: 24, fontWeight: '700', letterSpacing: -0.35, color: brand.accent },
+
+  all: { marginTop: 22 },
+  sorts: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  sort: { minHeight: 46, justifyContent: 'center', borderRadius: 23, paddingHorizontal: 17, paddingVertical: 10, backgroundColor: brand.soft },
+  sortOn: { backgroundColor: brand.ink },
+  sortText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  sortTextOn: { color: brand.paper },
+
+  offer: { borderRadius: corner.card, padding: 22, gap: 14, backgroundColor: brand.soft },
+  offerTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12, rowGap: 8 },
+  offerName: { ...voice.section, color: brand.ink, flexShrink: 1 },
+  score: { borderRadius: 17, paddingHorizontal: 14, paddingVertical: 7, backgroundColor: brand.ink },
+  scoreText: { fontSize: 14, lineHeight: 19, fontWeight: '800', letterSpacing: -0.25, color: brand.paper, fontVariant: ['tabular-nums'] },
+  facts: { gap: 8 },
+  fact: { fontSize: 16, lineHeight: 23, fontWeight: '600', letterSpacing: -0.3 },
+  offerPrice: { color: brand.ink, fontVariant: ['tabular-nums'] },
+  offerNoPrice: { ...voice.card },
+  why: { gap: 10 },
+  whyButton: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
+  whyText: { fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.3, color: brand.ink, textDecorationLine: 'underline' },
+  whyList: { gap: 7 },
+
+  later: { gap: 14, borderRadius: corner.card, padding: PAD, backgroundColor: brand.soft },
+  laterRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
+  laterPrice: { ...voice.card, color: brand.ink, fontVariant: ['tabular-nums'] },
+  watch: { gap: 6 },
 });

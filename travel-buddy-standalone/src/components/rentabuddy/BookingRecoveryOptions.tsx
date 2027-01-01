@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { View } from 'react-native';
 import { router } from 'expo-router';
 import {
   bookingErrorCopy,
@@ -7,7 +7,8 @@ import {
   type BuddyBooking,
   type RecoveryOptions,
 } from '../../services/rentABuddy.ts';
-import { color, space, type as typography } from '../../theme/tokens.ts';
+import { SettingsButton } from '../settings/SettingsUI.tsx';
+import { OfferRow, PAD, Words } from './BookingKit.tsx';
 
 export function BookingRecoveryOptions({
   booking,
@@ -56,7 +57,7 @@ export function BookingRecoveryOptions({
       if (!response.ok) {
         setError(
           response.error === 'inventory_refresh_required'
-            ? 'Current availability is unavailable. Check again for updated offers.'
+            ? 'We could not check who is available right now. Please try again in a moment.'
             : bookingErrorCopy(response.error),
         );
         return;
@@ -75,7 +76,7 @@ export function BookingRecoveryOptions({
         next.generation === undefined ||
         next.quoteVersion === undefined
       ) {
-        setError('The current offer details could not be verified. Try again.');
+        setError('We could not check the details of this booking. Please try again.');
         return;
       }
       if (
@@ -88,7 +89,7 @@ export function BookingRecoveryOptions({
       }
       setResult(next);
     } catch {
-      if (mounted.current) setError('Available offers could not be loaded. Try again.');
+      if (mounted.current) setError('The offers could not be loaded. Please try again.');
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -96,23 +97,24 @@ export function BookingRecoveryOptions({
 
   return (
     <View style={styles.panel}>
-      <Pressable accessibilityRole="button" disabled={busy} onPress={lookup} style={styles.button}>
-        <Text style={styles.label}>
-          {busy
-            ? 'Checking availability…'
-            : active
-              ? 'Compare replacement Buddies'
-              : 'Review available offers'}
-        </Text>
-      </Pressable>
-      {!!error && <Text accessibilityRole="alert">{error}</Text>}
+      <SettingsButton
+        label={busy
+          ? 'Checking availability…'
+          : active
+            ? 'Compare replacement Buddies'
+            : 'Review available offers'}
+        busy={busy}
+        disabled={busy}
+        onPress={lookup}
+      />
+      {!!error && <Words as="strong" accessibilityRole="alert">{error}</Words>}
       {result && active && (
-        <Text>
-          Your current Buddy is still confirmed. The full {booking.durationH}-hour service window ends{' '}
-          {finishLabel}.
-        </Text>
+        <Words>
+          Your current Buddy is still confirmed. The {booking.durationH} {booking.durationH === 1 ? 'hour' : 'hours'} you booked{' '}
+          {booking.durationH === 1 ? 'ends' : 'end'} {finishLabel}.
+        </Words>
       )}
-      {result && !result.options.length && <Text>No eligible offers are available for these terms.</Text>}
+      {result && !result.options.length && <Words>{active ? 'No other Buddy fits this booking right now.' : booking.status === 'requested' ? 'No other Buddy fits this booking right now. Your request stays as it is.' : 'No Buddy fits this booking right now.'}</Words>}
       {result?.options.map((option) => {
         const total = 'USD ' + (option.totalMinor / 100).toFixed(2);
         const difference = option.totalMinor - (booking.totalMinor ?? Math.round(booking.totalUsd * 100));
@@ -121,12 +123,11 @@ export function BookingRecoveryOptions({
             ? 'same price'
             : 'USD ' + (Math.abs(difference) / 100).toFixed(2) + (difference > 0 ? ' more' : ' less');
         const label = option.name + ' · ' + total + ' · ' + comparison;
-        if (active) return <Text key={option.buddyId}>{label}</Text>;
+        if (active) return <Words as="strong" key={option.buddyId}>{label}</Words>;
         return (
-          <Pressable
+          <OfferRow
             key={option.buddyId}
-            accessibilityRole="button"
-            style={styles.button}
+            label={`${label} · Review offer`}
             onPress={() =>
               router.push({
                 pathname: '/(rent-a-buddy)/checkout' as any,
@@ -139,16 +140,10 @@ export function BookingRecoveryOptions({
                 },
               })
             }
-          >
-            <Text style={styles.label}>{label} · Review offer</Text>
-          </Pressable>
+          />
         );
       })}
     </View>
   );
 }
-const styles = StyleSheet.create({
-  panel: { paddingHorizontal: space.lg, gap: space.sm },
-  button: { paddingVertical: space.sm },
-  label: { ...typography.bodyStrong, color: color.deep },
-});
+const styles = { panel: { paddingHorizontal: PAD, marginTop: 28, gap: 12 } } as const;

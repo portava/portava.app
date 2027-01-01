@@ -87,7 +87,7 @@ it('reminders: says which ring on this device; a bad time is refused before send
   });
   await render(<TripSharedContentSection tripId="t1" isHost={false} client={c} />);
   await fireEvent.press(screen.getByTestId('shared-tab-reminders'));
-  await waitFor(() => screen.getByText(/rings on this device/));
+  await waitFor(() => screen.getByText(/Rings on this device/));
   expect(screen.getAllByText(/ring on this device$/)).toHaveLength(1); // not why: another device, no permission, or a new login
   expect(screen.getAllByText(/on this device$/)).toHaveLength(2); // one that is over says nothing about ringing
   await fireEvent.changeText(screen.getByTestId('shared-reminder-title'), 'x');

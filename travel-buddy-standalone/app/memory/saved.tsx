@@ -22,6 +22,7 @@ export default function SavedMemoriesRoute() {
         title: m.title || 'Untitled memory',
         subtitle: placeLine(m.locationCity, m.locationCountry),
         meta: [m.owner ? (m.owner.name || (m.owner.handle ? `@${m.owner.handle}` : null)) : null, formatMemoryDate(m.startsAt ?? m.createdAt)].filter(Boolean).join(' · ') || null,
+        cover: m.cover ?? null,
       })),
     };
   }, []);
@@ -29,9 +30,11 @@ export default function SavedMemoriesRoute() {
     <MemoryRowsScreen
       testID="memory-saved-screen"
       title="Saved memories"
+      statement={['Worth', 'keeping']}
       load={load}
       emptyTitle="Nothing saved yet"
       emptyBody="Tap Save on a memory to keep it here."
+      emptyScene="sunset"
     />
   );
 }

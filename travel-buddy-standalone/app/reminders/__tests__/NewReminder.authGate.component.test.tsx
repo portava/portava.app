@@ -49,6 +49,12 @@ jest.mock('../../../src/services/discoveryBookmarks.ts', () => ({
   listSaved: (...args: Parameters<typeof mockListSaved>) => mockListSaved(...args),
 }));
 
+const mockLoadSavedPlaces = jest.fn(async (): Promise<import('../../../src/services/savedPlaces.ts').SavedPlaceRead> => ({ state: 'ready', places: [], unavailableSources: [] }));
+jest.mock('../../../src/services/savedPlaces.ts', () => ({
+  ...jest.requireActual('../../../src/services/savedPlaces.ts'),
+  loadSavedPlaces: () => mockLoadSavedPlaces(),
+}));
+
 // NOTE: intentional stub — keyboard-avoidance chrome, not under test here.
 jest.mock('../../../src/components/ui/KeyboardSafeView.tsx', () => {
   const { View } = require('react-native');
@@ -66,6 +72,30 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 import NewReminderScreen from '../new.tsx';
+
+it('saved places that could not be read are not called none, and are asked for again', async () => {
+  mockSessionValue = { isAuthed: true, configured: true, userId: 'user-1' };
+  mockListSaved.mockRejectedValueOnce(new Error('storage'));
+  await render(<NewReminderScreen />);
+  await act(async () => { fireEvent.press(screen.getByText('Saved place')); });
+  expect(screen.queryByText('No saved places yet.')).toBeNull();
+  await act(async () => { fireEvent.press(screen.getByText('Your saved places could not be loaded. Tap to try again.')); });
+  expect(screen.getByText('No saved places yet.')).toBeTruthy();
+});
+
+it('an empty list that only means a failed read is not called none either', async () => {
+  mockSessionValue = { isAuthed: true, configured: true, userId: 'user-1' };
+  // listSaved itself never fails: without an answer it gives what this device holds, here nothing.
+  mockLoadSavedPlaces.mockResolvedValueOnce({ state: 'unavailable', places: [], unavailableSources: ['wishlist', 'community', 'collections'] })
+    .mockResolvedValueOnce({ state: 'partial', places: [], unavailableSources: ['wishlist'] });
+  await render(<NewReminderScreen />);
+  await act(async () => { fireEvent.press(screen.getByText('Saved place')); });
+  expect(screen.queryByText('No saved places yet.')).toBeNull();
+  await act(async () => { fireEvent.press(screen.getByText('Your saved places could not be loaded. Tap to try again.')); });
+  expect(screen.queryByText('No saved places yet.')).toBeNull();
+  await act(async () => { fireEvent.press(screen.getByText('Your saved places could not be loaded. Tap to try again.')); });
+  expect(screen.getByText('No saved places yet.')).toBeTruthy();
+});
 
 describe('NewReminderScreen — auth gate', () => {
   it('shows a sign-in prompt and never fetches attachment pickers or creates a reminder when unauthenticated', async () => {
@@ -164,7 +194,7 @@ it('lets the title follow the chosen place until somebody writes their own', asy
     expect(title()).toBe('Buy lanterns');
     await fireEvent.changeText(screen.getByPlaceholderText("What's this reminder for?"), '');
     await fireEvent.press(screen.getByText('Tea house'));
-    await fireEvent.press(screen.getByText('Custom'));
+    await fireEvent.press(screen.getByText('Nothing'));
     expect(title()).toBe('');
   } finally { mockListSaved.mockResolvedValue([]); }
 });

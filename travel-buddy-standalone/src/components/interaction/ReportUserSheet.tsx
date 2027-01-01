@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native'; import { Modal, DraftInput, useDraftDismiss, useDraftHeld } from '../ui/Modal.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+import { Text, Pressable, StyleSheet } from 'react-native'; import { Modal, DraftInput, useDraftDismiss, useDraftHeld } from '../ui/Modal.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { REPORT_REASON_LABELS, type ReportReason } from '../../services/reports.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { useSheetFocus } from '../../hooks/useSheetFocus.ts';
+import { space } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
+import { fieldBox, RadioMark } from '../settings/SettingsUI.tsx';
+import { SHEET_PAD, SheetButton, SheetEnd, SheetHandle, sheetLook } from '../ui/SheetParts.tsx';
+import { useSheetFocus } from '../../hooks/useSheetFocus.ts'; import { useSheetMotion } from '../ui/useSheetMotion.ts';
 import { holdAnnouncements } from './menuAnnouncements.ts';
-import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
+import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { webState } from '../../lib/spokenOnWeb.ts';
 
 interface Props {
   visible: boolean;
@@ -19,11 +22,11 @@ interface Props {
 const REASONS = Object.entries(REPORT_REASON_LABELS) as [ReportReason, string][];
 
 export function ReportUserSheet({ visible, onDismiss, ...form }: Props) {
-  const sheet = useSheetFocus(holdAnnouncements);
+  const sheet = useSheetFocus(holdAnnouncements), motion = useSheetMotion();
   // iOS reports dismissal only to a mounted Modal, so keep it here. Drop the form as
   // soon as it closes, even if the native dismissal animation is still running.
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={form.onCancel} onShow={sheet.onShow} onDismiss={onDismiss}>
+    <Modal visible={visible} transparent animationType={motion} onRequestClose={form.onCancel} onShow={sheet.onShow} onDismiss={onDismiss}>
       {visible ? <ReportForm {...form} title={sheet.title} /> : null}
     </Modal>
   );
@@ -43,22 +46,22 @@ function ReportForm({ displayName, onSubmit, onCancel: close, loading, failed, t
 
   return (
     <KeyboardSafeScrollView>
-      <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
-        <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={onCancel} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+      <Pressable accessible={false} tabIndex={-1} style={sheetLook.scrimAround} onPress={onCancel}>
+        <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={onCancel} style={[sheetLook.page, styles.sheet]} onPress={(e) => e.stopPropagation()}>
+          <SheetHandle />
           <Text ref={title} accessibilityRole="header" style={styles.title}>Report {displayName}</Text>
-          <FormScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
+          <FormScrollView keyboardShouldPersistTaps="handled" style={styles.reasons} showsVerticalScrollIndicator={false}>
             {REASONS.map(([value, label]) => (
               <Pressable
                 key={value}
                 accessibilityRole="button"
-                accessibilityState={{ selected: selected === value, disabled: !!loading }}
+                accessibilityState={{ selected: selected === value, disabled: !!loading }} {...webState({ selected: selected === value })}
                 disabled={loading}
-                style={[styles.option, selected === value && styles.optionSelected]}
+                style={({ pressed }) => [styles.option, pressed && styles.optionPressed]}
                 onPress={() => setSelected(value)}
               >
-                <Text style={[styles.optionText, selected === value && styles.optionTextSelected]}>
-                  {label}
-                </Text>
+                <Text style={styles.optionText}>{label}</Text>
+                <RadioMark on={selected === value} />
               </Pressable>
             ))}
             {selected === 'other' && (
@@ -67,7 +70,7 @@ function ReportForm({ displayName, onSubmit, onCancel: close, loading, failed, t
                 accessibilityLabel="Report details"
                 editable={!loading}
                 placeholder="Describe the issue…"
-                placeholderTextColor={color.mute}
+                placeholderTextColor={brand.secondary}
                 value={details}
                 onChangeText={setDetails}
                 multiline
@@ -76,25 +79,19 @@ function ReportForm({ displayName, onSubmit, onCancel: close, loading, failed, t
             )}
           </FormScrollView>
           {failed && !loading ? (
-            <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.optionText}>
+            <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.failed}>
               Could not send report. Please try again.
             </Text>
           ) : null}
-          <View style={styles.row}>
-            <Pressable accessibilityRole="button" style={[styles.btn, styles.cancel]} onPress={onCancel}>
-              <Text style={styles.cancelText}>{loading ? 'Close' : 'Cancel'}</Text>
-            </Pressable>
-            <Pressable
-              style={[styles.btn, styles.submit, (!selected || loading) && styles.btnDisabled]}
-              accessibilityRole="button"
-              accessibilityLabel="Submit report"
-              accessibilityState={{ busy: !!loading, disabled: !selected || !!loading }}
-              onPress={handleSubmit}
-              disabled={!selected || loading}
-            >
-              <Text style={styles.submitText}>{loading ? 'Sending…' : 'Submit'}</Text>
-            </Pressable>
-          </View>
+          <SheetButton
+            label={loading ? 'Sending…' : 'Submit'}
+            accessibilityLabel="Submit report"
+            accessibilityState={{ busy: !!loading, disabled: !selected || !!loading }}
+            onPress={handleSubmit}
+            disabled={!selected || loading}
+          />
+          <SheetButton tone="quiet" label={loading ? 'Close' : 'Cancel'} onPress={onCancel} />
+          <SheetEnd />
         </Pressable>
       </Pressable>
     </KeyboardSafeScrollView>
@@ -102,45 +99,13 @@ function ReportForm({ displayName, onSubmit, onCancel: close, loading, failed, t
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    padding: space.xl,
-    gap: space.md,
-  },
-  title: { ...t.heading, fontSize: 17, color: color.ink, textAlign: 'center' },
-  option: {
-    padding: space.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    marginBottom: space.sm,
-  },
-  optionSelected: { borderColor: color.signal, backgroundColor: color.signal + '11' },
-  optionText: { fontSize: 14, color: color.ink },
-  optionTextSelected: { color: color.signal, fontWeight: '600' },
-  input: {
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    padding: space.md,
-    fontSize: 14,
-    color: color.ink,
-    minHeight: 72,
-    textAlignVertical: 'top',
-    marginTop: space.sm,
-  },
-  row: { flexDirection: 'row', gap: space.md },
-  btn: { flex: 1, alignItems: 'center', padding: space.md, borderRadius: radius.md },
-  btnDisabled: { opacity: 0.4 },
-  cancel: { backgroundColor: color.haze },
-  submit: { backgroundColor: color.signal },
-  cancelText: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  submitText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
+  sheet: { paddingHorizontal: SHEET_PAD, gap: 10 },
+  title: { ...voice.section, color: brand.ink, paddingTop: space.xs, paddingBottom: space.xs },
+  // The rows reach the edge of the sheet when they are pressed.
+  reasons: { maxHeight: 340, marginHorizontal: -SHEET_PAD },
+  option: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 54, paddingHorizontal: SHEET_PAD, paddingVertical: 10 },
+  optionPressed: { backgroundColor: brand.soft },
+  optionText: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  input: { ...fieldBox, minHeight: 96, textAlignVertical: 'top', marginHorizontal: SHEET_PAD, marginTop: space.xs, marginBottom: space.sm },
+  failed: { fontSize: 15, lineHeight: 21, fontWeight: '600', color: brand.strong },
 });

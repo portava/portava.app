@@ -47,6 +47,10 @@ jest.mock('react-native-reanimated', () => {
 // NOTE: intentionally exhaustive — native gradient module.
 jest.mock('expo-linear-gradient', () => ({ LinearGradient: ({ children }: { children?: React.ReactNode }) => children ?? null }));
 
+// NOTE: intentional stub — the travel scene that stands in for a picture that is gone. It is a stock picture of the
+// app, never one of a person, so the loads below count only the picture of the card.
+jest.mock('../ui/CityPhoto.tsx', () => ({ CityPhoto: ({ children }: { children?: React.ReactNode }) => children ?? null }));
+
 // The rest of a card draws no post picture; what reads services or native sheets is left out.
 // NOTE: intentional stub — needs a navigation context.
 jest.mock('../PlanPickerController.tsx', () => ({ usePlanPicker: () => ({ open: jest.fn(), isAdded: () => false }) }));
@@ -109,7 +113,8 @@ const cards: [string, number | 'original', (uri: string) => React.ReactElement][
     id: 'post-1', type: 'post', city: 'Cebu', timeAgo: '2h ago', tags: [], caption: null, mediaUrl: uri,
     author: { id: 'a-1', name: 'Alice', username: 'alice', avatarUrl: null, verified: false, isOfficial: false },
   } as unknown as React.ComponentProps<typeof PulseFeedCard>['item']} />],
-  ['a Passport postcard', 400, uri => <PostcardsTab isOwner={false} postcards={[{
+  // The first postcard is drawn across the page. At 400 pixels it was soft on every phone.
+  ['a Passport postcard', 900, uri => <PostcardsTab isOwner={false} postcards={[{
     id: 'pc-1', postId: 'post-1', mediaUrl: uri, visibility: 'public', status: 'active', pinnedAt: null, createdAt: '2026-12-01T00:00:00Z',
   } as unknown as React.ComponentProps<typeof PostcardsTab>['postcards'][number]]} />],
   ['an event in Discovery', 600, uri => <EventDiscoveryCard event={event(uri, 'image')} onPress={() => {}} />],
@@ -225,8 +230,8 @@ describe.each(cards.filter(([, width]) => width !== 'original'))('%s, when its s
   });
 });
 
-it.each([['a feed post', 400], ['a Passport postcard', 400], ['an event in Discovery', 600], ['an event card', 600]] as const)(
-  'asks for a public picture of %s at %d pixels, as before', async (name, width) => {
+it.each([['a feed post', 400], ['a Passport postcard', 900], ['an event in Discovery', 600], ['an event card', 600]] as const)(
+  'asks for a public picture of %s at %d pixels', async (name, width) => {
     await render(cards.find(([label]) => label === name)![2](PUBLIC));
     await settle();
     expect(mockLoads).toEqual([`${PUBLIC}?width=${width}&quality=80`]);

@@ -85,7 +85,7 @@ test('live room → Live Voice Room · N listening; joining uses joinEventRoom w
   mockGetEventRoom.mockResolvedValue({ ok: true, data: { session: liveSession, participantCount: 12, canStart: false }, error: null });
   const view = await render(<EventVoiceRoomCard viewerId="att" eventId="event-1" />);
   await waitFor(() => expect(view.getByText('Live Voice Room · 12 listening')).toBeTruthy());
-  expect(view.getByText('Join to listen — raise your hand to speak.')).toBeTruthy();
+  expect(view.getByText('Join to listen. Raise your hand to speak.')).toBeTruthy();
 
   await fireEvent.press(view.getByLabelText('Live Voice Room · 12 listening'));
   await waitFor(() => expect(mockActions.joinEventRoom).toHaveBeenCalledWith({ callId: 'evc-1' }));

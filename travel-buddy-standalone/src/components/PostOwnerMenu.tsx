@@ -119,7 +119,7 @@ export function PostOwnerMenu({
       if (ok) {
         onSettingsChange(next);
       } else {
-        Alert.alert('Error', 'Could not update setting. Please try again.');
+        Alert.alert('There was a problem', 'Could not update setting. Please try again.');
       }
       setBusy(false);
     },
@@ -136,7 +136,7 @@ export function PostOwnerMenu({
         if (ok) {
           onSettingsChange(next);
         } else {
-          Alert.alert('Error', 'Could not update comment audience. Please try again.');
+          Alert.alert('There was a problem', 'Could not update comment audience. Please try again.');
         }
         setBusy(false);
       });
@@ -162,7 +162,7 @@ export function PostOwnerMenu({
             if (ok) {
               onArchived();
             } else {
-              Alert.alert('Error', 'Could not archive post. Please try again.');
+              Alert.alert('There was a problem', 'Could not archive post. Please try again.');
             }
           },
         },
@@ -185,7 +185,7 @@ export function PostOwnerMenu({
             if (ok) {
               onDeleted();
             } else {
-              Alert.alert('Error', 'Could not delete post. Please try again.');
+              Alert.alert('There was a problem', 'Could not delete post. Please try again.');
             }
           },
         },

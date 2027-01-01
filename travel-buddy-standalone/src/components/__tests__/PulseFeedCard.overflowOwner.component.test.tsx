@@ -389,7 +389,7 @@ describe('PulseFeedCard — owner Delete post flow', () => {
     // Third alert is the error message
     await waitFor(() => {
       expect(alertSpy).toHaveBeenCalledTimes(3);
-      expect(alertSpy.mock.calls[2][0]).toBe('Error');
+      expect(alertSpy.mock.calls[2][0]).toBe('There was a problem');
     });
 
     // Card must still be visible (not dismissed)

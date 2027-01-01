@@ -69,7 +69,7 @@ describe.each([200, 1500])('the answer arrives %i ms after another sheet was ask
   it.each([['a date', /Jun 10/], ['a time', /8:00 AM/]])('a layover is made: %s', async (_what, opener) => {
     jest.setSystemTime(new Date('2026-06-10T06:00:00'));
     await show((open, close) => <LayoverModeSheet visible={open} onClose={close} />);
-    await type(/Airport, city or IATA code/, 'TPE');
+    await type(/Airport, city or code/, 'TPE');
     await wait(600);
     await pressText('Taoyuan International');
     await pressText('Date', 0); await wait(MOVE_MS + 50);

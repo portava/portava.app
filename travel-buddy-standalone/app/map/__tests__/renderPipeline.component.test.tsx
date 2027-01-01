@@ -431,7 +431,7 @@ describe('FullScreenMapScreen — the "+N more nearby" chip', () => {
     // offering to reveal what was never hidden.
     await mountMap();
 
-    expect(screen.getByLabelText('1 more nearby — zoom in to see them')).toBeTruthy();
+    expect(screen.getByLabelText('1 more nearby. Zoom in to see them')).toBeTruthy();
     expect(idsOnMap()).not.toContain('event:bbb');
   });
 
@@ -445,7 +445,7 @@ describe('FullScreenMapScreen — the "+N more nearby" chip', () => {
     await mountMap();
 
     expect(idsOnMap()).toContain('event:aaa');
-    expect(screen.queryByLabelText('1 more nearby — zoom in to see them')).toBeNull();
+    expect(screen.queryByLabelText('1 more nearby. Zoom in to see them')).toBeNull();
   });
 
   it('zooms IN from where the camera actually is', async () => {
@@ -460,7 +460,7 @@ describe('FullScreenMapScreen — the "+N more nearby" chip', () => {
     const { __holder } = mapHolder();
     __holder.easeTo.mockClear();
 
-    fireEvent.press(screen.getByLabelText('1 more nearby — zoom in to see them'));
+    fireEvent.press(screen.getByLabelText('1 more nearby. Zoom in to see them'));
 
     expect(__holder.easeTo).toHaveBeenCalledTimes(1);
     expect(__holder.easeTo.mock.calls[0][0].zoom).toBe(17.5);
@@ -580,7 +580,7 @@ describe('FullScreenMapScreen — cull, but never to empty', () => {
 
     expect(idsOnMap()).toContain('place:zzz');
     expect(idsOnMap()).not.toContain('place:dup');
-    expect(screen.getByLabelText('2 more nearby — zoom in to see them')).toBeTruthy();
+    expect(screen.getByLabelText('2 more nearby. Zoom in to see them')).toBeTruthy();
   });
 
   it('makes a waived pin tappable, not a decoration', async () => {

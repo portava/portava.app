@@ -14,17 +14,22 @@
  * looked up when the list opens, and a time whose zone is not known is shown in UTC and says so.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AlertTriangle, ChevronDown, ChevronUp, Plane, TicketsPlane } from 'lucide-react-native';
 
 import { showAlert } from '../../../lib/showAlert.ts';
 import { forThisAccount } from '../../../services/forThisAccount.ts';
-import { color, radius, space, type as t } from '../../../theme/tokens.ts';
+import { brand, corner, voice } from '../../../theme/brand.ts';
+import { FieldInput } from '../../../components/ui/formKit.tsx';
+import { Outcome, PlanButton, planCard } from '../planning/planKit.tsx';
+import { CardWaiting, TripRow } from '../shared/tripLook.tsx';
 import { useLatestRead } from '../shared/latestRead.ts';
 import { intentKey, keepsLast, writeFailureText, type ApiRead } from '../shared/tripApi.ts';
 import {
   airportClock, airportWallTime, airportZone, changeTripFlightTimes, fetchTripFlights, flightRemovedWords, flightTimesChange, oneFlight, mayHaveMovedMine, removeTripFlight,
   timesSavedWords, type FlightTimes, type LayoverConnection, type TripFlight, type TripLeg,
 } from './tripLayoverConnections.ts';
+import { FlightField, PlainClock } from './layoverLook.tsx';
 import { TripLayoverLegControl } from './TripLayoverLegControl.tsx';
 import { renewReturnAlerts } from '../../../components/layover/layoverReturnAlerts.ts';
 import { getLayoverOverview } from '../../../services/layover.ts';
@@ -56,7 +61,6 @@ type Zones = Record<string, string | null>;
 interface Editing { id: string; typed: Partial<FlightTimes>; key: string }
 
 const nameOf = (f: TripFlight): string => f.designator ?? 'This flight';
-const routeOf = (f: TripFlight): string => `${f.departureAirport ?? '?'} → ${f.arrivalAirport ?? '?'}`;
 
 export function TripFlightsList({
   tripId, currentUserId = null, isHost = false, legs, connections = [], ownLayovers = [], refreshKey = 0, onChanged,
@@ -71,7 +75,7 @@ export function TripFlightsList({
   const [problem, setProblem] = useState<string | null>(null);
   const [writing, setWriting] = useState<string | null>(null);
   /** What became of a change, said at its flight. Without an id, or once that flight is not in the list, it stands above it. */
-  const [notice, setNotice] = useState<{ id: string | null; name: string; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ id: string | null; name: string; text: string; /** All of it went well, and nothing is left to look at. */ kept?: boolean } | null>(null);
   /** The phone may still hold "Head back" alerts for the old times. */
   const [oldAlerts, setOldAlerts] = useState(false);
   // Set at once, so that the second of two quick taps finds it. `asking`: the question before a removal is on screen.
@@ -97,7 +101,7 @@ export function TripFlightsList({
   }, [tripId, load, zoneOf, begin]);
   useEffect(() => { if (open) void run(); }, [open, run, refreshKey]);
 
-  const settled = (f: TripFlight, text: string, gone = false) => { busy.current = false; setWriting(null); setNotice({ id: gone ? null : f.id, name: nameOf(f), text }); };
+  const settled = (f: TripFlight, text: string, gone = false, kept = false) => { busy.current = false; setWriting(null); setNotice({ id: gone ? null : f.id, name: nameOf(f), text, kept }); };
 
   const plannedAt = (f: TripFlight): FlightTimes => ({
     departureLocal: airportWallTime(f.scheduledDepartureAt, zones[f.departureAirport ?? '']),
@@ -117,7 +121,7 @@ export function TripFlightsList({
     busy.current = true;
     setWriting(f.id); setNotice(null);
     const w = await change(tripId, f.id, next.times, e.key);
-    settled(f, w.state === 'done' ? timesSavedWords(w.data) : writeFailureText(w));
+    settled(f, w.state === 'done' ? timesSavedWords(w.data) : writeFailureText(w), false, w.state === 'done' && !w.data?.layovers?.notUpdated && !w.data?.degradedReasons?.length);
     if (mayHaveMovedMine(w)) void renewReturnAlerts(ownLayovers, getLayoverOverview).then((all) => setOldAlerts(!all));
     if (w.state === 'refused' && w.status !== 404) return; // a flight that somebody else removed goes from the list
     if (w.state === 'done') setEditing(null);
@@ -131,7 +135,7 @@ export function TripFlightsList({
     if (removal.current?.id !== f.id) removal.current = { id: f.id, key: intentKey('trip-flight-remove') };
     setWriting(f.id); setNotice(null); setEditing(null);
     const w = await remove(tripId, f.id, removal.current.key);
-    settled(f, w.state === 'done' ? flightRemovedWords(nameOf(f), w.data) : writeFailureText(w), w.state === 'done');
+    settled(f, w.state === 'done' ? flightRemovedWords(nameOf(f), w.data) : writeFailureText(w), w.state === 'done', w.state === 'done' && !w.data?.layoversUnlinked && !w.data?.degradedReasons?.length);
     if (w.state !== 'unavailable') removal.current = null;
     if (w.state === 'refused' && w.status !== 404) return; // a flight that somebody else removed goes from the list
     if (w.state === 'done') setRead((last) => (last?.state === 'ok' ? { state: 'ok', data: { segments: last.data.segments.filter((x) => x.id !== f.id) } } : last));
@@ -150,14 +154,13 @@ export function TripFlightsList({
   }
 
   const field = (f: TripFlight, e: Editing, end: keyof FlightTimes, label: string) => (
-    <View>
-      <Text style={s.label}>{label}</Text>
-      <TextInput
-        value={e.typed[end] ?? plannedAt(f)[end]} placeholder="YYYY-MM-DD HH:MM" placeholderTextColor={color.mute} autoCorrect={false} maxLength={16} style={s.input}
+    <FlightField label={label} hint="YYYY-MM-DD HH:MM">
+      <FieldInput
+        value={e.typed[end] ?? plannedAt(f)[end]} placeholder="YYYY-MM-DD HH:MM" autoCorrect={false} keyboardType="numbers-and-punctuation" maxLength={16} style={s.input}
         onChangeText={(v) => { setProblem(null); setEditing({ ...e, typed: { ...e.typed, [end]: v }, key: intentKey('trip-flight-times') }); }}
-        testID={`trip-flight-${f.id}-${end}`} accessibilityLabel={`${nameOf(f)}: ${label}`}
+        testID={`trip-flight-${f.id}-${end}`} accessibilityLabel={`${nameOf(f)}: ${label}`} accessibilityHint="YYYY-MM-DD HH:MM"
       />
-    </View>
+    </FlightField>
   );
 
   const times = (f: TripFlight, which: 'planned' | 'latest') => {
@@ -166,8 +169,8 @@ export function TripFlightsList({
     if ([from, to].some((a) => a !== '' && !(a in zones))) return null;
     const leaves = airportClock(which === 'planned' ? f.scheduledDepartureAt : f.bestKnownDeparture?.basis === 'estimated' ? f.bestKnownDeparture.at : null, zones[from], from);
     const lands = airportClock(which === 'planned' ? f.scheduledArrivalAt : f.bestKnownArrival?.basis === 'estimated' ? f.bestKnownArrival.at : null, zones[to], to);
-    const said = [leaves && `leaves ${leaves}`, lands && `lands ${lands}`].filter(Boolean).join(', ');
-    return said || null;
+    const said = [leaves && { name: 'Leaves', at: leaves }, lands && { name: 'Lands', at: lands }].filter((x) => !!x);
+    return said.length > 0 ? said : null;
   };
 
   const connected = new Set(connections.flatMap((c) => [c.arrivalSegment.id, c.departureSegment.id]));
@@ -176,91 +179,120 @@ export function TripFlightsList({
     const planned = times(f, 'planned'), latest = times(f, 'latest');
     const mine = editing?.id === f.id ? editing : null;
     const sending = writing === f.id;
+    const off = f.status === 'cancelled';
+    const clocks = (said: NonNullable<typeof planned>, name: string, testID: string, newer = false) => (
+      <View style={[s.times, newer && s.newer]} testID={testID}>
+        <Text style={[s.timesName, newer && s.newerName]}>{name}</Text>
+        {said.map((x) => (
+          <View key={x.name} style={s.time} accessible>
+            <Text style={s.timeName}>{x.name}</Text>
+            <PlainClock at={x.at} style={s.timeText} />
+          </View>
+        ))}
+      </View>
+    );
     return (
       <View key={f.id} style={s.flight} testID={`trip-flight-${f.id}`}>
-        <Text style={s.title}>{f.designator ?? 'Flight'} · {routeOf(f)}{f.status === 'cancelled' ? ' · Cancelled' : ''}</Text>
-        {planned ? <Text style={s.detail} testID={`trip-flight-planned-${f.id}`}>Planned: {planned}</Text> : null}
-        {latest ? <Text style={s.detail} testID={`trip-flight-latest-${f.id}`}>Latest: {latest}</Text> : null}
-        {legs?.length && !connected.has(f.id) ? <TripLayoverLegControl tripId={tripId} of={oneFlight(f, legs)} legs={legs} onSaved={() => { void run(); onChanged?.(); }} /> : null}
+        <View style={s.top}>
+          <Text style={s.title}>{f.designator ?? 'Flight'}</Text>
+          {off ? <View style={s.off}><AlertTriangle size={16} strokeWidth={2.5} color={brand.ink} /><Text style={s.offText}>Cancelled</Text></View> : null}
+        </View>
+        <View style={s.route} accessible accessibilityLabel={`From ${f.departureAirport ?? 'an airport that is not known'} to ${f.arrivalAirport ?? 'an airport that is not known'}`}>
+          <Text style={s.code} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2}>{f.departureAirport ?? '?'}</Text>
+          <View style={s.track} />
+          <View style={s.plane}><Plane size={21} strokeWidth={2.2} color={brand.ink} fill={off ? 'transparent' : brand.ink} /></View>
+          <View style={s.track} />
+          <Text style={s.code} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2}>{f.arrivalAirport ?? '?'}</Text>
+        </View>
+        {planned ? clocks(planned, 'Planned', `trip-flight-planned-${f.id}`) : null}
+        {latest ? clocks(latest, 'Latest', `trip-flight-latest-${f.id}`, true) : null}
+        {legs?.length && !connected.has(f.id) ? <View style={s.leg}><TripLayoverLegControl tripId={tripId} of={oneFlight(f, legs)} legs={legs} onSaved={() => { void run(); onChanged?.(); }} /></View> : null}
         {mine ? (
-          <View testID={`trip-flight-times-${f.id}`}>
+          <View style={s.form} testID={`trip-flight-times-${f.id}`}>
             {field(f, mine, 'departureLocal', `Leaves (local time at ${f.departureAirport ?? 'that airport'})`)}
             {field(f, mine, 'arrivalLocal', `Lands (local time at ${f.arrivalAirport ?? 'that airport'})`)}
-            <Text style={s.detail}>A time you leave empty stays as it is.</Text>
-            {problem ? <Text style={s.problem} accessibilityRole="alert" testID={`trip-flight-times-problem-${f.id}`}>{problem}</Text> : null}
+            <Text style={s.note}>A time you leave empty stays as it is.</Text>
+            {problem ? <Outcome alert testID={`trip-flight-times-problem-${f.id}`}>{problem}</Outcome> : null}
             <View style={s.buttons}>
-              <Pressable
-                onPress={() => void saveTimes(f, mine)} disabled={writing !== null} style={[s.button, s.primary]} testID={`trip-flight-times-save-${f.id}`}
-                accessibilityRole="button" accessibilityLabel={`Save the times of ${nameOf(f)}`} accessibilityState={{ disabled: writing !== null, busy: sending }}
-              >
-                {sending ? <ActivityIndicator size="small" color="#fff" /> : <Text style={[s.buttonText, s.primaryText]}>Save times</Text>}
-              </Pressable>
-              <Pressable onPress={() => { setEditing(null); setProblem(null); }} disabled={writing !== null} style={s.button} testID={`trip-flight-times-cancel-${f.id}`} accessibilityRole="button" accessibilityState={{ disabled: writing !== null }}>
-                <Text style={s.buttonText}>Cancel</Text>
-              </Pressable>
+              <PlanButton
+                tone="ink" label="Save times" accessibilityLabel={`Save the times of ${nameOf(f)}`} busy={sending} disabled={writing !== null}
+                onPress={() => void saveTimes(f, mine)} style={s.save} testID={`trip-flight-times-save-${f.id}`}
+              />
+              <PlanButton label="Cancel" disabled={writing !== null} onPress={() => { setEditing(null); setProblem(null); }} testID={`trip-flight-times-cancel-${f.id}`} />
             </View>
           </View>
         ) : mayChange ? (
           <View style={s.buttons}>
+            <PlanButton label="Change times" accessibilityLabel={`Change the times of ${nameOf(f)}`} disabled={writing !== null} onPress={() => edit(f)} testID={`trip-flight-edit-${f.id}`} />
             <Pressable
-              onPress={() => edit(f)} disabled={writing !== null} style={s.button} testID={`trip-flight-edit-${f.id}`}
-              accessibilityRole="button" accessibilityLabel={`Change the times of ${nameOf(f)}`} accessibilityState={{ disabled: writing !== null }}
-            >
-              <Text style={s.buttonText}>Change times</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => askToRemove(f)} disabled={writing !== null} style={s.button} testID={`trip-flight-remove-${f.id}`}
+              onPress={() => askToRemove(f)} disabled={writing !== null} style={({ pressed }) => [s.remove, writing !== null && !sending && s.dim, pressed && s.dim]} testID={`trip-flight-remove-${f.id}`}
               accessibilityRole="button" accessibilityLabel={`Remove ${nameOf(f)} from this trip`} accessibilityState={{ disabled: writing !== null, busy: sending }}
             >
-              {sending ? <ActivityIndicator size="small" color={color.signalStrong} /> : <Text style={[s.buttonText, { color: color.signalStrong }]}>Remove</Text>}
+              {sending ? <ActivityIndicator size="small" color={brand.ink} /> : <Text style={s.removeText}>Remove</Text>}
             </Pressable>
           </View>
         ) : null}
-        {notice?.id === f.id ? <Text style={s.problem} accessibilityRole="alert" testID={`trip-flight-notice-${f.id}`}>{notice.text}</Text> : null}
+        {notice?.id === f.id ? <Outcome kept={notice.kept} alert testID={`trip-flight-notice-${f.id}`}>{notice.text}</Outcome> : null}
       </View>
     );
   };
 
   const listed = read?.state === 'ok' && read.data.segments.some((f) => f.id === notice?.id);
   const above = notice === null || listed ? null : notice.id === null ? notice.text : `${notice.name}: ${notice.text}`;
+  const Arrow = open ? ChevronUp : ChevronDown;
   return (
-    <View style={s.wrap}>
-      <Pressable onPress={() => setOpen((v) => !v)} style={s.button} testID="trip-flights-toggle" accessibilityRole="button" accessibilityState={{ expanded: open }}>
-        <Text style={s.buttonText}>{open ? 'Hide flights' : 'Flights on this trip'}</Text>
-      </Pressable>
-      {open && above ? <Text style={s.problem} accessibilityRole="alert" testID="trip-flights-notice">{above}</Text> : null}
-      {open && oldAlerts ? <Text style={s.problem} accessibilityRole="alert" testID="trip-flights-old-alerts">Open your layover once, so that your return alerts get the new time.</Text> : null}
+    <View>
+      <TripRow icon={TicketsPlane} title={open ? 'Hide flights' : 'Flights on this trip'} last style={s.toggle} onPress={() => setOpen((v) => !v)} testID="trip-flights-toggle" accessibilityState={{ expanded: open }}>
+        <Arrow size={24} strokeWidth={2.3} color={brand.ink} />
+      </TripRow>
+      {open && above ? <Outcome kept={notice?.kept} alert testID="trip-flights-notice">{above}</Outcome> : null}
+      {open && oldAlerts ? <Outcome alert testID="trip-flights-old-alerts">Open your layover once, so that your return alerts get the new time.</Outcome> : null}
       {!open ? null : read === undefined ? (
-        <ActivityIndicator accessible size="small" color={color.signal} style={s.waiting} testID="trip-flights-loading" accessibilityLabel="Reading this trip's flights" />
+        <CardWaiting testID="trip-flights-loading" label="Reading this trip's flights" style={s.waiting} />
       ) : read.state === 'off' ? (
-        <Text style={s.detail} testID="trip-flights-off">The list of flights is not available right now.</Text>
+        <View style={s.panel}><Text style={planCard.title} testID="trip-flights-off">The list of flights is not available right now.</Text></View>
       ) : read.state === 'unavailable' ? (
-        <View testID="trip-flights-unavailable">
-          <Text style={s.detail}>We couldn&apos;t read this trip&apos;s flights.</Text>
-          <Pressable onPress={() => { setRead(undefined); void run(); }} style={s.button} testID="trip-flights-retry" accessibilityRole="button" accessibilityLabel="Read this trip's flights again">
-            <Text style={s.buttonText}>Try again</Text>
-          </Pressable>
+        <View style={s.panel} testID="trip-flights-unavailable">
+          <Text style={planCard.title}>We couldn&apos;t read this trip&apos;s flights.</Text>
+          <PlanButton label="Try again" accessibilityLabel="Read this trip's flights again" onPress={() => { setRead(undefined); void run(); }} style={s.again} testID="trip-flights-retry" />
         </View>
       ) : read.data.segments.length === 0 ? (
-        <Text style={s.detail} testID="trip-flights-none">No flights yet.</Text>
-      ) : read.data.segments.map(row)}
-      {open && stale && read?.state === 'ok' ? <Text style={s.detail} testID="trip-flights-stale">We couldn&apos;t read the flights again. This is what was read last.</Text> : null}
+        <View style={s.panel}><Text style={planCard.title} testID="trip-flights-none">No flights yet.</Text></View>
+      ) : <View style={s.list}>{read.data.segments.map(row)}</View>}
+      {open && stale && read?.state === 'ok' ? <Outcome testID="trip-flights-stale">We couldn&apos;t read the flights again. This is what was read last.</Outcome> : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: { marginTop: space.sm },
-  waiting: { alignSelf: 'flex-start', margin: space.sm },
-  flight: { marginTop: space.sm, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: color.haze },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
-  problem: { ...t.stamp, color: color.ink, marginTop: space.xs },
-  label: { ...t.stamp, color: color.mute, marginTop: space.xs },
-  input: { ...t.small, lineHeight: undefined, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, minHeight: 44, paddingHorizontal: space.sm, marginTop: 2 },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.sm },
-  button: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
-  buttonText: { ...t.small, color: color.ink },
-  primary: { backgroundColor: color.deep, borderColor: color.deep },
-  primaryText: { color: '#fff' },
+  toggle: { marginHorizontal: 0 },
+  waiting: { marginHorizontal: 0, marginTop: 4 },
+  list: { gap: 10, marginTop: 4 },
+  panel: { padding: 20, borderRadius: corner.tile, backgroundColor: brand.soft, marginTop: 4 },
+  again: { marginTop: 14 },
+  flight: { padding: 20, borderRadius: corner.tile, backgroundColor: brand.soft },
+  top: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  title: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  off: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: brand.orange },
+  offText: { fontSize: 15, lineHeight: 20, fontWeight: '800', letterSpacing: -0.25, color: brand.ink },
+  route: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
+  code: { ...voice.code, color: brand.ink, flexShrink: 1 },
+  track: { flexGrow: 1, flexShrink: 1, height: 2, borderRadius: 1, backgroundColor: '#C6C7CF' },
+  plane: { transform: [{ rotate: '45deg' }] },
+  times: { gap: 4, marginTop: 14 },
+  timesName: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  newer: { padding: 14, borderRadius: 18, backgroundColor: brand.tint },
+  newerName: { fontWeight: '800' },
+  time: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 10 },
+  timeName: { fontSize: 15.5, lineHeight: 22, fontWeight: '600', letterSpacing: -0.2, color: brand.secondary, minWidth: 54 },
+  timeText: { flexGrow: 1, flexShrink: 1, flexBasis: 170, fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.3, color: brand.ink, fontVariant: ['tabular-nums'] },
+  leg: { marginTop: 12 },
+  form: { gap: 16, marginTop: 18 },
+  input: { backgroundColor: brand.paper },
+  note: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 16 },
+  save: { flexGrow: 1 },
+  remove: { minHeight: 48, minWidth: 64, justifyContent: 'center', paddingHorizontal: 8 },
+  removeText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, textDecorationLine: 'underline' },
+  dim: { opacity: 0.5 },
 });

@@ -4,7 +4,8 @@
  */
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { color, radius, space, type as t } from '../../../theme/tokens.ts';
+import { brand, voice } from '../../../theme/brand.ts';
+import { tripCard } from '../shared/tripLook.tsx';
 import { moment, timeLeftMs } from '../../../lib/liveShareTime.ts';
 import type { CrewShareInView } from '../../../services/map.ts';
 import { stopShareOn, untilText, whereShared } from './ownShares.ts';
@@ -42,16 +43,19 @@ function Share({ share }: { share: CrewShareInView }) {
         {`The people you chose ${where} can see your location share again until ${untilText(share.expiresAt)}.`}
       </Text>
       {stop === 'unsure' && <Text style={s.text} accessibilityRole="alert">Could not confirm that sharing stopped. It may still be on. Try again.</Text>}
-      <Pressable style={s.button} accessibilityRole="button" accessibilityLabel={`Stop sharing ${where}`} accessibilityState={{ disabled: stop === 'sent', busy: stop === 'sent' }} disabled={stop === 'sent'} onPress={() => { void press(); }}>
+      <Pressable style={({ pressed }) => [s.button, pressed && { opacity: 0.85 }]} accessibilityRole="button" accessibilityLabel={`Stop sharing ${where}`} accessibilityState={{ disabled: stop === 'sent', busy: stop === 'sent' }} disabled={stop === 'sent'} onPress={() => { void press(); }}>
         <Text style={s.buttonText}>{stop === 'sent' ? 'Stopping…' : 'Stop sharing'}</Text>
       </Pressable>
     </View>
   );
 }
 
+/** The inset of the settings card that this stands in. */
+const INSET = 16;
+
 const s = StyleSheet.create({
-  wrap: { paddingBottom: space.md },
-  text: { ...t.small, color: color.ink, paddingHorizontal: space.lg, paddingBottom: space.sm },
-  button: { marginHorizontal: space.lg, paddingVertical: 10, alignItems: 'center', borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.md },
-  buttonText: { ...t.small, fontWeight: '800', color: color.signalStrong },
+  wrap: { paddingBottom: 14 },
+  text: { ...tripCard.body, paddingHorizontal: INSET, paddingBottom: 10 },
+  button: { marginHorizontal: INSET, minHeight: 52, paddingHorizontal: 20, paddingVertical: 14, alignItems: 'center', justifyContent: 'center', borderRadius: 26, backgroundColor: brand.ink },
+  buttonText: { ...voice.button, color: brand.paper },
 });

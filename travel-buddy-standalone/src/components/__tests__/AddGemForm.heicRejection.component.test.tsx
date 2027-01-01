@@ -156,7 +156,7 @@ async function pickAdvanceAndSubmit(
 
   // Advance to the details step (requires items.length > 0).
   await act(async () => {
-    fireEvent.press(getByText('Next — Add place details'));
+    fireEvent.press(getByText('Add place details'));
   });
 
   // Fill required text fields.
@@ -179,7 +179,7 @@ async function pickAdvanceAndSubmit(
   await act(async () => {
     fireEvent.press(
       getByText(
-        'This media actually depicts the selected place — not a stock photo or unrelated location.',
+        'This media actually depicts the selected place, not a stock photo or unrelated location.',
       ),
     );
   });
@@ -217,7 +217,7 @@ describe('AddGemForm — HEIC processed=false rejection (integration)', () => {
       mockPickMedia.mockResolvedValue([makeHeicAsset()]);
       const view = await render(<AddGemForm onClose={jest.fn()} onSuccess={jest.fn()} />);
       await fireEvent.press(view.getByText('Take Photo · Choose from Library'));
-      await fireEvent.press(await view.findByText('Next — Add place details'));
+      await fireEvent.press(await view.findByText('Add place details'));
       await fireEvent.changeText(view.getByPlaceholderText('e.g. Warung Nasi Campur Bu Oka'), 'Lantern Steps');
       await fireEvent.press(await view.findByTestId('creation-duplicate-g1'));
       expect(push.mock.calls).toEqual([['/gems/g1']]);
@@ -233,7 +233,7 @@ describe('AddGemForm — HEIC processed=false rejection (integration)', () => {
     mockPickMedia.mockResolvedValue([makeHeicAsset()]);
     const view = await render(<AddGemForm onClose={jest.fn()} onSuccess={jest.fn()} />);
     await fireEvent.press(view.getByText('Take Photo · Choose from Library'));
-    await fireEvent.press(await view.findByText('Next — Add place details'));
+    await fireEvent.press(await view.findByText('Add place details'));
     for (const [choice, words] of [
       ['Everyone', 'Everyone can see this gem.'],
       ['My circle', "People in your circle can see this gem and that you added it. It can't be shared in a chat."],
@@ -336,7 +336,7 @@ const NAME = 'e.g. Warung Nasi Campur Bu Oka';
 const CITY = 'e.g. Ubud, Bali';
 const CAPTION = 'Describe what makes this place special…';
 const PICK = 'Take Photo · Choose from Library';
-const NEXT = 'Next — Add place details';
+const NEXT = 'Add place details';
 
 describe('AddGemForm — linked place, media removal and Close', () => {
   let picker: { visible: boolean; onSelect: (p: Place) => void };
@@ -357,7 +357,7 @@ describe('AddGemForm — linked place, media removal and Close', () => {
     await render(<AddGemForm onClose={onClose} />);
     await press(screen.getByText(PICK));
     await press(screen.getByText(NEXT));
-    expect(screen.getByText('Step 2 of 2 — Place details')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'What makes it special?' })).toBeTruthy();
   }
   const choose = async (place: Place) => { await act(async () => { picker.onSelect(place); }); };
   async function fillRest() {
@@ -396,6 +396,7 @@ describe('AddGemForm — linked place, media removal and Close', () => {
     await type(CITY, 'My town');
     await choose(LANTERN); // "Keep mine": the alert is left unanswered, so the text stands
     expect(alertSpy).toHaveBeenCalledTimes(1);
+    await press(screen.getByText('Add optional details')); // folded away until asked for
     await type('e.g. Early morning on weekdays', 'Before eight');
     await type('Share what you wish you knew before going…', 'Bring water');
     await fillRest();
@@ -440,7 +441,7 @@ describe('AddGemForm — linked place, media removal and Close', () => {
     expect(mockSubmitGem).toHaveBeenCalledTimes(2);
     expect(payload(1)).toEqual(payload(0));
     expect(payload(1)).toMatchObject({ name: LANTERN.name, imageUrl: 'https://cdn.example.com/gem.jpg', canonicalPlaceId: LANTERN.canonicalId });
-    expect(screen.getByText('Your gem is being prepared')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Your gem is being prepared' })).toBeTruthy();
   });
 
   it('retires an interrupted upload and the selected file when the mounted viewer changes', async () => {
@@ -484,7 +485,7 @@ describe('AddGemForm — linked place, media removal and Close', () => {
       latitude: undefined, longitude: undefined, country: undefined, neighborhood: undefined,
     });
     expect(mockUploadMedia).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('Your gem is being prepared')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Your gem is being prepared' })).toBeTruthy();
   });
 
   it.each([
@@ -559,7 +560,7 @@ describe('AddGemForm — linked place, media removal and Close', () => {
     expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
     expect(mockPickMedia).toHaveBeenCalledTimes(1);
     await press(screen.getByText(NEXT));
-    expect(screen.getByText('Step 1 of 2 — Select media')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Show the place' })).toBeTruthy();
 
     await press(screen.getByText(PICK));
     await press(screen.getByText(NEXT));
@@ -582,7 +583,7 @@ describe('AddGemForm — linked place, media removal and Close', () => {
     await publish();
     expect(mockUploadMedia).toHaveBeenCalledTimes(1);
     expect(mockSubmitGem).not.toHaveBeenCalled();
-    await press(screen.getByText('← Back'));
+    await press(button('Back'));
     await press(button('Remove photo'));
     await press(screen.getByText(PICK));
     await press(screen.getByText(NEXT));
@@ -601,6 +602,7 @@ describe('AddGemForm — linked place, media removal and Close', () => {
     mockUploadMedia.mockImplementationOnce(failure);
     await openDetails();
     await choose(LANTERN);
+    await press(screen.getByText('Add optional details')); // folded away until asked for
     await type('e.g. Early morning on weekdays', 'Before eight');
     await fillRest();
     await publish();
@@ -616,7 +618,7 @@ describe('AddGemForm — linked place, media removal and Close', () => {
       name: 'Lantern Steps', city: 'Hoi An', description: 'Quiet at dawn', bestTimeToGo: 'Before eight',
       canonicalPlaceId: LANTERN.canonicalId, imageUrl: 'https://cdn.example.com/gem.jpg',
     });
-    expect(screen.getByText('Your gem is being prepared')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Your gem is being prepared' })).toBeTruthy();
   });
 
   it('Retry can fail again and still be used, and is gone while it is working', async () => {
@@ -666,7 +668,7 @@ describe('AddGemForm — linked place, media removal and Close', () => {
       expect(keys()[1]).toBe(keys()[0]);
       expect(keys()[2]).not.toBe(keys()[0]);
       expect(mockUploadMedia).toHaveBeenCalledTimes(1);
-      expect(screen.getByText('Your gem is being prepared')).toBeTruthy();
+      expect(screen.getByRole('header', { name: 'Your gem is being prepared' })).toBeTruthy();
     } finally { restore(); }
   });
 
@@ -691,7 +693,7 @@ describe('AddGemForm — linked place, media removal and Close', () => {
     await choose(LANTERN);
     await fillRest();
     await publish();
-    await press(screen.getByText('← Back'));
+    await press(button('Back'));
     await press(button('Remove photo'));
     await press(screen.getByText(PICK));
     await press(screen.getByText(NEXT));
@@ -703,9 +705,9 @@ describe('AddGemForm — linked place, media removal and Close', () => {
     const onClose = jest.fn();
     await openDetails(onClose);
     expectSeparateAction(button('Close Add a Gem'));
-    await press(screen.getByText('← Back'));
+    await press(button('Back'));
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByText('Step 1 of 2 — Select media')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Show the place' })).toBeTruthy();
     expectSeparateAction(button('Close Add a Gem'));
     await press(button('Close Add a Gem'));
     expect(onClose).toHaveBeenCalledTimes(1);

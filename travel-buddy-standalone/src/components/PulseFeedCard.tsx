@@ -121,7 +121,7 @@ function AuthorRow({
                   if (ok) {
                     onDeleteSuccess?.();
                   } else {
-                    Alert.alert('Error', 'Could not delete post. Please try again.');
+                    Alert.alert('There was a problem', 'Could not delete post. Please try again.');
                   }
                 },
               },
@@ -141,7 +141,7 @@ function AuthorRow({
             const ok = await hidePost(item.id);
             if (!ok) {
               onUnhide?.(); // restore card
-              Alert.alert('Error', 'Could not hide this post. Please try again.');
+              Alert.alert('There was a problem', 'Could not hide this post. Please try again.');
             }
           }),
         },
@@ -839,7 +839,7 @@ function CompassCard({ item, onWhyPress }: { item: PulseFeedItem; onWhyPress?: O
         return subtitle ? <Text style={s.meta} numberOfLines={1}>{subtitle}</Text> : null;
       })()}
       {item.reason ? <View style={s.reasonRow}><Info size={13} color={color.deep} /><Text style={s.reason}>{item.reason}</Text></View> : null}
-      {item.isProvisional ? <Text style={s.prov}>Based on starter city notes — provisional</Text> : null}
+      {item.isProvisional ? <Text style={s.prov}>Based on starter city notes, provisional</Text> : null}
       <View style={s.actions}>
         <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} testID="compass-card-view-details-btn" onPress={() => router.push('/(tabs)/ai')}><Text style={s.outlineText}>View Details</Text></Pressable>
         <View style={{ flex: 1 }} />
@@ -864,7 +864,7 @@ function CityNoteCard({ item }: { item: PulseFeedItem }) {
       <View style={s.noteHead}><Text style={s.noteLabel}>STARTER CITY NOTE</Text></View>
       <Text style={s.title}>{item.title}</Text>
       {item.blurb ? <RichText content={item.blurb} tags={item.spanTags} hashtagUsages={item.spanHashtags} currentUserId={currentUserId ?? undefined} style={s.blurb} /> : null}
-      <View style={s.provRow}><Info size={11} color={color.mute} /><Text style={s.provInline}>Provisional — not verified</Text></View>
+      <View style={s.provRow}><Info size={11} color={color.mute} /><Text style={s.provInline}>Provisional, not verified</Text></View>
     </View>
   );
 }
@@ -1006,18 +1006,18 @@ const s = StyleSheet.create({
   author: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
   meta: { ...t.small, color: color.mute, fontSize: 12, lineHeight: 16 },
   kindBadge: { alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.sm, marginBottom: 3 },
-  kindText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', letterSpacing: 0.5 },
+  kindText: { fontVariant: ['tabular-nums'], fontSize: 9, fontWeight: '700', letterSpacing: 0.5 },
 
   media: { height: 150, borderRadius: radius.sm, backgroundColor: color.deep, overflow: 'hidden', justifyContent: 'flex-start', padding: space.sm },
   mediaTag: { alignSelf: 'flex-start', backgroundColor: 'rgba(17,17,15,0.5)', paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm },
-  mediaTagText: { ...t.stamp, color: color.onInk, fontFamily: 'Courier' },
+  mediaTagText: { ...t.stamp, color: color.onInk, fontVariant: ['tabular-nums'] },
   gemIcon: { width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2, backgroundColor: color.success, alignItems: 'center', justifyContent: 'center' },
 
   caption: { ...t.body, color: color.ink, lineHeight: 22 },
   question: { ...t.heading, color: color.ink, fontSize: 17 },
   title: { ...t.heading, color: color.ink, fontSize: 16 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  estimate: { ...t.small, color: color.mute, fontFamily: 'Courier' },
+  estimate: { ...t.small, color: color.mute, fontVariant: ['tabular-nums'] },
   blurb: { ...t.small, color: color.mute },
   line: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   lineText: { ...t.small, color: color.mute },
@@ -1044,13 +1044,13 @@ const s = StyleSheet.create({
   solidText: { ...t.small, fontWeight: '800', color: color.onInk, fontSize: 12 },
 
   step: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  stepN: { fontFamily: 'Courier', fontSize: 11, fontWeight: '700', color: color.deep, width: 16 },
+  stepN: { fontVariant: ['tabular-nums'], fontSize: 11, fontWeight: '700', color: color.deep, width: 16 },
   stepText: { ...t.small, color: color.ink, flex: 1 },
 
   circleCard: { backgroundColor: '#F3F0FB', borderColor: '#E0D6F5' },
   circleHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   circleBadge: { width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2, backgroundColor: '#7A4DBF', alignItems: 'center', justifyContent: 'center' },
-  circleLabel: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: '#7A4DBF', letterSpacing: 1 },
+  circleLabel: { fontVariant: ['tabular-nums'], fontSize: 10, fontWeight: '700', color: '#7A4DBF', letterSpacing: 1 },
   circleText: { ...t.bodyStrong, color: color.ink },
   circleRow: { flexDirection: 'row', alignItems: 'center' },
   circleAvatar: { width: avatar.s30, height: avatar.s30, borderRadius: avatar.s30 / 2, borderWidth: 2, borderColor: '#F3F0FB', backgroundColor: color.haze },
@@ -1058,20 +1058,20 @@ const s = StyleSheet.create({
   compassCard: { borderColor: color.deep, borderWidth: 1.5 },
   compassHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   compassBadge: { width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2, backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center' },
-  compassLabel: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.deep, letterSpacing: 1 },
+  compassLabel: { fontVariant: ['tabular-nums'], fontSize: 10, fontWeight: '700', color: color.deep, letterSpacing: 1 },
   reasonRow: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#E2EDF0', alignSelf: 'flex-start', paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.sm },
   reason: { ...t.small, color: color.deep, fontSize: 11 },
   prov: { ...t.small, color: color.mute, fontStyle: 'italic', fontSize: 11 },
 
   noteCard: { backgroundColor: color.paper, borderStyle: 'dashed' },
   noteHead: {},
-  noteLabel: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 1 },
+  noteLabel: { fontVariant: ['tabular-nums'], fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 1 },
   provRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   provInline: { ...t.small, color: color.mute, fontSize: 10, fontStyle: 'italic' },
 
   safetyCard: { backgroundColor: '#FBF6EC', borderColor: '#EAD9B5' },
   safetyHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  safetyLabel: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.warn, letterSpacing: 1 },
+  safetyLabel: { fontVariant: ['tabular-nums'], fontSize: 10, fontWeight: '700', color: color.warn, letterSpacing: 1 },
 
   // ── Immersive PostCard (type='post') — full-bleed, edge-to-edge on mobile ─────
   postCard: { backgroundColor: color.paperRaised, overflow: 'hidden' },
@@ -1096,10 +1096,10 @@ const s = StyleSheet.create({
     backgroundColor: 'rgba(17,17,15,0.48)',
     paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20,
   },
-  postcardLabelText: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: 'rgba(250,249,246,0.95)', letterSpacing: 1.2 },
-  postcardDate: { position: 'absolute', top: 16, right: 14, fontFamily: 'Courier', fontSize: 10, fontWeight: '600', color: 'rgba(250,249,246,0.70)', letterSpacing: 0.5 },
+  postcardLabelText: { fontVariant: ['tabular-nums'], fontSize: 10, fontWeight: '700', color: 'rgba(250,249,246,0.95)', letterSpacing: 1.2 },
+  postcardDate: { position: 'absolute', top: 16, right: 14, fontVariant: ['tabular-nums'], fontSize: 10, fontWeight: '600', color: 'rgba(250,249,246,0.70)', letterSpacing: 0.5 },
   tripLabelBadge: { position: 'absolute', bottom: 76, left: 14, backgroundColor: color.signal, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 12 },
-  tripLabelBadgeText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', color: color.onInk, letterSpacing: 0.5 },
+  tripLabelBadgeText: { fontVariant: ['tabular-nums'], fontSize: 9, fontWeight: '700', color: color.onInk, letterSpacing: 0.5 },
   editedLabel: { fontSize: 11, color: color.mute, fontStyle: 'italic' },
   postFooter: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 16, gap: 10, backgroundColor: color.paperRaised },
 });
@@ -1107,7 +1107,7 @@ const s = StyleSheet.create({
 const plc = StyleSheet.create({
   card:           { backgroundColor: '#F0FBF4', borderColor: '#A8DFB8' },
   badge:          { alignSelf: 'flex-start', backgroundColor: '#D1F0DC', paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.sm },
-  badgeText:      { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', color: '#276C43', letterSpacing: 0.5 },
+  badgeText:      { fontVariant: ['tabular-nums'], fontSize: 9, fontWeight: '700', color: '#276C43', letterSpacing: 0.5 },
   name:           { ...t.heading, color: color.ink, fontSize: 16 },
   blurb:          { ...t.small, color: color.mute },
   exploreBtn:     { marginTop: 2, alignSelf: 'flex-start', backgroundColor: '#276C43', borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: 7 },
@@ -1118,7 +1118,7 @@ const rab = StyleSheet.create({
   card: { backgroundColor: '#FFF5F5', borderColor: '#E53935' + '30' },
   head: { gap: 4 },
   stamp: { alignSelf: 'flex-start', backgroundColor: '#E53935', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 4, transform: [{ rotate: '-1deg' }], marginBottom: 4 },
-  stampText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', color: '#fff', letterSpacing: 1.5 },
+  stampText: { fontVariant: ['tabular-nums'], fontSize: 9, fontWeight: '700', color: '#fff', letterSpacing: 1.5 },
   title: { ...t.bodyStrong, color: color.ink, fontSize: 16 },
   sub: { ...t.small, color: color.mute, fontSize: 12 },
   ctaRow: { flexDirection: 'row', gap: space.sm, marginTop: 2 },

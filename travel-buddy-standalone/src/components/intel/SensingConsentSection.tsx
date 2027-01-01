@@ -24,7 +24,7 @@ import { AcousticSensingSection } from './AcousticSensingSection.tsx';
 import { SensingErasureControl } from './SensingErasureControl.tsx';
 import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
-import { SettingsSection, ToggleRow, SettingsRow, FieldHint } from '../settings/SettingsUI.tsx';
+import { SettingsSection, SettingsDivider, ToggleRow, SettingsRow, FieldHint } from '../settings/SettingsUI.tsx';
 import { SENSING_CONSENT_SCOPES, wordsFor, type SensingConsentScope } from '../../lib/sensing/consentSplit.ts';
 import {
   readSensingConsent,
@@ -40,7 +40,7 @@ function subtitleFor(scope: SensingConsentScope, state: SensingConsentState): st
   const status = c.granted
     ? c.current
       ? c.effective ? 'On.' : 'On, but not in effect until the settings above are on.'
-      : 'On under older words — turn this off and on again to review the current ones.'
+      : 'On under older words. Turn this off and on again to review the current ones.'
     : 'Off.';
   return [status, words.what, words.where, words.who, words.needs, words.off].filter(Boolean).join(' ');
 }
@@ -122,7 +122,7 @@ function SensingConsentSectionForOwner() {
           ? 'This version of the app can’t show the current words for that setting, so it wasn’t turned on. Update the app.'
           : out.reason === 'refused'
             ? 'That setting can’t be turned on right now. Nothing was changed.'
-            : !next ? 'Couldn’t confirm the withdrawal with the server. The affected sensing is paused on this phone. Please retry turning it off.' : 'Couldn’t save that change — your setting is unchanged. Please try again.',
+            : !next ? 'Couldn’t confirm the withdrawal with the server. The affected sensing is paused on this phone. Please retry turning it off.' : 'Couldn’t save that change, so your setting is unchanged. Please try again.',
       );
       return;
     }
@@ -144,20 +144,22 @@ function SensingConsentSectionForOwner() {
           <SettingsRow title="Try again" onPress={() => setAttempt((n) => n + 1)} chevron={false} testID="sensing-consent-retry" />
         </>
       ) : (
-        SENSING_CONSENT_SCOPES.map((scope) => {
+        SENSING_CONSENT_SCOPES.map((scope, i) => {
           const c = state.consents[scope];
           const canTurnOn = state.available && wordsFor(scope, c.currentVersion) !== null;
           return (
-            <ToggleRow
-              key={scope}
-              title={wordsFor(scope, c.currentVersion)?.title ?? scope}
-              subtitle={subtitleFor(scope, state)}
-              value={c.granted}
-              onValueChange={(v) => { void toggle(scope, v); }}
-              // OFF is always reachable; ON only when the feature is available and the words are known.
-              disabled={busy !== null || (!c.granted && !canTurnOn)}
-              switchTestID={`sensing-consent-${scope}`}
-            />
+            <React.Fragment key={scope}>
+              {i > 0 ? <SettingsDivider /> : null}
+              <ToggleRow
+                title={wordsFor(scope, c.currentVersion)?.title ?? scope}
+                subtitle={subtitleFor(scope, state)}
+                value={c.granted}
+                onValueChange={(v) => { void toggle(scope, v); }}
+                // OFF is always reachable; ON only when the feature is available and the words are known.
+                disabled={busy !== null || (!c.granted && !canTurnOn)}
+                switchTestID={`sensing-consent-${scope}`}
+              />
+            </React.Fragment>
           );
         })
       )}

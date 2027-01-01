@@ -12,7 +12,7 @@
  */
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { color, space, radius, typography } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
 import { OptionPills } from './OptionPills.tsx';
 import {
   COMMERCIAL_DISCLOSURE_OPTIONS,
@@ -41,21 +41,14 @@ export function DisclosureControl({ value, onChange }: DisclosureControlProps) {
         testIDPrefix="intel-disclosure"
       />
       <Text style={styles.hint}>
-        Optional. Telling us keeps your report honest — a disclosed connection is shown as such and never counts as an independent review.
+        Optional. Telling us keeps your report honest. A disclosed connection is shown as such and never counts as an independent review.
       </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  block: {
-    gap: space.sm,
-    padding: space.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  prompt: { ...typography.cardTitle, color: color.ink },
-  hint: { ...typography.caption, color: color.mute, lineHeight: 18 },
+  block: { gap: 10 },
+  prompt: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
+  hint: { fontSize: 14, lineHeight: 20, letterSpacing: -0.1, color: brand.secondary },
 });

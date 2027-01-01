@@ -1,15 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, Platform, useColorScheme, useWindowDimensions } from 'react-native';
+import { Animated as RNAnimated, Easing, Platform, View, Text, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedStyle, interpolate, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { BlurView } from 'expo-blur';
 import { Tabs, router, useNavigation, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Activity, Compass, Plus, Plane, Film, Users } from 'lucide-react-native';
+import { Activity, Compass, Plus, Film, Users, CircleUserRound } from 'lucide-react-native';
+import { brand, TILT_DEG } from '../../src/theme/brand';
+import { TicketShape } from '../../src/components/ui/Ticket';
+import { useReducedMotionSetting } from '../../src/features/wall/hooks/useReducedMotionSetting';
+import { RumaziMark } from '../../src/components/ui/RumaziMark';
 import { Avatar } from '../../src/components/ui/Avatar';
 import type { OwnProfile } from '../../src/types/models';
 import { NotificationBell } from '../../src/components/NotificationBell';
-import { avatar, color, space, type as t, shadow } from '../../src/theme/tokens';
+import { avatar, space, type as t } from '../../src/theme/tokens';
+import { webName } from '../../src/lib/spokenOnWeb.ts';
 import { useIsDesktop } from '../../src/hooks/useBreakpoint';
 import { useUnreadCounts } from '../../src/hooks/useMessaging';
 import { useGeofenceMonitor } from '../../src/hooks/useGeofenceMonitor'; import { useSenseAutoCheck, senseLocationKey } from '../../src/features/live/useSenseAutoCheck';
@@ -21,7 +25,7 @@ import { CreateHubSheet } from '../../src/components/create/CreateHubSheet';
 import { useLocationContext } from '../../src/context/LocationContext';
 import { getDiscoveryCategoryCountsBatch, getDiscoveryPlaces } from '../../src/services/discovery';
 import { LocationPermissionPrompt } from '../../src/components/LocationPermissionPrompt'; import { ManualCityPicker } from '../../src/components/ManualCityPicker';
-import { floatingTabBarMetrics, FLOATING_TAB_BAR_MAX_FONT_SCALE } from '../../src/components/navigation/floatingTabBarGeometry.ts';
+import { floatingTabBarMetrics, COMPACT_TAB_NAMES_BELOW, tabNameScale, FLOATING_TAB_BAR_OFFSET } from '../../src/components/navigation/floatingTabBarGeometry.ts';
 import { hasPendingLinkLogin, routeSignedInViewer } from '../../src/lib/postAuthRedirect.ts';
 import { isTabPathActive, normalizeTabPath } from '../../src/navigation/tabPath.ts'; import { onlySignIn } from '../../src/navigation/onlySignIn.ts'; import { onceNoPickerIsOpen } from '../../src/lib/media/phonePicker.ts'; import { spokenValue } from '../../src/lib/spokenValue.ts'; import { primaryIdentityText } from '../../src/lib/displayIdentity.ts';
 
@@ -29,7 +33,7 @@ const NAV_ITEMS = [
   { href: '/(tabs)/', label: 'Pulse', icon: Activity, match: ['/(tabs)/', '/(tabs)/trips', '/(tabs)/events'] },
   { href: '/(tabs)/discovery', label: 'Discovery', icon: Compass, match: ['/(tabs)/discovery'] },
   { href: '/(tabs)/media', label: 'Roam', icon: Film, match: ['/(tabs)/media'] },
-  { href: '/(tabs)/rab', label: 'RAB', icon: Users, match: ['/(tabs)/rab'] },
+  { href: '/(tabs)/rab', label: 'Buddies', icon: Users, match: ['/(tabs)/rab'] },
   { href: '/(tabs)/passport', label: 'Passport', icon: null, match: ['/(tabs)/passport'] },
 ] as const;
 
@@ -37,10 +41,36 @@ const tabPaths = new Set(NAV_ITEMS.flatMap(item => item.match.map(normalizeTabPa
 
 type MenuProfile = Pick<OwnProfile, 'id' | 'displayName' | 'username' | 'avatarUrl'>;
 
-function PassportMenuAvatar({ profile, selected }: { profile?: MenuProfile | null; selected: boolean }) {
+function PassportMenuAvatar({ profile, selected, tint }: { profile?: MenuProfile | null; selected: boolean; tint?: string }) {
+  if (!profile?.displayName && !profile?.username && !profile?.avatarUrl) {
+    return <View testID="passport-menu-avatar"><CircleUserRound size={24} strokeWidth={1.8} color={tint ?? brand.secondary} /></View>;
+  }
   return <Avatar key={`${profile?.id ?? 'signed-out'}:${profile?.avatarUrl ?? 'initials'}`}
     uri={profile?.avatarUrl} name={profile && primaryIdentityText(profile)}
     size={avatar.s28} selected={selected} accessibilityLabel="Your profile photo" testID="passport-menu-avatar" />;
+}
+
+/** The orange ticket of the logo, behind the icon of the page that is open. It is punched in when the page is chosen. */
+function SelectedTicket({ width, height }: { width: number; height: number }) {
+  const reduced = useReducedMotionSetting();
+  const arrive = useRef(new RNAnimated.Value(0)).current;
+  useEffect(() => {
+    if (reduced) { arrive.setValue(1); return; }
+    const land = RNAnimated.timing(arrive, {
+      toValue: 1, duration: 420, easing: Easing.bezier(0.2, 1.5, 0.35, 1),
+      useNativeDriver: Platform.OS !== 'web', isInteraction: false,
+    });
+    land.start();
+    return () => land.stop();
+  }, [arrive, reduced]);
+  return (
+    <RNAnimated.View pointerEvents="none" style={[fb.ticket, { width, height, marginLeft: -width / 2, marginTop: -height / 2, transform: [
+      { scale: arrive.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] }) },
+      { rotate: arrive.interpolate({ inputRange: [0, 1], outputRange: ['-12deg', TILT_DEG] }) },
+    ] }]}>
+      <TicketShape width={width} height={height} />
+    </RNAnimated.View>
+  );
 }
 
 /* ─── Desktop sidebar ──────────────────────────────────────────────────── */
@@ -60,7 +90,7 @@ function DesktopSidebar({
   return (
     <View style={[ds.sidebar, { paddingTop: insets.top + space.xl, paddingBottom: insets.bottom + space.lg }]}>
       <View style={ds.brand}>
-        <View style={ds.brandIcon}><Plane size={18} color={color.onInk} /></View>
+        <RumaziMark size={34} inverse />
         <Text style={ds.brandName}>Rumazi</Text>
       </View>
 
@@ -74,9 +104,12 @@ function DesktopSidebar({
               onPress={() => router.push(href as any)}
               accessibilityRole="button"
               accessibilityLabel={label}
-              accessibilityState={{ selected: active }}
+              accessibilityState={{ selected: active }} aria-current={active ? 'page' : undefined}
             >
-              {Icon ? <Icon size={20} color={active ? color.signal : color.mute} /> : <PassportMenuAvatar profile={profile} selected={active} />}
+              <View style={ds.navIcon}>
+                {active && <SelectedTicket width={42} height={30} />}
+                <View style={fb.overTicket}>{Icon ? <Icon size={20} strokeWidth={active ? 2.4 : 1.9} color={active ? brand.ink : brand.onInk} /> : <PassportMenuAvatar profile={profile} selected={false} tint={active ? brand.ink : brand.onInk} />}</View>
+              </View>
               <Text style={[ds.navLabel, active && ds.navLabelActive]}>{label}</Text>
             </Pressable>
           );
@@ -86,12 +119,12 @@ function DesktopSidebar({
       <View style={{ flex: 1 }} />
 
       <View style={ds.notifBtn}>
-        <NotificationBell />
+        <NotificationBell tint={brand.onInk} />
         <Text style={ds.navLabel}>Notifications</Text>
       </View>
 
       <Pressable accessibilityRole="button" style={ds.composeBtn} onPress={() => setHubVisible(true)}>
-        <Plus size={18} color={color.onInk} />
+        <Plus size={18} color={brand.ink} strokeWidth={2.6} />
         <Text style={ds.composeBtnText}>Create</Text>
       </Pressable>
 
@@ -112,31 +145,9 @@ interface FloatBarProps {
 export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifications, profile }: FloatBarProps) {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
   const { width, fontScale } = useWindowDimensions();
   const metrics = floatingTabBarMetrics(fontScale);
-  const compactLabels = width < 360;
-
-  const pillBg      = isDark ? '#1a1a1a' : '#ffffff';
-  const pillBorder  = isDark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.08)';
-  const blurTint    = (isDark ? 'systemChromeMaterialDark' : 'systemChromeMaterial') as
-    'systemChromeMaterialDark' | 'systemChromeMaterial';
-  const iconActive  = isDark ? color.onInk               : color.ink;
-  const iconMuted   = isDark ? color.onInkMute            : color.mute;
-  const activeHighlight = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.07)';
-
-  // Shared values for pill background/border so Reanimated always applies them
-  // through its own style pipeline.  Passing colors in a plain inline-style
-  // array alongside an Animated.View can be silently ignored on Android/web
-  // (Reanimated processes its own style last and doesn't merge non-animated
-  // array entries reliably), leaving the static 30%-opacity fallback visible.
-  const pillBgSV     = useSharedValue(pillBg);
-  const pillBorderSV = useSharedValue(pillBorder);
-  useEffect(() => {
-    pillBgSV.value     = pillBg;
-    pillBorderSV.value = pillBorder;
-  }, [pillBg, pillBorder]);
+  const compactLabels = width < COMPACT_TAB_NAMES_BELOW;
 
   const isActive = (match: readonly string[]) => isTabPathActive(pathname, match);
 
@@ -147,10 +158,7 @@ export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifi
     const progress = navBarProgress.value;
     return {
       height:          interpolate(progress, [0, 1], [metrics.height, 48]),
-      borderRadius:    interpolate(progress, [0, 1], [36, 22]),
-      paddingVertical: interpolate(progress, [0, 1], [6, 2]),
-      backgroundColor: pillBgSV.value,
-      borderColor:     pillBorderSV.value,
+      paddingVertical: interpolate(progress, [0, 1], [5, 1]),
     };
   });
 
@@ -179,7 +187,7 @@ export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifi
   // Item inner padding compresses vertically so icon + (collapsed) label fit
   // the 40 px pill: 3 + 20 + 3 + 0 + 3 = 29 px < 36 px inner space.
   const animatedItemInnerStyle = useAnimatedStyle(() => {
-    const paddingVertical = interpolate(navBarProgress.value, [0, 1], [7, 3]);
+    const paddingVertical = interpolate(navBarProgress.value, [0, 1], [4, 2]);
     return { paddingVertical };
   });
 
@@ -197,7 +205,7 @@ export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifi
   }: {
     href: string;
     label: string;
-    icon: React.ComponentType<{ size: number; color: string }> | null;
+    icon: React.ComponentType<{ size: number; color: string; strokeWidth: number }> | null;
     match: readonly string[];
     badge?: number;
   }) {
@@ -209,12 +217,14 @@ export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifi
         hitSlop={TAB_HITSLOP}
         accessibilityRole="button"
         accessibilityLabel={label} accessibilityValue={spokenValue((badge ?? 0) > 0 && `${badge} new`)}
-        accessibilityState={{ selected: active }}
+        accessibilityState={{ selected: active }} aria-current={active ? 'page' : undefined}
+        {...webName(label, (badge ?? 0) > 0 && `${badge} new`)}
       >
-        <Animated.View style={[fb.itemInner, compactLabels && { paddingHorizontal: 0 }, active && { backgroundColor: activeHighlight }, animatedItemInnerStyle]}>
+        <Animated.View style={[fb.itemInner, compactLabels && { paddingHorizontal: 0 }, animatedItemInnerStyle]}>
           <Animated.View style={animatedIconStyle}>
-            <View>
-              {Icon ? <Icon size={20} color={active ? iconActive : iconMuted} /> : <PassportMenuAvatar profile={profile} selected={active} />}
+            <View style={fb.iconBox}>
+              {active && <SelectedTicket width={44} height={31} />}
+              <View style={fb.overTicket}>{Icon ? <Icon size={22} strokeWidth={active ? 2.4 : 1.9} color={active ? brand.ink : brand.onInk} /> : <PassportMenuAvatar profile={profile} selected={false} tint={active ? brand.ink : brand.onInk} />}</View>
               {(badge ?? 0) > 0 && (
                 <View style={fb.dot}>
                   <Text style={fb.dotText}>{(badge ?? 0) > 9 ? '9+' : String(badge)}</Text>
@@ -224,8 +234,8 @@ export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifi
           </Animated.View>
           <Animated.View style={[fb.labelClip, animatedLabelStyle]}>
             <Text numberOfLines={1} ellipsizeMode="tail" adjustsFontSizeToFit minimumFontScale={0.9}
-              maxFontSizeMultiplier={FLOATING_TAB_BAR_MAX_FONT_SCALE}
-              style={[fb.label, compactLabels && { fontSize: 9 }, active && fb.labelActive, { color: active ? iconActive : iconMuted }]}>{label}</Text>
+              maxFontSizeMultiplier={tabNameScale(width)}
+              style={[fb.label, compactLabels && { fontSize: 9 }, active && fb.labelActive]}>{label}</Text>
           </Animated.View>
         </Animated.View>
       </Pressable>
@@ -234,18 +244,10 @@ export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifi
 
   return (
     <View
-      style={[fb.wrapper, { bottom: insets.bottom + 12 }, width < 360 && { left: 8, right: 8 }]}
+      style={[fb.wrapper, { bottom: insets.bottom + FLOATING_TAB_BAR_OFFSET }]}
       pointerEvents="box-none"
     >
       <Animated.View testID="floating-tab-pill" style={[fb.pill, animatedPillStyle]}>
-        {/* Glass blur layer — iOS: real blur; Android: rgba only */}
-        {Platform.OS === 'ios' && (
-          <BlurView
-            tint={blurTint}
-            intensity={70}
-            style={StyleSheet.absoluteFillObject}
-          />
-        )}
 
         {/* Pulse, Discovery */}
         {tabItem({ ...NAV_ITEMS[0], badge: pendingTripInvites })}
@@ -495,26 +497,27 @@ export default function TabLayout() {
 const fb = StyleSheet.create({
   wrapper: {
     position: 'absolute',
-    left: 16,
-    right: 16,
+    left: 0,
+    right: 0,
+    paddingHorizontal: 14,
+    alignItems: 'center',
     zIndex: 100,
-    borderRadius: 36,
-    shadowColor: '#000',
-    shadowOpacity: 0.14,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
   },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#ffffff', // solid fallback; overridden by animatedPillStyle
-    borderRadius: 36,
-    paddingHorizontal: 6,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.08)', // solid fallback; overridden by animatedPillStyle
-    overflow: 'hidden',
+    width: '100%',
+    maxWidth: 460,
+    backgroundColor: brand.ink,
+    paddingHorizontal: 8,
+    borderRadius: 32,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: brand.inkLine,
+    shadowColor: brand.ink,
+    shadowOpacity: 0.32,
+    shadowRadius: 22,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 12,
   },
   item: {
     flex: 1,
@@ -525,16 +528,15 @@ const fb = StyleSheet.create({
   },
   itemInner: {
     alignItems: 'center',
-    gap: 3,
+    gap: 4,
     paddingHorizontal: 2,
     paddingVertical: 7,
-    borderRadius: 24,
     minWidth: 0,
     width: '100%',
   },
-  itemInnerActive: {
-    backgroundColor: 'rgba(0,0,0,0.07)',
-  },
+  iconBox: { width: 44, height: 29, alignItems: 'center', justifyContent: 'center' },
+  ticket: { position: 'absolute', left: '50%', top: '50%', zIndex: 0 },
+  overTicket: { zIndex: 1 },
   labelClip: {
     // Carries the scaled line height → 0 + opacity; clips the static Text
     // inside. Web-safe: RN web handles height animation on Views reliably.
@@ -544,37 +546,37 @@ const fb = StyleSheet.create({
     minWidth: 0,
   },
   label: {
-    fontSize: 10,
+    fontSize: 11,
     lineHeight: 13, // matches labelClip's full animated height
     fontWeight: '600',
-    color: color.mute,
-    letterSpacing: 0.1,
+    color: brand.onInk,
+    letterSpacing: -0.1,
     width: '100%',
     textAlign: 'center',
   },
   labelActive: {
-    color: color.ink,
+    color: brand.paper,
     fontWeight: '700',
   },
   dot: {
     position: 'absolute',
     top: -3,
-    right: -5,
-    minWidth: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: color.signal,
+    right: 1,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: brand.paper,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 3,
     borderWidth: 1.5,
-    borderColor: '#fff',
+    borderColor: brand.ink,
   },
   dotText: {
-    color: '#fff',
-    fontSize: 8,
-    fontWeight: '700',
-    lineHeight: 10,
+    color: brand.ink,
+    fontSize: 9,
+    fontWeight: '800',
+    lineHeight: 11,
   },
 });
 
@@ -583,40 +585,34 @@ const fb = StyleSheet.create({
 const SIDEBAR_WIDTH = 220;
 
 const ds = StyleSheet.create({
-  desktopShell: { flex: 1, flexDirection: 'row', backgroundColor: color.paper },
+  desktopShell: { flex: 1, flexDirection: 'row', justifyContent: 'center', backgroundColor: brand.paper },
   desktopContent: { flex: 1, maxWidth: 720 },
   sidebar: {
     width: SIDEBAR_WIDTH,
-    backgroundColor: color.paperRaised,
-    borderRightWidth: 1,
-    borderRightColor: color.haze,
+    backgroundColor: brand.ink,
     paddingHorizontal: space.lg,
     gap: space.xl,
   },
   brand: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  brandIcon: {
-    width: 32, height: 32, borderRadius: 10,
-    backgroundColor: color.signal,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  brandName: { ...t.bodyStrong, color: color.ink, fontWeight: '800' },
+  brandName: { ...t.title, fontSize: 25, lineHeight: 30, fontWeight: '900', color: brand.paper, letterSpacing: -1.3 },
   navLinks: { gap: space.xs },
   navItem: {
     flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingVertical: space.md, paddingHorizontal: space.md, borderRadius: 10,
+    minHeight: 48, borderRadius: 24,
   },
-  navItemActive: { backgroundColor: color.paper },
-  navLabel: { ...t.body, color: color.mute, fontWeight: '500', flex: 1 },
-  navLabelActive: { color: color.ink, fontWeight: '700' },
+  navItemActive: {},
+  navIcon: { width: 44, height: 32, alignItems: 'center', justifyContent: 'center' },
+  navLabel: { ...t.body, color: brand.onInk, fontWeight: '600', letterSpacing: -0.2, flex: 1 },
+  navLabelActive: { color: brand.paper, fontWeight: '800' },
   notifBtn: {
     flexDirection: 'row', alignItems: 'center', gap: space.md,
     paddingVertical: space.md,
   },
   composeBtn: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    backgroundColor: color.signal, borderRadius: 10,
+    backgroundColor: brand.orange, borderRadius: 28,
     paddingVertical: space.md, paddingHorizontal: space.lg,
     justifyContent: 'center',
   },
-  composeBtnText: { ...t.bodyStrong, color: color.onInk, fontWeight: '700' },
+  composeBtnText: { ...t.bodyStrong, color: brand.ink, fontWeight: '800', letterSpacing: -0.3 },
 });

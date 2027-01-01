@@ -82,7 +82,7 @@ it('leaves the spinner for the offline path when the status request never answer
   // The existing background retry then adopts the server's verdict.
   transport.mockResolvedValue({ ok: true, status: 200, json: async () => ({ accountStatus: 'deactivated', deletionScheduledAt: null }) });
   await advance(60_000);
-  expect(screen.getByText('Your account is deactivated')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Your account is deactivated' })).toBeTruthy();
 });
 
 describe.each([['getAccountStatus', getAccountStatus], ['getMyProfile', getMyProfile]] as const)('%s', (_name, read) => {

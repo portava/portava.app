@@ -1,31 +1,37 @@
 /**
  * ErrorState — shared error-state component used across all feeds and lists.
  * Never surfaces raw server error text; always shows a friendly message.
+ * The same block as EmptyState, in ink: something went wrong is no invitation.
  */
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { AlertTriangle } from 'lucide-react-native';
-import { color, space, radius, typography, layout, avatar } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
+import { BlockTitle } from './BlockTitle.tsx';
+import { TicketShape } from './Ticket.tsx';
 
 interface ErrorStateProps {
   message: string;
   onRetry?: () => void;
+  /** Read out as soon as it appears. */
+  alert?: boolean;
 }
 
-export function ErrorState({ message, onRetry }: ErrorStateProps) {
+export function ErrorState({ message, onRetry, alert }: ErrorStateProps) {
   return (
     <View style={styles.container} accessibilityRole="none" accessibilityLabel={`Error: ${message}`}>
-      <View style={styles.iconWrap}>
-        <AlertTriangle size={32} color={color.warn} strokeWidth={1.5} />
+      <View style={styles.mark}>
+        <View style={StyleSheet.absoluteFill}><TicketShape width={78} height={56} fill={brand.ink} tilted /></View>
+        <View><AlertTriangle size={28} color={brand.accent} strokeWidth={2.1} /></View>
       </View>
-      <Text style={styles.title}>Something went wrong</Text>
-      <Text style={styles.message}>{message}</Text>
+      <BlockTitle>Something went wrong</BlockTitle>
+      <Text accessibilityRole={alert ? 'alert' : undefined} style={styles.message}>{message}</Text>
       {onRetry ? (
         <Pressable
-          style={({ pressed }) => [styles.btn, pressed && { opacity: layout.pressedOpacity }]}
+          style={({ pressed }) => [styles.btn, pressed && styles.pressed]}
           onPress={onRetry}
           accessibilityRole="button"
-          accessibilityLabel="Retry"
+          accessibilityLabel="Try again"
         >
           <Text style={styles.btnText}>Try again</Text>
         </Pressable>
@@ -36,42 +42,18 @@ export function ErrorState({ message, onRetry }: ErrorStateProps) {
 
 const styles = StyleSheet.create({
   container: {
-    alignItems: 'center',
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'center',
-    paddingHorizontal: space.xl,
-    paddingVertical: space.xxl,
-    gap: space.sm,
+    paddingHorizontal: 24,
+    paddingVertical: 36,
+    gap: 10,
   },
-  iconWrap: {
-    width: avatar.s64,
-    height: avatar.s64,
-    borderRadius: avatar.s64 / 2,
-    backgroundColor: '#FEF3C7',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: space.sm,
-  },
-  title: {
-    ...typography.sectionTitle,
-    color: color.ink,
-    textAlign: 'center',
-  },
-  message: {
-    ...typography.body,
-    color: color.mute,
-    textAlign: 'center',
-    maxWidth: 280,
-  },
-  btn: {
-    marginTop: space.sm,
-    borderWidth: 1.5,
-    borderColor: color.ink,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.sm + 2,
-  },
-  btnText: {
-    ...typography.button,
-    color: color.ink,
-  },
+  mark: { width: 78, height: 56, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
+  message: { fontSize: 17, lineHeight: 25, letterSpacing: -0.25, color: brand.secondary },
+  btn: { marginTop: 14, minHeight: 54, justifyContent: 'center', borderRadius: 27, paddingHorizontal: 28, paddingVertical: 14, backgroundColor: brand.ink },
+  btnText: { ...voice.button, color: brand.paper },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
 });

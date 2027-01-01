@@ -21,7 +21,7 @@
  *     without a name — but it always offers to take a grant back.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator, StyleSheet, Pressable, Switch } from 'react-native';
+import { View, Text, ActivityIndicator, StyleSheet, Pressable, Switch } from 'react-native'; import { WebSwitchStyle, webSwitch } from '../../../components/ui/webSwitch.tsx';
 import { Lock, CloudOff } from 'lucide-react-native';
 
 /**
@@ -36,7 +36,8 @@ import { Lock, CloudOff } from 'lucide-react-native';
  */
 export const OWN_PLACE_DETAIL = 'On the trip\'s plan, map and route, your crew sees a private plan at this time, not the place.';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
+import { switchLook, tripCard } from '../shared/tripLook.tsx';
 import { mayBeStored, writeFailureText, type ApiRead } from '../shared/tripApi.ts';
 import { fetchTripMapProjection, type ProjectionRead } from '../map/tripMapProjection.ts';
 import { getTripMembers, type FriendUser } from '../../../services/friends.ts'; import { identityHandle, identityRealName, primaryIdentityText } from '../../../lib/displayIdentity.ts';
@@ -87,10 +88,10 @@ export function PrivatePlacesCard({
     return (
       <View style={s.wrap} testID="private-places-unread">
         <View style={s.row}>
-          <CloudOff size={16} color={color.warn} />
-          <Text style={s.detail}>Your private places couldn't be loaded. They are not gone.</Text>
+          <CloudOff size={24} strokeWidth={2.1} color={brand.ink} />
+          <Text style={[s.title, { flex: 1 }]}>Your private places couldn't be loaded. They are not gone.</Text>
         </View>
-        <Pressable onPress={() => { void run(); }} accessibilityRole="button" testID="private-places-retry">
+        <Pressable onPress={() => { void run(); }} accessibilityRole="button" style={s.again} testID="private-places-retry">
           <Text style={s.action}>Try again</Text>
         </Pressable>
       </View>
@@ -100,7 +101,7 @@ export function PrivatePlacesCard({
 
   return (
     <View style={s.wrap} testID="private-places">
-      {view.own.length > 0 ? <Text style={s.heading}>Your private places</Text> : null}
+      {view.own.length > 0 ? <Text accessibilityRole="header" style={s.heading}>Your private places</Text> : null}
       {view.own.map((place) => (
         <View key={place.id}>
           <Pressable
@@ -110,7 +111,7 @@ export function PrivatePlacesCard({
             accessibilityLabel={`${placeLabel(place)}. ${OWN_PLACE_DETAIL} Opens who can see it.`} accessibilityState={{ expanded: open === place.id }}
             testID={`private-place-${place.id}`}
           >
-            <Lock size={16} color={color.mute} />
+            <Lock size={24} strokeWidth={2.1} color={brand.ink} />
             <View style={{ flex: 1 }}>
               <Text style={s.title}>{placeLabel(place)}</Text>
               <Text style={s.detail}>{OWN_PLACE_DETAIL}</Text>
@@ -130,10 +131,10 @@ export function PrivatePlacesCard({
           ) : null}
         </View>
       ))}
-      {view.sharedWithMe.length > 0 ? <Text style={s.heading}>Shared with you</Text> : null}
+      {view.sharedWithMe.length > 0 ? <Text accessibilityRole="header" style={s.heading}>Shared with you</Text> : null}
       {view.sharedWithMe.map((place) => (
         <View key={place.id} style={s.row} testID={`shared-place-${place.id}`}>
-          <Lock size={16} color={color.mute} />
+          <Lock size={24} strokeWidth={2.1} color={brand.ink} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>{placeLabel(place)}</Text>
             <Text style={s.detail}>A crew member shared this private place with you.</Text>
@@ -172,7 +173,7 @@ function AnchorSharePicker({
   }, [tripId, place.id, currentUserId, loadMembers, loadShares]);
 
   if (members === undefined || shares === undefined) {
-    return <ActivityIndicator size="small" color={color.signal} style={{ margin: space.md }} testID="anchor-share-loading" />;
+    return <ActivityIndicator size="small" color={brand.ink} style={{ margin: 20 }} testID="anchor-share-loading" />;
   }
   if (members === 'unread' || shares.state !== 'ok') {
     return (
@@ -216,7 +217,8 @@ function AnchorSharePicker({
         return (
           <View key={m.id} style={s.memberRow}>
             <Text style={[s.title, { flex: 1 }]}>{primaryIdentityText(m)}</Text>
-            <Switch
+            <WebSwitchStyle /><Switch {...webSwitch}
+              {...switchLook}
               value={on}
               disabled={busy !== null || allowed === 'unavailable'}
               onValueChange={() => { void toggle(m.id); }}
@@ -226,26 +228,19 @@ function AnchorSharePicker({
           </View>
         );
       })}
-      {failure ? <Text style={[s.detail, { color: color.warn }]} testID="anchor-share-failure">{failure}</Text> : null}
+      {failure ? <Text style={[s.detail, { color: brand.strong }]} testID="anchor-share-failure">{failure}</Text> : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: {
-    marginHorizontal: space.lg, marginTop: space.md,
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, ...shadow.card,
-    overflow: 'hidden', paddingVertical: space.sm,
-  },
-  heading: { ...t.small, fontWeight: '700', color: color.ink, paddingHorizontal: space.lg, paddingTop: space.sm },
-  row: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: space.sm,
-    paddingHorizontal: space.lg, paddingVertical: space.sm, minHeight: 44,
-  },
-  memberRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: space.xs, minHeight: 44 },
-  indent: { paddingHorizontal: space.lg + space.lg, paddingBottom: space.sm },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
-  action: { ...t.small, fontWeight: '600', color: color.deep, paddingHorizontal: space.lg, paddingVertical: space.xs },
+  wrap: { ...tripCard.wrap, paddingVertical: 12 },
+  heading: tripCard.heading,
+  row: tripCard.row,
+  memberRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 8, minHeight: 52 },
+  indent: { paddingLeft: 58, paddingRight: 20, paddingBottom: 12 },
+  title: tripCard.title,
+  detail: tripCard.detail,
+  action: { ...tripCard.link, color: brand.ink, textDecorationLine: 'underline' },
+  again: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: 58 },
 });

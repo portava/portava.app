@@ -13,7 +13,8 @@ jest.mock('../../hooks/useHighlightRingState.ts', () => ({
   ...jest.requireActual('../../hooks/useHighlightRingState.ts'), useHighlightRingState: () => mockRing,
 }));
 let mockRing: { hasActive: boolean; allViewed: boolean } | null = null;
-jest.mock('../HighlightViewer.tsx', () => ({ ...jest.requireActual('../HighlightViewer.tsx'), HighlightViewer: () => null }));
+jest.mock('../HighlightViewer.tsx', () => ({ ...jest.requireActual('../HighlightViewer.tsx'), HighlightViewer: ({ visible }: { visible: boolean }) => (visible ? mockViewer() : null) }));
+const mockViewer = jest.fn(() => null);
 jest.mock('../SaveButton.tsx', () => ({ ...jest.requireActual('../SaveButton.tsx'), SaveButton: () => null }));
 jest.mock('../interaction/UserOverflowMenu.tsx', () => ({ ...jest.requireActual('../interaction/UserOverflowMenu.tsx'), UserOverflowMenu: () => null }));
 const mockBlockedIds = new Set<string>();
@@ -49,8 +50,21 @@ it('the ring and the picture speak the person as the row names them (291)', asyn
     const ui = await render(<TravelerRow user={{ ...traveler, displayName: null, username: 'lab_ana' } as TravelerSearchResult} />);
     expect(ui.getByText('@lab_ana')).toBeTruthy();
     expect(ui.getByLabelText('Open highlights for @lab_ana')).toBeTruthy();
-    expect(ui.getByLabelText('Profile, @lab_ana')).toBeTruthy();
+    // The picture lies in the ring: its tap opens the highlights, and the name keeps the way to the profile.
+    expect(ui.queryByLabelText('Profile, @lab_ana')).toBeNull();
+    await fireEvent.press(ui.getByText('LA', { includeHiddenElements: true }));
+    expect(mockViewer).toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+    await fireEvent.press(ui.getByText('@lab_ana'));
+    expect(router.push).toHaveBeenCalledWith('/u/lab_ana');
   } finally { mockRing = null; }
+});
+
+it('without highlights the picture itself opens the profile', async () => {
+  const ui = await render(<TravelerRow user={{ ...traveler, displayName: null, username: 'lab_ana' } as TravelerSearchResult} />);
+  await fireEvent.press(ui.getByLabelText('Profile, @lab_ana'));
+  expect(router.push).toHaveBeenCalledWith('/u/lab_ana');
+  expect(mockViewer).not.toHaveBeenCalled();
 });
 
 it('a badge tap opens its criteria, not the profile', async () => {

@@ -198,8 +198,8 @@ test("the server's own diff is what is rendered, not a client re-derivation", as
 
   fireEvent.press(screen.getByTestId('flight-shift-60'));
   await waitFor(() => screen.getByTestId('replan-outcome'));
-  expect(screen.getByText('You have 60 more minutes before you must head back.')).toBeTruthy();
-  expect(screen.getByText('Usable time went up by 60 min.')).toBeTruthy();
+  expect(screen.getByText('You have 60 more minutes before you must be back.')).toBeTruthy();
+  expect(screen.getByText('Your time outside the airport is 60 min longer.')).toBeTruthy();
   expect(screen.getByTestId('replan-notify')).toBeTruthy();
 });
 
@@ -244,8 +244,8 @@ test('a lost planned stop is named and RECOMMENDATION_EXPIRED is surfaced', asyn
 
   fireEvent.press(screen.getByTestId('flight-shift--15'));
   await waitFor(() => screen.getByTestId('replan-recommendation-expired'));
-  expect(screen.getByText('1 planned stop no longer fits your window.')).toBeTruthy();
-  expect(screen.getByText('You must head back 60 minutes earlier.')).toBeTruthy();
+  expect(screen.getByText('1 planned stop no longer fits into your time.')).toBeTruthy();
+  expect(screen.getByText('You must be back 60 minutes earlier.')).toBeTruthy();
 });
 
 test('a refusal is shown in words instead of leaving the press unanswered', async () => {
@@ -272,7 +272,7 @@ test('an older server that publishes no replan is reported as such, not as "noth
 
   fireEvent.press(screen.getByTestId('flight-shift-15'));
   await waitFor(() => screen.getByTestId('replan-refusal'));
-  expect(screen.getByText('This server does not report replans yet.')).toBeTruthy();
+  expect(screen.getByText('We do not know what the new time means for your plan. Check it yourself.')).toBeTruthy();
 });
 
 test('a closed layover offers no flight-change control at all', async () => {

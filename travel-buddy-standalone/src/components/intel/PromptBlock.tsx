@@ -14,9 +14,12 @@
 import React, { useRef, useState, useCallback } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { Check, AlertCircle } from 'lucide-react-native';
-import { color, space, radius, typography } from '../../theme/tokens.ts';
+import { Check } from 'lucide-react-native';
+import { space } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
 import { OptionPills } from './OptionPills.tsx';
+import { IntelTrouble } from './IntelBits.tsx';
+import { IntelHeadline } from './IntelModalScaffold.tsx';
 import {
   submitQuickSignal,
   submitWalkIn,
@@ -31,6 +34,8 @@ import { intelWriteErrorCopy } from '../../lib/intel/captureErrors.ts';
 export interface PromptBlockProps {
   subjectId: string;
   question: PromptQuestion;
+  /** The first question of the screen is its headline. */
+  lead?: boolean;
   visibility: Visibility;
   zoneId?: string | null;
   /**
@@ -47,7 +52,7 @@ export interface PromptBlockProps {
   onSent?: (question: PromptQuestion, option: string, observation?: ObservationEnvelope) => void;
 }
 
-export function PromptBlock({ subjectId, question, visibility, zoneId, partySize, commercialDisclosure, onSent }: PromptBlockProps) {
+export function PromptBlock({ subjectId, question, lead, visibility, zoneId, partySize, commercialDisclosure, onSent }: PromptBlockProps) {
   const [busyOption, setBusyOption] = useState<string | null>(null);
   const [sentOption, setSentOption] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -101,10 +106,12 @@ export function PromptBlock({ subjectId, question, visibility, zoneId, partySize
   return (
     <View style={styles.block}>
       <View style={styles.promptRow}>
-        <Text style={styles.prompt}>{question.prompt}</Text>
+        <View style={styles.promptWords}>
+          {lead ? <IntelHeadline words={question.prompt} /> : <Text accessibilityRole="header" style={styles.prompt}>{question.prompt}</Text>}
+        </View>
         {sentOption ? (
           <View style={styles.sentTag}>
-            <Check size={12} color={color.success} />
+            <Check size={18} strokeWidth={2.6} color={brand.ink} />
             <Text style={styles.sentTagText}>Sent</Text>
           </View>
         ) : null}
@@ -117,35 +124,22 @@ export function PromptBlock({ subjectId, question, visibility, zoneId, partySize
         disabled={!question.phase1}
         labelFor={question.labelFor}
         testIDPrefix={`intel-q-${question.id}`}
+        large
       />
       {!question.phase1 ? (
-        <Text style={styles.plannedNote}>Planned — this signal will collect as capture expands.</Text>
+        <Text style={styles.plannedNote}>Not available yet.</Text>
       ) : null}
-      {error ? (
-        <View style={styles.errorRow}>
-          <AlertCircle size={13} color={color.signal} />
-          <Text style={styles.errorText}>{error}</Text>
-        </View>
-      ) : null}
+      {error ? <IntelTrouble>{error}</IntelTrouble> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  block: { gap: space.sm },
-  promptRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-  prompt: { ...typography.cardTitle, color: color.ink, flexShrink: 1 },
-  sentTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: color.success + '14',
-  },
-  sentTagText: { ...typography.metadata, color: color.success, textTransform: 'uppercase' },
-  plannedNote: { ...typography.caption, color: color.mute, fontStyle: 'italic' },
-  errorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  errorText: { ...typography.caption, color: color.signal, flexShrink: 1 },
+  block: { gap: space.lg },
+  promptRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  promptWords: { flex: 1 },
+  prompt: { ...voice.section, color: brand.ink },
+  sentTag: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  sentTagText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  plannedNote: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.secondary },
 });

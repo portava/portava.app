@@ -2,9 +2,11 @@
  * CityConfidenceBadge — subtle "local data depth" indicator for a city.
  *
  * Surfaces GET /api/compass/city-confidence honesty in the Compass UI:
- *   • deep      → "Deep local data" pill
- *   • moderate  → "Growing local data" pill
- *   • thin      → "Still learning this city" pill + a line that says so
+ *   • deep      → "Deep local data"
+ *   • moderate  → "Growing local data"
+ *   • thin      → "Still learning this city" + a line that says so
+ *
+ * Small print: how much there is is told by the mark (three, two or one bar) and the words, not by a colour.
  *
  * The answer's own `note` is written for the assistant ("be upfront that …") and is never shown.
  *
@@ -13,8 +15,8 @@
  */
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Radar } from 'lucide-react-native';
-import { color, space, radius } from '../../theme/tokens.ts';
+import { SignalHigh, SignalLow, SignalMedium, type LucideIcon } from 'lucide-react-native';
+import { brand } from '../../theme/brand.ts';
 import { fetchCityConfidence, type CityConfidence } from '../../services/compass.ts';
 
 interface Props {
@@ -27,11 +29,7 @@ const TIER_LABELS: Record<CityConfidence['tier'], string> = {
   thin:     'Still learning this city',
 };
 
-const TIER_COLORS: Record<CityConfidence['tier'], string> = {
-  deep:     color.signal,
-  moderate: color.deep,
-  thin:     color.mute,
-};
+const TIER_MARKS: Record<CityConfidence['tier'], LucideIcon> = { deep: SignalHigh, moderate: SignalMedium, thin: SignalLow };
 
 export function CityConfidenceBadge({ city }: Props) {
   const [conf, setConf] = useState<CityConfidence | null>(null);
@@ -53,47 +51,24 @@ export function CityConfidenceBadge({ city }: Props) {
   const tier = (conf.tier === 'deep' || conf.tier === 'moderate' || conf.tier === 'thin')
     ? conf.tier
     : 'thin';
-  const tint = TIER_COLORS[tier];
+  const Mark = TIER_MARKS[tier];
 
   return (
     <View style={s.wrap} testID="city-confidence-badge">
-      <View style={s.pill}>
-        <Radar size={11} color={tint} />
-        <Text style={[s.pillText, { color: tint }]}>{TIER_LABELS[tier]}</Text>
+      <Mark size={20} strokeWidth={2.6} color={brand.ink} />
+      <View style={s.words}>
+        <Text style={s.label}>{TIER_LABELS[tier]}</Text>
+        {tier === 'thin' && (
+          <Text style={s.note}>We know little about {city?.trim()} yet, so suggestions here are less certain.</Text>
+        )}
       </View>
-      {tier === 'thin' && (
-        <Text style={s.note} numberOfLines={2}>We know little about {city?.trim()} yet, so suggestions here are less certain.</Text>
-      )}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: {
-    paddingHorizontal: space.lg,
-    marginTop: space.xs,
-    marginBottom: space.sm,
-  },
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 4,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: color.paperRaised,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.haze,
-  },
-  pillText: {
-    fontSize: 10,
-    fontWeight: '600',
-  },
-  note: {
-    marginTop: 4,
-    fontSize: 11,
-    color: color.mute,
-    lineHeight: 15,
-  },
+  wrap: { flexDirection: 'row', gap: 9, width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, marginTop: 20 },
+  words: { flex: 1, minWidth: 0 },
+  label: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  note: { fontSize: 14, lineHeight: 20, letterSpacing: -0.1, color: brand.secondary },
 });

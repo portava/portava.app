@@ -112,18 +112,18 @@ describe('endLayoverToast — one sentence from two answers, a failure always ou
   const failed = { ok: false as const, reason: 'unavailable' as const, message: 'Try again later.' };
   test('8. nothing elected, nothing to say', () => { expect(endLayoverToast(false, null)).toBeNull(); });
   test('9. a refused stamp is reported (the existing sentence, unchanged)', () => {
-    expect(endLayoverToast(true, null)).toBe('Layover ended — the Passport stamp could not be saved');
+    expect(endLayoverToast(true, null)).toBe('Layover ended. The Passport stamp could not be saved');
   });
   test('10. a failed Memory is reported with the server sentence', () => {
-    expect(endLayoverToast(false, failed)).toBe('Layover ended — the Memory could not be saved. Try again later.');
+    expect(endLayoverToast(false, failed)).toBe('Layover ended. The Memory could not be saved. Try again later.');
   });
   test('11. both failing names both — neither overwrites the other', () => {
-    expect(endLayoverToast(true, failed)).toBe('Layover ended — neither the Passport stamp nor the Memory could be saved');
+    expect(endLayoverToast(true, failed)).toBe('Layover ended. Neither the Passport stamp nor the Memory could be saved');
   });
   test('12. a refused stamp outranks a saved Memory', () => {
-    expect(endLayoverToast(true, saved)).toBe('Layover ended — the Passport stamp could not be saved');
+    expect(endLayoverToast(true, saved)).toBe('Layover ended. The Passport stamp could not be saved');
   });
   test('13. a saved Memory is confirmed', () => {
-    expect(endLayoverToast(false, saved)).toBe('Layover ended — kept as a private Memory');
+    expect(endLayoverToast(false, saved)).toBe('Layover ended. Kept as a private Memory');
   });
 });

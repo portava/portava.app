@@ -484,7 +484,7 @@ Each request is stated in full in `docs/ops/discovery-owner-approval-request.md`
   - With 3455 OFF the tab is exactly as before (O1c, O3).
 - **Reversibility.** It follows 3455.
 - **Where it is implemented.**
-  - `travel-buddy-standalone/src/components/discovery/ForYouTab.tsx:129#const page = useCompassCards(compass, isAuthed && !forYouPde);`
+  - `travel-buddy-standalone/src/components/discovery/ForYouTab.tsx:151#const page = useCompassCards(compass, isAuthed && !forYouPde);`
   - Test: `travel-buddy-standalone/src/components/discovery/__tests__/ForYouTab.onePipeline.component.test.tsx`
 
 ### D-W10R4-6 — DC-14: the shadow covers the consolidated pipeline
@@ -2016,7 +2016,7 @@ No APPROVAL REQUIRED entry is added. Arming the stop (D-W10-O-3) and gate 2 (D-W
 
 ### D-TMP-5 — `app/search.tsx` is not edited by this lane
 
-- **The question.** The brief names the global search's people section. On `main` its Travelers tab already routes a failed or refused read to the error state with "Tap to retry" (`travel-buddy-standalone/app/search.tsx:257#if (!res.ok) {`), and `GET /discovery/search` refuses an unreadable block or age set (`artifacts/api-server/src/routes/discoverySearch.ts:243#if (!blockedSet || !ageRestrictedSet) {`). What remains on `main` is the stale-answer race (same query and tab re-run; a superseded page 1 ending the newer one's loading).
+- **The question.** The brief names the global search's people section. On `main` its Travelers tab already routes a failed or refused read to the error state with "Tap to retry" (`travel-buddy-standalone/app/search.tsx:263#if (!res.ok) {`), and `GET /discovery/search` refuses an unreadable block or age set (`artifacts/api-server/src/routes/discoverySearch.ts:243#if (!blockedSet || !ageRestrictedSet) {`). What remains on `main` is the stale-answer race (same query and tab re-run; a superseded page 1 ending the newer one's loading).
 - **Decision.** Leave the file to the open branch `origin/claude/sensing-completion-20260925`, whose commit `c2221c48f` adds exactly that generation guard (D-W11X2-44) on lines this lane would have to rewrite. Editing them here would conflict with that branch and duplicate its fix.
 - **Consequence.** Until that branch lands, the race remains on `main`'s global search. Recorded in §106 as open.
 

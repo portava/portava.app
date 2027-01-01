@@ -77,6 +77,15 @@ describe('Edit trip — failed reads', () => {
     expect(screen.queryByText('Trip not found.')).toBeNull();
   });
 
+  it('a trip that could not be loaded can be asked for again, and one that is not there cannot', async () => {
+    mockGetTrip.mockRejectedValueOnce(new TripsReadUnavailableError('This trip', null)).mockResolvedValue(null);
+    await render(<EditTrip />);
+    await fireEvent.press(await screen.findByLabelText('Try again'));
+    expect(await screen.findByText('Trip not found.')).toBeTruthy();
+    expect(mockGetTrip).toHaveBeenCalledTimes(2);
+    expect(screen.queryByLabelText('Try again')).toBeNull();
+  });
+
   it('control: a READ that says "member" still refuses a non-host', async () => {
     mockGetTrip.mockResolvedValue(TRIP);
     mockGetTripMemberRole.mockResolvedValue('member');

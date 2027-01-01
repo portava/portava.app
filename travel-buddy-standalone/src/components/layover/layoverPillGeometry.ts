@@ -11,7 +11,7 @@
  * ActiveLayoverPill:
  *   `bottom: insets.bottom + LAYOVER_PILL_BOTTOM_OFFSET`
  */
-export const LAYOVER_PILL_BOTTOM_OFFSET = 74;
+export const LAYOVER_PILL_BOTTOM_OFFSET = 86; // 12 offset + 64 tab bar + 10 gap
 
 /**
  * Approximate rendered height (pt) of the pill itself — paddingVertical × 2

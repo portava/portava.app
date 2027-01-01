@@ -81,7 +81,7 @@ it.each([
   ['the answer holds no receipt', 200, {}, 'Could not confirm report'],
 ])('when %s, nothing says that the report was sent, and the person reads why', async (_what, status, body, words) => {
   await sendWithPhoto(status, body);
-  await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('Error', words));
+  await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('There was a problem', words));
   expect(screen.queryByText('Report submitted')).toBeNull();
   expect(screen.getByText('Submit report')).toBeTruthy();
   expect(onReported).not.toHaveBeenCalled();

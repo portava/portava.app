@@ -118,7 +118,7 @@ describe('Gem detail — hook order across the loading transition', () => {
       // component survived the transition.
       let renderError: unknown = null;
       try {
-        await waitFor(() => expect(screen.getByText('Secret Cove')).toBeTruthy());
+        await waitFor(() => expect(screen.getByRole('header', { name: 'Secret Cove' })).toBeTruthy());
       } catch (e) {
         renderError = e;
       }

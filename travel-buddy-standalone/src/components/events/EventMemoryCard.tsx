@@ -9,12 +9,12 @@
  * server's message, never as a saved memory.
  */
 import React, { useState } from 'react';
-import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { BookHeart, CircleCheck } from 'lucide-react-native';
 import { convertEventToMemory, type EventDetail } from '../../services/events.ts';
 import { canSaveEventAsMemory } from '../../lib/eventCommunity.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
+import { brand, corner, voice } from '../../theme/brand.ts'; import { PillButton } from './EventKit.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
 
 interface Props {
   event: Pick<EventDetail, 'id' | 'state' | 'isHost' | 'myRole' | 'myRsvp'>;
@@ -39,42 +39,24 @@ export function EventMemoryCard({ event }: Props) {
 
   return (
     <View style={s.card} testID="event-memory-card">
-      <View style={s.row}>
-        {saved ? <CircleCheck size={18} color={color.success} /> : <BookHeart size={18} color={color.deep} />}
-        <View style={{ flex: 1 }}>
-          <Text style={s.title}>{saved ? 'Saved to your Passport' : 'Keep this event'}</Text>
-          <Text style={s.sub}>{saved ? 'It is one of your memories now.' : 'Save it as a memory in your Passport.'}</Text>
-        </View>
-        {saved ? (
-          <Pressable style={s.ghostBtn} onPress={() => router.push('/(tabs)/passport' as any)} accessibilityRole="button" accessibilityLabel="View in Passport">
-            <Text style={s.ghostText}>View</Text>
-          </Pressable>
-        ) : (
-          <Pressable
-            style={[s.btn, busy && { opacity: 0.6 }]}
-            onPress={save}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Save as memory" accessibilityState={{ busy }}
-            testID="event-memory-save"
-          >
-            {busy ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={s.btnText}>Save</Text>}
-          </Pressable>
-        )}
+      <View style={s.words}>
+        <Text accessibilityRole="header" style={s.title}>{saved ? 'Saved to your Passport' : 'Keep this event'}</Text>
+        <Text style={s.sub}>{saved ? 'It is one of your memories now.' : 'Save it as a memory in your Passport.'}</Text>
       </View>
+      {saved ? (
+        <PillButton small tone="light" icon={CircleCheck} label="View" onPress={() => router.push('/(tabs)/passport' as any)} accessibilityLabel="View in Passport" />
+      ) : (
+        <PillButton small icon={BookHeart} label="Save" onPress={save} disabled={busy} busy={busy} accessibilityLabel="Save as memory" testID="event-memory-save" />
+      )}
       {error ? <Text style={s.error} testID="event-memory-error">{error}</Text> : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  card:     { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: space.sm },
-  row:      { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  title:    { ...t.body, color: color.ink, fontWeight: '700' },
-  sub:      { ...t.small, color: color.mute },
-  btn:      { backgroundColor: color.deep, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: space.sm, minWidth: 72, alignItems: 'center' },
-  btnText:  { ...t.small, color: color.onInk, fontWeight: '700' },
-  ghostBtn: { borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.lg, paddingVertical: space.sm },
-  ghostText:{ ...t.small, color: color.ink, fontWeight: '700' },
-  error:    { ...t.small, color: '#DC2626' },
+  card:  { marginHorizontal: 16, marginTop: 36, borderRadius: corner.card, padding: 24, gap: 18, backgroundColor: brand.ink },
+  words: { gap: 6 },
+  title: { ...voice.section, color: brand.paper },
+  sub:   { fontSize: 16, lineHeight: 22, letterSpacing: -0.25, color: brand.onInk },
+  error: { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.2, color: '#FFB4A6' },
 });

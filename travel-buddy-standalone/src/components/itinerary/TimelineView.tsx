@@ -3,37 +3,37 @@ import {
   View, Text, Pressable, StyleSheet, Alert, ScrollView, Animated, PanResponder,
 } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import {
-  MapPin, Clock, MoreHorizontal, CheckCircle2, Pencil, Trash2, AlertTriangle, Tag, GripVertical, Plane,
+  AlertTriangle, ArrowDown, ArrowUp, BedDouble, CalendarOff, CheckCircle2, CircleDashed, Clock, GripVertical, Info, MapPin, MoreHorizontal, Pencil, Plane, Shapes, Ticket,
+  TrainFront, Trash2, Users, Utensils, type LucideIcon,
 } from 'lucide-react-native';
 import { router } from 'expo-router';
-import { useOncePerVisit } from '../../hooks/useOncePerVisit.ts';
+import { useOncePerVisit } from '../../hooks/useOncePerVisit.ts'; import { useDeadlineClock } from '../../hooks/useDeadlineClock.ts';
 import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus } from '../../types/models.ts';
 import { removePlanItem, updatePlanItem, reorderTimelineStops } from '../../features/trips/planning/tripPlan.ts';
 import { planChangeWords } from '../../features/trips/planning/planChangeError.ts';
 import { closeThenRun } from '../../lib/deferredNavigate.ts';
-import { LOCK_LABEL, LOCK_STYLE, statusLabel } from './LockTypeSelector.tsx';
-import { color, space, radius, type as t, dot } from '../../theme/tokens.ts';
-import { movedEventText, planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { tripZoneAt, type TripZones } from '../../lib/bookingTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { mayChangePlanItem, mayEditPlanItem } from '../../lib/privatePlan.ts'; import { followsLayover, isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts'; import { formatISODay } from '../../lib/dateTime/formatters.ts';
+import { LOCK_LABEL, statusLabel } from './LockTypeSelector.tsx';
+import { avatar, color } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { SIDE, tripCard } from '../../features/trips/shared/tripLook.tsx';
+import { knownInstant, movedEventText, planDay, planTimeKind, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { mayChangePlanItem, mayEditPlanItem } from '../../lib/privatePlan.ts'; import { followsLayover, isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts'; import { formatISODay } from '../../lib/dateTime/formatters.ts'; import { todayIn } from '../../lib/tripDayCount.ts';
+import { tripZoneAt, type TripZones } from '../../lib/bookingTime.ts';
 
 // ── Category / status maps ─────────────────────────────────────────────────────
 
-export const CAT_STYLE: Record<TripPlanCategory, { bg: string; fg: string; label: string }> = {
-  accommodation: { bg: '#E2EDF0', fg: color.deep,    label: 'Stay' },
-  activity:      { bg: '#E3F1EA', fg: color.success, label: 'Activity' },
-  dining:        { bg: '#FCE9E4', fg: color.signal,  label: 'Dining' },
-  transport:     { bg: '#EFE7FA', fg: '#7A4DBF',     label: 'Transport' },
-  free_time:     { bg: '#F5F0E8', fg: '#8B6914',     label: 'Free time' },
-  meeting_point: { bg: '#FFF0D0', fg: '#B07000',     label: 'Meetup' },
-  layover:       { bg: '#E3F2FD', fg: '#1565C0',     label: 'Layover' },
-  other:         { bg: color.haze, fg: color.mute,  label: 'Other' },
+export const CAT_STYLE: Record<TripPlanCategory, { icon: LucideIcon; label: string }> = {
+  accommodation: { icon: BedDouble,    label: 'Stay' },
+  activity:      { icon: Ticket,       label: 'Activity' },
+  dining:        { icon: Utensils,     label: 'Dining' },
+  transport:     { icon: TrainFront,   label: 'Transport' },
+  free_time:     { icon: CircleDashed, label: 'Free time' },
+  meeting_point: { icon: Users,        label: 'Meetup' },
+  layover:       { icon: Plane,        label: 'Layover' },
+  other:         { icon: Shapes,       label: 'Other' },
 };
 
-export const STATUS_STYLE: Record<string, { bg: string; fg: string }> = {
-  confirmed: { bg: '#E3F1EA', fg: color.success },
-  tentative: { bg: '#F5F0E8', fg: '#8B6914' },
-  done:      { bg: color.haze, fg: color.mute },
-  cancelled: { bg: '#FCE9E4', fg: '#B0291A' }, moved: { bg: '#FFF0D0', fg: '#B07000' },
-};
+/** The states in which somebody still has to do something. */
+const OPEN_STATUS: readonly string[] = ['tentative', 'moved', 'cancelled'];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -50,10 +50,20 @@ export function dayLabel(key: string, tripStartDate: string | null | undefined):
     const start = new Date(tripStartDate + 'T00:00:00');
     if (!isNaN(start.getTime())) {
       const dayNum = Math.round((ms - start.getTime()) / 86_400_000) + 1;
-      if (dayNum >= 1) return `Day ${dayNum} — ${formatISODay(key, undefined, { month: 'short', day: 'numeric' })}`;
+      if (dayNum >= 1) return `Day ${dayNum}, ${formatISODay(key, undefined, { month: 'short', day: 'numeric' })}`;
     }
   }
   return formatISODay(key, undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+/**
+ * The first day of the plan that is not over yet: every day before it is over, both on this phone and where the trip is.
+ * A trip has one zone, and its plans may lie in others: a day is over when it is over in all of them. Without any zone it
+ * is the last place on earth where it is still yesterday. A day is called over too late rather than too early.
+ */
+export function firstDayLeft(items: readonly { timeZone?: string | null }[], timezone: string | null | undefined, now: number): string {
+  const known = [...new Set([timezone, ...items.map((i) => i.timeZone)].flatMap((zone) => zone || []))], last = new Date(now - 43_200_000).toISOString().slice(0, 10); // UTC-12, reckoned: a phone may not know "Etc/GMT+12", nor every zone, and todayIn then names its own day
+  return [todayIn(null, now), ...(known.length ? known.map((zone) => { try { new Intl.DateTimeFormat('en', { timeZone: zone }); return todayIn(zone, now); } catch { return last; } }) : [last])].sort()[0]!;
 }
 
 // ── Day bucket type ───────────────────────────────────────────────────────────
@@ -63,15 +73,15 @@ export interface DayBucket { key: string; items: TripPlanItem[] }
 // ── Warning badge strip ───────────────────────────────────────────────────────
 
 const WARN_SHORT: Record<string, string> = {
-  time_overlap:       '⚡ Conflict',
-  duplicate:          '🔁 Duplicate',
-  outside_trip_dates: '📅 Off-schedule',
-  missing_location:   '📍 No location',
+  time_overlap:       'Conflict',
+  duplicate:          'Duplicate',
+  outside_trip_dates: 'Off-schedule',
+  missing_location:   'No location',
   // Distinct from missing_location: a location name IS known, it just lacks
   // coordinates to place on the map. Must never share missing_location's text —
   // showing "No location" next to a visible location name is self-contradictory.
-  unmapped_location:  '📍 Can\'t map',
-  cancelled_source:   '🚫 Cancelled',
+  unmapped_location:  'Can\'t map',
+  cancelled_source:   'Cancelled',
 };
 
 function WarningBadges({ warnings }: { warnings: string[] }) {
@@ -80,7 +90,7 @@ function WarningBadges({ warnings }: { warnings: string[] }) {
     <View style={wb.row}>
       {warnings.map((w) => (
         <View key={w} style={wb.badge}>
-          <AlertTriangle size={9} color="#B07000" />
+          <AlertTriangle size={15} strokeWidth={2.4} color={brand.strong} />
           <Text style={wb.text}>{WARN_SHORT[w] ?? w}</Text>
         </View>
       ))}
@@ -117,10 +127,8 @@ function PlanItemCard({
 }: PlanItemCardProps) {
   'use no memo'; const [menuOpen, setMenuOpen] = useState(false);
   const cat = CAT_STYLE[item.category] ?? CAT_STYLE.other;
-  const statusStyle = STATUS_STYLE[item.status] ?? STATUS_STYLE.tentative;
   const viewer = { id: currentUserId, isOwner, canEdit }, canAct = mayChangePlanItem(item, viewer), mayEdit = mayEditPlanItem(item, viewer), hasMenu = canAct || !!onEarlier || !!onLater; // "View details" alone is no menu: a tap on the row does that
   const timeStr = planTimeText(item), moved = movedEventText(item, tripZoneAt(item.movedTo?.startsAt, useContext(ZonesOfTrip)));
-  const hasWarnings = item.warnings && item.warnings.length > 0;
   // A row of the viewer's own layover leads into the layover. Its details stay under Options.
   const layover = ownLayoverOf(item, currentUserId);
   // Asked each time the menu opens, because the layover ends on its own.
@@ -129,101 +137,88 @@ function PlanItemCard({
   return (
     <>
       <View style={[ic.row, isDragging && ic.rowDragging]}>
-        {canEdit && dragHandlers && (
-          <View testID="plan-item-drag-handle" style={ic.handle} {...dragHandlers}>
-            <GripVertical size={18} color={isDragging ? color.deep : color.mute} />
-          </View>
-        )}
-
+        <View style={ic.rail}>
+          <View style={[ic.dot, item.status === 'done' && ic.dotDone, OPEN_STATUS.includes(item.status) && ic.dotOpen]} />
+          <View style={ic.track} />
+        </View>
         <Pressable
-          style={[ic.card, hasWarnings && ic.cardWarn, { flex: 1 }]}
+          style={({ pressed }) => [ic.card, pressed && ic.pressed]}
           accessibilityRole="button" accessibilityHint={layover ? 'Opens this layover' : undefined}
           onPress={() => { if (layover) onOpenLayover(layover); else onPress(item); }}
         >
-          <View style={ic.top}>
-            <View style={[ic.catBadge, { backgroundColor: cat.bg }]}>
-              <Text style={[ic.catText, { color: cat.fg }]}>{cat.label}</Text>
-            </View>
-            {item.lockType && item.lockType !== 'flexible' && (
-              <View style={[ic.lockBadge, { backgroundColor: LOCK_STYLE[item.lockType].bg }]}>
-                <Text style={[ic.lockText, { color: LOCK_STYLE[item.lockType].fg }]}>
-                  {LOCK_LABEL[item.lockType]}
-                </Text>
-              </View>
-            )}
-            {item.sourceType !== 'manual' && item.category !== 'layover' && (
-              <View style={ic.sourceBadge}>
-                <Tag size={9} color={color.mute} />
-                <Text style={ic.sourceText}>{item.sourceType === 'meetup' ? 'Meetup' : isGemPlanSource(item.sourceType) ? 'Hidden Gem' : isLayoverPlanSource(item.sourceType) ? 'Layover' : 'Place'}</Text>
-              </View>
-            )}
-            <View style={{ flex: 1 }} />
-            <View style={[ic.statusBadge, { backgroundColor: statusStyle.bg }]}>
-              <Text style={[ic.statusText, { color: statusStyle.fg }]}>{statusLabel(item)}</Text>
-            </View>
-            {hasMenu && <View style={{width:20}} />}
-          </View>
-
-          <Text style={[ic.title, item.status === 'done' && ic.titleDone]} numberOfLines={2}>
+          {timeStr ? <Text style={[ic.time, item.status === 'done' && ic.over]}>{timeStr}</Text> : null}
+          <Text style={[timeStr ? ic.title : ic.titleAlone, item.status === 'done' && ic.titleDone]} numberOfLines={3}>
             {item.title}
           </Text>
+          {item.locationName ? <Text style={ic.metaText} numberOfLines={2}>{item.locationName}</Text>
+            : (item.category === 'accommodation' || item.category === 'meeting_point') ? (
+              <View style={ic.missing}>
+                <MapPin size={16} strokeWidth={2.3} color={brand.strong} />
+                <Text style={ic.missingText}>Location TBD</Text>
+              </View>
+            ) : null}
+          <WarningBadges warnings={item.warnings ?? []} />
+          {moved && <Text style={ic.metaText}>{moved}</Text>}
 
-          <WarningBadges warnings={item.warnings ?? []} />{moved && <Text style={wb.moved}>{moved}</Text>}
-
-          {(timeStr || item.locationName) && (
-            <View style={ic.metaRow}>
-              {timeStr && (
-                <View style={ic.metaItem}>
-                  <Clock size={11} color={color.mute} />
-                  <Text style={ic.metaText}>{timeStr}</Text>
-                </View>
-              )}
-              {item.locationName ? (
-                <View style={ic.metaItem}>
-                  <MapPin size={11} color={color.mute} />
-                  <Text style={ic.metaText} numberOfLines={1}>{item.locationName}</Text>
-                </View>
-              ) : (item.category === 'accommodation' || item.category === 'meeting_point') ? (
-                <View style={[ic.metaItem, ic.locationHidden]}>
-                  <MapPin size={11} color="#8B6914" />
-                  <Text style={ic.locationHiddenText}>Location TBD</Text>
-                </View>
-              ) : null}
+          <View style={ic.tags}>
+            <View style={ic.kind}>
+              <cat.icon size={17} strokeWidth={2.2} color={brand.ink} />
+              <Text style={ic.tagText}>{cat.label}</Text>
+            </View>
+            <View style={[ic.tag, OPEN_STATUS.includes(item.status) && ic.tagOpen]}>
+              <Text style={ic.tagText}>{statusLabel(item)}</Text>
+            </View>
+            {item.lockType && item.lockType !== 'flexible' && (
+              <View style={ic.tag}><Text style={ic.tagText}>{LOCK_LABEL[item.lockType]}</Text></View>
+            )}
+            {item.sourceType !== 'manual' && item.category !== 'layover' && (
+              <View style={ic.tag}>
+                <Text style={ic.tagText}>{item.sourceType === 'meetup' ? 'Meetup' : isGemPlanSource(item.sourceType) ? 'Hidden Gem' : isLayoverPlanSource(item.sourceType) ? 'Layover' : 'Place'}</Text>
+              </View>
+            )}
+          </View>
+        </Pressable>
+        <View>
+          {hasMenu && (
+            <Pressable accessibilityRole="button" accessibilityLabel={`Options for ${item.title}`}
+              onPress={() => setMenuOpen(true)} style={({ pressed }) => [ic.moreBtn, pressed && ic.pressed]}>
+              <MoreHorizontal size={22} strokeWidth={2.3} color={brand.ink} />
+            </Pressable>
+          )}
+          {canEdit && dragHandlers && (
+            <View testID="plan-item-drag-handle" style={ic.handle} {...dragHandlers}>
+              <GripVertical size={22} strokeWidth={2.2} color={isDragging ? brand.ink : brand.secondary} />
             </View>
           )}
-        </Pressable>
-        {hasMenu && (
-          <Pressable accessibilityRole="button" accessibilityLabel={`Options for ${item.title}`}
-            hitSlop={4} onPress={() => setMenuOpen(true)} style={ic.moreBtn}>
-            <MoreHorizontal size={16} color={color.mute} />
-          </Pressable>
-        )}
+        </View>
       </View>
 
       <Modal visible={menuOpen && hasMenu} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
-        <Pressable accessible={false} style={ic.menuOverlay} onPress={() => setMenuOpen(false)}>
-          <ScrollView style={{ maxHeight: '90%', flexGrow: 0 }} contentContainerStyle={ic.menuSheet}>
-            <Text style={ic.menuTitle} numberOfLines={1}>{item.title}</Text>
+        <Pressable accessible={false} tabIndex={-1} style={ic.menuOverlay} onPress={() => setMenuOpen(false)}>
+          <ScrollView style={ic.menu} contentContainerStyle={ic.menuSheet}>
+            <Text accessibilityRole="header" style={ic.menuTitle} numberOfLines={3}>{item.title}</Text>
 
             <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onPress(item); }}>
-              <Tag size={16} color={color.deep} />
+              <Info size={23} strokeWidth={2.1} color={brand.ink} />
               <Text style={ic.menuItemText}>View details</Text>
             </Pressable>
 
             {hasMenu && (
               <>
                 {mayEdit && <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onEditPress(item); }}>
-                  <Pencil size={16} color={color.deep} />
+                  <Pencil size={23} strokeWidth={2.1} color={brand.ink} />
                   <Text style={ic.menuItemText}>{follows ? 'Edit' : 'Edit / Reschedule'}</Text>
                 </Pressable>}
 
                 {onEarlier && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onEarlier(); }}>
+                    <ArrowUp size={23} strokeWidth={2.1} color={brand.ink} />
                     <Text style={ic.menuItemText}>Move earlier</Text>
                   </Pressable>
                 )}
                 {onLater && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onLater(); }}>
+                    <ArrowDown size={23} strokeWidth={2.1} color={brand.ink} />
                     <Text style={ic.menuItemText}>Move later</Text>
                   </Pressable>
                 )}
@@ -232,35 +227,35 @@ function PlanItemCard({
                   <>
                     <Text style={ic.menuNote}>This follows your layover. Change it there.</Text>
                     <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => closeThenRun(() => setMenuOpen(false), () => onOpenLayover(layover))}>
-                      <Plane size={16} color={color.deep} />
+                      <Plane size={23} strokeWidth={2.1} color={brand.ink} />
                       <Text style={ic.menuItemText}>Open this layover</Text>
                     </Pressable>
                   </>
                 )}
                 {mayEdit && !follows && planDay(item) && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMoveToUnscheduled(item.id); }}>
-                    <Clock size={16} color={color.mute} />
+                    <CalendarOff size={23} strokeWidth={2.1} color={brand.ink} />
                     <Text style={ic.menuItemText}>Move to unscheduled</Text>
                   </Pressable>
                 )}
 
                 {canAct && !follows && item.status !== 'done' && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMarkDone(item.id); }}>
-                    <CheckCircle2 size={16} color={color.success} />
+                    <CheckCircle2 size={23} strokeWidth={2.1} color={brand.ink} />
                     <Text style={ic.menuItemText}>Mark as done</Text>
                   </Pressable>
                 )}
                 {canAct && !follows && item.status !== 'tentative' && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMarkTentative(item.id); }}>
-                    <Clock size={16} color={color.mute} />
+                    <Clock size={23} strokeWidth={2.1} color={brand.ink} />
                     <Text style={ic.menuItemText}>Mark as tentative</Text>
                   </Pressable>
                 )}
 
                 {canAct && !follows && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onRemove(item.id); }}>
-                    <Trash2 size={16} color={color.signal} />
-                    <Text style={[ic.menuItemText, { color: color.signal }]}>Remove from plan</Text>
+                    <Trash2 size={23} strokeWidth={2.1} color={brand.strong} />
+                    <Text style={[ic.menuItemText, ic.menuItemHard]}>Remove from plan</Text>
                   </Pressable>
                 )}
               </>
@@ -295,13 +290,36 @@ interface DraggableItemListProps {
   onMoveToUnscheduled: (id: string) => void;
   firstWarnedId?: string;
   warnedItemRef?: React.RefObject<View | null>;
+  /** The item before which this moment lies; '' is after the last one. */
+  nowBefore?: string | null;
+}
+
+const startOf = (item: TripPlanItem) => knownInstant(planTimeKind(item), item.startsAt, item.timeZone);
+
+/** Where this moment stands in the plan of today, or null: only times that are known for certain say so. */
+function nowPlace(items: TripPlanItem[]): string | null {
+  const now = Date.now();
+  const starts = items.map(startOf);
+  if (starts.every((at) => at === null)) return null;
+  const next = starts.findIndex((at) => at !== null && at > now);
+  return next < 0 ? '' : items[next].id;
+}
+
+function NowLine() {
+  return (
+    <View style={nw.row} testID="plan-now">
+      <View style={nw.rail}><View style={nw.dot} /><View style={nw.track} /></View>
+      <Text style={nw.text}>Now</Text>
+      <View style={nw.line} />
+    </View>
+  );
 }
 
 function DraggableItemList({
   items, tripId, currentUserId, isOwner, canEdit, filtered, onOrderUncertain,
   onItemPress, onEditPress, onItemsChanged,
   onRemove, onMarkDone, onMarkTentative, onMoveToUnscheduled,
-  firstWarnedId, warnedItemRef,
+  firstWarnedId, warnedItemRef, nowBefore,
 }: DraggableItemListProps) {
   // Local display order (IDs); actual item data comes from `items` prop.
   const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
@@ -549,6 +567,7 @@ function DraggableItemList({
               itemHeightsRef.current[id] = e.nativeEvent.layout.height;
             }}
           >
+            {nowBefore === id ? <NowLine /> : null}
             {id === firstWarnedId && warnedItemRef
               ? <View ref={warnedItemRef}>{card}</View>
               : card
@@ -556,6 +575,7 @@ function DraggableItemList({
           </Animated.View>
         );
       })}
+      {nowBefore === '' ? <NowLine /> : null}
     </>
   );
 }
@@ -564,7 +584,7 @@ function DraggableItemList({
 
 function DayGroup({
   bucket, tripStartDate, tripId, currentUserId, isOwner, canEdit,
-  onItemPress, onEditPress, onItemsChanged, firstWarnedId, warnedItemRef, hideEmptyPlaceholder, categoryFiltered, onOrderUncertain,
+  onItemPress, onEditPress, onItemsChanged, firstWarnedId, warnedItemRef, hideEmptyPlaceholder, categoryFiltered, onOrderUncertain, over,
 }: {
   bucket: DayBucket;
   tripStartDate?: string | null;
@@ -579,10 +599,9 @@ function DayGroup({
   warnedItemRef?: React.RefObject<View | null>;
   hideEmptyPlaceholder?: boolean;
   categoryFiltered?: boolean;
-  onOrderUncertain?: () => void;
+  onOrderUncertain?: () => void; /** This day is over. */ over: boolean;
 }) {
   'use no memo'; const label = dayLabel(bucket.key, tripStartDate);
-  const isUnscheduled = bucket.key === '__unscheduled__';
 
   const handleRemove = (itemId: string) => {
     Alert.alert('Remove item', 'Remove this item from the trip plan?', [
@@ -593,7 +612,7 @@ function DayGroup({
             await removePlanItem(tripId, itemId);
             onItemsChanged((prev) => prev.filter((i) => i.id !== itemId));
           } catch (e) {
-            Alert.alert('Error', planChangeWords(e, 'Could not remove item. Please try again.'));
+            Alert.alert('There was a problem', planChangeWords(e, 'Could not remove item. Please try again.'));
           }
         },
       },
@@ -605,7 +624,7 @@ function DayGroup({
       const updated = await updatePlanItem(tripId, itemId, { status: 'done' });
       onItemsChanged((prev) => prev.map((i) => i.id === itemId ? updated : i));
     } catch (e) {
-      Alert.alert('Error', planChangeWords(e, 'Could not update item.'));
+      Alert.alert('There was a problem', planChangeWords(e, 'Could not update item.'));
     }
   };
 
@@ -614,7 +633,7 @@ function DayGroup({
       const updated = await updatePlanItem(tripId, itemId, { status: 'tentative' });
       onItemsChanged((prev) => prev.map((i) => i.id === itemId ? updated : i));
     } catch (e) {
-      Alert.alert('Error', planChangeWords(e, 'Could not update item.'));
+      Alert.alert('There was a problem', planChangeWords(e, 'Could not update item.'));
     }
   };
 
@@ -623,21 +642,19 @@ function DayGroup({
       const updated = await updatePlanItem(tripId, itemId, { dayDate: null, startsAt: null, endsAt: null });
       onItemsChanged((prev) => prev.map((i) => i.id === itemId ? updated : i));
     } catch (e) {
-      Alert.alert('Error', planChangeWords(e, 'Could not update item.'));
+      Alert.alert('There was a problem', planChangeWords(e, 'Could not update item.'));
     }
   };
 
   return (
     <View style={dg.group}>
-      <View style={[dg.header, isUnscheduled && dg.headerUnscheduled]}>
-        <View style={[dg.dot, isUnscheduled && dg.dotUnscheduled]} />
-        <Text style={[dg.label, isUnscheduled && dg.labelUnscheduled]}>{label}</Text>
-        <View style={dg.line} />
-        <Text style={dg.count}>{bucket.items.length}</Text>
+      <View style={dg.header}>
+        <Text accessibilityRole="header" style={dg.label}>{label}</Text>
+        {bucket.items.length > 0 ? <Text style={dg.count}>{bucket.items.length === 1 ? '1 plan' : `${bucket.items.length} plans`}</Text> : null}
       </View>
 
       {bucket.items.length === 0 ? (
-        hideEmptyPlaceholder ? null : <Text style={dg.emptyDay}>Nothing planned yet.</Text>
+        hideEmptyPlaceholder ? null : <Text style={dg.emptyDay}>{categoryFiltered ? 'No plans of this kind.' /* the day may have others */ : over ? 'No plans on this day.' /* one may have been moved or taken out */ : 'Nothing planned yet.'}</Text>
       ) : (
         <DraggableItemList
           key={JSON.stringify([tripId, currentUserId, isOwner, canEdit, bucket.key])}
@@ -657,6 +674,7 @@ function DayGroup({
           onMoveToUnscheduled={handleMoveToUnscheduled}
           firstWarnedId={firstWarnedId}
           warnedItemRef={warnedItemRef}
+          nowBefore={label === 'Today' && !hideEmptyPlaceholder && !categoryFiltered ? nowPlace(bucket.items) : null}
         />
       )}
     </View>
@@ -667,7 +685,7 @@ function DayGroup({
 
 export interface TimelineViewProps {
   buckets: DayBucket[];
-  tripStartDate?: string | null;
+  tripStartDate?: string | null; /** Where the trip takes place, "Asia/Tokyo". */ timezone?: string | null;
   tripId: string;
   currentUserId: string;
   isOwner: boolean;
@@ -686,9 +704,12 @@ export interface TimelineViewProps {
 }
 const ZonesOfTrip = createContext<TripZones | null | undefined>(undefined);
 export function TimelineView({
-  buckets, tripStartDate, tripId, currentUserId, isOwner, canEdit, onItemPress, onEditPress, onItemsChanged,
+  buckets, tripStartDate, timezone, tripId, currentUserId, isOwner, canEdit, onItemPress, onEditPress, onItemsChanged,
   firstWarnedId, warnedItemRef, showWarningsOnly, totalItemsCount, categoryFiltered, onOrderUncertain, tripZones,
 }: TimelineViewProps) {
+  'use no memo'; // "Now" and "Today" move on by themselves: at the start of the next plan, and when the app comes back.
+  useDeadlineClock(buckets.flatMap((b) => b.items).map((item) => { const at = startOf(item); return at === null ? null : new Date(at).toISOString(); }));
+  const dayLeft = firstDayLeft(buckets.flatMap((b) => b.items), timezone, Date.now());
   const visibleItemsCount = buckets.reduce((sum, b) => sum + b.items.length, 0);
 
   if (buckets.length === 0 || buckets.every((b) => b.items.length === 0)) {
@@ -703,7 +724,7 @@ export function TimelineView({
     <ZonesOfTrip.Provider value={tripZones}><View style={tv.wrap}>
       {showWarningsOnly && typeof totalItemsCount === 'number' && (
         <Text style={tv.filterHint}>
-          {visibleItemsCount} of {totalItemsCount} item{totalItemsCount === 1 ? '' : 's'} shown — filtered by warnings
+          {visibleItemsCount} of {totalItemsCount} item{totalItemsCount === 1 ? '' : 's'} shown, only those with a warning
         </Text>
       )}
       {buckets.map((bucket) => (
@@ -722,7 +743,7 @@ export function TimelineView({
           warnedItemRef={warnedItemRef}
           hideEmptyPlaceholder={showWarningsOnly}
           categoryFiltered={categoryFiltered}
-          onOrderUncertain={onOrderUncertain}
+          onOrderUncertain={onOrderUncertain} over={bucket.key < dayLeft}
         />
       ))}
     </View></ZonesOfTrip.Provider>
@@ -732,71 +753,82 @@ export function TimelineView({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const wb = StyleSheet.create({
-  row:   { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 4 },
-  badge: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#FFF3CD', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 2 },
-  text:  { fontSize: 10, color: '#8B6914', fontWeight: '600' }, moved: { ...t.small, color: '#8B6914', marginTop: 4 },
+  row:   { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 4, marginTop: 8 },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  text:  { ...tripCard.link, color: brand.strong },
 });
 
+/** The line at the left on which the plans of a day hang. */
+const RAIL = 14;
+
 const ic = StyleSheet.create({
-  row:         { flexDirection: 'row', alignItems: 'stretch', marginBottom: 8 },
+  row:         { flexDirection: 'row', alignItems: 'stretch', gap: 14 },
   rowDragging: { opacity: 0.85 },
-  handle:      { width: 28, justifyContent: 'center', alignItems: 'center', paddingRight: 2 },
-  card:        { backgroundColor: '#fff', borderRadius: radius.lg, padding: 12, borderWidth: 1, borderColor: color.haze, gap: 4 },
-  cardWarn:    { borderLeftWidth: 4, borderLeftColor: '#F59E0B', borderColor: '#F5D77B' },
-  top:         { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  catBadge:    { borderRadius: 5, paddingHorizontal: 6, paddingVertical: 2 },
-  catText:     { fontSize: 10, fontWeight: '700' },
-  lockBadge:   { borderRadius: 5, paddingHorizontal: 6, paddingVertical: 2 },
-  lockText:    { fontSize: 10, fontWeight: '700' },
-  sourceBadge: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: color.haze, borderRadius: 5, paddingHorizontal: 5, paddingVertical: 2 },
-  sourceText:  { fontSize: 10, color: color.mute, fontWeight: '600' },
-  statusBadge: { borderRadius: 5, paddingHorizontal: 6, paddingVertical: 2 },
-  statusText:  { fontSize: 10, fontWeight: '700' },
-  moreBtn:     { position: 'absolute', right: 4, top: 4, height: 36, width: 36, justifyContent: 'center', alignItems: 'center' },
-  title:       { ...t.body, color: color.ink, fontWeight: '600', lineHeight: 20 },
-  titleDone:   { textDecorationLine: 'line-through', color: color.mute },
-  metaRow:     { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 2 },
-  metaItem:         { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  metaText:         { ...t.small, color: color.mute },
-  locationHidden:   { backgroundColor: '#FFF8E7', borderRadius: 6, paddingHorizontal: 5, paddingVertical: 2 },
-  locationHiddenText: { ...t.small, color: '#8B6914', fontWeight: '500' },
-  menuOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' },
-  menuSheet:   { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: space.lg, paddingBottom: 36, gap: 4 },
-  menuTitle:   { ...t.small, color: color.mute, fontWeight: '600', marginBottom: 8 },
-  menuItem:    { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: color.haze },
-  menuItemText:{ ...t.body, color: color.ink },
-  menuNote:    { ...t.small, color: color.mute, paddingTop: 11 },
-  menuCancel:  { alignItems: 'center', paddingVertical: 12, marginTop: 4 },
-  menuCancelText:{ ...t.body, color: color.mute, fontWeight: '600' },
+  rail:        { width: RAIL, alignItems: 'center' },
+  dot:         { width: RAIL, height: RAIL, borderRadius: RAIL / 2, marginTop: 5, backgroundColor: brand.orange },
+  dotDone:     { backgroundColor: brand.ink },
+  dotOpen:     { backgroundColor: brand.paper, borderWidth: 3, borderColor: brand.orange },
+  track:       { flex: 1, width: 2, marginTop: 6, borderRadius: 1, backgroundColor: brand.line },
+  card:        { flex: 1, paddingBottom: 26 },
+  pressed:     { opacity: 0.7 },
+  time:        { ...voice.card, fontVariant: ['tabular-nums'], color: brand.ink },
+  over:        { color: brand.secondary },
+  title:       { fontSize: 18, lineHeight: 23, fontWeight: '700', letterSpacing: -0.4, color: brand.ink, marginTop: 2 },
+  titleAlone:  { ...voice.card, color: brand.ink },
+  titleDone:   { textDecorationLine: 'line-through', color: brand.secondary },
+  metaText:    tripCard.detail,
+  missing:     { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  missingText: { ...tripCard.detail, marginTop: 0, color: brand.strong, fontWeight: '600' },
+  tags:        { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 10 },
+  kind:        { flexDirection: 'row', alignItems: 'center', gap: 6, marginRight: 4 },
+  tag:         { borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: brand.soft },
+  tagOpen:     { backgroundColor: brand.tint },
+  tagText:     { fontSize: 14, lineHeight: 19, fontWeight: '600', letterSpacing: -0.2, color: brand.ink },
+  moreBtn:     { height: avatar.s44, width: avatar.s44, marginTop: -8, marginRight: -10, justifyContent: 'center', alignItems: 'center' },
+  handle:      { height: avatar.s44, width: avatar.s44, marginRight: -10, justifyContent: 'center', alignItems: 'center' },
+  menuOverlay: { flex: 1, backgroundColor: 'rgba(17,17,15,0.5)', justifyContent: 'flex-end' },
+  menu:        { maxHeight: '90%', flexGrow: 0, width: '100%', maxWidth: 560, alignSelf: 'center', borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card, backgroundColor: brand.paper },
+  menuSheet:   { paddingHorizontal: 22, paddingTop: 26, paddingBottom: 36 },
+  menuTitle:   { ...voice.section, color: brand.ink, marginBottom: 10 },
+  menuItem:    { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 56, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: brand.line },
+  menuItemText:{ ...tripCard.title, flex: 1 },
+  menuItemHard:{ color: brand.strong },
+  menuNote:    { ...tripCard.body, paddingTop: 14 },
+  menuCancel:  { alignItems: 'center', justifyContent: 'center', minHeight: 54, borderRadius: 27, marginTop: 20, backgroundColor: brand.soft },
+  menuCancelText:{ ...voice.button, color: brand.ink },
+});
+
+const nw = StyleSheet.create({
+  row:   { flexDirection: 'row', alignItems: 'stretch', gap: 14, minHeight: 40 },
+  rail:  { width: RAIL, alignItems: 'center' },
+  dot:   { width: RAIL, height: RAIL, borderRadius: RAIL / 2, marginTop: 4, backgroundColor: brand.ink },
+  track: { flex: 1, width: 2, marginTop: 6, borderRadius: 1, backgroundColor: brand.line },
+  text:  { fontSize: 16, lineHeight: 22, fontWeight: '800', letterSpacing: -0.35, color: brand.ink },
+  line:  { flex: 1, height: 2, borderRadius: 1, marginTop: 10, backgroundColor: brand.ink },
 });
 
 const dg = StyleSheet.create({
-  group:            { marginBottom: 16 },
-  header:           { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
-  headerUnscheduled:{ opacity: 0.65 },
-  dot:              { width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2, backgroundColor: color.deep },
-  dotUnscheduled:   { backgroundColor: color.faint },
-  label:            { ...t.small, color: color.ink, fontWeight: '700', fontSize: 13 },
-  labelUnscheduled: { color: color.mute, fontStyle: 'italic' },
-  line:             { flex: 1, height: 1, backgroundColor: color.haze },
-  count:            { ...t.small, color: color.mute },
-  emptyDay:         { ...t.small, color: color.mute, paddingLeft: 18, paddingBottom: 4 },
+  group:    { marginTop: 14, marginBottom: 6 },
+  header:   { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 10, marginBottom: 16 },
+  label:    { ...voice.section, color: brand.ink },
+  count:    { ...tripCard.detail, marginTop: 0 },
+  emptyDay: { ...tripCard.detail, marginTop: -12, marginBottom: 10 },
 });
 
 const dl = StyleSheet.create({
   placeholder: {
     marginBottom: 8,
-    borderRadius: radius.lg,
+    borderRadius: corner.tile,
     borderWidth: 2,
-    borderColor: color.deep,
+    borderColor: color.faint,
     borderStyle: 'dashed',
-    backgroundColor: 'rgba(30, 90, 120, 0.06)',
+    backgroundColor: brand.soft,
   },
 });
 
 const tv = StyleSheet.create({
-  wrap:       { gap: 0, paddingHorizontal: space.lg },
-  empty:      { paddingVertical: 24, alignItems: 'center' },
-  emptyTitle: { ...t.small, color: color.mute },
-  filterHint: { ...t.small, color: '#8B6914', backgroundColor: '#FFF3CD', borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 6, marginBottom: 8 },
+  wrap:       { paddingHorizontal: SIDE },
+  empty:      { paddingHorizontal: SIDE, paddingVertical: 28 },
+  emptyTitle: tripCard.title,
+  filterHint: { ...tripCard.detail, marginBottom: 4 },
 });

@@ -7,11 +7,11 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
-import { render, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { TripFreeTimeCard } from '../TripFreeTimeCard.tsx';
 import { TripReplanCard } from '../TripReplanCard.tsx';
-import { boredIdeasWords, changeOf, entryWords, tripClock, tripZoneNote, unreadWords } from '../tripFreeTime.ts';
+import { boredIdeasWords, changeOf, entryWords, tripClock, tripZoneNote, unreadWords, writeLine } from '../tripFreeTime.ts';
 import { _setLiveTestToken } from '../../../live/liveApi.ts';
 import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../../../services/discoveryViewerScope.ts';
 
@@ -57,7 +57,7 @@ describe('TRIP-F21 TripFreeTimeCard', () => {
     await findByTestId('trip-window-w1');
     expect(getByText('Marble Mountains')).toBeTruthy();
     fireEvent.press(getByTestId(`trip-window-option-${EXP.id}-add`));
-    await waitFor(() => expect(getByTestId(`trip-window-option-${EXP.id}-result`).props.children).toBe('Added to your plan (tentative).'));
+    await waitFor(() => expect(getByTestId(`trip-window-option-${EXP.id}-result`).props.children).toBe('Added to your plan as tentative.'));
     expect(calls.some((c) => c.method === 'POST' && c.path === `/api/trips/${TRIP}/opportunities/${encodeURIComponent(EXP.id)}/accept`)).toBe(true);
   });
 
@@ -68,11 +68,143 @@ describe('TRIP-F21 TripFreeTimeCard', () => {
     await waitFor(() => expect(getByTestId(`trip-window-option-${EXP.id}-result`).props.children).toBe('Not added. Changing the plan from here is not available yet. You can add it to the plan yourself.'));
   });
 
+  it('without an answer, Add to plan does not claim that nothing was changed, and it can be pressed again', async () => {
+    let answers = false, how: 'lost' | 'unclear' | 'declined' = 'lost';
+    serve(base({ [`POST /opportunities/${encodeURIComponent(EXP.id)}/accept`]: { status: 200, body: { ok: true, duplicate: true } } }));
+    const served = globalThis.fetch;
+    (globalThis as any).fetch = jest.fn(async (url: string, init?: RequestInit) => {
+      if (answers || !url.endsWith('/accept')) return served(url, init);
+      if (how === 'lost') throw new TypeError('Network request failed');
+      return { ok: how === 'unclear', status: how === 'unclear' ? 200 : 503, json: async () => (how === 'unclear' ? {} : { error: 'degraded_unavailable', reason: 'TRIP_PROJECTION_UNAVAILABLE', message: 'Freedom windows: The crew could not be read' }) };
+    });
+    const view = await render(<TripFreeTimeCard tripId={TRIP} />);
+    const add = () => fireEvent.press(view.getByTestId(`trip-window-option-${EXP.id}-add`)), says = () => view.getByTestId(`trip-window-option-${EXP.id}-result`).props.children;
+    await view.findByTestId(`trip-window-option-${EXP.id}-add`);
+    for (how of ['lost', 'unclear'] as const) { await add(); await waitFor(() => expect(says()).toBe('We got no answer, so we cannot say whether it was added. Try again. It will not be added twice.')); }
+    how = 'declined'; await add(); await waitFor(() => expect(says()).toBe('That did not work. Nothing was changed. Try again.')); // the server says that it did not do it, and its note is for a developer
+    answers = true; await add(); await waitFor(() => expect(says()).toBe('Already in your plan.'));
+  });
+
   it('a projection §19.1 refuses (another schema) is a failure, never a free day', async () => {
     serve(base({ 'GET /freedom-windows': { status: 200, body: { ...FREEDOM.body, projectionSchemaVersion: 2 } } }));
     const { findByTestId, queryByTestId } = await render(<TripFreeTimeCard tripId={TRIP} />);
     expect((await findByTestId('trip-free-failed'))).toBeTruthy();
     expect(queryByTestId('trip-free-none')).toBeNull();
+  });
+
+  it('its sentences are for a traveler: none free, a clash, the next fixed plan, and what could not be read', async () => {
+    const text = (el: any): string => [el.props.children].flat(9).join('');
+    const free = (over: object): Ans => ({ status: 200, body: { ...FREEDOM.body, ...over } });
+    serve(base({ 'GET /freedom-windows': free({ windows: [], conflicts: [{ kind: 'OVERLAP' }] }) }));
+    let view = await render(<TripFreeTimeCard tripId={TRIP} />);
+    expect(text(await view.findByTestId('trip-free-none'))).toBe('No free time was found between the fixed plans of this trip.');
+    expect(text(view.getByTestId('trip-free-conflicts'))).toBe('Two things in this plan clash. The free time around them may be wrong.');
+    await view.unmount();
+    serve(base({ 'GET /freedom-windows': free({ conflicts: [{ kind: 'OVERLAP' }, { kind: 'NO_TIME_TO_TRAVEL' }] }), 'GET /opportunities': { status: 403, body: { error: 'forbidden', message: 'Only accepted crew can see this.' } } }));
+    view = await render(<TripFreeTimeCard tripId={TRIP} />);
+    expect(text(await view.findByTestId('trip-free-conflicts'))).toBe('There are 2 clashes in this plan. The free time around them may be wrong.');
+    expect(view.getByText(/^Be at your next fixed plan by \d?\d:\d\d.[AP]M$/)).toBeTruthy();
+    expect(text(view.getByTestId('trip-opps-failed'))).toBe('Ideas for your free time could not be loaded. That does not mean there are none. Only accepted crew can see this.');
+    await view.unmount();
+    serve(base({ 'GET /freedom-windows': { status: 500, body: { error: 'TypeError: x is undefined' } } }));
+    view = await render(<TripFreeTimeCard tripId={TRIP} />);
+    await view.findByTestId('trip-free-failed');
+    expect(view.getByText('Your free time could not be loaded. That does not mean you have none.')).toBeTruthy(); // no code, no raw error
+  });
+
+  it.each([
+    ['could not be read', { rules: { status: 'unread', reason: 'x' }, expansion: null }, true],
+    ['cannot be kept on this server', { rules: { status: 'no_source', reason: 'x' }, expansion: null }, false],
+    ['were cut off', { rules: { status: 'ok', items: [] }, expansion: { truncated: true, rejected: [] } }, false],
+    ['were not all accepted', { rules: { status: 'ok', items: [] }, expansion: { truncated: false, rejected: [{ ruleId: 'r', reason: 'BAD' }] } }, false],
+  ])('free time that the server keeps back, because the repeating plans %s, is not "none"', async (_, routine, again) => {
+    const text = (el: any): string => [el.props.children].flat(9).join('');
+    const none = { tripId: TRIP, now: '', window: null, nextWindow: null, candidates: null, readings: { window: 'no free window now or later on this timeline', candidates: '', touched: '' } };
+    let answer: object = routine;
+    serve((m, p) => (p.endsWith('/freedom-windows') ? { status: 200, body: { ...FREEDOM.body, windows: [], conflicts: [{ kind: 'OVERLAP' }], routine: answer } } : p.endsWith('/bored') ? { status: 200, body: none } : base()(m, p)));
+    const view = await render(<TripFreeTimeCard tripId={TRIP} />);
+    expect(text(await view.findByTestId('trip-free-withheld'))).toBe('Your free time could not be worked out, because we could not check all repeating plans of this trip. That does not mean you have none.');
+    expect(view.queryByTestId('trip-free-none')).toBeNull();
+    expect(text(view.getByTestId('trip-free-conflicts'))).toBe('Two things in this plan clash.');
+    await fireEvent.press(view.getByTestId('trip-bored'));
+    expect(text(await view.findByTestId('trip-bored-window'))).toBe('We cannot say when you are free, because we could not check all repeating plans of this trip.');
+    // Asking again is offered where it can help. Then all of them are counted in, and there really is none.
+    expect(view.queryByTestId('trip-free-withheld-retry') !== null).toBe(again);
+    if (!again) return;
+    answer = { rules: { status: 'ok', items: [] }, expansion: { truncated: false, rejected: [] } };
+    await fireEvent.press(view.getByRole('button', { name: 'Try again to work out your free time' }));
+    expect(await view.findByTestId('trip-free-none')).toBeTruthy();
+    expect(view.queryByTestId('trip-free-withheld')).toBeNull();
+    expect(view.queryByTestId('trip-bored-answer')).toBeNull(); // it was about the time that could not be worked out
+    await fireEvent.press(view.getByTestId('trip-bored'));
+    expect(text(await view.findByTestId('trip-bored-window'))).toBe('No free time was found, now or later in this plan.');
+  });
+
+  it.each([
+    ['could not be loaded', { status: 500, body: { error: 'db_error' } }, { status: 500, body: { error: 'db_error' } }, 'trip-free-failed'],
+    ['was read before, and the later reading fails', FREEDOM, { status: 500, body: { error: 'db_error' } }, 'trip-window-w1'],
+    ['was read before, and the later reading still has some ahead', FREEDOM, { status: 200, body: { ...FREEDOM.body, windows: [{ ...W, endsAt: '2999-01-01T00:00:00Z' }] } }, 'trip-window-w1'],
+  ])('"I\'m bored" does not say "none" while the free time above it %s', async (_, first, later, above) => {
+    const text = (el: any): string => [el.props.children].flat(9).join('');
+    const none = { window: null, nextWindow: null, candidates: null, readings: { window: '', candidates: '', touched: '' } };
+    let answer = first;
+    serve((m, p) => (p.endsWith('/freedom-windows') ? answer : p.endsWith('/bored') ? { status: 200, body: none } : base()(m, p)));
+    const view = await render(<TripFreeTimeCard tripId={TRIP} />);
+    await view.findByTestId(above);
+    answer = later;
+    await fireEvent.press(view.getByTestId('trip-bored'));
+    expect(text(await view.findByTestId('trip-bored-window'))).toBe('We cannot say right now when you are free. That does not mean you have no free time. Try again in a moment.');
+    expect(view.getByTestId(above)).toBeTruthy(); // what was read before stays
+    // Asked again, and now it is known.
+    answer = { status: 200, body: { ...FREEDOM.body, windows: [] } };
+    await fireEvent.press(view.getByTestId('trip-bored'));
+    await waitFor(() => expect(text(view.getByTestId('trip-bored-window'))).toBe('No free time was found, now or later in this plan.'));
+    expect(view.getByTestId('trip-free-none')).toBeTruthy(); // both parts of the card say the same
+    expect(view.queryByTestId(above)).toBeNull();
+  });
+
+  it('free time that is kept back only now is no longer shown as it was, and a late answer never covers a newer one', async () => {
+    const text = (el: any): string => [el.props.children].flat(9).join('');
+    const none = { window: null, nextWindow: null, candidates: null, readings: { window: '', candidates: '', touched: '' } };
+    const kept = { status: 200, body: { ...FREEDOM.body, windows: [], routine: { rules: { status: 'unread' }, expansion: null } } };
+    let answer = FREEDOM as Ans;
+    serve((m, p) => (p.endsWith('/freedom-windows') ? answer : p.endsWith('/bored') ? { status: 200, body: none } : base()(m, p)));
+    const view = await render(<TripFreeTimeCard tripId={TRIP} />);
+    await view.findByTestId('trip-window-w1');
+    answer = kept;
+    await fireEvent.press(view.getByTestId('trip-bored'));
+    expect(text(await view.findByTestId('trip-bored-window'))).toBe('We cannot say when you are free, because we could not check all repeating plans of this trip.');
+    expect(view.getByTestId('trip-free-withheld')).toBeTruthy();
+    expect(view.queryByTestId('trip-window-w1')).toBeNull();
+    // The reading that belongs to the question is slow; "Try again" is pressed meanwhile and answers first.
+    let late: (() => void) | null = null;
+    const quick = globalThis.fetch;
+    (globalThis as any).fetch = jest.fn(async (url: string, init?: RequestInit) => {
+      const res = await quick(url, init);
+      if (url.endsWith('/freedom-windows') && !late) await new Promise<void>((go) => { late = go; });
+      return res;
+    });
+    await fireEvent.press(view.getByTestId('trip-bored'));
+    await waitFor(() => expect(late).toBeTruthy());
+    answer = FREEDOM;
+    await fireEvent.press(view.getByTestId('trip-free-withheld-retry'));
+    expect(await view.findByTestId('trip-window-w1')).toBeTruthy();
+    await act(async () => { late!(); });
+    await view.findByTestId('trip-bored-answer');
+    expect(view.getByTestId('trip-window-w1')).toBeTruthy();
+    expect(view.queryByTestId('trip-free-withheld')).toBeNull();
+  });
+
+  it('ideas that could not be loaded can be asked for again, also when the free time itself was read', async () => {
+    let lost = true;
+    serve((m, p) => (lost && p.endsWith('/opportunities') ? { status: 500, body: { error: 'db_error' } } : base()(m, p)));
+    const view = await render(<TripFreeTimeCard tripId={TRIP} />);
+    await view.findByTestId('trip-opps-failed');
+    lost = false;
+    await fireEvent.press(view.getByRole('button', { name: 'Try again to load ideas for your free time' }));
+    expect(await view.findByText('Marble Mountains')).toBeTruthy();
+    expect(view.queryByTestId('trip-opps-failed')).toBeNull();
+    expect(view.queryByTestId('trip-opps-retry')).toBeNull();
   });
 
   it('under a non-NORMAL switch the options are withheld, and the card says why', async () => {
@@ -93,7 +225,7 @@ describe('TRIP-F21 TripFreeTimeCard', () => {
     });
     const { findByTestId, getByTestId, queryByTestId } = await render(<TripFreeTimeCard tripId={TRIP} />);
     fireEvent.press(await findByTestId('trip-bored'));
-    expect((await findByTestId('trip-bored-failed')).props.children).toBe("Couldn't load what you could do now. This is not an empty answer; it could not be read.");
+    expect((await findByTestId('trip-bored-failed')).props.children).toBe('Ideas for right now could not be loaded. That does not mean there are none.');
     ok = true;
     fireEvent.press(getByTestId('trip-bored'));
     await findByTestId('trip-bored-answer');
@@ -124,7 +256,7 @@ describe('a place whose crowd could not be checked', () => {
 });
 
 describe('the clock of the trip, not of the phone', () => {
-  const ZONES = [['Pacific/Kiritimati', '3:30 AM–6:30 AM', '3:00 AM–7:00 AM · 4 h (estimate)'], ['Pacific/Pago_Pago', '2:30 AM–5:30 AM', '2:00 AM–6:00 AM · 4 h (estimate)']];
+  const ZONES = [['Pacific/Kiritimati', '3:30 AM to 6:30 AM', '3:00 AM to 7:00 AM, 4 h (estimate)'], ['Pacific/Pago_Pago', '2:30 AM to 5:30 AM', '2:00 AM to 6:00 AM, 4 h (estimate)']];
   const textOf = (n: any): string => (typeof n === 'string' ? n : (n?.children ?? []).map(textOf).join(''));
   it.each(ZONES)('in %s a window and a venue visit read in local hours, and the zone is named', async (timezone, visit, windowLine) => {
     serve(base({ 'GET /freedom-windows': { status: 200, body: { ...FREEDOM.body, tripBounds: { start: null, end: null, timezone } } } }));
@@ -132,8 +264,8 @@ describe('the clock of the trip, not of the phone', () => {
     await findByTestId(`trip-window-option-${EXP.id}`);
     const all = textOf({ children: [toJSON()].flat() });
     expect(all).toContain(windowLine);
-    expect(all).toContain(`${visit} · 2 h 30 min there`);
-    expect(all).toMatch(/(Tue 29|Wed 30) Sep, [23]:00 AM–/); // on another day than today, the day is named
+    expect(all).toContain(`${visit}, 2 h 30 min there`);
+    expect(all).toMatch(/(Tue 29|Wed 30) Sep, [23]:00 AM to /); // on another day than today, the day is named
     if (timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone) expect(all).toContain(`Times are in ${timezone.split('/')[1].replace(/_/g, ' ')} time.`);
   });
   it('an unknown or missing zone falls back to the device clock without naming one', () => {
@@ -151,6 +283,19 @@ describe('TRIP-F21 TripReplanCard', () => {
     expect(entry('NO_CHANGE_NEEDED', 'No alternative slot was found on 2026-12-30')).toBe('No other time was found on that day');
   });
 
+  it('proposals without an answer may have been sent; a day that was only looked at cannot have changed', () => {
+    const lost = { ok: false, kind: 'unavailable', reason: 'unavailable', detail: 'Network request failed', unsure: true } as const;
+    expect(writeLine(lost, 'We cannot say.')).toBe('We cannot say.');
+    expect(writeLine({ ...lost, unsure: false }, 'We cannot say.')).toBe('That did not work. Nothing was changed. Check your connection.');
+    expect(writeLine(lost)).toBe('That did not work. Nothing was changed. Check your connection.');
+  });
+
+  it('a clash without another time does not claim that no other time fits: only free time that is certain was tried', () => {
+    const words = entryWords({ op: 'cancel', reason: 'PLAN_IN_CONFLICT', detail: 'OVERLAP: x' } as never);
+    expect(words).toMatch(/, and we found no other time that day that is sure to fit$/);
+    expect(words).not.toMatch(/no other time that day fits/);
+  });
+
   const PULSE = { status: 200, body: { ...ENVELOPE(), tripId: TRIP, decisionId: 'd', attention: { mode: 'NORMAL' }, signals: [{ kind: 'rain_arriving' }, { kind: 'rain_arriving' }, { kind: 'a_new_kind' }], dropped: [{}], sources: [{ name: 'weather', status: 'ok' }, { name: 'transit', status: 'unread' }], transportReliability: [], context: {}, derivedFrom: {}, reading: 'two signals kept' } };
   const ENTRY = { op: 'move', planId: 'p1', title: 'Museum', from: { startsAt: '2026-09-29T14:00:00Z', endsAt: null }, to: { startsAt: '2026-09-29T15:30:00Z', endsAt: '2026-09-29T16:30:00Z' }, reason: 'PLAN_IN_CONFLICT', detail: 'clashes with lunch', sharedMutation: true, impact: null, experienceId: null };
   const REPLAN = (created: unknown[] = [], skipped: string | null = null) => ({ status: 200, body: { tripId: TRIP, sourceTripVersion: 7, reviewToken:'current', unread: [], diff: { day: '2026-09-29', entries: [{ ...ENTRY, op: 'keep' }, ENTRY], counts: {}, proposals: [ENTRY], requiresUserConfirmation: false, summary: '1 move' }, proposals: { created, skipped } } });
@@ -159,7 +304,7 @@ describe('TRIP-F21 TripReplanCard', () => {
     serve((m, p) => (m === 'GET' && p.endsWith('/pulse') ? PULSE : undefined));
     const { findByTestId, getByTestId, getAllByText, queryByText } = await render(<TripReplanCard tripId={TRIP} />);
     expect((await findByTestId('trip-pulse-counts')).props.children).toBe('New around your trip:');
-    expect(getAllByText('• Rain is coming. An outdoor plan may need another idea.', { normalizer: (x) => x }).length).toBe(1);
+    expect(getAllByText('Rain is coming. An outdoor plan may need another idea.', { normalizer: (x) => x }).length).toBe(1);
     expect(queryByText(/signal|kept|filtered/)).toBeNull();
     expect(getByTestId('trip-pulse-unread').props.children.join('')).toMatch(/transit/);
   });
@@ -169,7 +314,7 @@ describe('TRIP-F21 TripReplanCard', () => {
     const { findByTestId, getByText } = await render(<TripReplanCard tripId={TRIP} />);
     fireEvent.press(await findByTestId('trip-replan'));
     await findByTestId('trip-replan-diff');
-    expect(getByText(`Move Museum → ${shown}`)).toBeTruthy();
+    expect(getByText(`Move Museum to ${shown}`)).toBeTruthy();
   });
 
   it('replan shows a diff and changes nothing; simulate and impact read one change; proposals are sent only when asked', async () => {
@@ -336,6 +481,17 @@ describe('TRIP-F21 TripReplanCard', () => {
     fireEvent.press(await findByTestId('trip-replan'));
     fireEvent.press(await findByTestId('trip-replan-propose'));
     await waitFor(() => expect(getByTestId('trip-replan-sent').props.children).toBe('Nothing was sent to the crew. Sending proposals from here is not available yet.'));
+  });
+
+  it('proposals that got no answer are not said to be unsent, and the page says where to look', async () => {
+    serve((m, p, body) => {
+      if (m === 'GET' && p.endsWith('/pulse')) return PULSE;
+      return m === 'POST' && p.endsWith('/replan') ? (body?.createProposals ? { status: 504, body: null } : REPLAN()) : undefined;
+    });
+    const { findByTestId, getByTestId } = await render(<TripReplanCard tripId={TRIP} />);
+    await fireEvent.press(await findByTestId('trip-replan'));
+    await fireEvent.press(await findByTestId('trip-replan-propose'));
+    await waitFor(() => expect(getByTestId('trip-replan-sent').props.children).toBe('We got no answer, so we cannot say whether the proposals were sent. Open this trip again and look under "Open votes" before you send them once more.'));
   });
 
   it('changeOf: cancel and add map to §9.4 kinds; keep is no change', () => {

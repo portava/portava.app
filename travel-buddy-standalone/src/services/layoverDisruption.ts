@@ -72,11 +72,11 @@ export type DisruptionKind = 'delay' | 'cancellation' | 'rebooking_offered' | 'r
  */
 export type DisruptionReport =
   | { kind: 'delay'; delayMinutes: number }
-  | { kind: 'delay'; newDepartureLocal: string }
+  | { kind: 'delay'; newDepartureLocal: string; newBoardingLocal?: string }
   | { kind: 'cancellation' }
   | { kind: 'rebooking_offered' }
-  | { kind: 'rebooking_confirmed' }
-  | { kind: 'on_time' };
+  | { kind: 'rebooking_confirmed'; /** The new flight's departure, airport-local. The server saves it for this kind too, and answers with the new hours. */ newDepartureLocal?: string; /** `null`: not known. The stored one is the old flight's then, and is taken away: the return time is counted from it. */ newBoardingLocal?: string | null }
+  | { kind: 'on_time'; /** The instant of the first departure, when a delay has moved it. The report alone does not move it back. */ newDepartureTime?: string; /** `null`: the stored one lies after that departure. */ newBoardingTime?: null };
 
 // ── The answer ───────────────────────────────────────────────────────────────
 
@@ -230,7 +230,7 @@ export function parseDisruptionAnswer(json: unknown): DisruptionAnswer | null {
   };
 }
 
-const UNREACHABLE_MESSAGE = 'Could not reach Rumazi. Nothing was reported — try again when you have signal.';
+const UNREACHABLE_MESSAGE = 'We could not reach Rumazi, so we do not know whether your report was saved. Please try again: sending it twice does no harm.', NO_WORD_MESSAGE = 'Rumazi gave no clear answer, so we do not know whether your report was saved. Please try again: sending it twice does no harm.';
 
 function failureFor(status: number, code: string | null): DisruptionFailure {
   if (code === 'feature_disabled') return 'disabled';
@@ -244,10 +244,10 @@ function failureFor(status: number, code: string | null): DisruptionFailure {
 export function disruptionRequestBody(report: DisruptionReport): Record<string, unknown> {
   if (report.kind === 'delay') {
     return 'newDepartureLocal' in report
-      ? { kind: 'delay', newDepartureLocal: report.newDepartureLocal }
+      ? { kind: 'delay', newDepartureLocal: report.newDepartureLocal, ...(report.newBoardingLocal ? { newBoardingLocal: report.newBoardingLocal } : {}) }
       : { kind: 'delay', delayMinutes: report.delayMinutes };
-  }
-  return { kind: report.kind };
+  } if (report.kind === 'rebooking_confirmed' && report.newDepartureLocal) return { kind: report.kind, newDepartureLocal: report.newDepartureLocal, ...(report.newBoardingLocal ? { newBoardingLocal: report.newBoardingLocal } : { newBoardingTime: null }) };
+  if (report.kind === 'on_time' && report.newDepartureTime) return { kind: report.kind, newDepartureTime: new Date(report.newDepartureTime).toISOString(), ...(report.newBoardingTime === null ? { newBoardingTime: null } : {}) }; return { kind: report.kind };
 }
 
 /**
@@ -275,7 +275,7 @@ export async function reportLayoverDisruption(
 
   if (res.ok && body?.ok === true) {
     if (!answer) {
-      return { ok: false, reason: 'malformed', message: 'Rumazi answered, but not with a state we can show. Nothing here has changed.', retryable: true };
+      return { ok: false, reason: 'malformed', message: 'Rumazi answered, but this app could not read the answer. Refresh this page to see what is saved.', retryable: true };
     }
     return { ok: true, answer };
   }
@@ -290,12 +290,12 @@ export async function reportLayoverDisruption(
       answer,
     };
   }
-  const reason = failureFor(res.status, str(body?.error));
+  const noWord = res.status >= 500 && !message && !str(body?.error), reason = noWord ? 'unreachable' : failureFor(res.status, str(body?.error)); // whatever stands between the phone and Rumazi answered: nobody can tell what became of the report
   return {
     ok: false,
     reason,
-    message: message ?? 'That report did not go through. Please try again.',
-    retryable: body?.retryable === true || reason === 'unavailable',
+    message: message ?? (noWord ? NO_WORD_MESSAGE : 'That report did not go through. Please try again.'),
+    retryable: body?.retryable === true || reason === 'unavailable' || reason === 'unreachable',
   };
 }
 

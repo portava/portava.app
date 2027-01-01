@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
-import { TextBox } from '../ui/TextBox.tsx';
+import { Alert } from 'react-native';
 import { router } from 'expo-router';
 import {
   changeLateRescue,
@@ -11,20 +10,11 @@ import {
   type LateRescue,
 } from '../../services/rentABuddy.ts';
 import { appointmentCivilTime } from '../../lib/rentBuddyAppointmentTime.ts'; import { noReply } from '../../services/rentABuddyBookingErrors.ts'; import { isTemporaryFailure } from '../../lib/refreshFailure.ts'; import { useAccountKey } from '../../hooks/useAccountKey.ts';
-import { color, space, type as typography } from '../../theme/tokens.ts'; import { buddyPaymentSettled } from '../../lib/buddyCancelledPayment.ts';
+import { SettingsButton as Button } from '../settings/SettingsUI.tsx';
+import { FieldBox } from './BookingForm.tsx';
+import { OfferRow, Panel, Section, Words } from './BookingKit.tsx';
+import { buddyPaymentSettled } from '../../lib/buddyCancelledPayment.ts';
 
-function Button({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      disabled={disabled}
-      onPress={onPress}
-      style={{ paddingVertical: space.sm }}
-    >
-      <Text style={{ ...typography.bodyStrong, color: color.deep }}>{label}</Text>
-    </Pressable>
-  );
-}
 const settlement = {
   released: 'The unpaid obligation was cleared.',
   refunded: 'Finance confirmed the refund.',
@@ -212,48 +202,47 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
     );
   }
   return (
-    <View style={{ paddingHorizontal: space.lg, gap: space.xs }}>
-      <Text style={typography.bodyStrong}>{state?.arrivalBy || !due ? "Find a replacement Buddy" : "Late meetup"}</Text>
-      {!!error && <Text accessibilityRole="alert">{error}</Text>}
-      {!!said && <Text accessibilityRole="alert">{said}</Text>}
-      {unsure && <Text accessibilityRole="alert">Rumazi did not answer, so the change may or may not have been made. {unsure === 'read' ? 'The details below were read after that. Check them before you try again.' : 'Refresh the delay details before you try again.'}</Text>}
-      {state?.outcome === 'unreported' && traveler && !state.delayEta && <Text>Your Buddy has not reported a delay.</Text>}
+    <Section title={state?.arrivalBy || !due ? 'Find a replacement Buddy' : 'Late meetup'}>
+      {!!error && <Words as="strong" accessibilityRole="alert">{error}</Words>}
+      {!!said && <Words as="strong" accessibilityRole="alert">{said}</Words>}
+      {unsure && <Words as="strong" accessibilityRole="alert">Rumazi did not answer, so the change may or may not have been made. {unsure === 'read' ? 'The details below were read after that. Check them before you try again.' : 'Refresh the delay details before you try again.'}</Words>}
+      {state?.outcome === 'unreported' && traveler && !state.delayEta && <Words as="lead">Your Buddy has not reported a delay.</Words>}
       {state?.outcome === 'unreported' && state.delayEta && traveler && <>
-        <Text>Buddy’s estimated arrival · {format(state.delayEta)}</Text>
-        <Button label="Replace delayed Buddy" disabled={busy} onPress={() =>
+        <Words as="lead">Buddy’s estimated arrival · {format(state.delayEta)}</Words>
+        <Button tone="ink" label="Replace delayed Buddy" disabled={busy} onPress={() =>
           Alert.alert('Replace your Buddy?', 'This releases the current assignment. If a replacement cannot meet your return time, recovery closes and any payment goes to reconciliation.', [
             {text:'Keep my Buddy',style:'cancel'}, {text:'Find a replacement',onPress:()=>void change('elect')},
           ])} />
       </>}
       {state?.outcome === 'closing' && (
-        <Text>The recovery cutoff has passed. Refresh to see closure and payment status.</Text>
+        <Words>The recovery cutoff has passed. Refresh to see closure and payment status.</Words>
       )}
       {state?.outcome === 'waiting' && (
         <>
-          <Text>
+          <Words as="lead">
             {state.eta ? 'Buddy’s estimated arrival · ' + format(state.eta) : 'Arrival time unknown'}
             {state.reportedAt ? ' · reported ' + format(state.reportedAt) : ''}
-          </Text>
-          <Text>
+          </Words>
+          <Words>
             Booked start · {format(start)} · firm finish · {format(state.finish!)}
-          </Text>
-          <Text>
+          </Words>
+          <Words>
             {state.eta ? 'At the reported arrival' : 'If you meet now'}, {Math.floor(remainingMs / 60000)}{' '}
             minutes remain for the {booking.durationH * 60}-minute service.{' '}
             {fullDurationFits ? 'The full service fits.' : 'The full service no longer fits.'}
-          </Text>
-          {state.withdrawn && <Text>The Buddy released this assignment before service.</Text>}
-          {state.openedAt && <Text>Recovery opened · {format(state.openedAt)}</Text>}
-          <Text>Recovery cutoff · {format(state.cutoff!)}</Text>
+          </Words>
+          {state.withdrawn && <Words>The Buddy released this assignment before service.</Words>}
+          {state.openedAt && <Words>Recovery opened · {format(state.openedAt)}</Words>}
+          <Words as="strong">Recovery cutoff · {format(state.cutoff!)}</Words>
           {traveler && state.arrivalBy && <>
-            <Text>How long can you wait for a Buddy to arrive? The current arrival limit is {format(state.arrivalBy)}. Confirm your choice by {format(state.cutoff!)}.</Text>
-            <TextBox label="Minutes you can wait" value={wait} onChangeText={setWait} keyboardType="number-pad"/>
+            <Words>How long can you wait for a Buddy to arrive? The current arrival limit is {format(state.arrivalBy)}. Confirm your choice by {format(state.cutoff!)}.</Words>
+            <FieldBox label="Minutes you can wait" value={wait} onChangeText={setWait} keyboardType="number-pad"/>
             <Button label="Update arrival limit" disabled={busy || !/^\d{1,4}$/.test(wait) || Number(wait)<1 || Number(wait)>1440} onPress={()=>void act(
               ()=>setCashRescueWait(booking.id,state.generation,state.revision,Number(wait)),
               ()=>'The search changed. Review the current deadline.',
               async()=>{await read(true);return false;},
             )}/>
-            <Text>Only Buddies who accept the alert appear. If the search expires, start a new booking.</Text>
+            <Words>Only Buddies who accept the alert appear. If the search expires, start a new booking.</Words>
           </>}
           {traveler && (
             <>
@@ -264,7 +253,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
                   void read();
                 }}
               />
-              <TextBox
+              <FieldBox
                 accessibilityLabel="Minutes until required return"
                 placeholder="Minutes until required return"
                 value={returnMinutes}
@@ -273,6 +262,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
               />
               <Button label="Set earlier return" disabled={busy} onPress={() => void change('shorten')} />
               <Button
+                tone="ink"
                 label={state.arrivalBy ? "Show responding Buddies" : "Compare revised offers"}
                 onPress={() => {
                   setCompare(true);
@@ -280,13 +270,13 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
                 }}
               />
               {compare && state.options.length === 0 && (
-                <Text>No verified revised offers are currently available.</Text>
+                <Words>No verified revised offers are currently available.</Words>
               )}
               {compare &&
                 state.options.map((o) => {
                   const civil = appointmentCivilTime(o.start, o.timeZone);
                   return (
-                    <Button
+                    <OfferRow
                       key={o.termsDigest + o.buddyId}
                       label={
                         o.name +
@@ -328,6 +318,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
                   );
                 })}
               <Button
+                tone="danger"
                 label="Close unstarted appointment"
                 disabled={busy}
                 onPress={() =>
@@ -347,19 +338,20 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
       )}
       {!traveler && active && state && ['unreported', 'waiting'].includes(state.outcome) && (
         <>
-          <TextBox
+          <FieldBox
             accessibilityLabel="Minutes until arrival"
             value={minutes}
             onChangeText={setMinutes}
             keyboardType="number-pad"
             placeholder="Arrival in minutes (optional)"
           />
-          {state.pilot && state.outcome==='unreported' && <Text>Enter your arrival estimate in minutes. An on-time estimate clears a previous delay.</Text>}
-          <Button label="Report updated arrival" disabled={busy || (state.pilot===true && !minutes.trim())} onPress={() => void change('report')} />
+          {state.pilot && state.outcome==='unreported' && <Words>Enter your arrival estimate in minutes. An on-time estimate clears a previous delay.</Words>}
+          <Button tone="ink" label="Report updated arrival" disabled={busy || (state.pilot===true && !minutes.trim())} onPress={() => void change('report')} />
         </>
       )}
       {!traveler && active && state?.outcome === 'waiting' && (
         <Button
+          tone="danger"
           label="Release unstarted appointment"
           disabled={busy}
           onPress={() =>
@@ -374,9 +366,8 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
         state?.meetup?.available &&
         !state.withdrawn &&
         ['waiting', 'unreported'].includes(state.outcome) && (
-          <>
-            <Text style={typography.bodyStrong}>Verify meetup in person</Text>
-            <Button label={devicePrepared?'Refresh this device for meetup':'Prepare this device for meetup'} disabled={busy} onPress={()=>{
+          <Panel title="Verify meetup in person" style={{ marginHorizontal: 0, marginTop: 14 }}>
+            <Button tone="paper" label={devicePrepared?'Refresh this device for meetup':'Prepare this device for meetup'} disabled={busy} onPress={()=>{
               setDevicePrepared(false);setPrivateCode(null);
               void act(
                 ()=>verifyRescueMeetup(booking.id,state.generation,state.revision,1,state.meetup!.totalMinor,null,true),
@@ -384,15 +375,15 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
                 async()=>{setDevicePrepared(true);return false;},
               );
             }}/>
-            <Text>Both parties prepare their devices before the traveler requests a code. Switching devices requires a fresh code.</Text>
-            <Text>
+            <Words>Both parties prepare their devices before the traveler requests a code. Switching devices requires a fresh code.</Words>
+            <Words>
               The booked service was {booking.durationH * 60} minutes for USD{' '}
               {(state.meetup.totalMinor / 100).toFixed(2)}. The total stays the same if both of you agree to
               fewer minutes. Service begins when the Buddy verifies the code.
-            </Text>
+            </Words>
             {traveler ? (
               <>
-                <TextBox
+                <FieldBox
                   accessibilityLabel="Agreed service minutes"
                   placeholder="Agreed service minutes"
                   value={serviceMinutes}
@@ -403,6 +394,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
                   keyboardType="number-pad"
                 />
                 <Button
+                  tone="ink"
                   label="Agree to duration and show private code"
                   disabled={busy}
                   onPress={() => void meetup()}
@@ -410,18 +402,18 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
                 {privateCode &&
                   privateCode.revision === state.revision &&
                   Date.parse(privateCode.expiresAt) > now && (
-                    <Text>
+                    <Words as="lead" style={{ fontSize: 24, lineHeight: 32, fontWeight: '800', fontVariant: ['tabular-nums'] }}>
                       Show your Buddy in person · {privateCode.code} · expires {format(privateCode.expiresAt)}
-                    </Text>
+                    </Words>
                   )}
               </>
             ) : state.meetup.seconds ? (
               <>
-                <Text>
+                <Words>
                   Traveler agreed to {state.meetup.seconds / 60} minutes for USD{' '}
                   {(state.meetup.totalMinor / 100).toFixed(2)}.
-                </Text>
-                <TextBox
+                </Words>
+                <FieldBox
                   label="Traveler’s meetup code"
                   value={enteredCode}
                   onChangeText={setEnteredCode}
@@ -429,38 +421,39 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
                   autoCorrect={false}
                   maxLength={12}
                 />
-                <Button label="Agree and start service" disabled={busy} onPress={() => void meetup()} />
+                <Button tone="ink" label="Agree and start service" disabled={busy} onPress={() => void meetup()} />
               </>
             ) : (
-              <Text>
+              <Words>
                 The traveler can show a private code when you meet. Refresh to see the agreed terms.
-              </Text>
+              </Words>
             )}
-          </>
+          </Panel>
         )}
       {state?.meetup?.verifiedAt && (
-        <Text>
+        <Words>
           Meetup verified {format(state.meetup.verifiedAt)} · agreed service{' '}
           {(state.meetup.seconds ?? 0) / 60} minutes.
-        </Text>
+        </Words>
       )}
       {state && ['closed', 'replaced'].includes(state.outcome) && (
         <>
-          <Text>
+          <Words>
             {state.outcome === 'closed'
               ? 'This unstarted appointment was closed.'
               : 'A replacement was confirmed.'}
             {state.financeState && !(state.financeState === 'released' && paymentOpen) ? ' ' + settlement[state.financeState] : ''}
-          </Text>
+          </Words>
           {state.cashReported && state.financeState !== 'cash_review' && (
-            <Text>The reported cash payment is under review separately.</Text>
+            <Words>The reported cash payment is under review separately.</Words>
           )}
           {state.reason === 'cutoff_elapsed' && (
-            <Text>The recovery deadline passed before service began.</Text>
+            <Words>The recovery deadline passed before service began.</Words>
           )}
-          <Text>Booking reference · {booking.id}</Text>
+          <Words>Booking reference · {booking.id}</Words>
           {traveler && state.successor && (
             <Button
+              tone="ink"
               label="View confirmed replacement"
               onPress={() =>
                 router.push({
@@ -489,6 +482,6 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
         </>
       )}
       <Button label="Refresh delay details" disabled={busy} onPress={() => { setSaid(null); setUnsure((old) => (old === 'read' ? null : old)); void read(); }} />
-    </View>
+    </Section>
   );
 }

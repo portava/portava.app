@@ -108,7 +108,7 @@ describe('a person who is not a member', () => {
     await render(<SharedMomentDetailScreen />);
     await act(async () => { fireEvent.press(await screen.findByTestId('moment-request-join')); });
     expect(mockSm.requestToJoinSharedMoment).toHaveBeenCalledWith(SM);
-    expect(await screen.findByText('Your request is waiting for the organiser.')).toBeTruthy();
+    expect(await screen.findByText('Your request is waiting for the organizer.')).toBeTruthy();
   });
 
   it('an invite-only Moment with no invitation is unavailable', async () => {

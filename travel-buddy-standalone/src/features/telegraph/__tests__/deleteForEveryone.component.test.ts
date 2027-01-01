@@ -30,11 +30,12 @@ import { join } from 'node:path';
 
 const root = join(__dirname, '../../../..');
 const dm = readFileSync(join(root, 'app/messages/[id].tsx'), 'utf8');
+const group = readFileSync(join(root, 'src/components/GroupChatScreen.tsx'), 'utf8');
 const server = readFileSync(join(root, '../artifacts/api-server/src/routes/groupChat.ts'), 'utf8');
 
 /** The delete row of the long-press sheet: from its guard to its closing `)}`. */
 function deleteRow(): string {
-  const start = dm.indexOf('<Trash2 size={18} color="#EF4444" />');
+  const start = dm.indexOf('<Trash2 size={22} strokeWidth={2.1} color={palette.danger} />');
   expect(start).toBeGreaterThan(0); // vacuity: the row exists
   const open = dm.lastIndexOf('{mine', start);
   const close = dm.indexOf(')}', start);
@@ -54,6 +55,14 @@ describe('the long-press sheet', () => {
   it('no longer promises a delete that only the sender sees', () => {
     expect(dm).not.toMatch(/Others will still see it/);
     expect(dm).not.toMatch(/>Delete for me</);
+  });
+
+  it('and neither does the one of a group: it uses the same route, and said the opposite for longer', () => {
+    expect(group).not.toMatch(/Others will still see it/);
+    expect(group).not.toMatch(/>Delete for me</);
+    expect(group).toMatch(/>Delete for everyone</);
+    expect(group).toMatch(/Alert\.alert\('Delete for everyone', 'Delete this message for everyone in this conversation\?/);
+    expect(group).toMatch(/text: 'Delete for everyone',\s+style: 'destructive',\s+onPress: \(\) => onDeleteForMe\(message\.id\)/);
   });
 
   it('names the delete for what it is, in the row and in the confirmation', () => {

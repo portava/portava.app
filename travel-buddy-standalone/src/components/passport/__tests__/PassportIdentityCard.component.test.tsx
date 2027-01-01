@@ -11,7 +11,7 @@
 
 import React from 'react';
 import { Dimensions, StyleSheet, type View } from 'react-native';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { PassportIdentityCard, PassportStatsRow } from '../PassportIdentityCard.tsx';
 
 // ── react-native-svg stub ─────────────────────────────────────────────────────
@@ -51,17 +51,6 @@ jest.mock('../../../lib/displayIdentity', () => ({
 jest.mock('../../../lib/verification', () => ({
   ...jest.requireActual('../../../lib/verification'),
   isTravelBuddyVerified: (_profile: unknown) => false,
-}));
-
-// ── Sub-components ────────────────────────────────────────────────────────────
-
-// NOTE: intentionally an exhaustive stub — requiring the actual component module
-// would execute its heavy/native dependency imports under jest.
-jest.mock('../../HighlightRing', () => ({
-  HighlightRing: ({ children, accessibilityLabel }: { children: React.ReactNode; accessibilityLabel?: string }) => {
-    const { View } = require('react-native'); // the name the ring is given; the real one speaks it
-    return <View testID="ring" accessibilityLabel={accessibilityLabel}>{children}</View>;
-  },
 }));
 
 // ── Services ─────────────────────────────────────────────────────────────────
@@ -140,13 +129,19 @@ describe('PassportIdentityCard — Saved shortcut', () => {
   });
 });
 
-it('the ring is named after what a press on it does: your highlights, a first highlight, those of the person', async () => {
-  const view = await render(<PassportIdentityCard profile={ownProfile} isOwner hasHighlights onHighlightRingPress={jest.fn()} />);
-  expect(screen.getByTestId('ring').props.accessibilityLabel).toBe('Open your highlights');
-  await view.rerender(<PassportIdentityCard profile={ownProfile} isOwner hasHighlights={false} onHighlightRingPress={jest.fn()} />);
-  expect(screen.getByTestId('ring').props.accessibilityLabel).toBe('Add a highlight');
-  await view.rerender(<PassportIdentityCard profile={publicProfile} isOwner={false} hasHighlights onHighlightRingPress={jest.fn()} />);
-  expect(screen.getByTestId('ring').props.accessibilityLabel).toBe('Open highlights for Test User');
+it('the frame of the photo is named after what a press on it does: your highlights, a first highlight, those of the person', async () => {
+  const press = jest.fn();
+  const view = await render(<PassportIdentityCard profile={ownProfile} isOwner hasHighlights onHighlightRingPress={press} />);
+  const frame = screen.getByRole('button', { name: 'Open your highlights', value: { text: 'New highlights' } });
+  // A screen reader presses it with its own action: the photo inside has a press of its own.
+  await fireEvent(frame, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+  expect(press).toHaveBeenCalledTimes(1);
+  await view.rerender(<PassportIdentityCard profile={ownProfile} isOwner hasHighlights allHighlightsViewed onHighlightRingPress={press} />);
+  expect(screen.getByRole('button', { name: 'Open your highlights', value: { text: 'All viewed' } })).toBeTruthy();
+  await view.rerender(<PassportIdentityCard profile={ownProfile} isOwner hasHighlights={false} onHighlightRingPress={press} />);
+  expect(screen.getByRole('button', { name: 'Add a highlight' })).toBeTruthy();
+  await view.rerender(<PassportIdentityCard profile={publicProfile} isOwner={false} hasHighlights onHighlightRingPress={press} />);
+  expect(screen.getByRole('button', { name: 'Open highlights for Test User' })).toBeTruthy();
 });
 
 it('names the menu button as a button and exposes it for focus return', async () => {
@@ -167,7 +162,7 @@ it.each([[1, 1], [2, 2], [3.1, 2]])('at text size %s the name has %s line(s), an
     const name = screen.getByText('Test User').props;
     expect(name.numberOfLines).toBe(lines);
     expect(name.maxFontSizeMultiplier).toBeLessThanOrEqual(1.8);
-  } finally { Dimensions.set({ window: usual, screen: screenSize }); }
+  } finally { await act(async () => { Dimensions.set({ window: usual, screen: screenSize }); }); }
 });
 
 it.each([[1, undefined], [3.1, 'wrap']])('at text size %s the counters stand in one row or take a second', async (fontScale, wrap) => {
@@ -178,5 +173,5 @@ it.each([[1, undefined], [3.1, 'wrap']])('at text size %s the counters stand in 
     let row: any = screen.getByText('Trips');
     while (row && StyleSheet.flatten(row.props?.style)?.flexDirection !== 'row') row = row.parent;
     expect(StyleSheet.flatten(row.props.style).flexWrap).toBe(wrap);
-  } finally { Dimensions.set({ window: usual, screen: screenSize }); }
+  } finally { await act(async () => { Dimensions.set({ window: usual, screen: screenSize }); }); }
 });

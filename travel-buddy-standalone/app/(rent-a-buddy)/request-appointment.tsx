@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, TextInput, View, StyleSheet } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+import { Pressable, Text, View, StyleSheet } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Calendar, Clock, MapPin } from 'lucide-react-native';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
 import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalendarPicker';
@@ -9,30 +9,27 @@ import { GlobalTimePicker } from '../../src/components/selectors/GlobalTimePicke
 import type { Place } from '../../src/lib/location/placeTypes';
 import { appointmentCriteria, requestAppointmentInventory } from '../../src/services/rentABuddy';
 import { noReply, REPEAT_IS_SAFE, wishRefused, type BookingRefusalAction } from '../../src/services/rentABuddyBookingErrors';
-import { color, space, radius, type as typography } from '../../src/theme/tokens';
+import { brand, corner } from '../../src/theme/brand.ts';
+import { SwitchMark } from '../../src/components/ui/formKit.tsx';
+import { SettingsButton } from '../../src/components/settings/SettingsUI.tsx';
+import { Words } from '../../src/components/rentabuddy/BookingKit.tsx';
+import { Choices, FieldBox, FootButton, FormPage, PickField, Question } from '../../src/components/rentabuddy/BookingForm.tsx';
 import { buddyServiceName } from '../../src/lib/buddyServices.ts'; import { typedNumber } from '../../src/lib/typedNumber.ts';
 import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
 import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader.tsx';
 import { deviceZone } from '../../src/features/trips/shared/tripWords.ts';
+import { webState } from '../../src/lib/spokenOnWeb.ts';
 
 const categories = ['city', 'language', 'shopping', 'arrival', 'content', 'adventure', 'nightlife', 'other'];
-function Choice({
-  label,
-  onPress,
-  selected = false,
-}: {
-  label: string;
-  onPress: () => void;
-  selected?: boolean;
-}) {
+/** Something that is asked for or not: the whole box is pressed, and says whether it is on. */
+function Switched({ label, about, on, onPress }: { label: string; about?: string; on: boolean; onPress: () => void }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      style={[s.choice, selected && { borderColor: color.deep }]}
-    >
-      <Text style={s.label}>{label}</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} {...webState({ selected: on })} onPress={onPress} style={({ pressed }) => [s.switched, pressed && s.pressed]}>
+      <View style={s.switchedWords}>
+        <Text style={s.switchedLabel}>{label}</Text>
+        {about ? <Words as="quiet">{about}</Words> : null}
+      </View>
+      <SwitchMark on={on} />
     </Pressable>
   );
 }
@@ -43,7 +40,6 @@ export default function RequestAppointment() {
 function AppointmentForm() {
   const mounted=useRef(true); const [phoneZone] = useState(deviceZone);
   useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
-  const insets = useSafeAreaInsets();
   const {
     market: initialMarket = '',
     tripId,
@@ -164,101 +160,92 @@ function AppointmentForm() {
     });
   }
   return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
-    <BuddyPageHeader title={flexible ? 'Search flexible appointment times' : 'Request a fixed appointment'} />
-    <FormScrollView
-      keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
-      style={{ backgroundColor: color.paper }}
-      contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xl, gap: space.sm }}
+    <FormPage
+      header={<BuddyPageHeader inColumn title={flexible ? 'Search flexible appointment times' : 'Request a fixed appointment'} />}
+      foot={<>
+        {!!message && <Words as="strong" accessibilityRole="alert">{message}</Words>}
+        {clearedBy && <SettingsButton label={clearedBy.label} onPress={() => router.push(clearedBy.route as any)} />}
+        <FootButton ready busy={busy} label={busy ? 'Sending…' : 'Request matching offers'} onPress={submit} />
+      </>}
     >
-      <Choice selected={flexible} label="Flexible start times" onPress={() => setFlexible(!flexible)} />
-      {flexible && <Text>Choose the first possible start and how often to check. You can review each verified offer separately.</Text>}
-      <Choice label={place?.name ?? 'Select public meeting place'} onPress={() => setDialog('place')} />
-      <Text>City</Text>
-      <TextInput style={s.choice} accessibilityLabel="City" value={market} onChangeText={setMarket} />
-      <Text>Service</Text>
-      <View style={s.row}>
-        {categories.map((c) => (
-          <Choice key={c} label={buddyServiceName(c)} selected={c === service} onPress={() => setService(c)} />
-        ))}
-      </View>
-      <Choice label={date ? formatISODay(date, undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : 'Select date'} onPress={() => setDialog('date')} />
-      <Choice label={time || 'Select local time'} onPress={() => setDialog('time')} />
-      <Text>Meeting time zone</Text>
-      <TextInput
-        style={s.choice}
-        accessibilityLabel="Meeting time zone"
-        value={zone}
-        onChangeText={setZone}
-        autoCapitalize="none"
-      />
-      {!zone && !!phoneZone && <Choice label={`Use this phone's time zone (${phoneZone})`} onPress={() => setZone(phoneZone)} />}
-      {showFold && (
-        <View style={s.row}>
-          {([0, 1] as const).map((v) => (
-            <Choice
-              key={v}
-              selected={fold === v}
-              label={v ? 'Second occurrence' : 'First occurrence'}
-              onPress={() => setFold(v)}
-            />
+      <Question title="Where you meet">
+        <PickField icon={MapPin} value={place?.name ?? null} empty="Select public meeting place" onPress={() => setDialog('place')} />
+        <FieldBox label="City" value={market} onChangeText={setMarket} />
+      </Question>
+
+      <Question title="Service">
+        <Choices options={categories.map((key) => ({ key, label: buddyServiceName(key) }))} chosen={service} onPick={setService} />
+      </Question>
+
+      <Question title="When">
+        <View style={s.pair}>
+          <PickField icon={Calendar} style={s.date} empty="Select date" onPress={() => setDialog('date')}
+            value={date ? formatISODay(date, undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : null} />
+          <PickField icon={Clock} style={s.time} value={time || null} empty="Local time" onPress={() => setDialog('time')} />
+        </View>
+        {showFold && (
+          <Choices options={([0, 1] as const).map((key) => ({ key, label: key ? 'Second occurrence' : 'First occurrence' }))} chosen={fold ?? null} onPick={setFold} />
+        )}
+        <FieldBox label="Meeting time zone" value={zone} onChangeText={setZone} autoCapitalize="none" />
+        {!zone && !!phoneZone && <SettingsButton label={`Use this phone's time zone (${phoneZone})`} onPress={() => setZone(phoneZone)} />}
+        <Switched on={flexible} label="Flexible start times" onPress={() => setFlexible(!flexible)}
+          about={flexible ? 'Choose the first possible start and how often to check. You can review each verified offer separately.' : undefined} />
+      </Question>
+
+      <Question title="The details">
+        <View style={s.pair}>
+          {numericFields.map(([label, value, set]) => (
+            <View key={label} style={s.number}>
+              <FieldBox label={label} keyboardType="decimal-pad" value={value} onChangeText={set} />
+            </View>
           ))}
         </View>
-      )}
-      {numericFields.map(([label, value, set]) => (
-        <View key={label}>
-          <Text>{label}</Text>
-          <TextInput
-            accessibilityLabel={label}
-            style={s.choice}
-            keyboardType="decimal-pad"
-            value={value}
-            onChangeText={set}
-          />
-        </View>
-      ))}
-      <Choice
-        selected={requireEta}
-        label={requireEta ? 'Arrival estimate required' : 'Require a fresh arrival estimate'}
-        onPress={() => setEta(!requireEta)}
-      />
-      {catalog.map(({ key, label }) => (
-        <View key={key}>
-          <Text>{label}</Text>
-          <View style={s.row}>
-            {[
-              ['Required', required, setRequired],
-              ['Preferred', preferred, setPreferred],
-            ].map((entry) => {
-              const [title, levels, setLevels] = entry as [
-                string,
-                Record<string, number>,
-                React.Dispatch<React.SetStateAction<Record<string, number>>>,
-              ];
-              const value = levels[key] ?? 0;
-              return (
-                <Choice
-                  key={title}
-                  label={`${title} · ${value ? value + '/5' : 'off'}`}
-                  selected={value > 0}
-                  onPress={() =>
-                    setLevels((old) => {
-                      const next = { ...old };
-                      const level = key.startsWith('transport:') ? (value ? 0 : 5) : (value + 1) % 6;
-                      if (level) next[key] = level;
-                      else delete next[key];
-                      return next;
-                    })
-                  }
-                />
-              );
-            })}
+        <Switched
+          on={requireEta}
+          label={requireEta ? 'Arrival estimate required' : 'Require a fresh arrival estimate'}
+          onPress={() => setEta(!requireEta)}
+        />
+      </Question>
+
+      {catalog.length > 0 && <Question title="What your Buddy should bring" hint="Press again for more weight, up to 5.">
+        {catalog.map(({ key, label }) => (
+          <View key={key} style={s.criterion}>
+            <Words as="strong">{label}</Words>
+            <View style={s.levels}>
+              {[
+                ['Required', required, setRequired],
+                ['Preferred', preferred, setPreferred],
+              ].map((entry) => {
+                const [title, levels, setLevels] = entry as [
+                  string,
+                  Record<string, number>,
+                  React.Dispatch<React.SetStateAction<Record<string, number>>>,
+                ];
+                const value = levels[key] ?? 0;
+                return (
+                  <Pressable
+                    key={title}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: value > 0 }} {...webState({ selected: value > 0 })}
+                    style={({ pressed }) => [s.level, value > 0 && s.levelOn, pressed && s.pressed]}
+                    onPress={() =>
+                      setLevels((old) => {
+                        const next = { ...old };
+                        const level = key.startsWith('transport:') ? (value ? 0 : 5) : (value + 1) % 6;
+                        if (level) next[key] = level;
+                        else delete next[key];
+                        return next;
+                      })
+                    }
+                  >
+                    <Text style={[s.levelText, value > 0 && s.levelTextOn]}>{`${title} · ${value ? value + '/5' : 'off'}`}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
-        </View>
-      ))}
-      {!!message && <Text accessibilityRole="alert">{message}</Text>}
-      {clearedBy && <Choice label={clearedBy.label} onPress={() => router.push(clearedBy.route as any)} />}
-      <Choice label={busy ? 'Sending…' : 'Request matching offers'} onPress={submit} />
+        ))}
+      </Question>}
       <GlobalPlacePicker
         visible={dialog === 'place'}
         usedFor="buddy_meeting"
@@ -294,12 +281,22 @@ function AppointmentForm() {
         onClose={() => setDialog(null)}
         title="Meeting time"
       />
-    </FormScrollView>
-    </View>
+    </FormPage>
   );
 }
 const s = StyleSheet.create({
-  label: { ...typography.bodyStrong, color: color.ink },
-  choice: { borderWidth: 1, borderColor: color.haze, padding: space.sm, borderRadius: radius.md },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
+  pressed: { transform: [{ scale: 0.98 }], opacity: 0.88 },
+  pair: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  date: { flexGrow: 1, flexBasis: 190 },
+  time: { flexGrow: 1, flexBasis: 150 },
+  number: { flexGrow: 1, flexBasis: 146, justifyContent: 'flex-end' },
+  switched: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 64, borderRadius: corner.tile, paddingHorizontal: 20, paddingVertical: 15, backgroundColor: brand.soft },
+  switchedWords: { flex: 1, gap: 4 },
+  switchedLabel: { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  criterion: { gap: 8 },
+  levels: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  level: { flexGrow: 1, flexBasis: 140, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24, paddingHorizontal: 16, paddingVertical: 11, backgroundColor: brand.soft },
+  levelOn: { backgroundColor: brand.ink },
+  levelText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, fontVariant: ['tabular-nums'] },
+  levelTextOn: { color: brand.paper },
 });

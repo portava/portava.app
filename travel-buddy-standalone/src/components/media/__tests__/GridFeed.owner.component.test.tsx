@@ -186,7 +186,7 @@ it('continues filtered windows on demand within the same nearby scope through a 
   await grid();
   await fireEvent.press(screen.getByTestId('nearby'));
   await page(1, { empty: true }, 'opaque+/=');
-  expect(screen.queryByText('Nothing nearby')).toBeNull();
+  expect(screen.queryByRole('header', { name: 'Nothing nearby' })).toBeNull();
   expect(reads).toHaveLength(2);
   await fireEvent.press(more());
   expect(query(2).get('cursor')).toBe('opaque+/=');
@@ -216,7 +216,7 @@ it('keeps a short first page reachable and shows the real empty state only after
   await page(2, { empty: true }, 'nearby-page');
   await fireEvent.press(more());
   await page(3, { empty: true });
-  expect(screen.getByText('Nothing nearby')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Nothing nearby' })).toBeTruthy();
   expect(reads).toHaveLength(4);
 });
 
@@ -246,7 +246,7 @@ it('pauses automatic paging after a failure, a filtered window or overlapping ro
 it.each(['blocks', 'post_hides', 'user_mutes'])('withholds a Grid page when %s could not be checked', async source => {
   await grid();
   await page(0, { failedSources: [source], empty: source === 'blocks' });
-  expect(screen.queryByText('Nothing here yet')).toBeNull();
+  expect(screen.queryByRole('header', { name: 'Nothing here yet' })).toBeNull();
   expect(screen.queryByTestId('candidate')).toBeNull();
   await fireEvent.press(retry());
   expect(query(1).get('sessionId')).not.toBe(query(0).get('sessionId'));

@@ -2,76 +2,48 @@
  * Web fallback for MemoriesMapView.
  *
  * Metro selects this file on web builds, where the MapLibre native GL module is
- * unavailable. Rather than rendering nothing, it lists the same city pins
- * `buildMemoryMap` computes — so the Map view still carries its information on
- * web — and states the unplotted count for the same reason the native view
+ * unavailable. It draws the same city pins that `buildMemoryMap` computes on a
+ * map of its own (DrawnMap), so the Map view still carries its information on
+ * web, and states the unplotted count for the same reason the native view
  * does: the surface must account for every memory it was given.
  */
-import React, { useMemo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { MapPin } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+import React, { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { brand } from '../../theme/brand.ts';
 import { buildMemoryMap } from './memoryViews.ts';
 import type { MemoriesMapViewProps } from './MemoriesMapView';
+import { DrawnMap } from './DrawnMap.tsx';
+import { MemoryMapWords, memoryPinName, NoMemoryMap } from './memoryMapParts.tsx';
+import { PinMark } from './TravelMapParts.tsx';
 
 export function MemoriesMapView({ memories, trips = [] }: MemoriesMapViewProps) {
   const { pins, unplotted } = useMemo(() => buildMemoryMap(memories, trips), [memories, trips]);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
-  if (pins.length === 0) {
-    return (
-      <View style={s.empty} testID="memories-map-empty">
-        <View style={s.emptyIcon}>
-          <MapPin size={26} color={color.mute} />
-        </View>
-        <Text style={s.emptyTitle}>Nothing to map yet</Text>
-        <Text style={s.emptyBody}>Memories with a city will appear here.</Text>
-      </View>
-    );
-  }
+  if (pins.length === 0) return <NoMemoryMap unplotted={unplotted.length} />;
 
   return (
     <View style={s.root} testID="memories-map-view">
+      <DrawnMap
+        pins={pins}
+        renderPin={(key) => {
+          const pin = pins.find((p) => p.key === key)!;
+          const isSelected = key === selectedKey;
+          return (
+            <Pressable accessibilityRole="button" accessibilityLabel={memoryPinName(pin)} aria-pressed={isSelected} testID={`memories-map-pin-${key}`}
+              onPress={() => setSelectedKey(isSelected ? null : key)}>
+              <PinMark count={pin.memories.length} selected={isSelected} />
+            </Pressable>
+          );
+        }}
+      />
       <Text style={s.note}>The interactive map is available on iOS and Android.</Text>
-      {pins.map((pin) => (
-        <View key={pin.key} style={s.row} testID={`memories-map-chip-${pin.key}`}>
-          <MapPin size={14} color={color.deep} />
-          <Text style={s.city} numberOfLines={1}>
-            {pin.city}{pin.country ? `, ${pin.country}` : ''}
-          </Text>
-          <Text style={s.count}>{pin.memories.length}</Text>
-        </View>
-      ))}
-      {unplotted.length > 0 && (
-        <Text style={s.unplotted} testID="memories-map-unplotted">
-          {unplotted.length} {unplotted.length === 1 ? 'memory is' : 'memories are'} not on the map — no known location.
-        </Text>
-      )}
+      <MemoryMapWords pins={pins} unplotted={unplotted.length} selectedKey={selectedKey} onSelect={setSelectedKey} />
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  root: { gap: space.sm },
-  note: { ...t.small, color: color.mute },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  city: { ...t.body, color: color.ink, flex: 1 },
-  count: { ...t.stamp, color: color.mute, fontSize: 12 },
-  unplotted: { ...t.small, color: color.mute },
-  empty: { alignItems: 'center', gap: space.sm, paddingVertical: space.xl },
-  emptyIcon: {
-    width: avatar.s64, height: avatar.s64, borderRadius: avatar.s64 / 2,
-    backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center',
-  },
-  emptyTitle: { ...t.title, fontSize: 16, color: color.mute },
-  emptyBody: { ...t.body, color: color.mute, textAlign: 'center' },
+  root: { gap: 14 },
+  note: { fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary, marginLeft: 4 },
 });

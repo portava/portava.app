@@ -2,8 +2,8 @@
  * Passport — Destinations tab badge visibility
  *
  * Verifies that the Destinations tab label hides the count badge when the
- * user has no cities yet (showing plain "DESTINATIONS") and shows the count
- * when at least one destination exists ("DESTINATIONS · 1").
+ * user has no cities yet (showing plain "Destinations") and shows the count
+ * when at least one destination exists ("Destinations · 1").
  *
  * The logic under test lives in passport.tsx → renderTabsSection:
  *
@@ -260,7 +260,7 @@ describe('Passport — Destinations tab badge', () => {
     mockLastLoadedAt.current = Date.now();
   });
 
-  it('shows plain "DESTINATIONS" label when the user has no cities', async () => {
+  it('shows plain "Destinations" label when the user has no cities', async () => {
     mockUsePassport.mockReturnValue(
       makePassportMock({
         profile:      MINIMAL_OWN_PROFILE,
@@ -275,13 +275,13 @@ describe('Passport — Destinations tab badge', () => {
     await act(async () => {});
 
     // Should show the plain label with no badge.
-    expect(screen.getByText('DESTINATIONS')).toBeTruthy();
+    expect(screen.getByText('Destinations')).toBeTruthy();
     // The "· 0" variant must not appear anywhere.
-    expect(screen.queryByText(/DESTINATIONS\s*·/)).toBeNull();
+    expect(screen.queryByText(/Destinations\s*·/)).toBeNull();
 
   });
 
-  it('shows "DESTINATIONS · 1" when the user has exactly one city', async () => {
+  it('shows "Destinations · 1" when the user has exactly one city', async () => {
     mockUsePassport.mockReturnValue(
       makePassportMock({
         profile:   MINIMAL_OWN_PROFILE,
@@ -316,7 +316,7 @@ describe('Passport — Destinations tab badge', () => {
     await render(<PassportScreen />);
     await act(async () => {});
 
-    expect(screen.getByText('DESTINATIONS · 1')).toBeTruthy();
+    expect(screen.getByText('Destinations · 1')).toBeTruthy();
 
   });
 });

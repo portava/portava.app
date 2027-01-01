@@ -50,14 +50,14 @@ describe.each(['Asia/Ho_Chi_Minh', 'Europe/London', 'Europe/Dublin', 'Europe/Lis
     on('getDashboardRequests').mockResolvedValue({ ok: true, data: { requests: [booking] } });
     await render(<Requests />); await settle();
     await press('Suggest changes');
-    const shown = () => screen.getAllByText('10:00 AM'); // on the card, and in the field of the form
+    const shown = () => [...screen.getAllByText(/^10:00 AM · 2h/), ...screen.getAllByText('10:00 AM')]; // on the card with its length, and in the field of the form
     expect(shown()).toHaveLength(2);
     await fireEvent.press(shown()[1]); await settle();
     expect(hour()).toBe('10:00');
     await turn('10:00'); // set to what it was
     expect(shown()).toHaveLength(2);
     await turn('14:30');
-    expect(screen.getByText('02:30 PM')).toBeTruthy();
+    expect(screen.getByText('2:30 PM')).toBeTruthy();
     await press('Send suggestion');
     expect(on('suggestChanges')).toHaveBeenCalledWith('bk-1', expect.objectContaining({ proposedDate: '2099-06-01', proposedTime: '14:30' }));
   });
@@ -68,7 +68,7 @@ describe.each(['Asia/Ho_Chi_Minh', 'Europe/London', 'Europe/Dublin', 'Europe/Lis
     await fireEvent.changeText(screen.getByPlaceholderText('e.g. 75'), '75');
     await press('Select date'); await turn('2099-06-01'); await press('Done');
     await press('Select time'); await turn('08:15');
-    expect(screen.getByText('08:15 AM')).toBeTruthy();
+    expect(screen.getByText('8:15 AM')).toBeTruthy();
     expect(hour()).toBe('08:15');
     await press('Send offer');
     expect(on('createBuddyOffer')).toHaveBeenCalledWith('req-1', expect.objectContaining({ proposedDate: '2099-06-01', proposedTime: '08:15' }));

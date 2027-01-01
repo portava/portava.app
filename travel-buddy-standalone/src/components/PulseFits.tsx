@@ -1,35 +1,31 @@
 import { HideCardMenu } from './compass/HideCardMenu.tsx';
 import { EventMenuScrollView } from '../features/eventMenu/EventMenuScrollView.tsx';
 import React, { useState } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { Platform, View, Text, Pressable, StyleSheet } from 'react-native';
 import { Avatar } from './ui/Avatar.tsx';
 import { router } from 'expo-router';
-import { MapPin } from 'lucide-react-native';
 import type { CityEvent } from '../types/models.ts';
-import { color, space, radius, type as t, shadow, icon } from '../theme/tokens.ts';
+import { brand, corner, voice } from '../theme/brand.ts';
 import { HighlightRing } from './HighlightRing.tsx';
 import { HighlightViewer } from './HighlightViewer.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
-import { useVisibleEvent } from '../features/eventMenu/useVisibleEvent.ts';
+import { useVisibleEventOnce } from './pulse/serveOnce.tsx';
 import { eventHref } from '../lib/feedAttribution.ts';
-import { eventHour } from '../lib/eventDateTime.ts';
-
-/* avatar stack for attendees — shows count without fixture data */
-function AvatarStack({ count }: { count: number }) {
-  if (count === 0) return null;
-  return (
-    <View style={styles.stack}>
-      <View style={styles.plus}>
-        <Text style={styles.plusText}>{count > 99 ? '99+' : count}</Text>
-      </View>
-    </View>
-  );
-}
+import { eventHour, eventOtherDay } from '../lib/eventDateTime.ts';
+import { EventClock } from './events/EventClock.tsx';
+import { EventPhoto } from './events/EventPhoto.tsx';
+import { TicketTear } from './ui/Ticket.tsx';
 
 const VIBE: Partial<Record<string, string>> = {
   food: 'Food', nightlife: 'Nightlife', beach: 'Beach', adventure: 'Adventure',
   culture: 'Culture', wellness: 'Wellness', events: 'Live Music',
 };
+
+/** "Food in Tokyo". A category without a name of its own is printed as the host wrote it, with a capital. */
+function kindAndPlace(ev: CityEvent): string {
+  const kind = VIBE[ev.category] ?? ev.category ?? '';
+  return [kind.charAt(0).toUpperCase() + kind.slice(1), ev.city].filter(Boolean).join(' in ');
+}
 
 /** Host avatar with HighlightRing support. */
 function HostAvatar({ host }: { host: NonNullable<CityEvent['host']> }) {
@@ -41,13 +37,13 @@ function HostAvatar({ host }: { host: NonNullable<CityEvent['host']> }) {
       <HighlightRing
         hasActive={ringState?.hasActive ?? false}
         allViewed={ringState?.allViewed ?? false}
-        size={20}
+        size={24}
         ringWidth={1.5}
         gap={1.5}
         accessibilityLabel={host.name ? `Open highlights for ${host.name}` : undefined}
         onPress={ringState?.hasActive ? () => setViewerOpen(true) : undefined}
       >
-        <Avatar uri={host.avatarUrl} name={host.name} size={20} />
+        <Avatar uri={host.avatarUrl} name={host.name} size={24} />
       </HighlightRing>
       {ringState?.highlights && (
         <HighlightViewer
@@ -60,7 +56,10 @@ function HostAvatar({ host }: { host: NonNullable<CityEvent['host']> }) {
   );
 }
 
-/** Rich media plan card for "Fits your time". Horizontal-scroll width. */
+/**
+ * An event as a ticket, for a rail: what kind of evening it is as a photograph, the hour in large print, and a stub that
+ * carries who is going and the way in.
+ */
 export function FitsCard({
   ev,
   sessionId,
@@ -74,19 +73,18 @@ export function FitsCard({
    */
   sessionId?: string | null;
 }) {
-  'use no memo'; const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse);
+  'use no memo'; const visibleRef=useVisibleEventOnce(ev.id,ev.evidenceResponse);
   const time = eventHour(ev.startAt, ev.timezone);
+  const otherDay = eventOtherDay(ev.startAt, ev.timezone);
   const joinLabel = ev.capacity != null && (ev.attendeeCount ?? 0) >= ev.capacity ? 'Full' : 'View event';
+  const full = joinLabel === 'Full';
   return (
-    <Pressable ref={visibleRef} accessible={false} collapsable={false} style={styles.card} onPress={() => router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any)}>
-      <View style={styles.media}>
-        <View style={styles.timePill}><Text style={styles.timeText}>{time}</Text></View>
-      </View>
+    <Pressable ref={visibleRef} accessible={false} tabIndex={Platform.OS === 'web' ? -1 : undefined /* its title is the named stop */} collapsable={false} style={({ pressed }) => [styles.card, pressed && styles.pressed]} onPress={() => router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any)}>
+      <EventPhoto category={ev.category} width={TICKET} style={styles.photo}>
+        {otherDay ? <Text style={styles.day}>{otherDay}</Text> : null}
+        <EventClock iso={ev.startAt} zone={ev.timezone} size={46} color={brand.paper} />
+      </EventPhoto>
       <View style={styles.body}>
-        <View style={styles.locRow}>
-          <MapPin size={12} color={color.mute} />
-          <Text style={styles.loc} numberOfLines={1}>{ev.city}</Text>
-        </View>
         <Text
           style={styles.title}
           numberOfLines={2}
@@ -98,24 +96,20 @@ export function FitsCard({
             if (nativeEvent.actionName === 'activate') router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any);
           }}
         >{ev.title}</Text>
+        <Text style={styles.quiet} numberOfLines={2}>{kindAndPlace(ev)}</Text>
         {ev.host && (
           <View style={styles.hostRow}>
             <HostAvatar host={ev.host} />
-            <Text style={styles.host}>Hosted by {ev.host.name.split(' ')[0]}</Text>
+            <Text style={[styles.quiet, styles.host]} numberOfLines={1}>Hosted by {ev.host.name.split(' ')[0]}</Text>
           </View>
         )}
-        <View style={styles.metaRow}>
-          <AvatarStack count={ev.attendeeCount ?? 0} />
-          <View style={{ flex: 1 }} />
-          <Text style={styles.going}>{ev.attendeeCount ?? 0} going</Text>
-        </View>
-        <View style={styles.vibes}>
-          <View style={styles.vibe}><Text style={styles.vibeText}>{VIBE[ev.category] ?? ev.category}</Text></View>
-          <View style={{ flex: 1 }} />
-          <HideCardMenu card={ev.hideable ?? {}} label={`Hide or mute from ${ev.title}`} />
-        </View>
-        <View style={[styles.joinBtn, joinLabel === 'Full' && styles.joinBtnFull]}>
-          <Text style={[styles.joinText, joinLabel === 'Full' && styles.joinTextFull]}>{joinLabel}</Text>
+      </View>
+      <TicketTear ground={brand.paper} line="#5A5A62" />
+      <View style={styles.stub}>
+        <Text style={styles.going}>{ev.attendeeCount ?? 0} going</Text>
+        <HideCardMenu card={ev.hideable ?? {}} label={`Hide or mute from ${ev.title}`} tint={brand.onInk} />
+        <View style={[styles.joinBtn, full && styles.joinBtnFull]}>
+          <Text style={[styles.joinText, full && styles.joinTextFull]}>{joinLabel}</Text>
         </View>
       </View>
     </Pressable>
@@ -134,35 +128,30 @@ export function FlexibleStrip({ events, sessionId }: { events: CityEvent[]; sess
   );
 }
 
+/** The width of a ticket in a rail. The next one shows at the edge of a phone of 320 points. */
+const TICKET = 272;
+
 const styles = StyleSheet.create({
-  card: { width: 240, backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, overflow: 'hidden', ...shadow.card },
-  media: { minHeight: 40, backgroundColor: color.deep, justifyContent: 'space-between', flexDirection: 'row', padding: space.sm },
-  timePill: { alignSelf: 'flex-start', backgroundColor: 'rgba(17,17,15,0.6)', paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.sm },
-  timeText: { ...t.stamp, fontFamily: 'Courier', color: color.onInk },
-  body: { padding: space.md, gap: 6 },
-  locRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  loc: { ...t.small, color: color.mute },
-  title: { ...t.heading, color: color.ink, fontSize: 16 },
-  hostRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  host: { ...t.small, color: color.mute },
-  metaRow: { flexDirection: 'row', alignItems: 'center', marginTop: 2 },
-  stack: { flexDirection: 'row', alignItems: 'center' },
-  stackImg: { width: icon.s24, height: icon.s24, borderRadius: icon.s24 / 2, borderWidth: 2, borderColor: color.paperRaised, backgroundColor: color.haze },
-  plus: { width: icon.s24, height: icon.s24, borderRadius: icon.s24 / 2, backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: color.paperRaised },
-  plusText: { fontSize: 9, fontWeight: '700', color: color.mute },
-  going: { ...t.small, color: color.mute },
-  vibes: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
-  vibe: { backgroundColor: color.paper, borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 3 },
-  vibeText: { ...t.small, color: color.ink, fontWeight: '600', fontSize: 11 },
-  joinBtn: { marginTop: 4, borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.md, paddingVertical: space.sm, alignItems: 'center' },
-  joinBtnFull: { borderColor: color.haze },
-  joinText: { ...t.small, fontWeight: '800', color: color.signal },
-  joinTextFull: { color: color.mute },
+  card: { width: TICKET, borderRadius: corner.ticket, overflow: 'hidden', backgroundColor: brand.ink },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.92 },
+  photo: { minHeight: 176, justifyContent: 'flex-end', paddingHorizontal: 18, paddingTop: 48, paddingBottom: 8 },
+  day: { ...voice.button, color: brand.paper },
+  body: { flexGrow: 1, gap: 5, paddingHorizontal: 18, paddingTop: 8 },
+  title: { ...voice.card, color: brand.paper },
+  quiet: { fontSize: 14, lineHeight: 19, fontWeight: '500', letterSpacing: -0.2, color: brand.onInk },
+  hostRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  host: { flexShrink: 1 },
+  stub: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4, paddingLeft: 18, paddingRight: 14, paddingBottom: 14 },
+  going: { ...voice.button, fontVariant: ['tabular-nums'], color: brand.paper, flexGrow: 1 },
+  joinBtn: { minHeight: 44, borderRadius: 22, justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 10, backgroundColor: brand.orange },
+  joinBtnFull: { backgroundColor: brand.inkLine },
+  joinText: { ...voice.button, fontSize: 15, color: brand.ink },
+  joinTextFull: { color: brand.onInk },
 });
 
 const fx = StyleSheet.create({
-  wrap: { marginTop: space.xl },
-  head: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, marginBottom: space.md, flexWrap: 'wrap' },
-  title: { ...t.title, color: color.ink, fontSize: 20 },
-  strip: { gap: space.md, paddingHorizontal: space.lg, paddingBottom: space.sm },
+  wrap: { marginTop: 34 },
+  head: { paddingHorizontal: 20, marginBottom: 14 },
+  title: { ...voice.section, color: brand.ink },
+  strip: { gap: 12, paddingHorizontal: 20, paddingBottom: 8 },
 });

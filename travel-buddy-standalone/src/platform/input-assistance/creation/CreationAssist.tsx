@@ -20,7 +20,9 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Copy } from 'lucide-react-native';
-import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts';
+import { choice, people } from '../../../components/ui/formKit.tsx';
+import { space, icon as iconToken } from '../../../theme/tokens.ts';
+import { brand, corner, voice } from '../../../theme/brand.ts';
 import { CorrectionBanner } from '../components/CorrectionBanner.tsx';
 import { EntitySuggestionRow } from '../components/EntitySuggestionRow.tsx';
 import { DisambiguationSheet } from '../components/DisambiguationSheet.tsx';
@@ -117,8 +119,8 @@ function CreationAssistBase({
       {dupVisible ? (
         <View style={styles.dupCard} accessibilityRole="summary" testID="creation-duplicate-notice">
           <View style={styles.dupHeader}>
-            <Copy size={iconToken.s16} color={color.deep} />
-            <Text style={styles.dupHeaderText} numberOfLines={2}>
+            <Copy size={iconToken.s22} strokeWidth={2.3} color={brand.ink} />
+            <Text accessibilityRole="header" style={styles.dupHeaderText} numberOfLines={3}>
               {`Did you mean an existing ${noun}?`}
             </Text>
           </View>
@@ -138,23 +140,21 @@ function CreationAssistBase({
             {hasMore ? (
               <Pressable
                 onPress={() => setSheetOpen(true)}
-                style={styles.dupAction}
+                style={({ pressed }) => [people.act, styles.second, pressed && choice.pressed]}
                 accessibilityRole="button"
                 accessibilityLabel={`See all ${duplicates.length} matches`}
               >
-                <Text style={styles.dupActionText}>{`See all ${duplicates.length}`}</Text>
+                <Text style={[people.actText, styles.secondText]}>{`See all ${duplicates.length}`}</Text>
               </Pressable>
-            ) : (
-              <View />
-            )}
+            ) : null}
             <Pressable
               onPress={() => setDismissedDupKey(dupKey)}
-              style={styles.dupAction}
+              style={({ pressed }) => [people.act, pressed && choice.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Not a duplicate, keep creating"
               hitSlop={6}
             >
-              <Text style={styles.dupDismissText}>Keep creating</Text>
+              <Text style={people.actText}>Keep creating</Text>
             </Pressable>
           </View>
         </View>
@@ -179,51 +179,13 @@ function CreationAssistBase({
 export const CreationAssist = React.memo(CreationAssistBase);
 
 const styles = StyleSheet.create({
-  wrap: {
-    gap: space.sm,
-    marginTop: space.sm,
-  },
-  dupCard: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    backgroundColor: color.paperRaised,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.sm,
-  },
-  dupHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.sm,
-    paddingBottom: space.xs,
-  },
-  dupHeaderText: {
-    ...t.small,
-    color: color.deep,
-    fontWeight: '700',
-    flex: 1,
-    minWidth: 0,
-  },
-  dupList: {},
-  dupActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.sm,
-    paddingTop: space.xs,
-  },
-  dupAction: {
-    paddingHorizontal: space.sm,
-    paddingVertical: space.xs,
-  },
-  dupActionText: {
-    ...t.small,
-    color: color.deep,
-    fontWeight: '700',
-  },
-  dupDismissText: {
-    ...t.small,
-    color: color.mute,
-  },
+  wrap: { gap: space.md, marginTop: space.md },
+  dupCard: { borderRadius: corner.tile, backgroundColor: brand.soft, padding: space.lg, gap: space.md },
+  dupHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
+  dupHeaderText: { ...voice.card, color: brand.ink, flex: 1, minWidth: 0 },
+  // The matches on white, as they look in a search.
+  dupList: { backgroundColor: brand.paper, borderRadius: 18, paddingVertical: space.xs },
+  dupActions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  second: { backgroundColor: brand.paper },
+  secondText: { color: brand.ink },
 });

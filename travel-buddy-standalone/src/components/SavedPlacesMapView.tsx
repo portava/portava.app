@@ -21,9 +21,11 @@ const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'
 const { Map, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
 import type { CameraRef, LngLatBounds } from '@maplibre/maplibre-react-native';
 import { MapPin, Route, X } from 'lucide-react-native';
-import { getPlaceCategoryFallback } from '../utils/placeCategoryFallback.ts';
 import type { BookmarkedPlace } from '../services/discoveryBookmarks.ts';
-import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
+import { avatar } from '../theme/tokens.ts';
+import { brand, corner, voice } from '../theme/brand.ts';
+import { PillButton } from './place/PhotoPage.tsx';
+import { EmptyState } from './ui/EmptyState.tsx';
 import { SpokenMarker } from './map/SpokenMarker.tsx';
 import {
   UNCATEGORIZED,
@@ -45,6 +47,7 @@ import {
 // ── Map style ─────────────────────────────────────────────────────────────────
 
 import { MAP_STYLE_URL as MAP_STYLE } from '../constants/mapStyle.ts';
+import { webState } from '../lib/spokenOnWeb.ts';
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -66,9 +69,9 @@ interface PinProps {
 
 function Pin({ selected, name, onPress }: PinProps) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={name} accessibilityState={{ selected }} onPress={onPress} hitSlop={8}>
+    <Pressable accessibilityRole="button" accessibilityLabel={name} accessibilityState={{ selected }} {...webState({ selected })} onPress={onPress} hitSlop={8}>
       <View style={[pin.wrap, selected && pin.wrapSelected]}>
-        <MapPin size={14} color="#fff" />
+        <MapPin size={16} strokeWidth={2.4} color={selected ? brand.paper : brand.ink} />
       </View>
     </Pressable>
   );
@@ -76,21 +79,17 @@ function Pin({ selected, name, onPress }: PinProps) {
 
 const pin = StyleSheet.create({
   wrap: {
-    width: avatar.s30, height: avatar.s30,
-    borderRadius: avatar.s30 / 2,
-    backgroundColor: color.signal,
+    width: avatar.s34, height: avatar.s34,
+    borderRadius: avatar.s34 / 2,
+    borderWidth: 3, borderColor: brand.paper,
+    backgroundColor: brand.orange,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.3,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 4,
-    elevation: 4,
   },
   wrapSelected: {
-    backgroundColor: color.deep,
-    width: avatar.s36, height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
+    backgroundColor: brand.ink,
+    width: avatar.s40, height: avatar.s40,
+    borderRadius: avatar.s40 / 2,
   },
 });
 
@@ -103,30 +102,23 @@ interface CalloutCardProps {
 }
 
 function CalloutCard({ place, onPlanRoute, onDismiss }: CalloutCardProps) {
-  const fallback = getPlaceCategoryFallback(place.category);
   return (
     <View style={card.wrap}>
       <View style={card.header}>
-        <View style={[card.icon, { backgroundColor: fallback.color + '20' }]}>
-          <Text style={{ fontSize: 16 }}>{fallback.emoji}</Text>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={card.name} numberOfLines={1}>{place.name}</Text>
+        <View style={card.words}>
+          <Text style={card.name} numberOfLines={2}>{place.name}</Text>
           {place.category ? (
             <Text style={card.meta} numberOfLines={1}>{codeWords(place.category)}</Text>
           ) : null}
           {place.address ? (
-            <Text style={card.address} numberOfLines={1}>{place.address}</Text>
+            <Text style={card.meta} numberOfLines={2}>{place.address}</Text>
           ) : null}
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onDismiss} hitSlop={{ top: 14, bottom: 14, left: 16, right: 12 }}>
-          <X size={16} color={color.mute} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onDismiss} hitSlop={4} style={card.close}>
+          <X size={20} strokeWidth={2.4} color={brand.paper} />
         </Pressable>
       </View>
-      <Pressable accessibilityRole="link" style={card.routeBtn} onPress={onPlanRoute}>
-        <Route size={13} color="#fff" />
-        <Text style={card.routeBtnText}>Plan route</Text>
-      </Pressable>
+      <PillButton tone="main" icon={Route} label="Plan route" onPress={onPlanRoute} />
     </View>
   );
 }
@@ -134,64 +126,29 @@ function CalloutCard({ place, onPlanRoute, onDismiss }: CalloutCardProps) {
 const card = StyleSheet.create({
   wrap: {
     position: 'absolute',
-    bottom: 24,
-    left: 16,
-    right: 16,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: space.sm,
-    shadowColor: '#000',
-    shadowOpacity: 0.12,
-    shadowOffset: { width: 0, height: 4 },
-    shadowRadius: 12,
-    elevation: 6,
+    bottom: 20,
+    left: 12,
+    right: 12,
+    maxWidth: 480,
+    backgroundColor: brand.dark,
+    borderRadius: corner.card,
+    padding: 18,
+    gap: 16,
   },
   header: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
+    alignItems: 'flex-start',
+    gap: 12,
   },
-  icon: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: `${color.signal}15`,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  name: {
-    ...t.bodyStrong,
-    fontSize: 14,
-    color: color.ink,
-  },
-  meta: {
-    ...t.small,
-    fontSize: 11,
-    color: color.mute,
-    textTransform: 'capitalize',
-  },
-  address: {
-    ...t.small,
-    fontSize: 11,
-    color: color.mute,
-  },
-  routeBtn: {
-    flexDirection: 'row',
+  words: { flex: 1, minWidth: 0, gap: 3 },
+  name: { ...voice.card, color: brand.paper },
+  meta: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.onInk },
+  close: {
+    width: avatar.s40, height: avatar.s40,
+    borderRadius: avatar.s40 / 2,
+    backgroundColor: brand.inkLine,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    backgroundColor: color.signal,
-    borderRadius: radius.sm,
-    paddingVertical: 8,
-  },
-  routeBtnText: {
-    ...t.small,
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#fff',
   },
 });
 
@@ -261,30 +218,29 @@ const chips = StyleSheet.create({
     flexGrow: 0,
   },
   content: {
-    gap: 6,
+    gap: 8,
     paddingHorizontal: 12,
   },
   chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(255,255,255,0.90)',
-    borderWidth: 1,
-    borderColor: color.haze,
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 17,
+    borderRadius: 22,
+    backgroundColor: brand.paper,
   },
   active: {
-    backgroundColor: color.signal,
-    borderColor: color.signal,
+    backgroundColor: brand.ink,
   },
   label: {
-    ...t.small,
-    fontSize: 12,
-    fontWeight: '600',
-    color: color.ink,
-    textTransform: 'capitalize',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '700',
+    letterSpacing: -0.25,
+    color: brand.ink,
+    fontVariant: ['tabular-nums'],
   },
   activeLabel: {
-    color: '#fff',
+    color: brand.paper,
   },
 });
 
@@ -379,17 +335,7 @@ export function SavedPlacesMapView({ places, onPlanRoute, listId = 'global' }: S
   }, [storageKey]);
 
   if (mappable.length === 0) {
-    return (
-      <View style={s.empty}>
-        <View style={s.emptyIcon}>
-          <MapPin size={28} color={color.mute} />
-        </View>
-        <Text style={s.emptyTitle}>No pins available</Text>
-        <Text style={s.emptyBody}>
-          Save places with coordinates from Discovery to see them on the map.
-        </Text>
-      </View>
-    );
+    return <EmptyState icon={MapPin} title="No pins available" description="Save places with coordinates from Discovery to see them on the map." />;
   }
 
   return (
@@ -435,11 +381,7 @@ export function SavedPlacesMapView({ places, onPlanRoute, listId = 'global' }: S
       {/* "No pins in this category" overlay — shown when the active filter yields zero pins */}
       {shouldShowNoPinsOverlay(effectiveCategory, visible.length) && (
         <View style={s.noPinsOverlay}>
-          <View style={s.noPinsIcon}>
-            <MapPin size={22} color={color.mute} />
-          </View>
-          <Text style={s.noPinsTitle}>No pins in this category</Text>
-          <Text style={s.noPinsBody}>None of your saved places in "{effectiveCategory}" have map coordinates.</Text>
+          <EmptyState icon={MapPin} title="No pins in this category" description={`None of your saved places in "${effectiveCategory}" have map coordinates.`} />
         </View>
       )}
 
@@ -459,74 +401,26 @@ export function SavedPlacesMapView({ places, onPlanRoute, listId = 'global' }: S
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  empty: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.xxl,
-  },
-  emptyIcon: {
-    width: avatar.s56, height: avatar.s56,
-    borderRadius: avatar.s56 / 2,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyTitle: {
-    ...t.title,
-    fontSize: 16,
-    color: color.mute,
-  },
-  emptyBody: {
-    ...t.body,
-    color: color.mute,
-    textAlign: 'center',
-    maxWidth: 260,
-  },
   noPinsOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    alignItems: 'center',
+    ...StyleSheet.absoluteFillObject,
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.82)',
-    gap: space.sm,
-    paddingHorizontal: space.xxl,
-  },
-  noPinsIcon: {
-    width: avatar.s48, height: avatar.s48,
-    borderRadius: avatar.s48 / 2,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  noPinsTitle: {
-    ...t.title,
-    fontSize: 15,
-    color: color.mute,
-    textAlign: 'center',
-  },
-  noPinsBody: {
-    ...t.body,
-    fontSize: 13,
-    color: color.mute,
-    textAlign: 'center',
-    maxWidth: 240,
+    backgroundColor: 'rgba(255,255,255,0.9)',
   },
   noCoordsNotice: {
     position: 'absolute',
-    bottom: 24,
+    bottom: 20,
     alignSelf: 'center',
-    backgroundColor: 'rgba(0,0,0,0.60)',
-    borderRadius: radius.sm,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    maxWidth: '92%',
+    backgroundColor: brand.ink,
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
   },
   noCoordsText: {
-    color: '#fff',
-    fontSize: 12,
+    color: brand.paper,
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
 });

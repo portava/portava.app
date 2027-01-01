@@ -44,9 +44,9 @@ jest.mock('../../../hooks/useCommunityDiscovery', () => ({
 // NOTE: the card and the sheet expose only their add control.
 jest.mock('../PlaceCard', () => {
   const R = require('react'); const { Pressable, Text } = require('react-native');
-  return { __esModule: true, default: ({ place, onPress, onAddToPlan }: any) => R.createElement(R.Fragment, null,
+  return { __esModule: true, default: ({ place, onPress, onAddToPlan, share, menu }: any) => R.createElement(R.Fragment, null,
     R.createElement(Text, { onPress }, 'card:' + place.name),
-    R.createElement(Pressable, { onPress: onAddToPlan, testID: 'add:' + place.name })) };
+    R.createElement(Pressable, { onPress: onAddToPlan, testID: 'add:' + place.name }), share, menu) };
 });
 // NOTE: the sheet exposes only its add control.
 jest.mock('../PlaceDetailSheet', () => ({

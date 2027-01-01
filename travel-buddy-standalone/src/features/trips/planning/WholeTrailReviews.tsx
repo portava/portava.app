@@ -1,16 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { uuid } from 'expo-modules-core';
 import { z } from 'zod';
-import { Button as ReviewButton } from '../../eventMenu/controls.tsx';
+import { Button as ReviewButton, Input, Stack, Text, ds } from './trailKit.tsx';
 import { ZonedTimeField } from '../shared/ZonedTimeField.tsx';
 import { tripInstantLabel, reviewedTimeSeconds, typedTimeFromSeconds } from '../shared/tripLocalTime.ts';
 import { TrailFarePayments, endsForGood } from './TrailFarePayments.tsx';
 import { CompassTrailPreview } from './CompassTrailPreview.tsx';
 import { TrailPartyProposal } from './TrailPartyProposal.tsx';
 import { TRAIL_PAYMENT_TEXT, trailPaymentNotice } from '../shared/trailPaymentNotice.ts';
-import { ds } from '../../discovery/shared/discoveryStyles.ts';
-import { space } from '../../../theme/tokens.ts';
 import { displayAmount, minorAmount } from '../../eventMenu/api.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi, requestNotSent } from '../../../services/ownedApiRequest.ts';
@@ -82,20 +79,17 @@ function lines(review: Review, zone: string): Line[] {
   const departures = new Map(review.stops.map(stop => [stop.stop, stop.end_name ?? stop.name]));
   return [
     ...review.stops.map(stop => ({ label: stop.booking_service ? stop.name+(stop.end_name ? ' → '+stop.end_name : '')+' · '+stop.booking_service.kind+' · '+stop.booking_service.issuer+' · '+stop.booking_service.occurrence : stop.name, amount: stop.price,
-      timing: localTime(stop.start, zone) + ' – ' + localTime(stop.start + stop.duration, zone) })),
+      timing: localTime(stop.start, zone) + ' to ' + localTime(stop.start + stop.duration, zone) })),
     ...(review.legs ?? []).map(leg => ({
       label: (departures.get(leg.from_stop) ?? 'Origin') + ' → ' + (labels.get(leg.to_stop) ?? 'Return'),
       amount: leg.fare, timing: leg.provider + ' · ' + leg.mode + ' · ' + leg.party + (leg.party === 1 ? ' traveler' : ' travelers') + (leg.capacity === undefined ? '' : ' · capacity ' + leg.capacity) + ' · depart ' +
-        localTime(leg.depart_from, zone) + ' – ' + localTime(leg.depart_until, zone) + ' · quote expires ' + localTime(leg.until, zone),
+        localTime(leg.depart_from, zone) + ' to ' + localTime(leg.depart_until, zone) + ' · quote expires ' + localTime(leg.until, zone),
     })),
   ];
 }
 
-/** On the card itself nothing keeps a line off its edge; the heading stands at `space.lg`, and a button has `space.sm` of its own. */
-const onCard = StyleSheet.create({ text: { paddingHorizontal: space.lg, paddingBottom: space.md }, actions: { paddingHorizontal: space.sm } });
-
-function Button({ title, run, disabled = false }: { title: string; run: () => void; disabled?: boolean }) {
-  return <ReviewButton label={title} onPress={run} disabled={disabled}/>;
+function Button({ title, run, disabled = false, main }: { title: string; run: () => void; disabled?: boolean; main?: boolean }) {
+  return <ReviewButton label={title} onPress={run} disabled={disabled} main={main}/>;
 }
 
 function PrivateFacts({ review, zone, share }: { review: Review; zone: string; share: (facts: object) => void }) {
@@ -165,47 +159,47 @@ function PrivateFacts({ review, zone, share }: { review: Review; zone: string; s
     } catch { setIssue('Review your times, amounts, walking limit and goal before sharing.'); }
   }
   if (!open) return <Button title={prior ? 'Review my private constraints' : 'Share my planning constraints'} run={() => setOpen(true)}/>;
-  return <View>
+  return <Stack>
     <Text style={ds.title}>Private planning constraints</Text>
     <Text style={ds.detail}>{prior ? 'Your recorded route, commitments, goals and accessibility requirements are included.' :
       'The group starting place applies unless you choose your own measured walk as your starting point. Enter your availability and preparation time.'}</Text>
-    <Text style={ds.detail}>Plan window {localTime(review.ready, zone)} – {localTime(review.deadline, zone)}. Route modes {modes.join(', ')}.</Text>
+    <Text style={ds.detail}>Plan window {localTime(review.ready, zone)} to {localTime(review.deadline, zone)}. Route modes {modes.join(', ')}.</Text>
     {review.session_budget === null && <>
       <ZonedTimeField label="My earliest start" zone={zone} value={readyTime} onChange={setReadyTime} testID="trail-personal-start"/>
       <ZonedTimeField label="My firm return" zone={zone} value={returnTime} onChange={setReturnTime} testID="trail-personal-return"/>
     </>}
-    <Text>Preparation at the return point (seconds)</Text><TextInput accessibilityLabel="Return preparation in seconds" style={ds.input} value={prep} onChangeText={setPrep} keyboardType="number-pad"/>
+    <Text style={ds.label}>Preparation at the return point (seconds)</Text><Input accessibilityLabel="Return preparation in seconds" value={prep} onChangeText={setPrep} keyboardType="number-pad"/>
     {typeof prior?.ready_at === 'number' && typeof prior.deadline === 'number' &&
-      <Text style={ds.detail}>Your personal window {localTime(prior.ready_at, zone)} – {localTime(prior.deadline, zone)}.</Text>}
+      <Text style={ds.detail}>Your personal window {localTime(prior.ready_at, zone)} to {localTime(prior.deadline, zone)}.</Text>}
     {Array.isArray(prior?.requirements) && prior.requirements.length > 0 &&
       <Text style={ds.detail}>Your accessibility requirements · {prior.requirements.filter(x => typeof x === 'string').join(', ')}</Text>}
     {prior?.goals && typeof prior.goals === 'object' ?
       <Text style={ds.detail}>Your recorded goals · {Object.keys(prior.goals).join(', ')}</Text> : null}
     {review.session_budget !== null && <Text style={ds.detail}>Reviewed spendable amount {review.currency} {money(review.session_budget)}</Text>}
-    <Text>Additional reserves by day ({review.currency}). Enter one date and amount per line. These amounts stay protected until you revise them.</Text>
-    <TextInput accessibilityLabel="Additional reserves by day" placeholder="2027-01-15 12.50" multiline style={ds.input} value={days} onChangeText={setDays}/>
-    <Text>Additional currency limits</Text>
-    <TextInput accessibilityLabel="Additional currency limits" placeholder="EUR 50 10 (currency, budget, reserve)" multiline style={ds.input} value={extraLimits} onChangeText={setExtraLimits}/>
-    <Text>Budget including reserve ({review.currency})</Text><TextInput accessibilityLabel="Budget including reserve" style={ds.input} value={budget} onChangeText={setBudget} keyboardType="decimal-pad"/>
-    <Text>Protected reserve ({review.currency})</Text><TextInput accessibilityLabel="Protected reserve" style={ds.input} value={reserve} onChangeText={setReserve} keyboardType="decimal-pad"/>
-    <Text>Walking limit in meters</Text><TextInput accessibilityLabel="Walking limit in meters" style={ds.input} value={walk} onChangeText={setWalk} keyboardType="number-pad"/>
-    {!prior && <><Text>Personal goal</Text><TextInput accessibilityLabel="Personal goal" style={ds.input} value={goal} maxLength={128} onChangeText={setGoal}/></>}
-    {review.private_walk_options?.map(w=><View key={w.key}>
+    <Text style={ds.label}>Additional reserves by day ({review.currency}). Enter one date and amount per line. These amounts stay protected until you revise them.</Text>
+    <Input accessibilityLabel="Additional reserves by day" placeholder="2027-01-15 12.50" multiline value={days} onChangeText={setDays}/>
+    <Text style={ds.label}>Additional currency limits</Text>
+    <Input accessibilityLabel="Additional currency limits" placeholder="EUR 50 10 (currency, budget, reserve)" multiline value={extraLimits} onChangeText={setExtraLimits}/>
+    <Text style={ds.label}>Budget including reserve ({review.currency})</Text><Input accessibilityLabel="Budget including reserve" value={budget} onChangeText={setBudget} keyboardType="decimal-pad"/>
+    <Text style={ds.label}>Protected reserve ({review.currency})</Text><Input accessibilityLabel="Protected reserve" value={reserve} onChangeText={setReserve} keyboardType="decimal-pad"/>
+    <Text style={ds.label}>Walking limit in meters</Text><Input accessibilityLabel="Walking limit in meters" value={walk} onChangeText={setWalk} keyboardType="number-pad"/>
+    {!prior && <><Text style={ds.label}>Personal goal</Text><Input accessibilityLabel="Personal goal" value={goal} maxLength={128} onChangeText={setGoal}/></>}
+    {review.private_walk_options?.map(w=><Stack key={w.key}>
       <ReviewButton label={(w.fare?'Use my '+w.mode+' for '+w.currency+' '+money(w.fare)+' from ':'Use my measured walk from ')+w.from_name+' to '+w.to_name+' ('+Math.ceil(w.seconds/60)+' min)'} selected={walks.includes(w.key)} onPress={()=>{
         if(walks.includes(w.key) && originWalk===w.key)setOriginWalk(null);
         setWalks(old=>old.includes(w.key)?old.filter(k=>k!==w.key):[...old,w.key]);
       }}/>
       {walks.includes(w.key) && <ReviewButton label={'Start my day at '+w.from_name+' using the '+(w.mode??'walk')+' to '+w.to_name} selected={originWalk===w.key}
         onPress={()=>setOriginWalk(old=>old===w.key?null:w.key)}/>}
-    </View>)}
+    </Stack>)}
     {walks.some(k=>!review.private_walk_options?.some(w=>w.key===k)) && <Button title="Remove unavailable route quotes" run={()=>setWalks(walks.filter(k=>review.private_walk_options?.some(w=>w.key===k)))}/>}
     <ReviewButton label="My calendar covers the plan window" selected={calendar} onPress={() => setCalendar(x => !x)}/>
     <ReviewButton label="My repeating commitments are covered" selected={recurrence} onPress={() => setRecurrence(x => !x)}/>
     <ReviewButton label="These route and personal constraints apply to me" selected={confirmed} onPress={() => setConfirmed(x => !x)}/>
-    {!!issue && <Text accessibilityLiveRegion="polite">{issue}</Text>}
-    <Button title="Share reviewed constraints" disabled={!confirmed} run={send}/>
+    {!!issue && <Text style={ds.notice} accessibilityLiveRegion="polite">{issue}</Text>}
+    <Button main title="Share reviewed constraints" disabled={!confirmed} run={send}/>
     <Button title="Close private constraints" run={() => setOpen(false)}/>
-  </View>;
+  </Stack>;
 }
 
 function SplitEditor({ review, publish, zone }: { review: Review; zone:string; publish: (shares: Record<string, number>[]) => void }) {
@@ -240,17 +234,17 @@ function SplitEditor({ review, publish, zone }: { review: Review; zone:string; p
       publish(amounts);
     } catch { setIssue('Enter valid amounts that add up to the quote on every line.'); }
   }
-  return <View>{rows.map((line, i) => <View key={i}>
+  return <Stack>{rows.map((line, i) => <Stack key={i}>
     <Text style={ds.title}>{line.label} · {review.currency} {displayAmount(line.amount, review.currency)}</Text>
-    {payers.map(p => <View key={p.id}><Text style={ds.detail}>{label(p)}</Text>
-      <TextInput style={ds.input} accessibilityLabel={line.label + ' share for ' + label(p)} value={values[i]?.[p.id] ?? ''}
+    {payers.map(p => <Stack key={p.id}><Text style={ds.label}>{label(p)}</Text>
+      <Input accessibilityLabel={line.label + ' share for ' + label(p)} value={values[i]?.[p.id] ?? ''}
         keyboardType="decimal-pad" onChangeText={s => setValues(old => old.map((row, j) => j === i ? { ...row, [p.id]: s } : row))}/>
-    </View>)}
+    </Stack>)}
     {!!payers.length && <Button title={'Split ' + line.label + ' equally'} run={() => equal(i)}/>}
-  </View>)}
-    {issue ? <Text accessibilityLiveRegion="polite">{issue}</Text> : null}
-    <Button title="Publish proposed split" run={save}/>
-  </View>;
+  </Stack>)}
+    {issue ? <Text style={ds.notice} accessibilityLiveRegion="polite">{issue}</Text> : null}
+    <Button main title="Publish proposed split" run={save}/>
+  </Stack>;
 }
 
 export function WholeTrailReviews({ tripId, zone }: { tripId: string; zone?: string | null }) {
@@ -281,24 +275,24 @@ function PersonalRoutines({url,version,save}:{url:string;version:string;save:(en
     return () => owner.invalidate();
   }, [open, url, version, attempt]);
 
-  return <View>
+  return <Stack>
     <Button title="Review my recurring commitments" run={() => { setRules(null); setOpen(!open); }}/>
     {open && (rules === null ? (
       <Text accessibilityLiveRegion="polite">Checking recurring commitments…</Text>
     ) : rules === 'failed' ? (
-      <View>
+      <Stack>
         <Text accessibilityRole="alert">Recurring commitments could not be read.</Text>
         <Button title="Retry recurring commitments" run={() => { setRules(null); setAttempt(value => value + 1); }}/>
-      </View>
+      </Stack>
     ) : rules.length === 0 ? (
       <Text accessibilityLiveRegion="polite">No trip routines in this period.</Text>
-    ) : rules.map(r => <View key={r.rule}>
+    ) : rules.map(r => <Stack key={r.rule}>
       <Text>{r.label} · {r.local_time} · {r.timezone}</Text>
       {[true, false].map(attending => <ReviewButton key={String(attending)} selected={r.attending === attending}
         label={attending ? 'I attend' : 'I do not attend'}
         onPress={() => void save('/routines', {version, rule:r.rule, revision:r.revision, attending})}/>)}
-    </View>))}
-  </View>;
+    </Stack>))}
+  </Stack>;
 }
 
 function personalRoutes(review:Review) {
@@ -362,7 +356,7 @@ function TripAlternatives({base, options, choose, zone}:{base:string;zone:string
       if(owner.isCurrent()){setPair(reviews);setMessage('');}
     } catch {if(owner.isCurrent()) setMessage('Both alternatives need a current, visible quote.');}
   }
-  return <View>
+  return <Stack>
     <Text style={ds.title}>Compare trip alternatives</Text>
     {options.map((o,i)=><Button key={o.request} title={(first?'Compare with ':'Compare ')+(o.title||'Trail '+(i+1))}
       disabled={first===o.request} run={()=>{if(first) void compare(o.request);else setFirst(o.request);}}/>)}
@@ -371,8 +365,8 @@ function TripAlternatives({base, options, choose, zone}:{base:string;zone:string
     {pair[0] && pair[1] && changedPeople(pair[0],pair[1]).map(line=><Text key={line}>{line}</Text>)}
     {pair.map(review=>{
       const names=new Map(review.members?.map(m=>[m.id,m.name??m.id]));
-      return <View key={review.request}>
-        <Text style={ds.title}>{options.find(o=>o.request===review.request)?.title || 'Alternative'}</Text>
+      return <Stack key={review.request} style={ds.item}>
+        <Text style={ds.strong}>{options.find(o=>o.request===review.request)?.title || 'Alternative'}</Text>
         <Text>Return by {localTime(review.deadline, zone)}</Text>
         {review.attending && <Text>Your firm return {localTime(personalReturn(review),zone)}</Text>}
         {personalRoutes(review).map(({key,start,route})=><Text key={key}>
@@ -391,10 +385,10 @@ function TripAlternatives({base, options, choose, zone}:{base:string;zone:string
           <Text>Your remaining budget for this choice is unavailable.</Text>}
         {review.additional_fare_budgets?.map(b=><Text key={b.currency}>Your remaining budget with this choice {b.currency} {displayAmount(b.remaining_minor,b.currency)}</Text>)}
         {review.allocation_editor?.allocations && review.allocation_editor.payers?.map(p=><Text key={p.id}>{p.name??p.id} · {review.currency} {displayAmount(review.allocation_editor!.allocations?.reduce((sum,row)=>sum+(row[p.id]??0),0)??0,review.currency)}</Text>)}
-        <Button title="Open this review for approval" run={()=>choose(review.request)}/>
-      </View>;
+        <Button main title="Open this review for approval" run={()=>choose(review.request)}/>
+      </Stack>;
     })}
-  </View>;
+  </Stack>;
 }
 
 function Session({ tripId, zone }: { tripId: string; zone: string }) {
@@ -514,33 +508,33 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
     const party = (i < review.stops.length ? review.stop_attendees?.[i] : review.leg_passengers?.[i - review.stops.length]) ?? review.attendees;
     return party?.map(id => labels.get(id) ?? 'a traveler').join(', ') ?? '';
   }
-  if (proposing) return <View style={ds.card}><TrailPartyProposal base={base} done={previous => {
+  if (proposing) return <Stack style={ds.card}><TrailPartyProposal base={base} done={previous => {
     // A replacement has a payment of its own. The old one stays in the history until it has an outcome.
     setReplaced(previous ? TRAIL_PAYMENT_TEXT[previous] : '');
     setProposing(false); setRefresh(x => x + 1);
-  }}/></View>;
-  return <View style={ds.card}>
+  }}/></Stack>;
+  return <Stack style={ds.card}>
     <Text style={ds.heading}>Whole-Trail reviews</Text>
-    {selected && outcome ? <Text style={[ds.detail, onCard.text]} accessibilityLiveRegion="polite">{outcome}</Text> : null}
+    {selected && outcome ? <Text style={ds.detail} accessibilityLiveRegion="polite">{outcome}</Text> : null}
     {message ? <><Text style={ds.notice}>{message}</Text><Button title="Reload reviews" run={() => setRefresh(x => x + 1)}/></> : null}
-    {!selected && replaced ? <Text style={[ds.detail, onCard.text]} accessibilityLiveRegion="polite">You replaced the earlier review. {replaced}</Text> : null}
-    {!selected && <View style={onCard.actions}><TrailFarePayments base={base}/>
-    <Button title="Start or revise a Trail review" run={() => setProposing(true)}/></View>}
-    {!loading && !selected && !requests.length && !message && <Text style={[ds.detail, onCard.text]}>No current reviews for you on this trip.</Text>}
-    {!selected && requests.length > 0 && <View style={onCard.actions}>{requests.length>1 && <TripAlternatives base={base} zone={zone} options={requests} choose={select}/>}
-    {requests.map((r,i) => <Button key={r.request} title={'Review ' + (r.title || 'Trail ' + (i + 1))} run={() => { setOutcome(''); select(r.request); }}/>)}</View>}
-    {selected && loading && <Text style={[ds.detail, onCard.text]} accessibilityLiveRegion="polite">Reading current review…</Text>}
-    {review && <View style={{ padding: 12 }}>
+    {!selected && replaced ? <Text style={ds.detail} accessibilityLiveRegion="polite">You replaced the earlier review. {replaced}</Text> : null}
+    {!selected && <Stack><TrailFarePayments base={base}/>
+    <Button title="Start or revise a Trail review" run={() => setProposing(true)}/></Stack>}
+    {!loading && !selected && !requests.length && !message && <Text style={ds.detail}>No current reviews for you on this trip.</Text>}
+    {!selected && requests.length > 0 && <Stack>{requests.length>1 && <TripAlternatives base={base} zone={zone} options={requests} choose={select}/>}
+    {requests.map((r,i) => <Button key={r.request} title={'Review ' + (r.title || 'Trail ' + (i + 1))} run={() => { setOutcome(''); select(r.request); }}/>)}</Stack>}
+    {selected && loading && <Text style={ds.detail} accessibilityLiveRegion="polite">Reading current review…</Text>}
+    {review && <Stack>
       <Text style={ds.title}>Return by {localTime(review.deadline, zone)}</Text>
-      {lines(review, zone).map((line, i) => <View key={i}>
-        <Text style={ds.body}>{line.label}</Text><Text style={ds.detail}>{line.timing}</Text>
+      {lines(review, zone).map((line, i) => <Stack key={i} style={ds.item}>
+        <Text style={ds.strong}>{line.label}</Text><Text style={ds.detail}>{line.timing}</Text>
         {!!partyAt(i) && <Text style={ds.detail}>{i < review.stops.length ? 'Attending' : 'Passengers'} · {partyAt(i)}</Text>}
         <Text style={ds.detail}>Quoted {review.currency} {displayAmount(line.amount, review.currency)}
           {review.version ? ' · Your proposed share ' + displayAmount(review.my_shares[i] ?? 0, review.currency) : ''}</Text>
         {review.previous_my_shares?.[i] != null && review.previous_my_shares[i] !== review.my_shares[i] &&
           <Text style={ds.detail}>Your share changed from {review.currency} {displayAmount(review.previous_my_shares[i]!, review.currency)} to {displayAmount(review.my_shares[i] ?? 0, review.currency)}.</Text>}
-      </View>)}
-      {review.version && <Text style={ds.body}>Your proposed total {review.currency} {displayAmount(review.my_amount, review.currency)}</Text>}
+      </Stack>)}
+      {review.version && <Text style={ds.title}>Your proposed total {review.currency} {displayAmount(review.my_amount, review.currency)}</Text>}
       {!review.quote && <Text style={ds.detail}>Waiting for route fares.</Text>}
       {review.allocation_editor?.payers?.map(p => {
         const total = review.allocation_editor?.allocations?.reduce((sum,row) => sum+(row[p.id] ?? 0),0);
@@ -565,22 +559,22 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
       {!!review.version && review.attending && <>
         <Text style={ds.detail}>{review.attendance_approved ? 'Attendance approved' : review.attendance_decision === 'decline_attendance' ? 'Attendance declined' :
           review.attendance_decision === 'withdraw_attendance' ? 'Attendance approval withdrawn' : 'Attendance awaiting approval'}</Text>
-        {canApprove && review.reapprove_attendance && review.attendance_approved && <Button title="Approve replacement attendance" run={() => decide('approve_attendance')}/>}
+        {canApprove && review.reapprove_attendance && review.attendance_approved && <Button main title="Approve replacement attendance" run={() => decide('approve_attendance')}/>}
         {review.attendance_approved ? <Button title="Withdraw attendance approval" run={() => decide('withdraw_attendance')}/> :
-          <><Button title="Approve my attendance" disabled={!canApprove} run={() => decide('approve_attendance')}/>
+          <><Button main title="Approve my attendance" disabled={!canApprove} run={() => decide('approve_attendance')}/>
             <Button title="Decline attendance" run={() => decide('decline_attendance')}/></>}
       </>}
       {!!review.version && review.paying && <>
         <Text style={ds.detail}>{review.payment_approved ? 'Proposed share approved' : review.payment_decision === 'decline_payment' ? 'Proposed share declined' :
           review.payment_decision === 'withdraw_payment' ? 'Share approval withdrawn' : 'Proposed share awaiting approval'}</Text>
-        {review.payment_approved && canApprove && review.my_amount > 0 && <Button title="Reserve funds for the whole party" run={() => void post('/funding', {version:review.version,quote:review.quote,generation:review.generation,currency:review.currency})}/>}
+        {review.payment_approved && canApprove && review.my_amount > 0 && <Button main title="Reserve funds for the whole party" run={() => void post('/funding', {version:review.version,quote:review.quote,generation:review.generation,currency:review.currency})}/>}
         {(review.payment_ended || !!review.ended_fares?.length || !!review.share_ended_fares?.length) && <Text style={ds.notice}>{review.payment_ended ? PAYMENT_ENDED
           : endedFares(review.ended_fares ?? [], review.share_ended_fares ?? [], !!review.share_ended)}</Text>}
         {!!waitingFares(review.share_waiting_fares ?? [], review.earlier_pending_fares ?? [], review.earlier_taken_fares ?? []) && <Text style={ds.notice}>{
           waitingFares(review.share_waiting_fares ?? [], review.earlier_pending_fares ?? [], review.earlier_taken_fares ?? [])}</Text>}
-        {canApprove && !review.payment_ended && !review.share_ended && review.reapprove_payment && review.payment_approved && <Button title="Approve my replacement share" run={() => decide('approve_payment')}/>}
+        {canApprove && !review.payment_ended && !review.share_ended && review.reapprove_payment && review.payment_approved && <Button main title="Approve my replacement share" run={() => decide('approve_payment')}/>}
         {review.payment_approved ? <Button title="Withdraw share approval" run={() => decide('withdraw_payment')}/> :
-          <>{!review.payment_ended && !review.share_ended && <Button title="Approve my proposed share" disabled={!canApprove} run={() => decide('approve_payment')}/>}
+          <>{!review.payment_ended && !review.share_ended && <Button main title="Approve my proposed share" disabled={!canApprove} run={() => decide('approve_payment')}/>}
             <Button title="Decline proposed share" run={() => decide('decline_payment')}/></>}
       </>}
       {!missingConnection && review.paying && review.version && review.quote && review.revision != null && review.generation != null &&
@@ -593,7 +587,7 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
         key={review.version+'/'+review.generation+'/'+review.revision} names={new Map(review.stops.map(s=>[s.stop,s.name]))}
         head={{tripId,request:review.request,version:review.version,quote:review.quote,generation:review.generation,revision:review.revision}}/>}
       <Text style={ds.detail}>Withdrawing approval pauses this proposal. Existing bookings and payments keep their own receipts.</Text>
-    </View>}
+    </Stack>}
     {selected && <Button title="Back to Trail reviews" run={() => select(null)}/>}
-  </View>;
+  </Stack>;
 }

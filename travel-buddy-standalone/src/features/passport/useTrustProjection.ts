@@ -284,7 +284,7 @@ const CONFIDENCE_META: Record<TrustConfidence, { label: string; copy: string }> 
   },
   medium: {
     label: 'Growing confidence',
-    copy: 'Backed by a growing history — it strengthens as you travel and contribute.',
+    copy: 'Backed by a growing history. It strengthens as you travel and contribute.',
   },
   low: {
     label: 'Early days',
@@ -300,7 +300,7 @@ const CONFIDENCE_META: Record<TrustConfidence, { label: string; copy: string }> 
  */
 const CONFIDENCE_UNMEASURED = {
   label: 'Not yet measured',
-  copy: 'Not yet measured — confidence appears once there is recorded history to measure.',
+  copy: 'Not yet measured. Confidence appears once there is recorded history to measure.',
 };
 const CONFIDENCE_UNAVAILABLE = {
   label: 'Not available',
@@ -354,7 +354,7 @@ export const BASIS_NOTE: Record<DomainTrustBasis, string | null> = {
    * second-client-vocabulary defect as the band table this file's header
    * describes, in the same place, one mechanism change later.
    */
-  substituted: 'Not yet measured — there’s no recorded history in this area yet.',
+  substituted: 'Not yet measured. There’s no recorded history in this area yet.',
   not_applicable: null,
   unavailable: 'Trust records are unavailable right now.',
   client_derived: null,

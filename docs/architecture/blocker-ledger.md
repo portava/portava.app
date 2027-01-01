@@ -774,7 +774,7 @@ on the answer, and no code change improves the situation before it.
 > | row | outcome | why |
 > |---|---|---|
 > | `census-wall.md` W166 | **W → C** | the colour half was the whole remainder; the structural half is enforced by a test that binds on token NAMES, not hexes, so it held either way. `census-wall.md` §10.1 |
-> | `census-passport.md` P129 | **W → C** | a pure colour-to-role clause; seal red `#D32F2F` is ratified and is what ships. `census-passport.md` §15.1 |
+> | `census-passport.md` P129 | **W → C** | a pure colour-to-role clause; seal red `#D32F2F` is ratified and is what ships. `census-passport.md` §15.1. Since 2026-12-31 the accent is vermilion (owner, `docs/architecture/brand-palette-decision.md` §7) |
 > | `census-passport.md` P132 | **W → C** | and the row's own evidence was FALSE — teal-ink already carried availability and social context; the ruling's contribution was ratifying that a Passport screen may draw from the shared palette. `census-passport.md` §15.4 |
 > | `census-passport.md` P128 | **stays W** | half-closed. Surfaces ratified; *"dark-mode first"* is a THEME criterion the ruling reserves in terms, and the Passport has no dark mode at all. Now `PASSPORT_DARK_MODE_FIRST`, below |
 > | `census-passport.md` P13 | **stays W** | a composition, not a colour — the ruling's own worked counter-example. *"The mockup approves the palette only — not a new layout"* |
@@ -888,7 +888,7 @@ them.
   `src/features/passport/` returns **0**. `PP` is a single frozen object with one
   value per role and no dark counterpart, read directly by 60+ call sites with no
   theme provider between them. The client's only two scheme readers are
-  `travel-buddy-standalone/src/features/telegraph/theme/telegraphTheme.ts:117#const scheme = useColorScheme();`
+  `travel-buddy-standalone/src/features/telegraph/theme/telegraphTheme.ts:147#const scheme = useColorScheme();`
   and the tab bar, neither of which is a Passport surface. **The Passport does not
   have a light-first dark mode. It has one theme.**
 

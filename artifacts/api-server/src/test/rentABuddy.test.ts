@@ -24,7 +24,7 @@ import rentABuddyRouter, { POLICY_TEXT, toPublicBuddyReview, applyReleasedBuddyR
 import { toLedgerEntryView } from "../routes/rentABuddyMarketplace.js";
 import { specAliasRewrite } from "../lib/specAliasRewrite.js";
 import { runBuddyRequestSweep } from "../lib/rentBuddyRequestSweeper.js";
-import { withAnswerOwner } from "./helpers/answerOwnerFake.js";
+import { withAnswerOwner } from "./helpers/answerOwnerFake.js"; import { _setEstimateCommissionRulesForTest } from "../lib/rentBuddyFeeSchedule.js"; import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
 
 // ── Test server ───────────────────────────────────────────────────────────────
 
@@ -988,14 +988,14 @@ describe("search proximity", () => {
 
   it("uses the buddy's meetup-base pin instead of the city centre when set", async () => {
     setupState();
-    // Second Tokyo buddy pinned in Shibuya (~ the queried origin), while the
-    // default buddy falls back to Tokyo's city-centre seed coordinates.
+    // Second Tokyo buddy pinned in Shibuya, the queried origin (on the grid of about 100 m: a distance is never measured from
+    // a more exact point, see buddyMapRead.test.ts); the default buddy falls back to Tokyo's city-centre seed coordinates.
     buddyProfiles()["buddy-prof-pinned"] = {
       ...buddyProfiles()[BUDDY_PROF],
       id: "buddy-prof-pinned", user_id: "buddy-user-pinned",
-      meetup_base_lat: 35.6595, meetup_base_lng: 139.7005,
+      meetup_base_lat: 35.66, meetup_base_lng: 139.701,
     };
-    const r = await req("POST", "/api/rent-a-buddy/search", { city: "Tokyo", lat: 35.6595, lng: 139.7005 });
+    const r = await req("POST", "/api/rent-a-buddy/search", { city: "Tokyo", lat: 35.66, lng: 139.701 });
     assert.equal(r.status, 200);
     const pinned = r.body.buddies.find((b: any) => b.id === "buddy-prof-pinned");
     const unpinned = r.body.buddies.find((b: any) => b.id === BUDDY_PROF);
@@ -6267,5 +6267,107 @@ describe("the approach answer says how many seconds of the grant are left", () =
     for (const data of [{ state: "off" }, { state: "new_device", grant: id }]) assert.deepEqual((await read(data)).body, data);
     const refused = await read(null, { code: "P0001", message: "registered_device_required" });
     assert.deepEqual([refused.status, refused.body], [409, { error: "registered_device_required" }]);
+  });
+});
+
+// ── What a Buddy keeps, on the requests they answer ───────────────────────────
+//
+// The page used to show 90 % of the price, whatever the fee was. The server now
+// sends the estimate, worked out as the ledger entry of the booking is written,
+// or null when it cannot be.
+
+describe("the estimate on a Buddy's requests", () => {
+  const FLAT = { buddy_level: "new", platform_fee_basis_points: 1000, traveler_service_fee_usd: 0, traveler_service_fee_pct: 0 };
+  const rate = (bps: number) => _setEstimateCommissionRulesForTest([{ product: "rent_a_buddy_service", market: "*", bps, version: `test-${bps}`, source: "this test" }]);
+  const waiting = (id: string, over: Record<string, unknown> = {}) => ({
+    id, buddy_id: BUDDY_PROF, traveler_id: USER_ID, booking_date: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10),
+    duration_h: 2, group_size: 1, city: "Tokyo", category: "city", status: "requested", payment_mode: "full_in_app",
+    expires_at: new Date(Date.now() + 7_200_000).toISOString(), total_usd: 50, deposit_usd: 50, cash_balance_usd: 0, route_plan: [],
+    created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...over,
+  });
+  /** Each request's estimate by its id, and how often the fee was looked up. */
+  async function estimates(rows: any[], extra: Record<string, unknown> = { feeRules: { new: FLAT } }) {
+    setupState({ bookings: Object.fromEntries(rows.map((b) => [b.id, b])), ...extra } as any);
+    let lookups = 0;
+    const client = makeClient(USER_ID) as any, broken = (extra as any).feeRead;
+    const counted = Object.create(client);
+    counted.from = (t: string) => {
+      if (t !== "rent_buddy_fee_rules") return client.from(t);
+      lookups += 1;
+      return broken ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: broken }) }) }) } : client.from(t);
+    };
+    _setTestClient(counted as any, true); _setTestServiceClient(counted as any);
+    const r = await req("GET", "/api/rent-a-buddy/dashboard/requests", undefined, BUDDY_TOKEN);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.requests.length, rows.length, "a request is never left out because its estimate is not known");
+    for (const x of r.body.requests) assert.ok("earningsEstimateUsd" in x, "said, even when it is not known");
+    return { by: Object.fromEntries(r.body.requests.map((x: any) => [x.id, x.earningsEstimateUsd])), lookups, requests: r.body.requests };
+  }
+  after(() => _setEstimateCommissionRulesForTest(null));
+
+  it("is the price less the fee of the schedule, in whole cents, with one lookup for all of them", async () => {
+    const got = await estimates([waiting("even"), waiting("odd", { total_usd: "33.33" }), waiting("cents", { total_usd: 0.7 })]);
+    assert.deepEqual(got.by, { even: 45, odd: 30, cents: 0.63 }); // 3.333 of a fee is 3.33: the fraction is the Buddy's
+    assert.equal(got.lookups, 1);
+    assert.equal(got.requests.find((x: any) => x.id === "odd").totalUsd, 33.33, "and the price of the booking is as before");
+  });
+
+  it("follows the fee when it is another one, and is the very number that the ledger entry gets", async () => {
+    try {
+      for (const bps of [0, 1000, 1500, 2250]) {
+        rate(bps);
+        for (const total of [50, 33.33, 0.7, 119.99, "80.05"]) {
+          const booking = waiting("b", { total_usd: total });
+          const rule = { ...FLAT, platform_fee_basis_points: bps };
+          const { by } = await estimates([booking], { feeRules: { new: rule } });
+          let written: any = null;
+          const q: any = { select: () => q, eq: () => q, limit: () => q, maybeSingle: async () => ({ data: q.t === "rent_buddy_profiles" ? { user_id: BUDDY_USER, buddy_level: "new" } : q.t === "rent_buddy_fee_rules" ? rule : null, error: null }), upsert: (row: any) => { if (q.t === "rent_buddy_earnings_ledger") written = row; return q; }, then: (yes: any) => Promise.resolve({ data: [], error: null }).then(yes) };
+          const done = await createEarningsLedgerEntry({ from: (t: string) => { q.t = t; return q; } }, booking, BUDDY_PROF);
+          assert.equal(done.status, "written", JSON.stringify(done));
+          assert.equal(by.b, written.buddy_net_estimated_amount, `${total} at ${bps} basis points`);
+        }
+      }
+    } finally { _setEstimateCommissionRulesForTest(null); }
+  });
+
+  it("is null, never 0 and never a usual rate, in every state in which the fee is not known", async () => {
+    const one = [waiting("b")];
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ["no row for the Buddy's level", { feeRules: { trusted: { ...FLAT, buddy_level: "trusted" } } }],
+      ["the schedule cannot be read", { feeRead: { message: "connection lost" } }],
+      ["a database without the column", { feeRead: { code: "42703", message: "column rent_buddy_fee_rules.platform_fee_basis_points does not exist" } }],
+      ["a row without a usable rate", { feeRules: { new: { ...FLAT, platform_fee_basis_points: null } } }],
+      ["a rate that the checkout does not charge", { feeRules: { new: { ...FLAT, platform_fee_basis_points: 2200 } } }],
+    ];
+    for (const [name, extra] of cases) assert.deepEqual((await estimates(one, extra)).by, { b: null }, name);
+  });
+
+  it("is null for the one booking whose own terms cannot be priced, beside others that can", async () => {
+    const { by, lookups } = await estimates([
+      waiting("fine"), waiting("no price", { total_usd: null }), waiting("not a number", { total_usd: "n/a" }), waiting("nothing", { total_usd: 0 }),
+      waiting("booked at this rate", { booking_rate_terms: { version: "owner-launch/v1", buddyCommissionBps: 1000 } }),
+      waiting("booked at another rate", { booking_rate_terms: { version: "x", buddyCommissionBps: 1500 } }),
+    ]);
+    assert.deepEqual(by, { fine: 45, "no price": null, "not a number": null, nothing: null, "booked at this rate": 45, "booked at another rate": null });
+    assert.equal(lookups, 1);
+  });
+
+  it("asks for no fee when nobody is waiting", async () => {
+    assert.equal((await estimates([])).lookups, 0);
+  });
+
+  it("is not in anything that a traveller is sent", async () => {
+    setupState({ bookings: { b: waiting("b", { total_usd: 777.77 }) }, feeRules: { new: FLAT } } as any); // a share of 700: a number that nothing else has
+    assert.equal((await req("GET", "/api/rent-a-buddy/dashboard/requests", undefined, BUDDY_TOKEN)).body.requests[0].earningsEstimateUsd, 700);
+    // Every GET route of the router, asked by the traveller of this booking: a new route is asked too.
+    const paths = [...new Set<string>((rentABuddyRouter as any).stack.filter((l: any) => l.route?.methods?.get).flatMap((l: any) => [l.route.path].flat()))];
+    const answered: string[] = [];
+    for (const path of paths) {
+      const r = await req("GET", "/api" + path.replace(":bookingId", "b").replace(":buddyId", BUDDY_PROF).replace(/:[A-Za-z]+/g, "x"));
+      assert.ok(!/earningsEstimate|\b700\b/.test(JSON.stringify(r.body)), path);
+      if (r.status === 200) answered.push(path);
+    }
+    // These carry the booking to the traveller, so an error in place of an answer would prove nothing.
+    for (const path of ["/rent-a-buddy/bookings", "/rent-a-buddy/bookings/:bookingId"]) assert.ok(answered.includes(path), `${path} answered no 200; answered: ${answered}`);
   });
 });

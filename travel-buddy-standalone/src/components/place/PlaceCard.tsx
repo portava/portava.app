@@ -1,35 +1,29 @@
 /**
- * PlaceCard — full canonical place card for the /place/[id] detail screen.
+ * PlaceCard — what is known of a canonical place, under its photograph on the /place/[id] detail screen.
  *
  * Renders:
- *   - Header image via DisplayMediaImage (category artwork / MediaFallback — never blank)
- *   - Name, neighborhood, address (tappable → opens map)
+ *   - Open or closed, price, provider rating and traveler score in large print
+ *     (the two ratings stay TWO separate labeled numbers, never merged into one)
  *   - Status badge when status !== 'active'
- *   - Price level chip
- *   - Open/closed badge + today's hours
- *   - Phone row (tappable tel: link, or "Phone not available")
- *   - Website row (tappable)
+ *   - Description
+ *   - Today's hours, address (tappable → opens map), phone (tappable tel: link), website
  *   - Booking URL button (when present)
- *   - Gallery images horizontal scroll (from galleryImages)
+ *   - Gallery images (from galleryImages)
  *   - Amenities list
- *   - Provider rating and Portava traveler score as TWO separate labeled rows
- *     when both are present — never merged into one number
  *   - Attribution footer: one Text per entry in attribution[]
  *
- * When place is null, renders nothing.
+ * The photograph and the name are the page's own (PhotoPage). When place is null, renders nothing.
  */
 import React from 'react';
-import { View, Text, ScrollView, Pressable, StyleSheet, Linking } from 'react-native';
-import { MapPin, Star, Phone, Globe, Clock, ExternalLink } from 'lucide-react-native';
-import { DisplayMediaImage, MediaFallback } from '../ui/DisplayMediaImage.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { View, Text, Pressable, StyleSheet, Linking } from 'react-native';
+import { Check, MapPin, Phone, Globe, Clock, ExternalLink } from 'lucide-react-native';
+import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx';
+import { brand, voice } from '../../theme/brand.ts';
 import { PlaceStatusBadge } from './PlaceStatusBadge.tsx';
+import { DetailRow, Facts, Section, Words, type Fact } from './PhotoPage.tsx';
+import { Mosaic } from './Mosaic.tsx';
 import type { CanonicalPlace, NormalizedOpeningHours, PriceLevel } from '../../types/canonicalPlace.ts';
-import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
-import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
-import type { HeaderCandidate } from '../../lib/visuals/resolveHeaderImage.ts';
-import { fallbackUriFor } from '../../lib/visuals/fallbackAssets.ts';
-import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx'; import { listedHoursText } from '../../features/discovery/listedHours.ts'; import { openablePlaceWebsite } from '../../lib/placeWebsite.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
+import { listedHoursText } from '../../features/discovery/listedHours.ts'; import { openablePlaceWebsite } from '../../lib/placeWebsite.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // ── Price level labels ────────────────────────────────────────────────────────
 
@@ -55,12 +49,12 @@ function formatTodayHoursLabel(hours: NormalizedOpeningHours): string {
   const today = new Date().getDay();
   const entry = hours.find((h) => h.dayOfWeek === today);
   if (!entry) return 'Hours not available';
-  return listedHoursText(`${DAY_NAMES[today]} ${entry.open} – ${entry.close}`); // lead ruling D-67: stored hours are a listing, never a live check
+  return listedHoursText(`${DAY_NAMES[today]} ${entry.open} to ${entry.close}`); // lead ruling D-67: stored hours are a listing, never a live check
 }
 
 // ── Open map helper ───────────────────────────────────────────────────────────
 
-function openInMap(place: CanonicalPlace) {
+export function openInMap(place: CanonicalPlace) {
   if (place.coordinates.lat != null && place.coordinates.lng != null) {
     const url = `https://www.google.com/maps/search/?api=1&query=${place.coordinates.lat},${place.coordinates.lng}`;
     Linking.openURL(url).catch(() => {});
@@ -78,242 +72,88 @@ export interface PlaceCardProps {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
+const plain = (words: string) => { const said = words.replace(/_/g, ' '); return said.charAt(0).toUpperCase() + said.slice(1); };
+
 export function PlaceCard({ place }: PlaceCardProps) {
   'use no memo'; if (!place) return null;
 
   const hasBothRatings = place.rating != null && place.travelerScore != null;
   const todayHours = getTodayHours(place.openingHours);
-  const fallbackDesc = getPlaceCategoryFallback(place.category);
   const displayAddress = place.formattedAddress ?? place.address;
+  const website = openablePlaceWebsite(place.website), booking = openablePlaceWebsite(place.bookingUrl);
 
-  // Build candidates with real source metadata so isRepresentation is correct.
-  const _canonicalCandidates: HeaderCandidate[] = [];
-  if (place.headerImageUrl) {
-    _canonicalCandidates.push({
-      url: place.headerImageUrl,
-      source: (place.headerImageSource as HeaderCandidate['source']) ?? 'provider',
-    });
+  const facts: Fact[] = [];
+  // Not for a place that nobody has confirmed. It is a flag stored with the place: "right now" belongs to a live check only (lead ruling D-67).
+  if (place.isOpenNow != null && place.status !== 'unverified') facts.push({ value: place.isOpenNow ? 'Open' : 'Closed', label: 'as listed' });
+  // Ratings are separate labeled numbers, never blended.
+  if (place.rating != null) {
+    const count = place.reviewCount != null ? ` (${place.reviewCount.toLocaleString()})` : '';
+    facts.push({ value: place.rating.toFixed(1), label: `${hasBothRatings ? `${place.ratingProvider ?? 'Provider'} rating` : 'Rating'}${count}` });
   }
-  // Legacy imageUrl treated as provider (always a real photo, never AI).
-  if (place.imageUrl && place.imageUrl !== place.headerImageUrl) {
-    _canonicalCandidates.push({ url: place.imageUrl, source: 'provider' });
-  }
-  const resolvedCanonical = resolveHeaderImage(_canonicalCandidates, {
-    entityType: 'place',
-    category: place.category,
-    fallbackUrlFor: fallbackUriFor,
-  });
+  if (place.travelerScore != null) facts.push({ value: place.travelerScore.toFixed(1), label: 'Traveler score' });
+  if (place.priceLevel) facts.push({ value: PRICE_LABELS[place.priceLevel], label: 'price level' });
 
   return (
-    <View style={pc.container}>
-      {/* Header image — category fallback when no real image available */}
-      <View style={pc.headerImageWrap}>
-        <DisplayMediaImage
-          uri={resolvedCanonical?.url ?? null}
-          width={0}
-          height={220}
-          style={pc.headerImage}
-          resizeMode="cover"
-          alt={place.name}
-          fallback={
-            <MediaFallback
-              icon={<Text style={pc.fallbackEmoji}>{fallbackDesc.emoji}</Text>}
-              label={fallbackDesc.label}
-              bg={fallbackDesc.color + '33'}
-              style={pc.headerImageFallback}
-            />
-          }
-        />
-        {resolvedCanonical?.isRepresentation && (
-          <AiRepresentationLabel style={pc.aiLabel} testID="canonical-place-ai-label" />
-        )}
-      </View>
+    <View>
+      <Facts facts={facts} />
+      {place.status !== 'active' ? <View style={pc.badge}><PlaceStatusBadge status={place.status} /></View> : null}
 
-      {/* Content */}
-      <View style={pc.content}>
-        {/* Status badge — only when not active */}
-        <PlaceStatusBadge status={place.status} />
+      {place.description ? <Section title="What it is like"><Words>{place.description}</Words></Section> : null}
 
-        {/* Name */}
-        <Text style={pc.name}>{place.name}</Text>
-
-        {/* Description */}
-        {place.description ? (
-          <Text style={pc.description}>{place.description}</Text>
+      <Section title="Before you go">
+        {place.openingHours ? (
+          <DetailRow icon={Clock}>
+            <Text style={todayHours ? pc.strong : pc.missing}>{todayHours ? formatTodayHoursLabel(place.openingHours) : 'Hours not available'}</Text>
+          </DetailRow>
         ) : null}
 
-        {/* Category chip + price level chip */}
-        <View style={pc.chipRow}>
-          <View style={pc.chip}>
-            <Text style={pc.chipText}>{place.category.replace(/_/g, ' ')}</Text>
-          </View>
-          {place.priceLevel && (
-            <View style={[pc.chip, pc.priceChip]}>
-              <Text style={[pc.chipText, pc.priceChipText]}>
-                {PRICE_LABELS[place.priceLevel]}
-              </Text>
-            </View>
-          )}
-          {/* Open/closed real-time badge — not for a place that nobody has confirmed */}
-          {place.isOpenNow != null && place.status !== 'unverified' && (
-            <View style={[pc.openBadge, place.isOpenNow ? pc.openBadgeOpen : pc.openBadgeClosed]}>
-              <Text style={[pc.openBadgeText, { color: place.isOpenNow ? '#047857' : '#B91C1C' }]}>
-                {place.isOpenNow ? 'Open now' : 'Closed now'}
-              </Text>
-            </View>
-          )}
-        </View>
-
-        {/* Today's hours */}
-        {place.openingHours && todayHours && (
-          <View style={pc.infoRow}>
-            <Clock size={13} color={color.mute} />
-            <Text style={pc.infoText}>{formatTodayHoursLabel(place.openingHours)}</Text>
-          </View>
-        )}
-        {place.openingHours && !todayHours && (
-          <View style={pc.infoRow}>
-            <Clock size={13} color={color.mute} />
-            <Text style={[pc.infoText, pc.infoTextNA]}>Hours not available</Text>
-          </View>
+        {place.neighborhood || displayAddress ? (
+          <DetailRow icon={MapPin} title={displayAddress ?? place.neighborhood ?? undefined} note={(displayAddress && place.neighborhood) || undefined} onPress={() => openInMap(place)}
+            accessibilityLabel={`Open ${displayAddress ?? place.neighborhood} in maps`} value={spokenValue(displayAddress && place.neighborhood).text} />
+        ) : (
+          <DetailRow icon={MapPin}><Text style={pc.missing}>Address unavailable</Text></DetailRow>
         )}
 
-        {/* Neighborhood + full address — tappable → opens map */}
-        {(place.neighborhood || displayAddress) && (
-          <Pressable
-            style={pc.infoRow}
-            onPress={() => openInMap(place)}
-            accessibilityRole="button"
-            accessibilityLabel={`Open ${displayAddress ?? place.neighborhood} in maps`} accessibilityValue={spokenValue(displayAddress && place.neighborhood)}
-          >
-            <MapPin size={13} color={color.deep} />
-            <Text style={[pc.infoText, pc.infoTextLink]} numberOfLines={3}>
-              {[place.neighborhood, displayAddress].filter(Boolean).join('\n')}
-            </Text>
-          </Pressable>
-        )}
-        {!place.neighborhood && !displayAddress && (
-          <View style={pc.infoRow}>
-            <MapPin size={13} color={color.mute} />
-            <Text style={[pc.infoText, pc.infoTextNA]}>Address unavailable</Text>
-          </View>
-        )}
+        {/* Hidden when not available. */}
+        {place.phone ? <DetailRow icon={Phone} title={place.phone} onPress={() => Linking.openURL(`tel:${place.phone}`).catch(() => {})} testID="place-card-phone" /> : null}
 
-        {/* Phone — tappable tel: link; hidden when not available */}
-        {place.phone ? (
-          <Pressable
-            style={pc.infoRow}
-            onPress={() => Linking.openURL(`tel:${place.phone}`).catch(() => {})}
-            accessibilityRole="button"
-            testID="place-card-phone"
-          >
-            <Phone size={13} color={color.deep} />
-            <Text style={[pc.infoText, pc.infoTextLink]}>{place.phone}</Text>
+        {place.website && website ? (
+          <DetailRow icon={Globe} title={place.website.replace(/^https?:\/\/(www\.)?/, '')} onPress={() => Linking.openURL(website).catch(() => {})} />
+        ) : null}
+
+        {booking ? (
+          <Pressable style={({ pressed }) => [pc.booking, pressed && pc.pressed]} onPress={() => Linking.openURL(booking).catch(() => {})} accessibilityRole="button">
+            <ExternalLink size={19} strokeWidth={2.3} color={brand.paper} />
+            <Text style={pc.bookingText}>Book Now</Text>
           </Pressable>
         ) : null}
 
-        {/* Website */}
-        {place.website && openablePlaceWebsite(place.website) && (
-          <Pressable
-            style={pc.infoRow}
-            onPress={() => Linking.openURL(openablePlaceWebsite(place.website)!).catch(() => {})}
-            accessibilityRole="button"
-          >
-            <Globe size={13} color={color.deep} />
-            <Text style={[pc.infoText, pc.infoTextLink]} numberOfLines={1}>
-              {place.website.replace(/^https?:\/\/(www\.)?/, '')}
-            </Text>
-          </Pressable>
-        )}
-
-        {/* Booking URL button */}
-        {openablePlaceWebsite(place.bookingUrl) && (
-          <Pressable
-            style={pc.bookingBtn}
-            onPress={() => Linking.openURL(openablePlaceWebsite(place.bookingUrl)!).catch(() => {})}
-            accessibilityRole="button"
-          >
-            <ExternalLink size={14} color="#fff" />
-            <Text style={pc.bookingBtnText}>Book Now</Text>
-          </Pressable>
-        )}
-
-        {/* Ratings — rendered as separate labeled rows, never blended */}
-        {place.rating != null && (
-          <View style={pc.ratingRow}>
-            <Star size={14} color="#F59E0B" fill="#F59E0B" />
-            <Text style={pc.ratingLabel}>
-              {hasBothRatings
-                ? `${place.ratingProvider ?? 'Provider'} rating: `
-                : 'Rating: '}
-              <Text style={pc.ratingValue}>{place.rating.toFixed(1)}</Text>
-              {place.reviewCount != null && (
-                <Text style={pc.ratingCount}> ({place.reviewCount.toLocaleString()})</Text>
-              )}
-            </Text>
+        {/* Attribution — always rendered, one Text per entry, by the facts it stands for */}
+        {place.attribution.length > 0 ? (
+          <View testID="place-attribution-footer" style={pc.attributions}>
+            {place.attribution.map((attr, i) => <Text key={i} style={pc.attribution} testID={`place-attribution-${i}`}>{attr}</Text>)}
           </View>
-        )}
-        {place.travelerScore != null && (
-          <View style={pc.ratingRow}>
-            <Star size={14} color={color.signal} fill={color.signal} />
-            <Text style={pc.ratingLabel}>
-              {'Traveler score: '}
-              <Text style={pc.ratingValue}>{place.travelerScore.toFixed(1)}</Text>
-            </Text>
-          </View>
-        )}
-      </View>
+        ) : null}
+      </Section>
 
-      {/* Gallery — horizontal scroll of additional images */}
-      {place.galleryImages && place.galleryImages.length > 0 && (
-        <View style={pc.gallerySection}>
-          <Text style={pc.galleryLabel}>Photos</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={pc.galleryRow}
-          >
-            {place.galleryImages.slice(0, 8).map((url, i) => (
-              <DisplayMediaImage
-                key={i}
-                uri={url}
-                width={110}
-                height={80}
-                style={pc.galleryThumb}
-                resizeMode="cover"
-                alt={`${place.name} photo ${i + 1}`}
-              />
-            ))}
-          </ScrollView>
-        </View>
-      )}
+      {place.galleryImages && place.galleryImages.length > 0 ? (
+        <Section title="Photos">
+          <Mosaic items={[...new Set(place.galleryImages)].slice(0, 8)} keyOf={(url) => url}>
+            {(url, { width, height }) => <DisplayMediaImage uri={url} width={width} height={height} resizeMode="cover" alt={`${place.name} photo ${place.galleryImages!.indexOf(url) + 1}`} />}
+          </Mosaic>
+        </Section>
+      ) : null}
 
-      {/* Amenities */}
-      {place.amenities && place.amenities.length > 0 && (
-        <View style={pc.amenitiesSection}>
-          <Text style={pc.galleryLabel}>Amenities</Text>
-          <View style={pc.amenitiesRow}>
+      {place.amenities && place.amenities.length > 0 ? (
+        <Section title="Amenities">
+          <View style={pc.amenities}>
             {place.amenities.map((amenity) => (
-              <View key={amenity} style={pc.amenityChip}>
-                <Text style={pc.amenityText}>
-                  {amenity.replace(/_/g, ' ')}
-                </Text>
-              </View>
+              <View key={amenity} style={pc.amenity}><Check size={18} strokeWidth={2.6} color={brand.ink} /><Text style={pc.amenityText}>{plain(amenity)}</Text></View>
             ))}
           </View>
-        </View>
-      )}
+        </Section>
+      ) : null}
 
-      {/* Attribution footer — always rendered, one Text per entry */}
-      {place.attribution.length > 0 && (
-        <View style={pc.attributionFooter} testID="place-attribution-footer">
-          {place.attribution.map((attr, i) => (
-            <Text key={i} style={pc.attributionText} testID={`place-attribution-${i}`}>
-              {attr}
-            </Text>
-          ))}
-        </View>
-      )}
     </View>
   );
 }
@@ -321,216 +161,15 @@ export function PlaceCard({ place }: PlaceCardProps) {
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const pc = StyleSheet.create({
-  container: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    overflow: 'hidden',
-    marginBottom: space.md,
-  },
-  headerImageWrap: {
-    width: '100%',
-    position: 'relative',
-  },
-  aiLabel: {
-    position: 'absolute',
-    bottom: 8,
-    left: 8,
-  },
-  headerImage: {
-    width: '100%' as any,
-    height: 220,
-  },
-  headerImageFallback: {
-    width: '100%' as any,
-    height: 220,
-    backgroundColor: color.haze,
-  },
-  fallbackEmoji: {
-    fontSize: 48,
-    lineHeight: 58,
-    textAlign: 'center',
-  },
-
-  content: {
-    padding: space.md,
-    gap: space.xs,
-  },
-
-  name: {
-    ...t.bodyStrong,
-    fontSize: 20,
-    fontWeight: '700',
-    color: color.ink,
-    marginBottom: 2,
-  },
-  description: {
-    ...t.body,
-    fontSize: 14,
-    color: color.mute,
-    lineHeight: 20,
-    marginBottom: 2,
-  },
-
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginBottom: 2,
-  },
-  chip: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: color.haze,
-  },
-  chipText: {
-    ...t.small,
-    fontSize: 12,
-    color: color.mute,
-    textTransform: 'capitalize',
-  },
-  priceChip: {
-    backgroundColor: '#ECFDF5',
-  },
-  priceChipText: {
-    color: '#065F46',
-    fontWeight: '700',
-  },
-  openBadge: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-  },
-  openBadgeOpen: {
-    backgroundColor: '#04785712',
-  },
-  openBadgeClosed: {
-    backgroundColor: '#B91C1C12',
-  },
-  openBadgeText: {
-    ...t.small,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 6,
-    marginTop: 2,
-  },
-  infoText: {
-    ...t.small,
-    color: color.mute,
-    flex: 1,
-    lineHeight: 18,
-    fontSize: 13,
-  },
-  infoTextLink: {
-    color: color.deep,
-    textDecorationLine: 'underline',
-  },
-  infoTextNA: {
-    color: color.mute,
-    fontStyle: 'italic',
-  },
-
-  bookingBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-    paddingVertical: space.md,
-    marginTop: space.xs,
-  },
-  bookingBtnText: {
-    ...t.bodyStrong,
-    color: '#fff',
-    fontWeight: '700',
-    fontSize: 14,
-  },
-
-  ratingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    marginTop: 2,
-  },
-  ratingLabel: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 13,
-  },
-  ratingValue: {
-    fontWeight: '700',
-    color: color.ink,
-  },
-  ratingCount: {
-    fontWeight: '400',
-    color: color.mute,
-    fontSize: 11,
-  },
-
-  // ── Gallery ───────────────────────────────────────────────────────────────
-  gallerySection: {
-    paddingHorizontal: space.md,
-    paddingBottom: space.md,
-    gap: space.sm,
-  },
-  galleryLabel: {
-    ...t.stamp,
-    color: color.mute,
-    fontSize: 10,
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-  },
-  galleryRow: {
-    flexDirection: 'row',
-    gap: space.sm,
-  },
-  galleryThumb: {
-    borderRadius: radius.sm,
-    overflow: 'hidden',
-  },
-
-  // ── Amenities ─────────────────────────────────────────────────────────────
-  amenitiesSection: {
-    paddingHorizontal: space.md,
-    paddingBottom: space.md,
-    gap: space.sm,
-  },
-  amenitiesRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.xs,
-  },
-  amenityChip: {
-    backgroundColor: color.haze,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-  },
-  amenityText: {
-    ...t.stamp,
-    fontSize: 11,
-    color: color.mute,
-    textTransform: 'capitalize',
-  },
-
-  // ── Attribution footer ─────────────────────────────────────────────────────
-  attributionFooter: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: color.haze,
-    gap: 2,
-  },
-  attributionText: {
-    ...t.small,
-    fontSize: 11,
-    color: color.mute,
-    fontStyle: 'italic',
-  },
+  badge: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 18 },
+  strong: { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  missing: { fontSize: 17, lineHeight: 23, letterSpacing: -0.35, color: brand.secondary },
+  booking: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, minHeight: 54, borderRadius: 27, marginTop: 12, paddingHorizontal: 24, backgroundColor: brand.ink },
+  bookingText: { ...voice.button, fontSize: 17, lineHeight: 22, color: brand.paper },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.975 }] },
+  amenities: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 14 },
+  amenity: { width: '50%', flexDirection: 'row', alignItems: 'center', gap: 9, paddingRight: 12 },
+  amenityText: { flex: 1, fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
+  attributions: { marginTop: 10 },
+  attribution: { ...voice.print, fontSize: 13, lineHeight: 18, color: brand.secondary },
 });

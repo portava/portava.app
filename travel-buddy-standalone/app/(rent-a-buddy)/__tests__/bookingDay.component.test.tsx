@@ -38,11 +38,11 @@ const booking = {
 const answers = (data: Record<string, unknown>) => { for (const [f, body] of Object.entries(data)) (service as unknown as Record<string, jest.Mock>)[f]!.mockResolvedValue({ ok: true, data: body }); };
 
 it.each([
-  ['the requests', Requests, 'Sunday, Mar 1'],
-  ['the dashboard', Dashboard, 'Sun, Mar 1'],
+  ['the requests', Requests, null], // a leaf of a calendar
+  ['the dashboard', Dashboard, null],
   ['the earnings', Earnings, /Mar 1, 2099/],
-  ['the bookings of an admin', AdminBookings, new Date(2099, 2, 1).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit' })],
-] as Array<[string, React.ComponentType, string | RegExp]>)('the day of the booking stands in %s', async (_, Screen, day) => {
+  ['the bookings of an admin', AdminBookings, new Date(2099, 2, 1).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })],
+] as Array<[string, React.ComponentType, string | RegExp | null]>)('the day of the booking stands in %s', async (_, Screen, day) => {
   answers({
     getDashboardRequests: { requests: [booking] }, getDashboardEarnings: { totalUsd: 60, thisMonthUsd: 0, completedBookings: 1, breakdown: [] }, listMyBuddyBookings: { bookings: [{ ...booking, status: 'completed' }] },
     getBuddyDashboard: { profile: { id: 'bp', status: 'active', displayName: 'Ana', categories: [] }, upcomingBookings: 1, pendingRequests: 1, totalEarningsUsd: 0, averageRating: null, reviewCount: 0 },
@@ -51,7 +51,11 @@ it.each([
   jest.mocked(admin.listAdminBookings).mockResolvedValue({ bookings: [booking as never], total: 1 });
   await render(<Screen />);
   await act(async () => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0)); });
-  expect(screen.getAllByText(day).length).toBeGreaterThan(0);
+  if (day) { expect(screen.getAllByText(day).length).toBeGreaterThan(0); return; }
+  const leaves = screen.getAllByText('Mar').map((month) => month.parent!.children.map((line: any) => line.children.join('')).join(' '));
+  expect(leaves.length).toBeGreaterThan(0);
+  for (const leaf of leaves) expect(leaf).toBe('Sun 1 Mar');
+  expect(screen.queryByText('Feb')).toBeNull();
 });
 
 const show = async (element: React.ReactElement) => { await render(element); await act(async () => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0)); }); };
@@ -60,6 +64,37 @@ it('the day of the booking stands above its chat', async () => {
   answers({ getBooking: { booking } });
   await show(<RentABuddyThreadHeader bookingId="bk-1" />);
   expect(screen.getByText(new RegExp(new Date(2099, 2, 1).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })))).toBeTruthy();
+});
+
+const frontPage = (...minutesLeft: number[]) => {
+  answers({
+    getDashboardRequests: { requests: minutesLeft.map((minutes, i) => ({ ...booking, id: `bk-${i + 1}`, answerBy: new Date(Date.now() + minutes * 60_000).toISOString() })) }, listMyBuddyBookings: { bookings: [] },
+    getBuddyDashboard: { profile: { id: 'bp', status: 'active', displayName: 'Ana', categories: [] }, upcomingBookings: 0, pendingRequests: 1, totalEarningsUsd: 0, averageRating: null, reviewCount: 0 },
+    getProfileChecklist: { checklist: [], allComplete: true }, getDashboardAvailability: { settings: { availableNow: false } },
+  });
+  jest.mocked(router.push).mockClear();
+  return show(<Dashboard />);
+};
+it('the first request on the front page of a Buddy leads to its answer and answers nothing by itself', async () => {
+  await frontPage(150.5);
+  expect(screen.getByText('2 h 30 min')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Answer request'));
+  await fireEvent.press(screen.getByText('Decline'));
+  const page = '/(rent-a-buddy)/buddy-dashboard/requests';
+  expect(jest.mocked(router.push).mock.calls).toEqual([[page], [{ pathname: page, params: { decline: 'bk-1' } }]]);
+});
+it('a request whose time is over keeps its row there, and the next one is asked for', async () => {
+  await frontPage(-1, 45.5);
+  expect(screen.getByText('Time is over')).toBeTruthy();
+  expect(screen.getByText('45 min')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Decline'));
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/(rent-a-buddy)/buddy-dashboard/requests', params: { decline: 'bk-2' } });
+});
+it('nothing is asked for when the time of every request is over', async () => {
+  await frontPage(-1);
+  expect(screen.getByText('Time is over')).toBeTruthy();
+  expect(screen.queryByText('Answer request')).toBeNull();
+  expect(screen.queryByText('No open requests')).toBeNull();
 });
 
 it('the days a buddy has time stand on their page', async () => {

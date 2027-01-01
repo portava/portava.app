@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
-import { ds } from '../shared/discoveryStyles.ts';
+import { ScrollView, StyleSheet, Text, View } from 'react-native'; import { Check, CircleX, Inbox, WifiOff } from 'lucide-react-native';
+import { brand, corner, voice } from '../../../theme/brand.ts'; import { COLUMN, EDGE, PillButton, Words } from '../../../components/place/PhotoPage.tsx';
+import { SheetButton } from '../../../components/ui/SheetParts.tsx'; import { ShimmerBox } from '../../../components/ui/ShimmerBox.tsx';
+import { Notice } from './look.tsx'; import { useItemTitle, usePlaceName } from '../shared/placeNames.ts';
 import { writeFailureText, type ApiRead } from '../shared/discoveryApi.ts';
 import { decideTrailSuggestion, getTrailSuggestions, type TrailSuggestion } from './trailsApi.ts';
 import { hrefForItem, SOURCE_LABEL } from './trailModel.ts';
@@ -21,20 +23,26 @@ export function TrailSuggestionsView({ onNavigate, load = getTrailSuggestions, d
     }
   }, [load]);
   useEffect(() => { void run(); return () => { generation.current++; }; }, [run]);
-  return <ScrollView testID="trail-suggestions">
-    <Text style={ds.notice}>Review requests to include your content in a Trail. Nothing is added until you accept.</Text>
-    {read === undefined ? <ActivityIndicator testID="trail-suggestions-loading" />
-      : read.state === 'off' ? <Text style={ds.notice}>Trail suggestions are currently unavailable.</Text>
-      : read.state === 'unavailable' ? <View>
-        <Text style={ds.notice}>Your suggestions could not be loaded. Please try again.</Text>
-        <Pressable accessibilityRole="button" testID="trail-suggestions-retry" style={ds.button} onPress={() => { void run(); }}><Text style={ds.buttonText}>Try again</Text></Pressable>
-      </View>
-      : read.data.length === 0 ? <Text style={ds.notice} testID="trail-suggestions-empty">No suggestions waiting for you.</Text>
-      : <>
+  return <ScrollView testID="trail-suggestions" contentContainerStyle={s.page} showsVerticalScrollIndicator={false}>
+    <Words quiet>Review requests to include your content in a Trail. Nothing is added until you accept.</Words>
+    {read === undefined ? <View testID="trail-suggestions-loading" accessible accessibilityRole="progressbar" accessibilityLabel="Loading suggestions" style={s.list}><ShimmerBox width="100%" height={210} borderRadius={corner.card} /><ShimmerBox width="100%" height={210} borderRadius={corner.card} /></View>
+      : read.state === 'off' ? <Notice icon={Inbox} text="Trail suggestions are currently unavailable." />
+      : read.state === 'unavailable' ? <Notice icon={WifiOff} text="Your suggestions could not be loaded. Please try again." action={{ label: 'Try again', onPress: () => { void run(); }, testID: 'trail-suggestions-retry' }} />
+      : read.data.length === 0 ? <Notice icon={Inbox} testID="trail-suggestions-empty" text="No suggestions waiting for you." />
+      : <View style={s.list}>
         {read.data.map((item) => <SuggestionRow key={item.id} item={item} decide={decide} onNavigate={onNavigate} />)}
-        <Pressable style={ds.button} accessibilityRole="button" testID="trail-suggestions-refresh" onPress={() => { void run(); }}><Text style={ds.buttonText}>Check for more suggestions</Text></Pressable>
-      </>}
+        <View style={s.start}><PillButton label="Check for more suggestions" testID="trail-suggestions-refresh" onPress={() => { void run(); }} /></View>
+      </View>}
   </ScrollView>;
+}
+
+/** What their content is called: a title they know says more than "Post". */
+function PlaceTitle({ id }: { id: string }) {
+  const place = usePlaceName(id);
+  return <Text style={s.title} numberOfLines={3}>{place.state === 'ok' ? place.data.name : 'Your place'}</Text>;
+}
+function ItemTitle({ kind, id }: { kind: string; id: string }) {
+  return <Text style={s.title} numberOfLines={3}>{useItemTitle(kind, id) ?? `Your ${(SOURCE_LABEL[kind] ?? 'content').toLowerCase()}`}</Text>;
 }
 
 function SuggestionRow({ item, onNavigate, decide }: {
@@ -58,21 +66,37 @@ function SuggestionRow({ item, onNavigate, decide }: {
     finally { pending.current = false; if (alive.current) setBusy(false); }
   };
   const href = hrefForItem(item);
-  return <View style={ds.card} testID={`trail-suggestion-${item.id}`}>
-    <Text style={ds.heading}>{SOURCE_LABEL[item.sourceType] ?? 'Content'} suggestion</Text>
-    <Text style={ds.notice}>{item.relationship === 'primary' ? 'Main feature' : item.relationship === 'supporting' ? 'Related recommendation' : 'Trail recommendation'}</Text>
-    <View style={ds.chips}>
-      {href ? <Pressable accessibilityRole="button" style={ds.ghost} onPress={() => onNavigate(href)}><Text style={ds.ghostText}>View your content</Text></Pressable> : null}
-      <Pressable accessibilityRole="button" style={ds.ghost} onPress={() => onNavigate(`/trails/${encodeURIComponent(item.trailId)}`)}><Text style={ds.ghostText}>View Trail</Text></Pressable>
+  return <View style={s.card} testID={`trail-suggestion-${item.id}`}>
+    <View style={s.words}>
+      <Text style={s.kind}>{SOURCE_LABEL[item.sourceType] ?? 'Content'} suggestion</Text>
+      {item.sourceType === 'place' ? <PlaceTitle id={item.sourceId} /> : <ItemTitle kind={item.sourceType} id={item.sourceId} />}
+      <Text style={s.kind}>{item.relationship === 'primary' ? 'Main feature' : item.relationship === 'supporting' ? 'Related recommendation' : 'Trail recommendation'}</Text>
     </View>
-    {result ? <Text style={ds.notice} testID={`trail-suggestion-result-${item.id}`}>{result === 'accepted' ? 'Accepted. Your content is included in this Trail.' : 'Declined. Your content was not added.'}</Text> : <>
-      {error ? <Text style={ds.notice} accessibilityRole="alert" testID={`trail-suggestion-error-${item.id}`}>{error}</Text> : null}
-      <View style={ds.chips}>
-        {(['accept', 'decline'] as const).map((decision) => <Pressable key={decision} style={ds.ghost} accessibilityRole="button"
-          disabled={busy} accessibilityLabel={decision === 'accept' ? 'Accept' : 'Decline'} accessibilityState={{ busy }} testID={`trail-suggestion-${decision}-${item.id}`} onPress={() => { void apply(decision); }}>
-          <Text style={ds.ghostText}>{decision === 'accept' ? 'Accept' : 'Decline'}</Text>
-        </Pressable>)}
+    <View style={s.links}>
+      {href ? <PillButton tone="paper" label="View your content" onPress={() => onNavigate(href)} /> : null}
+      <PillButton tone="paper" label="View Trail" onPress={() => onNavigate(`/trails/${encodeURIComponent(item.trailId)}`)} />
+    </View>
+    {result ? <View style={s.result}>{result === 'accepted' ? <Check size={21} strokeWidth={2.6} color={brand.ink} /> : <CircleX size={21} strokeWidth={2.2} color={brand.ink} />}<Text style={s.resultText} testID={`trail-suggestion-result-${item.id}`}>{result === 'accepted' ? 'Accepted. Your content is included in this Trail.' : 'Declined. Your content was not added.'}</Text></View> : <>
+      {error ? <Text style={s.resultText} accessibilityRole="alert" testID={`trail-suggestion-error-${item.id}`}>{error}</Text> : null}
+      <View style={s.decide}>
+        {(['accept', 'decline'] as const).map((decision) => <SheetButton key={decision} style={[s.half, decision === 'decline' && s.onSoft]} tone={decision === 'accept' ? 'ink' : 'quiet'} disabled={busy} busy={busy} label={decision === 'accept' ? 'Accept' : 'Decline'} testID={`trail-suggestion-${decision}-${item.id}`} onPress={() => { void apply(decision); }} />)}
       </View>
     </>}
   </View>;
 }
+
+const s = StyleSheet.create({
+  page: { width: '100%', maxWidth: COLUMN, alignSelf: 'center', paddingHorizontal: EDGE, paddingTop: 6, paddingBottom: 64 },
+  list: { gap: 14, marginTop: 20 },
+  start: { alignItems: 'flex-start', marginTop: 6 },
+  card: { borderRadius: corner.card, padding: 20, gap: 16, backgroundColor: brand.soft },
+  words: { gap: 4 },
+  kind: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary },
+  title: { ...voice.section, fontSize: 24, lineHeight: 28, color: brand.ink },
+  links: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  decide: { flexDirection: 'row', gap: 8 },
+  half: { flex: 1 },
+  onSoft: { backgroundColor: brand.paper },
+  result: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  resultText: { flex: 1, fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+});

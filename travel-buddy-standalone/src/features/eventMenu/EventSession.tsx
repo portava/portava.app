@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View, StyleSheet } from 'react-native';
+import { ChevronDown, ChevronUp, SlidersHorizontal } from 'lucide-react-native';
+import { brand, voice } from '../../theme/brand.ts';
 import { ZonedTimeField } from '../trips/shared/ZonedTimeField.tsx';
 import {
   EMPTY_TYPED_TIME,
@@ -22,6 +24,7 @@ import {
   type Scope,
 } from './api.ts';
 import { Button, Field, ui } from './controls.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
 type Props = { scope: Scope; zone?: string | null; onPublished: () => void };
 const categories =
@@ -143,7 +146,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
       if (required.some((value) => value.length > 128) || required.length > 2048)
         throw new Error('Shorten the list of requirements.');
       if (tripId && shareAccess && (!required.length || required.length>32))
-        throw new Error('Enter 1–32 requirements or turn off group use.');
+        throw new Error('Enter 1 to 32 requirements or turn off group use.');
       const selected = interests
         .split(',')
         .map((s) => s.trim().toLowerCase())
@@ -203,67 +206,85 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
     }
   }
   return (
-    <View style={ui.card}>
-      <Button
-        label={open ? 'Close event preferences' : 'Event preferences'}
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={open ? 'Close event preferences' : 'Event preferences'}
+        accessibilityState={{ expanded: open, disabled: saving }} {...webState({ expanded: open })}
+        style={({ pressed }) => [preferences.row, open && preferences.rowOpen, pressed && preferences.pressed]}
         disabled={saving}
         onPress={() => setOpen(!open)}
-      />
-      {open && editor && (
-        <View style={{ gap: 8 }} pointerEvents={saving ? 'none' : 'auto'}>
-          <Text style={ui.title}>{scope.city}</Text>
-          <Field label="Find a starting place" value={search} change={setSearch} />
-          <Button label="Search places" onPress={findOrigins} />
-          {choices.map((p) => (
-            <Button key={p.id} selected={origin?.id === p.id} label={p.name} onPress={() => setOrigin(p)} />
-          ))}
-          {origin && <Text style={ui.label}>Starting from {origin.name}</Text>}
-          <ZonedTimeField
-            label="Start"
-            zone={zone}
-            zoneNote={tripZone ? ' (trip time)' : ' (phone time)'}
-            value={start}
-            onChange={setStart}
-            testID="event-menu-start"
-          />
-          {!start.date && !start.time && <Text style={ui.note}>Starts now</Text>}
-          <ZonedTimeField
-            label="Return by"
-            zone={zone}
-            zoneNote={tripZone ? ' (trip time)' : ' (phone time)'}
-            value={end}
-            onChange={setEnd}
-            testID="event-menu-end"
-          />
-          <Field label="Party size" value={party} change={setParty} numeric />
-          <Field label="Currency code" value={currency} change={(v) => setCurrency(v.trim().toUpperCase())} />
-          <Field label="Total budget including travel" value={budget} change={setBudget} numeric />
-          <Field label="Number of suggestions" value={menuSize} change={setMenuSize} numeric />
-          <Field
-            label="Requirements (one per line)"
-            value={requirements}
-            change={setRequirements}
-            multiline
-          />
-          {tripId && <>
-            <Button label="Use my requirements for group suggestions" selected={shareAccess}
-              disabled={saving} onPress={()=>setShareAccess(value=>!value)}/>
-            <Text style={ui.note}>{shareAccess?'On':'Off'} for this session. Only the fit is shown to the group. Save to apply or withdraw.</Text>
-          </>}
-          <Field label="Interests (optional)" value={interests} change={setInterests} />
-          <Text style={ui.note}>{categories.join(', ')}</Text>
-          <Button label="Save event preferences" onPress={submit} disabled={saving} />
+      >
+        <SlidersHorizontal color={brand.ink} size={20} strokeWidth={2.2} />
+        <Text style={preferences.label}>{open ? 'Close event preferences' : 'Event preferences'}</Text>
+        {open ? <ChevronUp color={brand.ink} size={20} strokeWidth={2.2} /> : <ChevronDown color={brand.ink} size={20} strokeWidth={2.2} />}
+      </Pressable>
+      {(open || !!notice) && (
+        <View style={ui.card}>
+          {open && editor && (
+            <View style={{ gap: 8 }} pointerEvents={saving ? 'none' : 'auto'}>
+              <Text style={ui.title}>{scope.city}</Text>
+              <Field label="Find a starting place" value={search} change={setSearch} />
+              <Button label="Search places" onPress={findOrigins} />
+              {choices.map((p) => (
+                <Button key={p.id} selected={origin?.id === p.id} label={p.name} onPress={() => setOrigin(p)} />
+              ))}
+              {origin && <Text style={ui.label}>Starting from {origin.name}</Text>}
+              <ZonedTimeField onSoft
+                label="Start"
+                zone={zone}
+                zoneNote={tripZone ? ' (trip time)' : ' (phone time)'}
+                value={start}
+                onChange={setStart}
+                testID="event-menu-start"
+              />
+              {!start.date && !start.time && <Text style={ui.note}>Starts now</Text>}
+              <ZonedTimeField onSoft
+                label="Return by"
+                zone={zone}
+                zoneNote={tripZone ? ' (trip time)' : ' (phone time)'}
+                value={end}
+                onChange={setEnd}
+                testID="event-menu-end"
+              />
+              <Field label="Party size" value={party} change={setParty} numeric />
+              <Field label="Currency code" value={currency} change={(v) => setCurrency(v.trim().toUpperCase())} />
+              <Field label="Total budget including travel" value={budget} change={setBudget} numeric />
+              <Field label="Number of suggestions" value={menuSize} change={setMenuSize} numeric />
+              <Field
+                label="Requirements (one per line)"
+                value={requirements}
+                change={setRequirements}
+                multiline
+              />
+              {tripId && <>
+                <Button label="Use my requirements for group suggestions" selected={shareAccess}
+                  disabled={saving} onPress={()=>setShareAccess(value=>!value)}/>
+                <Text style={ui.note}>{shareAccess?'On':'Off'} for this session. Only the fit is shown to the group. Save to apply or withdraw.</Text>
+              </>}
+              <Field label="Interests (optional)" value={interests} change={setInterests} />
+              <Text style={ui.note}>{categories.join(', ')}</Text>
+              <Button label="Save event preferences" onPress={submit} disabled={saving} />
+            </View>
+          )}
+          {open && !editor && !notice && <Text style={ui.note}>Loading event preferences…</Text>}
+          {!!notice && (
+            <Text accessibilityLiveRegion="polite" style={ui.label}>
+              {notice}
+            </Text>
+          )}
+          {open && !editor && !!notice && (
+            <Button label="Reload event preferences" onPress={() => setReload((v) => v + 1)} />
+          )}
         </View>
-      )}
-      {open && !editor && !notice && <Text style={ui.note}>Loading event preferences…</Text>}
-      {!!notice && (
-        <Text accessibilityLiveRegion="polite" style={ui.label}>
-          {notice}
-        </Text>
-      )}
-      {open && !editor && !!notice && (
-        <Button label="Reload event preferences" onPress={() => setReload((v) => v + 1)} />
       )}
     </View>
   );
 }
+
+const preferences = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, borderRadius: 28, paddingHorizontal: 20, paddingVertical: 12, backgroundColor: brand.soft },
+  rowOpen: { marginBottom: 10 },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  label: { ...voice.button, flex: 1, color: brand.ink },
+});

@@ -52,14 +52,14 @@ jest.mock('../../context/BlockedIdsContext', () => ({
 
 // NOTE: intentionally exhaustive — imports native scroll/SVG modules that
 // crash under jest-expo; the filter UI is irrelevant to pagination.
-jest.mock('../stamps/StampCategoryFilter', () => ({
-  StampCategoryFilter: () => null,
+jest.mock('../passport/PassportPills', () => ({
+  PassportPills: () => null,
 }));
 // NOTE: intentionally exhaustive — the real grid imports native image/SVG
 // modules. Simulate the final row entering or leaving the rendered window.
 let mockLastRowMeasured = true;
-jest.mock('../stamps/StampGrid', () => ({
-  StampGrid: ({ stamps, endMeasured }: { stamps: unknown[]; endMeasured?: React.MutableRefObject<boolean> }) => {
+jest.mock('../passport/PassportStampGrid', () => ({
+  PassportStampGrid: ({ stamps, endMeasured }: { stamps: unknown[]; endMeasured?: React.MutableRefObject<boolean> }) => {
     require('react').useLayoutEffect(() => {
       if (!endMeasured) return;
       endMeasured.current = mockLastRowMeasured;
@@ -135,7 +135,7 @@ describe('StampsTab — the lifetime total is not the page size', () => {
     });
     await render(<StampsTab isOwner data={PAGE_1 as any} dataTotal={3} />);
     expect(await screen.findByText('Your lifetime total is unavailable.')).toBeTruthy();
-    expect(screen.getByTestId('stamps-earned-total')).toHaveTextContent('—');
+    expect(screen.getByTestId('stamps-earned-total')).toHaveTextContent('Not known');
   });
 });
 

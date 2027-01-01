@@ -137,7 +137,7 @@ it('escape closes an untouched sheet at once, and asks before a choice is droppe
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const answer = async (text: string) => { await act(async () => { alert.mock.calls.at(-1)![2]!.find((b) => b.text === text)!.onPress!(); }); };
   const close = jest.fn();
-  const escape = () => fireEvent(screen.getByText('Share a Place'), 'accessibilityEscape');
+  const escape = () => fireEvent(screen.getByRole('header', { name: 'Share a Place' }), 'accessibilityEscape');
   await render(<SubmitPlaceSheet visible city="Paris" onClose={close} />);
   await escape();
   expect(alert).not.toHaveBeenCalled();
@@ -153,6 +153,24 @@ it('escape closes an untouched sheet at once, and asks before a choice is droppe
   await answer('Discard');
   expect(close).toHaveBeenCalledTimes(2);
   alert.mockRestore();
+});
+
+it('says under the name that it is missing, and takes that back once a name is typed', async () => {
+  await render(<SubmitPlaceSheet visible city="Paris" onClose={jest.fn()} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Submit Place' }));
+  expect(mockSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert')).toHaveTextContent('Place name is required.');
+  await fireEvent.changeText(screen.getByLabelText('Name'), 'Blue Door');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('says under the city that there is no destination, also with a name', async () => {
+  await render(<SubmitPlaceSheet visible city="" onClose={jest.fn()} />);
+  expect(screen.getByText('No destination yet')).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText('Name'), 'Blue Door');
+  await fireEvent.press(screen.getByRole('button', { name: 'Submit Place' }));
+  expect(mockSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert')).toHaveTextContent(/^Pick a destination first/);
 });
 
 it.each(['pending', 'completed'])('never closes a new draft after a %s submission was dismissed', async (phase) => {

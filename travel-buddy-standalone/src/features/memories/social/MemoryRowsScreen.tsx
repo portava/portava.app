@@ -3,7 +3,7 @@
  * saved shelf (HM-F11, HM-F13).
  *
  * Three honest states, never merged:
- *   loading — a spinner;
+ *   loading — the shapes of the rows;
  *   error   — the server's own sentence and a retry (a projection the server
  *             could not build is refused with `degraded_unavailable`, and that
  *             is NOT "you have no memories" — DV-83);
@@ -13,17 +13,24 @@
 import { MemoryCollection } from './MemoryCollection.tsx';
 import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../components/ui/RouteBackButton.tsx';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../../../theme/tokens.ts';
+import { BookImage, CloudOff } from 'lucide-react-native';
+import { brand, voice } from '../../../theme/brand.ts';
+import { BOOK_PAD, BookWaiting } from '../../passport/book.tsx';
+import type { SceneName } from '../../../lib/visuals/cityPhotos.ts';
+import { AlbumEmpty, AlbumList, AlbumRow } from '../album.tsx';
+import { album } from '../albumLook.ts';
 
 export interface MemoryRowView {
   memoryId: string;
   title: string;
   subtitle: string | null;
   meta: string | null;
+  /** When it happened. The list then runs through the days, under its years. */
+  date?: string | null;
+  /** Its photo, where the server sends one with the row. */
+  cover?: { mediaUrl: string; mediaType: string } | null;
 }
 
 export type MemoryRowsLoad = (access: MemoryDetailAccess) => Promise<
@@ -49,19 +56,27 @@ export function placeLine(city: string | null | undefined, country: string | nul
 
 type Props = {
   title: string;
+  /** The statement on the cover. It names nobody and no place: those wait in `title` until the rows may be shown. */
+  statement: readonly [lead: string, accent: string];
   intro?: string | null; /** Rendered above the list in every state (the §7 candidate inbox on the timeline). */ header?: (access: MemoryDetailAccess) => React.ReactNode;
   load: MemoryRowsLoad;
   emptyTitle: string;
   emptyBody: string;
+  /** The photo of the page while it has no rows. */
+  emptyScene?: SceneName;
   testID?: string;
 };
 
 export function MemoryRowsScreen(props: Props) {
-  return <MemoryCollection>{access => <Rows {...props} access={access} />}</MemoryCollection>;
+  return <MemoryCollection page>{access => <Rows {...props} access={access} />}</MemoryCollection>;
 }
 
-function Rows({ title, intro, load, emptyTitle, emptyBody, testID, header, access }: Props & { access: MemoryDetailAccess }) {
-  const insets = useSafeAreaInsets();
+const dayOf = (row: MemoryRowView | undefined): Date | null => {
+  const day = row?.date ? new Date(row.date) : null;
+  return day && !Number.isNaN(day.getTime()) ? day : null;
+};
+
+function Rows({ title, statement, intro, load, emptyTitle, emptyBody, emptyScene, testID, header, access }: Props & { access: MemoryDetailAccess }) {
   const [state, setState] = useState<State>({ kind: 'loading' });
 
   const pending = useRef(false);
@@ -85,68 +100,42 @@ function Rows({ title, intro, load, emptyTitle, emptyBody, testID, header, acces
 
   useEffect(() => { void run(); }, [run]);
 
+  const rows = state.kind === 'ready' ? state.rows : [];
   return (
-    <View style={s.screen} testID={testID}>
-      <View style={[s.topBar, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={() => returnToPreviousScreen('/(tabs)/passport')} hitSlop={11} accessibilityRole="button" accessibilityLabel="Go back">
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={s.title} numberOfLines={1}>{state.kind === 'ready' ? title : 'Memories'}</Text>
-        <View style={s.spacer} />
-      </View>
-      {header?.(access) ?? null}{state.kind === 'loading' ? (
-        <View style={s.center}><ActivityIndicator color={color.signal} /></View>
-      ) : state.kind === 'error' ? (
-        <View style={s.center} testID="memory-rows-error" accessibilityRole="alert">
-          <Text style={s.emptyTitle}>Could not load this</Text>
-          <Text style={s.body}>{state.message}</Text>
-          <Pressable onPress={run} style={s.retry} accessibilityRole="button" testID="memory-rows-retry">
-            <Text style={s.retryText}>Try again</Text>
-          </Pressable>
-        </View>
-      ) : state.rows.length === 0 ? (
-        <View style={s.center} testID="memory-rows-empty">
-          <Text style={s.emptyTitle}>{emptyTitle}</Text>
-          <Text style={s.body}>{emptyBody}</Text>
-        </View>
-      ) : (
-        <FlatList
-          data={state.rows}
-          keyExtractor={(r) => r.memoryId}
-          contentContainerStyle={[s.list, { paddingBottom: insets.bottom + space.xl }]}
-          ListHeaderComponent={intro ? <Text style={s.intro}>{intro}</Text> : null}
-          ListFooterComponent={state.truncated ? <Text style={s.caption}>Showing the most recent part of this list.</Text> : null}
-          renderItem={({ item }) => (
-            <Pressable
-              style={s.card}
-              onPress={() => access.isCurrent() && router.push(`/memory/${item.memoryId}` as never)}
-              accessibilityRole="button"
+    <AlbumList
+      testID={testID}
+      name={state.kind === 'ready' ? title : 'Memories'}
+      lead={statement[0]} accent={statement[1]} note={intro}
+      onBack={() => returnToPreviousScreen('/(tabs)/passport')}
+      above={header?.(access) ?? null}
+      rows={rows}
+      keyOf={(r) => r.memoryId}
+      renderRow={(item, index) => {
+        const day = dayOf(item);
+        const year = day && day.getFullYear() !== dayOf(rows[index - 1])?.getFullYear() ? day.getFullYear() : null;
+        return (
+          <>
+            {year ? <Text accessibilityRole="header" style={[s.year, index > 0 && s.nextYear]}>{year}</Text> : null}
+            <AlbumRow
+              title={item.title} sub={item.subtitle} meta={item.meta} date={day} cover={item.cover}
+              onPress={() => { if (access.isCurrent()) router.push(`/memory/${item.memoryId}` as never); }}
               testID={`memory-row-${item.memoryId}`}
-            >
-              <Text style={s.cardTitle} numberOfLines={1}>{item.title}</Text>
-              {item.subtitle ? <Text style={s.body} numberOfLines={1}>{item.subtitle}</Text> : null}
-              {item.meta ? <Text style={s.caption}>{item.meta}</Text> : null}
-            </Pressable>
-          )}
-        />
-      )}
-    </View>
+            />
+          </>
+        );
+      }}
+      instead={
+        state.kind === 'loading' ? <BookWaiting label="Loading your memories" rows={4} tall={0} />
+          : state.kind === 'error' ? <AlbumEmpty icon={CloudOff} title="Could not load this" body={state.message} failed testID="memory-rows-error" action={{ label: 'Try again', onPress: () => { void run(); }, testID: 'memory-rows-retry' }} />
+            : rows.length === 0 ? <AlbumEmpty icon={BookImage} title={emptyTitle} body={emptyBody} scene={emptyScene} testID="memory-rows-empty" /> : null
+      }
+      below={state.kind === 'ready' && state.truncated ? <Text style={[album.quiet, s.part]}>Showing the most recent part of this list.</Text> : null}
+    />
   );
 }
 
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: color.paper },
-  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.md },
-  title: { ...(t.bodyStrong as object), color: color.ink, flex: 1, textAlign: 'center' },
-  spacer: { width: 22 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.sm },
-  emptyTitle: { ...(t.bodyStrong as object), color: color.ink, textAlign: 'center' },
-  body: { ...(t.body as object), color: color.mute },
-  caption: { ...(t.small as object), color: color.mute, marginTop: space.xs },
-  intro: { ...(t.small as object), color: color.mute, marginBottom: space.sm },
-  list: { padding: space.lg, gap: space.sm },
-  card: { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, gap: 2 },
-  cardTitle: { ...(t.bodyStrong as object), color: color.ink },
-  retry: { marginTop: space.sm, paddingVertical: space.sm, paddingHorizontal: space.lg },
-  retryText: { ...(t.bodyStrong as object), color: color.deep },
+  year: { ...voice.code, color: brand.ink, paddingHorizontal: BOOK_PAD, marginTop: 14, marginBottom: 4, fontVariant: ['tabular-nums'] },
+  nextYear: { marginTop: 26 },
+  part: { paddingHorizontal: BOOK_PAD, paddingTop: 16 },
 });

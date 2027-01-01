@@ -21,12 +21,12 @@ import { GifMessageMedia } from './GifMessageMedia.tsx';
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { messageTreeMediaOrNull } from '../media/messageTreeMedia.ts';
-import { space, radius, type as t } from '../../../theme/tokens.ts';
+import { CalendarCheck, Check, Image as ImageIcon, Images, MapPin, Megaphone, Navigation, NotebookPen, ShieldAlert } from 'lucide-react-native';
+import { corner } from '../../../theme/brand.ts'; import { say } from '../ui/look.ts'; import { MessageTicket, TicketNote, useTicketInk, type TicketInk } from '../ui/MessageTicket.tsx'; import { useSharedCardWidth } from '../sharing/useSharedCardWidth.ts';
 import { useReducedMotionSetting } from '../../wall/hooks/useReducedMotionSetting.ts';
-import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
 import { parseKindEnvelope, type EnvelopeKind } from './kindsApi.ts'; import { TYPED_RENDERED_MSG_TYPES } from './renderedKinds.ts'; // census-telegraph T431: one list for this dispatch and the capability header
 import { VoiceMessagePlayer } from '../voice/VoiceMessagePlayer.tsx'; import { openMapsNavigation, type MapsPlace } from '../../../lib/maps.ts'; // §8.1 navigate — shares a line so nothing below moves
-const CARD_MAX_WIDTH = 280; // census-telegraph cites :33/:65/:129/:164 — the blank line that was here paid for the import above, so nothing below shifts.
 
 /**
  * §6.3 / §11.3 — whether a GIF may animate.
@@ -64,25 +64,33 @@ export function rendersTypedKind(msgType: string | null | undefined): boolean {
   ].includes(msgType.toLowerCase() as (typeof TYPED_RENDERED_MSG_TYPES)[number]);
 }
 
-function MessageAlbum({ assets, caption, styles }: { assets: Array<{ url?: string; thumbnailUrl?: string; mediaType?: string }>; caption?: string; styles: ReturnType<typeof makeStyles> }) {
+const ALBUM_GAP = 3;
+
+function MessageAlbum({ assets, caption, mine }: { assets: Array<{ url?: string; thumbnailUrl?: string; mediaType?: string }>; caption?: string; mine: boolean }) {
   const [expanded, setExpanded] = React.useState(false);
+  const cell = Math.floor((useSharedCardWidth() - ALBUM_GAP) / 2);
+  const ink = useTicketInk(mine);
   const safeAssets = assets.filter(asset => asset && typeof asset === 'object').map(asset => ({
     uri: messageTreeMediaOrNull(asset.url), thumbnail: messageTreeMediaOrNull(asset.thumbnailUrl), mediaType: asset.mediaType,
   }));
   const photos = safeAssets.filter(asset => asset.uri && !refPlaysAsVideo(asset.uri, { mediaType: asset.mediaType })).map(asset => asset.uri!);
-  return <View style={styles.wrap} testID="telegraph-kind-album">
-    <Text style={styles.kindWord}>ALBUM · {assets.length}</Text>
-    <View style={styles.albumGrid}>
+  return <MessageTicket mine={mine} testID="telegraph-kind-album" bare>
+    <View style={s.albumGrid}>
       {(expanded ? safeAssets : safeAssets.slice(0, 4)).map((asset, index) => (
         <ContentMedia key={`${asset.uri}-${index}`} uri={messageTreeMediaOrNull(asset.uri)} thumbnailUri={asset.thumbnail} mediaType={asset.mediaType} photos={photos}
-          style={[styles.albumCell, { width: 110, height: 110 }]} alt={`Album item ${index + 1} of ${assets.length}`} />
+          style={{ width: cell, height: cell }} alt={`Album item ${index + 1} of ${assets.length}`} />
       ))}
     </View>
-    {!expanded && assets.length > 4 ? <Pressable accessibilityRole="button" accessibilityLabel={`Show all ${assets.length} album items`} onPress={() => setExpanded(true)}>
-      <Text style={styles.meta}>+{assets.length - 4} more</Text>
-    </Pressable> : null}
-    {caption ? <Text style={styles.caption}>{caption}</Text> : null}
-  </View>;
+    <View style={s.albumFoot}>
+      <Images size={16} strokeWidth={2.2} color={ink.quiet} />
+      <Text style={[s.small, s.grow, { color: ink.quiet }]}>Album · {assets.length}</Text>
+      {!expanded && assets.length > 4 ? <Pressable accessibilityRole="button" accessibilityLabel={`Show all ${assets.length} album items`} onPress={() => setExpanded(true)} hitSlop={6}
+        style={[s.albumMore, { backgroundColor: ink.fill }]}>
+        <Text style={[s.button, { color: ink.words }]}>+{assets.length - 4} more</Text>
+      </Pressable> : null}
+    </View>
+    {caption ? <Text style={[s.albumCaption, { color: ink.words }]}>{caption}</Text> : null}
+  </MessageTicket>;
 }
 
 export function TypedMessageRenderer({
@@ -96,120 +104,91 @@ export function TypedMessageRenderer({
 }: TypedMessageRendererProps) {
   'use no memo'; const palette = useTelegraphPalette();
   const reduceMotion = useReducedMotionSetting();
-  const styles = React.useMemo(() => makeStyles(palette), [palette]);
+  const ink = useTicketInk(mine); const mediaWidth = useSharedCardWidth();
   const envelope = parseKindEnvelope(msgType, body);
 
-  if (!envelope) {
-    return (
-      <View style={styles.wrap} testID="telegraph-typed-unreadable">
-        <Text style={styles.meta}>Message</Text>
-      </View>
-    );
-  }
+  if (!envelope) return <TicketNote mine={mine} text="Message" testID="telegraph-typed-unreadable" />;
 
   const p = envelope.payload ?? {};
 
   switch (envelope.kind as EnvelopeKind) {
     case 'LOCATION':
       return (
-        <View style={styles.wrap} testID="telegraph-kind-location">
-          <Text style={styles.kindWord}>LOCATION</Text>
-          <Text style={styles.title}>{p.label}</Text>
-          {p.approximateLabel ? <Text style={styles.subtitle}>{p.approximateLabel}</Text> : null}
-          {/* §4.3: the precision the SENDER chose is shown, not inferred. */}
-          <Text style={styles.meta}>{precisionWord(p.precision)}</Text>
-          {p.caption ? <Text style={styles.caption}>{p.caption}</Text> : null}{locationDestination(p) ? (<Pressable accessibilityRole="button" accessibilityLabel={`Directions to ${p.label}`} onPress={() => openMapsNavigation(locationDestination(p)!)} style={styles.actionButton} testID="telegraph-kind-location-directions"><Text style={styles.actionButtonText}>Directions</Text></Pressable>) : null}
-        </View>
+        <MessageTicket mine={mine} testID="telegraph-kind-location" kind="Location" KindIcon={MapPin} title={p.label}
+          // §4.3: the precision the SENDER chose is shown, not inferred.
+          facts={[p.approximateLabel, precisionWord(p.precision)]} caption={p.caption}
+          action={locationDestination(p) ? { label: 'Directions', Icon: Navigation, accessibilityLabel: `Directions to ${p.label}`, onPress: () => openMapsNavigation(locationDestination(p)!), testID: 'telegraph-kind-location-directions' } : null}
+        />
       );
 
     case 'ACTION':
       return (
-        <View style={styles.wrap} testID="telegraph-kind-action">
-          <Text style={styles.kindWord}>ACTION</Text>
-          <Text style={styles.title}>{p.title}</Text>
-          <Text style={styles.meta}>{prettyAction(p.action)}</Text>
-          {/*
-            §8.2: a proposal, never a done deed, until someone confirms — and
-            the confirm control appears only where a confirm can actually
-            happen. It used to be drawn unconditionally over an optional
-            `onPressAction` that the conversation screen never passed, so
-            "Confirm" was inert on every ACTION message in the app. The
-            handler is still not wired on that screen (an ACTION typed message
-            carries no command id for /telegraph/commands/:id/confirm-action
-            to execute), and this is what saying so looks like.
-          */}
-          {onPressAction ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Confirm ${prettyAction(p.action)}`}
-              onPress={() => onPressAction(p.action, p)}
-              style={styles.actionButton}
-              testID="telegraph-kind-action-confirm"
-            >
-              <Text style={styles.actionButtonText}>Confirm</Text>
-            </Pressable>
-          ) : (
-            <Text style={styles.caption} testID="telegraph-kind-action-unconfirmable">
+        // §8.2: a proposal, never a done deed, until someone confirms, and
+        // the confirm control appears only where a confirm can actually
+        // happen. It used to be drawn unconditionally over an optional
+        // `onPressAction` that the conversation screen never passed, so
+        // "Confirm" was inert on every ACTION message in the app. The
+        // handler is still not wired on that screen (an ACTION typed message
+        // carries no command id for /telegraph/commands/:id/confirm-action
+        // to execute), and this is what saying so looks like.
+        <MessageTicket mine={mine} testID="telegraph-kind-action" kind="Action" KindIcon={CalendarCheck} title={p.title} facts={[prettyAction(p.action)]}
+          action={onPressAction ? { label: 'Confirm', Icon: Check, accessibilityLabel: `Confirm ${prettyAction(p.action)}`, onPress: () => onPressAction(p.action, p), testID: 'telegraph-kind-action-confirm' } : null}
+        >
+          {onPressAction ? null : (
+            <Text style={[s.small, { color: ink.quiet }]} testID="telegraph-kind-action-unconfirmable">
               Confirmation is not available on this screen
             </Text>
           )}
-        </View>
+        </MessageTicket>
       );
 
     case 'ANNOUNCEMENT':
       return (
-        <View style={styles.announcement} testID="telegraph-kind-announcement">
-          <Text style={styles.kindWord}>ANNOUNCEMENT</Text>
-          <Text style={styles.title}>{p.title}</Text>
-          {p.body ? <Text style={styles.caption}>{p.body}</Text> : null}
+        // §19 — the button appears only when the surface can actually write
+        // the acknowledgement. `onAcknowledge` undefined used to still draw
+        // it, and every mount in the app left it undefined.
+        <MessageTicket mine={mine} testID="telegraph-kind-announcement" kind="Announcement" KindIcon={Megaphone} title={p.title} caption={p.body}
+          action={p.requiresAcknowledgement && !acknowledged && onAcknowledge
+            ? { label: 'Got it', Icon: Check, accessibilityLabel: 'Acknowledge announcement', onPress: () => onAcknowledge(p), testID: 'telegraph-kind-announcement-ack' } : null}
+        >
           {p.requiresAcknowledgement && acknowledged ? (
-            <Text style={styles.caption} testID="telegraph-kind-announcement-acked">
+            <Text style={[s.small, { color: ink.quiet }]} testID="telegraph-kind-announcement-acked">
               Acknowledged
             </Text>
           ) : null}
-          {/*
-            §19 — the button appears only when the surface can actually write
-            the acknowledgement. `onAcknowledge` undefined used to still draw
-            it, and every mount in the app left it undefined.
-          */}
-          {p.requiresAcknowledgement && !acknowledged && onAcknowledge ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Acknowledge announcement"
-              onPress={() => onAcknowledge(p)}
-              style={styles.actionButton}
-              testID="telegraph-kind-announcement-ack"
-            >
-              <Text style={styles.actionButtonText}>Got it</Text>
-            </Pressable>
-          ) : null}
           {p.requiresAcknowledgement && !acknowledged && !onAcknowledge ? (
-            <Text style={styles.caption} testID="telegraph-kind-announcement-ack-unavailable">
+            <Text style={[s.small, { color: ink.quiet }]} testID="telegraph-kind-announcement-ack-unavailable">
               Acknowledgement is not available on this screen
             </Text>
           ) : null}
-        </View>
+        </MessageTicket>
       );
 
     case 'SAFETY':
       return (
-        <View style={styles.safety} testID="telegraph-kind-safety">
+        <View style={[s.safety, { width: mediaWidth, backgroundColor: palette.attentionSoft }]} testID="telegraph-kind-safety">
           {/* §11.1: the attention colour is reserved for safety. This is it. */}
-          <Text style={styles.safetyWord}>{safetyWord(p.kind)}</Text>
-          <Text style={styles.title}>{p.label}</Text>
-          {p.approximateLabel ? <Text style={styles.subtitle}>{p.approximateLabel}</Text> : null}
-          {p.note ? <Text style={styles.caption}>{p.note}</Text> : null}
+          <View style={s.safetyHead}>
+            <ShieldAlert size={18} strokeWidth={2.4} color={palette.attention} />
+            <Text style={[s.button, { color: palette.attentionText }]}>{safetyWord(p.kind)}</Text>
+          </View>
+          <Text style={[s.title, { color: palette.recvText }]}>{p.label}</Text>
+          {p.approximateLabel ? <Text style={[s.body, { color: palette.recvText }]}>{p.approximateLabel}</Text> : null}
+          {p.note ? <Text style={[s.body, { color: palette.recvText }]}>{p.note}</Text> : null}
         </View>
       );
 
     case 'GIF': {
       return (
-        <View style={styles.wrap} testID="telegraph-kind-gif">
-          <Text style={styles.kindWord}>GIF</Text>
-          {p.provider==='giphy'&&p.providerId?<ProviderGifMedia providerId={p.providerId} reduceMotion={reduceMotion} dataSaver={dataSaver} style={[styles.gif,{width:CARD_MAX_WIDTH-space.md*2,height:160}]} textStyle={styles.meta}/>:<GifMessageMedia url={p.url} stillUrl={p.stillUrl} altText={p.altText} reduceMotion={reduceMotion} dataSaver={dataSaver}
-            style={[styles.gif, { width:CARD_MAX_WIDTH - space.md * 2, height:160 }]} textStyle={styles.meta} />}
-          {p.provider ? <Text style={styles.meta}>via {p.provider}</Text> : null}
-        </View>
+        <MessageTicket mine={mine} testID="telegraph-kind-gif" bare>
+          {p.provider==='giphy'&&p.providerId?<ProviderGifMedia providerId={p.providerId} reduceMotion={reduceMotion} dataSaver={dataSaver} style={{width:mediaWidth,height:180}} textStyle={gifText(ink)}/>:<GifMessageMedia url={p.url} stillUrl={p.stillUrl} altText={p.altText} reduceMotion={reduceMotion}
+            dataSaver={dataSaver} style={{ width: mediaWidth, height: 180 }} textStyle={gifText(ink)} />}
+          <View style={s.albumFoot}>
+            <ImageIcon size={16} strokeWidth={2.2} color={ink.quiet} />
+            <Text style={[s.small, { color: ink.quiet }]}>GIF</Text>
+            {p.provider ? <Text style={[s.small, { color: ink.quiet }]}>via {p.provider}</Text> : null}
+          </View>
+        </MessageTicket>
       );
     }
 
@@ -226,26 +205,17 @@ export function TypedMessageRenderer({
       );
 
     case 'MEDIA_ALBUM':
-      return <MessageAlbum key={body} assets={Array.isArray(p.assets) ? p.assets : []} caption={p.caption} styles={styles} />;
+      return <MessageAlbum key={body} assets={Array.isArray(p.assets) ? p.assets : []} caption={p.caption} mine={mine} />;
 
     case 'MEMORY_NOTE':
       return (
-        <View style={styles.wrap} testID="telegraph-kind-memory-note">
-          <Text style={styles.kindWord}>MEMORY NOTE</Text>
-          {p.text ? <Text style={styles.title}>{p.text}</Text> : null}
-          {p.occurredAt ? <Text style={styles.meta}>{String(p.occurredAt).slice(0, 10)}</Text> : null}
-          {Array.isArray(p.mediaAssetIds) && p.mediaAssetIds.length > 0 ? (
-            <Text style={styles.meta}>{p.mediaAssetIds.length} item(s)</Text>
-          ) : null}
-        </View>
+        <MessageTicket mine={mine} testID="telegraph-kind-memory-note" kind="Memory note" KindIcon={NotebookPen} title={p.text} titleLines={6}
+          facts={[p.occurredAt ? String(p.occurredAt).slice(0, 10) : null,
+            Array.isArray(p.mediaAssetIds) && p.mediaAssetIds.length > 0 ? `${p.mediaAssetIds.length} item(s)` : null]} />
       );
 
     default:
-      return (
-        <View style={styles.wrap} testID="telegraph-typed-unknown">
-          <Text style={styles.meta}>Message</Text>
-        </View>
-      );
+      return <TicketNote mine={mine} text="Message" testID="telegraph-typed-unknown" />;
   }
 }
 
@@ -288,13 +258,13 @@ function precisionWord(p: unknown): string {
 function safetyWord(kind: unknown): string {
   switch (kind) {
     case 'need_help':
-      return 'NEEDS HELP';
+      return 'Needs help';
     case 'all_clear':
-      return 'ALL CLEAR';
+      return 'All clear';
     case 'heads_up':
-      return 'HEADS UP';
+      return 'Heads up';
     default:
-      return 'CHECK-IN';
+      return 'Check-in';
   }
 }
 
@@ -307,56 +277,20 @@ function prettyAction(a: unknown): string {
     .join(' ');
 }
 
-function makeStyles(p: TelegraphPalette) {
-  return StyleSheet.create({
-    wrap: {
-      maxWidth: CARD_MAX_WIDTH,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: p.recvBorder,
-      backgroundColor: p.surfaceRaised,
-      padding: space.md,
-      gap: 4,
-    },
-    announcement: {
-      maxWidth: CARD_MAX_WIDTH,
-      borderRadius: radius.md,
-      borderLeftWidth: 3,
-      borderLeftColor: p.operational,
-      borderWidth: 1,
-      borderColor: p.recvBorder,
-      backgroundColor: p.surfaceRaised,
-      padding: space.md,
-      gap: 4,
-    },
-    safety: {
-      maxWidth: CARD_MAX_WIDTH,
-      borderRadius: radius.md,
-      borderWidth: 2,
-      borderColor: p.attention,
-      backgroundColor: p.surfaceRaised,
-      padding: space.md,
-      gap: 4,
-    },
-    kindWord: { ...t.small, color: p.mute, letterSpacing: 0.5 },
-    safetyWord: { ...t.small, color: p.attention, fontWeight: '800', letterSpacing: 0.5 },
-    title: { ...t.body, color: p.recvText, fontWeight: '700' },
-    subtitle: { ...t.small, color: p.mute },
-    caption: { ...t.small, color: p.recvText },
-    meta: { ...t.small, color: p.mute },
-    gif: { borderRadius: radius.sm, marginVertical: 4 },
-    albumGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginVertical: 4 },
-    albumCell: { borderRadius: radius.sm },
-    actionButton: {
-      alignSelf: 'flex-start',
-      marginTop: 4,
-      paddingHorizontal: space.md,
-      paddingVertical: 5,
-      borderRadius: radius.pill,
-      backgroundColor: p.operational,
-    },
-    actionButtonText: { ...t.small, color: p.operationalOn, fontWeight: '700' },
-  });
-}
+const gifText = (ink: TicketInk) => ({ ...say.small, color: ink.quiet });
+
+const s = StyleSheet.create({
+  small: { ...say.small },
+  button: { ...say.button },
+  body: { ...say.body },
+  title: { ...say.title },
+  grow: { flex: 1 },
+  albumGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: ALBUM_GAP },
+  albumFoot: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 14, paddingVertical: 6 },
+  albumMore: { minHeight: 34, borderRadius: 17, justifyContent: 'center', paddingHorizontal: 12 },
+  albumCaption: { ...say.body, paddingHorizontal: 16, paddingBottom: 14 },
+  safety: { maxWidth: '100%', borderRadius: corner.ticket, paddingHorizontal: 16, paddingVertical: 14, gap: 4 },
+  safetyHead: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 2 },
+});
 
 export default TypedMessageRenderer;

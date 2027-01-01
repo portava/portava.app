@@ -1,6 +1,7 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, Text } from 'react-native';
-import { router } from 'expo-router'; import { ClockRoom } from '../../components/ui/ClockRoom.tsx';
+import { Alert } from 'react-native';
+import { router } from 'expo-router';
+import { AdminButton, AdminChecking, AdminNoAccess } from '../../components/admin/AdminKit.tsx';
 import { useSession } from '../../context/SessionContext.tsx';
 import { useRequireAdmin } from '../../hooks/useRequireAdmin.ts';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
@@ -15,12 +16,12 @@ export function ReportQueueGate({ queue: Queue }: { queue: React.ComponentType<R
   const { userId, role, loading, roleLoaded, isAuthed } = useSession();
   const scope = usePrivateSurfaceKey();
   const [operator] = useState(captureMessagingOwnerRequest);
-  if (adminLoading || loading || !roleLoaded) return <ActivityIndicator />;
+  if (adminLoading || loading || !roleLoaded) return <AdminChecking />;
   if (!isAuthed || role !== 'admin') return null;
   if (!operator?.isCurrent() || operator.ownerId !== userId) {
-    return <><ClockRoom /><Pressable accessibilityRole="button" style={{ padding: 16 }} onPress={() => router.replace('/admin/console')}>
-      <Text>Return to the admin console</Text>
-    </Pressable></>;
+    return <AdminNoAccess title="Open this page again" message="It was opened for another sign-in, so nothing is shown.">
+      <AdminButton label="Return to the admin console" tone="primary" onPress={() => router.replace('/admin/console')} />
+    </AdminNoAccess>;
   }
   return <Queue key={scope} operator={operator} />;
 }
@@ -63,6 +64,10 @@ type QueuePage<R> = {
 
 type QueueRead<R, F> = (opts: {page: number; limit: number; status: F}, context: OwnedApiContext) => Promise<QueuePage<R>>;
 type Decision<R> = (context: OwnedApiContext) => Promise<{report: {status: string}; audit: unknown; /** What else the answer says of the row. */ row?: Partial<R>} | {removed: true}>;
+
+const NOT_CONFIRMED = 'Unable to verify this decision. Retry to reload the queue and check the current status.';
+/** Over the error of a queue. After a decision without a sure answer nothing failed to load: the words over it say what is open. */
+export const queueErrorTitle = (error: string, notLoaded?: string) => (error === NOT_CONFIRMED ? 'The decision is not confirmed' : notLoaded);
 
 /** The admin queues share session, paging and prompt lifetimes. Each keeps its own
  * status vocabulary, review contract and server-side permission checks. */
@@ -216,7 +221,7 @@ export function useReportQueue<R extends {id: string; status: string}, F extends
         Alert.alert('Decision declined', staffErrorCopy(failure, 'The report changed meanwhile. Reload the queue.'));
       } else {
         clear();
-        setError('Unable to verify this decision. Retry to reload the queue and check the current status.');
+        setError(NOT_CONFIRMED);
       }
     } finally {
       if (context.isCurrent()) {

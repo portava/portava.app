@@ -54,7 +54,7 @@ it('never relabels another place’s current state or pattern while a new timeli
 
   await act(async () => next.resolve({ ok: false, data: null, errorKind: 'network', message: 'Unavailable' }));
   expect(screen.queryByText('Alpha busy pattern')).toBeNull();
-  expect(screen.queryByText('Beta · over time')).toBeNull();
+  expect(screen.queryByLabelText('Beta · over time')).toBeNull();
   expect(screen.getByText('Try again')).toBeTruthy();
 });
 

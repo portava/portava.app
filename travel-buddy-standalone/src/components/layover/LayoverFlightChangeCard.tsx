@@ -26,8 +26,8 @@
  */
 import React, { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { PlaneTakeoff } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { lay, press } from './layoverKit.tsx';
 import { updateLayoverSession, type LayoverSession, type ReplanOutcome } from '../../services/layover.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 /** Offered shifts, in minutes. Negative = the flight was brought forward. */
@@ -48,15 +48,15 @@ const OFFERED_SHIFTS: Array<{ minutes: number; label: string }> = [
  */
 const REFUSAL_TEXT: Record<string, string> = {
   window_unchanged: 'That would leave your times exactly as they are.',
-  non_window_fields_changed: 'Only a time change can be replanned right now.',
-  both_ends_moved: 'Arrival and departure moved together — replan one at a time.',
+  non_window_fields_changed: 'Only a new time can be worked into your plan right now.',
+  both_ends_moved: 'Arrival and departure changed together. Change one at a time.',
   boarding_moved_independently: 'Your boarding time no longer lines up with departure.',
-  event_rejected: 'That change could not be read as a flight update.',
-  inputs_diverged: 'Your layover was edited elsewhere — pull to refresh.',
+  event_rejected: 'That change could not be read as a new flight time.',
+  inputs_diverged: 'Your layover was edited elsewhere. Pull to refresh.',
   session_not_replannable: 'This layover is closed.',
   airport_unreadable: "Your airport's timings could not be loaded.",
-  plan_unreadable: 'Your plan could not be read, so nothing was replanned.',
-  not_published: 'This server does not report replans yet.',
+  plan_unreadable: 'Your plan could not be read, so it was not checked against the new time.',
+  not_published: 'We do not know what the new time means for your plan. Check it yourself.',
 };
 
 interface Props {
@@ -85,25 +85,25 @@ export function replanLines(replan: Extract<ReplanOutcome, { ran: true }>): stri
   if (d.deadlineDeltaMinutes !== 0) {
     lines.push(
       d.deadlineDeltaMinutes > 0
-        ? `You have ${d.deadlineDeltaMinutes} more minutes before you must head back.`
-        : `You must head back ${Math.abs(d.deadlineDeltaMinutes)} minutes earlier.`,
+        ? `You have ${d.deadlineDeltaMinutes} more minutes before you must be back.`
+        : `You must be back ${Math.abs(d.deadlineDeltaMinutes)} minutes earlier.`,
     );
   }
   if (d.usableMinutesDelta !== 0) {
     lines.push(
       d.usableMinutesDelta > 0
-        ? `Usable time went up by ${d.usableMinutesDelta} min.`
-        : `Usable time went down by ${Math.abs(d.usableMinutesDelta)} min.`,
+        ? `Your time outside the airport is ${d.usableMinutesDelta} min longer.`
+        : `Your time outside the airport is ${Math.abs(d.usableMinutesDelta)} min shorter.`,
     );
   }
   if (d.candidatesLost.length > 0) {
-    lines.push(`${d.candidatesLost.length === 1 ? '1 planned stop no longer fits' : `${d.candidatesLost.length} planned stops no longer fit`} your window.`);
+    lines.push(`${d.candidatesLost.length === 1 ? '1 planned stop no longer fits' : `${d.candidatesLost.length} planned stops no longer fit`} into your time.`);
   }
   if (d.candidatesGained.length > 0) {
     lines.push(`${d.candidatesGained.length === 1 ? '1 planned stop fits' : `${d.candidatesGained.length} planned stops fit`} again.`);
   }
   if (d.verdictChanged) lines.push('The can-I-leave answer changed.');
-  if (d.returnStateChanged) lines.push('Your return state changed.');
+  if (d.returnStateChanged) lines.push('How urgent your way back is has changed.');
   if (d.tierChanged) lines.push('The time you have on this layover is different now.');
   if (lines.length === 0) lines.push('Nothing you can act on moved.');
   return lines;
@@ -141,66 +141,65 @@ export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError, 
   if (!canEdit) return null;
 
   return (
-    <View style={styles.card} testID="layover-flight-change-card">
-      <View style={styles.head}>
-        <PlaneTakeoff size={16} color={color.deep} />
-        <Text style={styles.title}>Flight time changed?</Text>
+    <View style={lay.panel} testID="layover-flight-change-card">
+      <View style={lay.head}>
+        <Text style={lay.title}>Flight time changed?</Text>
       </View>
-      <Text style={styles.sub}>
-        Tell us and we'll recompute your window, your deadline and your plan.{tellTrip ? ' Your trip gets the new time too.' : ''}
+      <Text style={lay.quiet}>
+        Tell us, and we work out again how much time you have, when you must be back and what still fits.{tellTrip ? ' Your trip gets the new time too.' : ''}
       </Text>
 
-      <View style={styles.row}>
+      <View style={lay.row}>
         {OFFERED_SHIFTS.map((s) => (
           <Pressable
             key={s.minutes}
             accessibilityRole="button" accessibilityLabel={s.label} accessibilityState={{ busy: busy === s.minutes }}
             testID={`flight-shift-${s.minutes}`}
-            style={[styles.chip, busy !== null && styles.chipDim]}
+            style={press(lay.chip, busy !== null && lay.off)}
             disabled={busy !== null}
             onPress={() => apply(s.minutes)}
           >
             {busy === s.minutes
-              ? <ActivityIndicator size="small" color={color.ink} />
-              : <Text style={styles.chipText}>{s.label}</Text>}
+              ? <ActivityIndicator size="small" color={brand.ink} />
+              : <Text style={[lay.chipText, styles.figures]}>{s.label}</Text>}
           </Pressable>
         ))}
       </View>
-      {inTrip ? <Text style={styles.line} accessibilityRole="alert" testID="flight-change-trip">{inTrip}</Text> : null}
+      {inTrip ? <Text style={lay.body} accessibilityRole="alert" testID="flight-change-trip">{inTrip}</Text> : null}
       {replan && !replan.ran ? (
-        <Text style={styles.refusal} testID="replan-refusal">
+        <Text style={lay.lead} testID="replan-refusal">
           {REFUSAL_TEXT[replan.reason] ?? errorCopy(replan.detail, 'Your plan was not made again. Check it against the new time.')}
         </Text>
       ) : null}
 
       {replan && replan.ran ? (
         <View
-          style={[styles.outcome, replan.notify.notify && replan.notify.priority === 'high' && styles.outcomeHigh]}
+          style={[lay.inset, replan.notify.notify && replan.notify.priority === 'high' && styles.outcomeHigh]}
           testID="replan-outcome"
         >
           {replan.notify.notify ? (
             <Text
-              style={replan.notify.priority === 'high' ? styles.actHigh : styles.actNormal}
+              style={styles.act}
               testID="replan-notify"
             >
-              {replan.notify.priority === 'high' ? 'Check your plan — ' : 'Worth knowing — '}
+              {replan.notify.priority === 'high' ? 'Check your plan: ' : 'Worth knowing: '}
               {replan.notify.reason}
             </Text>
           ) : (
-            <Text style={styles.noAct} testID="replan-no-notify">
+            <Text style={lay.lead} testID="replan-no-notify">
               Nothing you need to do differently.
             </Text>
           )}
           {lines.map((line) => (
-            <Text key={line} style={styles.line}>{line}</Text>
+            <Text key={line} style={lay.body}>{line}</Text>
           ))}
           {replan.reasonCodes.includes('RECOMMENDATION_EXPIRED') ? (
-            <Text style={styles.expired} testID="replan-recommendation-expired">
-              Some saved options were certified against your old window.
+            <Text style={lay.lead} testID="replan-recommendation-expired">
+              Some saved ideas were checked against your old times.
             </Text>
           ) : null}
           <Text style={styles.cert} testID="replan-certification">
-            {replan.event.eventType} · {replan.certification.engineVersion} · replan {replan.replannerVersion}
+            For support: {replan.event.eventType} · {replan.certification.engineVersion} · {replan.replannerVersion}
           </Text>
         </View>
       ) : null}
@@ -209,21 +208,9 @@ export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError, 
 }
 
 const styles = StyleSheet.create({
-  card:        { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.sm },
-  head:        { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title:       { ...t.bodyStrong, color: color.ink, flex: 1 },
-  sub:         { ...t.small, color: color.mute },
-  row:         { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  chip:        { borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: space.sm, minWidth: 64, alignItems: 'center' },
-  chipDim:     { opacity: 0.4 },
-  chipText:    { ...t.small, color: color.ink, fontWeight: '600' },
-  refusal:     { ...t.small, color: color.mute },
-  outcome:     { backgroundColor: color.paper, borderRadius: radius.sm, padding: space.md, gap: 4 },
-  outcomeHigh: { borderWidth: 1, borderColor: color.signal },
-  actHigh:     { ...t.small, color: color.signalDim, fontWeight: '700' },
-  actNormal:   { ...t.small, color: color.deep, fontWeight: '700' },
-  noAct:       { ...t.small, color: color.mute, fontWeight: '600' },
-  line:        { ...t.body, color: color.ink },
-  expired:     { ...t.small, color: color.warn, fontWeight: '600' },
-  cert:        { ...t.stamp, color: color.mute, marginTop: 4 },
+  figures:     { fontVariant: ['tabular-nums'] },
+  // What must be acted on is the orange band of the page.
+  outcomeHigh: { backgroundColor: brand.orange },
+  act:         { ...lay.title, flex: undefined },
+  cert:        { ...lay.quiet, color: brand.ink },
 });

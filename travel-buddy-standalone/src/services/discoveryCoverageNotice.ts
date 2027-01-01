@@ -36,16 +36,16 @@
  */
 
 /** A search surface, rows present. */
-export const SEARCH_PARTIAL_NOTICE = 'These results are incomplete — part of the search couldn’t be run.';
+export const SEARCH_PARTIAL_NOTICE = 'These results are incomplete. Part of the search couldn’t be run.';
 
 /** A search surface, no rows. */
 export const SEARCH_PARTIAL_EMPTY_TITLE = 'Some of this search could not run.';
 export const SEARCH_PARTIAL_EMPTY_BODY =
   'Part of the search failed, so this is not a statement about what exists. Try again in a moment.';
 
-/** A browse list, rows present. `noun` is the list's own plural ("places"). */
-export function listPartialNotice(noun: string): string {
-  return `Some ${noun} couldn’t be loaded just now, so this list may be incomplete.`;
+/** A browse list, rows present. `noun` is the list's own plural ("places"). A map drawn from the same rows is no list. */
+export function listPartialNotice(noun: string, shown: 'list' | 'map' = 'list'): string {
+  return `Some ${noun} couldn’t be loaded just now, so this ${shown} may be incomplete.`;
 }
 
 /** A browse list, no rows. */

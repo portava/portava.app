@@ -147,7 +147,7 @@ describe('AccountStatusGate — false auth wall (3658)', () => {
     expect(mockGetAccountStatus).toHaveBeenCalledTimes(1);
     mockGetAccountStatus.mockResolvedValueOnce({ ok: true, data: { accountStatus: 'deactivated', deletionScheduledAt: null, reactivateUntil: '2099-01-01T00:00:00Z' } });
     await act(async () => { mockAuthCallback!('user-1', 'login-b'); });
-    expect(await screen.findByText('Your account is deactivated')).toBeTruthy();
+    expect(await screen.findByRole('header', { name: 'Your account is deactivated' })).toBeTruthy();
     expect(mockGetAccountStatus).toHaveBeenCalledTimes(2);
     await ui.unmount();
     mockGetAccountStatus.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'unauthenticated' });
@@ -203,7 +203,7 @@ describe('AccountStatusGate — false auth wall (3658)', () => {
     await renderGate();
     await fireEvent.press(await screen.findByText('Reactivate my account'));
     await waitFor(() => expect(mockGetAccountStatus).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText('Your account is deactivated')).toBeTruthy();
+    expect(await screen.findByRole('header', { name: 'Your account is deactivated' })).toBeTruthy();
     expect(screen.queryByText(APP)).toBeNull();
     expect(reactivateAccount).toHaveBeenCalledTimes(1);
   });
@@ -294,10 +294,10 @@ describe('AccountStatusGate — false auth wall (3658)', () => {
       ok: true, data: { accountStatus: 'deactivated', deletionScheduledAt: null, reactivateUntil: '2099-01-01T00:00:00Z' },
     }).mockResolvedValue({ ok: false, data: null, errorKind: 'network_unreachable' });
     await renderGate();
-    expect(await screen.findByText('Your account is deactivated')).toBeTruthy();
+    expect(await screen.findByRole('header', { name: 'Your account is deactivated' })).toBeTruthy();
     await act(async () => { mockAuthCallback?.('user-2'); });
     expect(await screen.findByText(APP)).toBeTruthy();
-    expect(screen.queryByText('Your account is deactivated')).toBeNull();
+    expect(screen.queryByRole('header', { name: 'Your account is deactivated' })).toBeNull();
     expect(mockGetAccountStatus).toHaveBeenCalledTimes(2);
   });
 
@@ -308,7 +308,7 @@ describe('AccountStatusGate — false auth wall (3658)', () => {
 
     await renderGate();
 
-    expect(await screen.findByText('Your account is deactivated')).toBeTruthy();
+    expect(await screen.findByRole('header', { name: 'Your account is deactivated' })).toBeTruthy();
     expect(screen.queryByText(APP)).toBeNull();
   });
 
@@ -338,7 +338,7 @@ describe('AccountStatusGate — false auth wall (3658)', () => {
     // is then enforced. Failing open must not become failing forever.
     await waitFor(
       async () => {
-        expect(await screen.findByText('Your account is deactivated')).toBeTruthy();
+        expect(await screen.findByRole('header', { name: 'Your account is deactivated' })).toBeTruthy();
       },
       { timeout: 20_000, interval: 250 },
     );

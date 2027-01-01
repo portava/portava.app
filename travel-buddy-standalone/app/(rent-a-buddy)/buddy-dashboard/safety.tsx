@@ -1,15 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import {
-  View, Text, ScrollView, StyleSheet, Pressable, Alert, TextInput, ActivityIndicator, Linking, AppState,
-} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
+  View, Text, ScrollView, StyleSheet, Pressable, Alert, ActivityIndicator, AppState,
+} from 'react-native'; import { Modal, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router, useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
-import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
-import {
-  ArrowLeft, AlertTriangle, PhoneCall, Flag, UserX,
-  StopCircle, DollarSign, Users, X,
-} from 'lucide-react-native';
-import { TravelButton, TravelCard } from '../../../src/components/primitives';
-import { color, space, radius, type as t, icon, avatar, dot} from '../../../src/theme/tokens';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AlertTriangle, Banknote, Flag, LifeBuoy, PhoneCall, ShieldCheck, StopCircle, Users, type LucideIcon } from 'lucide-react-native';
+import { brand, corner, voice } from '../../../src/theme/brand.ts'; import { dot } from '../../../src/theme/tokens.ts';
+import { useWordGrowth } from '../../../src/theme/textRoom.ts';
+import { RadioMark, SettingsButton, SettingsSheetHeader, fieldBox } from '../../../src/components/settings/SettingsUI.tsx';
+import { HELP, Heading, PAD, Words, column } from '../../../src/components/rentabuddy/BookingKit.tsx';
+import { BuddyPageHeader } from '../../../src/components/rentabuddy/BuddyPageHeader';
+import { QUIET, Slab } from '../../../src/components/buddyWork/WorkKit.tsx';
 import {
   getMyRequests, reportBooking, endBookingEarly, feelUnsafe, confirmCashBalance,
   type AlertAbout, type BuddyBooking, bookingErrorCopy
@@ -17,6 +18,7 @@ import {
 import { describeSafetyBooking, hasBegun, pickSafetyBooking, rankSafetyBookings, whoAndWhen, whyNotEnded, type NamedBooking as Named, type SafetyChoice } from '../../../src/services/rentABuddySafetyBooking'; import { changeNotice } from '../../../src/services/rentABuddyBookingErrors'; import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
 import { alertChanged, alertCount, alertStarted, useEmergencyAlerts, whoIsThere } from '../../../src/components/rentabuddy/emergencyAlerts'; import { ANOTHER, DANGER, EmergencyStrip, NOT_SURE, askAfterEarlier, askOther, callForHelp, fromAnswer, loginEnded, sendAlert, waitingAlerts } from '../../../src/components/rentabuddy/SafetyAlertPanel'; import { currentAccountKey } from '../../../src/services/observedOwnerSnapshot';
 import { showClock } from '../../../src/lib/meetupTime.ts';
+import { webState } from '../../../src/lib/spokenOnWeb.ts';
 
 const REPORT_AGAIN = 'Rumazi did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm.';
 
@@ -68,11 +70,18 @@ const REPORT_REASONS = [
 
 const END_REASONS = [
   'I feel unsafe',
-  'Traveller is being disrespectful',
-  'Traveller requested inappropriate services',
+  'Traveler is being disrespectful',
+  'Traveler requested inappropriate services',
   'Health or personal emergency',
-  'Traveller no-showed',
+  'Traveler no-showed',
   'Other',
+];
+
+const POLICY = [
+  'You have the right to end any booking that makes you feel unsafe.',
+  'Reporting a traveler does not affect your Buddy rating.',
+  'Unapproved adult or romantic service requests must be reported immediately.',
+  'Safety reports go to our safety team.',
 ];
 
 function ReasonSheet({
@@ -82,7 +91,6 @@ function ReasonSheet({
   sub,
   reasons,
   confirmLabel,
-  confirmVariant,
   onClose,
   onConfirm,
   plain,
@@ -98,7 +106,6 @@ function ReasonSheet({
   sub: string;
   reasons: string[];
   confirmLabel: string;
-  confirmVariant: 'primary' | 'secondary';
   onClose: () => void;
   onConfirm: (reason: string, detail: string) => void;
   /** Only the choice, without words of the person. */
@@ -137,46 +144,40 @@ function ReasonSheet({
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}><ClockRoom sheet />
-      <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
-        <View style={modal.header}>
-          <Text style={modal.title}>{title}</Text>
-          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={close} hitSlop={12}>
-            <X size={20} color={color.mute} />
-          </DraftDismiss>
-        </View>
-        <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
-          <Text style={modal.about}>{about}</Text>
-          <Text style={modal.sub}>{sub}</Text>
+      <View style={[modal.wrap, { paddingBottom: insets.bottom + 16 }]}>
+        <SettingsSheetHeader title={title} onClose={close} />
+        <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false} contentContainerStyle={[column, modal.body]}>
+          <Words as="lead">{about}</Words>
+          <Words>{sub}</Words>
           {(whom || !(reason || detail)) && aside.map((w, i) => (
-            <Pressable key={i} style={modal.aside} accessibilityRole="button" onPress={() => onShow?.(w.about!)}>
+            <Pressable key={i} style={({ pressed }) => [modal.aside, pressed && s.pressed]} accessibilityRole="button" onPress={() => onShow?.(w.about!)}>
               <Text style={modal.asideText}>{`What you wrote about the booking ${whoAndWhen(w.about!.booking)} is still here. Open it`}</Text>
             </Pressable>
           ))}
-          {reasons.map((r) => (
-            <Pressable accessibilityRole="radio" accessibilityState={{ checked: reason === r }}
-              key={r}
-              style={[modal.option, reason === r && modal.optionActive]}
-              onPress={() => { setReason(r); setPicked(true); }}
-            >
-              <View style={[modal.radio, reason === r && modal.radioOn]}>
-                {reason === r && <View style={modal.radioDot} />}
-              </View>
-              <Text style={[modal.optionText, reason === r && modal.optionTextActive]}>{r}</Text>
-            </Pressable>
-          ))}
+          <View style={modal.options}>
+            {reasons.map((r) => (
+              <Pressable accessibilityRole="radio" accessibilityState={{ checked: reason === r }} {...webState({ checked: reason === r }, 'radio')}
+                key={r}
+                style={({ pressed }) => [modal.option, reason === r && modal.optionActive, pressed && s.pressed]}
+                onPress={() => { setReason(r); setPicked(true); }}
+              >
+                <Text style={[modal.optionText, reason === r && modal.optionTextActive]}>{r}</Text>
+                <RadioMark on={reason === r} />
+              </Pressable>
+            ))}
+          </View>
           {!plain && <DraftInput saved=""
-            style={modal.input}
+            style={[fieldBox, modal.input]}
             value={detail}
             onChangeText={write}
             placeholder="Add any additional details (optional)…" accessibilityLabel="Additional details (optional)"
-            placeholderTextColor={color.mute}
+            placeholderTextColor={brand.secondary}
             multiline
           />}
-          <TravelButton
+          <SettingsButton
             label={confirmLabel}
-            variant={reason ? confirmVariant : 'ghost'}
+            tone={reason ? 'ink' : 'quiet'}
             onPress={() => { if (reason) { setPicked(false); if (named) setOld(detail); onConfirm(reason, detail); } }}
-            full
           />
         </FormScrollView>
       </View>
@@ -188,41 +189,35 @@ function SafetyActionButton({
   icon: Icon,
   label,
   sub,
-  accent,
   onPress,
-  large,
   disabled,
 }: {
-  icon: any;
+  icon: LucideIcon;
   label: string;
   sub: string;
-  accent?: string;
   onPress: () => void;
-  large?: boolean;
   disabled?: boolean;
 }) {
   return (
     <Pressable
-      style={({ pressed }) => [sab.wrap, large && sab.large, pressed && { opacity: 0.85 }, disabled && { opacity: 0.5 }]}
+      style={({ pressed }) => [s.action, pressed && s.pressed, disabled && { opacity: 0.5 }]}
       onPress={onPress}
       disabled={disabled}
       accessibilityState={{ disabled: !!disabled }}
       accessibilityRole="button"
       accessibilityLabel={label} accessibilityHint={sub}
     >
-      <View style={[sab.iconWrap, large && sab.iconLarge, { backgroundColor: (accent ?? color.signal) + '22' }]}>
-        <Icon size={large ? 26 : 20} color={accent ?? color.signal} />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={[sab.label, large && sab.labelLarge]}>{label}</Text>
-        <Text style={sab.sub}>{sub}</Text>
+      <Icon size={27} strokeWidth={2.2} color={brand.ink} />
+      <View style={{ flex: 1, gap: 3 }}>
+        <Text style={s.actionLabel}>{label}</Text>
+        <Text style={s.actionSub}>{sub}</Text>
       </View>
     </Pressable>
   );
 }
 
 export default function BuddySafetyTools() {
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(), growth = useWordGrowth();
   const [reportOpen, setReportOpen] = useState<Shown | null>(null), [reportsSent, setReportsSent] = useState(0), [reportAbout, setReportAbout] = useState<Named>();
   const [endOpen, setEndOpen] = useState<Shown | null>(null), [endsSent, setEndsSent] = useState(0), [endAbout, setEndAbout] = useState<Named>();
   const [choosing, setChoosing] = useState<Choosing | null>(null);
@@ -440,7 +435,7 @@ export default function BuddySafetyTools() {
     // Honest routing — there is no ticket system yet, so don't pretend one exists.
     Alert.alert(
       'Contact Support',
-      'For booking problems, use "Report traveller" above — reports go straight to our safety team. For anything else, reach us at support@portava.app.',
+      'For booking problems, use "Report traveler" above. Reports go straight to our safety team. For anything else, reach us at support@portava.app.',
       [{ text: 'OK' }],
     );
   }
@@ -492,7 +487,7 @@ export default function BuddySafetyTools() {
   function handleEmergency() {
     const now = bookingNow(), asked = alertCount(), name = nameable(now); // read now: what is drawn may be older
     Alert.alert(
-      '🆘 Emergency',
+      'Emergency',
       'If you are in immediate danger, call local emergency services now.\n\n'
         // Who is named is said before the press, when it is not surely a running session.
         + (now === undefined || (now?.kind === 'running' && now.certain) ? '' : name ? `An alert would name ${describeSafetyBooking(name)}.${name.certain ? '' : ` ${NOT_SURE}`}\n\n`
@@ -507,123 +502,104 @@ export default function BuddySafetyTools() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} hitSlop={12}>
-          <ArrowLeft size={20} color={color.onInk} />
-        </Pressable>
-        <Text style={s.headerTitle}>Safety Tools</Text>
-      </View>
+    <View style={s.page}>
+      <BuddyPageHeader inColumn quiet title="Safety Tools" onBack={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} />
       <EmergencyStrip bookingId={bookingId} />
       {working && (
-        <View style={[strip.wrap, strip.row]} testID="safety-working">
-          <ActivityIndicator color={color.signal} />
-          <Text style={strip.text} accessibilityRole="alert" accessibilityLiveRegion="polite">{working}</Text>
+        <View style={s.working} testID="safety-working">
+          <ActivityIndicator color={brand.ink} />
+          <Text style={s.workingText} accessibilityRole="alert" accessibilityLiveRegion="polite">{working}</Text>
         </View>
       )}
 
       <ScrollView
-        contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + 48 }}
+        contentContainerStyle={[column, s.body, { paddingBottom: insets.bottom + 48 }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Context note */}
-        <TravelCard style={{ padding: space.lg, marginBottom: space.xl }}>
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.md }}>
-            <AlertTriangle size={20} color={color.warn} />
-            <View style={{ flex: 1 }}>
-              <Text style={s.noteTitle}>During active bookings</Text>
-              <Text style={s.noteBody}>
-                These tools are here to protect you. Use them without hesitation if you feel unsafe.
-                No penalties apply when safety is the reason for ending a booking early.
-              </Text>
-            </View>
-          </View>
-        </TravelCard>
-
         {/* Emergency button — always visible, most prominent */}
         <Pressable
-          style={({ pressed }) => [emg.btn, pressed && { opacity: 0.85 }]}
+          style={({ pressed }) => [s.emergency, pressed && s.pressed]}
           onPress={handleEmergency}
-          accessibilityState={{ busy: sending }}
+          accessibilityState={{ busy: sending }} {...webState({ busy: sending })}
           accessibilityRole="button"
           accessibilityLabel="Emergency button" accessibilityHint="Tap if you are in immediate danger"
         >
-          <PhoneCall size={24} color={color.onInk} />
-          <View>
-            <Text style={emg.label}>Emergency</Text>
-            <Text style={emg.sub}>Tap if you are in immediate danger</Text>
+          <PhoneCall size={38} strokeWidth={2.3} color={brand.paper} />
+          <View style={{ gap: 2 }}>
+            <Text maxFontSizeMultiplier={growth('Emergency', 38, 92)} style={s.emergencyLabel}>Emergency</Text>
+            <Text style={s.emergencySub}>Tap if you are in immediate danger</Text>
           </View>
         </Pressable>
 
+        {/* Context note */}
+        <View style={s.note}>
+          <AlertTriangle size={25} strokeWidth={2.2} color={brand.ink} />
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={s.actionLabel}>During active bookings</Text>
+            <Words>
+              These tools are here to protect you. Use them without hesitation if you feel unsafe.
+              No penalties apply when safety is the reason for ending a booking early.
+            </Words>
+          </View>
+        </View>
+
         {/* Primary safety actions */}
-        <Text style={s.sectionTitle}>Booking safety</Text>
-        <View style={s.actionList}>
+        <View style={s.part}>
+          <Heading>Booking safety</Heading>
           <SafetyActionButton
             icon={StopCircle}
             label="End booking early"
             sub="Stop the current booking immediately. No penalty when safety-related."
-            accent={color.signal}
             onPress={() => setEndOpen(showNow())} disabled={working !== null}
           />
           <SafetyActionButton
             icon={Flag}
-            label="Report traveller"
+            label="Report traveler"
             sub="Report inappropriate behaviour, policy violations, or safety concerns."
-            accent={color.signal}
             onPress={() => setReportOpen(showNow())} disabled={working !== null}
           />
         </View>
 
         {/* Financial safety */}
-        <Text style={[s.sectionTitle, { marginTop: space.xl }]}>Financial issues</Text>
-        <View style={s.actionList}>
+        <View style={s.part}>
+          <Heading>Financial issues</Heading>
           <SafetyActionButton
-            icon={DollarSign}
+            icon={Banknote}
             label="Flag unpaid cash balance"
-            sub="Traveller hasn't paid the agreed cash amount. Marks the payment as disputed."
-            accent={color.warn}
+            sub="Traveler hasn't paid the agreed cash amount. Marks the payment as disputed."
             onPress={handleFlagUnpaidCash} disabled={working !== null}
           />
           <SafetyActionButton
             icon={Users}
             label="Flag unapproved extra guest"
-            sub="Traveller brought an extra person not agreed to in the booking."
-            accent={color.warn}
+            sub="Traveler brought an extra person not agreed to in the booking."
             onPress={handleFlagExtraGuest} disabled={working !== null}
           />
         </View>
 
         {/* Support */}
-        <Text style={[s.sectionTitle, { marginTop: space.xl }]}>Get help</Text>
-        <View style={s.actionList}>
+        <View style={s.part}>
+          <Heading>Get help</Heading>
           <SafetyActionButton
-            icon={PhoneCall}
+            icon={LifeBuoy}
             label="Contact support"
             sub="How to reach our team."
-            accent={color.deep}
             onPress={handleContactSupport}
           />
         </View>
 
         {/* Policy reminder */}
-        <TravelCard style={{ padding: space.lg, marginTop: space.xl }}>
-          <Text style={s.policyTitle}>Buddy safety policy</Text>
-          <Text style={s.policyBody}>
-            {'• You have the right to end any booking that makes you feel unsafe.\n'}
-            {'• Reporting a traveller does not affect your Buddy rating.\n'}
-            {'• Unapproved adult or romantic service requests must be reported immediately.\n'}
-            {'• Safety reports go to our safety team.'}
-          </Text>
-        </TravelCard>
+        <Slab title="Buddy safety policy" icon={ShieldCheck} style={{ gap: 14 }}>
+          {POLICY.map((line) => <View key={line} style={s.point}><View style={s.dot} /><Words style={{ flex: 1 }}>{line}</Words></View>)}
+        </Slab>
       </ScrollView>
 
       <ReasonSheet key={`report ${writer}`}
         visible={reportOpen !== null}
-        title="Report traveller" about={reportOpen ? aboutShown(reportOpen) : ''}
+        title="Report traveler" about={reportOpen ? aboutShown(reportOpen) : ''}
         sub="Tell us what happened. This report is confidential and reviewed by our safety team."
         reasons={REPORT_REASONS}
         confirmLabel="Submit report" sent={reportsSent} named={reportOpen?.found} sentAbout={reportAbout} onShow={(b) => setReportOpen(showChosen(b))}
-        confirmVariant="secondary"
         onClose={() => setReportOpen(null)}
         onConfirm={handleReport}
       />
@@ -634,7 +610,6 @@ export default function BuddySafetyTools() {
         sub="Please tell us why you're ending this booking. No penalties apply for safety reasons."
         reasons={END_REASONS}
         confirmLabel="End booking now" sent={endsSent} named={endOpen?.found} sentAbout={endAbout} onShow={(b) => setEndOpen(showChosen(b))}
-        confirmVariant="secondary"
         onClose={() => setEndOpen(null)}
         onConfirm={handleEndBooking}
       />
@@ -645,7 +620,6 @@ export default function BuddySafetyTools() {
         sub="These are your bookings of about now, and the ones to come."
         reasons={choosing.list.map(choice)}
         confirmLabel={choosing.confirm}
-        confirmVariant="secondary"
         onClose={() => setChoosing(null)}
         onConfirm={(said) => { const which = choosing.list.find((b) => choice(b) === said); setChoosing(null); if (which) choosing.go(which); }}
       />}
@@ -654,79 +628,35 @@ export default function BuddySafetyTools() {
 }
 
 const s = StyleSheet.create({
-  header: {
-    backgroundColor: color.ink, flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.lg, paddingBottom: space.lg,
-  },
-  headerTitle: { ...t.heading, color: color.onInk, flex: 1 },
-  noteTitle: { ...t.bodyStrong, color: color.ink, marginBottom: 4 },
-  noteBody: { ...t.small, color: color.mute, lineHeight: 18 },
-  sectionTitle: { ...t.bodyStrong, color: color.ink, marginBottom: space.sm },
-  actionList: { gap: space.sm },
-  policyTitle: { ...t.bodyStrong, color: color.ink, marginBottom: space.sm },
-  policyBody: { ...t.small, color: color.mute, lineHeight: 19 },
-});
+  page: { flex: 1, backgroundColor: brand.paper },
+  pressed: { opacity: 0.85 },
+  body: { paddingHorizontal: PAD, paddingTop: 12, gap: 34 },
+  part: { gap: 10 },
 
-const strip = StyleSheet.create({
-  wrap: { padding: space.lg, gap: space.md, backgroundColor: color.paperRaised, borderBottomWidth: 1, borderBottomColor: color.haze },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  text: { ...t.bodyStrong, color: color.ink, flex: 1 },
-});
+  working: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: PAD, paddingVertical: 16, backgroundColor: brand.tint },
+  workingText: { flex: 1, fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
 
-const emg = StyleSheet.create({
-  btn: {
-    flexDirection: 'row', alignItems: 'center', gap: space.lg,
-    backgroundColor: '#C0392B', borderRadius: radius.md,
-    padding: space.xl, marginBottom: space.xl,
-  },
-  label: { ...t.heading, color: color.onInk },
-  sub: { ...t.small, color: 'rgba(255,255,255,0.8)', marginTop: 2 },
-});
+  emergency: { minHeight: 156, justifyContent: 'space-between', gap: 22, borderRadius: corner.card, padding: 22, backgroundColor: HELP },
+  emergencyLabel: { fontSize: 38, lineHeight: 42, fontWeight: '900', letterSpacing: -1.6, color: brand.paper },
+  emergencySub: { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.paper },
+  note: { flexDirection: 'row', gap: 15 },
 
-const sab = StyleSheet.create({
-  wrap: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    padding: space.lg, borderWidth: 1, borderColor: color.haze,
-  },
-  large: { padding: space.xl },
-  iconWrap: {
-    width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  iconLarge: { width: avatar.s52, height: avatar.s52, borderRadius: avatar.s52 / 2 },
-  label: { ...t.bodyStrong, color: color.ink },
-  labelLarge: { fontSize: 17 },
-  sub: { ...t.small, color: color.mute, lineHeight: 17, marginTop: 2 },
+  action: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 92, borderRadius: corner.tile, paddingHorizontal: 18, paddingVertical: 16, backgroundColor: brand.soft },
+  actionLabel: { ...voice.card, color: brand.ink },
+  actionSub: { fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: QUIET },
+  point: { flexDirection: 'row', gap: 13 },
+  dot: { width: dot.s7, height: dot.s7, borderRadius: dot.s7 / 2, marginTop: 9, backgroundColor: brand.ink },
 });
 
 const modal = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: color.paper, padding: space.xl },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    marginBottom: space.md,
-  },
-  title: { ...t.heading, color: color.ink },
-  about: { ...t.bodyStrong, color: color.ink, marginBottom: space.sm },
-  sub: { ...t.body, color: color.mute, marginBottom: space.lg, lineHeight: 22 },
-  aside: { minHeight: 44, justifyContent: 'center', marginBottom: space.md },
-  asideText: { ...t.bodyStrong, color: color.signal },
-  option: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  optionActive: {},
-  optionText: { ...t.body, color: color.ink, flex: 1 },
-  optionTextActive: { color: color.signal, fontWeight: '600' },
-  radio: {
-    width: icon.s20, height: icon.s20, borderRadius: icon.s20 / 2, borderWidth: 1.5,
-    borderColor: color.haze, alignItems: 'center', justifyContent: 'center',
-  },
-  radioOn: { borderColor: color.signal },
-  radioDot: { width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2, backgroundColor: color.signal },
-  input: {
-    borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.md,
-    padding: space.md, ...t.body, color: color.ink,
-    height: 80, textAlignVertical: 'top', marginTop: space.lg, marginBottom: space.lg,
-  },
+  wrap: { flex: 1, backgroundColor: brand.paper },
+  body: { paddingHorizontal: PAD, paddingBottom: 24, gap: 16 },
+  aside: { minHeight: 56, justifyContent: 'center', borderRadius: 20, paddingHorizontal: 18, paddingVertical: 14, backgroundColor: brand.tint },
+  asideText: { fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  options: { gap: 6 },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60, borderRadius: 20, paddingHorizontal: 18, paddingVertical: 14, backgroundColor: brand.soft },
+  optionActive: { backgroundColor: brand.ink },
+  optionText: { flex: 1, fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  optionTextActive: { color: brand.paper },
+  input: { minHeight: 112, textAlignVertical: 'top' },
 });

@@ -52,7 +52,7 @@ it.each([['2.5', '12.50'], ['2,5', '12,50']])('submits a flexible window with th
   await fireEvent.press(screen.getByText('Flexible start times'));
   await fireEvent.press(screen.getByText('Select public meeting place'));
   await fireEvent.press(screen.getByText('Use station'));
-  await fireEvent.press(screen.getByText('Select local time'));
+  await fireEvent.press(screen.getByText('Local time'));
   await fireEvent.press(screen.getByText('Use 09:00'));
   await fireEvent.changeText(screen.getByLabelText('Latest start, minutes after the first'), '60');
   await fireEvent.changeText(screen.getByLabelText('Minutes between possible starts'), '1');
@@ -92,7 +92,7 @@ it('a request without an answer is not called unrecorded, and says that pressing
   await render(<RequestAppointment />);
   await fireEvent.press(screen.getByText('Select public meeting place'));
   await fireEvent.press(screen.getByText('Use station'));
-  await fireEvent.press(screen.getByText('Select local time'));
+  await fireEvent.press(screen.getByText('Local time'));
   await fireEvent.press(screen.getByText('Use 09:00'));
   await fireEvent.press(screen.getByText('Request matching offers'));
   expect(await screen.findByText(/may or may not/)).toBeTruthy();

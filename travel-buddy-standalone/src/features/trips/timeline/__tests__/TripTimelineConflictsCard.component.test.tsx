@@ -35,9 +35,9 @@ describe('TripTimelineConflictsCard', () => {
     await findByTestId('trip-conflicts-card');
     expect(getByText('1 day has a conflict')).toBeTruthy();
     await findByTestId('trip-conflict-day-2026-09-13');
-    expect(getByText('Sun 13 Sep · Day 2')).toBeTruthy();
+    expect(getByText('Sun 13 Sep, Day 2')).toBeTruthy();
     expect(getByText('Two plans overlap in time')).toBeTruthy();
-    expect(getByText('Louvre / Lunch')).toBeTruthy();
+    expect(getByText('Louvre, Lunch')).toBeTruthy();
     expect(getByText('Open one of them in the plan below to change its time.')).toBeTruthy();
     expect(queryByText(/AT_RISK|derived/)).toBeNull(); // the server's note to a developer
   });
@@ -48,8 +48,8 @@ describe('TripTimelineConflictsCard', () => {
     data.conflicts = [{ kind: 'PLAN_OVERLAP', planIds: ['a', 'b'] }, { kind: 'PLAN_OVERLAP', planIds: ['b', 'withheld'] }];
     const ui = await render(<TripTimelineConflictsCard tripId={TRIP_ID} load={loader({ state: 'ok', timeline: data })} />);
     await ui.findByTestId('trip-conflicts-card');
-    expect(ui.getByText('Arrive / Louvre')).toBeTruthy();
-    expect(ui.getByText('Louvre / Arrive')).toBeTruthy();
+    expect(ui.getByText('Arrive, Louvre')).toBeTruthy();
+    expect(ui.getByText('Louvre, Arrive')).toBeTruthy();
     expect(ui.queryByText(/withheld|Lunch/)).toBeNull();
   });
   it('ignores a late answer from the previous trip', async () => {

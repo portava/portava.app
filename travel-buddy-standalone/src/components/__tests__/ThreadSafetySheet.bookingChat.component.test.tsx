@@ -8,6 +8,8 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 
 // NOTE: intentional stub — needs native crypto and is not under test here.
 jest.mock('../../screens/SafetyNumberScreen', () => ({ SafetyNumberScreen: () => null }));
+// NOTE: intentional stub — the sheet keeps clear of the home bar, and no provider stands around it here.
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 0, right: 0 }) }));
 const mockReport = jest.fn();
 // NOTE: intentional exhaustive stub — who is reported is the subject; the module has one component.
 jest.mock('../ReportSheet', () => ({ ReportSheet: (p: any) => { mockReport(p); return null; } }));

@@ -90,8 +90,8 @@ describe('TelegraphSearchScreen — §21 counts first, then results', () => {
     await waitFor(() => expect(v.getByTestId('telegraph-search-hit-m1')).toBeTruthy());
     expect(v.getByText('Sky36 meetup')).toBeTruthy();
     // The bucket label appears on the count chip too, so this asserts the one
-    // inside the hit row rather than any 'PLANS' on the screen.
-    expect(v.getAllByText('PLANS').length).toBeGreaterThanOrEqual(2);
+    // inside the hit row rather than any 'Plans' on the screen.
+    expect(v.getAllByText('Plans').length).toBeGreaterThanOrEqual(2);
   });
 
   it('hands a tapped hit back with its conversation, so the caller can navigate', async () => {

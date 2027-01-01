@@ -173,7 +173,6 @@ function Thread({ messages, shown, live = true }: { messages: Msg[]; shown: stri
             mediaUrl={item.mediaUrl}
             thumbnailUrl={item.mediaThumbnailUrl}
             mine={false}
-            createdAt="2026-10-14T10:00:00Z"
           />
         ) : (
           <Text>{item.body ?? 'This message was deleted.'}</Text>
@@ -324,7 +323,7 @@ describe('T62 — one playback, outside the list', () => {
     await render(
       <SafeAreaInsetsContext.Provider value={INSETS}>
         <Thread messages={[TEXT('m-0'), VIDEO({ deleted: true })]} shown={['m-0']} />
-        <MessageMediaBubble mediaType="video" mediaUrl={REF} mine={false} createdAt="2026-10-14T10:00:00Z" />
+        <MessageMediaBubble mediaType="video" mediaUrl={REF} mine={false} />
         <CompactPlaybackHost />
       </SafeAreaInsetsContext.Provider>,
     );

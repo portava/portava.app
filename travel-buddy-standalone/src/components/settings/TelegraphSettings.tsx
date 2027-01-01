@@ -1,9 +1,11 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { Pressable, Text } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { RotateCcw } from 'lucide-react-native';
 import { usePrivateFocusEffect } from '../../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { getTelegraphChatSettings, updateTelegraphChatSettings, type TelegraphChatSettings } from '../../services/telegraphChat.ts';
-import { color, space } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { space } from '../../theme/tokens.ts';
 
 type Field = keyof TelegraphChatSettings;
 type State = { settings: TelegraphChatSettings | null; status: 'loading' | 'ready' | 'saving' | 'failed' };
@@ -48,12 +50,15 @@ export function useTelegraphSettings(viewer: string | null) {
     };
   }, [viewer, attempt]));
   const status = state.status === 'failed' ? (
-    <Pressable accessibilityRole="button" onPress={() => setAttempt(n => n + 1)} style={{paddingVertical:space.sm,paddingHorizontal:space.md}}>
-      <Text accessibilityRole="alert" style={{color:color.ink}}>Couldn’t confirm chat settings.</Text>
-      <Text style={{color:color.deep}}>Check settings again</Text>
+    <Pressable accessibilityRole="button" onPress={() => setAttempt(n => n + 1)} style={({pressed}) => [st.failed, pressed && st.pressed]}>
+      <Text accessibilityRole="alert" style={st.said}>Couldn’t confirm chat settings.</Text>
+      <View style={st.again}>
+        <RotateCcw size={17} color={brand.ink} strokeWidth={2.3} />
+        <Text style={st.againText}>Check settings again</Text>
+      </View>
     </Pressable>
   ) : state.status === 'ready' ? null : (
-    <Text accessibilityLiveRegion="polite" style={{color:color.mute,paddingVertical:space.sm,paddingHorizontal:space.md}}>
+    <Text accessibilityLiveRegion="polite" style={[st.said, st.waiting]}>
       {state.status === 'saving' ? 'Saving chat settings…' : 'Checking chat settings…'}
     </Text>
   );
@@ -61,3 +66,12 @@ export function useTelegraphSettings(viewer: string | null) {
   // never find a new session's writer through a mutable ref.
   return { status, settings:state.settings, disabled:state.status !== 'ready', change:save.current };
 }
+
+const st = StyleSheet.create({
+  failed: { padding: space.lg, gap: space.sm },
+  pressed: { opacity: 0.7 },
+  waiting: { padding: space.lg },
+  said: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  again: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  againText: { flexShrink: 1, fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+});

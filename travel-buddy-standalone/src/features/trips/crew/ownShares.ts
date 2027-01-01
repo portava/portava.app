@@ -12,7 +12,7 @@ export const whereShared = (share: CrewShareInView): string => (share.tripTitle 
 
 /** The hour, and the day when it is not today. */
 export function untilText(expiresAt: string): string {
-  const end = new Date(expiresAt), hour = { hour: '2-digit', minute: '2-digit' } as const;
+  const end = new Date(expiresAt), hour = { hour: 'numeric', minute: '2-digit' } as const;
   return end.toDateString() === new Date().toDateString() ? end.toLocaleTimeString([], hour) : end.toLocaleString([], { weekday: 'short', ...hour });
 }
 

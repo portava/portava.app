@@ -134,7 +134,7 @@ function SaveButtonForItem({
         onPress={loading ? undefined : () => setPickerOpen(true)}
         onLongPress={loading ? undefined : () => setPickerOpen(true)}
         hitSlop={12}
-        style={({ pressed }) => [s.btn, pressed && { opacity: 0.65 }]}
+        style={({ pressed }) => [s.btn, pressed && { opacity: 0.65, transform: [{ scale: 0.975 }] }]}
         accessibilityLabel={saved ? 'Manage saved collections' : 'Save to collection'}
         accessibilityHint="Choose a collection or create a new one"
         accessibilityRole="button"
@@ -146,7 +146,7 @@ function SaveButtonForItem({
             size={size}
             color={iconColor}
             fill={saved ? iconColor : 'none'}
-            strokeWidth={saved ? 0 : 1.8}
+            strokeWidth={saved ? 0 : 2}
           />
         )}
       </Pressable>

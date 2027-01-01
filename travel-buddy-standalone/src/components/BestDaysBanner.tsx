@@ -5,15 +5,14 @@
  */
 import React from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet } from 'react-native';
-import { Sparkles } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { space } from '../theme/tokens.ts';
+import { brand, corner, voice } from '../theme/brand.ts';
+import { choice } from './ui/formKit.tsx';
 
 export interface BestDay { date: string; count: number; }
 
-function formatChipDate(date: string): string {
-  return new Date(date + 'T12:00:00').toLocaleDateString(undefined, {
-    weekday: 'short', month: 'short', day: 'numeric',
-  });
+function partOf(date: string, options: Intl.DateTimeFormatOptions): string {
+  return new Date(date + 'T12:00:00').toLocaleDateString(undefined, options);
 }
 
 interface BestDaysBannerProps {
@@ -27,15 +26,13 @@ export function BestDaysBanner({ bestDays, totalMembers, onDayPress }: BestDaysB
 
   return (
     <View style={b.wrap}>
-      <View style={b.headerRow}>
-        <Sparkles size={13} color={color.signal} />
-        <Text style={b.heading}>Best days to meet</Text>
-      </View>
+      <Text accessibilityRole="header" style={b.heading}>Best days to meet</Text>
       <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={b.chips}>
-        {bestDays.map((d) => (
-          <Pressable accessibilityRole="button" key={d.date} style={b.chip} onPress={() => onDayPress(d.date)}>
-            <Text style={b.chipDate}>{formatChipDate(d.date)}</Text>
-            <Text style={b.chipCount}>{d.count}/{totalMembers} free</Text>
+        {bestDays.map((d, i) => (
+          <Pressable accessibilityRole="button" key={d.date} style={({ pressed }) => [b.day, i === 0 && b.first, pressed && choice.pressed]} onPress={() => onDayPress(d.date)}>
+            <Text style={[b.weekday, i === 0 && b.onOrange]}>{partOf(d.date, { weekday: 'short' })}</Text>
+            <Text style={[b.date, i === 0 && b.onOrange]}>{partOf(d.date, { month: 'short', day: 'numeric' })}</Text>
+            <Text style={[b.count, i === 0 && b.onOrange]}>{d.count > totalMembers ? d.count : `${d.count}/${totalMembers}`} free</Text>
           </Pressable>
         ))}
       </ScrollView>
@@ -44,28 +41,14 @@ export function BestDaysBanner({ bestDays, totalMembers, onDayPress }: BestDaysB
 }
 
 const b = StyleSheet.create({
-  wrap: {
-    backgroundColor: color.signal + '0D',
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.signal + '33',
-    paddingTop: space.sm + 2,
-    paddingBottom: space.sm,
-    paddingHorizontal: space.md,
-    gap: space.xs ?? 4,
-  },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  heading: { ...t.small, color: color.signal, fontWeight: '700', fontSize: 12 },
-  chips: { flexDirection: 'row', gap: space.sm, paddingTop: space.xs ?? 4 },
-  chip: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.signal + '44',
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs ?? 4,
-    gap: 1,
-  },
-  chipDate:  { ...t.small, color: color.ink, fontWeight: '700', fontSize: 12 },
-  chipCount: { ...t.small, color: color.signal, fontWeight: '600', fontSize: 10 },
+  wrap: { backgroundColor: brand.ink, borderRadius: corner.tile, paddingTop: space.lg, paddingBottom: space.lg, gap: space.md, marginBottom: space.md },
+  heading: { ...voice.card, color: brand.paper, paddingHorizontal: space.lg },
+  chips: { flexDirection: 'row', gap: space.sm, paddingHorizontal: space.lg },
+  day: { minWidth: 104, borderRadius: 18, backgroundColor: brand.inkLine, paddingHorizontal: 14, paddingVertical: space.md },
+  // The day that suits the most people.
+  first: { backgroundColor: brand.orange },
+  weekday: { fontSize: 13, lineHeight: 17, fontWeight: '600', color: brand.onInk },
+  date: { fontSize: 24, lineHeight: 28, fontWeight: '900', letterSpacing: -0.9, color: brand.paper },
+  count: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: brand.onInk, fontVariant: ['tabular-nums'] },
+  onOrange: { color: brand.ink },
 });

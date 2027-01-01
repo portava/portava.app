@@ -359,7 +359,7 @@ test('missing recipient information does not become an unreviewed start',async()
   await render(card());
   await fireEvent.press(screen.getByText('Share Location'));
   expect(requests.filter(p=>p.endsWith('/start'))).toEqual([]);
-  expect(jest.mocked(Alert.alert).mock.calls.at(-1)?.[0]).toBe('Error');
+  expect(jest.mocked(Alert.alert).mock.calls.at(-1)?.[0]).toBe('There was a problem');
 });
 
 test('an unresolved recovery asks for review and cannot silently start another share', async () => {

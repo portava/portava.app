@@ -755,7 +755,7 @@ export interface CityEvent {
   title: string;
   citySlug: string;
   city: string;
-  startAt: ISODate; /** The zone of its place, named by the server. Without one the phone's zone stands in. */ timezone?: string | null;
+  startAt: ISODate; /** The zone of its place, named by the server. Without one the phone's zone stands in. */ timezone?: string | null; /** Null when the host named no end. */ endAt?: ISODate | null;
   block: TimeBlock;        // which time block it falls in, on the clock of its place
   category: Interest; /** What its card offers to hide or mute. `category` is made up for an event without one. */ hideable?: import('./hideableCard.ts').HideableCard;
   host?: User;

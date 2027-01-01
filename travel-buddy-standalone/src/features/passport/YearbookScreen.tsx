@@ -29,27 +29,25 @@
  * target-user prop and no share affordance here.
  */
 import React from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  Pressable,
-  ActivityIndicator,
-  StyleSheet,
-} from 'react-native';
+import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
 import { returnToPreviousScreen } from '../../components/ui/RouteBackButton.tsx';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft,
   BookOpen,
+  Lock,
   MapPin,
+  RotateCcw,
   Route as RouteIcon,
   Stamp,
   Images,
   Sparkles,
-  Info,
+  TriangleAlert,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
+import { brand, corner, displayText, voice } from '../../theme/brand.ts';
+import { cityPhotoUri } from '../../lib/visuals/cityPhotos.ts';
+import { CityPhoto } from '../../components/ui/CityPhoto.tsx';
+import { PassportEmpty } from '../../components/passport/PassportEmpty.tsx';
+import { sceneFor } from '../../components/trips/TripPass.tsx';
+import { BOOK_PAD, BookPage, BookWaiting } from './book.tsx';
 import { useYearbook, type UseYearbookResult } from './useYearbook.ts';
 import type {
   YearbookCollection,
@@ -84,13 +82,10 @@ const KIND_LABEL: Record<YearbookLineKind, string> = {
 function Evidence({ line }: { line: YearbookLine }) {
   const inferred = line.basis === 'inferred';
   return (
-    <View style={s.evidence}>
-      <View style={s.evidenceHead}>
-        <Info size={icon.s14} color={color.mute} />
-        <Text style={s.evidenceLabel}>
-          {inferred ? 'Inferred from' : 'From your records'}
-        </Text>
-      </View>
+    <View style={[s.evidence, inferred && s.evidenceInferred]}>
+      <Text style={s.evidenceLabel}>
+        {inferred ? 'Inferred from' : 'From your records'}
+      </Text>
       {line.evidence.map((e, i) => (
         <Text key={i} style={s.evidenceItem} testID={`yearbook-evidence-${line.key}-${i}`}>
           • {e}
@@ -100,97 +95,83 @@ function Evidence({ line }: { line: YearbookLine }) {
   );
 }
 
-function LineCard({ line }: { line: YearbookLine }) {
+function YearLine({ line }: { line: YearbookLine }) {
   const Glyph = KIND_ICON[line.kind] ?? MapPin;
   const inferred = line.basis === 'inferred';
   return (
     <View style={s.line} testID={`yearbook-line-${line.key}`}>
-      <View style={s.lineHead}>
-        <View style={[s.lineIcon, inferred && s.lineIconInferred]}>
-          <Glyph size={icon.s16} color={inferred ? color.warn : color.deep} />
-        </View>
-        <View style={s.lineTitleWrap}>
-          <Text style={s.lineKind}>{KIND_LABEL[line.kind] ?? 'Detail'}</Text>
-          <Text style={s.lineHeadline}>{line.headline}</Text>
-        </View>
+      <View style={s.kind}>
+        <Glyph size={18} color={brand.strong} strokeWidth={2.3} />
+        <Text style={s.kindText}>{KIND_LABEL[line.kind] ?? 'Detail'}</Text>
         {inferred ? (
-          <View style={s.inferredPill} testID={`yearbook-inferred-${line.key}`}>
-            <Text style={s.inferredPillText}>Inferred</Text>
+          <View style={s.inferred} testID={`yearbook-inferred-${line.key}`}>
+            <Text style={s.inferredText}>Inferred</Text>
           </View>
         ) : null}
       </View>
+      <Text style={s.headline}>{line.headline}</Text>
       <Evidence line={line} />
     </View>
   );
 }
 
-// ── Year card ────────────────────────────────────────────────────────────────
+// ── A year: a chapter that opens with its number ─────────────────────────────
 
-/** Coarse place summary chips — country/city names only (§23). */
-function PlaceChips({ year }: { year: YearbookYear }) {
-  const chips = [...year.countries, ...year.cities].slice(0, 12);
-  if (chips.length === 0) return null;
+const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Coarse place summary: country/city names only (§23). */
+function Places({ year }: { year: YearbookYear }) {
+  const places = [...year.countries, ...year.cities].slice(0, 12);
+  if (places.length === 0) return null;
   return (
-    <View style={s.chips}>
-      {chips.map((c) => (
-        <View key={c} style={s.chip}>
-          <Text style={s.chipText}>{c}</Text>
-        </View>
+    <View style={s.places}>
+      {places.map((c) => (
+        <View key={c} style={s.place}><Text style={s.placeText}>{c}</Text></View>
       ))}
     </View>
   );
 }
 
-function YearCard({ year }: { year: YearbookYear }) {
+function YearChapter({ year, exclusions }: { year: YearbookYear; exclusions: YearbookExclusion[] }) {
   // A line with no evidence would be an unexplained claim — never render one.
   const lines = year.lines.filter((l) => l.evidence.length > 0 && l.headline.trim().length > 0);
+  const pictured = year.cities.find((c) => cityPhotoUri(c));
+  // What the server left out was not counted. Its 0 is no number, and the note above says why it is missing.
+  const left = (collection: YearbookCollection) => exclusions.some((e) => e.collection === collection);
+  const counts = [
+    left('journeys') ? null : counted(year.journeyCount, 'journey', 'journeys'),
+    left('stamps') ? null : counted(year.stampCount, 'stamp', 'stamps'),
+    left('memories') ? null : counted(year.memoryCount, 'memory', 'memories'),
+  ].filter(Boolean).join(' · ');
+  const empty = year.empty || lines.length === 0;
+  // The browser does not shrink a line to its room, and "20..." is no year. A digit is about 0.64 of its size wide.
+  const { width, fontScale } = useWindowDimensions();
+  const size = Math.round(Math.min(118, (Math.min(width, 720) - 64) / (String(year.year).length * 0.64) / Math.max(1, Math.min(fontScale, 1.2))));
+  const head = (
+    <>
+      <Text accessibilityRole="header" style={[displayText(size), s.year]} maxFontSizeMultiplier={1.2} adjustsFontSizeToFit numberOfLines={1}>{year.year}</Text>
+      {counts ? <Text style={s.counts}>{counts}</Text> : null}
+    </>
+  );
   return (
-    <View style={s.yearCard} testID={`yearbook-year-${year.year}`}>
-      <View style={s.yearHead}>
-        <Text style={s.yearNumber}>{year.year}</Text>
-        <Text style={s.yearCounts}>
-          {`${year.journeyCount} journeys · ${year.stampCount} stamps · ${year.memoryCount} memories`}
-        </Text>
-      </View>
+    <View style={s.chapter} testID={`yearbook-year-${year.year}`}>
+      {/* A year without anything on it gets no photograph: it would tell of a journey that was not. */}
+      {empty ? <View style={[s.cover, s.coverPlain]}>{head}</View> : (
+        <CityPhoto {...(pictured ? { city: pictured } : { scene: sceneFor(String(year.year)) })} width={1100} height={900} style={[s.cover, s.coverTall]}>{head}</CityPhoto>
+      )}
 
-      {year.empty || lines.length === 0 ? (
-        <Text style={s.yearEmpty} testID={`yearbook-empty-${year.year}`}>
+      {empty ? (
+        <Text style={s.nothing} testID={`yearbook-empty-${year.year}`}>
           {year.emptyMessage ?? `Nothing recorded for ${year.year}.`}
         </Text>
       ) : (
-        <>
-          <PlaceChips year={year} />
-          <View style={s.lines}>
-            {lines.map((l) => (
-              <LineCard key={l.key} line={l} />
-            ))}
-          </View>
-        </>
+        <View style={s.told}>
+          <Places year={year} />
+          {lines.map((l) => (
+            <YearLine key={l.key} line={l} />
+          ))}
+        </View>
       )}
-    </View>
-  );
-}
-
-// ── State views ──────────────────────────────────────────────────────────────
-
-function LoadingView() {
-  return (
-    <View style={s.center}>
-      <ActivityIndicator color={color.signal} />
-      <Text style={s.centerText}>Assembling your yearbook…</Text>
-    </View>
-  );
-}
-
-function ErrorView({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return (
-    <View style={s.center}>
-      <BookOpen size={icon.s26} color={color.mute} />
-      <Text style={s.centerTitle}>Couldn&apos;t load your yearbook</Text>
-      <Text style={s.centerText}>{message}</Text>
-      <Pressable style={s.retryBtn} onPress={onRetry} accessibilityRole="button">
-        <Text style={s.retryText}>Tap to retry</Text>
-      </Pressable>
     </View>
   );
 }
@@ -219,15 +200,15 @@ function IncludedNote({ exclusions }: { exclusions: YearbookExclusion[] }) {
   const names = (list: YearbookExclusion[]) =>
     list.map((e) => COLLECTION_LABEL[e.collection] ?? e.collection).join(', ');
   return (
-    <View testID="yearbook-included-note">
+    <View testID="yearbook-included-note" style={s.included}>
       {hidden.length > 0 ? (
-        <Text style={s.includedNote} testID="yearbook-hidden-note">
-          {`Not counted here: ${names(hidden)} — hidden by your passport visibility settings.`}
+        <Text style={s.explainer} testID="yearbook-hidden-note">
+          {`Not counted here: ${names(hidden)}, hidden by your passport visibility settings.`}
         </Text>
       ) : null}
       {unavailable.length > 0 ? (
-        <Text style={s.includedNote} testID="yearbook-unavailable-note">
-          {`Not counted here: ${names(unavailable)} — couldn't be loaded just now, so this is not the full picture.`}
+        <Text style={s.explainer} testID="yearbook-unavailable-note">
+          {`Not counted here: ${names(unavailable)}. This couldn't be loaded just now, so this is not the full picture.`}
         </Text>
       ) : null}
     </View>
@@ -242,224 +223,80 @@ export interface YearbookScreenProps {
 }
 
 export default function YearbookScreen({ year }: YearbookScreenProps = {}) {
-  const insets = useSafeAreaInsets();
   const hook: UseYearbookResult = useYearbook(year ?? null);
 
   const { yearbook, loading, error, restricted } = hook;
 
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      <View style={s.header}>
-        <Pressable
-          style={s.backBtn}
-          onPress={() => returnToPreviousScreen('/(tabs)/passport')}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <ArrowLeft size={icon.s20} color={color.ink} />
-        </Pressable>
-        <View style={s.titleRow}>
-          <BookOpen size={icon.s16} color={color.deep} />
-          <Text style={s.title} numberOfLines={1}>Yearbook</Text>
+    <BookPage
+      name="Yearbook" lead="Year after" accent="year"
+      note="Your travel year by year. Every line shows what it was built from."
+      onBack={() => returnToPreviousScreen('/(tabs)/passport')}
+    >
+      {loading ? (
+        <BookWaiting label="Assembling your yearbook" tall={260} />
+      ) : error ? (
+        <View style={s.state}>
+          <PassportEmpty icon={TriangleAlert} title="Couldn't load your yearbook" body={error} action={{ label: 'Tap to retry', onPress: () => hook.reload(), icon: RotateCcw }} />
         </View>
-        <View style={s.backBtn} />
-      </View>
-
-      <ScrollView
-        style={s.scroll}
-        contentContainerStyle={[s.scrollContent, { paddingBottom: insets.bottom + space.xxl }]}
-        showsVerticalScrollIndicator={false}
-      >
-        <Text style={s.subtitle}>
-          Your travel year by year — every line shows what it was built from
-        </Text>
-
-        {loading ? (
-          <LoadingView />
-        ) : error ? (
-          <ErrorView message={error} onRetry={hook.reload} />
-        ) : restricted ? (
-          <View style={s.center}>
-            <BookOpen size={icon.s26} color={color.mute} />
-            <Text style={s.centerTitle}>Yearbooks are private</Text>
-            <Text style={s.centerText}>
-              A yearbook is only ever shown to the traveller it belongs to.
-            </Text>
-          </View>
-        ) : !yearbook || yearbook.years.length === 0 ? (
-          <View style={s.center} testID="yearbook-empty">
-            <BookOpen size={icon.s26} color={color.mute} />
-            <Text style={s.centerTitle}>No yearbook yet</Text>
-            <Text style={s.centerText}>
-              {yearbook?.emptyMessage ??
-                'Your yearbook fills in as you take trips, earn stamps and save memories.'}
-            </Text>
-          </View>
-        ) : (
-          <>
-            <View style={s.explainer}>
-              <Sparkles size={icon.s14} color={color.warn} />
-              <Text style={s.explainerText}>
-                Lines marked “Inferred” are readings, not records — they show the activity
-                they were read from. Everything else restates what your Passport already
-                holds.
-              </Text>
-            </View>
-            <IncludedNote exclusions={yearbook.exclusions ?? []} />
-            <View style={s.years}>
-              {yearbook.years.map((y) => (
-                <YearCard key={y.year} year={y} />
-              ))}
-            </View>
-          </>
-        )}
-      </ScrollView>
-    </View>
+      ) : restricted ? (
+        <View style={s.state}>
+          <PassportEmpty icon={Lock} title="Yearbooks are private" body="A yearbook is only ever shown to the traveler it belongs to." />
+        </View>
+      ) : !yearbook || yearbook.years.length === 0 ? (
+        <View style={s.state}>
+          <PassportEmpty
+            testID="yearbook-empty" icon={BookOpen} scene="trail" title="No yearbook yet"
+            body={yearbook?.emptyMessage ??
+              'Your yearbook fills in as you take trips, earn stamps and save memories.'}
+          />
+        </View>
+      ) : (
+        <>
+          <IncludedNote exclusions={yearbook.exclusions ?? []} />
+          {yearbook.years.map((y) => (
+            <YearChapter key={y.year} year={y} exclusions={yearbook.exclusions ?? []} />
+          ))}
+          <Text style={[s.explainer, s.last]}>
+            Lines marked “Inferred” are readings, not records. They show the activity
+            they were read from. Everything else restates what your Passport already
+            holds.
+          </Text>
+        </>
+      )}
+    </BookPage>
   );
 }
 
 // ── Styles ───────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    gap: space.sm,
-  },
-  backBtn: {
-    width: avatar.s36,
-    height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  titleRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-  },
-  title: { ...t.title, fontSize: 17, color: color.ink },
-  subtitle: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-    paddingVertical: space.xs,
-    paddingHorizontal: space.lg,
-  },
-  scroll: { flex: 1 },
-  scrollContent: { paddingTop: space.sm },
+  state: { paddingTop: 22 },
+  included: { paddingHorizontal: BOOK_PAD, paddingTop: 22, gap: 8 },
+  explainer: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  last: { paddingHorizontal: BOOK_PAD, marginTop: 34 },
 
-  explainer: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.xs,
-    marginHorizontal: space.lg,
-    marginTop: space.sm,
-    padding: space.md,
-    borderRadius: radius.md,
-    backgroundColor: 'rgba(200,133,26,0.08)',
-  },
-  explainerText: { ...t.small, color: color.mute, fontSize: 12, flexShrink: 1 },
-  includedNote: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 12,
-    marginHorizontal: space.lg,
-    marginTop: space.sm,
-    fontStyle: 'italic',
-  },
+  chapter: { marginTop: 20 },
+  cover: { marginHorizontal: 12, borderRadius: corner.card, paddingHorizontal: 20, paddingBottom: 20, overflow: 'hidden', justifyContent: 'flex-end' },
+  coverTall: { minHeight: 290, paddingTop: 80 },
+  coverPlain: { backgroundColor: brand.ink, paddingTop: 22 },
+  year: { color: brand.paper, marginLeft: -5, fontVariant: ['tabular-nums'] },
+  counts: { fontSize: 16.5, lineHeight: 23, fontWeight: '700', letterSpacing: -0.3, color: brand.paper, marginTop: 4 },
+  nothing: { fontSize: 17, lineHeight: 24, letterSpacing: -0.3, color: brand.secondary, paddingHorizontal: BOOK_PAD, paddingTop: 14 },
 
-  years: { marginTop: space.lg, paddingHorizontal: space.lg, gap: space.lg },
+  told: { paddingHorizontal: BOOK_PAD, paddingTop: 18 },
+  places: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  place: { borderRadius: 19, paddingHorizontal: 15, paddingVertical: 8, backgroundColor: brand.soft },
+  placeText: { fontSize: 15.5, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
 
-  yearCard: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: space.sm,
-  },
-  yearHead: { gap: 2 },
-  yearNumber: { ...t.title, color: color.ink, fontSize: 26, letterSpacing: -1 },
-  yearCounts: { ...t.small, color: color.mute, fontSize: 12, fontFamily: 'Courier' },
-  yearEmpty: { ...t.small, color: color.mute, fontSize: 13, fontStyle: 'italic' },
-
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
-  chip: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: color.paper,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  chipText: { ...t.small, color: color.mute, fontSize: 11 },
-
-  lines: { gap: space.md, marginTop: space.xs },
-  line: {
-    gap: space.xs,
-    paddingTop: space.sm,
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-  },
-  lineHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
-  lineIcon: {
-    width: avatar.s36,
-    height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(10,61,74,0.08)',
-  },
-  lineIconInferred: { backgroundColor: 'rgba(200,133,26,0.12)' },
-  lineTitleWrap: { flex: 1, gap: 2 },
-  lineKind: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 10,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    fontFamily: 'Courier',
-  },
-  lineHeadline: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
-  inferredPill: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(200,133,26,0.14)',
-  },
-  inferredPillText: { ...t.small, color: color.warn, fontSize: 10, fontWeight: '700' },
-
-  evidence: { gap: 2, paddingLeft: avatar.s36 + space.sm },
-  evidenceHead: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  evidenceLabel: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 11,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-    fontFamily: 'Courier',
-  },
-  evidenceItem: { ...t.small, color: color.mute, fontSize: 12 },
-
-  center: { alignItems: 'center', gap: space.sm, padding: space.xl, marginTop: space.xl },
-  centerTitle: { ...t.heading, color: color.ink, fontSize: 17, textAlign: 'center' },
-  centerText: { ...t.small, color: color.mute, textAlign: 'center' },
-  retryBtn: {
-    marginTop: space.sm,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  retryText: { ...t.small, color: color.deep, fontWeight: '600' },
+  line: { marginTop: 26 },
+  kind: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  kindText: { fontSize: 15.5, lineHeight: 21, fontWeight: '700', letterSpacing: -0.25, color: brand.strong },
+  headline: { ...voice.section, color: brand.ink, marginTop: 2 },
+  inferred: { borderRadius: 13, paddingHorizontal: 11, paddingVertical: 4, backgroundColor: brand.ink },
+  inferredText: { fontSize: 13.5, lineHeight: 18, fontWeight: '700', letterSpacing: -0.15, color: brand.paper },
+  evidence: { marginTop: 10, paddingLeft: 14, borderLeftWidth: 4, borderLeftColor: brand.orange, gap: 3 },
+  evidenceInferred: { borderStyle: 'dashed' },
+  evidenceLabel: { fontSize: 15, lineHeight: 20, fontWeight: '800', letterSpacing: -0.25, color: brand.ink },
+  evidenceItem: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
 });

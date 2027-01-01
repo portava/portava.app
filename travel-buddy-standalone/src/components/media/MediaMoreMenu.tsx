@@ -17,34 +17,37 @@ import { captureObservedOwnerSnapshot } from '../../services/observedOwnerSnapsh
 import { useMediaStore } from '../../stores/mediaStore.ts';
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   View,
   Text,
   Pressable,
   StyleSheet,
   Alert,
-  Platform,
   ScrollView,
+  useWindowDimensions,
 } from 'react-native';
 import { Modal } from '../ui/Modal.tsx';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {
   ThumbsDown,
   EyeOff,
   BellOff,
   UserMinus,
+  VolumeX,
   Ban,
   Flag,
-  HelpCircle,
-  Edit2,
+  CircleHelp,
+  Pencil,
   Trash2,
   Globe,
-  Lock,
-  Users,
-  AlertTriangle,
-  X,
+  MapPinOff,
+  CircleAlert,
+  type LucideIcon,
 } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { space } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
+import { DANGER, DANGER_GROUND, choice, field } from '../ui/formKit.tsx';
+import { SHEET_PAD, SheetEnd, SheetHandle, SheetHeader, SheetRow, sheetLook } from '../ui/SheetParts.tsx';
 import {
   reportMedia,
   hideMedia,
@@ -92,25 +95,19 @@ export interface MediaMoreMenuProps {
   onClose: () => void;
 }
 
-// ── Row component ─────────────────────────────────────────────────────────────
+// ── Tile component ────────────────────────────────────────────────────────────
 
-interface RowProps {
-  icon: React.ReactNode;
-  label: string;
-  onPress: () => void;
-  destructive?: boolean;
-}
-
-function Row({ icon, label, onPress, destructive }: RowProps) {
+/** What most people open this menu for: one of two large boxes side by side. */
+function Tile({ icon: Icon, label, wide, onPress }: { icon: LucideIcon; label: string; /** One under the other, where the print is large. */ wide: boolean; onPress: () => void }) {
   return (
     <Pressable
-      style={({ pressed }) => [s.row, pressed && s.rowPressed]}
+      style={({ pressed }) => [s.tile, !wide && s.tileHalf, pressed && choice.pressed]}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <View style={s.rowIcon}>{icon}</View>
-      <Text style={[s.rowLabel, destructive && s.rowLabelDestructive]}>{label}</Text>
+      <Icon size={27} color={brand.ink} strokeWidth={2.1} />
+      <Text style={s.tileLabel}>{label}</Text>
     </Pressable>
   );
 }
@@ -129,9 +126,10 @@ export function MediaMoreMenu({
   onItemRemoved, hideable = {},
   onClose,
 }: MediaMoreMenuProps) {
-  const insets = useSafeAreaInsets(); const { rows: hideRows, choosing } = useHideRows(hideable, visible);
-  const iconSize = 20;
-  const iconColor = color.ink;
+  const { rows: hideRows, choosing } = useHideRows(hideable, visible);
+  const { height, fontScale } = useWindowDimensions();
+  /** On a small phone the rows go on below the edge, and the bar at the side says so. */
+  const list = useRef<ScrollView>(null);
 
   // ── Viewer actions ────────────────────────────────────────────────────────
 
@@ -316,6 +314,23 @@ export function MediaMoreMenu({
     );
   }, [mediaId, gemId, onClose, onItemRemoved]);
 
+  // What takes something away, and what reports it: apart from the rest, and in sight without scrolling. Only a very low
+  // window has no room for that; there it is the end of the list.
+  const last = preference === 'pending' || (choosing && !isOwner) ? null : (
+    <View style={isOwner && isGems ? null : s.last}>
+      {isOwner ? (
+        <SheetRow danger icon={Trash2} label={isGems ? 'Remove gem' : 'Delete'} accessibilityLabel={isGems ? 'Remove gem' : 'Delete'} onPress={handleDelete} />
+      ) : (
+        <>
+          <SheetRow icon={Flag} label="Report" accessibilityLabel="Report" onPress={handleReport} />
+          <SheetRow danger icon={Ban} label="Block creator" accessibilityLabel="Block creator" onPress={handleBlock} />
+          {isGems && <SheetRow danger icon={MapPinOff} label="Wrong place" accessibilityLabel="Wrong place" onPress={handleWrongPlace} />}
+        </>
+      )}
+    </View>
+  );
+  const inSight = height / Math.max(1, fontScale) >= 540, stacked = fontScale > 1.3;
+
   return (
     <Modal
       visible={visible}
@@ -325,105 +340,73 @@ export function MediaMoreMenu({
       statusBarTranslucent
     >
       {/* Backdrop */}
-      <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
+      <Pressable accessible={false} tabIndex={-1} style={sheetLook.scrim} onPress={onClose} />
 
       {/* Sheet */}
-      <View style={[s.sheet, { paddingBottom: insets.bottom + space.md }]}>
-        <View style={s.handle} />
+      <View style={[sheetLook.page, sheetLook.pageAtFoot, s.sheet]}>
+        <SheetHandle />
+        <SheetHeader title={choosing && !isOwner ? 'Mute a topic' : 'Options'} onClose={onClose} />
 
-        {/* Header */}
-        <View style={s.sheetHeader}>
-          <Text style={s.sheetTitle}>Options</Text>
-          <Pressable accessibilityRole="button" onPress={onClose} style={s.closeBtn} hitSlop={8} accessibilityLabel="Close">
-            <X size={20} color={color.mute} strokeWidth={1.8} />
-          </Pressable>
-        </View>
-
-        <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
+        <ScrollView ref={list} style={s.body} bounces={false} persistentScrollbar onLayout={() => list.current?.flashScrollIndicators()}>
           {preference === 'failed' && (
-            <Text accessibilityRole="alert" style={s.feedback}>
-              {isGems ? 'Couldn’t hide this Gem. Try again.' : 'Couldn’t hide this post. Try again.'}
-            </Text>
+            <View style={s.failed}>
+              <CircleAlert size={21} color={DANGER} strokeWidth={2.3} />
+              <Text accessibilityRole="alert" style={s.failedText}>
+                {isGems ? 'Couldn’t hide this Gem. Try again.' : 'Couldn’t hide this post. Try again.'}
+              </Text>
+            </View>
           )}
           {preference === 'pending' ? (
-            <Text accessibilityLiveRegion="polite" style={s.feedback}>
-              {isGems ? 'Hiding Gem…' : 'Hiding post…'}
-            </Text>
+            <View style={s.waiting}>
+              <ActivityIndicator size="small" color={brand.ink} />
+              <Text accessibilityLiveRegion="polite" style={s.waitingText}>
+                {isGems ? 'Hiding Gem…' : 'Hiding post…'}
+              </Text>
+            </View>
           ) : isOwner ? (
             /* ── Owner rows ─────────────────────────────────── */
             /* Gems (isGems=true) only support Delete — Edit and Change visibility are post-only. */
-            <>
-              {!isGems && (
-                <Row icon={<Edit2 size={iconSize} color={iconColor} strokeWidth={1.8} />} label="Edit" onPress={handleEdit} />
-              )}
-              {!isGems && (
-                <Row
-                  icon={<Globe size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                  label="Change visibility"
-                  onPress={handleChangeVisibility}
-                />
-              )}
-              {!isGems && <View style={s.separator} />}
-              <Row
-                icon={<Trash2 size={iconSize} color={color.signal} strokeWidth={1.8} />}
-                label={isGems ? 'Remove gem' : 'Delete'}
-                onPress={handleDelete}
-                destructive
-              />
-            </>
+            isGems ? null : (
+              <>
+                <SheetRow icon={Pencil} label="Edit" accessibilityLabel="Edit" onPress={handleEdit} />
+                <SheetRow icon={Globe} label="Change visibility" accessibilityLabel="Change visibility" onPress={handleChangeVisibility} />
+              </>
+            )
           ) : (
             /* ── Viewer rows ─────────────────────────────────── */
-            <>{hideRows.map((row) => <Row key={row.key} icon={row.key === 'hide-category' ? <EyeOff size={iconSize} color={iconColor} strokeWidth={1.8} /> : <BellOff size={iconSize} color={iconColor} strokeWidth={1.8} />} label={row.label} onPress={() => { if (row.choose) { row.choose(); return; } onClose(); void row.hide!(); }} />)}
-              {choosing ? null : <><Row
-                icon={<ThumbsDown size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Not interested"
-                onPress={() => { void hide(true); }}
-              />
-              <Row
-                icon={<EyeOff size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Hide"
-                onPress={() => { void hide(false); }}
-              />
-              {isGems && <Text style={s.feedback}>This hides the Gem for this session only.</Text>}
-              <Row
-                icon={<BellOff size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Mute creator"
-                onPress={handleMuteCreator}
-              />
-              <Row
-                icon={<UserMinus size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Unfollow creator"
-                onPress={handleUnfollow}
-              />
-              <View style={s.separator} />
-              <Row
-                icon={<HelpCircle size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Why this?"
-                onPress={handleWhyThis}
-              />
-              <Row
-                icon={<Flag size={iconSize} color={iconColor} strokeWidth={1.8} />}
-                label="Report"
-                onPress={handleReport}
-              />
-              <View style={s.separator} />
-              <Row
-                icon={<Ban size={iconSize} color={color.signal} strokeWidth={1.8} />}
-                label="Block creator"
-                onPress={handleBlock}
-                destructive
-              />
-              {isGems && (
-                <Row
-                  icon={<AlertTriangle size={iconSize} color={color.signal} strokeWidth={1.8} />}
-                  label="Wrong place"
-                  onPress={handleWrongPlace}
-                  destructive
+            <>
+              {choosing ? null : (
+                <>
+                  <View style={[s.tiles, stacked && s.tilesStacked]}>
+                    <Tile wide={stacked} icon={ThumbsDown} label="Not interested" onPress={() => { void hide(true); }} />
+                    <Tile wide={stacked} icon={EyeOff} label="Hide" onPress={() => { void hide(false); }} />
+                  </View>
+                  {isGems && <Text style={s.note}>This hides the Gem for this session only.</Text>}
+                </>
+              )}
+              {hideRows.map((row) => (
+                <SheetRow
+                  key={row.key}
+                  icon={row.key === 'hide-category' ? EyeOff : BellOff}
+                  label={row.label}
+                  accessibilityLabel={row.label}
+                  chevron={!!row.choose}
+                  onPress={() => { if (row.choose) { row.choose(); return; } onClose(); void row.hide!(); }}
                 />
-              )}</>}
+              ))}
+              {choosing ? null : (
+                <>
+                  <SheetRow icon={VolumeX} label="Mute creator" accessibilityLabel="Mute creator" onPress={handleMuteCreator} />
+                  <SheetRow icon={UserMinus} label="Unfollow creator" accessibilityLabel="Unfollow creator" onPress={handleUnfollow} />
+                  <SheetRow icon={CircleHelp} label="Why this?" accessibilityLabel="Why this?" onPress={handleWhyThis} />
+                </>
+              )}
             </>
           )}
+          {inSight ? null : last}
         </ScrollView>
+        {inSight ? last : null}
+        <SheetEnd />
       </View>
     </Modal>
   );
@@ -432,77 +415,23 @@ export function MediaMoreMenu({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
-  sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: color.paper,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingTop: space.sm,
-    maxHeight: '75%',
-    ...Platform.select({
-      ios: { shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: -4 } },
-      android: { elevation: 12 },
-    }),
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    marginBottom: space.sm,
-  },
-  sheetHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingBottom: space.sm,
-  },
-  feedback: { ...t.body, color: color.ink, padding: space.md },
-  sheetTitle: {
-    ...t.heading,
-    color: color.ink,
-    fontSize: 16,
-  },
-  closeBtn: {
-    padding: 4,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: 14,
-    gap: space.md,
-  },
-  rowPressed: {
-    backgroundColor: color.haze,
-  },
-  rowIcon: {
-    width: 24,
-    alignItems: 'center',
-  },
-  rowLabel: {
-    ...t.body,
-    color: color.ink,
-    flex: 1,
-  },
-  rowLabelDestructive: {
-    color: '#C43B23', // census-media §31.12: `signal` x 0.77, 4.99:1 on paper (`signal` is 3.14); the same shade as the World rail's ACTIVE_ON_PAPER
-  },
-  separator: {
-    height: 1,
-    backgroundColor: color.haze,
-    marginHorizontal: space.lg,
-    marginVertical: space.xs,
-  },
+  sheet: { maxHeight: '92%' },
+  body: { flexGrow: 0, flexShrink: 1 },
+
+  tiles: { flexDirection: 'row', gap: 10, paddingHorizontal: SHEET_PAD, paddingBottom: space.sm },
+  tilesStacked: { flexDirection: 'column' },
+  tileHalf: { flex: 1, minWidth: 0 },
+  tile: { minHeight: 96, borderRadius: corner.ticket, backgroundColor: brand.soft, padding: 16, gap: 12, justifyContent: 'space-between' },
+  tileLabel: { fontSize: 17, lineHeight: 21, fontWeight: '800', letterSpacing: -0.45, color: brand.ink },
+  note: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: brand.secondary, paddingHorizontal: SHEET_PAD, paddingBottom: space.sm },
+
+  failed: { flexDirection: 'row', gap: 10, borderRadius: 16, backgroundColor: DANGER_GROUND, marginHorizontal: SHEET_PAD, marginBottom: space.md, paddingHorizontal: 14, paddingVertical: 12 },
+  failedText: { ...field.error, flex: 1, fontSize: 15, lineHeight: 20 },
+  waiting: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 96, paddingHorizontal: SHEET_PAD },
+  waitingText: { flex: 1, fontSize: 18, lineHeight: 24, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+
+  /** A broad band of soft grey over the last group. */
+  last: { borderTopWidth: 8, borderTopColor: brand.soft, marginTop: space.sm, paddingTop: space.sm },
 });
 
 /** These services resolve `ok: false` instead of throwing. A refusal is said, never treated as done. */

@@ -5956,7 +5956,7 @@ not CONSENT, and it was not edited.
 | Each contribution records whether ITS contributor's session carried `surface`; the ladder already refuses a scope outside the session | `` `artifacts/api-server/src/routes/sensingIngest.ts:401#        surfacePermitted: (body.purposeScopes ?? session.row?.purpose_scopes ?? []).includes("surface"),` `` |
 | The publisher counts only those rows, so the k-gate counts only consenting people | `` `artifacts/api-server/src/lib/sensingPublicationScheduler.ts:218#    const read = await readSensingCohort(db, ref.cohort_key, nowIso, undefined, { surfaceOnly: true });` ``; `` `artifacts/api-server/src/lib/sensingAnonStore.ts:678#    if (opts.surfaceOnly === true) query = query.eq("surface_permitted", true);` `` |
 | A grant is recorded only against the words the client displayed; a grant with no version is evidence of v1 only | `` `artifacts/api-server/src/lib/intelConsent.ts:38#export function displayedDisclosureMatches(seen: string | undefined, stamped: string): boolean {` `` |
-| The client renders the words of the version the server will stamp, sends that version, and offers no grant for a version it has no words for | `` `travel-buddy-standalone/src/components/intel/IntelConsentGate.tsx:40#    const state = await setIntelConsent(true, disclosure.version);` `` |
+| The client renders the words of the version the server will stamp, sends that version, and offers no grant for a version it has no words for | `` `travel-buddy-standalone/src/components/intel/IntelConsentGate.tsx:41#    const state = await setIntelConsent(true, disclosure.version);` `` |
 | The capture loop starts only when the recorded version's words cover passive sensing | installSensingCapture.ts line 122 at `76432df12a` (“if (!consentCoversPassiveSensing(await getIntelConsent())) return;” — replaced in §33 by OD-MAP-6's split consents) |
 
 The v2 words are written and are not in force:
@@ -6099,7 +6099,7 @@ each write is logged with the admin's id and name.
 
 ### 28.2 What was built
 
-`travel-buddy-standalone/app/admin/live-scopes.tsx:42#export default function AdminLiveScopesScreen(`
+`travel-buddy-standalone/app/admin/live-scopes.tsx:36#export default function AdminLiveScopesScreen(`
 lists the scopes in force (or every row, withdrawn and expired included), promotes a
 (zone, claim type) with a review horizon of 1–90 days and the provenance the route requires — the
 density-gate assessment as JSON and the promoter's reasoning — and withdraws a scope with a reason.
@@ -6162,7 +6162,7 @@ neighbourhood shows **<neighbourhood> pulse** from `/v1/neighborhoods/:id/pulse`
 - `travel-buddy-standalone/src/features/live/placeLive.ts:120#export async function fetchLiveState(`,
   `travel-buddy-standalone/src/features/live/placeLive.ts:130#export async function fetchTypicalPatterns(` and
   `travel-buddy-standalone/src/features/live/placeLive.ts:139#export async function fetchNeighborhoodPulse(`, rendered by
-  `travel-buddy-standalone/src/features/live/PlaceLivePanel.tsx:56#export function PlaceLivePanel(`.
+  `travel-buddy-standalone/src/features/live/PlaceLivePanel.tsx:77#export function PlaceLivePanel(`.
 - A failed live read says so; a healthy `unknown` says "No current reports here — that isn't the same
   as quiet"; a typical pattern is labelled "a pattern from past weeks — not what is happening now"
   (S45's rule, on screen); a withheld pulse is "not a reading of quiet".
@@ -6678,7 +6678,7 @@ Every file this report counts and that the repairs of December 28 changed was re
 No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ.
 Nothing was run on a device or on a hosted database for this review.
 
-- Line 5741. A Compass turn does not carry the device's own coarse zone by itself, even while capture runs. It carries a zone only when the traveler has chosen the area for that one question on the Compass tab, and only if it is still the zone the running capture reports (`travel-buddy-standalone/app/(tabs)/ai.tsx:214#const includeArea = !plan && !promptOverride && selectedArea`); the choice is cleared with each question sent. Both ask paths send a zone that was passed to them and add none (`travel-buddy-standalone/src/services/sensing/sensingZoneHint.ts:32#export function withSensingZone`, `travel-buddy-standalone/src/services/compass.ts:763#...withSensingZone(opts)`, `travel-buddy-standalone/src/services/compass.ts:939#...withSensingZone(opts)`). What the server does with a zone it receives is as described; S39 stays W.
+- Line 5741. A Compass turn does not carry the device's own coarse zone by itself, even while capture runs. It carries a zone only when the traveler has chosen the area for that one question on the Compass tab, and only if it is still the zone the running capture reports (`travel-buddy-standalone/app/(tabs)/ai.tsx:250#const includeArea = !plan && !promptOverride && selectedArea`); the choice is cleared with each question sent. Both ask paths send a zone that was passed to them and add none (`travel-buddy-standalone/src/services/sensing/sensingZoneHint.ts:32#export function withSensingZone`, `travel-buddy-standalone/src/services/compass.ts:763#...withSensingZone(opts)`, `travel-buddy-standalone/src/services/compass.ts:939#...withSensingZone(opts)`). What the server does with a zone it receives is as described; S39 stays W.
 
 ## Source review, 29 December 2026
 
@@ -6709,3 +6709,11 @@ S79 refreshes releases in the Compass constraint stage. The safety scan test fil
 The route tests first establish a successful read. After withdrawal, the next safety scan files zero additional reports. A second experience-state share after withdrawal or a failed scope read returns `nothing_to_reference` and leaves just the first card. This checks new writes, without claiming that a withdrawal erases prior messages. See `adminSafetyCandidatesRoute.test.ts` and `telegraphLiveReferencesRoute.test.ts`.
 
 **Capture and retention.** The new root browser host leaves the sensing capture installation unchanged. During API shutdown, calibration, intelligence retention, memory projection, sensing publication and sensing retention stop starting new passes. Active passes share the server's shutdown deadline. The anonymous store tests that write an issuing profile check for migration 2481 and rely on profile deletion to remove those sessions. The test requirement supplies no evidence of deployment. No grades change in this review.
+
+## Review of the changed files (2026-12-31): nothing out of date — NO ROW MOVES
+
+Ten counted files changed with the December 2026 redesign. Each was read from its last reviewed version to today and compared with the rows that rest on it.
+No verdict, no count and no sentence changes. Nothing was run on a device or on a hosted database for this review.
+
+- What changed is look and wording: the Compass tab, the consent and capture sections, the prompt settings, the app shell and the icon background colours in `travel-buddy-standalone/app.json`. The label of an unconfirmed source now reads "Traveler report, unverified" (`artifacts/api-server/src/lib/intelContracts.ts:59#firsthand_unverified: "Traveler report, unverified"`); no row quotes the old spelling.
+- What the rows rest on is in place. A Compass question carries an area only when it was chosen for that question (`travel-buddy-standalone/app/(tabs)/ai.tsx:250#const includeArea = !plan && !promptOverride && selectedArea`), the area location is asked for only from its own control (`travel-buddy-standalone/src/components/intel/SensingConsentSection.tsx:71#areaLocationAccess(true)`), and the acoustic control stays separate (`travel-buddy-standalone/src/components/intel/AcousticSensingSection.tsx:16#export function AcousticSensingSection`).

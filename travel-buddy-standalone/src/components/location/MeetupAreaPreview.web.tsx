@@ -12,7 +12,9 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { MapPin } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { space } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { field } from '../ui/formKit.tsx';
 
 export interface MeetupAreaPreviewProps {
   lat: number;
@@ -22,9 +24,7 @@ export interface MeetupAreaPreviewProps {
 export function MeetupAreaPreview(_props: MeetupAreaPreviewProps) {
   return (
     <View style={s.placeholder}>
-      <View style={s.iconCircle}>
-        <MapPin size={20} color={color.signal} />
-      </View>
+      <MapPin size={34} strokeWidth={2.1} color={brand.orange} />
       <Text style={s.title}>Approximate meetup area pinned</Text>
       <Text style={s.body}>
         This buddy has pinned a rough meetup area (never an exact point). Open
@@ -35,31 +35,7 @@ export function MeetupAreaPreview(_props: MeetupAreaPreviewProps) {
 }
 
 const s = StyleSheet.create({
-  placeholder: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: space.xl,
-    paddingHorizontal: space.lg,
-    gap: 6,
-  },
-  iconCircle: {
-    width: avatar.s44, height: avatar.s44,
-    borderRadius: avatar.s44 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255, 77, 46, 0.10)',
-    marginBottom: 2,
-  },
-  title: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
-  body: {
-    ...t.small,
-    color: color.mute,
-    lineHeight: 17,
-    textAlign: 'center',
-    maxWidth: 300,
-  },
+  placeholder: { backgroundColor: brand.soft, borderRadius: corner.tile, alignItems: 'flex-start', padding: space.xl, gap: space.sm },
+  title: { ...voice.card, color: brand.ink },
+  body: { ...field.hint, fontSize: 15, lineHeight: 21, maxWidth: 420 },
 });

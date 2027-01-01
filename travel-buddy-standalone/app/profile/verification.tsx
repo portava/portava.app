@@ -5,16 +5,19 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Linking, Alert,
+  View, Text, ActivityIndicator, StyleSheet, Linking, Alert,
 } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowLeft, ShieldCheck, ShieldAlert, Shield, Clock, CheckCircle, XCircle, RefreshCw } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  Ban, BadgeCheck, Check, CheckCircle, Clock, Handshake, KeyRound, Lock, RefreshCw, Shield, ShieldAlert, ShieldCheck, XCircle, type LucideIcon,
+} from 'lucide-react-native';
+import { SettingsButton, SettingsDivider, SettingsHeaderButton, SettingsNote, SettingsScreen, SettingsSection } from '../../src/components/settings/SettingsUI.tsx';
+import { TicketShape } from '../../src/components/ui/Ticket.tsx';
 import {
   getVerificationStatus, createVerificationSession,
   type VerificationStatusResult, type VerificationLevel, type NormalizedVerificationStatus,
 } from '../../src/services/verification';
-import { PP, PP_LABEL } from '../../src/theme/passportTokens'; import { errorCopy } from '../../src/lib/errorCopy';
+import { brand, voice } from '../../src/theme/brand.ts'; import { errorCopy } from '../../src/lib/errorCopy'; import { useOnScreen } from '../../src/hooks/useIsOnScreen.ts';
 import { space } from '../../src/theme/tokens'; import { verificationFailureCopy, verificationRetryAllowed, VERIFICATION_NEVER_STORED, VERIFICATION_KEPT, AGE_POLICY_ROUTE } from '../../src/lib/verificationDisclosure'; // one line: census-trust cites this file by line
 
 // ── Status helpers ────────────────────────────────────────────────────────────
@@ -23,12 +26,6 @@ const LEVEL_LABELS: Record<VerificationLevel, string> = {
   none:             'Not Verified',
   id_verified:      'ID Verified',
   id_selfie_verified: 'ID + Selfie Verified',
-};
-
-const LEVEL_COLORS: Record<VerificationLevel, string> = {
-  none:             PP.inkMuted,
-  id_verified:      '#2E7D5B',
-  id_selfie_verified: '#1565C0',
 };
 
 const STATUS_LABELS: Record<NormalizedVerificationStatus, string> = {
@@ -44,22 +41,48 @@ const STATUS_LABELS: Record<NormalizedVerificationStatus, string> = {
 const POLL_INTERVAL_MS = 4_000;
 const ACTIVE_STATUSES: NormalizedVerificationStatus[] = ['created', 'pending', 'processing'];
 
+/** The ticket of the brand: orange once the check is passed. */
 function StatusIcon({ level }: { level: VerificationLevel }) {
-  if (level === 'id_selfie_verified') return <ShieldCheck size={40} color="#1565C0" />;
-  if (level === 'id_verified') return <ShieldCheck size={40} color="#2E7D5B" />;
-  return <Shield size={40} color={PP.inkMuted} />;
+  const on = level !== 'none';
+  return (
+    <View style={v.ticket}>
+      <View style={StyleSheet.absoluteFill}><TicketShape width={84} height={60} fill={on ? brand.orange : brand.ink} /></View>
+      {/* In a box of its own: on web a bare drawing lies under the ticket, whatever the order here. */}
+      <View>{on ? <ShieldCheck size={32} color={brand.ink} strokeWidth={2.2} /> : <Shield size={32} color={brand.paper} strokeWidth={2.2} />}</View>
+    </View>
+  );
+}
+
+/** One line of a list that only says something. */
+function Fact({ icon: Icon, children }: { icon: LucideIcon; children: string }) {
+  return (
+    <View style={v.fact}>
+      <View style={v.factIcon}><Icon size={20} color={brand.ink} strokeWidth={2.2} /></View>
+      <Text style={v.factText}>{children}</Text>
+    </View>
+  );
+}
+
+/** A heading with buttons below it instead of a panel. */
+function Step({ title, hint, children }: { title?: string; hint: string; children: React.ReactNode }) {
+  return (
+    <View style={v.step}>
+      {title ? <Text accessibilityRole="header" style={v.stepTitle}>{title}</Text> : null}
+      <Text style={v.stepHint}>{hint}</Text>
+      <View style={v.stepButtons}>{children}</View>
+    </View>
+  );
 }
 
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function VerificationScreen() {
-  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [status, setStatus] = useState<VerificationStatusResult | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null); const onScreen = useOnScreen(); // a page opened from here covers this one, which stays mounted
   const aliveRef = useRef(true);
 
   const loadStatus = useCallback(async (quiet = false) => {
@@ -89,10 +112,10 @@ export default function VerificationScreen() {
   useEffect(() => {
     if (pollTimer.current) clearTimeout(pollTimer.current);
     const rowStatus = status?.verificationRow?.status;
-    if (rowStatus && ACTIVE_STATUSES.includes(rowStatus)) {
+    if (onScreen && rowStatus && ACTIVE_STATUSES.includes(rowStatus)) {
       pollTimer.current = setTimeout(() => loadStatus(true), POLL_INTERVAL_MS);
     }
-  }, [status, loadStatus]);
+  }, [status, loadStatus, onScreen]);
 
   const handleStartVerification = async (level: 'id' | 'id_selfie') => {
     if (submitting) return;
@@ -127,308 +150,194 @@ export default function VerificationScreen() {
   const isVerified = level !== 'none'; const retryAllowed = verificationRetryAllowed(row); // census-trust §31 (TV-2d): an underage result is not re-offered
 
   return (
-    <View style={[v.root, { backgroundColor: PP.paper }]}>
-      {/* Header */}
-      <View style={[v.header, { paddingTop: Math.max(insets.top + space.sm, 54) }]}>
-        <Pressable
-          style={v.backBtn}
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/passport' as any))}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <ArrowLeft size={22} color={PP.ink} />
-        </Pressable>
-        <Text style={v.headerTitle}>Verification</Text>
-        <Pressable accessibilityRole="button" accessibilityState={{ busy: refreshing }}
-          style={v.refreshBtn}
+    <SettingsScreen
+      title="Verification"
+      right={(
+        <SettingsHeaderButton
+          icon={RefreshCw}
+          label="Refresh verification status"
           onPress={() => loadStatus()}
           disabled={refreshing || loading}
-          hitSlop={{ top: 13, bottom: 13, left: 8, right: 8 }}
-          accessibilityLabel="Refresh verification status"
-        >
-          {refreshing ? (
-            <ActivityIndicator size="small" color={PP.inkMuted} />
-          ) : (
-            <RefreshCw size={18} color={PP.inkMuted} />
-          )}
-        </Pressable>
-      </View>
-
+          busy={refreshing}
+        />
+      )}
+    >
       {loading ? (
         <View style={v.center}>
-          <ActivityIndicator color={PP.ink} size="large" />
+          <ActivityIndicator color={brand.ink} size="large" />
         </View>
       ) : fetchError ? (
-        <View style={v.center}>
-          <ShieldAlert size={40} color={PP.seal} />
-          <Text style={v.errorText}>{fetchError}</Text>
-          <Pressable accessibilityRole="button" style={v.retryBtn} onPress={() => loadStatus()}>
-            <Text style={v.retryBtnText}>Retry</Text>
-          </Pressable>
+        <View style={v.failed}>
+          <SettingsNote icon={ShieldAlert} tone="danger" alert>{fetchError}</SettingsNote>
+          <SettingsButton tone="ink" small label="Retry" onPress={() => loadStatus()} />
         </View>
       ) : (
-        <ScrollView contentContainerStyle={v.content}>
+        <>
           {/* Status card */}
-          <View style={v.statusCard}>
-            <StatusIcon level={level} />
-            <Text style={[v.levelLabel, { color: LEVEL_COLORS[level] }]}>
-              {LEVEL_LABELS[level]}
-            </Text>
-            {isVerified && status?.verifiedAt ? (
-              <Text style={v.verifiedAt}>
-                Verified {new Date(status.verifiedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
-              </Text>
-            ) : null}
-          </View>
+          <SettingsSection>
+            <View style={v.status}>
+              <StatusIcon level={level} />
+              <View style={v.statusWords}>
+                <Text style={v.levelLabel}>{LEVEL_LABELS[level]}</Text>
+                {isVerified && status?.verifiedAt ? (
+                  <Text style={v.verifiedAt}>
+                    Verified {new Date(status.verifiedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+          </SettingsSection>
 
           {/* Current session row */}
           {row ? (
-            <View style={v.section}>
-              <Text style={v.sectionTitle}>LATEST REQUEST</Text>
-              <View style={v.card}>
-                <View style={v.sessionRow}>
+            <SettingsSection title="Latest request">
+              <View style={v.sessionRow}>
+                <View style={v.sessionIcon}>
                   {isActive ? (
-                    <Clock size={18} color="#D97706" />
+                    <Clock size={20} color={brand.ink} strokeWidth={2.2} />
                   ) : row.status === 'verified' ? (
-                    <CheckCircle size={18} color="#2E7D5B" />
+                    <CheckCircle size={20} color="#2E7D5B" strokeWidth={2.2} />
                   ) : (
-                    <XCircle size={18} color={PP.seal} />
+                    <XCircle size={20} color="#B3261E" strokeWidth={2.2} />
                   )}
-                  <View style={v.sessionBody}>
-                    <Text style={v.sessionStatus}>
-                      {STATUS_LABELS[row.status] ?? row.status}
+                </View>
+                <View style={v.sessionBody}>
+                  <Text style={v.sessionStatus}>
+                    {STATUS_LABELS[row.status] ?? row.status}
+                  </Text>
+                  {row.failureReason ? (
+                    <Text style={v.sessionHint}>
+                      {verificationFailureCopy(row.failureReason)}
                     </Text>
-                    {row.failureReason ? (
-                      <Text style={v.sessionHint}>
-                        {verificationFailureCopy(row.failureReason)}
-                      </Text>
-                    ) : null}
-                    {isActive ? (
-                      <Text style={v.sessionHint}>Checking for updates…</Text>
-                    ) : null}
-                    <Text style={v.sessionDate}>
-                      Submitted {new Date(row.createdAt).toLocaleDateString('en-US', {
-                        month: 'short', day: 'numeric', year: 'numeric',
-                      })}
-                    </Text>
-                  </View>
+                  ) : null}
+                  {isActive ? (
+                    <Text style={v.sessionHint}>Checking for updates…</Text>
+                  ) : null}
+                  <Text style={v.sessionDate}>
+                    Submitted {new Date(row.createdAt).toLocaleDateString('en-US', {
+                      month: 'short', day: 'numeric', year: 'numeric',
+                    })}
+                  </Text>
                 </View>
               </View>
-            </View>
+            </SettingsSection>
           ) : null}
 
           {/* What verification unlocks */}
-          <View style={v.section}>
-            <Text style={v.sectionTitle}>WHAT YOU GET</Text>
-            <View style={v.card}>
-              {[
-                { icon: '🛡️', text: 'Verified badge on your passport' },
-                { icon: '🤝', text: 'Higher trust score for meetups' },
-                { icon: '🌍', text: 'Access to verified-only features' },
-              ].map((item, i, arr) => (
-                <View key={item.text}>
-                  <View style={v.benefitRow}>
-                    <Text style={v.benefitIcon}>{item.icon}</Text>
-                    <Text style={v.benefitText}>{item.text}</Text>
-                  </View>
-                  {i < arr.length - 1 && <View style={v.divider} />}
-                </View>
-              ))}
-            </View>
-          </View>
+          <SettingsSection title="What you get">
+            {[
+              { icon: BadgeCheck, text: 'Verified badge on your passport' },
+              { icon: Handshake, text: 'Higher trust score for meetups' },
+              { icon: KeyRound, text: 'Access to verified-only features' },
+            ].map((item, i) => (
+              <React.Fragment key={item.text}>
+                {i > 0 ? <SettingsDivider /> : null}
+                <Fact icon={item.icon}>{item.text}</Fact>
+              </React.Fragment>
+            ))}
+          </SettingsSection>
           <PrivacyDisclosure />
           {/* CTA */}
           {!isActive && (!isVerified || isFailed) && retryAllowed ? (
-            <View style={v.section}>
-              <Text style={v.sectionTitle}>GET VERIFIED</Text>
-              <Text style={v.ctaHint}>
-                Choose a verification level. A basic ID check is quick; adding a selfie provides the highest trust level.
-              </Text>
-              <View style={v.ctaRow}>
-                <Pressable
-                  accessibilityLabel="ID Verification"
-                  accessibilityState={{ busy: Boolean(submitting) }}
-                  style={[v.ctaBtn, submitting && v.ctaBtnDisabled]}
-                  onPress={() => handleStartVerification('id')}
-                  disabled={submitting}
-                  accessibilityRole="button"
-                >
-                  {submitting
-                    ? <ActivityIndicator size="small" color={PP.paper} />
-                    : <Text style={v.ctaBtnText}>ID Verification</Text>}
-                </Pressable>
-                <Pressable
-                  accessibilityLabel="ID + Selfie"
-                  accessibilityState={{ busy: Boolean(submitting) }}
-                  style={[v.ctaBtn, v.ctaBtnPrimary, submitting && v.ctaBtnDisabled]}
-                  onPress={() => handleStartVerification('id_selfie')}
-                  disabled={submitting}
-                  accessibilityRole="button"
-                >
-                  {submitting
-                    ? <ActivityIndicator size="small" color={PP.paper} />
-                    : <Text style={v.ctaBtnText}>ID + Selfie</Text>}
-                </Pressable>
-              </View>
-            </View>
+            <Step
+              title="Get verified"
+              hint="Choose a verification level. A basic ID check is quick; adding a selfie provides the highest trust level."
+            >
+              <SettingsButton
+                label="ID Verification"
+                accessibilityLabel="ID Verification"
+                onPress={() => handleStartVerification('id')}
+                busy={submitting}
+                disabled={submitting}
+              />
+              <SettingsButton
+                tone="main"
+                label="ID + Selfie"
+                accessibilityLabel="ID + Selfie"
+                onPress={() => handleStartVerification('id_selfie')}
+                busy={submitting}
+                disabled={submitting}
+              />
+            </Step>
           ) : null}
 
+          {/* AGE REQUIREMENT: in place of the check, which is not offered again */}
           {!retryAllowed && !isActive ? (
-            <View style={v.section}>
-              <Text style={v.sectionTitle}>AGE REQUIREMENT</Text>
-              <Text style={v.ctaHint}>
-                Running the check again won't change this result, so it isn't offered here.
-              </Text>
-              <Pressable
-                style={v.ctaBtn}
-                onPress={() => router.push(AGE_POLICY_ROUTE as any)}
-                accessibilityRole="button"
-              >
-                <Text style={v.ctaBtnText}>See age requirements</Text>
-              </Pressable>
-            </View>
+            <Step title="Age requirement" hint="Running the check again won't change this result, so it isn't offered here.">
+              <SettingsButton tone="main" label="See age requirements" onPress={() => router.push(AGE_POLICY_ROUTE as any)} />
+            </Step>
           ) : null}
 
           {isVerified && !isActive && retryAllowed ? (
-            <View style={v.section}>
-              <Text style={v.ctaHint}>
-                Your identity is verified. You can re-verify to upgrade your verification level.
-              </Text>
-              <Pressable
+            <Step hint="Your identity is verified. You can re-verify to upgrade your verification level.">
+              <SettingsButton
+                label="Re-verify (ID + Selfie)"
                 accessibilityLabel="Re-verify (ID + Selfie)"
-                accessibilityState={{ busy: Boolean(submitting) }}
-                style={[v.ctaBtn, submitting && v.ctaBtnDisabled]}
                 onPress={() => handleStartVerification('id_selfie')}
+                busy={submitting}
                 disabled={submitting}
-                accessibilityRole="button"
-              >
-                {submitting
-                  ? <ActivityIndicator size="small" color={PP.paper} />
-                  : <Text style={v.ctaBtnText}>Re-verify (ID + Selfie)</Text>}
-              </Pressable>
-            </View>
+              />
+            </Step>
           ) : null}
 
-          <Text style={v.disclaimer}>
+          <SettingsNote icon={Lock}>
             Verification is handled securely. No document images are stored on our servers.
-          </Text>
-        </ScrollView>
+          </SettingsNote>
+        </>
       )}
-    </View>
+    </SettingsScreen>
   );
 }
 
 /**
  * "What we never store" (census-trust §31, TV-2b) — the plan's intro is
  * what / why / WHAT WE NEVER STORE, and the screen had no privacy disclosure.
- * Rendered above the GET VERIFIED buttons, so it is read before the hand-off.
+ * Rendered above the Get verified buttons, so it is read before the hand-off.
  * The lists are facts about the identity_verifications schema, pinned by
  * src/lib/__tests__/verificationDisclosure.test.ts.
  */
 function PrivacyDisclosure() {
   return (
     <>
-      <View style={v.section}>
-        <Text style={v.sectionTitle}>WHAT WE NEVER STORE</Text>
-        <View style={v.card}>
-          {VERIFICATION_NEVER_STORED.map((item, i, arr) => (
-            <View key={item.label}>
-              <View style={v.benefitRow}>
-                <Text style={v.benefitIcon}>🚫</Text>
-                <Text style={v.benefitText}>{item.label}</Text>
-              </View>
-              {i < arr.length - 1 && <View style={v.divider} />}
-            </View>
-          ))}
-        </View>
-      </View>
-      <View style={v.section}>
-        <Text style={v.sectionTitle}>WHAT WE KEEP</Text>
-        <View style={v.card}>
-          {VERIFICATION_KEPT.map((item, i, arr) => (
-            <View key={item.label}>
-              <View style={v.benefitRow}>
-                <Text style={v.benefitIcon}>•</Text>
-                <Text style={v.benefitText}>{item.label}</Text>
-              </View>
-              {i < arr.length - 1 && <View style={v.divider} />}
-            </View>
-          ))}
-        </View>
-      </View>
+      <SettingsSection title="What we never store">
+        {VERIFICATION_NEVER_STORED.map((item, i) => (
+          <React.Fragment key={item.label}>
+            {i > 0 ? <SettingsDivider /> : null}
+            <Fact icon={Ban}>{item.label}</Fact>
+          </React.Fragment>
+        ))}
+      </SettingsSection>
+      <SettingsSection title="What we keep">
+        {VERIFICATION_KEPT.map((item, i) => (
+          <React.Fragment key={item.label}>
+            {i > 0 ? <SettingsDivider /> : null}
+            <Fact icon={Check}>{item.label}</Fact>
+          </React.Fragment>
+        ))}
+      </SettingsSection>
     </>
   );
 }
 
 const v = StyleSheet.create({
-  root: { flex: 1 },
-  header: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: space.lg, paddingBottom: space.md,
-    borderBottomWidth: 1, borderBottomColor: PP.borderLight,
-    backgroundColor: PP.paper,
-  },
-  backBtn: { padding: 4 },
-  headerTitle: {
-    flex: 1, textAlign: 'center',
-    fontFamily: 'Courier', fontWeight: '700',
-    fontSize: 17, color: PP.ink, letterSpacing: 0.5,
-  },
-  refreshBtn: { width: 30, alignItems: 'flex-end' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.xl },
-  errorText: { fontSize: 15, color: PP.seal, textAlign: 'center' },
-  retryBtn: {
-    paddingHorizontal: space.xl, paddingVertical: space.sm,
-    backgroundColor: PP.ink, borderRadius: 20, marginTop: space.sm,
-  },
-  retryBtnText: { color: PP.paper, fontWeight: '700', fontSize: 14 },
-  content: { padding: space.lg, gap: space.xl, paddingBottom: 60 },
-  statusCard: {
-    alignItems: 'center', gap: space.sm,
-    backgroundColor: PP.paper, borderRadius: 16,
-    borderWidth: 1, borderColor: PP.borderLight,
-    padding: space.xl,
-  },
-  levelLabel: { fontFamily: 'Courier', fontSize: 18, fontWeight: '700', letterSpacing: 0.5 },
-  verifiedAt: { fontSize: 13, color: PP.inkMuted },
-  section: { gap: space.sm },
-  sectionTitle: { ...PP_LABEL, fontSize: 10, color: PP.ink, letterSpacing: 2 },
-  card: {
-    backgroundColor: PP.paper,
-    borderRadius: 12, borderWidth: 1, borderColor: PP.borderLight,
-    overflow: 'hidden',
-  },
-  sessionRow: {
-    flexDirection: 'row', alignItems: 'flex-start',
-    padding: space.md, gap: space.sm,
-  },
-  sessionBody: { flex: 1, gap: 3 },
-  sessionStatus: { fontFamily: 'Courier', fontSize: 14, fontWeight: '700', color: PP.ink },
-  sessionHint: { fontSize: 13, color: PP.inkMuted },
-  sessionDate: { fontSize: 12, color: PP.inkMuted },
-  divider: { height: 1, backgroundColor: PP.borderLight },
-  benefitRow: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: space.md, paddingVertical: 12, gap: space.sm,
-  },
-  benefitIcon: { fontSize: 18, width: 28, textAlign: 'center' },
-  benefitText: { fontSize: 14, color: PP.ink, flex: 1 },
-  ctaHint: { fontSize: 14, color: PP.inkMuted, lineHeight: 20 },
-  ctaRow: { flexDirection: 'row', gap: space.sm },
-  ctaBtn: {
-    flex: 1, paddingVertical: 14, borderRadius: 12,
-    backgroundColor: PP.ink, alignItems: 'center', justifyContent: 'center',
-    minHeight: 48,
-  },
-  ctaBtnPrimary: { backgroundColor: '#1565C0' },
-  ctaBtnDisabled: { opacity: 0.5 },
-  ctaBtnText: {
-    color: PP.paper, fontFamily: 'Courier',
-    fontWeight: '700', fontSize: 14, letterSpacing: 0.3,
-  },
-  disclaimer: {
-    fontSize: 12, color: PP.inkMuted, textAlign: 'center',
-    lineHeight: 18, paddingHorizontal: space.lg,
-  },
+  center: { paddingVertical: 80, alignItems: 'center' },
+  failed: { gap: space.md },
+  status: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.lg, padding: space.xl },
+  statusWords: { flexGrow: 1, flexShrink: 1, flexBasis: 150, gap: 2 },
+  ticket: { width: 84, height: 60, alignItems: 'center', justifyContent: 'center' },
+  levelLabel: { ...voice.section, color: brand.ink },
+  verifiedAt: { fontSize: 15, lineHeight: 20, color: brand.secondary },
+  sessionRow: { flexDirection: 'row', alignItems: 'flex-start', padding: space.lg, gap: space.md },
+  sessionIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: brand.paper, alignItems: 'center', justifyContent: 'center' },
+  sessionBody: { flex: 1, gap: 4 },
+  sessionStatus: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  sessionHint: { fontSize: 15, lineHeight: 21, color: brand.ink },
+  sessionDate: { fontSize: 14, lineHeight: 19, color: brand.secondary },
+  fact: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingHorizontal: space.lg, paddingVertical: 14 },
+  factIcon: { paddingTop: 1 },
+  factText: { flex: 1, fontSize: 16, lineHeight: 22, letterSpacing: -0.2, color: brand.ink },
+  step: { gap: space.xs },
+  stepTitle: { ...voice.card, color: brand.ink, marginBottom: 4 },
+  stepHint: { fontSize: 15, lineHeight: 21, color: brand.secondary },
+  stepButtons: { gap: space.md, marginTop: space.md },
 });

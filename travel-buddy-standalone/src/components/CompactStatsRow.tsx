@@ -83,5 +83,5 @@ const st = StyleSheet.create({
   cellPressed: { opacity: 0.55 },
   divider: { width: 1, height: 28, backgroundColor: color.haze },
   n: { ...t.heading, color: color.ink, fontSize: 17 },
-  l: { fontFamily: 'Courier', fontSize: 7, color: color.mute, letterSpacing: 0.5, fontWeight: '700' },
+  l: { fontVariant: ['tabular-nums'], fontSize: 7, color: color.mute, letterSpacing: 0.5, fontWeight: '700' },
 });

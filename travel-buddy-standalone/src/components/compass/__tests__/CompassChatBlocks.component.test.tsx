@@ -85,7 +85,7 @@ it('renders every block type plus the itinerary timeline', async () => {
   expect(screen.getByTestId(`compass-block-compare-${PLACE.id}`)).toBeTruthy();
   expect(screen.getByTestId('compass-block-itinerary')).toBeTruthy();
   expect(screen.getByText('Day 1')).toBeTruthy();
-  expect(screen.getByText('• Beach')).toBeTruthy();
+  expect(screen.getByText('Beach')).toBeTruthy();
 });
 
 it('renders nothing without blocks or itinerary (plain-text fallback)', async () => {
@@ -139,6 +139,20 @@ it('comparison event row navigates to the event screen', async () => {
   );
   fireEvent.press(screen.getByTestId(`compass-block-compare-${EVENT.id}`));
   expect(pushMock).toHaveBeenCalledWith(`/event/${EVENT.id}`);
+});
+
+it('a comparison says of which place a fact is not known, in the picture and to a screen reader', async () => {
+  await render(
+    <CompassChatBlocks
+      blocks={[{ type: 'comparison', columns: ['Noise', 'Walk'], rows: [
+        { kind: 'place', id: PLACE.id, label: PLACE.name, values: ['Quiet', '\u2014'], place: PLACE },
+        { kind: 'event', id: EVENT.id, label: EVENT.title, values: ['Loud', null as unknown as string], event: EVENT },
+      ] }]}
+    />,
+  );
+  expect(screen.getAllByText('Not known')).toHaveLength(2);
+  expect(screen.queryByText('\u2014')).toBeNull();
+  expect(screen.getByTestId(`compass-block-compare-${EVENT.id}`).props.accessibilityValue).toEqual({ text: 'Noise: Loud, Walk: not known' });
 });
 
 it('event card with hydrated coords shows a Map button that deep-links to /map', async () => {

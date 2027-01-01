@@ -9,7 +9,7 @@ import { appSources } from '../../components/ui/__tests__/appTree.ts';
 import { color } from '../tokens.ts';
 
 /** Text styles that are drawn on `color.ink` only: the immersive cards. */
-const ON_INK = ['src/components/DiscoveryWall.tsx: heroSub', 'src/components/TripPage.tsx: meta', 'src/components/domainCards.tsx: sub'];
+const ON_INK = ['src/components/DiscoveryWall.tsx: heroSub', 'src/components/domainCards.tsx: sub'];
 
 const channel = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
 const light = (hex: string) => [1, 3, 5].reduce((sum, i, n) => sum + channel(parseInt(hex.slice(i, i + 2), 16)) * [0.2126, 0.7152, 0.0722][n]!, 0);

@@ -8,7 +8,7 @@ export function notifyHeldPost(postStatus: string, also?: string): void {
     : postStatus === 'pending_delay' ? 'It goes live later. Pending posts shows when.'
     : postStatus === 'pending_safety_review' ? 'It goes live once a quick safety check is done.'
     : 'It will go live shortly.';
-  Alert.alert('Posted — not live yet', also ? `${why}\n\n${also}` : why, [
+  Alert.alert('Posted, not live yet', also ? `${why}\n\n${also}` : why, [
     { text: 'View pending posts', onPress: () => router.push('/pending-posts' as never) },
     { text: 'OK', style: 'cancel' },
   ]);

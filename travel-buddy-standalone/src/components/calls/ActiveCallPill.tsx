@@ -6,7 +6,7 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Mic, MicOff, Phone } from 'lucide-react-native';
-import { avatar, dot} from '../../theme/tokens.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
+import { avatar, dot } from '../../theme/tokens.ts'; import { CALL, call } from './callLook.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 function fmtElapsed(sec: number): string {
   const m = Math.floor(sec / 60), s = sec % 60;
@@ -28,7 +28,7 @@ export function ActiveCallPill({
 }) {
   return (
     <View style={s.pill}>
-      <Pressable style={s.restore}
+      <Pressable style={({ pressed }) => [s.restore, pressed && call.pressed]}
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={`Return to call. ${label}`} accessibilityValue={spokenValue(reconnecting && 'Reconnecting…')}
@@ -40,22 +40,22 @@ export function ActiveCallPill({
         </View>
       </Pressable>
       {!hideMute && <Pressable
-        style={s.iconBtn}
+        style={({ pressed }) => [s.iconBtn, micMuted && s.iconBtnOn, pressed && call.pressed]}
         onPress={onToggleMute}
-        hitSlop={8}
+        hitSlop={4}
         accessibilityRole="button"
         accessibilityLabel={micMuted ? 'Unmute' : 'Mute'}
       >
-        {micMuted ? <MicOff size={16} color="#fff" /> : <Mic size={16} color="#fff" />}
+        {micMuted ? <MicOff size={19} strokeWidth={2.2} color={CALL.ground} /> : <Mic size={19} strokeWidth={2.2} color={CALL.words} />}
       </Pressable>}
       <Pressable
-        style={[s.iconBtn, s.endBtn]}
+        style={({ pressed }) => [s.iconBtn, s.endBtn, pressed && call.pressed]}
         onPress={onHangUp}
-        hitSlop={8}
+        hitSlop={4}
         accessibilityRole="button"
         accessibilityLabel="End call"
       >
-        <Phone size={16} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
+        <View style={call.down}><Phone size={19} strokeWidth={2.2} color={CALL.words} /></View>
       </Pressable>
     </View>
   );
@@ -63,20 +63,21 @@ export function ActiveCallPill({
 
 const s = StyleSheet.create({
   pill: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    marginHorizontal: 12, marginTop: 6, minHeight: 48,
-    paddingHorizontal: 12, borderRadius: 14,
-    backgroundColor: '#159447',
-    shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 8, elevation: 5,
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    marginHorizontal: 12, marginTop: 6, minHeight: 56,
+    paddingLeft: 18, paddingRight: 8, borderRadius: 28,
+    backgroundColor: CALL.ground, borderWidth: 1, borderColor: CALL.step,
+    shadowColor: '#141416', shadowOpacity: 0.24, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 6,
   },
-  restore: { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  liveDot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, backgroundColor: '#fff' },
-  label: { fontSize: 13.5, fontWeight: '700', color: '#fff' },
-  time: { fontSize: 11.5, color: 'rgba(255,255,255,0.85)', fontVariant: ['tabular-nums'] },
+  restore: { flex: 1, minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  liveDot: { width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2, backgroundColor: CALL.live },
+  label: { fontSize: 15, lineHeight: 19, fontWeight: '700', letterSpacing: -0.25, color: CALL.words },
+  time: { fontSize: 13, lineHeight: 17, color: CALL.quiet, fontVariant: ['tabular-nums'] },
   iconBtn: {
-    width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2,
+    backgroundColor: CALL.step,
     alignItems: 'center', justifyContent: 'center',
   },
-  endBtn: { backgroundColor: '#DC2626' },
+  iconBtnOn: { backgroundColor: CALL.words },
+  endBtn: { backgroundColor: CALL.end },
 });

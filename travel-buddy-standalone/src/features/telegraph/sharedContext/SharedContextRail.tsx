@@ -11,8 +11,8 @@
  *           summary / collapse on scroll / promoted change until acknowledged)
  *   §11.3  "Do not encode delivery/availability solely by color" — every band
  *           renders its WORD (`statusLabelFor`), the colour only reinforces it;
- *           "Provide reduced-motion behavior" — the promoted change card does
- *           not animate when the OS asks for reduced motion.
+ *           "Provide reduced-motion behavior" — nothing in the rail moves by
+ *           itself, the promoted change card included.
  *
  * All decisions live in `railBehavior.ts`; this file renders them. That split
  * is what lets §11.2 be tested without a device.
@@ -26,8 +26,8 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useReducedMotionSetting } from '../../wall/hooks/useReducedMotionSetting.ts';
-import { space, radius, type as t } from '../../../theme/tokens.ts';
+import { CalendarDays } from 'lucide-react-native';
+import { say, pressedLook } from '../ui/look.ts'; import { StripChip } from '../ui/StripChip.tsx';
 import { useSession } from '../../../context/SessionContext.tsx';
 import { onAuthChange } from '../../../services/auth.ts';
 import { useTelegraphPalette, statusLabelFor, type TelegraphPalette } from '../theme/telegraphTheme.ts'; import { isCancelledItem } from './railBehavior.ts';
@@ -53,6 +53,11 @@ export interface SharedContextRailProps {
   /** Tapping a card hands the object to whoever owns it; the rail never mutates. */
   onOpenObject?: (item: SharedContextItem) => void;
   onSeeAll?: (projection: TelegraphSharedContextProjection) => void;
+  /**
+   * The row of small buttons under the rail. It is always drawn, also while the rail has nothing to show, and it is
+   * handed what the collapsed rail says, so that the two do not stand under each other as two strips about the same plans.
+   */
+  row?: (summary: string | null) => React.ReactNode;
   /** Test seam: pre-supplied response instead of a fetch. */
   initialResponse?: SharedContextResponse | null;
 }
@@ -78,7 +83,7 @@ export function SharedContextRail(props: SharedContextRailProps) {
   currentScope.current = scope;
   const initialScope = useRef(scope);
   const isScopeCurrent = useCallback(() => currentScope.current === scope && authEpoch.current === scope.epoch, [scope]);
-  if (!ownerId) return null;
+  if (!ownerId) return <>{props.row?.(null)}</>;
   return <ScopedSharedContextRail
     {...props}
     key={JSON.stringify([ownerId, props.threadId, epoch])}
@@ -93,13 +98,12 @@ function ScopedSharedContextRail({
   scrolled = false,
   hidden = false,
   onOpenObject,
-  onSeeAll,
+  onSeeAll, row,
   initialResponse = null,
   ownerId,
   isScopeCurrent,
 }: SharedContextRailProps & { ownerId: string; isScopeCurrent: () => boolean }) {
   const palette = useTelegraphPalette();
-  const reduceMotion = useReducedMotionSetting();
   const styles = useMemo(() => makeStyles(palette), [palette]);
 
   const [response, setResponse] = useState<SharedContextResponse | null>(initialResponse);
@@ -171,12 +175,15 @@ function ScopedSharedContextRail({
 
   if (loading && !response) {
     return (
-      <View style={[styles.loadingWrap, hidden && styles.hidden]} accessible accessibilityState={{ busy: true }} accessibilityLabel="Loading shared context">
-        <ActivityIndicator size="small" color={palette.operational} />
-      </View>
+      <>
+        <View style={[styles.loadingWrap, hidden && styles.hidden]} accessible accessibilityState={{ busy: true }} accessibilityLabel="Loading shared context">
+          <ActivityIndicator size="small" color={palette.mute} />
+        </View>
+        {row?.(null)}
+      </>
     );
   }
-  if (failed || !response) return null;
+  if (failed || !response) return <>{null}{row?.(null)}</>;
 
   const presentation = resolveRailPresentation({
     projection: response.sharedContext,
@@ -188,61 +195,51 @@ function ScopedSharedContextRail({
     criticalChanges: changes,
   });
 
-  if (presentation.mode === 'EMPTY' && !presentation.promotedChange) return null;
+  if (presentation.mode === 'EMPTY' && !presentation.promotedChange) return <>{null}{row?.(null)}</>;
 
   const change = presentation.promotedChange;
+  const openAll = () => { if (isCurrent()) onSeeAll?.(response.sharedContext); };
+  // Collapsed, the rail is one word: a small button of its own, or a part of the one its row already has.
+  const collapsed = presentation.mode === 'MINIMIZED' || presentation.mode === 'COLLAPSED_SUMMARY';
+  const summary = collapsed && !row ? (
+    <StripChip
+      testID={presentation.mode === 'MINIMIZED' ? 'telegraph-rail-minimized' : 'telegraph-rail-summary'}
+      accessibilityLabel={`Shared context: ${presentation.summary || 'shared plans'}`}
+      onPress={openAll} Icon={CalendarDays}
+      label={presentation.summary || 'Shared context'}
+    />
+  ) : null;
+  // With its one word in the row, an empty rail would only leave a gap.
+  const own = Boolean(change || presentation.incomplete || summary || !collapsed);
 
   return (
-    <View style={[styles.wrap, hidden && styles.hidden]} testID="telegraph-shared-context-rail">
+    <>
+    <View style={[styles.wrap, (hidden || !own) && styles.hidden]} testID="telegraph-shared-context-rail">
       {change ? (
         <View
           testID="telegraph-rail-change-card"
-          style={[styles.changeCard, reduceMotion ? null : styles.changeCardEmphasis]}
+          style={styles.changeCard}
           accessibilityRole="alert"
           accessibilityLabel={`${changeWord(change)}: ${change.title}`}
         >
-          <Text style={styles.changeWord}>{changeWord(change)}</Text>
-          <Text style={styles.changeTitle} numberOfLines={1}>
-            {change.title}
-          </Text>
+          <View style={styles.changeWords}>
+            <Text style={styles.changeWord}>{changeWord(change)}</Text>
+            <Text style={styles.changeTitle} numberOfLines={1}>
+              {change.title}
+            </Text>
+          </View>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Acknowledge change"
             onPress={() => acknowledge(change.changeKey)}
-            style={styles.ackButton}
+            style={({ pressed }) => [styles.ackButton, pressed && pressedLook]}
           >
             <Text style={styles.ackText}>Got it</Text>
           </Pressable>
         </View>
       ) : null}
 
-      {presentation.mode === 'MINIMIZED' ? (
-        <Pressable
-          testID="telegraph-rail-minimized"
-          accessibilityRole="button"
-          accessibilityLabel={`Shared context: ${presentation.summary || 'shared plans'}`}
-          onPress={() => { if (isCurrent()) onSeeAll?.(response.sharedContext); }}
-          style={styles.minimized}
-        >
-          <Text style={styles.minimizedText} numberOfLines={1}>
-            {presentation.summary || 'Shared context'}
-          </Text>
-        </Pressable>
-      ) : null}
-
-      {presentation.mode === 'COLLAPSED_SUMMARY' ? (
-        <Pressable
-          testID="telegraph-rail-summary"
-          accessibilityRole="button"
-          accessibilityLabel={`Shared context: ${presentation.summary}`}
-          onPress={() => { if (isCurrent()) onSeeAll?.(response.sharedContext); }}
-          style={styles.summary}
-        >
-          <Text style={styles.summaryText} numberOfLines={1}>
-            {presentation.summary}
-          </Text>
-        </Pressable>
-      ) : null}
+      {summary ? <View style={styles.summary}>{summary}</View> : null}
 
       {presentation.mode === 'EXPANDED_NOW' || presentation.mode === 'COMPACT_UPCOMING' ? (
         <ScrollView keyboardShouldPersistTaps="handled"
@@ -256,7 +253,6 @@ function ScopedSharedContextRail({
               key={item.objectId}
               item={item}
               expanded={presentation.mode === 'EXPANDED_NOW' && index === 0}
-              palette={palette}
               styles={styles}
               onPress={() => { if (isCurrent()) onOpenObject?.(item); }}
             />
@@ -281,6 +277,8 @@ function ScopedSharedContextRail({
         </Text>
       ) : null}
     </View>
+    {row?.(collapsed && !hidden ? presentation.summary || null : null)}
+    </>
   );
 }
 
@@ -301,13 +299,11 @@ function eventAttendanceLabel(item: SharedContextItem): string | null {
 function RailCard({
   item,
   expanded,
-  palette,
   styles,
   onPress,
 }: {
   item: SharedContextItem;
   expanded: boolean;
-  palette: TelegraphPalette;
   styles: ReturnType<typeof makeStyles>;
   onPress: () => void;
 }) {
@@ -319,12 +315,11 @@ function RailCard({
       accessibilityRole="button"
       accessibilityLabel={`${bandWord}: ${item.title}${attendance ? `. ${attendance}` : ''}`} accessibilityValue={spokenValue(item.availableActions.slice(0, expanded ? 3 : 1).map(prettyAction).join(', '))}
       onPress={onPress}
-      style={[styles.card, expanded ? styles.cardExpanded : null]}
+      style={({ pressed }) => [styles.card, expanded ? styles.cardExpanded : null, pressed && styles.cardPressed]}
       testID={`telegraph-rail-card-${item.objectId}`}
     >
-      {/* §11.3: the band is a WORD first; the rule beside it only reinforces it. */}
-      <View style={[styles.bandRule, { backgroundColor: cancelled ? palette.mute : palette.operational }]} />
-      <Text style={styles.bandWord}>{bandWord}</Text>
+      {/* §11.3: the band is a WORD first; its colour only reinforces it. */}
+      <Text style={[styles.bandWord, cancelled && styles.bandWordQuiet]}>{bandWord}</Text>
       <Text style={styles.cardTitle} numberOfLines={expanded ? 2 : 1}>
         {item.title}
       </Text>
@@ -349,72 +344,33 @@ function prettyAction(a: string): string {
 function makeStyles(p: TelegraphPalette) {
   return StyleSheet.create({
     hidden: { display: 'none' },
-    wrap: {
-      backgroundColor: p.surfaceRaised,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: p.hairline,
-      paddingVertical: space.sm,
-    },
-    loadingWrap: { paddingVertical: space.md, alignItems: 'center' },
-    railRow: { paddingHorizontal: space.lg, gap: space.sm },
-    card: {
-      minWidth: 148,
-      maxWidth: 220,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: p.recvBorder,
-      backgroundColor: p.surface,
-      paddingHorizontal: space.md,
-      paddingVertical: space.sm,
-      gap: 2,
-    },
-    cardExpanded: { minWidth: 232, maxWidth: 300 },
-    bandRule: { height: 2, width: 18, borderRadius: 2, marginBottom: 4 },
-    bandWord: { ...t.small, color: p.mute, letterSpacing: 0.4 },
-    cardTitle: { ...t.body, color: p.recvText, fontWeight: '700' },
-    cardAttendance: { ...t.small, color: p.recvText },
-    cardActions: { ...t.small, color: p.operational },
-    seeAll: {
-      justifyContent: 'center',
-      paddingHorizontal: space.md,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: p.hairline,
-      backgroundColor: p.chipFill,
-    },
-    seeAllText: { ...t.small, color: p.recvText },
-    summary: { paddingHorizontal: space.lg, paddingVertical: space.xs },
-    summaryText: { ...t.small, color: p.mute },
-    minimized: { paddingHorizontal: space.lg, paddingVertical: 2 },
-    minimizedText: { ...t.small, color: p.mute },
+    wrap: { paddingBottom: 8, gap: 8 },
+    loadingWrap: { paddingVertical: 10, alignItems: 'center' },
+    railRow: { paddingHorizontal: 12, gap: 8 },
+    card: { minWidth: 172, maxWidth: 236, borderRadius: 20, backgroundColor: p.soft, paddingHorizontal: 14, paddingTop: 11, paddingBottom: 12, gap: 2 },
+    cardExpanded: { minWidth: 256, maxWidth: 312 },
+    cardPressed: { opacity: 0.8 },
+    bandWord: { ...say.small, fontWeight: '700', color: p.operational },
+    bandWordQuiet: { color: p.mute },
+    cardTitle: { ...say.name, color: p.recvText },
+    cardAttendance: { ...say.small, color: p.mute },
+    cardActions: { ...say.small, fontWeight: '700', color: p.recvText, marginTop: 4 },
+    seeAll: { justifyContent: 'center', paddingHorizontal: 18, borderRadius: 20, backgroundColor: p.soft },
+    seeAllText: { ...say.button, fontSize: 14, lineHeight: 18, color: p.recvText },
+    summary: { alignSelf: 'flex-start', marginHorizontal: 12 },
     changeCard: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: space.sm,
-      marginHorizontal: space.lg,
-      marginBottom: space.sm,
-      paddingHorizontal: space.md,
-      paddingVertical: space.sm,
-      borderRadius: radius.md,
-      backgroundColor: p.chipFill,
-      borderWidth: 1,
+      flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 12, borderRadius: 20, paddingLeft: 14, paddingRight: 8, paddingVertical: 8,
       // §11.1: stronger attention is RESERVED for safety and urgent change.
       // This card is the urgent-change case, and the only place in the rail
       // that uses it.
-      borderColor: p.attention,
+      backgroundColor: p.attentionSoft,
     },
-    changeCardEmphasis: { borderWidth: 2 },
-    changeWord: { ...t.small, color: p.attention, fontWeight: '800' },
-    changeTitle: { ...t.small, color: p.recvText, flexShrink: 1 },
-    ackButton: {
-      marginLeft: 'auto',
-      paddingHorizontal: space.sm,
-      paddingVertical: 4,
-      borderRadius: radius.pill,
-      backgroundColor: p.attention,
-    },
-    ackText: { ...t.small, color: p.attentionOn, fontWeight: '700' },
-    incomplete: { ...t.small, color: p.mute, paddingHorizontal: space.lg, paddingTop: space.xs },
+    changeWords: { flex: 1, minWidth: 0, gap: 1 },
+    changeWord: { ...say.small, fontWeight: '800', color: p.attentionText },
+    changeTitle: { ...say.name, fontSize: 16, color: p.recvText },
+    ackButton: { minHeight: 44, borderRadius: 22, justifyContent: 'center', paddingHorizontal: 18, backgroundColor: p.attention },
+    ackText: { ...say.button, color: p.attentionOn },
+    incomplete: { ...say.small, color: p.mute, paddingHorizontal: 16 },
   });
 }
 

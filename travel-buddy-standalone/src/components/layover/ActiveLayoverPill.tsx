@@ -13,7 +13,8 @@ import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-na
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronRight, Plane } from 'lucide-react-native';
-import { color, space, type as t, dot} from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
+import { TicketShape } from '../ui/Ticket.tsx';
 import { useLayoverSessionContext } from '../../context/LayoverSessionContext.tsx';
 import { fmtClock } from './layoverFormat.ts';
 import { floatingTabBarMetrics } from '../navigation/floatingTabBarGeometry.ts';
@@ -27,17 +28,19 @@ export function ActiveLayoverPill() {
 
   if (!session) return null;
   const label = airport?.iataCode ?? session.manualIata ?? 'Layover';
-  const depLocal = fmtClock(session.departureTime, airport?.timezone);
+  const depLocal = fmtClock(session.departureTime, airport?.timezone).replace(/\s/g, '\u00A0'); // "10:46" and "AM" stay on one line
 
   return (
     <View style={[styles.wrap, { bottom: insets.bottom + LAYOVER_PILL_BOTTOM_OFFSET + floatingTabBarMetrics(fontScale).extraHeight }]} pointerEvents="box-none">
-      <Pressable accessibilityRole="button" style={styles.pill} onPress={() => router.push(`/layover/${session.id}` as any)}>
-        <View style={styles.pulseDot} />
-        <Plane size={14} color={color.onInk} />
-        <Text style={styles.text} numberOfLines={1}>
+      <Pressable accessibilityRole="button" style={({ pressed }) => [styles.pill, pressed && styles.pressed]} onPress={() => router.push(`/layover/${session.id}` as any)}>
+        <View style={styles.ticket}>
+          <View style={StyleSheet.absoluteFill}><TicketShape width={34} height={24} tilted /></View>
+          <View><Plane size={15} strokeWidth={2.3} color={brand.ink} /></View>
+        </View>
+        <Text style={styles.text} numberOfLines={2}>{/* the hour is never cut off: a small phone or large print takes a second line */}
           {label} layover · flight at {depLocal}
         </Text>
-        <ChevronRight size={15} color={color.onInkMute} />
+        <ChevronRight size={18} strokeWidth={2.3} color={brand.paper} />
       </Pressable>
     </View>
   );
@@ -46,12 +49,13 @@ export function ActiveLayoverPill() {
 const styles = StyleSheet.create({
   wrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 40 },
   pill: {
-    flexDirection: 'row', alignItems: 'center', gap: 7,
-    backgroundColor: color.ink, borderRadius: 999,
-    paddingHorizontal: space.lg, paddingVertical: 10,
+    flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 44,
+    backgroundColor: brand.ink, borderRadius: 999,
+    paddingLeft: 11, paddingRight: 12, paddingVertical: 8,
     shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 12, shadowOffset: { width: 0, height: 4 },
-    elevation: 6, maxWidth: '86%',
+    elevation: 6, maxWidth: '94%',
   },
-  pulseDot: { width: dot.s7, height: dot.s7, borderRadius: dot.s7 / 2, backgroundColor: color.signal },
-  text: { ...t.small, fontWeight: '700', color: color.onInk, flexShrink: 1 },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.92 },
+  ticket: { width: 34, height: 24, alignItems: 'center', justifyContent: 'center' },
+  text: { ...voice.button, fontSize: 15, color: brand.paper, flexShrink: 1, fontVariant: ['tabular-nums'] },
 });

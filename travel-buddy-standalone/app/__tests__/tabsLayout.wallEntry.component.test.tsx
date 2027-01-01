@@ -116,6 +116,15 @@ function Clearance() { const inset = useBottomInset(); return <View testID="tab-
 describe('(tabs)/_layout — primary navigation', () => {
   afterEach(() => { mockWallFlagOn = false; mockDimensions = { width: 390, height: 844, scale: 3, fontScale: 1 }; mockPathname = '/'; mockDesktop = false; mockCity = null; mockSwipe = undefined; mockUserId = 'viewer-a'; mockAuthed = true; mockGetMyProfile.mockReset().mockResolvedValue({ ok: false, data: null }); jest.clearAllMocks(); jest.useRealTimers(); });
 
+  it.each([true, false])('routes all five destinations on desktop=%s', async desktop => {
+    mockDesktop = desktop;
+    await render(<TabLayout />);
+    for (const [label, path] of [['Pulse', ''], ['Discovery', 'discovery'], ['Roam', 'media'], ['Buddies', 'rab'], ['Passport', 'passport']]) {
+      await fireEvent.press(screen.getByLabelText(label));
+      expect(router.push).toHaveBeenLastCalledWith('/(tabs)/' + path);
+    }
+  });
+
   for (const desktop of [false, true]) it(`uses the viewer's profile photo for Passport and retains its destination (desktop=${desktop})`, async () => {
     mockDesktop = desktop;
     mockGetMyProfile.mockResolvedValue({ ok: true, data: { id: mockUserId, displayName: 'Maya Chen', username: 'maya', avatarUrl: 'avatars/maya.jpg' } });
@@ -253,7 +262,7 @@ describe('(tabs)/_layout — primary navigation', () => {
   it('keeps the five always-on tabs in both states', async () => {
     mockWallFlagOn = true;
     await render(<TabLayout />);
-    for (const label of ['Pulse', 'Discovery', 'Roam', 'RAB', 'Passport']) {
+    for (const label of ['Pulse', 'Discovery', 'Roam', 'Buddies', 'Passport']) {
       expect(screen.queryByText(label)).not.toBeNull();
     }
   });
@@ -263,17 +272,17 @@ describe('(tabs)/_layout — primary navigation', () => {
     await render(<TabLayout />);
     expect(screen.queryByLabelText('Trips')).toBeNull();
     expect(screen.queryByLabelText('Events')).toBeNull();
-    await fireEvent.press(screen.getByLabelText('RAB'));
+    await fireEvent.press(screen.getByLabelText('Buddies'));
     expect(router.push).toHaveBeenCalledWith('/(tabs)/rab');
   });
 
-  it('keeps five narrow-screen labels in bounded slots with full accessibility names and intentional overflow', async () => {
+  it('keeps five narrow-screen labels in bounded slots with full accessibility names, grown only as far as they fit', async () => {
     mockWallFlagOn = true; mockDimensions = { ...mockDimensions, width: 320 };
     await render(<TabLayout />);
-    for (const label of ['Pulse', 'Discovery', 'Roam', 'RAB', 'Passport']) {
+    for (const label of ['Pulse', 'Discovery', 'Roam', 'Buddies', 'Passport']) {
       const button = screen.getByLabelText(label);
       expect(StyleSheet.flatten(button.props.style)).toMatchObject({ minHeight: 44, minWidth: 0 });
-      expect(screen.getByText(label).props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail', maxFontSizeMultiplier: 2 });
+      expect(screen.getByText(label).props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail', maxFontSizeMultiplier: 1.23 }); // 55.2 for a name of 44.7
     }
     expect(StyleSheet.flatten(screen.getByText('Discovery').props.style)).toMatchObject({ fontSize: 9, width: '100%', textAlign: 'center' });
     expect(StyleSheet.flatten(screen.getByTestId('floating-tab-pill').props.style).height).toBe(64);
@@ -283,7 +292,7 @@ describe('(tabs)/_layout — primary navigation', () => {
     mockWallFlagOn = true; mockDimensions = { ...mockDimensions, width: 320, fontScale: 2 };
     await render(<><TabLayout /><Clearance /></>);
     const height = StyleSheet.flatten(screen.getByTestId('floating-tab-pill').props.style).height;
-    expect(height).toBe(77);
+    expect(height).toBe(64 + 5); // a line of 13, grown to 1.35 at most
     const clearance = screen.getByTestId('tab-scroll-clearance');
     expect(StyleSheet.flatten(clearance.props.style).paddingBottom).toBe(height + 32);
     expect(StyleSheet.flatten(screen.getByTestId('nav-bar-filler').props.style).height).toBe(height + 32);
@@ -293,11 +302,11 @@ describe('(tabs)/_layout — primary navigation', () => {
   it.each([
     ['/', 'Pulse'], ['/(tabs)/', 'Pulse'], ['/passport', 'Passport'],
     ['/(tabs)/passport/', 'Passport'], ['/passport/edit', 'Passport'], ['/discovery/', 'Discovery'],
-    ['/rab', 'RAB'], ['/trips', 'Pulse'], ['/events', 'Pulse'],
+    ['/rab', 'Buddies'], ['/trips', 'Pulse'], ['/events', 'Pulse'],
   ])('selects only the correct tab for pathname %s', async (pathname, selected) => {
     mockWallFlagOn = true; mockPathname = pathname;
     await render(<TabLayout />);
-    for (const label of ['Pulse', 'Discovery', 'Roam', 'RAB', 'Passport']) {
+    for (const label of ['Pulse', 'Discovery', 'Roam', 'Buddies', 'Passport']) {
       expect(screen.getByLabelText(label).props.accessibilityState.selected).toBe(label === selected);
     }
   });

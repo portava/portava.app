@@ -1,11 +1,12 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import {
-  View, Text, TextInput, Pressable, StyleSheet,
-  ActivityIndicator, Platform, ScrollView, RefreshControl,
+  AccessibilityInfo, View, Text, TextInput, Pressable, StyleSheet,
+  Platform, ScrollView, RefreshControl,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse'; import { useBottomInset, useKeyboardVisible } from '../../src/hooks/useBottomInset.ts'; import { useIsDesktop } from '../../src/hooks/useBreakpoint.ts';
-import { Sparkles, Send, Plane, MessageCircle, Map, PlusCircle, Wand2 } from 'lucide-react-native';
+import { ArrowLeft, ArrowUp, Check, Plane, MessageCircle, Map, PlusCircle, RotateCcw, Wand2, type LucideIcon } from 'lucide-react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   postCompassFrontloadEvent, postCompassAskStream,
@@ -16,13 +17,22 @@ import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { passportDispatch, reviewPassportPlan, takePassportPlan, type PassportPlan } from '../../src/features/passport/passportPlanHandoff.ts';
 import { sensingZoneHint } from '../../src/services/sensing/sensingZoneHint';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, type DiscoveryScope } from '../../src/services/discoveryViewerScope';
-import type { CompassAskResponse, CompassPendingProposal, CompassUiPlace } from '../../src/services/compass';
+import type { CompassAskResponse, CompassHomeResponse, CompassPendingProposal, CompassUiPlace } from '../../src/services/compass';
 import { CompassChatBlocks, usePlaceNavigation } from '../../src/components/compass/CompassChatBlocks'; import { solePlaceCard, soleEventCard } from '../../src/lib/compassActionTarget.ts'; import { shownBlocks } from '../../src/lib/compassShownBlocks.ts'; import { choicesSent, hiddenNow, useHiddenChoices, type HiddenSets } from '../../src/services/hiddenChoices.ts';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { LayoverModeSheet } from '../../src/components/layover/LayoverModeSheet';
 import { usePlanPicker } from '../../src/components/PlanPickerController';
 import { CompassHome } from '../../src/components/compass/CompassHome';
 import { CompassLive } from '../../src/components/compass/CompassLive';
+import { CompassHero } from '../../src/components/compass/CompassHero';
+import { EDGE, Pill, ReplyMark } from '../../src/components/compass/compassLook';
+import { useHeroClock } from '../../src/components/trips/PageHero';
+import { PhotoButton } from '../../src/components/place/PhotoPage';
+import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar';
+import { ShimmerBox } from '../../src/components/ui/ShimmerBox';
+import { boxShowsFocus } from '../../src/components/ui/SheetParts';
+import { TicketTear } from '../../src/components/ui/Ticket';
+import { brand, corner, voice } from '../../src/theme/brand';
 import { useLocationContext } from '../../src/context/LocationContext';
 import { useAiWritingAssist } from '../../src/hooks/useAiWritingAssist.ts'; import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx'; import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
 import {
@@ -32,7 +42,7 @@ import {
   COMPASS_FIELD_IDS,
 } from '../../src/platform/input-assistance';
 import { useInputAssistance } from '../../src/platform/input-assistance/hooks/useInputAssistance.ts';
-import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens'; import { errorCopy } from '../../src/lib/errorCopy.ts';
+import { avatar } from '../../src/theme/tokens'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { webState } from '../../src/lib/spokenOnWeb.ts';
 
 type ChatEntry =
   | { kind: 'user';    id: string; text: string }
@@ -76,10 +86,13 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
   const social = useSocialVersion();
   const [history, setEntries] = useState<Array<ChatEntry & { passportScope?: number }>>([]);
   const entries = history.filter(e => e.passportScope == null || e.passportScope === social);
+  const [inField, setInField]       = useState(false);
   const [input, setInput]           = useState(''); const hidden = useHiddenChoices();
   const [loading, setLoading]       = useState(false);
   const [checkingPlan, setCheckingPlan] = useState(false);
   const [layoverOpen, setLayoverOpen] = useState(false);
+  // The greeting of the home and the question above it go by one clock, the server's.
+  const [timeOfDay, setTimeOfDay] = useState<CompassHomeResponse['timeOfDay']>();
   // Phase 7 (§22/§56): opt-in AI continuation for the compass prompt. Until the
   // user taps "Improve with AI" nothing is requested; the deterministic starters
   // below are shown without any opt-in and are unaffected by the AI flag.
@@ -138,9 +151,27 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
     setRefreshNonce((n) => n + 1);
   }, []);
 
+  const inFront = useRef(true), [spoken, setSpoken] = useState('');
   useFocusEffect(useCallback(() => {
+    inFront.current = true;
     postCompassFrontloadEvent({ eventType: 'navigation', screen: 'ai_chat' }).catch(() => {});
+    return () => { inFront.current = false; };
   }, []));
+  /**
+   * An answer is read out once, when it is whole, and so is what became of a question or of a proposal. While it grows,
+   * a screen reader would begin it again with every word. A browser has no announcement of its own: there the words
+   * stand for a moment in a region that is read out (`spoken`).
+   */
+  function say(words: string) {
+    if (!inFront.current) return;
+    if (Platform.OS === 'web') setSpoken(words);
+    else { try { AccessibilityInfo.announceForAccessibility(words); } catch { /* not available */ } }
+  }
+  useEffect(() => {
+    if (!spoken) return;
+    const gone = setTimeout(() => setSpoken(''), 5000);
+    return () => clearTimeout(gone);
+  }, [spoken]);
 
   // Each navigation carries one question. Keep arrivals in order while the previous
   // reply is in flight, including a repeat visit with the same prompt or another video.
@@ -152,7 +183,10 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
       if (handoff.passportPlan !== undefined) {
         const plan = takePassportPlan(handoff.passportPlan);
         if (plan) pendingHandoffs.current.push({ ...handoff, plan });
-        else setEntries(prev => [...prev, { kind: 'ai_text', id: 'expired_' + Date.now(), text: 'Open Passport again to check what you still share.' }]);
+        else {
+          setEntries(prev => [...prev, { kind: 'ai_text', id: 'expired_' + Date.now(), text: 'Open Passport again to check what you still share.' }]);
+          say('Open Passport again to check what you still share.');
+        }
         router.setParams({ prefillMessage: undefined, mediaId: undefined, passportPlan: undefined });
       } else {
         pendingHandoffs.current.push(handoff);
@@ -192,6 +226,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
     let text = (promptOverride ?? input).trim();
     if ((!text && !plan) || streamingRef.current || !mounted.current) return;
     streamingRef.current = true;
+    setSpoken(''); // the last words may still stand there: if this try ends in the same ones, they have to be new to be read out
     const guard = plan && passportDispatch(plan, () => mounted.current);
     if (plan && guard) {
       setLoading(true);
@@ -206,6 +241,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
             kind: 'ai_text', id: 'expired_' + Date.now(),
             text: 'Shared plans could not be verified. Open Passport again to check what you still share.',
           }]);
+          say('Shared plans could not be verified. Open Passport again to check what you still share.');
         }
         return;
       }
@@ -244,6 +280,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
       if (result.data?.conversationId) thread.current = { id: result.data.conversationId, passportScope };
       if (result.ok && result.data?.message?.trim() && !result.data.fallback) {
         finish({ kind: 'rec', id: pendingId, rec: result.data, hiddenThen });
+        say(`AI Buddy: ${result.data.message}`);
       } else {
         const message = errorCopy(result.data?.message,
           result.error === 'timeout' ? "Compass took too long to reply. Try again." :
@@ -252,9 +289,11 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
           "Compass couldn't finish this reply. Try again."
         );
         finish({ kind: 'ai_error', id: pendingId, text: message, prompt: plan ? '' : text, mediaId: mediaIdOverride, plan });
+        say(message);
       }
     } catch {
       finish({ kind: 'ai_error', id: pendingId, text: "Compass couldn't finish this reply. Try again.", prompt: plan ? '' : text, mediaId: mediaIdOverride, plan });
+      if (mounted.current && stillPermitted()) say("Compass couldn't finish this reply. Try again.");
     } finally {
       streamingRef.current = false;
       setLoading(false);
@@ -274,16 +313,18 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
   ) {
     if (passportScope != null && passportScope !== currentSocialVersion()) return;
     if (!rec.conversationId || resolvedProposals[proposal.proposalId]) return;
+    const tell = (id: string, words: string) => {
+      setEntries((prev) => [...prev, { kind: 'ai_text', passportScope, id: id + Date.now(), text: words }]);
+      if (passportScope == null || passportScope === currentSocialVersion()) say(words);
+    };
+    setSpoken('');
     setResolvedProposals((p) => ({ ...p, [proposal.proposalId]: 'busy' }));
     const fn = decision === 'confirm' ? confirmCompassProposal : declineCompassProposal;
     const result = await fn(proposal.proposalId, rec.conversationId);
     if (!result.ok && result.error === 'http_410') {
       // Proposal expired server-side — show it as expired, don't re-enable the buttons.
       setResolvedProposals((p) => ({ ...p, [proposal.proposalId]: 'expired' }));
-      setEntries((prev) => [...prev, {
-        kind: 'ai_text', passportScope, id: 'pexp_' + Date.now(),
-        text: `That proposal for "${proposal.title}" has expired — just ask me again if you still want it.`,
-      }]);
+      tell('pexp_', `That proposal for "${proposal.title}" has expired. Just ask me again if you still want it.`);
       scrollToEnd();
       return;
     }
@@ -293,19 +334,11 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
         delete next[proposal.proposalId];
         return next;
       });
-      setEntries((prev) => [...prev, {
-        kind: 'ai_text', passportScope, id: 'perr_' + Date.now(),
-        text: "Couldn't update that proposal — try again in a moment.",
-      }]);
+      tell('perr_', "Couldn't update that proposal. Try again in a moment.");
       return;
     }
     setResolvedProposals((p) => ({ ...p, [proposal.proposalId]: decision === 'confirm' ? 'confirmed' : 'declined' }));
-    setEntries((prev) => [...prev, {
-      kind: 'ai_text', passportScope, id: 'pok_' + Date.now(),
-      text: decision === 'confirm'
-        ? `Added "${proposal.title}" to your trip.`
-        : `Okay — I won't add "${proposal.title}".`,
-    }]);
+    tell('pok_', decision === 'confirm' ? `Added "${proposal.title}" to your trip.` : `Okay, I won't add "${proposal.title}".`);
     scrollToEnd();
   }
 
@@ -367,33 +400,53 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
     }
   }
 
+  // The first page opens with a question on a photograph. The conversation has the plain bar of the other pages.
+  const { top } = useSafeAreaInsets(), asking = entries.length === 0 && !checkingPlan;
+  const { onScroll, onHeroLayout, past } = useHeroClock(onChatScroll, top + 64);
+  const onBack = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any));
+
   return (
-    <KeyboardSafeScrollView style={{ backgroundColor: color.paper }} offset={-barRoom}>
-      <AppHeader
-        variant="detail"
-        title="AI Buddy"
-        onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any))}
-      />
+    <KeyboardSafeScrollView style={{ backgroundColor: brand.paper }} offset={-barRoom}>
+      {asking ? (
+        <View style={[styles.bar, past && styles.barPast, { paddingTop: top + 8 }]} pointerEvents="box-none">
+          <FrontStatusBar style={past ? 'dark' : 'light'} />
+          <PhotoButton icon={ArrowLeft} label="Back" soft={past} onPress={onBack} />
+          {past ? <Text style={styles.barName} aria-hidden>AI Buddy</Text> : null}
+        </View>
+      ) : (
+        <AppHeader
+          variant="detail" quiet
+          title="AI Buddy"
+          onBack={onBack}
+        />
+      )}
       <ScrollView keyboardShouldPersistTaps="handled"
         ref={scroll}
-        contentContainerStyle={{ padding: space.lg, gap: space.md }}
-        onScroll={onChatScroll}
+        contentContainerStyle={styles.content}
+        onScroll={onScroll}
         onContentSizeChange={onContentSizeChange}
         scrollEventThrottle={16}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onPullRefresh} tintColor={color.signal} />
+          <RefreshControl refreshing={refreshing} onRefresh={onPullRefresh} tintColor={asking && !past ? brand.paper : brand.ink} progressViewOffset={asking ? top : 0} />
         }
       >
-        {/* Phase 12: live-session surface — explicit start/stop, nudges, summary. */}
-        <CompassLive
-          refreshNonce={refreshNonce}
-          onRefreshed={() => setRefreshing(false)}
-        />
-        {checkingPlan && <Text accessibilityLiveRegion="polite" style={styles.aiText}>Checking Passport permissions…</Text>}
+        {asking ? <CompassHero key="hero" city={currentCity} timeOfDay={timeOfDay} title="AI Buddy" onLayout={onHeroLayout} /> : null}
+        {/* Phase 12: live-session surface: explicit start/stop, nudges, summary. Under one key on the first page and in
+            the conversation, because it holds the session, its nudges and its summary. */}
+        <View key="live" style={asking ? styles.liveOver : styles.liveTop}>
+          <CompassLive
+            raised={asking}
+            refreshNonce={refreshNonce}
+            onRefreshed={() => setRefreshing(false)}
+          />
+        </View>
+        {checkingPlan && <Text key="checking" accessibilityLiveRegion="polite" style={[styles.aiText, styles.edge]}>Checking Passport permissions…</Text>}
         {entries.length === 0 ? (
           // Phase 10: context-aware Compass Home replaces the blank-chat state.
           <CompassHome
+            key="home"
             onAsk={(prompt) => send(prompt)}
+            onTimeOfDay={setTimeOfDay}
             refreshNonce={refreshNonce}
             onRefreshed={() => setRefreshing(false)}
           />
@@ -408,52 +461,37 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
           }
           if (e.kind === 'typing') {
             return (
-              <View key={e.id} style={styles.aiBubble}>
-                <View style={styles.aiHead}>
-                  <Sparkles size={15} color={color.signal} />
-                  <Text style={styles.aiHeadText}>AI BUDDY</Text>
+              <View key={e.id} style={styles.answer} accessible accessibilityRole="progressbar" accessibilityLabel="AI Buddy is thinking" accessibilityLiveRegion="polite">
+                <ReplyMark name="AI Buddy" />
+                <Text style={styles.thinking}>Thinking…</Text>
+                <View style={styles.bones}>
+                  <ShimmerBox width="92%" height={18} borderRadius={9} />
+                  <ShimmerBox width="64%" height={18} borderRadius={9} />
                 </View>
-                <ActivityIndicator size="small" color={color.signal} style={{ marginTop: 4 }} />
               </View>
             );
           }
           if (e.kind === 'stream') {
             return (
-              <View key={e.id} style={styles.aiBubble}>
-                <View style={styles.aiHead}>
-                  <Sparkles size={15} color={color.signal} />
-                  <Text style={styles.aiHeadText}>AI BUDDY</Text>
-                </View>
-                <Text style={styles.aiText}>{e.text}▌</Text>
+              <View key={e.id} style={styles.answer}>
+                <ReplyMark name="AI Buddy" />
+                <Text style={styles.aiText} accessibilityLabel={Platform.OS === 'web' ? undefined : e.text}>{e.text}<Text aria-hidden>▌</Text></Text>
               </View>
             );
           }
           if (e.kind === 'ai_text') {
             return (
-              <View key={e.id} style={styles.aiBubble}>
-                <View style={styles.aiHead}>
-                  <Sparkles size={15} color={color.signal} />
-                  <Text style={styles.aiHeadText}>AI BUDDY</Text>
-                </View>
+              <View key={e.id} style={styles.answer}>
+                <ReplyMark name="AI Buddy" />
                 <Text style={styles.aiText}>{e.text}</Text>
               </View>
             );
           }
           if (e.kind === 'ai_error') {
             return (
-              <View key={e.id} style={styles.aiBubble}>
-                <View style={styles.aiHead}>
-                  <Sparkles size={15} color={color.signal} />
-                  <Text style={styles.aiHeadText}>AI BUDDY</Text>
-                </View>
-                <Text style={styles.aiText}>{e.text}</Text>
-                <Pressable accessibilityRole="button"
-                  onPress={() => send(e.prompt, e.mediaId, e.id, e.plan)}
-                  disabled={loading}
-                  style={({ pressed }) => [styles.retryButton, pressed && { opacity: 0.7 }]}
-                >
-                  <Text style={styles.retryButtonText}>Retry</Text>
-                </Pressable>
+              <View key={e.id} style={[styles.answer, styles.failed]}>
+                <Text style={styles.failedText}>{e.text}</Text>
+                <Pill label="Retry" icon={RotateCcw} tone="ink" large style={styles.start} onPress={() => send(e.prompt, e.mediaId, e.id, e.plan)} disabled={loading} />
               </View>
             );
           }
@@ -469,6 +507,8 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
           );
         })}
       </ScrollView>
+
+      {Platform.OS === 'web' ? <Text accessibilityLiveRegion="polite" style={styles.spoken}>{spoken}</Text> : null}
 
       {/* Phase 7 (§56): compass-prompt assistance above the input bar.
           - deterministic starters when the field is empty mid-conversation
@@ -497,25 +537,10 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
                 {!promptAssist.loading && promptAssist.proposals.length === 0 ? (
                   <Text style={styles.assistNote}>No AI suggestion right now.</Text>
                 ) : null}
-                <Pressable
-                  onPress={() => setAiOptIn(false)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Turn off AI prompt suggestions"
-                  hitSlop={6}
-                >
-                  <Text style={styles.assistToggleOff}>Turn off AI suggestions</Text>
-                </Pressable>
+                <Pill label="Turn off AI suggestions" accessibilityLabel="Turn off AI prompt suggestions" style={styles.start} onPress={() => setAiOptIn(false)} />
               </View>
             ) : (
-              <Pressable
-                onPress={() => setAiOptIn(true)}
-                style={styles.aiOptInBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Improve this prompt with AI"
-              >
-                <Wand2 size={14} color={color.signal} />
-                <Text style={styles.aiOptInText}>Improve with AI</Text>
-              </Pressable>
+              <Pill label="Improve with AI" icon={Wand2} accessibilityLabel="Improve this prompt with AI" style={styles.start} onPress={() => setAiOptIn(true)} />
             )
           ) : null}
         </View>
@@ -523,45 +548,48 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
 
       {area && input.trim() ? (
         <Pressable
-          style={styles.aiOptInBtn}
+          style={({ pressed }) => [styles.area, pressed && styles.pressed]}
           accessibilityRole="checkbox"
-          accessibilityState={{ checked: areaSelected }}
+          accessibilityState={{ checked: areaSelected }} {...webState({ checked: areaSelected }, 'checkbox')}
           accessibilityLabel="Include my approximate area in this Compass reply"
           onPress={() => setSelectedArea(areaSelected ? null : { zone: area, owner: currentDiscoveryScope() })}
         >
-          <Map size={14} color={color.signal} />
-          <Text style={styles.aiOptInText}>{areaSelected ? 'Area included for this reply' : 'Include my area for this reply'}</Text>
+          <View style={[styles.areaBox, areaSelected && styles.areaBoxOn]}>{areaSelected ? <Check size={15} strokeWidth={3} color={brand.paper} /> : null}</View>
+          <Text style={styles.areaText}>{areaSelected ? 'Area included for this reply' : 'Include my area for this reply'}</Text>
         </Pressable>
       ) : null}
       <View style={styles.inputBar}>
         <Pressable
-          style={styles.layoverBtn} hitSlop={4}
+          style={({ pressed }) => [styles.layoverBtn, pressed && styles.pressed]}
           onPress={() => setLayoverOpen(true)}
           accessibilityLabel="Layover mode"
           accessibilityRole="button"
         >
-          <Plane size={16} color="#fff" />
+          <Plane size={21} strokeWidth={2.2} color={brand.ink} />
         </Pressable>
-        <TextInput
-          style={styles.input}
-          placeholder="Ask about a place or a plan…" accessibilityLabel="Ask about a place or a plan"
-          placeholderTextColor={color.mute}
-          value={input}
-          onChangeText={setInput}
-          onSubmitEditing={() => send()}
-          returnKeyType="send"
-          editable={!loading}
-        />
-        <Pressable
-          style={[styles.sendBtn, (loading || !input.trim()) && styles.sendBtnDisabled]}
-          onPress={() => send()}
-          accessibilityLabel="Send message"
-          accessibilityRole="button"
-          accessibilityState={{ disabled: loading || !input.trim() }}
-          disabled={loading || !input.trim()}
-        >
-          <Send size={18} color={color.onInk} />
-        </Pressable>
+        <View style={[styles.field, inField && styles.fieldOn]}>
+          <TextInput
+            style={[styles.input, boxShowsFocus]}
+            onFocus={() => setInField(true)} onBlur={() => setInField(false)}
+            placeholder="Ask about a place or a plan…" accessibilityLabel="Ask about a place or a plan"
+            placeholderTextColor={brand.secondary}
+            value={input}
+            onChangeText={setInput}
+            onSubmitEditing={() => send()}
+            returnKeyType="send"
+            editable={!loading}
+          />
+          <Pressable
+            style={({ pressed }) => [styles.sendBtn, (loading || !input.trim()) && styles.sendBtnDisabled, pressed && styles.pressed]}
+            onPress={() => send()}
+            accessibilityLabel="Send message"
+            accessibilityRole="button"
+            accessibilityState={{ disabled: loading || !input.trim() }}
+            disabled={loading || !input.trim()}
+          >
+            <ArrowUp size={22} strokeWidth={2.6} color={loading || !input.trim() ? brand.secondary : brand.ink} />
+          </Pressable>
+        </View>
       </View>
       {Platform.OS === 'ios' || !typing ? <View testID="tab-bar-room" style={{ height: barRoom }} /> : null}
 
@@ -575,10 +603,10 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
 
 // ── Rec card ──────────────────────────────────────────────────────────────────
 
-const ACTION_ICONS: Record<string, React.ReactNode> = {
-  addTrip:        <PlusCircle size={13} color={color.onInk} />,
-  buildItinerary: <Map size={13} color={color.onInk} />,
-  askCommunity:   <MessageCircle size={13} color={color.onInk} />,
+const ACTION_ICONS: Record<string, LucideIcon> = {
+  addTrip:        PlusCircle,
+  buildItinerary: Map,
+  askCommunity:   MessageCircle,
 };
 
 // The model sometimes returns a raw camelCase actionType (e.g. "explore") as
@@ -636,14 +664,11 @@ function RecCard({
   const rentABuddyOn = useRentABuddyFlag().enabled;
   const quickActions = (rec.quickActions ?? []).filter((a) => a.actionType !== 'findBuddy' || rentABuddyOn);
   return (
-    <View style={styles.rec}>
-      <View style={styles.aiHead}>
-        <Sparkles size={15} color={color.signal} />
-        <Text style={styles.aiHeadText}>AI BUDDY</Text>
-      </View>
-      <Text style={styles.recBody}>{rec.message}</Text>
+    <View style={styles.answer}>
+      <ReplyMark name="AI Buddy" />
+      <Text style={styles.aiText}>{rec.message}</Text>
 
-      {/* Phase 5: dynamic UI blocks — server-validated, real tool entities only */}
+      {/* Phase 5: dynamic UI blocks: server-validated, real tool entities only */}
       <CompassChatBlocks
         blocks={rec.uiBlocks}
         payload={rec.payload}
@@ -651,55 +676,46 @@ function RecCard({
       />
 
       {(rec.pendingProposals ?? []).map((p) => {
-        const state = proposalStates[p.proposalId];
+        const state = proposalStates[p.proposalId], busy = state === 'busy';
         return (
           <View key={p.proposalId} style={styles.proposal}>
-            <Text style={styles.proposalTitle}>
-              Add "{p.title}" to {p.tripTitle ?? 'your trip'}?
-            </Text>
-            {state === 'confirmed' ? (
-              <Text style={styles.proposalDone}>Added ✓</Text>
-            ) : state === 'declined' ? (
-              <Text style={styles.proposalDone}>Declined</Text>
-            ) : state === 'expired' ? (
-              <Text style={styles.proposalDone}>Expired — ask again to re-create it</Text>
-            ) : (
-              <View style={styles.actions}>
-                <Pressable
-                  style={[styles.actionBtn, state === 'busy' && styles.sendBtnDisabled]}
-                  disabled={state === 'busy'}
-                  onPress={() => onProposal(p, 'confirm')}
-                  accessibilityLabel="Confirm proposal"
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.actionText}>Confirm</Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.declineBtn, state === 'busy' && styles.sendBtnDisabled]}
-                  disabled={state === 'busy'}
-                  onPress={() => onProposal(p, 'decline')}
-                  accessibilityLabel="Decline proposal"
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.declineText}>Decline</Text>
-                </Pressable>
-              </View>
-            )}
+            <View style={styles.proposalTop}>
+              <Text style={styles.proposalTitle}>
+                Add "{p.title}" to {p.tripTitle ?? 'your trip'}?
+              </Text>
+            </View>
+            <TicketTear ground={brand.paper} line="#C9CBD1" />
+            <View style={styles.proposalFoot}>
+              {state === 'confirmed' ? (
+                <View style={styles.proposalAnswered}>
+                  <Check size={20} strokeWidth={2.6} color={brand.ink} />
+                  <Text style={styles.proposalDone}>Added</Text>
+                </View>
+              ) : state === 'declined' ? (
+                <Text style={styles.proposalDone}>Declined</Text>
+              ) : state === 'expired' ? (
+                <Text style={styles.proposalDone}>Expired. Ask again to re-create it.</Text>
+              ) : (
+                <View style={styles.proposalActions}>
+                  <Pill label="Confirm" accessibilityLabel={`Confirm: add ${p.title} to ${p.tripTitle ?? 'your trip'}`} tone="main" large style={styles.proposalMain} disabled={busy} onPress={() => onProposal(p, 'confirm')} />
+                  <Pill label="Decline" accessibilityLabel={`Decline: do not add ${p.title}`} tone="paper" large disabled={busy} onPress={() => onProposal(p, 'decline')} />
+                </View>
+              )}
+            </View>
           </View>
         );
       })}
 
       {quickActions.length > 0 ? (
         <View style={styles.actions}>
-          {quickActions.map((a) => (
-            <Pressable accessibilityRole="button"
+          {quickActions.map((a, i) => (
+            <Pill
               key={a.actionType}
-              style={styles.actionBtn}
+              label={displayLabelFor(a.actionType, a.label)}
+              icon={ACTION_ICONS[a.actionType]}
+              tone={i === 0 ? 'ink' : 'soft'}
               onPress={() => onAction(a.actionType)}
-            >
-              {ACTION_ICONS[a.actionType] ?? null}
-              <Text style={styles.actionText}>{displayLabelFor(a.actionType, a.label)}</Text>
-            </Pressable>
+            />
           ))}
         </View>
       ) : null}
@@ -710,36 +726,47 @@ function RecCard({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  userBubble:    { alignSelf: 'flex-end', maxWidth: '82%', backgroundColor: color.ink, paddingHorizontal: space.lg, paddingVertical: space.md, borderRadius: radius.lg, borderBottomRightRadius: 4 },
-  userText:      { ...t.body, color: color.onInk },
-  aiBubble:      { alignSelf: 'flex-start', maxWidth: '90%', backgroundColor: color.paperRaised, padding: space.lg, borderRadius: radius.lg, borderBottomLeftRadius: 4, borderWidth: 1, borderColor: color.haze },
-  aiHead:        { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: space.sm },
-  aiHeadText:    { ...t.stamp, fontFamily: 'Courier', color: color.signal },
-  aiText:        { ...t.body, color: color.ink },
-  retryButton:     { alignSelf: 'flex-start', marginTop: space.md, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: color.ink },
-  retryButtonText: { ...t.small, fontWeight: '700', color: color.onInk },
-  rec:           { backgroundColor: color.paperRaised, padding: space.lg, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, ...shadow.card, gap: 4 },
-  recPick:       { ...t.heading, color: color.ink, marginBottom: space.sm },
-  recLabel:      { ...t.stamp, fontFamily: 'Courier', color: color.mute, marginTop: space.sm },
-  recBody:       { ...t.body, color: color.ink },
-  usedRow:       { flexDirection: 'row', marginTop: space.md },
-  actions:       { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md },
-  actionBtn:     { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: color.ink },
-  proposal:      { marginTop: space.md, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper, gap: 6 },
-  proposalTitle: { ...t.small, fontWeight: '700', color: color.ink },
-  proposalDone:  { ...t.small, color: color.mute },
-  declineBtn:    { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  declineText:   { ...t.small, fontWeight: '700', color: color.ink },
-  actionText:    { ...t.small, fontWeight: '700', color: color.onInk },
-  assistBar:     { paddingHorizontal: space.md, paddingTop: space.sm, gap: space.sm, backgroundColor: color.paper },
-  aiZone:        { gap: space.xs },
-  assistNote:    { ...t.small, color: color.mute, paddingHorizontal: space.sm },
-  assistToggleOff: { ...t.small, color: color.mute, paddingHorizontal: space.sm },
-  aiOptInBtn:    { flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  aiOptInText:   { ...t.small, fontWeight: '700', color: color.signal },
-  inputBar:      { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderTopWidth: 1, borderTopColor: color.haze, backgroundColor: color.paper },
-  input:         { flex: 1, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: space.md },
-  sendBtn:       { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center' },
-  sendBtnDisabled: { opacity: 0.45 },
-  layoverBtn:    { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: '#1565C0', alignItems: 'center', justifyContent: 'center' },
+  pressed:       { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  edge:          { paddingHorizontal: EDGE },
+  start:         { alignSelf: 'flex-start' },
+  // The bar of the first page: its round button stays while the photograph leaves, and then gets the ground of the page.
+  bar:           { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: EDGE - 4, paddingBottom: 8 },
+  barPast:       { backgroundColor: brand.paper },
+  barName:       { ...voice.card, fontSize: 18, lineHeight: 24, color: brand.ink },
+  content:       { width: '100%', maxWidth: 720, alignSelf: 'center', gap: 30, paddingBottom: 30 },
+  /** Over the lower edge of the photograph. */
+  liveOver:      { marginTop: -60, paddingHorizontal: EDGE },
+  liveTop:       { paddingTop: 10, paddingHorizontal: EDGE },
+  userBubble:    { alignSelf: 'flex-end', maxWidth: '84%', marginRight: EDGE, backgroundColor: brand.ink, paddingHorizontal: 20, paddingVertical: 14, borderRadius: corner.tile, borderBottomRightRadius: 6 },
+  userText:      { fontSize: 18, lineHeight: 25, fontWeight: '600', letterSpacing: -0.3, color: brand.paper },
+  answer:        { gap: 14, paddingHorizontal: EDGE },
+  aiText:        { fontSize: 19, lineHeight: 28, fontWeight: '500', letterSpacing: -0.3, color: brand.ink },
+  spoken:        { position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 },
+  thinking:      { ...voice.card, color: brand.secondary },
+  bones:         { gap: 11 },
+  failed:        { marginHorizontal: EDGE, paddingHorizontal: 20, paddingVertical: 22, gap: 18, borderRadius: corner.tile, backgroundColor: brand.tint },
+  failedText:    { ...voice.card, color: brand.ink },
+  actions:       { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
+  proposal:      { borderRadius: corner.ticket, overflow: 'hidden', backgroundColor: brand.soft, marginTop: 4 },
+  proposalTop:   { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 14 },
+  proposalTitle: { ...voice.card, color: brand.ink },
+  proposalFoot:  { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 20 },
+  proposalActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  proposalMain:  { flexGrow: 1 },
+  proposalAnswered: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  proposalDone:  { ...voice.button, color: brand.ink, flexShrink: 1 },
+  assistBar:     { paddingHorizontal: 16, paddingTop: 10, gap: 8, backgroundColor: brand.paper },
+  aiZone:        { gap: 8 },
+  assistNote:    { fontSize: 15, lineHeight: 21, color: brand.secondary, paddingHorizontal: 4 },
+  area:          { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 44, paddingHorizontal: 20 },
+  areaBox:       { width: 26, height: 26, borderRadius: 8, borderWidth: 2, borderColor: brand.secondary, alignItems: 'center', justifyContent: 'center' },
+  areaBoxOn:     { backgroundColor: brand.ink, borderColor: brand.ink },
+  areaText:      { ...voice.button, fontSize: 15, color: brand.ink, flexShrink: 1 },
+  inputBar:      { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 12, backgroundColor: brand.paper },
+  field:         { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', minHeight: 56, borderRadius: 28, backgroundColor: brand.soft, borderWidth: 2, borderColor: brand.soft, paddingRight: 4 },
+  fieldOn:       { borderColor: brand.ink, backgroundColor: brand.paper },
+  input:         { flex: 1, minWidth: 0, fontSize: 17, letterSpacing: -0.2, minHeight: 52, color: brand.ink, paddingLeft: 18, paddingRight: 8, paddingVertical: 14 },
+  sendBtn:       { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: brand.orange, alignItems: 'center', justifyContent: 'center' },
+  sendBtnDisabled: { backgroundColor: brand.line },
+  layoverBtn:    { width: avatar.s56, height: avatar.s56, borderRadius: avatar.s56 / 2, backgroundColor: brand.soft, alignItems: 'center', justifyContent: 'center' },
 });

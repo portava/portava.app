@@ -177,7 +177,7 @@ jest.mock('../../../src/lib/eventRoleActions', () => {
 // ── Visual helpers ────────────────────────────────────────────────────────────
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/lib/visuals/resolveHeaderImage', () => ({
-  resolveHeaderImage: jest.fn().mockReturnValue(null),
+  resolveHeaderImage: jest.fn().mockReturnValue(null), fallbackSlug: () => 'generic-event',
 }));
 jest.mock('../../../src/lib/visuals/fallbackAssets', () => ({
   fallbackUriFor: jest.fn().mockReturnValue(null),
@@ -281,6 +281,16 @@ describe('Event Detail screen — state badge', () => {
       expect(getByText('Completed')).toBeTruthy();
     }, { timeout: 3000 });
   });
+});
+
+it.each([['external', 'Ticketed event', 'Free event'], ['free', 'Free event', 'Ticketed event'], [null, 'Free event', 'Ticketed event']])('a guest without the ticket link reads what the event is: %s', async (priceType, said, never) => {
+  // The server sends `priceUrl: null` to everybody who is not coming yet.
+  const payload = makeEventPayload('2098-01-01T00:00:00Z', '2099-01-01T00:00:00Z');
+  mockGetEvent.mockResolvedValueOnce({ ...payload, data: { ...payload.data, priceType, priceUrl: null } });
+  const view = await render(<EventDetailScreen />);
+  expect(await view.findByText(said)).toBeTruthy();
+  expect(view.queryByText(never)).toBeNull();
+  expect(!!view.queryByText('External ticketing required')).toBe(priceType === 'external');
 });
 
 it('separates current RSVP, available replies, dismissal and removal', async () => {
@@ -400,7 +410,7 @@ describe('an event that is a draft again because it was postponed', () => {
     mockLeave.mockClear();
     mockGetEvent.mockReset().mockResolvedValue({ ...payload, data: { ...payload.data, state: 'draft', rsvpOptions: ['going', 'maybe'], ...more } });
     const view = await render(<EventDetailScreen />);
-    await view.findAllByText('Badge Test Event');
+    await view.findAllByRole('header', { name: 'Badge Test Event' });
     return view;
   };
   const NOTE = 'The host postponed this event. The date below may change.';
@@ -434,7 +444,7 @@ describe('an event that is under way', () => {
     const payload = makeEventPayload('2020-01-01T00:00:00Z', '2099-01-01T00:00:00Z');
     mockGetEvent.mockReset().mockResolvedValue({ ...payload, data: { ...payload.data, rsvpOptions: ['going', 'maybe', 'cant_go'], ...more } });
     const view = await render(<EventDetailScreen />);
-    await view.findAllByText('Badge Test Event');
+    await view.findAllByRole('header', { name: 'Badge Test Event' });
     return view;
   };
   const NOTE = 'This event has already started';

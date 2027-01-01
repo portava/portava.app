@@ -34,7 +34,7 @@ const STATUS_WORDS: Record<string, string> = {
   diverted: 'diverted',
 };
 
-const SOURCE_WORDS: Record<string, string> = { traveller: 'you', feed: 'the flight-status feed' };
+const SOURCE_WORDS: Record<string, string> = { traveller: 'you', feed: 'a flight information service' };
 
 function own<T>(table: Record<string, T>, key: string): T | undefined {
   return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
@@ -53,10 +53,10 @@ export function describeRecordedFlight(
 ): RecordedFlightCopy {
   const name = f.designator ?? 'Your flight';
   const status = own(STATUS_WORDS, f.status) ?? f.status;
-  const departs = f.estimatedDepartureAt
-    ? ` — departs ${fmtClock(f.estimatedDepartureAt, opts.timezone)}`
+  const over = ['cancelled', 'departed', 'landed', 'diverted'].includes(f.status), departs = f.estimatedDepartureAt // the hour of a flight that has gone, or never will, is no departure to come
+    ? `, ${over ? 'planned for' : 'departs'} ${fmtClock(f.estimatedDepartureAt, opts.timezone)}`
     : f.scheduledDepartureAt
-      ? ` — scheduled ${fmtClock(f.scheduledDepartureAt, opts.timezone)}`
+      ? `, ${over ? 'planned for' : 'scheduled'} ${fmtClock(f.scheduledDepartureAt, opts.timezone)}`
       : '';
   const by = own(SOURCE_WORDS, f.source) ?? f.source;
   const lines = [
@@ -69,7 +69,7 @@ export function describeRecordedFlight(
   const stale = !Number.isFinite(observedMs) || !Number.isFinite(staleMs) || opts.nowMs >= staleMs;
   const age = Number.isFinite(observedMs) ? Math.max(0, Math.round((opts.nowMs - observedMs) / 60_000)) : null;
   const staleLine = stale
-    ? `${age === null ? 'Recorded at an unknown time' : `Recorded ${age} min ago`} — gates and times change; check the departure board.`
+    ? `${age === null ? 'Recorded at an unknown time' : `Recorded ${age} min ago`}. Gates and times change: check the departure board.`
     : null;
   return { lines, stale, staleLine };
 }

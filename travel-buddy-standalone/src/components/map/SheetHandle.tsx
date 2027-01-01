@@ -30,5 +30,5 @@ export function SheetHandle({ snap, onSnap, color }: { snap: Snap; onSnap: (snap
 const s = StyleSheet.create({
   // Its real size, not hitSlop: what the sheet draws below it would take the touch.
   room: { width: 88, height: 44, paddingTop: 8, alignItems: 'center' },
-  grip: { width: 40, height: 4, borderRadius: 2 },
+  grip: { width: 40, height: 5, borderRadius: 3 },
 });

@@ -2,6 +2,7 @@ import { AppState } from "react-native";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { RoamOutingsPanel } from "../RoamOutingsPanel.tsx";
+import { partySign, queueWords } from "../../roam/HoldNotice.tsx";
 import {
   actOnOuting,
   listOutings,
@@ -81,7 +82,7 @@ it("sends the reviewed party and renders the current pending entry after a reque
   submit.mockResolvedValue({ outcome: "pending" });
   await open();
   await act(async () => {
-    fireEvent.changeText(screen.getByLabelText("Party size"), "2");
+    fireEvent.changeText(screen.getByLabelText(`Party size, Museum, ${dayTime(stop.startsAt)}`), "2");
   });
   await act(async () => {
     fireEvent.press(screen.getByText("Request places"));
@@ -149,7 +150,7 @@ it("moves the reviewed checkpoint and reloads the revised meeting", async () => 
   });
   await act(async () => {
     fireEvent.changeText(
-      screen.getByLabelText("New meeting point"),
+      screen.getByLabelText(/^New meeting point, Museum, /),
       "East entry",
     );
   });
@@ -162,6 +163,106 @@ it("moves the reviewed checkpoint and reloads the revised meeting", async () => 
     meetUntil: new Date(stop.meetUntil).toISOString(),
   });
   expect(await screen.findByText("East entry")).toBeTruthy();
+});
+
+it("names the outing on every button and field, so that no place is asked for at the wrong one", async () => {
+  const later = { ...stop, id: "later", startsAt: "2040-01-02T10:00:00Z" }, full = { ...stop, id: "full", meeting: "Station", remaining: 0 };
+  list.mockResolvedValue({ outings: [stop, later, full] });
+  submit.mockResolvedValue({ outcome: "pending" });
+  await open();
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: `Request places, Museum, ${dayTime(later.startsAt)}` })); });
+  expect(submit).toHaveBeenCalledWith(later, { action: "request", party: 1 });
+  expect(screen.getByRole("button", { name: `Join waitlist, Station, ${dayTime(stop.startsAt)}` })).toBeTruthy();
+  const names = screen.getAllByRole("button").map((button) => button.props.accessibilityLabel).filter(Boolean);
+  expect(names).toHaveLength(3);
+  expect(new Set(names).size).toBe(3);
+});
+
+it("names the traveler and the outing where a host approves, and has no two buttons that sound the same", async () => {
+  const host = { ...stop, host: true, myRole: "host" as const, queue: [
+    { ...party, requestId: "a", bookerId: "a", bookerHandle: "lab_ana" }, { ...party, requestId: "b", bookerId: "b", bookerHandle: "lab_ben" }] };
+  list.mockResolvedValue({ outings: [host, { ...host, id: "two", meeting: "Station" }] });
+  submit.mockResolvedValue({ outcome: "approved" });
+  await open();
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: `Approve party of 2, @lab_ben, Station, ${dayTime(stop.startsAt)}` })); });
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ id: "two" }), expect.objectContaining({ requestId: "b" }));
+  const names = screen.getAllByRole("button").map((button) => button.props.accessibilityLabel).filter(Boolean);
+  expect(names.length).toBeGreaterThan(10);
+  expect(new Set(names).size).toBe(names.length);
+});
+
+it("opens a recap only once the outing has begun, also when it is over", async () => {
+  list.mockResolvedValue({ outings: [stop, { ...stop, id: "over", meeting: "Station", started: true, active: false }] });
+  await open();
+  expect(screen.getAllByText("Outing recap")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: `Outing recap, Station, ${dayTime(stop.startsAt)}` })).toBeTruthy();
+});
+
+it.each([
+  [{ state: "pending" }, "Pending for 2"], [{ state: "waitlisted" }, "Waitlisted for 2"], [{ state: "approved" }, "Approved for 2"],
+  [{ state: "approved", heldUntil: stop.meetUntil }, "Not confirmed for 2"], [{ state: "checked_in" }, "Checked in for 2"],
+  [{ state: "held" }, "Last reported seat hold for 2"], [{ state: "reconfirm" }, "Party of 2 not confirmed for the changed meeting"],
+])("says the state of a party in words: %j", (state, words) => {
+  expect(partySign({ party: 2, ...state })).toBe(words);
+});
+
+it("tells guest and host in words that a changed meeting is not confirmed", async () => {
+  const waiting = { ...party, state: "reconfirm" as const, checkpoint: 1 };
+  list.mockResolvedValue({ outings: [{ ...stop, mine: waiting },
+    { ...stop, id: "hosted", host: true, myRole: "host" as const, queue: [{ ...waiting, bookerId: "a", bookerHandle: "lab_ana" }] }] });
+  await open();
+  expect(screen.getByText("Party of 2 not confirmed for the changed meeting")).toBeTruthy();
+  expect(screen.getByText("@lab_ana · 2 guests · not confirmed for the changed meeting")).toBeTruthy();
+  expect(screen.queryByText(/reconfirm/i)).toBeNull();
+});
+
+it("tells a host why a party cannot be approved after the meeting was changed", async () => {
+  // The server leaves such a party "pending" and only its checkpoint is behind (roam_admission_command, op move).
+  const behind = { ...party, checkpoint: 1, bookerId: "a", bookerHandle: "lab_ana" };
+  list.mockResolvedValue({ outings: [{ ...stop, host: true, myRole: "host" as const, queue: [behind] }] });
+  await open();
+  expect(screen.getByText("@lab_ana · 2 guests · pending, has to accept the changed meeting first")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Approve party of 2, @lab_ana/ })).toBeDisabled();
+  expect(queueWords({ state: "waitlisted", checkpoint: 2 }, 2)).toBe("waitlisted");
+  expect(queueWords({ state: "reconfirm", checkpoint: 1 }, 2)).toBe("not confirmed for the changed meeting");
+});
+
+it("keeps the outings after a refusal, read again, with the answer on the card that was pressed", async () => {
+  const other = { ...stop, id: "other", meeting: "Harbor" };
+  list.mockResolvedValueOnce({ outings: [stop, other] }).mockResolvedValue({ outings: [{ ...stop, remaining: 1 }, other] });
+  submit.mockRejectedValue(new Error("This outing does not have enough free places for this party."));
+  await open();
+  const press = (name: string) => act(async () => { fireEvent.press(screen.getByRole("button", { name })); });
+  await press(`Request places, Museum, ${dayTime(stop.startsAt)}`);
+  expect(screen.getByText("Harbor")).toBeTruthy();
+  expect(screen.getByText(`1 of ${stop.capacity} guest places available`)).toBeTruthy();
+  expect(screen.getAllByText("This outing does not have enough free places for this party.")).toHaveLength(1);
+  const all = JSON.stringify(screen.toJSON());
+  const said = all.indexOf("does not have enough free places");
+  expect(said).toBeGreaterThan(all.indexOf("Museum"));
+  expect(said).toBeLessThan(all.indexOf("Harbor"));
+  // Reading the list again takes the old answer away.
+  await act(async () => { fireEvent.press(screen.getByText("Refresh outings")); });
+  expect(screen.queryByText("This outing does not have enough free places for this party.")).toBeNull();
+});
+
+it("says a refusal also when the outings cannot be read after it", async () => {
+  list.mockResolvedValueOnce({ outings: [stop] }).mockRejectedValue(new Error(""));
+  submit.mockRejectedValue(new Error("The host closed requests."));
+  await open();
+  await act(async () => { fireEvent.press(screen.getByText("Request places")); });
+  expect(screen.getByText("The host closed requests.")).toBeTruthy();
+  expect(screen.queryByText("Museum")).toBeNull();
+});
+
+it("keeps the answer to a request when only the list after it cannot be read", async () => {
+  list.mockResolvedValueOnce({ outings: [stop] }).mockRejectedValue(new Error(""));
+  submit.mockResolvedValue({ outcome: "pending" });
+  await open();
+  await act(async () => { fireEvent.press(screen.getByText("Request places")); });
+  expect(screen.getByText("The host received the party request. The outings could not be loaded. Refresh to see them.")).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByText("Refresh outings")); });
+  expect(screen.getByText("The outings could not be loaded. Please try again.")).toBeTruthy();
 });
 
 it("names a cohost as @handle on the button that removes them, as in the list above it", async () => {

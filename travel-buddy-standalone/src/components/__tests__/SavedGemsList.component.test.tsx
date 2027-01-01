@@ -21,7 +21,12 @@ it('opens readable gems, withholds unavailable previews, files existing bookmark
 });
 it('failed reads show retry instead of an empty saved list',async()=>{
  read.mockResolvedValueOnce({ok:false,gems:[],nextCursor:null}).mockResolvedValueOnce({ok:true,gems:[row('g1','Beach')],nextCursor:null});
- const view=await render(<SavedGemsList onBack={()=>{}}/>);await fireEvent.press(await view.findByText("Couldn't load saved gems. Tap to retry."));await view.findByText('Beach');
+ const view=await render(<SavedGemsList onBack={()=>{}}/>);await view.findByText('Your saved gems could not be loaded. They are still saved.');expect(view.queryByText('No saved gems')).toBeNull();await fireEvent.press(view.getByRole('button',{name:'Try again'}));await view.findByText('Beach');
+});
+it('more gems that could not be read leave the ones already there',async()=>{
+ read.mockResolvedValueOnce({ok:true,gems:[row('g1','Beach')],nextCursor:'g1'}).mockResolvedValueOnce({ok:false,gems:[],nextCursor:null}).mockResolvedValueOnce({ok:true,gems:[row('g2','Cafe')],nextCursor:null});
+ const view=await render(<SavedGemsList onBack={()=>{}}/>);await fireEvent.press(await view.findByText('Load more gems'));await view.findByText('More saved gems could not be loaded.');expect(view.getByText('Beach')).toBeTruthy();
+ await fireEvent.press(view.getByRole('button',{name:'Try again'}));await view.findByText('Cafe');expect(read).toHaveBeenLastCalledWith('g1');
 });
 it('account replacement clears rows and ignores late previous-owner responses',async()=>{
  let resolve!:(value:Awaited<ReturnType<typeof getMySavedGems>>)=>void;

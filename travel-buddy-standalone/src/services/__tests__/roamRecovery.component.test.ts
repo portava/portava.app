@@ -87,7 +87,7 @@ it.each(["schedule", "publish", "attach", "group"] as const)(
         false,
         jest.fn(),
       ),
-    ).rejects.toThrow("interrupted");
+    ).rejects.toThrow("Something you sent earlier is still open.");
     const send = jest.fn(async () => ({ outcome: "acknowledged" }));
     await next.submitReviewed(
       (await next.pendingSubmissions("traveler"))[0]!,
@@ -135,18 +135,92 @@ describe("a host who removes a co-host", () => {
     expect(await boot().pendingRoamOutings("traveler")).toEqual([]);
   });
 
+  it.each([[400, {}], [401, {}], [403, { error: "forbidden" }], [404, { error: "not_found" }], [409, { error: "other_commitment" }]])(
+    "leaves nothing to be checked after a refusal (%s), since the server keeps no result with it", async (status, body) => {
+    mockFetch.mockResolvedValueOnce(answer(status, body)).mockResolvedValueOnce(answer(200, { outcome: "cohost_removed" }));
+    const { actOnOuting, RoamRefusal } = service();
+    await expect(actOnOuting(outing, removal)).rejects.toBeInstanceOf(RoamRefusal);
+    expect(await boot().pendingRoamOutings("traveler")).toEqual([]);
+    await expect(actOnOuting(outing, removal)).resolves.toEqual({ outcome: "cohost_removed" });
+  });
+
   it.each([
     ["the answer was lost", () => mockFetch.mockRejectedValueOnce(new Error("Request timed out."))],
     ["the server failed", () => mockFetch.mockResolvedValueOnce(answer(500, { error: "db_error" }))],
   ])("must check the first request when %s", async (_what, prepare) => {
     prepare();
     const { actOnOuting, resolveRoamAction } = service();
-    await expect(actOnOuting(outing, removal)).rejects.toThrow("The result is not known.");
-    await expect(actOnOuting(outing, removal)).rejects.toThrow("Check the interrupted request");
+    await expect(actOnOuting(outing, removal)).rejects.toThrow("We got no answer, so we do not know if this went through.");
+    await expect(actOnOuting(outing, removal)).rejects.toThrow('Press "Check interrupted request" on this page first.');
     expect(mockFetch).toHaveBeenCalledTimes(1);
     // A busy answer to the check itself says nothing about the first request.
     mockFetch.mockResolvedValueOnce(answer(409, { error: "outing_busy" }));
     await expect(resolveRoamAction("traveler", "outing")).rejects.toThrow("Try again in a moment.");
     expect(await boot().pendingRoamOutings("traveler")).toEqual(["outing"]);
+  });
+});
+describe("what the services say to a person", () => {
+  const answer = (status: number, body: object = {}) => ({ ok: status === 200, status, json: async () => body });
+  const service = () => require("../roamOutings.ts") as typeof import("../roamOutings.ts");
+  const { errorCopy } = jest.requireActual<typeof import("../../lib/errorCopy.ts")>("../../lib/errorCopy.ts");
+  const own = "The offers could not be loaded.";
+  const said = (work: Promise<unknown>) => work.then(() => "no refusal", (err: unknown) => errorCopy(err, own));
+  /** Words for the makers of the app, not for the person who holds it. */
+  const jargon = /\b(?:result|state|submission|submit|queue|filings?|filed|window|inventory|eligible|retry|contribution|release)\b/i;
+
+  it.each([
+    "asset_unavailable", "party_review_required", "review_selection_again", "coordinator_changed", "other_commitment", "queue_changed",
+    "outside_release", "offer_unavailable", "already_bound", "invalid_window", "outside_live_window", "outing_busy", "stale_revision",
+  ])("says %s in plain words that reach the page", async (error) => {
+    mockFetch.mockResolvedValueOnce(answer(409, { error }));
+    const text = await said(service().assistance({}));
+    expect(text).not.toBe(own);
+    expect(text).not.toMatch(jargon);
+    expect(text).not.toMatch(/_|[–—]/);
+  });
+
+  it("does not claim an outing changed, or that access was lost, when the server only refused", async () => {
+    mockFetch.mockResolvedValueOnce(answer(409, { error: "invalid_party" }));
+    expect(await said(service().assistance({}))).toBe("The outing may have changed. Refresh to see how it is now.");
+    for (const status of [403, 404]) {
+      mockFetch.mockResolvedValueOnce(answer(status));
+      expect(await said(service().ownedRoamSources())).toBe("This is not open to you right now. Refresh and look again.");
+    }
+    mockFetch.mockResolvedValueOnce(answer(401));
+    expect(await said(service().ownedRoamSources())).toBe("Sign in again to continue.");
+  });
+
+  it.each([500, 503, 408])("leaves the words to the page after %s, which knows what was asked", async (status) => {
+    mockFetch.mockResolvedValue(answer(status));
+    expect(await said(service().ownedRoamSources())).toBe(own);
+    expect(await said(service().updateCohost("outing", { id: "invite", checkpoint: 1, action: "close" })))
+      .toBe("We got no answer, so we do not know if this went through. Check on this page how it stands before you try again.");
+  });
+
+  it("never says try again when a request left and its answer is missing", async () => {
+    mockFetch.mockRejectedValue(new Error("Request timed out. Try again."));
+    expect(await said(service().assistance({ action: "file", token: "t" }))).toBe("The offers could not be loaded. Check your connection.");
+  });
+
+  it("says that the entry was not accepted, and not that the outing changed", async () => {
+    mockFetch.mockResolvedValueOnce(answer(400, { error: "invalid_payload" }));
+    expect(await said(service().assistance({ action: "grant" }))).toBe("This was not accepted. Check what you entered, then try again.");
+  });
+
+  it("tells an invitation that never left this device from one whose answer was lost", async () => {
+    const { RequestNotSentError } = jest.requireActual<typeof import("../ownedApiRequest.ts")>("../ownedApiRequest.ts");
+    mockFetch.mockRejectedValueOnce(new RequestNotSentError("Sign in again to continue."));
+    expect(await said(service().updateCohost("outing", { id: "invite", checkpoint: 1, action: "accept" }))).toBe("Sign in again to continue.");
+  });
+
+  it("names the step that is still open, and where it is", async () => {
+    const recovery = boot(), sent = { kind: "publish" as const, parent: "post", body: { id: "one" } };
+    let finish!: () => void;
+    const first = recovery.submitReviewed(sent, false, () => new Promise<void>((done) => { finish = done; }));
+    expect(await said(recovery.submitReviewed(sent, false, jest.fn()))).toBe("This is already being sent. Wait a moment for the answer.");
+    await new Promise((done) => setTimeout(done));
+    finish();
+    await first;
+    expect(await said(recovery.submitReviewed(sent, true, jest.fn()))).toBe("This has changed in the meantime. Open this page again to see how it stands.");
   });
 });

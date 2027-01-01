@@ -172,7 +172,7 @@ export async function requestMapSearchPage(
     }
     return { ok: true, ...parseMapSearchEnvelope(await budget.wait(() => res.json())) };
   } catch {
-    return { ok: false, error: 'Network error — check your connection' };
+    return { ok: false, error: 'Network error. Check your connection.' };
   } finally {
     budget.done();
   }

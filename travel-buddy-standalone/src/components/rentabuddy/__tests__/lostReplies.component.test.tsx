@@ -120,10 +120,10 @@ it('BookingRefundPanel: payments that were read stay after a failed read, and no
     reads = () => { throw new TypeError('Network request failed'); };
     await act(async () => { alerts().at(-1)![2].find((b: { text: string }) => b.text === 'Refund').onPress(); }); await settle();
     expect(screen.getByText('$44.00 · Visa card')).toBeTruthy();
-    expect(screen.getByText(/Below is what was read before, and nothing can be refunded from it. Tap to try again/)).toBeTruthy();
+    expect(screen.getByText(/Below is what was read before, and nothing can be refunded from it/)).toBeTruthy();
     expect(screen.queryByTestId('refund-payment')).toBeNull();
     reads = () => reply(403, { error: 'forbidden' }); // no longer an administrator: then nothing of it stays
-    await press(screen.getByText(/Tap to try again/));
+    await press(screen.getByText('Try again'));
     expect(screen.getByText(/You may not see the payments of this booking/)).toBeTruthy();
     expect(screen.queryByText('$44.00 · Visa card')).toBeNull();
   } finally { global.fetch = realFetch; }

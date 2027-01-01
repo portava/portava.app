@@ -1,9 +1,9 @@
 /**
  * EmptyState's optional `primaryAction.fill` (census-media §31.13).
  *
- * The primary action is onInk text on a `signal` button (3.14:1). Without the
- * prop that must not change. The Grid's error state passes the Media-local
- * vermilion #C43B23, on which onInk reads 4.99:1.
+ * Without the prop the button is `signal` with ink words (5.57:1), because light
+ * words cannot be read on it. A caller that brings a darker fill gets onInk words:
+ * on the Media-local vermilion #C43B23 they read 4.99:1.
  *
  * Run with:  pnpm test:component
  */
@@ -22,8 +22,10 @@ async function buttonFill(action: { label: string; onPress: () => void; fill?: s
 }
 
 describe('EmptyState primaryAction.fill', () => {
-  it('without a fill, the button stays `signal`', async () => {
+  it('without a fill, the button stays `signal`, and its words are ink', async () => {
     expect(await buttonFill({ label: 'Try again', onPress: () => {} })).toBe(color.signal);
+    const r = await render(<EmptyState icon={Film} title="x" primaryAction={{ label: 'Open', onPress: () => {} }} />);
+    expect(StyleSheet.flatten(r.getByText('Open').props.style).color).toBe(color.ink);
   });
   it('a fill replaces it, and the label stays onInk', async () => {
     expect(await buttonFill({ label: 'Try again', onPress: () => {}, fill: '#C43B23' })).toBe('#C43B23');

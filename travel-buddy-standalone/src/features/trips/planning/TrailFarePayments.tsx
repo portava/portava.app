@@ -1,7 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Text, View} from 'react-native';
 import {z} from 'zod';
-import {Button} from '../../eventMenu/controls.tsx';
+import {Button,Stack,Text,ds} from './trailKit.tsx';
 import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import {displayAmount} from '../../eventMenu/api.ts';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
@@ -66,7 +65,8 @@ const money = (value:number,code:string) => code+' '+displayAmount(value,code);
 /** `open`: read them at once, for a screen that shows nothing else. */
 export function TripFareFollowup({tripId,open=false}:{tripId:string;open?:boolean}) {
   const viewer=usePrivateSurfaceKey();
-  return <TrailFarePayments key={viewer+'/'+tripId} base={'/api/trips/'+encodeURIComponent(tripId)+'/plan/whole-trails'} recoveryOnly open={open}/>;
+  const fares=<TrailFarePayments key={viewer+'/'+tripId} base={'/api/trips/'+encodeURIComponent(tripId)+'/plan/whole-trails'} recoveryOnly open={open}/>;
+  return open?fares:<Stack style={ds.page}>{fares}</Stack>;
 }
 
 /** Money that was charged is refunded, never withdrawn. The last verified answer counts while the processor cannot be read. */
@@ -136,17 +136,17 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
       if(owner.isCurrent()) setBusy(false);
     }
   }
-  return <View>
+  return <Stack>
     <Button label={recoveryOnly?'Review my post-trip fares':head?'Review my fare payments':'My fare payment history'} onPress={()=>void update(undefined,null)} disabled={busy}/>
     {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
-    {data?.offers.map(o=><View key={o.line}>
-      <Text>{(o.kind ? o.kind+' · '+(names?.get(o.from_stop)??'Service') : (names?.get(o.from_stop)??'Origin')+' → '+(names?.get(o.to_stop)??'Return'))+' · '+o.provider}</Text>
-      <Text>{o.party} riding · Depart {time(o.depart_from)} – {time(o.depart_until)}</Text>
+    {data?.offers.map(o=><Stack key={o.line} style={recoveryOnly?ds.itemOnPage:ds.item}>
+      <Text style={ds.strong}>{(o.kind ? o.kind+' · '+(names?.get(o.from_stop)??'Service') : (names?.get(o.from_stop)??'Origin')+' → '+(names?.get(o.to_stop)??'Return'))+' · '+o.provider}</Text>
+      <Text>{o.party} riding · Depart {time(o.depart_from)} to {time(o.depart_until)}</Text>
       <Text>Your fare share {money(o.amount,o.currency)} · Valid until {time(o.until)}</Text>
       {o.booking && <Text>Booking {o.booking}</Text>}
       {o.earlier_payment && <Text>{EARLIER[o.earlier_payment]}</Text>}
       {o.token && o.until*1000>Date.now() && head
-        ? <Button label={'Authorize '+money(o.amount,o.currency)+' for fare '+(o.line+1)} onPress={()=>{
+        ? <Button main label={'Authorize '+money(o.amount,o.currency)+' for fare '+(o.line+1)} onPress={()=>{
           if(o.until*1000<=Date.now()) {void update();return;}
           void update({request:head.request,body:{action:'authorize',line:o.line,token:o.token}});
         }}/>
@@ -154,9 +154,9 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
           o.share_ended ? 'Somebody else\'s payment for this fare has ended, so it cannot be booked any more. It takes new fares.' :
           o.share_unsettled ? 'Somebody else\'s payment for this fare is being cancelled or refunded, and it is not known yet whether that goes through. You can give your permission if their payment stands after all.' :
           o.terms_changed ? 'The terms are not the ones you gave permission for before. Paying for this takes new fares.' : 'Fare authorization unavailable for these terms.'}</Text>}
-    </View>)}
-    {data?.instructions.map(row=><View key={row.id}>
-      <Text>{row.provider} · Fare {row.line+1} · {money(row.amount,row.currency)}</Text>
+    </Stack>)}
+    {data?.instructions.map(row=><Stack key={row.id} style={recoveryOnly?ds.itemOnPage:ds.item}>
+      <Text style={ds.strong}>{row.provider} · Fare {row.line+1} · {money(row.amount,row.currency)}</Text>
       <Text>{states[row.state]}</Text>
       {row.capture_pending && <Text>This payment was started and its outcome is not confirmed yet. It may still go through.</Text>}
       {row.capture_pending && row.cancel_requested && <Text>A cancellation was requested. It is not confirmed yet.</Text>}
@@ -180,7 +180,7 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
       {!!row.refund_pending_minor && <Text>Fare refund awaiting reconciliation {money(row.refund_pending_minor,row.currency)}</Text>}
       {!recoveryOnly && row.can_place_hold && <Button label={'Place fare hold '+money(row.amount,row.currency)} onPress={()=>void update({
         request:row.request,body:{action:'place_hold',instruction:row.id}})}/>}
-      {!recoveryOnly && row.can_capture && <Button label={'Pay held fare '+money(row.amount,row.currency)} onPress={()=>void update({
+      {!recoveryOnly && row.can_capture && <Button main label={'Pay held fare '+money(row.amount,row.currency)} onPress={()=>void update({
         request:row.request,body:{action:'capture',instruction:row.id}})}/>}
       {row.refund_offer && <Button label={'Request fare refund '+money(row.refund_offer.amount_minor,row.currency)} onPress={()=>void update({
         request:row.request,body:{action:'request_refund',instruction:row.id,token:row.refund_offer!.token}})}/>}
@@ -196,8 +196,8 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
       {canWithdraw(row) && !unsent.includes(row.state) && <Text>{endsForGood('Withdrawing')}</Text>}
       {canWithdraw(row) && <Button label={'Withdraw fare permission '+row.id.slice(-6)} onPress={()=>void update({
         request:row.request,body:{action:'withdraw',instruction:row.id}})}/>}
-    </View>)}
+    </Stack>)}
     {!head && data?.next && <Button label="Older fare decisions" onPress={()=>void update(undefined,data.next)}/>}
     {data && !data.instructions.length && <Text>No fare payment permissions recorded.</Text>}
-  </View>;
+  </Stack>;
 }

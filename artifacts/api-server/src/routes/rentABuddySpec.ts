@@ -1,4 +1,4 @@
-import { bookingChangeRefusal } from "../lib/bookingChangeRefusal.js";
+import { bookingChangeRefusal } from "../lib/bookingChangeRefusal.js"; import { withMeetupArea } from "../lib/buddyMeetupArea.js";
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { optionalUser, requireUser, sendError } from "../lib/http.js"; import { offerAudience } from "../lib/buddyOfferAudience.js";
@@ -940,7 +940,7 @@ router.get("/rent-a-buddy/admin/buddies/pending", asyncHandler(async (req, res) 
     .range(offset, offset + pageSize - 1);
 
   if (error) return sendError(res, "db_error", error.message);
-  return res.json({ buddies: data ?? [], total: count ?? 0, page: pageNum, pageSize });
+  return res.json({ buddies: (data ?? []).map(withMeetupArea), total: count ?? 0, page: pageNum, pageSize });
 }));
 
 // POST /api/rent-a-buddy/admin/buddies/:buddyId/approve
@@ -1033,7 +1033,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/approve", asyncHandler(async (
   });
   await tellDecision(serviceClient, (data as any).user_id, "approved", buddyId, { isNew, moved: before.status !== "active" || before.admin_status !== "active" }); // and with them the people who wait for a Buddy there
 
-  return res.json({ buddy: data });
+  return res.json({ buddy: withMeetupArea(data) });
 }));
 
 // POST /api/rent-a-buddy/admin/buddies/:buddyId/reject
@@ -1075,7 +1075,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/reject", asyncHandler(async (r
     notes: reason ?? null,
   });
 
-  return res.json({ buddy: data });
+  return res.json({ buddy: withMeetupArea(data) });
 }));
 
 // POST /api/rent-a-buddy/admin/buddies/:buddyId/unsuspend
@@ -1113,7 +1113,8 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/unsuspend", asyncHandler(async
     notes: hold ? [note, HOLD_LIFTED].filter(Boolean).join(" ") : note ?? null,
   });
   await tellReopened(serviceClient, (data as any).user_id, buddyId);
-  return res.json({ buddy: data, ...await stillClosedNote(serviceClient, (data as any).user_id) });
+
+  return res.json({ buddy: withMeetupArea(data), ...await stillClosedNote(serviceClient, (data as any).user_id) });
 }));
 
 // ── favorite / unfavorite ──────────────────────────────────────────────────────
@@ -2478,7 +2479,7 @@ async function answerBuddyMeanwhile(res: any, serviceClient: any, id: string, wa
   if (!data) return res.status(404).json({ error: to === "admin" ? "not_found" : "profile_not_found" });
   if (to === "admin" && wanted[0] === "active" && data.risk_hold === true) return res.status(409).json({ error: "invalid_state", message: holdNotSeen(false, data) });
   if (data.status === wanted[0] && (wanted[1] === undefined || data.admin_status === wanted[1])) {
-    return res.json(to === "admin" ? { buddy: data } : { profile: toOwnBuddyProfileRow(data) });
+    return res.json(to === "admin" ? { buddy: withMeetupArea(data) } : { profile: toOwnBuddyProfileRow(data) });
   }
   return res.status(409).json({ error: "invalid_state", message: to === "admin"
     ? `This Buddy is ${data.status} by now, so nothing was changed. Look at the page again before you decide.`

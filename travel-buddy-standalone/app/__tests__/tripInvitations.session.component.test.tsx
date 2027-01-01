@@ -37,6 +37,7 @@ jest.mock('../../src/services/availability', () => ({
 }));
 // NOTE: intentional stub — header chrome is not under test.
 jest.mock('../../src/components/ui/AppHeader', () => ({ AppHeader: () => null }));
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 // NOTE: intentional stub — availability UI is not under test.
 jest.mock('../../src/components/AvailabilityGrid', () => ({ AvailabilityGrid: () => null }));
 // NOTE: intentional stub — availability UI is not under test.
@@ -230,7 +231,7 @@ for (const circle of [true,false]) describe(circle ? 'Circle trip invitations' :
     mockTrip!.id = guest.id;
     await ui.rerender(circle ? <Circle/> : <TripMembersSheet type="trip" id={mockTripId} onDismiss={() => {}}/>);
     await act(async () => {late.resolve(response({status:'invited',tripId:trip,userId:guest.id},201));});
-    expect(screen.queryByText(circle ? 'Invited ✓' : 'Pending')).toBeNull();
+    expect(screen.queryByText(circle ? 'Invited' : 'Pending')).toBeNull();
   });
   it('waits for a matching receipt and sends once',async () => {
     const late = deferred();
@@ -240,9 +241,9 @@ for (const circle of [true,false]) describe(circle ? 'Circle trip invitations' :
     await act(async () => {press();press();});
     expect(posts).toHaveLength(1);
     expect(JSON.parse(String(posts[0]?.body))).toEqual({userId:guest.id});
-    expect(screen.queryByText(circle ? 'Invited ✓' : 'Pending')).toBeNull();
+    expect(screen.queryByText(circle ? 'Invited' : 'Pending')).toBeNull();
     await act(async () => {late.resolve(response({status:'invited',tripId:trip,userId:guest.id},201));});
-    expect(screen.getByText(circle ? 'Invited ✓' : 'Pending')).toBeTruthy();
+    expect(screen.getByText(circle ? 'Invited' : 'Pending')).toBeTruthy();
     await act(async () => {press();});
     expect(posts).toHaveLength(1);
   });
@@ -269,7 +270,7 @@ for (const circle of [true,false]) describe(circle ? 'Circle trip invitations' :
     const keys = posts.map(p => (p.headers as Record<string,string>)['Idempotency-Key']);
     expect(keys[0]).toBeTruthy();
     expect(keys[1]).toBe(keys[0]);
-    expect(screen.getByText(circle ? 'Invited ✓' : 'Pending')).toBeTruthy();
+    expect(screen.getByText(circle ? 'Invited' : 'Pending')).toBeTruthy();
   });
   it('retires the invitation at the destination midnight while held open', async () => {
     jest.useFakeTimers();
@@ -296,7 +297,7 @@ for (const circle of [true,false]) describe(circle ? 'Circle trip invitations' :
     send = () => response({status:'already_member',role:'member',idempotent:true});
     await open(circle);
     await act(async () => {button(target)();});
-    expect(screen.queryByText('Invited ✓')).toBeNull();
+    expect(screen.queryByText('Invited')).toBeNull();
     expect(screen.queryByText('Pending')).toBeNull();
     expect(screen.getByText(circle ? 'On trip' : '2 members')).toBeTruthy();
   });
@@ -308,7 +309,7 @@ for (const circle of [true,false]) describe(circle ? 'Circle trip invitations' :
     await open(circle);
     const press = button(target);
     await act(async () => {press();});
-    expect(screen.queryByText('Invited ✓')).toBeNull();
+    expect(screen.queryByText('Invited')).toBeNull();
     expect(screen.queryByText('Pending')).toBeNull();
     invited=[guest];
     await act(async () => {button('Check guest list')();});

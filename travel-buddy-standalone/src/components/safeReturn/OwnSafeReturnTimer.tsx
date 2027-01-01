@@ -6,11 +6,12 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
 import type { SafeReturnSession } from '../../services/safeReturn.ts';
 import { useDeadlineClock } from '../../hooks/useDeadlineClock.ts';
 import { ActiveSafeReturnCard, statusAt } from './ActiveSafeReturnCard.tsx';
 import { layoverRule } from './timerLayover.ts';
+import { SafetyNotice, safety } from './safetyKit.tsx';
 
 interface Timer {
   session: SafeReturnSession | null;
@@ -49,19 +50,19 @@ export function OwnSafeReturnTimer({ timer }: { timer: Timer }) {
     <ScrollView style={styles.area} contentContainerStyle={styles.content} testID="own-safe-return-timer">
       {session ? (
         <>
-          <Text style={styles.title} accessibilityRole="header">Your own Safe Return timer</Text>
+          <Text style={safety.chapter} accessibilityRole="header">Your own Safe Return timer</Text>
           {running && session.timerEndAt ? (
-            <Text style={styles.title}>{statusAt(session, now) === 'missed' ? 'Check-in was due' : 'Check in by'} {when(session.timerEndAt)}</Text>
+            <Text style={safety.strong}>{statusAt(session, now) === 'missed' ? 'Check-in was due' : 'Check in by'} {when(session.timerEndAt)}</Text>
           ) : null}
           <ActiveSafeReturnCard key={session.id} session={session} onSessionEnded={(id) => answered(null, id)} onSessionUpdated={(next) => answered(next)} />
-          {failed ? <Text style={styles.line} accessibilityLiveRegion="polite">We couldn't check this timer just now. This is what we last knew.</Text> : null}
+          {failed ? <SafetyNotice polite>We couldn't check this timer just now. This is what we last knew.</SafetyNotice> : null}
           {failed || unsure ? <CheckAgain busy={checking} onPress={checkAgain} /> : null}
         </>
-      ) : reading ? <Text style={styles.line}>Checking your current timer…</Text>
+      ) : reading ? <View style={safety.wait}><ActivityIndicator size="small" color={brand.ink} /><Text style={safety.strong}>Checking your current timer…</Text></View>
         : (
           <View style={styles.box}>
-            <Text style={styles.title} accessibilityRole="alert">We couldn't check your current timer</Text>
-            <Text style={styles.line}>If you started one, it may still be running and may still alert your contacts.</Text>
+            <Text style={safety.chapter} accessibilityRole="alert">We couldn't check your current timer</Text>
+            <Text style={safety.body}>If you started one, it may still be running and may still alert your contacts.</Text>
             <CheckAgain busy={checking} onPress={checkAgain} />
           </View>
         )}
@@ -71,8 +72,8 @@ export function OwnSafeReturnTimer({ timer }: { timer: Timer }) {
 
 function CheckAgain({ busy, onPress }: { busy: boolean; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel="Check timer again" accessibilityState={{ busy, disabled: busy }} disabled={busy} style={styles.button} onPress={onPress}>
-      {busy ? <ActivityIndicator size="small" color={color.ink} /> : <Text style={styles.buttonText}>Check timer again</Text>}
+    <Pressable accessibilityRole="button" accessibilityLabel="Check timer again" accessibilityState={{ busy, disabled: busy }} disabled={busy} style={({ pressed }) => [styles.button, pressed && safety.pressed]} onPress={onPress}>
+      {busy ? <ActivityIndicator size="small" color={brand.paper} /> : <Text style={styles.buttonText}>Check timer again</Text>}
     </Pressable>
   );
 }
@@ -80,12 +81,11 @@ function CheckAgain({ busy, onPress }: { busy: boolean; onPress: () => void }) {
 const when = (iso: string) => new Date(iso).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
 const styles = StyleSheet.create({
-  // Leaves the page below its room when the timer needs much of it.
-  area: { flexGrow: 0, maxHeight: '60%' },
-  content: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.xs },
-  box: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: space.sm },
-  title: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  line: { ...t.small, color: color.mute, fontSize: 12, lineHeight: 18 },
-  button: { minHeight: 44, justifyContent: 'center', borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.sm, alignItems: 'center' },
-  buttonText: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
+  // Leaves the page below its room when the timer needs much of it. The rule says where the page below begins.
+  area: { flexGrow: 0, maxHeight: '60%', borderBottomWidth: 2, borderBottomColor: brand.line },
+  content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, paddingVertical: 12, gap: 8 },
+  box: { backgroundColor: brand.tint, borderRadius: 28, padding: 20, gap: 12 },
+  // Its height does not change while a spinner stands in for the words.
+  button: { minHeight: 44, justifyContent: 'center', borderRadius: 27, backgroundColor: brand.ink, paddingHorizontal: 22, paddingVertical: 16, alignItems: 'center' },
+  buttonText: { ...StyleSheet.flatten(safety.buttonText), color: brand.paper },
 });

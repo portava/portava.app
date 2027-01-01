@@ -16,9 +16,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, Alert, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
-import { Sparkles } from 'lucide-react-native';
+import { ChevronRight, ImagePlus } from 'lucide-react-native';
 import { CachedImage } from '../../../components/CachedImage.tsx'; import { MemoryCover } from '../../../components/ui/MemoryCover.tsx';
-import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
+import { aspect } from '../../../theme/tokens.ts';
+import { album } from '../albumLook.ts';
 import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
 import { listMyTrips, type TripRow } from '../../../services/trips.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts';
 import {
@@ -37,7 +39,7 @@ type Trips = { s: 'closed' } | { s: 'loading' } | { s: 'error' } | { s: 'ok'; tr
 function range(c: MemoryCandidate): string {
   const d = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
   const tm = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  return c.endedAt ? `${d(c.startedAt)}, ${tm(c.startedAt)}–${tm(c.endedAt)}` : `${d(c.startedAt)}, ${tm(c.startedAt)}`;
+  return c.endedAt ? `${d(c.startedAt)}, ${tm(c.startedAt)} to ${tm(c.endedAt)}` : `${d(c.startedAt)}, ${tm(c.startedAt)}`;
 }
 
 export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
@@ -128,64 +130,65 @@ export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
   }, [access, retire]);
 
   if (state.s === 'hidden') return null;
-  if (state.s === 'loading') return <View style={s.wrap} testID="candidates-loading"><ActivityIndicator size="small" color={color.signal} /></View>;
+  if (state.s === 'loading') return <View style={[album.panel, s.loading]} testID="candidates-loading"><ActivityIndicator size="small" color={brand.ink} /></View>;
   if (state.s === 'error') {
     return (
-      <View style={s.wrap} testID="candidates-error">
-        <Text style={s.note}>Could not check for memory suggestions. {state.message}</Text>
-        <Pressable onPress={load} testID="candidates-retry" accessibilityRole="button" accessibilityLabel="Try again">
-          <Text style={s.link}>Try again</Text>
+      <View style={album.panel} testID="candidates-error">
+        <Text style={album.text}>Could not check for memory suggestions. {state.message}</Text>
+        <Pressable onPress={load} testID="candidates-retry" accessibilityRole="button" accessibilityLabel="Try again" style={({ pressed }) => [album.button, album.own, album.ink, pressed && album.pressed]}>
+          <Text style={[album.buttonText, album.onInk]}>Try again</Text>
         </Pressable>
       </View>
     );
   }
 
   return (
-    <View style={s.wrap} testID="candidates">
-      <View style={s.headRow}>
-        <Sparkles size={16} color={color.deep} />
-        <Text style={s.heading}>Memories to review</Text>
-      </View>
-      <Text style={s.note}>Only you see these. Nothing becomes a Memory until you keep it.</Text>
+    <View style={album.panel} testID="candidates">
+      <Text accessibilityRole="header" style={album.title}>Memories to review</Text>
+      <Text style={album.quiet}>Only you see these. Nothing becomes a Memory until you keep it.</Text>
       {state.candidates.map((c) => (
         <View key={c.id} style={s.card} testID={`candidate-${c.id}`}>
-          <Text style={s.body}>{range(c)}</Text>
-          {c.state === 'interrupted' ? <Text style={s.note} testID={`candidate-interrupted-${c.id}`}>You kept this and it did not finish saving. Keep finishes it.</Text> : null}
-          <Text style={s.note}>{[c.city, c.country].filter(Boolean).join(', ') || 'Place not known'} · {c.captureCount} photo{c.captureCount === 1 ? '' : 's'}</Text>
           {c.previewUrls.length > 0 ? (
             <View style={s.previews}>
-              {c.previewUrls.map((u) => <MemoryCover key={u} uri={u} style={s.thumb} small><CachedImage source={{ uri: u }} style={s.thumb} resizeMode="cover" /></MemoryCover>)}
+              {c.previewUrls.map((u) => <View key={u} style={s.thumb}><MemoryCover uri={u} style={StyleSheet.absoluteFill} small><CachedImage source={{ uri: u }} style={StyleSheet.absoluteFill} resizeMode="cover" /></MemoryCover></View>)}
             </View>
           ) : null}
-          <View style={s.row}>
-            <Pressable style={s.primary} onPress={() => { void keep(c); }} disabled={busy !== null} testID={`candidate-keep-${c.id}`} accessibilityRole="button" accessibilityLabel="Keep as a Memory" accessibilityState={{ busy: busy === c.id }}>
-              {busy === c.id ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={s.primaryText}>Keep</Text>}
+          <View>
+            <Text style={album.strong}>{range(c)}</Text>
+            <Text style={album.quiet}>{[c.city, c.country].filter(Boolean).join(', ') || 'Place not known'} · {c.captureCount} photo{c.captureCount === 1 ? '' : 's'}</Text>
+          </View>
+          {c.state === 'interrupted' ? <Text style={album.text} testID={`candidate-interrupted-${c.id}`}>You kept this and it did not finish saving. Keep finishes it.</Text> : null}
+          <View style={album.buttons}>
+            <Pressable style={({ pressed }) => [album.button, album.main, s.keep, busy !== null && busy !== c.id && album.off, pressed && album.pressed]} onPress={() => { void keep(c); }} disabled={busy !== null} testID={`candidate-keep-${c.id}`} accessibilityRole="button" accessibilityLabel="Keep as a Memory" accessibilityState={{ busy: busy === c.id }}>
+              {busy === c.id ? <ActivityIndicator size="small" color={brand.ink} /> : <Text style={album.buttonText}>Keep</Text>}
             </Pressable>
-            <Pressable style={s.secondary} onPress={() => { void dismiss(c); }} disabled={busy !== null} testID={`candidate-dismiss-${c.id}`} accessibilityRole="button" accessibilityLabel="Dismiss this suggestion">
-              <Text style={s.secondaryText}>Dismiss</Text>
+            <Pressable style={({ pressed }) => [album.button, album.soft, busy !== null && album.off, pressed && album.pressed]} onPress={() => { void dismiss(c); }} disabled={busy !== null} testID={`candidate-dismiss-${c.id}`} accessibilityRole="button" accessibilityLabel="Dismiss this suggestion">
+              <Text style={album.buttonText}>Dismiss</Text>
             </Pressable>
           </View>
         </View>
       ))}
-      {found ? <Text style={s.note} testID="candidates-found">{found}</Text> : null}
+      {found ? <Text style={album.text} testID="candidates-found">{found}</Text> : null}
       {trips.s === 'closed' ? (
-        <Pressable onPress={() => { void openTrips(); }} disabled={busy !== null} testID="candidates-find" accessibilityRole="button">
-          <Text style={s.link}>Find memories from a trip</Text>
+        <Pressable onPress={() => { void openTrips(); }} disabled={busy !== null} testID="candidates-find" accessibilityRole="button" style={({ pressed }) => [album.button, album.own, album.ink, busy !== null && album.off, pressed && album.pressed]}>
+          <ImagePlus size={19} color={brand.paper} strokeWidth={2.3} />
+          <Text style={[album.buttonText, album.onInk]}>Find memories from a trip</Text>
         </Pressable>
       ) : trips.s === 'loading' ? (
-        <ActivityIndicator size="small" color={color.signal} />
+        <ActivityIndicator size="small" color={brand.ink} style={s.waiting} />
       ) : trips.s === 'error' ? (
-        <View testID="candidates-trips-error">
-          <Text style={s.note}>Your trips could not be loaded.</Text>
-          <Pressable onPress={() => { void openTrips(); }} accessibilityRole="button"><Text style={s.link}>Try again</Text></Pressable>
+        <View testID="candidates-trips-error" style={s.answer}>
+          <Text style={album.text}>Your trips could not be loaded.</Text>
+          <Pressable onPress={() => { void openTrips(); }} accessibilityRole="button" style={({ pressed }) => [album.button, album.own, album.ink, pressed && album.pressed]}><Text style={[album.buttonText, album.onInk]}>Try again</Text></Pressable>
         </View>
       ) : trips.trips.length === 0 ? (
-        <Text style={s.note} testID="candidates-no-trips">You have no trips with dates to look through.</Text>
+        <Text style={album.text} testID="candidates-no-trips">You have no trips with dates to look through.</Text>
       ) : (
         <View testID="candidates-trips">
           {trips.trips.map((tr) => (
-            <Pressable key={tr.id} onPress={() => { void detect(tr.id); }} disabled={busy !== null} testID={`candidates-trip-${tr.id}`} accessibilityRole="button">
-              <Text style={s.link}>{busy === `detect:${tr.id}` ? 'Looking…' : tr.title}</Text>
+            <Pressable key={tr.id} onPress={() => { void detect(tr.id); }} disabled={busy !== null} testID={`candidates-trip-${tr.id}`} accessibilityRole="button" style={({ pressed }) => [album.row, pressed && album.pressed]}>
+              <Text style={[album.strong, s.tripName]}>{busy === `detect:${tr.id}` ? 'Looking…' : tr.title}</Text>
+              <ChevronRight size={22} color={brand.secondary} strokeWidth={2.2} />
             </Pressable>
           ))}
         </View>
@@ -195,18 +198,12 @@ export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
 }
 
 const s = StyleSheet.create({
-  wrap: { paddingBottom: space.md, marginBottom: space.md, borderBottomWidth: 1, borderColor: color.haze, gap: space.xs, paddingHorizontal: space.lg, paddingTop: space.sm },
-  headRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  heading: { ...(t.bodyStrong as object), color: color.ink },
-  note: { ...(t.small as object), color: color.mute },
-  link: { ...(t.small as object), color: color.deep, fontWeight: '600', textDecorationLine: 'underline', marginTop: space.xs },
-  body: { ...(t.body as object), color: color.ink },
-  card: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: space.xs, marginTop: space.sm },
-  previews: { flexDirection: 'row', gap: space.xs },
-  thumb: { width: 56, height: 56, borderRadius: radius.sm, backgroundColor: color.haze },
-  row: { flexDirection: 'row', gap: space.sm, marginTop: space.xs },
-  primary: { backgroundColor: color.deep, borderRadius: radius.pill, paddingVertical: space.xs + 2, paddingHorizontal: space.lg },
-  primaryText: { ...(t.small as object), color: color.onInk, fontWeight: '700' },
-  secondary: { borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, paddingVertical: space.xs + 2, paddingHorizontal: space.lg },
-  secondaryText: { ...(t.small as object), color: color.ink, fontWeight: '600' },
+  loading: { minHeight: 96, alignItems: 'center', justifyContent: 'center' },
+  waiting: { alignSelf: 'flex-start', marginVertical: 12 },
+  answer: { gap: 10 },
+  card: { borderRadius: 20, padding: 16, gap: 12, marginTop: 4, backgroundColor: brand.paper },
+  previews: { flexDirection: 'row', gap: 8 },
+  thumb: { flex: 1, maxWidth: 150, aspectRatio: aspect.square, borderRadius: 18, overflow: 'hidden', backgroundColor: brand.soft },
+  keep: { flexGrow: 1 },
+  tripName: { flex: 1 },
 });

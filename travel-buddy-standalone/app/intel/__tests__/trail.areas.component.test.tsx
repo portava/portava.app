@@ -4,7 +4,7 @@
  *
  * THE DEFECT. The area list comes from GET /api/cities/neighborhoods, which
  * needs a CITY, and the screen only fetched it when a `city` route param was
- * supplied. Its one launcher — Quick Signal's "Leaving soon? Share your exit" —
+ * supplied. Its one launcher — Quick Signal's "Leaving soon? Where next?" —
  * passes subjectId/subjectName/venue and no city, so the fetch never ran, the
  * list stayed empty, and every tester read "No nearby areas to choose from yet"
  * with nothing to tap: the Trail capture surface could not be used at all. The

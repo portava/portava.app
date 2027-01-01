@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { SessionAgendaEditor } from '../../../src/components/rentBuddy/SessionAgendaEditor';
 import { sessionAgenda } from '../../../src/services/rentABuddy';
 jest.mock('../../../src/services/rentABuddy', () => ({
@@ -49,7 +49,27 @@ it('preserves an unacknowledged draft through a fresh review without resubmittin
   expect(await screen.findByText('Refresh the agenda to review its current version.')).toBeTruthy();
   await fireEvent.press(screen.getByText('View session agenda'));
   expect(await screen.findByText('Agreed agenda')).toBeTruthy();
-  expect(screen.getByText('1. Garden')).toBeTruthy();
+  expect(screen.getByText('Garden')).toBeTruthy();
   expect(screen.getByLabelText('Stop 1').props.value).toBe('Museum');
   expect(owner.mock.calls.map(([, command]) => command.action)).toEqual(['read', 'propose', 'read']);
+});
+
+it('shows what was proposed beside what was agreed, and only the pressed answer waits for its reply', async () => {
+  const base = { revision: 2, generation: 1, stops: [{ name: 'Station', eta: '09:15' }], canApprove: true, proposals: [{ id: 'proposal', stops: [{ name: 'Museum', eta: '10:30' }] }] };
+  let reply = (_: unknown) => {};
+  jest.mocked(sessionAgenda).mockReset()
+    .mockResolvedValueOnce({ ok: true, data: base })
+    .mockImplementationOnce(() => new Promise((done) => { reply = done as typeof reply; }));
+  await render(<SessionAgendaEditor id="booking" />);
+  await fireEvent.press(screen.getByText('View session agenda'));
+  expect(await screen.findByText('Agreed agenda')).toBeTruthy();
+  for (const said of ['Station', '09:15', 'Proposed agenda', 'Museum', '10:30']) expect(screen.getByText(said)).toBeTruthy();
+  await fireEvent.press(screen.getByText('Decline these stops'));
+  const button = (name: string) => screen.getByRole('button', { name });
+  expect(button('Decline these stops').props.accessibilityState).toMatchObject({ busy: true });
+  expect(button('Approve these stops').props.accessibilityState).toMatchObject({ disabled: true });
+  expect(button('Approve these stops').props.accessibilityState.busy).not.toBe(true);
+  await act(async () => { reply({ ok: true, data: { ...base, proposals: [] } }); });
+  expect(screen.queryByText('Proposed agenda')).toBeNull();
+  expect(screen.getByText('Station')).toBeTruthy();
 });

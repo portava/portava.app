@@ -9,21 +9,21 @@
  * profile into that allow-list and dismisses back on close.
  */
 import React from 'react';
-import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Share2 } from 'lucide-react-native';
+import { RotateCcw, Share2, TriangleAlert } from 'lucide-react-native';
 import { usePassport } from '../../hooks/usePassport.ts';
 import { useSession } from '../../context/SessionContext.tsx';
-import { ErrorState } from '../../components/ui/ErrorState.tsx';
+import { FrontStatusBar } from '../../components/ui/FrontStatusBar.tsx';
+import { PassportEmpty } from '../../components/passport/PassportEmpty.tsx';
 import { PassportQrSheet } from './PassportQrSheet.tsx';
-import { MemoryHeader } from './memorySurfaceParts.tsx';
+import { BookPage, BookWaiting } from './book.tsx';
 import { buildQrProjection } from './passportQrProjection.ts';
-import { color, space, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
 
 export default function PassportShareScreen() {
-  const { profile, stamps, loading, sectionLoading, stampsError, reload } = usePassport();
+  const { profile, stamps, loading, sectionLoading, stampsError, error, reload } = usePassport();
   const { isAuthed } = useSession();
   const inFront = useIsFocused();
 
@@ -34,18 +34,18 @@ export default function PassportShareScreen() {
 
   /** Without the sheet the page needs a title and a way back of its own. */
   const bare = (state: React.ReactNode) => (
-    <SafeAreaView style={s.root} edges={['top']}>
-      <MemoryHeader title="Share Passport" Icon={Share2} onBack={goBack} />
-      <View style={s.center}>{state}</View>
-    </SafeAreaView>
+    <BookPage name="Share Passport" lead="Pass it" accent="on" onBack={goBack}>
+      <View style={s.state}>{state}</View>
+    </BookPage>
   );
 
-  if (loading && !profile) return bare(<ActivityIndicator color={color.signal} />);
+  if (loading && !profile) return bare(<BookWaiting label="Loading your passport" tall={340} rows={0} />);
 
-  if (!profile) {
+  // An `error` beside a profile is the server's no (a closed account, an ended login): what was read before is not passed on then.
+  if (!profile || error) {
     return bare(isAuthed
-      ? <ErrorState message="Your passport could not be loaded, so it cannot be shared right now." onRetry={reload} />
-      : <Text style={s.msg}>Sign in to share your passport.</Text>);
+      ? <PassportEmpty icon={TriangleAlert} title="Your passport could not be loaded, so it cannot be shared right now." action={{ label: 'Try again', onPress: () => { void reload(); }, icon: RotateCcw }} />
+      : <PassportEmpty icon={Share2} scene="friends" title="Sign in to share your passport." />);
   }
 
   const projection = buildQrProjection({
@@ -64,6 +64,7 @@ export default function PassportShareScreen() {
 
   return (
     <View style={s.root}>
+      <FrontStatusBar style="light" />
       <PassportQrSheet
         visible={inFront} // else a page opened from outside, by a link or a notice, lies behind the sheet, and "Close" closes that one
         onClose={goBack}
@@ -80,13 +81,6 @@ export default function PassportShareScreen() {
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paperRaised },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: color.paper,
-    paddingHorizontal: space.xl,
-  },
-  msg: { ...t.body, color: color.mute, textAlign: 'center' },
+  root: { flex: 1, backgroundColor: brand.ink },
+  state: { paddingTop: 22 },
 });

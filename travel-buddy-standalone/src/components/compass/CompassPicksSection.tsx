@@ -7,7 +7,7 @@
  * the feed call fails. A loading skeleton is shown while fetching.
  *
  * Each card exposes:
- *   • Type label + title
+ *   • A photograph (or the ticket of its kind), its kind and its title
  *   • Reason / explanation text
  *   • Source label + optional trust label
  *   • An action button that does what it says: a place's Save saves it; every
@@ -18,16 +18,20 @@
  */
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator, AccessibilityInfo,
+  View, Text, ScrollView, Pressable, StyleSheet, AccessibilityInfo,
 } from 'react-native';
 import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollView.tsx';
 import { listPartialNotice } from '../../services/discoveryCoverageNotice.ts'; import { VisibleRecommendation } from '../discovery/VisibleRecommendation.tsx'; import { CardsInViewContext, useCardsInView } from '../../hooks/useCardRecheck.ts';
 import { compassCardKey, compassDestinationId, compassPlaceRoute, useCompassCards } from '../../hooks/compass/useCompassCards.ts';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 import { CachedImage } from '../CachedImage.tsx';
-import { Sparkles, CheckCircle, Navigation, Settings2, MapPin, Calendar, User, Map, Users } from 'lucide-react-native';
+import { Sparkles, CheckCircle, ChevronDown, Settings2, MapPin, Calendar, User, Map, Users, type LucideIcon } from 'lucide-react-native';
 import { router } from 'expo-router';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { space } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { TicketShape } from '../ui/Ticket.tsx';
+import { ShimmerBox } from '../ui/ShimmerBox.tsx';
+import { kindIcon } from '../discovery/PlaceCard.tsx';
 import { useCompassFeed } from '../../hooks/compass/useCompassFeed.ts';
 import { CompassWhySheet } from './CompassWhySheet.tsx';
 import { MenuFocusScope } from '../interaction/MenuFocusScope.tsx';
@@ -212,7 +216,7 @@ function PickSaveButton({ page, placeId, title, viewer, readPlace, canAct, live,
   return (
     <>
       <Pressable
-        style={[s.actionBtn, saved && !pending ? s.actionBtnSaved : null]}
+        style={({ pressed: down }) => [s.actionBtn, saved && !pending ? s.actionBtnSaved : null, down && s.pressed]}
         {...pressed(() => { void press(); })}
         accessibilityRole="button"
         accessibilityLabel={`${saved ? 'Saved' : 'Save'} ${title}`}
@@ -230,19 +234,18 @@ function PickSaveButton({ page, placeId, title, viewer, readPlace, canAct, live,
 
 function CardSkeleton() {
   return (
-    <View style={[s.card, s.skeletonCard]}>
-      <View style={[s.skeletonBar, { width: '100%', height: 90, borderRadius: radius.sm, marginBottom: space.xs }]} />
-      <View style={[s.skeletonBar, { width: 54, height: 9, marginBottom: 6 }]} />
-      <View style={[s.skeletonBar, { width: 110, height: 12, marginBottom: space.sm }]} />
-      <View style={[s.skeletonBar, { width: 90, height: 9, marginBottom: space.sm }]} />
-      <View style={[s.skeletonBar, { width: 70, height: 28, borderRadius: radius.md }]} />
+    <View style={s.card}>
+      <ShimmerBox width={CARD_WIDTH} height={PHOTO_HEIGHT} borderRadius={corner.tile} />
+      <ShimmerBox width={190} height={24} borderRadius={8} />
+      <ShimmerBox width={140} height={18} borderRadius={8} />
+      <ShimmerBox width={CARD_WIDTH} height={48} borderRadius={24} />
     </View>
   );
 }
 
 // ── Generic hero fallback (non-place types, no image or broken image) ─────────
 
-const GENERIC_FALLBACK_ICONS: Record<string, React.ComponentType<{ size: number; color: string }>> = {
+const GENERIC_FALLBACK_ICONS: Record<string, LucideIcon> = {
   event:    Calendar,
   traveler: User,
   user:     User,
@@ -250,18 +253,21 @@ const GENERIC_FALLBACK_ICONS: Record<string, React.ComponentType<{ size: number;
   buddy:    Users,
 };
 
+/** A pick without a photograph: its kind on the ticket of the logo. */
+function KindFace({ Icon, testID }: { Icon: LucideIcon; testID: string }) {
+  return (
+    <View style={[s.heroImage, s.face]} testID={testID}>
+      <TicketShape width={104} height={70} fill={brand.orange} tilted />
+      <View style={s.faceIcon}><Icon size={32} strokeWidth={2.1} color={brand.ink} /></View>
+    </View>
+  );
+}
+
 interface GenericFallbackProps { type: string; itemId: string }
 
 function GenericHeroFallback({ type, itemId }: GenericFallbackProps) {
   const Icon = GENERIC_FALLBACK_ICONS[type] ?? Sparkles;
-  return (
-    <View
-      style={[s.emojiHeader, s.genericFallback]}
-      testID={`compass-pick-generic-fallback-${itemId}`}
-    >
-      <Icon size={28} color={color.mute} />
-    </View>
-  );
+  return <KindFace Icon={Icon} testID={`compass-pick-generic-fallback-${itemId}`} />;
 }
 
 function resolveCompassFallbackCategory(item: CompassFeedItem): string {
@@ -312,10 +318,10 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
     ? ((item.data?.neighborhood as string | undefined) ?? (item.data?.address as string | undefined) ?? null)
     : null;
   const imageUrl = resolveCompassImageUrl(item);
-  // Category fallback applies to ALL item types — every card gets a header.
+  // Category fallback applies to ALL item types: every card gets a header.
   const categoryFallback = getPlaceCategoryFallback(resolveCompassFallbackCategory(item));
 
-  // Track hero image load errors so we can fall back to the emoji/color strip
+  // Track hero image load errors so we can fall back to the ticket of the kind
   const [failedImage, setFailedImage] = useState<string | null>(null);
 
   const destination = destinationOf(item);
@@ -351,8 +357,8 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
     // The card keeps its whole-card touch target, but is not one accessibility
     // stop: the title opens the pick, and More options, Why and the action
     // button are reached separately.
-    <Pressable style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]} {...bodyPress(navigateToItem)} accessible={false}>
-      {/* Hero image when the server provides one; emoji+colour header for all items */}
+    <Pressable style={({ pressed }) => [s.card, pressed && s.pressed]} {...bodyPress(navigateToItem)} accessible={false}>
+      {/* Hero image when the server provides one; the ticket of its kind otherwise */}
       {imageUrl && imageUrl !== failedImage ? (
         <CachedImage
           source={{ uri: imageUrl }}
@@ -363,25 +369,17 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
           onError={() => setFailedImage(imageUrl)}
         />
       ) : isPlace ? (
-        // Place items always fall back to the emoji/colour header.
-        <View
-          style={[s.emojiHeader, { backgroundColor: categoryFallback.color + '22' }]}
-          testID={`compass-pick-emoji-${encodeURIComponent(item.id)}`}
-        >
-          <Text style={s.emojiText}>{categoryFallback.emoji}</Text>
-        </View>
+        // A place says its category.
+        <KindFace Icon={kindIcon(categoryFallback.label)} testID={`compass-pick-emoji-${encodeURIComponent(item.id)}`} />
       ) : (
         // Non-place items (event, traveler, trip, buddy): show a type-keyed
-        // icon on a neutral tinted background — never a blank gap.
+        // icon on the same ticket, never a blank gap.
         <GenericHeroFallback type={item.type ?? ''} itemId={item.id} />
       )}
 
-      {/* Row 1: type chip + overflow menu */}
+      {/* Row 1: its kind + overflow menu */}
       <View style={s.typeRow}>
-        <View style={s.typeChip}>
-          <Text style={s.typeText}>{resolveCompassCategory(item) || (item.type ?? 'pick')}</Text>
-        </View>
-        <View style={{ flex: 1 }} />
+        <Text style={s.typeText} numberOfLines={1}>{resolveCompassCategory(item) || (item.type ?? 'pick')}</Text>
         <CompassFeedbackMenu
           recommendationId={item.recommendationToken ?? item.id}
           focusKey={compassCardKey(item, page.session)}
@@ -415,15 +413,14 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
       {/* Real metadata line (date/time + status + city + category) */}
       {subtitle ? (
         <View style={s.cityRow}>
-          <Navigation size={9} color={color.mute} />
-          <Text style={s.cityText} numberOfLines={1}>{subtitle}</Text>
+          <Text style={s.cityText} numberOfLines={2}>{subtitle}</Text>
         </View>
       ) : null}
 
       {/* Address / neighborhood for place picks */}
       {placeAddress ? (
         <View style={s.cityRow}>
-          <MapPin size={9} color={color.mute} />
+          <MapPin size={16} strokeWidth={2.2} color={brand.secondary} />
           <Text style={s.cityText} numberOfLines={1} testID="compass-pick-address">{placeAddress}</Text>
         </View>
       ) : null}
@@ -437,8 +434,8 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
         accessibilityRole="button"
         accessibilityLabel={`Why am I seeing ${title}? ${formatCompassContext(item)}`}
       >
-        <Sparkles size={9} color={color.signal} />
-        <Text style={s.reasonText} numberOfLines={2}>{formatCompassContext(item)}</Text>
+        <Sparkles size={16} strokeWidth={2.2} color={brand.ink} />
+        <Text style={s.reasonText} numberOfLines={3}>{formatCompassContext(item)}</Text>
       </Pressable>
 
       {/* Source + trust */}
@@ -447,7 +444,7 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
           {source ? <Text style={s.sourceText} numberOfLines={1}>{source}</Text> : null}
           {trustLabel ? (
             <View style={s.trustPill}>
-              <CheckCircle size={9} color={color.success} />
+              <CheckCircle size={16} strokeWidth={2.2} color={brand.ink} />
               <Text style={s.trustText}>{trustLabel}</Text>
             </View>
           ) : null}
@@ -476,7 +473,7 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
         />
       ) : (
         <Pressable
-          style={s.actionBtn}
+          style={({ pressed }) => [s.actionBtn, pressed && s.pressed]}
           {...actionPress(handleActionTap)}
           accessibilityRole="button"
           accessibilityLabel={`${destination.action} ${title}`}
@@ -500,25 +497,27 @@ interface SectionHeaderProps {
 function SectionHeader({ city, onSwitchCity, titleRef }: SectionHeaderProps) {
   return (
     <View style={s.header}>
-      <Sparkles size={12} color={color.signal} />
-      <Text ref={titleRef} style={s.sectionTitle}>Compass Picks</Text>
+      <Text ref={titleRef} accessibilityRole="header" style={s.sectionTitle}>Compass Picks</Text>
+      {/* One part, so that the settings never stand on a line of their own. */}
+      <View style={s.tools}>
       {city && onSwitchCity ? (
         <Pressable style={s.cityTarget} onPress={onSwitchCity}
           accessibilityRole="button" accessibilityLabel={`Change city, ${city}`}>
           <View style={s.cityPill}>
-            <Navigation size={9} color={color.signal} />
             <Text style={s.cityPillText} numberOfLines={1}>{city}</Text>
+            <ChevronDown size={16} strokeWidth={2.4} color={brand.ink} />
           </View>
         </Pressable>
-      ) : city ? <Text style={s.cityPillText} numberOfLines={1}>{city}</Text> : null}
+      ) : city ? <Text style={[s.cityPillText, s.cityAlone]} numberOfLines={1}>{city}</Text> : null}
       <Pressable
         style={s.gearBtn}
         onPress={() => router.push('/compass-preferences' as any)}
         accessibilityRole="button"
         accessibilityLabel="Compass settings"
       >
-        <Settings2 size={14} color={color.mute} />
+        <Settings2 size={22} strokeWidth={2.2} color={brand.ink} />
       </Pressable>
+      </View>
     </View>
   );
 }
@@ -646,208 +645,46 @@ export function CompassPicksSection({
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
+const CARD_WIDTH = 256, PHOTO_HEIGHT = 200;
+
 const s = StyleSheet.create({
-  notice: { ...t.small, color: color.ink }, partial: { paddingHorizontal: space.lg, paddingBottom: space.sm },
-  container: {
-    marginTop: space.xl,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.lg,
-    paddingBottom: space.sm,
-  },
-  sectionTitle: {
-    ...t.stamp,
-    color: color.ink,
-    fontSize: 12,
-    fontWeight: '700' as const,
-    letterSpacing: 0.3,
-    textTransform: 'uppercase' as const,
-    flex: 1,
-  },
-  cityTarget: {
-    minWidth: 44,
-    minHeight: 44,
-    maxWidth: '50%',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  cityPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: color.signal + '12',
-    borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-  },
-  cityPillText: {
-    ...t.small,
-    flexShrink: 1,
-    color: color.signal,
-    fontSize: 10,
-    fontWeight: '600' as const,
-  },
-  gearBtn: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: space.xs,
-  },
-  row: {
-    paddingHorizontal: space.lg,
-    gap: space.sm,
-    paddingRight: space.xl,
-  },
-  // Hero image — shown when the server sends an imageUrl
-  heroImage: {
-    width: '100%' as const,
-    height: 90,
-    borderRadius: radius.sm,
-    marginBottom: 2,
-  },
-  // Full-width emoji+colour header — shown for place cards when no real image
-  emojiHeader: {
-    width: '100%' as const,
-    height: 90,
-    borderRadius: radius.sm,
-    marginBottom: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  // Generic icon fallback — shown for non-place cards (event/traveler/trip/buddy)
-  // when imageUrl is absent or fires onError; neutral tint keeps the card tidy.
-  genericFallback: {
-    backgroundColor: color.haze,
-  },
-  emojiText: {
-    fontSize: 34,
-  },
-  // Card
-  card: {
-    width: 168,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: space.xs,
-  },
-  skeletonCard: {
-    opacity: 0.55,
-  },
-  skeletonBar: {
-    backgroundColor: color.haze,
-    borderRadius: 4,
-  },
-  typeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  typeChip: {
-    backgroundColor: color.signal + '15',
-    borderRadius: radius.pill,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  typeText: {
-    ...t.small,
-    color: color.signal,
-    fontSize: 9,
-    fontWeight: '700' as const,
-    textTransform: 'uppercase' as const,
-    letterSpacing: 0.4,
-  },
-  cardTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 13,
-    lineHeight: 17,
-  },
-  cityRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  cityText: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 10,
-  },
-  reasonPill: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 3,
-    backgroundColor: color.signal + '08',
-    borderRadius: radius.sm,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-  },
-  reasonText: {
-    ...t.small,
-    color: color.signal,
-    fontSize: 10,
-    fontStyle: 'italic',
-    lineHeight: 13,
-    flex: 1,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: space.xs,
-  },
-  sourceText: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 10,
-    flex: 1,
-  },
-  trustPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: color.success + '15',
-    borderRadius: radius.pill,
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-  },
-  trustText: {
-    ...t.small,
-    color: color.success,
-    fontSize: 9,
-    fontWeight: '600' as const,
-  },
-  actionBtn: {
-    marginTop: 2,
-    backgroundColor: color.ink,
-    borderRadius: radius.sm,
-    paddingVertical: 7,
-    alignItems: 'center',
-  },
-  actionText: {
-    ...t.small,
-    color: color.onInk,
-    fontWeight: '700' as const,
-    fontSize: 11,
-  },
-  actionBtnSaved: {
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.ink,
-  },
-  actionTextSaved: {
-    color: color.ink,
-  },
-  saveFailure: {
-    ...t.small,
-    // ink, not signalStrong: a new-token use must be a pair the shared-sheet
-    // contrast guard measures (sharedSheetContrast.consumers.test.ts), and ink
-    // clears AA on the card; the words already say the save failed.
-    color: color.ink,
-    fontSize: 10,
-  },
+  notice: { ...voice.print, fontWeight: '700', color: brand.ink, fontSize: 15, lineHeight: 21 }, partial: { paddingHorizontal: space.lg, paddingBottom: space.md },
+  container: { marginTop: 36 },
+  // Wraps at large text sizes instead of pushing the city off the page.
+  header: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.md },
+  sectionTitle: { ...voice.section, color: brand.ink, flexGrow: 1 },
+  tools: { flexDirection: 'row', alignItems: 'center', gap: space.xs, maxWidth: '100%', flexShrink: 1 },
+  cityTarget: { minWidth: 44, minHeight: 44, flexShrink: 1, justifyContent: 'center', alignItems: 'center' },
+  cityPill: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: brand.soft, borderRadius: 22, paddingHorizontal: 14 },
+  cityPillText: { ...voice.button, fontSize: 15, lineHeight: 20, flexShrink: 1, color: brand.ink },
+  cityAlone: { color: brand.secondary },
+  gearBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  row: { paddingLeft: space.lg, paddingRight: space.xl, gap: space.lg },
+
+  card: { width: CARD_WIDTH, gap: space.sm },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  heroImage: { width: '100%', height: PHOTO_HEIGHT, borderRadius: corner.tile },
+  // Without a photograph, shown for every kind when imageUrl is absent or fires onError.
+  face: { backgroundColor: brand.ink, alignItems: 'center', justifyContent: 'center' },
+  faceIcon: { position: 'absolute' },
+
+  typeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: -space.sm },
+  typeText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: brand.secondary, textTransform: 'capitalize', flexShrink: 1 },
+  cardTitle: { ...voice.card, color: brand.ink },
+  cityRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  cityText: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary, flexShrink: 1 },
+  reasonPill: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.xs },
+  reasonText: { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.2, color: brand.ink, flex: 1 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm },
+  sourceText: { fontSize: 15, lineHeight: 21, color: brand.secondary, flexShrink: 1 },
+  trustPill: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  trustText: { fontSize: 15, lineHeight: 21, fontWeight: '700', letterSpacing: -0.2, color: brand.ink, flexShrink: 1 },
+
+  // The buttons of a row of cards stand on one line, whatever the cards above them say.
+  actionBtn: { marginTop: 'auto', minHeight: 48, borderRadius: 24, backgroundColor: brand.ink, paddingHorizontal: space.lg, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' },
+  actionText: { ...voice.button, color: brand.paper },
+  actionBtnSaved: { backgroundColor: brand.soft },
+  actionTextSaved: { color: brand.ink },
+  // ink, not a red: the words already say the save failed.
+  saveFailure: { fontSize: 15, lineHeight: 21, fontWeight: '600', color: brand.ink },
 });

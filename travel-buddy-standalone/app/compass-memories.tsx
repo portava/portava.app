@@ -10,12 +10,9 @@
  * Accessible from: Compass Preferences → "Compass Remembers".
  */
 import React, { useCallback, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Alert, Pressable } from 'react-native'; import { FormScrollView } from '../src/components/ui/FormScrollView.tsx';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Alert } from 'react-native';
 import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
-import { ArrowLeft } from 'lucide-react-native';
-import { color, space, type as t } from '../src/theme/tokens';
 import {
   fetchCompassMemories, untilCompassTimeout, teachCompassMemory, updateCompassMemory, forgetCompassMemory,
   type CompassMemory, type CompassMemoryScope,
@@ -23,7 +20,7 @@ import {
 import { captureMessagingOwnerRequest } from '../src/services/messagingOwnerRequest';
 import { getMyCircles } from '../src/services/circles';
 import { CompassRemembers, type CompassCircleOption } from '../src/components/compass/CompassRemembers';
-import { PlainBottomFiller } from '../src/hooks/useBottomInset';
+import { CompassPage } from '../src/components/compass/CompassPage';
 
 export default function CompassMemoriesScreen() {
   const viewer = usePrivateSurfaceKey();
@@ -31,7 +28,6 @@ export default function CompassMemoriesScreen() {
 }
 
 function CompassMemories() {
-  const insets = useSafeAreaInsets();
   const [memories, setMemories] = useState<CompassMemory[]>([]);
   const [loading, setLoading]   = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -257,48 +253,30 @@ function CompassMemories() {
   }
 
   return (
-    <View testID="compass-memories-screen" style={[styles.safe, {
-      paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right,
-    }]}>
-      <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => returnToPreviousScreen('/compass-preferences')} style={styles.backBtn} testID="back-button">
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={styles.title}>Compass Remembers</Text>
-        <View style={{ width: 48 }} />
-      </View>
-      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: space.lg, gap: space.md }}>
-        <CompassRemembers
-          memories={memories}
-          loading={loading}
-          teaching={teaching}
-          writing={writing}
-          circleError={circleError}
-          onRetryCircles={readCircles}
-          reviewRequired={reviewRequired}
-          onReview={() => {
-            if (review.current && activeScope.current !== review.current) handleScopeChange(review.current);
-            else void load(activeScope.current);
-          }}
-          scope={scope}
-          onScopeChange={handleScopeChange}
-          circles={circles}
-          teachConfirmation={teachConfirmation}
-          loadError={loadError}
-          onRetry={() => load(scope)}
-          onTeach={handleTeach}
-          onEdit={handleEdit}
-          onForget={handleForget}
-        />
-        <PlainBottomFiller />
-      </FormScrollView>
-    </View>
+    <CompassPage title="Compass Remembers" onBack={() => returnToPreviousScreen('/compass-preferences')} backLabel="Go back" testID="compass-memories-screen">
+      <CompassRemembers
+        titled
+        memories={memories}
+        loading={loading}
+        teaching={teaching}
+        writing={writing}
+        circleError={circleError}
+        onRetryCircles={readCircles}
+        reviewRequired={reviewRequired}
+        onReview={() => {
+          if (review.current && activeScope.current !== review.current) handleScopeChange(review.current);
+          else void load(activeScope.current);
+        }}
+        scope={scope}
+        onScopeChange={handleScopeChange}
+        circles={circles}
+        teachConfirmation={teachConfirmation}
+        loadError={loadError}
+        onRetry={() => load(scope)}
+        onTeach={handleTeach}
+        onEdit={handleEdit}
+        onForget={handleForget}
+      />
+    </CompassPage>
   );
 }
-
-const styles = StyleSheet.create({
-  safe:    { flex: 1, backgroundColor: color.paper },
-  header:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  title:   { ...t.heading, color: color.ink },
-});

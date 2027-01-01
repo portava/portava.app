@@ -28,7 +28,9 @@ import {
   type EntityTagSuggestion,
   type HashtagSuggestion,
 } from '../services/tagging.ts';
-import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
+import { space, avatar } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
+import { rowLook } from '../platform/input-assistance/components/rowLook.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -53,15 +55,15 @@ function typeLabel(type: string): string {
   }
 }
 
-function TypeIcon({ type, size = 12 }: { type: string; size?: number }) {
-  const iconColor = color.onInk;
+function TypeIcon({ type, size = 22 }: { type: string; size?: number }) {
+  const iconColor = brand.ink;
   switch (type) {
-    case 'user': return <User size={size} color={iconColor} />;
-    case 'trip': return <Briefcase size={size} color={iconColor} />;
-    case 'circle': return <Users size={size} color={iconColor} />;
-    case 'place': return <MapPin size={size} color={iconColor} />;
-    case 'event': return <Calendar size={size} color={iconColor} />;
-    case 'hashtag': return <Hash size={size} color={iconColor} />;
+    case 'user': return <User size={size} strokeWidth={2.2} color={iconColor} />;
+    case 'trip': return <Briefcase size={size} strokeWidth={2.2} color={iconColor} />;
+    case 'circle': return <Users size={size} strokeWidth={2.2} color={iconColor} />;
+    case 'place': return <MapPin size={size} strokeWidth={2.2} color={iconColor} />;
+    case 'event': return <Calendar size={size} strokeWidth={2.2} color={iconColor} />;
+    case 'hashtag': return <Hash size={size} strokeWidth={2.2} color={iconColor} />;
     default: return null;
   }
 }
@@ -82,28 +84,23 @@ function EntityRow({
   onPress: () => void;
 }) { const item = rawItem.type === 'user' ? { ...rawItem, avatarUrl: avatarImageUri(rawItem.avatarUrl) } : rawItem; // PRIV-FIX-3: a person's avatar is Portava storage or the type glyph (the image expression below is unchanged)
   return (
-    <Pressable accessibilityRole="button" style={styles.row} onPress={onPress}>
-      <View style={styles.avatarWrap}>
+    <Pressable accessibilityRole="button" style={({ pressed }) => [rowLook.row, styles.row, pressed && rowLook.rowActive]} onPress={onPress}>
+      <View style={rowLook.leading}>
         {item.avatarUrl ? (
           <CachedImage source={{ uri: item.avatarUrl }} style={styles.avatar} />
         ) : (
-          <View style={[styles.avatar, styles.avatarFallback]}>
-            <TypeIcon type={item.type} size={14} />
-          </View>
+          <TypeIcon type={item.type} />
         )}
       </View>
-      <View style={styles.rowText}>
-        <Text style={styles.rowName} numberOfLines={1}>
+      <View style={rowLook.body}>
+        <Text style={rowLook.title} numberOfLines={1}>
           {item.type === 'user' && item.handle ? `@${item.handle}` : item.name}
         </Text>
         {item.subtitle && !(item.type === 'user' && item.subtitle === `@${item.handle}`) ? (
-          <Text style={styles.rowSub} numberOfLines={1}>{item.subtitle}</Text>
+          <Text style={rowLook.subtitle} numberOfLines={1}>{item.subtitle}</Text>
         ) : null}
       </View>
-      <View style={styles.chip}>
-        <TypeIcon type={item.type} size={10} />
-        <Text style={styles.chipText}>{typeLabel(item.type)}</Text>
-      </View>
+      <Text style={rowLook.subtitle}>{typeLabel(item.type)}</Text>
     </Pressable>
   );
 }
@@ -116,20 +113,18 @@ function HashtagRow({
   onPress: () => void;
 }) {
   return (
-    <Pressable accessibilityRole="button" style={styles.row} onPress={onPress}>
-      <View style={[styles.avatar, styles.hashtagIcon]}>
-        <Hash size={14} color={color.signal} />
+    <Pressable accessibilityRole="button" style={({ pressed }) => [rowLook.row, styles.row, pressed && rowLook.rowActive]} onPress={onPress}>
+      <View style={rowLook.leading}>
+        <TypeIcon type="hashtag" />
       </View>
-      <View style={styles.rowText}>
-        <Text style={styles.rowName} numberOfLines={1}>#{item.slug}</Text>
-        <Text style={styles.rowSub} numberOfLines={1}>
+      <View style={rowLook.body}>
+        <Text style={rowLook.title} numberOfLines={1}>#{item.slug}</Text>
+        <Text style={rowLook.subtitle} numberOfLines={1}>
           {formatUsageCount(item.usageCount)} post{item.usageCount === 1 ? '' : 's'}
           {item.isFollowing ? ' · Following' : ''}
         </Text>
       </View>
-      <View style={[styles.chip, styles.hashtagChip]}>
-        <Text style={[styles.chipText, { color: color.signalStrong }]}>Hashtag</Text>
-      </View>
+      <Text style={rowLook.subtitle}>Hashtag</Text>
     </Pressable>
   );
 }
@@ -148,11 +143,11 @@ export function MentionSuggestionList({
     <View style={styles.container}>
       {loading && suggestions.length === 0 ? (
         <View style={styles.loadingRow}>
-          <ActivityIndicator size="small" color={color.mute} />
+          <ActivityIndicator size="small" color={brand.ink} />
         </View>
       ) : suggestions.length === 0 ? (
         <View style={styles.emptyRow}>
-          <Text style={styles.emptyText}>No results</Text>
+          <Text style={rowLook.note}>No results</Text>
         </View>
       ) : (
         <FlatList
@@ -167,7 +162,6 @@ export function MentionSuggestionList({
               <EntityRow item={item as EntityTagSuggestion} onPress={() => onSelect(item)} />
             )
           }
-          ItemSeparatorComponent={() => <View style={styles.separator} />}
         />
       )}
     </View>
@@ -177,83 +171,10 @@ export function MentionSuggestionList({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  container: {
-    backgroundColor: color.paperRaised,
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    maxHeight: 220,
-  },
-  list: {
-    maxHeight: 220,
-  },
-  loadingRow: {
-    paddingVertical: space.md,
-    alignItems: 'center',
-  },
-  emptyRow: {
-    paddingVertical: space.md,
-    alignItems: 'center',
-  },
-  emptyText: {
-    ...t.small,
-    color: color.mute,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    gap: space.sm,
-  },
-  avatarWrap: {},
-  avatar: {
-    width: avatar.s36, height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-  },
-  avatarFallback: {
-    backgroundColor: color.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  hashtagIcon: {
-    backgroundColor: `${color.signal}15`,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rowText: {
-    flex: 1,
-    gap: 1,
-  },
-  rowName: {
-    ...t.bodyStrong,
-    color: color.ink,
-  },
-  rowSub: {
-    ...t.small,
-    color: color.mute,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    backgroundColor: color.ink,
-    borderRadius: 4,
-  },
-  hashtagChip: {
-    backgroundColor: `${color.signal}15`,
-  },
-  chipText: {
-    ...t.stamp,
-    color: color.onInk,
-    fontSize: 10,
-  },
-  separator: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: color.haze,
-    marginLeft: 52 + space.md,
-  },
+  container: { backgroundColor: brand.paper, maxHeight: 264, paddingHorizontal: space.sm },
+  list: { maxHeight: 264 },
+  loadingRow: { minHeight: 64, alignItems: 'center', justifyContent: 'center' },
+  emptyRow: { minHeight: 64, alignItems: 'center', justifyContent: 'center' },
+  row: { paddingHorizontal: space.sm },
+  avatar: { width: avatar.s46, height: avatar.s46, borderRadius: avatar.s46 / 2 },
 });

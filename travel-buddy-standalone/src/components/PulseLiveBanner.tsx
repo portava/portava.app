@@ -117,7 +117,7 @@ const s = StyleSheet.create({
     backgroundColor: pv.coral,
   },
   eyebrow: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 10,
     lineHeight: 13,
     fontWeight: '700',

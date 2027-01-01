@@ -1,9 +1,5 @@
 /**
- * OwnerActionMenu (PassportOwnerMenuSheet) — "Edit Bio" navigates to /profile/edit/about
- *
- * Previously the sheet had an "About Me" item — now the equivalent is
- * "Edit Bio" in the Profile section, which still routes to /profile/edit/about.
- * This test pins that the correct route is used and not a stale dead route.
+ * The bio input lives on Identity. About Me edits interests and travel style.
  *
  * ## Mock strategy
  * OwnerActionMenu renders PassportOwnerMenuSheet which uses react-native Modal.
@@ -57,7 +53,7 @@ describe('OwnerActionMenu — Edit Bio button', () => {
     defaultProps.onClose.mockClear();
   });
 
-  it('navigates to /profile/edit/about when Edit Bio is tapped', async () => {
+  it('navigates to /profile/edit/identity when Edit Bio is tapped', async () => {
     await render(<OwnerActionMenu {...defaultProps} />);
 
     fireEvent.press(screen.getByRole('button', { name: 'Edit Bio' }));
@@ -65,7 +61,7 @@ describe('OwnerActionMenu — Edit Bio button', () => {
     // BUG CC fix: navigation is deferred until after the sheet's close
     // animation finishes (see closeThenNavigate in PassportOwnerMenuSheet),
     // so it no longer fires synchronously with the press.
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/profile/edit/about'));
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/profile/edit/identity'));
   });
 
   it('does NOT navigate to the old dead route /profile/about', async () => {
@@ -76,5 +72,6 @@ describe('OwnerActionMenu — Edit Bio button', () => {
     await waitFor(() => expect(mockPush).toHaveBeenCalled());
     const calledWith = mockPush.mock.calls.map((c) => c[0]);
     expect(calledWith).not.toContain('/profile/about');
+    expect(calledWith).not.toContain('/profile/edit/about');
   });
 });

@@ -41,8 +41,10 @@
  */
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ActivityIndicator } from 'react-native';
-import { Luggage, RefreshCw, HelpCircle } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { ChevronDown, ChevronUp, HelpCircle, Luggage, RefreshCw } from 'lucide-react-native';
+import { brand } from '../../theme/brand.ts'; import { webState } from '../../lib/spokenOnWeb.ts';
+import { color } from '../../theme/tokens.ts';
+import { lay, press, WARN } from './layoverKit.tsx';
 import {
   getLayoverConstraints,
   updateLayoverConstraints,
@@ -64,7 +66,7 @@ import {
   storageNote,
   unsavedNote,
 } from './layoverConstraintFacts.ts';
-import { describeCautions, describeLandsideBadge } from './layoverVerdictFacts.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { describeCautions, describeLandsideBadge } from './layoverVerdictFacts.ts'; import { inSentences } from './layoverFormat.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 interface Props {
   sessionId: string;
@@ -85,6 +87,12 @@ interface Props {
    * store must not look stored.
    */
   creationNotice?: string | null;
+  /**
+   * For the page of the layover: what is counted is one line each, and the
+   * choices open with "Change". A question the server asks, a closure, a
+   * caution and what could not be kept are never folded.
+   */
+  folded?: boolean;
 }
 
 type LoadState =
@@ -96,22 +104,23 @@ type LoadState =
 const READ_FAILED = 'Your bag and connection details could not be loaded.';
 
 const STATE_TONE_FG: Record<string, string> = {
-  ask: color.warn,
-  closed: color.signalDim,
+  ask: WARN,
+  closed: WARN,
   // The ONE green. `describeLandsideBadge` returns it only for the verdict `yes`.
   open: color.success,
-  // The same amber `CanILeaveCard` draws a cautionary verdict in.
-  caution: color.warn,
-  return: color.signalDim,
-  done: color.mute,
-  unknown: color.mute,
+  // Never green, as in `CanILeaveCard`.
+  caution: WARN,
+  return: WARN,
+  done: brand.ink,
+  unknown: brand.ink,
 };
 
 export function LayoverConstraintsCard(props: Props) {
   return <SessionConstraintsCard key={props.sessionId} {...props} />;
 }
 
-function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged, creationNotice = null }: Props) {
+function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged, creationNotice = null, folded = false }: Props) {
+  const [opened, setOpened] = useState(false);
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   /** The control that is saving, e.g. `baggageMode:UNKNOWN`. One save at a time. */
   const [saving, setSaving] = useState<string | null>(null);
@@ -208,7 +217,7 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
     return (
       <View style={styles.card} testID="layover-constraints-loading">
         <Header />
-        <ActivityIndicator color={color.deep} style={{ marginTop: space.md }} />
+        <ActivityIndicator color={brand.ink} style={styles.wait} />
       </View>
     );
   }
@@ -225,11 +234,11 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
           onPress={() => { setState({ kind: 'loading' }); void load(); }}
           accessibilityRole="button"
           accessibilityLabel="Retry loading your bag and connection details"
-          style={styles.retry}
+          style={press(lay.button, lay.start)}
           testID="layover-constraints-retry"
         >
-          <RefreshCw size={13} color={color.deep} />
-          <Text style={styles.retryText}>Try again</Text>
+          <RefreshCw size={19} strokeWidth={2.3} color={brand.paper} />
+          <Text style={lay.buttonText}>Try again</Text>
         </Pressable>
       </View>
     );
@@ -243,6 +252,7 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
     verdict: answer.verdict,
     gate: answer.landsideGate,
   });
+  const status = lifecycle?.label.replace(' — ', ', ');
   const closures = describeClosures(answer.landsideGate.closedBy);
   const cautions = describeCautions(answer.landsideGate.cautions);
   const startNote = declaredHere ? null : creationNoteForParam(creationNotice);
@@ -250,6 +260,7 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
   const declarable = (f: DeclarableConstraintField) => answer.declarable.includes(f);
   const note = storageNote(answer);
   const busy = saving !== null;
+  const unfolded = !folded || opened;
   // A closed layover is not asked anything: it is told why, by the closures.
   const question = canEdit ? answer.question : null;
   // One element type for the three questions' options: the bag question's are
@@ -262,14 +273,14 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
         <Header />
         {lifecycle ? (
           <Text
-            style={[styles.stateBadge, { color: STATE_TONE_FG[lifecycle.tone] ?? color.mute }]}
+            style={[styles.stateBadge, { color: STATE_TONE_FG[lifecycle.tone] ?? brand.ink }]}
             // Named for the TONE, not the server's state token: a stale
             // LANDSIDE_AVAILABLE that this build declines to draw green must
             // not be findable as if it had been.
             testID={`layover-badge-${lifecycle.tone}`}
-            accessibilityLabel={`Status: ${lifecycle.label}`}
+            accessibilityLabel={`Status: ${status}`}
           >
-            {lifecycle.label}
+            {status}
           </Text>
         ) : null}
       </View>
@@ -285,13 +296,13 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
       {question ? (
         <View style={styles.questionBox} testID="layover-constraints-question">
           <View style={styles.questionHead}>
-            <HelpCircle size={15} color={color.warn} />
+            <HelpCircle size={26} strokeWidth={2.2} color={brand.ink} />
             <Text style={styles.questionTitle}>{question.prompt}</Text>
           </View>
           <Text style={styles.questionBody} testID="layover-constraints-question-why">
             {questionWhy(question.field)}
           </Text>
-          <View style={styles.chips}>
+          <View style={lay.row}>
             {questionOptions.map((opt) => {
               const key = `question:${String(opt.value)}`;
               // The QUESTION's field, not always the bag mode. A value this
@@ -306,12 +317,12 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
                   accessibilityRole="button"
                   accessibilityLabel={opt.label}
                   accessibilityState={{ disabled: busy, busy: saving === key }}
-                  style={[styles.chip, styles.chipStrong, busy && saving !== key ? styles.chipDim : null]}
+                  style={press(lay.button, busy && saving !== key ? lay.off : null)}
                   testID={`layover-constraints-answer-${String(opt.value)}`}
                 >
                   {saving === key
-                    ? <ActivityIndicator size="small" color={color.deep} />
-                    : <Text style={styles.chipText}>{opt.label}</Text>}
+                    ? <ActivityIndicator size="small" color={brand.paper} />
+                    : <Text style={lay.buttonText}>{opt.label}</Text>}
                 </Pressable>
               );
             })}
@@ -324,7 +335,7 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
         <View style={styles.closedBox} testID="layover-landside-closed">
           <Text style={styles.closedTitle}>Why we are not suggesting anything outside the airport</Text>
           {closures.map((c) => (
-            <Text key={c.code} style={styles.closedLine} testID={`layover-landside-closed-${c.code}`}>·  {c.sentence}</Text>
+            <Text key={c.code} style={styles.closedLine} testID={`layover-landside-closed-${c.code}`}>{inSentences(c.sentence)}</Text>
           ))}
         </View>
       ) : null}
@@ -333,9 +344,9 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
           amber as the verdict above, never left to read as a yes. */}
       {cautions.length > 0 && closures.length === 0 && !question ? (
         <View style={styles.closedBox} testID="layover-landside-caution">
-          <Text style={[styles.closedTitle, { color: color.warn }]}>Why this is not a clear yes</Text>
+          <Text style={styles.closedTitle}>Why this is not a clear yes</Text>
           {cautions.map((c) => (
-            <Text key={c.code} style={styles.closedLine} testID={`layover-landside-caution-${c.code}`}>·  {c.sentence}</Text>
+            <Text key={c.code} style={styles.closedLine} testID={`layover-landside-caution-${c.code}`}>{inSentences(c.sentence)}</Text>
           ))}
         </View>
       ) : null}
@@ -345,7 +356,7 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
         <Text style={styles.blockTitle}>Your bags</Text>
         {selectedMode ? (
           <Text style={styles.current} testID="layover-constraints-baggage-current">
-            {BAGGAGE_MODE_COPY[selectedMode].label} — {BAGGAGE_MODE_COPY[selectedMode].blurb}
+            <Text style={styles.strong}>{BAGGAGE_MODE_COPY[selectedMode].label}.</Text> {BAGGAGE_MODE_COPY[selectedMode].blurb}
           </Text>
         ) : (
           // Nothing four-way is stored. Say what is being COUNTED rather than
@@ -354,8 +365,8 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
             {legacyBaggageLine(answer.baggageCharged)}
           </Text>
         )}
-        {canEdit && declarable('baggageMode') ? (
-          <View style={styles.chips}>
+        {unfolded && canEdit && declarable('baggageMode') ? (
+          <View style={lay.row}>
             {BAGGAGE_MODE_ORDER.map((mode) => {
               const key = `baggageMode:${mode}`;
               const active = selectedMode === mode;
@@ -366,13 +377,13 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
                   disabled={busy}
                   accessibilityRole="button"
                   accessibilityLabel={`Bags: ${BAGGAGE_MODE_COPY[mode].label}`}
-                  accessibilityState={{ disabled: busy, busy: saving === key, selected: active }}
-                  style={[styles.chip, active ? styles.chipActive : null, busy && saving !== key ? styles.chipDim : null]}
+                  accessibilityState={{ disabled: busy, busy: saving === key, selected: active }} {...webState({ selected: active })}
+                  style={press(lay.chip, active ? lay.chipOn : null, busy && saving !== key ? lay.off : null)}
                   testID={`layover-constraints-baggage-${mode}`}
                 >
                   {saving === key
-                    ? <ActivityIndicator size="small" color={color.deep} />
-                    : <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>{BAGGAGE_MODE_COPY[mode].label}</Text>}
+                    ? <ActivityIndicator size="small" color={active ? brand.paper : brand.ink} />
+                    : <Text style={[lay.chipText, active ? lay.chipTextOn : null]}>{BAGGAGE_MODE_COPY[mode].label}</Text>}
                 </Pressable>
               );
             })}
@@ -389,8 +400,8 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
         return (
           <View key={field} style={styles.block}>
             <Text style={styles.blockTitle}>{copy.title}</Text>
-            <Text style={styles.blurb}>{copy.blurb}</Text>
-            <View style={styles.chips}>
+            {unfolded ? <Text style={styles.blurb}>{copy.blurb}</Text> : <Text style={styles.current}>{TRI_STATE_OPTIONS.find((opt) => stated && opt.value === value)?.label ?? 'Not answered yet'}</Text>}
+            {unfolded ? <View style={lay.row}>
               {TRI_STATE_OPTIONS.map((opt) => {
                 const key = `${field}:${String(opt.value)}`;
                 const active = stated && value === opt.value;
@@ -404,20 +415,28 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
                     disabled={busy || !canEdit}
                     accessibilityRole="button"
                     accessibilityLabel={`${copy.title} ${opt.label}`}
-                    accessibilityState={{ disabled: busy || !canEdit, busy: saving === key, selected: active }}
-                    style={[styles.chip, active ? styles.chipActive : null, busy && saving !== key ? styles.chipDim : null]}
+                    accessibilityState={{ disabled: busy || !canEdit, busy: saving === key, selected: active }} {...webState({ selected: active })}
+                    style={press(lay.chip, active ? lay.chipOn : null, busy && saving !== key ? lay.off : null)}
                     testID={`layover-constraints-${field}-${String(opt.value)}`}
                   >
                     {saving === key
-                      ? <ActivityIndicator size="small" color={color.deep} />
-                      : <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>{opt.label}</Text>}
+                      ? <ActivityIndicator size="small" color={active ? brand.paper : brand.ink} />
+                      : <Text style={[lay.chipText, active ? lay.chipTextOn : null]}>{opt.label}</Text>}
                   </Pressable>
                 );
               })}
-            </View>
+            </View> : null}
           </View>
         );
       })}
+
+      {folded && canEdit && answer.declarable.length > 0 ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={opened ? 'Close your bags and connection' : 'Change your bags and connection'} accessibilityState={{ expanded: opened }} {...webState({ expanded: opened })}
+          style={press(lay.second)} onPress={() => setOpened((o) => !o)} testID="layover-constraints-change">
+          <Text style={lay.secondText}>{opened ? 'Done' : 'Change'}</Text>
+          {opened ? <ChevronUp size={20} strokeWidth={2.4} color={brand.ink} /> : <ChevronDown size={20} strokeWidth={2.4} color={brand.ink} />}
+        </Pressable>
+      ) : null}
 
       {saveError ? (
         <Text style={styles.saveError} testID="layover-constraints-save-error">{saveError}</Text>
@@ -431,80 +450,32 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
 function Header() {
   return (
     <View style={styles.titleRow}>
-      <Luggage size={18} color={color.ink} />
-      <Text style={styles.heading}>Your bags and connection</Text>
+      <Luggage size={26} strokeWidth={2.2} color={brand.ink} />
+      <Text style={lay.title}>Your bags and connection</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.lg,
-    gap: space.sm,
-  },
-  headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexShrink: 1 },
-  heading: { ...t.heading, color: color.ink },
-  stateBadge: { ...t.small, fontWeight: '700' },
-  body: { ...t.small, color: color.ink, marginTop: space.xs },
-  questionBox: {
-    backgroundColor: 'rgba(200,133,26,0.10)',
-    borderRadius: radius.md,
-    padding: space.md,
-    gap: space.xs,
-  },
-  questionHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space.xs },
-  questionTitle: { ...t.bodyStrong, color: color.ink, flex: 1 },
-  questionBody: { ...t.small, color: color.mute, lineHeight: 18 },
-  closedBox: {
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-    paddingTop: space.md,
-    gap: 2,
-  },
-  closedTitle: { ...t.small, color: color.signalDim, fontWeight: '700' },
-  closedLine: { ...t.small, color: color.ink, lineHeight: 18 },
-  block: {
-    borderTopWidth: 1,
-    borderTopColor: color.haze,
-    paddingTop: space.md,
-    marginTop: space.xs,
-    gap: space.xs,
-  },
-  blockTitle: { ...t.bodyStrong, color: color.ink },
-  current: { ...t.small, color: color.ink, lineHeight: 18 },
-  blurb: { ...t.small, color: color.mute },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.xs },
-  chip: {
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.pill,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.md,
-    minWidth: 64,
-    minHeight: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chipStrong: { borderColor: color.warn },
-  chipActive: { backgroundColor: color.deep, borderColor: color.deep },
-  chipDim: { opacity: 0.45 },
-  chipText: { ...t.small, color: color.ink, fontWeight: '600' },
-  chipTextActive: { color: color.onInk },
-  saveError: { ...t.small, color: color.signalDim, marginTop: space.xs },
-  notice: { ...t.small, color: color.warn, marginTop: space.xs },
-  footnote: { ...t.small, color: color.mute, fontSize: 11, marginTop: space.xs },
-  retry: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    marginTop: space.sm,
-    alignSelf: 'flex-start',
-    minHeight: 36,
-  },
-  retryText: { ...t.small, color: color.deep, fontWeight: '600' },
+  card: { ...lay.panel, gap: 14 },
+  wait: { alignSelf: 'flex-start' },
+  headRow: { gap: 8 },
+  titleRow: lay.head,
+  stateBadge: lay.lead,
+  body: lay.body,
+  questionBox: { ...lay.tint, marginHorizontal: -8, borderRadius: 24 },
+  questionHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 11 },
+  questionTitle: lay.title,
+  questionBody: { ...lay.body, marginBottom: 4 },
+  closedBox: { ...lay.tint, marginHorizontal: -8, borderRadius: 24, gap: 8 },
+  closedTitle: lay.lead,
+  closedLine: lay.body,
+  block: { ...lay.entry, gap: 8 },
+  blockTitle: lay.label,
+  current: lay.body,
+  strong: { fontWeight: '800' },
+  blurb: { ...lay.quiet, marginBottom: 2 },
+  saveError: lay.warn,
+  notice: lay.warn,
+  footnote: lay.quiet,
 });

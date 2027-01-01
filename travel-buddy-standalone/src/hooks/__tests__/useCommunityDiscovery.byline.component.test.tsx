@@ -99,6 +99,8 @@ describe('useCommunityDiscovery — C19 byline mapping', () => {
     expect(by!.name).toBe('@nikki');
     // Carried through so the card re-resolves the decision instead of trusting a string.
     expect((by as { displayName?: string | null }).displayName).toBeNull();
+    // Without a portrait there is none: the initials are drawn, and no outside service is asked for the face of somebody else.
+    expect(by!.avatarUrl).toBe('');
   });
 
   it('ALLOWED: maps the byline to the canonical displayName', async () => {

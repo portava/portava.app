@@ -12,7 +12,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
-  TouchableOpacity,
+  Pressable,
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
@@ -26,7 +26,10 @@ import type { ViewStateChangeEvent } from '@maplibre/maplibre-react-native';
 const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'); } catch { return {}; } })();
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
 const { Map, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
-import { Ionicons } from '@expo/vector-icons';
+import { X } from 'lucide-react-native';
+import { avatar, radius, space } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { choice, field, sheet } from '../ui/formKit.tsx';
 import { reverseGeocodeToPlace } from '../../services/location.ts';
 import { confirmMapCenterAsPlace } from './MapLocationPicker.machine';
 import type { Place } from '../../lib/location/placeTypes.ts';
@@ -118,11 +121,10 @@ export function MapLocationPicker({
       <SafeAreaView style={s.root} edges={['top', 'bottom']}>
         {/* ── Header ─────────────────────────────────────────────────────── */}
         <View style={s.header}>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Cancel location selection" onPress={onCancel} hitSlop={{ top: 11, right: 8, bottom: 11, left: 8 }} style={s.headerBtn}>
-            <Ionicons name="close" size={22} color="#E8F0FE" />
-          </TouchableOpacity>
-          <Text style={s.headerTitle}>Pick a location</Text>
-          <View style={s.headerBtn} />
+          <Text accessibilityRole="header" style={sheet.title}>Pick a location</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Cancel location selection" onPress={onCancel} hitSlop={8} style={({ pressed }) => [sheet.close, pressed && choice.pressed]}>
+            <X size={21} strokeWidth={2.3} color={brand.ink} />
+          </Pressable>
         </View>
 
         {/* ── Map ────────────────────────────────────────────────────────── */}
@@ -158,26 +160,18 @@ export function MapLocationPicker({
         {/* ── Footer ─────────────────────────────────────────────────────── */}
         <View style={s.footer}>
           {geocodeError && (
-            <Text style={s.errorText}>Couldn't resolve that location. Try again.</Text>
+            <Text accessibilityRole="alert" style={field.error}>Couldn't resolve that location. Try again.</Text>
           )}
-          <TouchableOpacity
+          <Pressable
             accessibilityRole="button"
             accessibilityLabel="Confirm location"
-            accessibilityState={{ busy: Boolean(confirming) }}
-            style={[s.confirmBtn, confirming && s.btnDisabled]}
+            accessibilityState={{ busy: Boolean(confirming), disabled: Boolean(confirming) }}
+            style={({ pressed }) => [sheet.main, pressed && choice.pressed]}
             onPress={handleConfirm}
             disabled={confirming}
-            activeOpacity={0.8}
           >
-            {confirming
-              ? <ActivityIndicator color="#fff" />
-              : (
-                <>
-                  <Ionicons name="checkmark-circle-outline" size={20} color="#fff" />
-                  <Text style={s.confirmBtnText}>Confirm location</Text>
-                </>
-              )}
-          </TouchableOpacity>
+            {confirming ? <ActivityIndicator color={brand.ink} /> : <Text style={sheet.mainText}>Confirm location</Text>}
+          </Pressable>
         </View>
       </SafeAreaView>
     </Modal>
@@ -187,109 +181,20 @@ export function MapLocationPicker({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const CROSSHAIR_HALF = 28;
-const DOT = 8;
+const DOT = 18;
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: '#0A1628',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#1E2D45',
-  },
-  headerBtn: {
-    width: 32,
-    alignItems: 'center',
-  },
-  headerTitle: {
-    color: '#E8F0FE',
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  mapContainer: {
-    flex: 1,
-    position: 'relative',
-  },
-  crosshairWrap: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  crosshairH: {
-    position: 'absolute',
-    width: CROSSHAIR_HALF * 2,
-    height: 2,
-    backgroundColor: '#4C8BF5',
-    opacity: 0.9,
-  },
-  crosshairV: {
-    position: 'absolute',
-    width: 2,
-    height: CROSSHAIR_HALF * 2,
-    backgroundColor: '#4C8BF5',
-    opacity: 0.9,
-  },
-  crosshairDot: {
-    position: 'absolute',
-    width: DOT,
-    height: DOT,
-    borderRadius: DOT / 2,
-    backgroundColor: '#4C8BF5',
-    borderWidth: 2,
-    borderColor: '#fff',
-  },
+  root: { flex: 1, backgroundColor: brand.paper },
+  header: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingHorizontal: 20, paddingTop: space.lg, paddingBottom: space.md },
+  mapContainer: { flex: 1, position: 'relative', backgroundColor: brand.soft },
+  crosshairWrap: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  crosshairH: { position: 'absolute', width: CROSSHAIR_HALF * 2, height: 3, borderRadius: 2, backgroundColor: brand.ink },
+  crosshairV: { position: 'absolute', width: 3, height: CROSSHAIR_HALF * 2, borderRadius: 2, backgroundColor: brand.ink },
+  crosshairDot: { position: 'absolute', width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: brand.orange, borderWidth: 3, borderColor: brand.paper },
   hint: {
-    position: 'absolute',
-    bottom: 16,
-    alignSelf: 'center',
-    backgroundColor: 'rgba(0,0,0,0.65)',
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    position: 'absolute', bottom: 32, alignSelf: 'center', maxWidth: '86%', minHeight: avatar.s44, justifyContent: 'center',
+    backgroundColor: brand.ink, borderRadius: radius.pill, paddingHorizontal: 18, paddingVertical: space.sm,
   },
-  hintText: {
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  footer: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 16,
-    borderTopWidth: 1,
-    borderTopColor: '#1E2D45',
-    gap: 8,
-  },
-  errorText: {
-    color: '#F87171',
-    fontSize: 13,
-    textAlign: 'center',
-  },
-  confirmBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#4C8BF5',
-    borderRadius: 14,
-    paddingVertical: 15,
-  },
-  btnDisabled: {
-    opacity: 0.6,
-  },
-  confirmBtnText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '700',
-  },
+  hintText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.paper, textAlign: 'center' },
+  footer: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 20, paddingTop: space.lg, paddingBottom: space.lg, gap: space.md },
 });

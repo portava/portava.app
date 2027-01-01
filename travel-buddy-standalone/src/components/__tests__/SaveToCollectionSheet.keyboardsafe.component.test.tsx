@@ -89,3 +89,24 @@ it('while a new collection is being made the sheet stays, so Back asks nothing',
     expect([alert.mock.calls.length, close.mock.calls.length]).toEqual([1, 0]);
   } finally { alert.mockRestore(); }
 });
+
+it('no way out drops a typed name without asking, and the buttons for it stay in sight below the list', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {}), close = jest.fn();
+  const scrolled = (label: string) => { for (let at: any = screen.getByLabelText(label); at; at = at.parent) if (/ScrollView/.test(String(at.type))) return true; return false; };
+  try {
+    await render(<SaveToCollectionSheet visible entityType="place" entityId="e1" onClose={close} onSaved={jest.fn()} />);
+    await fireEvent.press(await screen.findByText('New collection'));
+    await fireEvent.changeText(screen.getByLabelText('Collection name'), 'Lisbon');
+    // "Done" beside a typed name dropped it. Here only the two buttons of the name stand below the list.
+    expect(screen.queryByLabelText('Done')).toBeNull();
+    expect(scrolled('Collection name')).toBe(true);
+    expect([scrolled('Create and save'), scrolled('Cancel')]).toEqual([false, false]);
+    await fireEvent.press(screen.getByLabelText('Close collections'));
+    expect([alert.mock.calls.length, close.mock.calls.length]).toEqual([1, 0]);
+    await act(async () => { alert.mock.calls[0]![2]!.find((b) => b.text === 'Keep writing')!.onPress!(); });
+    expect(screen.getByLabelText('Collection name').props.value).toBe('Lisbon');
+    await fireEvent.press(screen.getByLabelText('Cancel'));
+    await fireEvent.press(screen.getByLabelText('Done'));
+    expect([alert.mock.calls.length, close.mock.calls.length]).toEqual([1, 1]);
+  } finally { alert.mockRestore(); }
+});

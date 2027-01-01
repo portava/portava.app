@@ -314,3 +314,17 @@ it('offers nothing for a stop that needs a place of the app: a bookmark was refu
   await act(async () => { capturedOnSelectPlace!(TEST_STOP_PLACE); });
   expect(screen.getByTestId('place-detail-offers').props.children).toBe('no bookmark, no plan');
 });
+
+describe('LayoverMapCard — back at the airport, or over', () => {
+  it('says so in the row and in the sheet, and nowhere "be back by" or a dead button', async () => {
+    const said = { canReturn: false, minutesToHardReturn: null, returnState: 'CONNECTION_AT_RISK', stateWords: 'Back at the airport', hourWords: 'The time to be back was 1:40 PM.', closedNote: 'Your plan is closed. There is nothing left to cancel.' };
+    await render(<LayoverMapCard airport={NO_COORDS as any} stops={[]} airportReturn={anchor(said)} />);
+    expect(screen.getByTestId('layover-map-airport-deadline')).toHaveTextContent('The time to be back was 1:40 PM.');
+    fireEvent.press(screen.getByTestId('layover-map-airport'));
+    await waitFor(() => expect(screen.getByTestId('layover-map-airport-sheet')).toBeTruthy());
+    expect(screen.getByText('Back at the airport')).toBeTruthy();
+    expect(screen.getByTestId('layover-map-airport-inactive')).toHaveTextContent('Your plan is closed. There is nothing left to cancel.');
+    expect(screen.queryByText(/Be back by|at risk|past your return time/)).toBeNull();
+    expect(screen.queryByTestId('layover-map-airport-return-btn')).toBeNull();
+  });
+});

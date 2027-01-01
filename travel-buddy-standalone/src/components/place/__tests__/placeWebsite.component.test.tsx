@@ -48,7 +48,8 @@ it('the card of a place opens its website and its booking page by the same rule'
 
 it('the card of a place offers no booking page that is not a web page', async () => {
   await render(<PlaceCard place={place({ website: 'javascript:1', bookingUrl: 'intent://x' })} />);
-  expect(screen.getByText('Lantern House')).toBeTruthy();
+  // The card is there. The name of the place stands on the photograph of its page.
+  expect(screen.getByText('Address unavailable')).toBeTruthy();
   expect(screen.queryByText('Book Now')).toBeNull();
   expect(screen.queryByText('javascript:1')).toBeNull();
 });

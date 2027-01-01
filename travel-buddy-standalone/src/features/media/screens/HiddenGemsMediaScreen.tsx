@@ -11,7 +11,7 @@
  * It honours all three §5 modes for this lens:
  *   • OVERVIEW — the §3 lens output as sections: Recently confirmed · Worth the
  *     detour · Still hidden · Seasonal · Access changed · Visit gently;
- *   • VISUAL   — a two-column mosaic of the gems' own imagery, each tile carrying
+ *   • VISUAL   — all gems as arches side by side, with their own imagery, each carrying
  *     the §46.1 contour treatment;
  *   • MAP      — the one Media Map, gems only, drawn as §46.1 contoured zones
  *     (approximate) or contoured markers (place-level), restricted to the gems
@@ -21,8 +21,8 @@
  * undetermined list is an error state, and a partially-determined one says so.
  */
 import React, { useCallback, useMemo } from 'react';
-import { View, Text, ScrollView, StyleSheet } from 'react-native';
-import { color, space } from '../../../theme/tokens.ts';
+import { View, Text, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
+import { color } from '../../../theme/tokens.ts';
 import type { PresentationMode } from '../types/mediaContext.ts';
 import type { HiddenGemLensItem, HiddenGemLensProjection } from '../types/hiddenGemMedia.ts';
 import type { ProjectionResult } from '../types/media.ts';
@@ -33,6 +33,7 @@ import type { MediaMapCluster } from '../state/mediaMapStore.ts';
 import { HiddenGemCard } from '../components/HiddenGemCard.tsx';
 import { LensStateView } from '../components/LensStateView.tsx';
 import { MediaMapScreen } from './MediaMapScreen.tsx';
+import { GAP, PageHead, PartHead, kit } from '../components/worldKit.tsx';
 
 export interface HiddenGemsMediaScreenProps {
   mode: PresentationMode;
@@ -58,10 +59,15 @@ export function HiddenGemsMediaScreen({ mode, city = null, center = null, onOpen
   const gemIds = useMemo(() => new Set((lens?.gems ?? []).map((g) => g.gemId)), [lens]);
   const open = useCallback((g: HiddenGemLensItem) => onOpenGem?.(g.gemId), [onOpenGem]);
 
+  const headline = <PageHead title="Hidden gems" label={city ? `${city} · Hidden Gems` : 'Hidden Gems'} max={84}
+    line={state.status === 'ready' && lens && readState !== 'list_unreadable' ? 'Protected discovery, shown by current condition, never by popularity.' : undefined} />;
+
   if (state.status !== 'ready' || !lens || readState === 'list_unreadable') {
     const unreadable = state.status === 'error' || (state.status === 'ready' && readState === 'list_unreadable');
     return (
-      <LensStateView
+      <ScrollView contentContainerStyle={kit.page} showsVerticalScrollIndicator={false}>
+      {headline}
+      <LensStateView inline
         status={unreadable ? 'error' : state.status === 'idle' ? 'loading' : state.status}
         title={unreadable ? 'Hidden gems could not be read' : 'No hidden gems here yet'}
         message={
@@ -71,6 +77,7 @@ export function HiddenGemsMediaScreen({ mode, city = null, center = null, onOpen
         }
         onRetry={reload}
       />
+      </ScrollView>
     );
   }
 
@@ -85,7 +92,7 @@ export function HiddenGemsMediaScreen({ mode, city = null, center = null, onOpen
         reloadKey={lens.generatedAt ?? ''}
         title="Hidden Gems"
         emptyTitle="No hidden gems on the map yet"
-        emptyMessage="Gems appear as contoured areas once the map can place them — never as an exact point."
+        emptyMessage="Gems appear as contoured areas once the map can place them, never as an exact point."
         onOpenGem={onOpenGem}
       />
     );
@@ -94,29 +101,23 @@ export function HiddenGemsMediaScreen({ mode, city = null, center = null, onOpen
   const partial =
     readState === 'state_partial' ? (
       <Text style={styles.partial} testID="gem-lens-partial">
-        Some gem conditions could not be read just now — states shown may be incomplete.
+        Some gem conditions could not be read just now. States shown may be incomplete.
       </Text>
     ) : null;
 
+  const notes = cachedLabel || partial ? (
+    <View style={styles.notes}>
+      {cachedLabel ? <Text style={styles.partial} testID="gem-lens-cached">{cachedLabel}</Text> : null}
+      {partial}
+    </View>
+  ) : null;
+
   if (mode === 'visual') {
-    const left: HiddenGemLensItem[] = [];
-    const right: HiddenGemLensItem[] = [];
-    lens.gems.forEach((g, i) => (i % 2 === 0 ? left : right).push(g));
     return (
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} testID="gem-lens-visual">
-        {partial}
-        <View style={styles.columns}>
-          <View style={styles.column}>
-            {left.map((g) => (
-              <HiddenGemCard key={g.gemId} gem={g} variant="tile" onOpen={open} />
-            ))}
-          </View>
-          <View style={styles.column}>
-            {right.map((g) => (
-              <HiddenGemCard key={g.gemId} gem={g} variant="tile" onOpen={open} />
-            ))}
-          </View>
-        </View>
+      <ScrollView contentContainerStyle={kit.page} showsVerticalScrollIndicator={false} testID="gem-lens-visual">
+        {headline}
+        {notes}
+        <Arches gems={lens.gems} onOpen={open} />
       </ScrollView>
     );
   }
@@ -124,37 +125,39 @@ export function HiddenGemsMediaScreen({ mode, city = null, center = null, onOpen
   // OVERVIEW (the lens default).
   const sections = sectionGemLens(lens.gems);
   return (
-    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} testID="gem-lens-overview">
-      <Text style={styles.intro}>Protected discovery — shown by current condition, never by popularity.</Text>{cachedLabel ? <Text style={styles.partial} testID="gem-lens-cached">{cachedLabel}</Text> : null}
-      {partial}
+    <ScrollView contentContainerStyle={kit.page} showsVerticalScrollIndicator={false} testID="gem-lens-overview">
+      {headline}
+      {notes}
       {sections.map((section) => (
-        <View key={section.key} style={styles.section} testID={`gem-section-${section.key}`}>
-          <Text style={styles.heading}>{section.label}</Text>
-          <View style={styles.sectionBody}>
-            {section.gems.map((g) => (
-              <HiddenGemCard key={g.gemId} gem={g} onOpen={open} />
-            ))}
-          </View>
+        <View key={section.key} testID={`gem-section-${section.key}`}>
+          <PartHead title={section.label} />
+          <Arches gems={section.gems} onOpen={open} />
         </View>
       ))}
     </ScrollView>
   );
 }
 
+/** Two arches beside each other. An odd one stands first and alone, as wide as both. */
+function Arches({ gems, onOpen }: { gems: readonly HiddenGemLensItem[]; onOpen: (gem: HiddenGemLensItem) => void }) {
+  const { fontScale } = useWindowDimensions(), single = fontScale > 1.35, odd = single ? gems.length : gems.length % 2;
+  const pairs: HiddenGemLensItem[][] = [];
+  for (let i = odd; i < gems.length; i += 2) pairs.push(gems.slice(i, i + 2));
+  return (
+    <View style={styles.arches}>
+      {gems.slice(0, odd).map((g) => <HiddenGemCard key={g.gemId} gem={g} onOpen={onOpen} />)}
+      {pairs.map((pair) => (
+        <View key={pair[0].gemId} style={styles.pair}>
+          {pair.map((g) => <HiddenGemCard key={g.gemId} gem={g} variant="tile" onOpen={onOpen} />)}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  content: { paddingVertical: space.lg, gap: space.lg, paddingBottom: space.xxxl },
-  intro: { color: color.onInkMute, fontSize: 13, lineHeight: 18, paddingHorizontal: space.lg },
-  partial: { color: color.warn, fontSize: 12, lineHeight: 17, paddingHorizontal: space.lg },
-  section: { gap: space.sm },
-  sectionBody: { gap: space.sm },
-  heading: {
-    color: color.onInkMute,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
-    paddingHorizontal: space.lg,
-  },
-  columns: { flexDirection: 'row', gap: space.sm, paddingHorizontal: space.lg },
-  column: { flex: 1, gap: space.sm },
+  notes: { ...kit.inset, gap: 4, marginTop: -26 },
+  partial: { color: color.warn, fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.2 },
+  arches: { ...kit.inset, gap: GAP + 4 },
+  pair: { flexDirection: 'row', alignItems: 'stretch', gap: GAP + 4 },
 });

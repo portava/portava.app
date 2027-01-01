@@ -131,6 +131,15 @@ describe('PassportShareScreen', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it('does not pass on a passport that the server has refused meanwhile', async () => {
+    mockAuthed = true;
+    mockSheetProps.current = null;
+    mockUsePassport.mockReturnValue({ profile: OWNER, stamps: [], loading: false, error: 'This account is closed.', reload: jest.fn(), ...READ });
+    await render(<PassportShareScreen />);
+    expect(mockSheetProps.current).toBeNull();
+    expect(screen.getByText('Your passport could not be loaded, so it cannot be shared right now.')).toBeTruthy();
+  });
+
   it.each([
     ['while the passport loads', { profile: null, stamps: [], loading: true }],
     ['when it could not be read', { profile: null, stamps: [], loading: false, reload: () => {} }],
@@ -171,10 +180,10 @@ describe('PassportShareCard', () => {
 
   it('leaves the stamps out while their number is unknown', async () => {
     const view = await render(card(null));
-    expect(screen.getByText('TRIPS')).toBeTruthy();
-    expect(screen.queryByText('STAMPS')).toBeNull();
+    expect(screen.getByText('Trips')).toBeTruthy();
+    expect(screen.queryByText('Stamps')).toBeNull();
     await view.rerender(card(0));
-    expect(screen.getByText('STAMPS')).toBeTruthy();
+    expect(screen.getByText('Stamps')).toBeTruthy();
     expect(screen.getByText('0')).toBeTruthy();
   });
 });

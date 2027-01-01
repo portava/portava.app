@@ -11,7 +11,7 @@
  * candidate read is an error with Retry, never "no friends to invite".
  */
 import React, { useCallback, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, ActivityIndicator, TextInput } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { UserPlus, Check } from 'lucide-react-native';
 import { inviteToMeetup, type MeetupDetail } from '../../services/meetups.ts';
 import {
@@ -19,7 +19,9 @@ import {
 } from '../../services/friends.ts';
 import { canInviteMore, inviteCandidateSource, summarizeInviteResult } from '../../lib/meetupInvites.ts';
 import { Avatar } from '../ui.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
+import { brand, corner } from '../../theme/brand.ts'; import { avatar } from '../../theme/tokens.ts';
+import { FAULT, PAGE_EDGE, PillButton } from '../events/EventKit.tsx'; import { FieldInput } from '../ui/formKit.tsx'; import { ShimmerBox } from '../ui/ShimmerBox.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
 interface Props {
   meetup: Pick<MeetupDetail, 'id' | 'isCreator' | 'canManage' | 'status' | 'tripId' | 'circleOwnerId' | 'creatorId'>;
@@ -95,70 +97,78 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
     : [];
   const emptyCopy = source === 'trip' ? 'Nobody else is on this trip yet.'
     : source === 'circle' ? 'Nobody else is in this circle yet.'
-    : 'No friends yet — connect with travelers first.';
+    : 'No friends yet. Connect with travelers first.';
 
   return (
-    <View style={s.card} testID="meetup-invite-more">
-      <Pressable style={s.head} onPress={toggleOpen} accessibilityRole="button" accessibilityLabel="Invite more people" accessibilityState={{ expanded: open }}>
-        <UserPlus size={16} color={color.signal} />
+    <View style={s.section} testID="meetup-invite-more">
+      <Pressable style={({ pressed }) => [s.head, pressed && s.pressed]} onPress={toggleOpen} accessibilityRole="button" accessibilityLabel="Invite more people" accessibilityState={{ expanded: open }} {...webState({ expanded: open })}>
+        <UserPlus size={26} color={brand.ink} strokeWidth={2.2} />
         <Text style={s.title}>Invite more people</Text>
         <Text style={s.toggle}>{open ? 'Close' : 'Open'}</Text>
       </Pressable>
-      {result ? <Text style={s.result} testID="meetup-invite-result">{result}</Text> : null}
+      {result ? (
+        <View style={s.result}>
+          <Check size={20} color={brand.ink} strokeWidth={2.6} />
+          <Text style={s.resultText} testID="meetup-invite-result">{result}</Text>
+        </View>
+      ) : null}
       {open && (
         candidates.status === 'loading' || candidates.status === 'idle' ? (
-          <ActivityIndicator color={color.signal} style={{ marginVertical: space.md }} testID="meetup-invite-loading" />
+          <View style={s.waiting} testID="meetup-invite-loading">
+            {[0, 1, 2].map((at) => (
+              <View key={at} style={s.row}>
+                <ShimmerBox width={avatar.s48} height={avatar.s48} borderRadius={24} />
+                <ShimmerBox width="52%" height={18} borderRadius={8} />
+              </View>
+            ))}
+          </View>
         ) : candidates.status === 'error' ? (
-          <View style={s.center} testID="meetup-invite-error">
-            <Text style={s.muted}>{candidates.message}</Text>
-            <Pressable style={s.retryBtn} onPress={loadCandidates} accessibilityRole="button" accessibilityLabel="Retry">
-              <Text style={s.retryText}>Retry</Text>
-            </Pressable>
+          <View style={s.state} testID="meetup-invite-error">
+            <Text accessibilityRole="alert" style={s.quiet}>{candidates.message}</Text>
+            <PillButton small tone="ink" label="Retry" accessibilityLabel="Retry" onPress={loadCandidates} />
           </View>
         ) : candidates.users.length === 0 ? (
-          <Text style={s.muted} testID="meetup-invite-empty">{emptyCopy}</Text>
+          <Text style={s.quiet} testID="meetup-invite-empty">{emptyCopy}</Text>
         ) : (
-          <View style={{ gap: space.xs }}>
-            <TextInput
-              style={s.search}
+          <View>
+            <FieldInput
               placeholder="Search by name or @handle"
-              placeholderTextColor={color.mute}
               value={query}
               onChangeText={setQuery}
               accessibilityLabel="Search people to invite"
             />
-            {users.map((u) => {
-              const on = selected.has(u.id);
-              return (
-                <Pressable
-                  key={u.id}
-                  style={s.row}
-                  onPress={() => toggle(u.id)}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: on }}
-                  accessibilityLabel={u.name || `@${u.handle}`} accessibilityValue={spokenValue(u.name && u.handle && `@${u.handle}`)}
-                >
-                  <Avatar uri={u.avatarUrl ?? ''} user={u} size={32} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={s.name} numberOfLines={1}>{u.name || `@${u.handle}`}</Text>
-                    {u.name && u.handle ? <Text style={s.handle}>@{u.handle}</Text> : null}
-                  </View>
-                  <View style={[s.check, on && s.checkOn]}>{on ? <Check size={12} color={color.onInk} /> : null}</View>
-                </Pressable>
-              );
-            })}
-            {error ? <Text style={s.error} testID="meetup-invite-send-error">{error}</Text> : null}
-            <Pressable
-              style={[s.sendBtn, (selected.size === 0 || sending) && { opacity: 0.5 }]}
+            <View style={s.list}>
+              {users.map((u) => {
+                const on = selected.has(u.id);
+                return (
+                  <Pressable
+                    key={u.id}
+                    style={({ pressed }) => [s.row, pressed && s.pressed]}
+                    onPress={() => toggle(u.id)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: on }} {...webState({ checked: on }, 'checkbox')}
+                    accessibilityLabel={u.name || `@${u.handle}`} accessibilityValue={spokenValue(u.name && u.handle && `@${u.handle}`)}
+                  >
+                    <Avatar uri={u.avatarUrl ?? ''} user={u} size={avatar.s48} />
+                    <View style={s.words}>
+                      <Text style={s.name} numberOfLines={1}>{u.name || `@${u.handle}`}</Text>
+                      {u.name && u.handle ? <Text style={s.handle} numberOfLines={1}>@{u.handle}</Text> : null}
+                    </View>
+                    <View style={[s.check, on && s.checkOn]}>{on ? <Check size={18} color={brand.ink} strokeWidth={3} /> : null}</View>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {error ? <Text accessibilityRole="alert" style={s.error} testID="meetup-invite-send-error">{error}</Text> : null}
+            <PillButton
+              label={selected.size > 0 ? `Invite ${selected.size}` : 'Choose people to invite'}
+              tone="ink"
+              busy={sending}
               onPress={send}
               disabled={selected.size === 0 || sending}
-              accessibilityRole="button"
               accessibilityLabel="Send invites" accessibilityValue={{ text: selected.size > 0 ? `${selected.size} selected` : 'Choose people to invite' }} accessibilityState={{ busy: sending, disabled: selected.size === 0 || sending }}
               testID="meetup-invite-send"
-            >
-              {sending ? <ActivityIndicator size="small" color={color.onInk} />
-                : <Text style={s.sendText}>{selected.size > 0 ? `Invite ${selected.size}` : 'Choose people to invite'}</Text>}
-            </Pressable>
+            />
           </View>
         )
       )}
@@ -167,22 +177,22 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
 }
 
 const s = StyleSheet.create({
-  card:     { backgroundColor: color.paperRaised, borderRadius: radius.lg, padding: space.lg, gap: space.sm, borderWidth: 1, borderColor: color.haze },
-  head:     { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title:    { ...t.body, color: color.ink, fontWeight: '700', flex: 1 },
-  toggle:   { ...t.small, color: color.mute, fontWeight: '600' },
-  result:   { ...t.small, color: color.success, fontWeight: '600' },
-  center:   { alignItems: 'center', gap: space.sm, paddingVertical: space.sm },
-  muted:    { ...t.small, color: color.mute, textAlign: 'center' },
-  retryBtn: { paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: color.signal, borderRadius: radius.pill },
-  retryText:{ ...t.small, color: color.onInk, fontWeight: '700' },
-  search:   { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: space.sm, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
-  row:      { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 6 },
-  name:     { ...t.body, color: color.ink, fontWeight: '600' },
-  handle:   { ...t.small, color: color.mute },
-  check:    { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: color.haze, alignItems: 'center', justifyContent: 'center' },
-  checkOn:  { backgroundColor: color.signal, borderColor: color.signal },
-  error:    { ...t.small, color: '#DC2626' },
-  sendBtn:  { backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.sm, alignItems: 'center', marginTop: space.xs },
-  sendText: { ...t.body, color: color.onInk, fontWeight: '700' },
+  section: { paddingHorizontal: PAGE_EDGE, marginTop: 32, gap: 14 },
+  pressed: { transform: [{ scale: 0.985 }], opacity: 0.88 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 72, borderRadius: corner.tile, backgroundColor: brand.soft, paddingHorizontal: 20, paddingVertical: 16 },
+  title: { flex: 1, fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.5, color: brand.ink },
+  toggle: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: brand.ink, textDecorationLine: 'underline' },
+  result: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+  resultText: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  waiting: { gap: 0 },
+  state: { gap: 12, paddingVertical: 6 },
+  quiet: { fontSize: 16, lineHeight: 22, letterSpacing: -0.2, color: brand.secondary },
+  list: { paddingVertical: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 68, paddingVertical: 9 },
+  words: { flex: 1 },
+  name: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  handle: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: brand.secondary },
+  check: { width: avatar.s30, height: avatar.s30, borderRadius: avatar.s30 / 2, borderWidth: 2, borderColor: '#8A8A92', alignItems: 'center', justifyContent: 'center' },
+  checkOn: { backgroundColor: brand.orange, borderColor: brand.orange },
+  error: { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.2, color: FAULT, marginBottom: 12 },
 });

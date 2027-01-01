@@ -47,12 +47,12 @@ export function showMeetupDay(value: string | null | undefined): string {
   return meetupWallUtc(value)?.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) ?? '';
 }
 
-/** "07:30 PM", or '' when there is no day. */
-export function showMeetupTime(value: string | null | undefined, hour: '2-digit' | 'numeric' = '2-digit'): string {
+/** "7:30 PM", or '' when there is no day. */
+export function showMeetupTime(value: string | null | undefined, hour: '2-digit' | 'numeric' = 'numeric'): string {
   return meetupWallUtc(value)?.toLocaleTimeString([], { hour, minute: '2-digit', timeZone: 'UTC' }) ?? '';
 }
 
-/** "Sat, May 10 · 07:30 PM", or '' when there is no day. */
+/** "Sat, May 10 · 7:30 PM", or '' when there is no day. */
 export function showMeetupDayTime(value: string | null | undefined): string {
   const day = showMeetupDay(value);
   return day && `${day} · ${showMeetupTime(value)}`;
@@ -65,7 +65,7 @@ export function zoneWords(zone: string): string {
 }
 
 /** An hour without a day, as a time option carries it ("19:30", "19:30:00"). */
-export function showClock(clock: string, hour: '2-digit' | 'numeric' = '2-digit'): string {
+export function showClock(clock: string, hour: '2-digit' | 'numeric' = 'numeric'): string {
   const [h, m] = clock.split(':').map(Number);
   return new Date(Date.UTC(2000, 0, 1, h || 0, m || 0)).toLocaleTimeString([], { hour, minute: '2-digit', timeZone: 'UTC' });
 }

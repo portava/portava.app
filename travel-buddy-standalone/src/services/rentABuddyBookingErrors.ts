@@ -47,7 +47,7 @@ const BOOKING_UNAVAILABLE_COPY: Record<string, string> = {
   waitlist_only:
     "Rent a Buddy isn't open for bookings in this city yet. Join the waitlist and we'll let you know the moment it is.",
   globally_paused:
-    'Rent a Buddy bookings are paused at the moment. Nothing is wrong with your request — please check back soon.',
+    'Rent a Buddy bookings are paused at the moment. Nothing is wrong with your request. Please check back soon.',
   city_not_launched:
     "Rent a Buddy hasn't launched in this city yet. Join the waitlist to hear when it does.",
 };
@@ -79,7 +79,7 @@ const BOOKING_ACTIONABLE_COPY: Record<string, string> = {
   report_not_stored: 'Your session is over, but your report has not reached our safety team yet. Please send it again. If you are in danger, call emergency services.', handoff_review_required: 'Open the booking to review the remaining service and its price.',
   plan_consent_required: 'Open the service plan in this booking to review its dates and total.',
   verification_required:
-    "Your ID isn't verified yet, and Rent a Buddy needs it before a booking can go through — it's how we can tell you who you're meeting. Verify once and you can come straight back here.",
+    "Your ID isn't verified yet, and Rent a Buddy needs it before a booking can go through. It's how we can tell you who you're meeting. Verify once and you can come straight back here.",
   age_verification_required: "This location checks your age before a booking can go through, and we couldn't find a date of birth on your profile. Add it and you can come straight back here.", }; // census-trust §31 (TV-5b), 403 `age_verification_required`: see the note at the foot of this file. On the closing line so cited lines keep their numbers.
 
 /** A refusal the user can clear, and the screen that clears it. */
@@ -275,7 +275,7 @@ const LAYOVER_BOOKING_COPY: Record<string,string> = {
  layover_specialist_disabled:'Layover specialist bookings are not open here yet.',
  layover_specialist_unavailable:'This specialist cannot offer layover services right now. An eligible account and verified payout setup are required.',
  layover_specialist_checks_unavailable:'We could not check specialist eligibility. Please try again.',
- layover_booking_crosses_deadline:'This booking falls outside your certified layover window. Choose an earlier or shorter visit, or return to your layover to refresh it.',
+ layover_booking_crosses_deadline:'This booking falls outside the confirmed time of your layover. Choose an earlier or shorter visit, or return to your layover to refresh it.',
  layover_safety_gate_not_passed:'Your current layover does not allow this visit. Return to your layover to check the safety advice.',
  layover_booking_time_invalid:'Choose a valid date, start time and duration in the airport’s local time.',
  layover_buddy_availability_unconfirmed:'The specialist has not confirmed availability for that whole slot. Choose another time.',
@@ -285,7 +285,7 @@ const LAYOVER_BOOKING_COPY: Record<string,string> = {
  layover_session_required:'Return to your active layover and choose a specialist there.',
  layover_not_exploring:'This layover is no longer exploring. A new specialist booking cannot be made.',
  layover_booking_unavailable:'We could not check your layover booking. Please retry from your layover.',
- layover_change_not_applied:'The booking changed or no longer fits the certified window. Your change was not applied.',
+ layover_change_not_applied:'The booking changed or no longer fits the confirmed time of your layover. Your change was not applied.',
 };
 
 /** Refusals of a suggested change or of the answer to one. Elsewhere the same codes are about something else, and the caller has its own words. */

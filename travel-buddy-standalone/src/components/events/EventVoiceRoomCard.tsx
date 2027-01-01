@@ -11,8 +11,9 @@
 import React from 'react';
 import { useVoiceRoomPresence } from '../../hooks/useVoiceRoomPresence.ts';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
-import { Radio } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
+import { ChevronRight, Radio } from 'lucide-react-native';
+import { brand, corner } from '../../theme/brand.ts';
+import { avatar } from '../../theme/tokens.ts';
 import { useCallActions, useCallState } from '../../context/CallContext.tsx';
 
 
@@ -32,7 +33,7 @@ export function EventVoiceRoomCard({ eventId, viewerId }: { eventId: string; vie
 
   if (!isLive && justEnded) {
     return (
-      <View style={s.card}>
+      <View style={[s.card, s.cardStill]}>
         <Text style={s.ended}>The voice room has ended.</Text>
       </View>
     );
@@ -52,43 +53,43 @@ export function EventVoiceRoomCard({ eventId, viewerId }: { eventId: string; vie
       : actions.startEventRoom({ eventId }));
   };
 
+  /** Somebody speaks: ink. An empty room that the host may open: pale. */
+  const on = isLive || inThisRoom, ink = on ? brand.paper : brand.ink;
   return (
-    <View style={s.card}>
+    <View style={[s.card, !on && s.cardStill]}>
       <Pressable
-        style={[s.btn, isLive && !inThisRoom && s.btnLive]}
+        style={({ pressed }) => [s.btn, pressed && s.pressed]}
         onPress={() => { void onPress(); }}
         disabled={busy || (!!callState.session && !inThisRoom)}
         accessibilityState={{ busy, disabled: busy || (!!callState.session && !inThisRoom) }}
         accessibilityRole="button"
         accessibilityLabel={label}
       >
-        {busy ? (
-          <ActivityIndicator size="small" color="#fff" />
-        ) : (
-          <Radio size={17} color="#fff" />
-        )}
-        <Text style={s.btnText}>{label}</Text>
+        <View style={s.mark}>
+          {busy ? (
+            <ActivityIndicator size="small" color={brand.ink} />
+          ) : (
+            <Radio size={24} color={brand.ink} strokeWidth={2.3} />
+          )}
+        </View>
+        <Text style={[s.btnText, { color: ink }]}>{label}</Text>
+        <ChevronRight size={22} color={ink} strokeWidth={2.3} />
       </Pressable>
-      {failed && !inThisRoom ? <Text accessibilityRole="alert" style={s.hint}>Could not connect. Please try again.</Text> : null}
+      {failed && !inThisRoom ? <Text accessibilityRole="alert" style={[s.hint, { color: ink }]}>Could not connect. Please try again.</Text> : null}
       {isLive && !inThisRoom ? (
-        <Text style={s.hint}>Join to listen — raise your hand to speak.</Text>
+        <Text style={s.hint}>Join to listen. Raise your hand to speak.</Text>
       ) : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  card: {
-    backgroundColor: color.paperRaised, borderRadius: radius.lg,
-    padding: space.md, marginBottom: space.md, ...shadow.card,
-  },
-  btn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 8, backgroundColor: color.deep, borderRadius: radius.md,
-    paddingVertical: 12,
-  },
-  btnLive: { backgroundColor: color.success },
-  btnText: { ...t.bodyStrong, color: '#fff' },
-  hint: { ...t.small, color: color.mute, textAlign: 'center', marginTop: space.xs },
-  ended: { ...t.small, color: color.mute, textAlign: 'center' },
+  card: { borderRadius: corner.ticket, padding: 16, marginHorizontal: 16, marginTop: 16, gap: 10, backgroundColor: brand.ink },
+  cardStill: { backgroundColor: brand.soft },
+  btn: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 48 },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  mark: { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.orange },
+  btnText: { flex: 1, fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.4 },
+  hint: { fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: brand.onInk, paddingLeft: 62 },
+  ended: { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.ink, paddingHorizontal: 6, paddingVertical: 4 },
 });

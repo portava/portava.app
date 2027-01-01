@@ -6,27 +6,34 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, Pressable, ActivityIndicator,
+  View, Text, Pressable,
   StyleSheet, TextInput, Platform,
-  AppState, type AppStateStatus, Linking, Animated, Switch,
+  AppState, type AppStateStatus, Linking, Animated, useWindowDimensions,
 } from 'react-native'; import { Modal } from '../../src/components/ui/Modal.tsx'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
-import { Avatar } from '../../src/components/ui/Avatar';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, MapPin, CalendarClock, Check, ThumbsUp, ThumbsDown,
-  Minus, Plus, Trophy, Pencil, X, CheckCircle2, CalendarDays,
+  ArrowLeft, Check, CalendarX2, Plus, Pencil, ShieldCheck, X, CalendarDays,
 } from 'lucide-react-native';
 import {
   getMeetup, rsvpMeetup, voteTimeOption, confirmTime,
   cancelMeetup, updateMeetup,
-  type MeetupDetail, type TimeOptionVotes, type VoteValue, type RsvpStatus, type TimeBlock,
+  type MeetupDetail, type VoteValue, type TimeBlock,
 } from '../../src/services/meetups';
 import { DatePickerField } from '../../src/components/DateTimePickerField'; import { MeetupInviteMoreCard } from '../../src/components/meetups/MeetupInviteMoreCard.tsx'; import { canCancelMeetup, canManageMeetup } from '../../src/lib/meetupInvites.ts';
 import { useSession } from '../../src/context/SessionContext';
 import { usePlanPicker } from '../../src/components/PlanPickerController';
 import { RichText } from '../../src/components/RichText';
-import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens';
+import { brand, corner, sizeThatFits, voice } from '../../src/theme/brand.ts'; import { dot } from '../../src/theme/tokens.ts';
+import { FieldGroup, FieldName, FieldNote, Choice, Choices } from '../../src/components/events/FormKit.tsx';
+import { EventNotice, EventWaiting, PlainPanel, WayRow, noticeText } from '../../src/components/events/EventPageParts.tsx';
+import { FAULT, PAGE_EDGE, PillButton, RoundButton, Section } from '../../src/components/events/EventKit.tsx';
+import { AnswerButton, MeetupTicket } from '../../src/components/meetups/MeetupTicket.tsx';
+import { TimePanel } from '../../src/components/meetups/MeetupVotes.tsx';
+import { SettingsSwitch } from '../../src/components/settings/SettingsUI.tsx';
+import { FieldInput } from '../../src/components/ui/formKit.tsx';
+import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx'; import { PageClock } from '../../src/components/ui/DarkPage.tsx'; import { useHeroClock } from '../../src/components/trips/PageHero.tsx';
+import { TiltHeading } from '../../src/components/ui/TiltHeading.tsx';
 import { addMeetupToCalendar, phoneZone, readMeetupZone } from '../../src/services/calendar';
 import { ageRefusalPresentation } from '../../src/lib/ageRefusal';
 import { showAlert } from '../../src/lib/showAlert.ts'; import { answerWithin } from '../../src/lib/answerWithin.ts'; const CALENDAR_READ_MS = 5_000; // somebody waits for the entry: a request can hang for minutes
@@ -40,6 +47,8 @@ import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { error
 
 const TODAY_START = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })();
 
+const VOTE_VALUES: VoteValue[] = ['yes', 'maybe', 'no'];
+
 const BLOCK_OPTIONS: { key: TimeBlock; label: string }[] = [
   { key: 'morning',   label: 'Morning' },
   { key: 'afternoon', label: 'Afternoon' },
@@ -48,8 +57,8 @@ const BLOCK_OPTIONS: { key: TimeBlock; label: string }[] = [
 ];
 
 const BLOCK_LABELS: Record<string, string> = {
-  morning: 'Morning (8–12)', afternoon: 'Afternoon (12–17)',
-  evening: 'Evening (17–22)', late: 'Late night (22+)',
+  morning: 'Morning (8 to 12)', afternoon: 'Afternoon (12 to 17)',
+  evening: 'Evening (17 to 22)', late: 'Late night (22+)',
 };
 
 function timeOptionPill(opt: import('../../src/services/meetups').MeetupTimeOption): string {
@@ -76,116 +85,54 @@ function describePart(m: MeetupDetail, part: MeetupEditPart): string {
 const calendarKey = (m: MeetupDetail) =>
   [m.id, m.tripId, m.status, meetupWallTime(m.startsAt), meetupWallTime(m.endsAt)].join('|');
 
-const STATUS_COLORS: Record<string, { bg: string; fg: string }> = {
-  active:    { bg: '#E0F2FE', fg: '#0369A1' },
-  confirmed: { bg: '#DCFCE7', fg: '#16A34A' },
-  draft:     { bg: color.haze, fg: color.mute },
-  cancelled: { bg: '#FEE2E2', fg: '#DC2626' },
+/** The state in a word, on the ticket. */
+const STATES: Record<string, { label: string; bg: string; fg: string }> = {
+  active:    { label: 'Active', bg: brand.inkLine, fg: brand.paper },
+  confirmed: { label: 'Time Confirmed', bg: brand.orange, fg: brand.ink },
+  draft:     { label: 'Draft', bg: brand.inkLine, fg: brand.paper },
+  cancelled: { label: 'Cancelled', bg: '#FBE9E7', fg: FAULT },
 };
 
-const RSVP_OPTIONS: { key: 'going' | 'maybe' | 'declined'; label: string; emoji: string }[] = [
-  { key: 'going',    label: 'Going',    emoji: '✅' },
-  { key: 'maybe',   label: 'Maybe',    emoji: '🤔' },
-  { key: 'declined', label: "Can't go", emoji: '❌' },
+const RSVP_OPTIONS: { key: 'going' | 'maybe' | 'declined'; label: string }[] = [
+  { key: 'going',    label: 'Going' },
+  { key: 'maybe',   label: 'Maybe' },
+  { key: 'declined', label: "Can't go" },
 ];
 
-function ConfirmedTimeBanner({ meetup }: { meetup: MeetupDetail }) {
-  if (meetup.status !== 'confirmed') return null;
-
-  const dateTime = meetup.startsAt
-    ? showMeetupDayTime(meetup.startsAt)
-    : meetup.approximateDate
-      ? `${showMeetupDay(meetup.approximateDate)}${meetup.timeBlock ? ` · ${BLOCK_LABELS[meetup.timeBlock] ?? meetup.timeBlock}` : ''}`
-      : null;
-
+/** How many said what: the numbers large, over a line that shows their share. */
+function Responses({ counts }: { counts: MeetupDetail['counts'] }) {
+  const answers = [
+    { label: 'Going', count: counts.going, color: brand.orange },
+    { label: 'Maybe', count: counts.maybe, color: '#8F8F98' },
+    { label: "Can't go", count: counts.declined, color: brand.ink },
+    { label: 'Pending', count: counts.pending, color: '#D5D5DB' },
+  ];
   return (
-    <View style={cb.banner}>
-      <View style={cb.iconWrap}>
-        <CheckCircle2 size={22} color="#16A34A" />
+    <View style={s.responses}>
+      <View style={s.share} aria-hidden>
+        {answers.map((a) => a.count > 0 ? <View key={a.label} style={{ flex: a.count, backgroundColor: a.color }} /> : null)}
       </View>
-      <View style={cb.body}>
-        <Text style={cb.heading}>Time Confirmed</Text>
-        {dateTime ? (
-          <Text style={cb.detail}>{dateTime}</Text>
-        ) : null}
-        {meetup.locationName ? (
-          <View style={cb.locRow}>
-            <MapPin size={12} color="#15803D" />
-            <Text style={cb.locText}>{meetup.locationName}</Text>
+      <View style={s.counts}>
+        {answers.map((a) => (
+          <View key={a.label} style={s.count} accessible accessibilityLabel={`${a.count ?? 0} ${a.label}`}>
+            <Text style={s.countNumber}>{a.count}</Text>
+            <View style={s.countName}>
+              <View style={[s.dot, { backgroundColor: a.color }]} />
+              <Text style={s.countLabel}>{a.label}</Text>
+            </View>
           </View>
-        ) : null}
+        ))}
       </View>
     </View>
   );
 }
-const cb = StyleSheet.create({
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    backgroundColor: '#DCFCE7',
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: '#86EFAC',
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-  },
-  iconWrap: {
-    marginTop: 1,
-  },
-  body: {
-    flex: 1,
-    gap: 3,
-  },
-  heading: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#14532D',
-    letterSpacing: 0.1,
-  },
-  detail: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#15803D',
-  },
-  locRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 1,
-  },
-  locText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#15803D',
-    flex: 1,
-  },
-});
-
-function VoteBar({ votes }: { votes: TimeOptionVotes }) {
-  const total = votes.yes + votes.maybe + votes.no;
-  if (total === 0) return <Text style={vb.none}>No votes yet</Text>;
-  return (
-    <View style={vb.row}>
-      <View style={vb.item}><ThumbsUp size={11} color="#16A34A" /><Text style={[vb.num, { color: '#16A34A' }]}>{votes.yes}</Text></View>
-      <View style={vb.item}><Minus size={11} color={color.mute} /><Text style={[vb.num, { color: color.mute }]}>{votes.maybe}</Text></View>
-      <View style={vb.item}><ThumbsDown size={11} color='#DC2626' /><Text style={[vb.num, { color: '#DC2626' }]}>{votes.no}</Text></View>
-    </View>
-  );
-}
-const vb = StyleSheet.create({
-  row: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  item: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  num: { ...t.small, fontWeight: '700', fontSize: 11 },
-  none: { ...t.small, color: color.mute, fontSize: 11 },
-});
 
 export default function MeetupScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(), { width, fontScale } = useWindowDimensions();
   const { isAuthed } = useSession();
   const { open: openPlanPicker, isAdded } = usePlanPicker();
-  const navBarScrollHandler = useNavBarScrollHandler();
+  const navBarScrollHandler = useNavBarScrollHandler(), { onScroll, onHeroLayout, past } = useHeroClock(navBarScrollHandler, insets.top);
 
   const [meetup, setMeetup] = useState<MeetupDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -292,7 +239,7 @@ export default function MeetupScreen() {
     const now = await getMeetup(id);
     if (!now.ok || !now.data) {
       setActioning(null);
-      showAlert('Error', errorCopy(now.message, 'Could not save changes'));
+      showAlert('There was a problem', errorCopy(now.message, 'Could not save changes'));
       return;
     }
     const current = now.data;
@@ -320,7 +267,7 @@ export default function MeetupScreen() {
       setMeetup((prev) => prev ? { ...prev, ...patch, ...res.data } : prev);
       setEditing(false);
     } else {
-      showAlert('Error', errorCopy(res.message, 'Could not save changes'));
+      showAlert('There was a problem', errorCopy(res.message, 'Could not save changes'));
     }
   }
 
@@ -406,7 +353,7 @@ export default function MeetupScreen() {
         };
       });
     } else {
-      showAlert('Error', errorCopy(res.message, 'Could not record vote'));
+      showAlert('There was a problem', errorCopy(res.message, 'Could not record vote'));
     }
     setActioning(null);
   }
@@ -424,7 +371,7 @@ export default function MeetupScreen() {
             await load();
             showAlert('Confirmed!', 'The meetup time has been set.');
           } else {
-            showAlert('Error', errorCopy(res.message, 'Could not confirm time'));
+            showAlert('There was a problem', errorCopy(res.message, 'Could not confirm time'));
           }
           setActioning(null);
         },
@@ -526,117 +473,88 @@ export default function MeetupScreen() {
           const res = await cancelMeetup(id);
           setActioning(null);
           if (res.ok) { returnToPreviousScreen('/'); }
-          else showAlert('Error', errorCopy(res.message, 'Could not cancel meetup'));
+          else showAlert('There was a problem', errorCopy(res.message, 'Could not cancel meetup'));
         },
       },
     ]);
   }
 
   if (loading || error || !meetup) {
+    const leave = () => returnToPreviousScreen('/');
     return (
-      <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/')} hitSlop={12}><ArrowLeft size={20} color={color.ink} /></Pressable>
-          <Text style={s.headerTitle}>Meetup</Text>
-        </View>
-        {loading ? (
-          <View style={s.center}>
-            <ActivityIndicator color={color.signal} />
-          </View>
-        ) : (
-          <View style={s.center}>
-            <Text style={s.errText}>{error ?? 'Meetup not found'}</Text>
-            <Pressable accessibilityRole="button" style={s.retryBtn} onPress={load}>
-              <Text style={s.retryText}>Retry</Text>
-            </Pressable>
-          </View>
+      <View style={s.page}>
+        {loading ? <EventWaiting onBack={leave} name="Meetup" back="Back" low /> : (
+          <EventNotice onBack={leave} name="Meetup" back="Back" icon={CalendarX2} lead="This did" accent="not load">
+            <Text accessibilityRole="alert" style={noticeText}>{error ?? 'Meetup not found'}</Text>
+            <PillButton label="Retry" tone="ink" onPress={load} style={s.retry} />
+          </EventNotice>
         )}
       </View>
     );
   }
 
-  const sc = STATUS_COLORS[meetup.status] ?? STATUS_COLORS.active;
   const isCancelled = meetup.status === 'cancelled';
+  const manages = canManageMeetup(meetup);
+  const { creator } = meetup;
+  const organizer = knownIdentityText(creator);
+  const kind = [
+    meetup.tripId && 'Trip meetup', meetup.circleOwnerId && 'Circle meetup', meetup.ageLimitEnabled && meetup.ageLimitLabel,
+  ].filter(Boolean).join(' · ') || null;
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel={editing ? 'Cancel editing' : 'Back'} onPress={() => { if (editing) { setEditing(false); } else { returnToPreviousScreen('/'); } }} hitSlop={12}>
-          {editing ? <X size={20} color={color.ink} /> : <ArrowLeft size={20} color={color.ink} />}
-        </Pressable>
-        <Text style={s.headerTitle} numberOfLines={1}>{editing ? 'Edit Meetup' : meetup.title}</Text>
-        {editing ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Save"
-            accessibilityState={{ busy: Boolean(actioning === 'edit') }}
-            style={[s.editSaveBtn, actioning === 'edit' && { opacity: 0.6 }]}
-            onPress={() => handleSaveEdit()}
-            disabled={actioning === 'edit'}
-          >
-            {actioning === 'edit'
-              ? <ActivityIndicator size="small" color={color.onInk} />
-              : <Text style={s.editSaveBtnText}>Save</Text>
-            }
-          </Pressable>
-        ) : canCancelMeetup(meetup) && !isCancelled ? (
-          <View style={{ flexDirection: 'row', gap: space.sm }}>
-            {canManageMeetup(meetup) && <Pressable accessibilityRole="button" style={s.editChip} onPress={() => startEdit()}>
-              <Pencil size={13} color={color.ink} />
-              <Text style={s.editChipText}>Edit</Text>
-            </Pressable>}
-            <Pressable accessibilityRole="button" accessibilityLabel="Cancel" accessibilityState={{ busy: actioning === 'cancel' }} style={s.cancelChip} onPress={handleCancel} disabled={actioning === 'cancel'}>
-              <Text style={s.cancelChipText}>Cancel</Text>
-            </Pressable>
+    <View style={s.page}>
+      {editing ? (
+        <>
+          <FrontStatusBar style="dark" />
+          <View style={[s.editBar, { paddingTop: insets.top + 10 }]}>
+            <RoundButton label="Cancel editing" icon={X} onPress={() => setEditing(false)} />
+            <PillButton small label="Save" accessibilityLabel="Save" busy={actioning === 'edit'} onPress={() => handleSaveEdit()} disabled={actioning === 'edit'} />
           </View>
-        ) : null}
-      </View>
+        </>
+      ) : null}
 
-      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} onScroll={onScroll} scrollEventThrottle={16}>
 
-        {/* Confirmed time banner — visible without scrolling on any phone */}
-        <ConfirmedTimeBanner meetup={meetup} />
-
-        {/* Status + title (edit mode or view mode). The form has no keyboard wrapper: this list makes the room, and
+        {/* The ticket, or the form in its place. The form has no keyboard wrapper: this list makes the room, and
             inside a list a wrapper adds its room again each time it has grown. */}
         {editing ? (
-          <View>
-            <View style={s.card}>
-              <Text style={s.editLabel}>Title</Text>
-              <TextInput
-                style={s.editInput}
+          <View style={[s.column, s.form]}>
+            <TiltHeading lead="Edit" accent="meetup" label="Edit Meetup" size={sizeThatFits('Edit meetup', Math.min(width, 720) - 2 * PAGE_EDGE, Math.max(1, fontScale), 46, 24)} inline accentColor={brand.strong} />
+            <FieldGroup>
+              <FieldName>Title</FieldName>
+              <FieldInput
                 value={editTitle}
                 onChangeText={setEditTitle}
                 placeholder="Meetup title" accessibilityLabel="Title"
-                placeholderTextColor={color.mute}
                 maxLength={200}
                 autoFocus={editFocusField === 'title'}
               />
-              <Text style={s.editLabel}>Location (optional)</Text>
-              <TextInput
+            </FieldGroup>
+            <FieldGroup>
+              <FieldName>Location (optional)</FieldName>
+              <FieldInput
                 ref={locationInputRef}
-                style={s.editInput}
                 value={editLocation}
                 onChangeText={setEditLocation}
                 placeholder="Where?" accessibilityLabel="Location (optional)"
-                placeholderTextColor={color.mute}
                 maxLength={300}
               />
-              <View style={s.editLabelRow}>
-                <Text style={s.editLabel}>Date (optional)</Text>
-                {editDate && (
-                  <Pressable accessibilityRole="button" onPress={() => { setEditDate(null); setEditExactTime(null); setEditTimeBlock(null); }}>
-                    <Text style={s.clearTimeText}>Clear</Text>
-                  </Pressable>
-                )}
-              </View>
+            </FieldGroup>
+            <FieldGroup>
+              <FieldName right={editDate ? (
+                <Pressable accessibilityRole="button" style={s.clear} hitSlop={8} onPress={() => { setEditDate(null); setEditExactTime(null); setEditTimeBlock(null); }}>
+                  <Text style={s.clearText}>Clear</Text>
+                </Pressable>
+              ) : null}>Date (optional)</FieldName>
               <DatePickerField
                 value={editDate} label="Date"
                 onChange={setEditDate}
                 minimumDate={TODAY_START}
                 placeholder="Pick a date"
               />
-              <Text style={s.editLabel}>Exact time (optional)</Text>
+            </FieldGroup>
+            <FieldGroup>
+              <FieldName>Exact time (optional)</FieldName>
               <DatePickerField
                 mode="time"
                 value={editExactTime} label="Exact time"
@@ -644,372 +562,227 @@ export default function MeetupScreen() {
                 onClear={() => setEditExactTime(null)}
                 placeholder="Pick a time"
               />
-              {editExactTime && !editDate ? <Text style={s.dateNeeded}>{DATE_NEEDED}</Text> : null}
-              <Text style={s.editLabel}>
+              {editExactTime && !editDate ? <FieldNote fault>{DATE_NEEDED}</FieldNote> : null}
+            </FieldGroup>
+            <FieldGroup>
+              <FieldName>
                 {editExactTime ? 'Time of day (overridden by exact time above)' : 'Time of day (optional)'}
-              </Text>
-              <View style={[s.blockRow, editExactTime ? { opacity: 0.35 } : null]}>
+              </FieldName>
+              <Choices style={editExactTime ? s.notUsed : null}>
                 {BLOCK_OPTIONS.map((opt) => {
                   const active = !editExactTime && editTimeBlock === opt.key;
                   return (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: Boolean(active) }}
-                      key={opt.key}
-                      style={[s.blockBtn, active && s.blockBtnActive]}
+                    <Choice
+                      key={opt.key} label={opt.label} chosen={active}
                       onPress={() => { if (!editExactTime) setEditTimeBlock(active ? null : opt.key); }}
-                    >
-                      <Text style={[s.blockBtnText, active && s.blockBtnTextActive]}>
-                        {opt.label}
-                      </Text>
-                    </Pressable>
+                    />
                   );
                 })}
-              </View>
-              <Text style={s.editLabel}>Description (optional)</Text>
-              <TextInput
-                style={[s.editInput, s.editInputMulti]}
+              </Choices>
+            </FieldGroup>
+            <FieldGroup>
+              <FieldName>Description (optional)</FieldName>
+              <FieldInput
                 value={editDesc}
                 onChangeText={setEditDesc}
                 placeholder="Add details…" accessibilityLabel="Description (optional)"
-                placeholderTextColor={color.mute}
                 maxLength={1000}
                 multiline
                 numberOfLines={3}
               />
-              <View style={s.ageLimitRow}>
-                <Text style={s.editLabel}>Age limit</Text>
-                <Switch
-                  accessibilityLabel="Age limit"
-                  value={editAgeLimitEnabled}
-                  onValueChange={setEditAgeLimitEnabled}
-                  trackColor={{ true: color.signal }}
-                />
-              </View>
+            </FieldGroup>
+            <FieldGroup>
+              <FieldName right={<SettingsSwitch accessibilityLabel="Age limit" value={editAgeLimitEnabled} onValueChange={setEditAgeLimitEnabled} />}>Age limit</FieldName>
               {editAgeLimitEnabled && (
-                <View style={s.ageRangeRow}>
-                  <View style={s.ageRangeField}>
-                    <Text style={s.ageRangeLabel}>Min age</Text>
-                    <TextInput
-                      style={s.ageRangeInput}
+                <View style={s.ages}>
+                  <FieldGroup half>
+                    <Text style={s.ageName}>Min age</Text>
+                    <FieldInput
                       value={editMinAge}
                       onChangeText={setEditMinAge}
                       keyboardType="number-pad"
                       placeholder="e.g. 18" accessibilityLabel="Min age"
-                      placeholderTextColor={color.mute}
                       maxLength={3}
                     />
-                  </View>
-                  <View style={s.ageRangeField}>
-                    <Text style={s.ageRangeLabel}>Max age (opt.)</Text>
-                    <TextInput
-                      style={s.ageRangeInput}
+                  </FieldGroup>
+                  <FieldGroup half>
+                    <Text style={s.ageName}>Max age (opt.)</Text>
+                    <FieldInput
                       value={editMaxAge}
                       onChangeText={setEditMaxAge}
                       keyboardType="number-pad"
                       placeholder="no limit" accessibilityLabel="Max age (optional)"
-                      placeholderTextColor={color.mute}
                       maxLength={3}
                     />
-                  </View>
+                  </FieldGroup>
                 </View>
               )}
-            </View>
+            </FieldGroup>
           </View>
         ) : (
-          <View style={s.card}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm, flexWrap: 'wrap' }}>
-              <View style={[s.statusPill, { backgroundColor: sc.bg }]}>
-                <Text style={[s.statusText, { color: sc.fg }]}>{meetup.status.toUpperCase()}</Text>
-              </View>
-              {meetup.tripId && <Text style={s.scopeTag}>🗺 Trip meetup</Text>}
-              {meetup.circleOwnerId && <Text style={s.scopeTag}>⭕ Circle meetup</Text>}
-              {meetup.ageLimitEnabled && meetup.ageLimitLabel && (
-                <View style={s.ageBadge}>
-                  <Text style={s.ageBadgeText}>🔞 {meetup.ageLimitLabel}</Text>
+          <View onLayout={onHeroLayout}><MeetupTicket
+            title={meetup.title}
+            state={STATES[meetup.status] ?? STATES.active}
+            kind={kind}
+            cancelled={isCancelled}
+            startsAt={meetup.startsAt}
+            approximateDate={meetup.approximateDate}
+            block={meetup.timeBlock ? BLOCK_LABELS[meetup.timeBlock] ?? meetup.timeBlock : null}
+            organizer={{
+              line: `Organised by ${organizer ?? 'someone'}`, name: organizer ?? null, avatarUrl: creator?.avatarUrl ?? null, unknown: !creator,
+              onPress: creator?.handle ? () => router.push(`/u/${creator.handle}` as any) : undefined,
+            }}
+            place={meetup.locationName}
+            noPlace={manages ? (meetup.status === 'confirmed' ? 'No location set' : null) : 'Location TBD'}
+            onAddPlace={manages ? () => startEdit('location') : undefined}
+            onAddDay={manages && !isCancelled ? () => startEdit() : undefined}
+            bar={
+              <>
+                <RoundButton label="Back" icon={ArrowLeft} on={isCancelled ? 'soft' : 'raised'} style={isCancelled ? s.onPale : null} onPress={() => returnToPreviousScreen('/')} />
+                {canCancelMeetup(meetup) && !isCancelled ? (
+                  <View style={s.tools}>
+                    {manages && <PillButton small tone="raised" icon={Pencil} label="Edit" onPress={() => startEdit()} />}
+                    <PillButton small tone="warn" label="Cancel" accessibilityLabel="Cancel" busy={actioning === 'cancel'} onPress={handleCancel} disabled={actioning === 'cancel'} />
+                  </View>
+                ) : null}
+              </>
+            }
+          >
+            {/* RSVP. A single unconfirmed time leaves 2 options only (Going / Can't go) */}
+            {!isCancelled && isAuthed ? (
+              <View style={s.rsvp}>
+                <Text accessibilityRole="header" style={s.rsvpTitle}>Your RSVP</Text>
+                <View style={s.answers}>
+                  {(meetup.timeOptions.length === 1 && !meetup.timeOptions[0].confirmed
+                    ? RSVP_OPTIONS.filter((o) => o.key !== 'maybe')
+                    : RSVP_OPTIONS
+                  ).map((opt) => (
+                    <AnswerButton
+                      key={opt.key}
+                      label={opt.label}
+                      chosen={meetup.myRsvp === opt.key}
+                      first={opt.key === 'going' && !RSVP_OPTIONS.some((o) => o.key === meetup.myRsvp)}
+                      busy={actioning === `rsvp_${opt.key}`}
+                      onPress={() => handleRsvp(opt.key)}
+                      disabled={!!actioning}
+                    />
+                  ))}
                 </View>
+              </View>
+            ) : null}
+          </MeetupTicket></View>
+        )}
+
+        <View style={[s.column, editing && s.below]}>
+          {/* What a confirmed meetup can be put into: a trip plan, and with a known hour a calendar */}
+          {meetup.status === 'confirmed' && (isAuthed || !!meetup.startsAt) ? (
+            <View style={s.actions}>
+              {isAuthed && (
+                <PillButton
+                  label={isAdded(meetup.id) ? 'In Plan' : 'Add to Trip Plan'}
+                  icon={isAdded(meetup.id) ? Check : Plus}
+                  tone={isAdded(meetup.id) ? 'soft' : 'orange'}
+                  onPress={isAdded(meetup.id) ? undefined : handleAddToTrip}
+                  disabled={isAdded(meetup.id)}
+                />
+              )}
+              {!!meetup.startsAt && (
+                Platform.OS === 'web' ? (
+                  <View style={s.noCalendar}>
+                    <CalendarDays size={20} color={brand.secondary} strokeWidth={2.2} />
+                    <Text style={s.noCalendarText}>Not available on web</Text>
+                  </View>
+                ) : (
+                  <PillButton
+                    label={calendarAdded ? 'Added' : 'Add to Calendar'} accessibilityLabel={calendarAdded ? 'Added' : 'Add to Calendar'}
+                    icon={calendarAdded ? Check : CalendarDays}
+                    tone={calendarAdded ? 'soft' : 'ink'}
+                    busy={calendarActioning}
+                    onPress={handleAddToCalendar}
+                    disabled={calendarAdded || calendarActioning}
+                  />
+                )
               )}
             </View>
-            <Text style={s.title}>{meetup.title}</Text>
-            {meetup.description ? (
+          ) : null}
+
+          {!editing && meetup.description ? (
+            <Section style={s.about}>
               <RichText
                 content={meetup.description}
                 tags={meetup.descriptionTags}
                 hashtagUsages={meetup.descriptionHashtags}
-                style={s.desc}
+                style={meetup.description.length > 200 ? s.aboutLong : s.aboutText}
               />
-            ) : null}
+            </Section>
+          ) : null}
 
-            {/* Creator row */}
-            {meetup.creator ? (
-              <Pressable accessibilityRole="button"
-                style={s.creatorRow}
-                onPress={() => { if (meetup.creator?.handle) router.push(`/u/${meetup.creator.handle}` as any); }}
-                disabled={!meetup.creator.handle}
-              >
-                <Avatar uri={meetup.creator.avatarUrl} name={knownIdentityText(meetup.creator)} size={20} />
-                <Text style={s.creatorName} numberOfLines={1}>
-                  Organised by {knownIdentityText(meetup.creator) ?? 'someone'}
-                </Text>
-              </Pressable>
-            ) : (
-              <Text style={s.creatorFallback}>Organised by someone</Text>
-            )}
+          {/* Age requirement info card */}
+          {meetup.ageLimitEnabled && (
+            <Section>
+              <PlainPanel icon={ShieldCheck} title="Age Requirement">
+                {`${meetup.ageLimitLabel
+                  ? `This meetup is restricted to ${meetup.ageLimitLabel.toLowerCase()}.`
+                  : 'This meetup has an age restriction.'} You must meet the requirement to RSVP.`}
+              </PlainPanel>
+            </Section>
+          )}
 
-            {meetup.locationName ? (
-              <View style={s.metaRow}>
-                <MapPin size={14} color={color.mute} />
-                <Text style={s.metaText}>{meetup.locationName}</Text>
-              </View>
-            ) : canManageMeetup(meetup) && meetup.status === 'confirmed' && !isCancelled ? (
-              <View style={s.noDateRow}>
-                <MapPin size={14} color={color.mute} />
-                <Text style={s.noDateText}>No location set</Text>
-                <Pressable accessibilityRole="button" style={s.noDateChip} onPress={() => startEdit('location')}>
-                  <Text style={s.noDateChipText}>Add one?</Text>
-                </Pressable>
-              </View>
-            ) : !canManageMeetup(meetup) ? (
-              <View style={s.metaRow}>
-                <MapPin size={14} color={color.mute} />
-                <Text style={s.locTbdText}>Location TBD</Text>
-              </View>
-            ) : null}
-
-            {(meetup.startsAt ?? meetup.approximateDate ?? meetup.timeBlock) ? (
-              <View style={s.metaRow}>
-                <CalendarClock size={14} color={color.mute} />
-                <Text style={s.metaText}>
-                  {meetup.startsAt
-                    ? showMeetupDayTime(meetup.startsAt)
-                    : meetup.approximateDate
-                    ? `${showMeetupDay(meetup.approximateDate)}${meetup.timeBlock ? ` · ${BLOCK_LABELS[meetup.timeBlock] ?? meetup.timeBlock}` : ''}`
-                    // Time-of-day was chosen but no calendar date — still show it
-                    // honestly instead of falling through to "No date set".
-                    : `${BLOCK_LABELS[meetup.timeBlock!] ?? meetup.timeBlock} · date TBD`
-                  }
-                </Text>
-              </View>
-            ) : canManageMeetup(meetup) && !isCancelled ? (
-              <View style={s.noDateRow}>
-                <CalendarClock size={14} color={color.mute} />
-                <Text style={s.noDateText}>No date set</Text>
-                <Pressable accessibilityRole="button" style={s.noDateChip} onPress={() => startEdit()}>
-                  <Text style={s.noDateChipText}>Add</Text>
-                </Pressable>
-              </View>
-            ) : null}
-          </View>
-        )}
-
-        {/* Attendee counts */}
-        <View style={s.card}>
-          <Text style={s.sectionTitle}>Responses</Text>
-          <View style={s.countsRow}>
-            {[
-              { label: 'Going', count: meetup.counts.going, color: '#16A34A' },
-              { label: 'Maybe', count: meetup.counts.maybe, color: color.mute },
-              { label: "Can't go", count: meetup.counts.declined, color: '#DC2626' },
-              { label: 'Pending', count: meetup.counts.pending, color: color.mute },
-            ].map((c) => (
-              <View key={c.label} style={s.countItem}>
-                <Text style={[s.countNum, { color: c.color }]}>{c.count}</Text>
-                <Text style={s.countLabel}>{c.label}</Text>
-              </View>
-            ))}
-          </View>
-        </View>
-
-        <MeetupInviteMoreCard meetup={meetup} onInvited={silentPoll} />{/* Invite more (PLAT-F31) — organiser only; renders nothing otherwise */}{/* Age requirement info card */}
-        {meetup.ageLimitEnabled && (
-          <View style={[s.card, s.ageGate]}>
-            <Text style={s.ageGateTitle}>Age Requirement</Text>
-            <Text style={s.ageGateText}>
-              {meetup.ageLimitLabel
-                ? `This meetup is restricted to ${meetup.ageLimitLabel.toLowerCase()}.`
-                : 'This meetup has an age restriction.'}
-              {' '}You must meet the requirement to RSVP.
-            </Text>
-          </View>
-        )}
-
-        {/* RSVP — single unconfirmed slot: 2 options only (Going / Can't go) */}
-        {!isCancelled && isAuthed ? (
-          <View style={s.card}>
-            <Text style={s.sectionTitle}>Your RSVP</Text>
-            <View style={s.rsvpRow}>
-              {(meetup.timeOptions.length === 1 && !meetup.timeOptions[0].confirmed
-                ? RSVP_OPTIONS.filter((o) => o.key !== 'maybe')
-                : RSVP_OPTIONS
-              ).map((opt) => {
-                const isSelected = meetup.myRsvp === opt.key;
-                const isLoading = actioning === `rsvp_${opt.key}`;
-                return (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: Boolean(isSelected), busy: isLoading }}
-                    accessibilityLabel={opt.label}
-                    key={opt.key}
-                    style={[s.rsvpBtn, isSelected && s.rsvpBtnActive]}
-                    onPress={() => handleRsvp(opt.key)}
+          {/* Time: single proposed → skip voting, show direct RSVP prompt */}
+          {meetup.timeOptions.length === 1 && !meetup.timeOptions[0].confirmed && !isCancelled ? (
+            <Section title="Proposed Time">
+              <TimePanel day={showMeetupDay(meetup.timeOptions[0].proposedDate)} time={timeOptionPill(meetup.timeOptions[0])} note={meetup.timeOptions[0].label}>
+                <FieldNote>Use the RSVP section above to confirm attendance</FieldNote>
+                {manages && (
+                  <PillButton small tone="ink" icon={Check} label="Confirm time" accessibilityLabel="Confirm time"
+                    busy={actioning === `confirm_${meetup.timeOptions[0].id}`}
+                    onPress={() => handleConfirmTime(meetup.timeOptions[0].id)}
                     disabled={!!actioning}
+                  />
+                )}
+              </TimePanel>
+            </Section>
+          ) : meetup.timeOptions.length > 0 ? (
+            /* Multiple options (or already confirmed): show full voting poll */
+            <Section title="Time Poll">
+              {meetup.timeOptions.map((opt) => {
+                const open = !isCancelled && !opt.confirmed;
+                const voting = VOTE_VALUES.find((v) => actioning === `vote_${opt.id}_${v}`) ?? null;
+                return (
+                  <TimePanel
+                    key={opt.id} day={showMeetupDay(opt.proposedDate)} time={timeOptionPill(opt)} note={opt.label} winner={opt.confirmed}
+                    votes={opt.votes} vote={open ? { onVote: (v) => handleVote(opt.id, v), busy: voting, disabled: !!actioning } : undefined}
                   >
-                    {isLoading
-                      ? <ActivityIndicator size="small" color={isSelected ? color.onInk : color.signal} />
-                      : <Text style={s.rsvpEmoji}>{opt.emoji}</Text>
-                    }
-                    <Text style={[s.rsvpLabel, isSelected && s.rsvpLabelActive]}>{opt.label}</Text>
-                    {isSelected && <Check size={12} color={color.onInk} />}
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-        ) : null}
-
-        {/* Time: single proposed → skip voting, show direct RSVP prompt */}
-        {meetup.timeOptions.length === 1 && !meetup.timeOptions[0].confirmed && !isCancelled ? (
-          <View style={s.card}>
-            <Text style={s.sectionTitle}>Proposed Time</Text>
-            <View style={s.optionCard}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <CalendarClock size={14} color={color.signal} />
-                <Text style={s.optionDate}>{showMeetupDay(meetup.timeOptions[0].proposedDate)}</Text>
-                <Text style={s.optionBlock}>{timeOptionPill(meetup.timeOptions[0])}</Text>
-              </View>
-              {meetup.timeOptions[0].label ? <Text style={s.optionLabel}>{meetup.timeOptions[0].label}</Text> : null}
-              <Text style={s.voteHint}>Use the RSVP section above to confirm attendance</Text>
-            </View>
-            {canManageMeetup(meetup) && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Confirm time" accessibilityState={{ busy: actioning === `confirm_${meetup.timeOptions[0].id}` }}
-                style={[s.confirmBtn, { alignSelf: 'flex-end', marginTop: 4 }]}
-                onPress={() => handleConfirmTime(meetup.timeOptions[0].id)}
-                disabled={!!actioning}
-              >
-                {actioning === `confirm_${meetup.timeOptions[0].id}`
-                  ? <ActivityIndicator size="small" color="#16A34A" />
-                  : <Check size={12} color="#16A34A" />
-                }
-                <Text style={s.confirmBtnText}>Confirm time</Text>
-              </Pressable>
-            )}
-          </View>
-        ) : meetup.timeOptions.length > 0 ? (
-          /* Multiple options (or already confirmed): show full voting poll */
-          <View style={s.card}>
-            <Text style={s.sectionTitle}>Time Poll</Text>
-            {meetup.timeOptions.map((opt) => (
-              <View key={opt.id} style={[s.optionCard, opt.confirmed && s.optionCardWinner]}>
-                <View style={{ flex: 1 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                    {opt.confirmed && <Trophy size={13} color="#16A34A" />}
-                    <Text style={s.optionDate}>{showMeetupDay(opt.proposedDate)}</Text>
-                    <Text style={s.optionBlock}>{timeOptionPill(opt)}</Text>
-                  </View>
-                  {opt.label ? <Text style={s.optionLabel}>{opt.label}</Text> : null}
-                  <VoteBar votes={opt.votes} />
-                </View>
-                {!isCancelled && !opt.confirmed && (
-                  <View style={s.voteRow}>
-                    {(['yes','maybe','no'] as VoteValue[]).map((v) => {
-                      const icons: Record<VoteValue, React.ReactNode> = {
-                        yes:   <ThumbsUp size={13} color={opt.votes.myVote === 'yes' ? color.onInk : '#16A34A'} />,
-                        maybe: <Minus size={13} color={opt.votes.myVote === 'maybe' ? color.onInk : color.mute} />,
-                        no:    <ThumbsDown size={13} color={opt.votes.myVote === 'no' ? color.onInk : '#DC2626'} />,
-                      };
-                      const isActive = opt.votes.myVote === v;
-                      const bgMap: Record<VoteValue, string> = { yes: '#DCFCE7', maybe: color.haze, no: '#FEE2E2' };
-                      return (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`Vote ${v} for ${showMeetupDay(opt.proposedDate)}, ${timeOptionPill(opt)}`}
-                          accessibilityState={{ busy: Boolean(actioning === `vote_${opt.id}_${v}`), selected: isActive }}
-                          key={v}
-                          style={[s.voteBtn, { backgroundColor: isActive ? color.signal : bgMap[v] }]}
-                          onPress={() => handleVote(opt.id, v)}
-                          disabled={!!actioning}
-                        >
-                          {actioning === `vote_${opt.id}_${v}`
-                            ? <ActivityIndicator size="small" color={color.onInk} />
-                            : icons[v]
-                          }
-                        </Pressable>
-                      );
-                    })}
-                    {canManageMeetup(meetup) && (
-                      <Pressable accessibilityRole="button" accessibilityLabel="Confirm" accessibilityState={{ busy: actioning === `confirm_${opt.id}` }}
-                        style={s.confirmBtn}
+                    {open && manages && (
+                      <PillButton small tone="ink" icon={Check} label="Confirm" accessibilityLabel="Confirm"
+                        busy={actioning === `confirm_${opt.id}`}
                         onPress={() => handleConfirmTime(opt.id)}
                         disabled={!!actioning}
-                      >
-                        <Check size={12} color="#16A34A" />
-                        <Text style={s.confirmBtnText}>Confirm</Text>
-                      </Pressable>
+                      />
                     )}
-                  </View>
-                )}
-              </View>
-            ))}
-          </View>
-        ) : null}
+                  </TimePanel>
+                );
+              })}
+            </Section>
+          ) : null}
 
-        {/* Add to trip plan — only for confirmed meetups */}
-        {meetup.status === 'confirmed' && isAuthed && (
-          <Pressable accessibilityRole="button"
-            style={[s.addPlanBtn, isAdded(meetup.id) && s.addPlanBtnAdded]}
-            onPress={isAdded(meetup.id) ? undefined : handleAddToTrip}
-            disabled={isAdded(meetup.id)}
-          >
-            {isAdded(meetup.id)
-              ? <Check size={16} color={color.onInk} />
-              : <Plus size={16} color={color.onInk} />
-            }
-            <Text style={s.addPlanBtnText}>
-              {isAdded(meetup.id) ? 'In Plan ✓' : 'Add to Trip Plan'}
-            </Text>
-          </Pressable>
-        )}
+          {/* Attendee counts */}
+          <Section title="Responses"><Responses counts={meetup.counts} /></Section>
 
-        {/* Add to Calendar — confirmed meetups with a known start time */}
-        {meetup.status === 'confirmed' && !!meetup.startsAt && (
-          Platform.OS === 'web' ? (
-            <View style={[s.calBtn, s.calBtnDisabled]}>
-              <CalendarDays size={16} color={color.haze} />
-              <Text style={[s.calBtnText, s.calBtnTextDisabled]}>Not available on web</Text>
-            </View>
-          ) : (
-            <Pressable accessibilityRole="button" accessibilityLabel={calendarAdded ? 'Added' : 'Add to Calendar'} accessibilityState={{ busy: calendarActioning }}
-              style={[s.calBtn, calendarAdded && s.calBtnAdded]}
-              onPress={handleAddToCalendar}
-              disabled={calendarAdded || calendarActioning}
-            >
-              {calendarActioning ? (
-                <ActivityIndicator size="small" color={calendarAdded ? color.onInk : color.signal} />
-              ) : calendarAdded ? (
-                <Check size={16} color={color.onInk} />
-              ) : (
-                <CalendarDays size={16} color={color.signal} />
-              )}
-              <Text style={[s.calBtnText, calendarAdded && s.calBtnTextAdded]}>
-                {calendarAdded ? 'Added ✓' : 'Add to Calendar'}
-              </Text>
-            </Pressable>
-          )
-        )}
+          {/* Invite more (PLAT-F31): organiser only; renders nothing otherwise */}
+          <MeetupInviteMoreCard meetup={meetup} onInvited={silentPoll} />
 
-        {/* View trip */}
-        {meetup.tripId && (
-          <Pressable accessibilityRole="button" style={s.linkBtn} onPress={() => router.push(`/trip/${meetup.tripId}` as any)}>
-            <Text style={s.linkBtnText}>View trip ›</Text>
-          </Pressable>
-        )}
+          {meetup.tripId && (
+            <Section><WayRow accessibilityRole="button" title="View trip" onPress={() => router.push(`/trip/${meetup.tripId}` as any)} /></Section>
+          )}
+        </View>
 
         <NavBarFiller />
-      </FormScrollView>
+      </FormScrollView>{editing ? null : <PageClock past={past} over={isCancelled ? 'dark' : 'light'} />}
 
       {/* Success toast */}
       <Animated.View style={[s.toast, { opacity: toastOpacity }]} pointerEvents="none">
-        <Check size={14} color="#fff" />
+        <Check size={18} color={brand.accent} strokeWidth={2.6} />
         <Text style={s.toastText}>Added to your calendar{calendarZone ? ` (${zoneWords(calendarZone)})` : ''}</Text>
       </Animated.View>
 
@@ -1020,24 +793,17 @@ export default function MeetupScreen() {
         animationType="slide"
         onRequestClose={() => setShowCalendarDenied(false)}
       >
-        <Pressable accessible={false} style={s.modalBackdrop} onPress={() => setShowCalendarDenied(false)} />
-        <View style={[s.modalSheet, { paddingBottom: insets.bottom + space.md }]}>
-          <View style={s.modalHandle} />
-          <CalendarDays size={32} color={color.signal} style={{ alignSelf: 'center', marginBottom: space.sm }} />
-          <Text style={s.modalTitle}>Calendar Access Required</Text>
-          <Text style={s.modalBody}>
+        <Pressable accessible={false} style={s.backdrop} onPress={() => setShowCalendarDenied(false)} />
+        <View style={[s.sheet, { paddingBottom: insets.bottom + 20 }]}>
+          <View style={s.handle} />
+          <CalendarDays size={38} color={brand.ink} strokeWidth={2} />
+          <Text accessibilityRole="header" style={s.sheetTitle}>Calendar Access Required</Text>
+          <Text style={s.sheetText}>
             Rumazi needs calendar permission to add this meetup.
             Open your device Settings and enable Calendar access for Rumazi.
           </Text>
-          <Pressable accessibilityRole="button"
-            style={s.modalSettingsBtn}
-            onPress={() => { setShowCalendarDenied(false); Linking.openSettings(); }}
-          >
-            <Text style={s.modalSettingsBtnText}>Open Settings</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" style={s.modalDismissBtn} onPress={() => setShowCalendarDenied(false)}>
-            <Text style={s.modalDismissText}>Not now</Text>
-          </Pressable>
+          <PillButton label="Open Settings" onPress={() => { setShowCalendarDenied(false); Linking.openSettings(); }} />
+          <PillButton label="Not now" tone="soft" onPress={() => setShowCalendarDenied(false)} />
         </View>
       </Modal>
 
@@ -1046,106 +812,50 @@ export default function MeetupScreen() {
 }
 
 const s = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingBottom: space.md, borderBottomWidth: 1, borderBottomColor: color.haze, backgroundColor: color.paperRaised },
-  headerTitle: { ...t.bodyStrong, color: color.ink, flex: 1, fontWeight: '700' },
-  cancelChip: { paddingHorizontal: space.sm, paddingVertical: 5, borderRadius: radius.pill, borderWidth: 1, borderColor: '#DC2626' },
-  cancelChipText: { ...t.small, color: '#DC2626', fontWeight: '700' },
-  editChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.sm, paddingVertical: 5, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper },
-  editChipText: { ...t.small, color: color.ink, fontWeight: '700' },
-  editSaveBtn: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.signal, minWidth: 52, alignItems: 'center', justifyContent: 'center' },
-  editSaveBtnText: { ...t.small, color: color.onInk, fontWeight: '700' },
-  editLabel:      { ...t.small, color: color.mute, fontWeight: '600', marginBottom: 4, marginTop: space.sm },
-  editInput:      { ...t.body, lineHeight: undefined, color: color.ink, backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: space.sm, minHeight: 42 },
-  editInputMulti: { minHeight: 80, textAlignVertical: 'top', paddingTop: space.sm },
-  blockRow:       { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  blockBtn:       { paddingHorizontal: space.md, paddingVertical: 7, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper },
-  blockBtnActive: { backgroundColor: color.signal, borderColor: color.signal },
-  blockBtnText:   { ...t.small, fontWeight: '700', color: color.ink },
-  blockBtnTextActive: { color: color.onInk },
-  dateNeeded:     { ...t.small, color: '#DC2626', marginTop: 4 },
-  clearTimeText:  { ...t.small, color: color.signal, fontWeight: '700', textAlign: 'right', marginTop: 2 },
-  editLabelRow:   { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  ageLimitRow:    { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: space.sm },
-  ageRangeRow:    { flexDirection: 'row', gap: space.md, marginTop: space.xs },
-  ageRangeField:  { flex: 1 },
-  ageRangeLabel:  { ...t.small, color: color.mute, fontWeight: '600', marginBottom: 4 },
-  ageRangeInput:  { ...t.body, lineHeight: undefined, color: color.ink, backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: space.sm, minHeight: 42, textAlign: 'center' },
+  page: { flex: 1, backgroundColor: brand.paper },
+  scroll: { paddingBottom: 40 },
+  column: { width: '100%', maxWidth: 720, alignSelf: 'center' },
+  retry: { alignSelf: 'flex-start' },
+  tools: { flexDirection: 'row', gap: 8 },
+  onPale: { backgroundColor: brand.paper },
 
-  scroll: { padding: space.lg, gap: space.md, paddingBottom: space.xxxl },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md },
-  errText: { ...t.body, color: color.mute },
-  retryBtn: { paddingHorizontal: space.xl, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.signal },
-  retryText: { ...t.bodyStrong, color: color.signal },
+  editBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 10 },
+  form: { paddingHorizontal: PAGE_EDGE, paddingTop: 12, gap: 26 },
+  /** The rest of the page, under the form. */
+  below: { marginTop: 40, borderTopWidth: 1.5, borderTopColor: brand.line },
+  clear: { minHeight: 32, minWidth: 44, alignItems: 'flex-end', justifyContent: 'center' },
+  clearText: { fontSize: 15, lineHeight: 20, fontWeight: '800', letterSpacing: -0.25, color: brand.strong, textDecorationLine: 'underline' },
+  notUsed: { opacity: 0.35 },
+  ages: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  ageName: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
 
-  card: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: space.sm, ...shadow.card },
-  statusPill: { paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill },
-  statusText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
-  scopeTag: { ...t.small, color: color.mute, fontSize: 11 },
-  ageBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#F59E0B' },
-  ageBadgeText: { fontSize: 11, fontWeight: '700', color: '#92400E' },
-  ageGate: { backgroundColor: '#FEF9C3', borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: '#FCD34D', gap: 6 },
-  ageGateTitle: { ...t.bodyStrong, color: '#92400E', fontWeight: '700', fontSize: 13 },
-  ageGateText: { ...t.small, color: '#78350F', fontSize: 12 },
-  title: { ...t.title, color: color.ink, fontSize: 22 },
-  desc: { ...t.body, color: color.mute, lineHeight: 20 },
-  creatorRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
-  creatorName: { ...t.small, color: color.mute, fontSize: 12, flex: 1 },
-  creatorFallback: { ...t.small, color: color.mute, fontSize: 12, marginTop: 6 },
-  sectionTitle: { ...t.bodyStrong, color: color.ink, fontWeight: '700', marginBottom: 4 },
-  metaRow:        { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  metaText:       { ...t.body, color: color.mute },
-  noDateRow:      { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  noDateText:     { ...t.body, color: color.mute, flex: 1 },
-  noDateChip:     { paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper },
-  noDateChipText: { ...t.small, color: color.signal, fontWeight: '700' },
-  locTbdText:     { ...t.body, color: color.mute, fontStyle: 'italic' },
+  rsvp: { gap: 12 },
+  rsvpTitle: { ...voice.card, color: brand.paper },
+  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 
-  countsRow: { flexDirection: 'row', gap: space.lg },
-  countItem: { alignItems: 'center', gap: 2 },
-  countNum: { ...t.title, fontSize: 22, fontWeight: '700' },
-  countLabel: { ...t.small, color: color.mute, fontSize: 11 },
+  actions: { paddingHorizontal: PAGE_EDGE, paddingTop: 24, gap: 10 },
+  noCalendar: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9 },
+  noCalendarText: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, color: brand.secondary },
 
-  rsvpRow: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
-  rsvpBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: space.sm + 2, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper, minHeight: 38 },
-  rsvpBtnActive: { backgroundColor: color.signal, borderColor: color.signal },
-  rsvpEmoji: { fontSize: 14 },
-  rsvpLabel: { ...t.small, fontWeight: '700', color: color.ink },
-  rsvpLabelActive: { color: color.onInk },
+  about: { marginTop: 36 },
+  aboutText: { fontSize: 21, lineHeight: 30, fontWeight: '600', letterSpacing: -0.55, color: brand.ink },
+  aboutLong: { fontSize: 17, lineHeight: 26, letterSpacing: -0.25, color: brand.ink },
 
-  optionCard: { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, marginBottom: space.sm, gap: space.sm },
-  optionCardWinner: { borderColor: '#16A34A', backgroundColor: '#F0FDF4' },
-  optionDate: { ...t.bodyStrong, color: color.ink, fontWeight: '700' },
-  optionBlock: { ...t.small, color: color.mute, backgroundColor: color.haze, paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm, fontSize: 11 },
-  optionLabel: { ...t.small, color: color.mute },
-  voteRow: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
-  voteBtn: { width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2, alignItems: 'center', justifyContent: 'center' },
-  confirmBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: '#16A34A', marginLeft: 'auto' },
-  confirmBtnText: { ...t.small, color: '#16A34A', fontWeight: '700', fontSize: 11 },
-  voteHint: { ...t.small, color: color.mute, fontSize: 11, marginTop: 4 },
+  responses: { gap: 16 },
+  share: { flexDirection: 'row', height: 10, borderRadius: 5, overflow: 'hidden', gap: 2, backgroundColor: brand.soft },
+  counts: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 14 },
+  count: { flexGrow: 1, flexBasis: 74 },
+  countNumber: { ...voice.code, color: brand.ink },
+  countName: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  dot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2 },
+  countLabel: { fontSize: 14, lineHeight: 19, fontWeight: '600', letterSpacing: -0.2, color: brand.secondary, flexShrink: 1 },
 
-  addPlanBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.md },
-  addPlanBtnAdded: { backgroundColor: color.deep, opacity: 0.75 },
-  addPlanBtnText: { ...t.bodyStrong, color: color.onInk },
-  linkBtn: { alignItems: 'center', paddingVertical: space.sm },
-  linkBtnText: { ...t.bodyStrong, color: color.signal },
+  toast: { position: 'absolute', bottom: 96, alignSelf: 'center', maxWidth: '88%', flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: brand.ink, paddingHorizontal: 20, paddingVertical: 14, borderRadius: 28 },
+  toastText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.paper, flexShrink: 1 },
 
-  calBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1.5, borderColor: color.signal, paddingVertical: space.md },
-  calBtnAdded: { backgroundColor: color.signal, borderColor: color.signal },
-  calBtnText: { ...t.bodyStrong, color: color.signal },
-  calBtnTextAdded: { color: color.onInk },
-  calBtnDisabled: { borderColor: color.haze, opacity: 0.55 },
-  calBtnTextDisabled: { color: color.mute },
-
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-  modalSheet: { backgroundColor: color.paperRaised, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: space.xl, gap: space.md, ...shadow.card },
-  modalHandle: { width: 36, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginBottom: space.sm },
-  modalTitle: { ...t.title, color: color.ink, fontWeight: '700', textAlign: 'center', fontSize: 18 },
-  modalBody: { ...t.body, color: color.mute, textAlign: 'center', lineHeight: 22 },
-  modalSettingsBtn: { backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.md, alignItems: 'center' },
-  modalSettingsBtnText: { ...t.bodyStrong, color: color.onInk },
-  modalDismissBtn: { alignItems: 'center', paddingVertical: space.sm },
-  modalDismissText: { ...t.body, color: color.mute },
-
-  toast: { position: 'absolute', bottom: 80, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#16A34A', paddingHorizontal: space.lg, paddingVertical: space.sm + 2, borderRadius: radius.pill, ...shadow.card },
-  toastText: { ...t.bodyStrong, color: '#fff', fontSize: 14 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(20,20,22,0.55)' },
+  sheet: { width: '100%', maxWidth: 560, alignSelf: 'center', backgroundColor: brand.paper, borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card, paddingHorizontal: PAGE_EDGE, paddingTop: 12, gap: 12 },
+  handle: { width: 40, height: 5, borderRadius: 3, backgroundColor: brand.line, alignSelf: 'center', marginBottom: 14 },
+  sheetTitle: { ...voice.section, color: brand.ink },
+  sheetText: { fontSize: 17, lineHeight: 25, letterSpacing: -0.25, color: brand.secondary, marginBottom: 8 },
 });

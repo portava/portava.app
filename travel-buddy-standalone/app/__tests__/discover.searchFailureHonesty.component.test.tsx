@@ -158,7 +158,7 @@ describe('Find Travelers — a failed search is said, and can be retried', () =>
     expect(ui.queryByText(NO_TRAVELERS)).toBeNull();
 
     searchReplies.set('ali', { status: 200, body: { users: [user('u-ali', 'alison')] } });
-    await press('Retry');
+    await press('Try again');
     await waitFor(() => expect(ui.getByText('@alison')).toBeTruthy());
     expect(ui.queryByText(SEARCH_FAILED)).toBeNull();
   });
@@ -193,7 +193,7 @@ describe('Find Travelers — a failed search is said, and can be retried', () =>
     await typeQuery('zzzz');
     await waitFor(() => expect(ui.getByText(NO_TRAVELERS)).toBeTruthy());
     expect(ui.queryByText(SEARCH_FAILED)).toBeNull();
-    expect(ui.queryByLabelText('Retry')).toBeNull();
+    expect(ui.queryByLabelText('Try again')).toBeNull();
   });
 });
 
@@ -267,7 +267,7 @@ describe('Find Travelers — suggestions say a failed read', () => {
     ui = await render(<DiscoverScreen />);
     await waitFor(() => expect(ui.getByText(/couldn.t load suggestions/i)).toBeTruthy());
     expect(ui.queryByText('Find your next travel buddy')).toBeNull();
-    await press('Retry');
+    await press('Try again');
     await waitFor(() => expect(ui.getByText('@bosco')).toBeTruthy());
   });
 

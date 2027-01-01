@@ -19,12 +19,15 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import {
   View, Text, Pressable, StyleSheet, Platform, Animated, ScrollView,
-} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
+} from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
+import { SheetEnd, SheetHandle, SheetHeader, SheetRow, sheetLook } from '../ui/SheetParts.tsx';
 import {
   MoreHorizontal, HelpCircle, ThumbsUp, XCircle, EyeOff,
-  MapPin, CheckCircle, ShieldOff, DollarSign, Meh, Flag, Clock, BellOff,
+  MapPin, CheckCircle, ShieldOff, DollarSign, Meh, Flag, Clock, BellOff, type LucideIcon,
 } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { shadow } from '../../theme/tokens.ts';
 import { useCompassFeedback } from '../../hooks/compass/useCompassFeedback.ts';
 import { postCompassAnalyticsEvent, COMPASS_ENGINE_VERSION } from '../../services/compass.ts';
 import { reportGem } from '../../services/hiddenGems.ts';
@@ -81,8 +84,8 @@ interface Props {
 interface ActionItem {
   key:        CompassFeedbackAction | 'why';
   label:      string;
-  Icon:       React.ComponentType<{ size: number; color: string }>;
-  iconColor?: string;
+  Icon:       LucideIcon;
+  danger?: boolean;
   dismisses?: boolean;
   tags?:      boolean;
 }
@@ -93,26 +96,26 @@ const ACTIONS: ActionItem[] = [
   { key: 'show_more',      label: 'More like this',        Icon: ThumbsUp,    tags: true                   },
   { key: 'not_interested', label: 'Not interested',        Icon: XCircle,     dismisses: true              },
   { key: 'hide_this',      label: 'Hide this',             Icon: EyeOff,      dismisses: true              },
-  { key: 'wrong_city',     label: 'Wrong city',            Icon: MapPin,      iconColor: color.warn        },
+  { key: 'wrong_city',     label: 'Wrong city',            Icon: MapPin                                    },
   { key: 'already_went',   label: 'Already went',          Icon: CheckCircle, dismisses: true              },
-  { key: 'not_safe',       label: 'Not safe',              Icon: ShieldOff,   iconColor: color.warn        },
+  { key: 'not_safe',       label: 'Not safe',              Icon: ShieldOff                                 },
   { key: 'too_expensive',  label: 'Too expensive',         Icon: DollarSign                                },
   { key: 'not_my_vibe',    label: 'Wrong vibe',            Icon: Meh                                       },
-  { key: 'report',         label: 'Report',                Icon: Flag,        iconColor: '#E53935',
+  { key: 'report',         label: 'Report',                Icon: Flag,        danger: true,
                             dismisses: true                                                                 },
 ];
 
 const TOAST_LABELS: Partial<Record<CompassFeedbackAction | 'why', string>> = {
   not_now:        'Dismissed for now',
-  show_more:      'Got it — showing more like this',
-  not_interested: 'Got it — fewer like this',
+  show_more:      'Got it. Showing more like this',
+  not_interested: 'Got it. Fewer like this',
   hide_this:      'This item will be hidden',
-  wrong_city:     'Noted — adjusting city picks',
+  wrong_city:     'Noted. Adjusting city picks',
   already_went:   'Marked as visited',
-  not_safe:       'Feedback noted — thank you',
-  too_expensive:  'Got it — adjusting picks',
-  not_my_vibe:    'Got it — adjusting picks',
-  report:         'Reported — thank you',
+  not_safe:       'Feedback noted. Thank you',
+  too_expensive:  'Got it. Adjusting picks',
+  not_my_vibe:    'Got it. Adjusting picks',
+  report:         'Reported. Thank you',
 };
 
 // ── Inline toast ──────────────────────────────────────────────────────────────
@@ -139,20 +142,15 @@ const toast = StyleSheet.create({
     bottom: 12,
     left: 16,
     right: 16,
-    backgroundColor: color.ink + 'EE',
-    borderRadius: radius.md,
-    paddingVertical: 9,
-    paddingHorizontal: 14,
+    backgroundColor: brand.ink,
+    borderRadius: 24,
+    paddingVertical: 12,
+    paddingHorizontal: 18,
     alignItems: 'center',
     zIndex: 10,
+    ...shadow.float,
   },
-  text: {
-    ...t.small,
-    color: color.onInk,
-    fontSize: 12,
-    fontWeight: '600' as const,
-    textAlign: 'center',
-  },
+  text: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.paper, textAlign: 'center' },
 });
 
 // ── Menu component ────────────────────────────────────────────────────────────
@@ -327,7 +325,7 @@ export function CompassFeedbackMenu({
         style={styles.trigger}
         accessibilityRole="button" accessibilityLabel="More options"
       >
-        <MoreHorizontal size={MORE_ICON_SIZE} color={color.mute} />
+        <MoreHorizontal size={MORE_ICON_SIZE} color={brand.secondary} strokeWidth={2.2} />
       </Pressable>
 
       <Modal
@@ -346,36 +344,26 @@ export function CompassFeedbackMenu({
         {/* The iOS escape gesture closes the menu like system back does. */}
         <Pressable
           accessible={false}
-          style={styles.backdrop}
+          style={sheetLook.scrimAround}
           onPress={close}
           onAccessibilityEscape={close}
         >
-          <View style={styles.sheet}>
-            <View style={styles.handle} />
-            <Text style={styles.sheetTitle}>{choosing ? 'Mute a topic' : 'Feedback'}</Text>
-            <ScrollView bounces={false}>{hideRows.map((row) => (
-              <Pressable key={row.key} accessibilityRole="button" style={styles.row} onPress={() => { void handleHide(row); }}>
-                {row.key === 'hide-category' ? <EyeOff size={18} color={color.deep} /> : <BellOff size={18} color={color.deep} />}
-                <Text style={styles.rowLabel}>{row.label}</Text>
-              </Pressable>
-            ))}
-            {(choosing ? [] : visibleActions).map((a, i) => (
-              <Pressable
-                key={a.key} accessibilityRole="button"
-                style={[styles.row, i === visibleActions.length - 1 && styles.rowLast]}
-                onPress={() => { void handleAction(a.key); }}
-              >
-                <a.Icon size={18} color={a.iconColor ?? color.deep} />
-                <Text style={[styles.rowLabel, a.iconColor ? { color: a.iconColor } : undefined]}>
-                  {a.key === 'wrong_city' && city
-                    ? `Wrong city — not in ${city}`
-                    : a.label}
-                </Text>
-              </Pressable>
-            ))}</ScrollView>
-            <Pressable accessibilityRole="button" style={styles.cancel} onPress={close}>
-              <Text style={styles.cancelText}>Cancel</Text>
-            </Pressable>
+          <View style={[sheetLook.page, styles.sheet]}>
+            <SheetHandle />
+            <SheetHeader title={choosing ? 'Mute a topic' : 'Feedback'} onClose={close} closeLabel="Cancel" />
+            <ScrollView bounces={false} style={styles.rows} showsVerticalScrollIndicator={false}>
+              {hideRows.map((row) => (
+                <SheetRow key={row.key} icon={row.key === 'hide-category' ? EyeOff : BellOff} label={row.label} onPress={() => { void handleHide(row); }} style={styles.row} />
+              ))}
+              {(choosing ? [] : visibleActions).map((a) => (
+                <SheetRow
+                  key={a.key} icon={a.Icon} danger={a.danger} style={styles.row}
+                  label={a.key === 'wrong_city' && city ? `Wrong city, not in ${city}` : a.label}
+                  onPress={() => { void handleAction(a.key); }}
+                />
+              ))}
+            </ScrollView>
+            <SheetEnd />
           </View>
         </Pressable>
       </Modal>
@@ -391,56 +379,7 @@ const styles = StyleSheet.create({
   trigger: {
     padding: 4,
   },
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: color.paper, maxHeight: '85%', // up to 13 rows: more than a small phone is high
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingBottom: 32,
-    paddingHorizontal: space.lg,
-  },
-  handle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    alignSelf: 'center',
-    marginTop: space.md,
-    marginBottom: space.md,
-  },
-  sheetTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    marginBottom: space.md,
-    textAlign: 'center',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: color.haze,
-  },
-  rowLast: {
-    borderBottomWidth: 0,
-  },
-  rowLabel: {
-    ...t.body,
-    color: color.ink,
-    flex: 1,
-  },
-  cancel: {
-    marginTop: space.md,
-    alignItems: 'center',
-    paddingVertical: 12,
-  },
-  cancelText: {
-    ...t.bodyStrong,
-    color: color.mute,
-  },
+  sheet: { maxHeight: '88%' }, // up to 13 rows: more than a small phone is high
+  rows: { flexGrow: 0, flexShrink: 1 },
+  row: { minHeight: 54, paddingVertical: 8 },
 });

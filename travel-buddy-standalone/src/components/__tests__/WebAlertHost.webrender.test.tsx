@@ -343,7 +343,7 @@ it('a long list of choices scrolls, and one or two buttons are never cut', async
     return { overflowY, flexShrink, minHeight };
   };
   await ask('Share with…', '', [...Array.from({ length: 10 }, (_, i) => ({ text: `Contact ${i}` })), { text: 'Cancel', style: 'cancel' }]);
-  expect(area()).toEqual({ overflowY: 'auto', flexShrink: '100', minHeight: '144px' });
+  expect(area()).toEqual({ overflowY: 'auto', flexShrink: '100', minHeight: '186px' });
   await press('Cancel');
   for (const choices of [undefined, [{ text: 'One' }, { text: 'Two' }]]) {
     await ask('Report sent', '', choices);
@@ -412,4 +412,23 @@ describe('the account changes', () => {
     await signIn('ben');
     expect(dialog()!.textContent).toContain('Check your email');
   });
+});
+
+it('an act that cannot be undone is red and never the strong button, and two answers may stand one under the other', async () => {
+  const drawn = (text: string) => {
+    const button = buttons().find((one) => one.textContent === text)!;
+    const { backgroundColor, minHeight } = getComputedStyle(button);
+    return { ground: backgroundColor, words: getComputedStyle(button.firstElementChild!).color, minHeight };
+  };
+  const RED = 'rgb(179, 38, 30)', INK = 'rgb(20, 20, 22)';
+  await ask('Delete the trip?', 'It cannot be undone.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive' }]);
+  expect(drawn('Delete')).toMatchObject({ words: RED, minHeight: '52px' });
+  expect(drawn('Delete').ground).not.toBe(RED);
+  expect(drawn('Cancel')).toMatchObject({ words: INK, minHeight: '52px' });
+  expect(getComputedStyle(buttons()[0].parentElement!)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
+  expect(document.activeElement!.textContent).toBe('Cancel');
+  await press('Cancel');
+  await ask('Leave the page?', '', [{ text: 'Cancel', style: 'cancel' }, { text: 'Leave' }]); // CONTROL: a plain answer is the strong one
+  expect(drawn('Leave')).toMatchObject({ ground: INK, minHeight: '52px' });
+  await press('Cancel');
 });

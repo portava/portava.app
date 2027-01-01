@@ -1,8 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Text, View} from 'react-native';
 import {uuid} from 'expo-modules-core';
 import {z} from 'zod';
-import {Button, ui} from '../../eventMenu/controls.tsx';
+import { Button, Stack, Text, ds } from './trailKit.tsx';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
 import {fetchOwnedApi} from '../../../services/ownedApiRequest.ts';
 import {trailPaymentNotice, type TrailPaymentNotice} from '../shared/trailPaymentNotice.ts';
@@ -37,19 +36,19 @@ function Parties({option, send, self}: {option:Choice;self:string;send:(body:obj
     else if(i<stops.length+legs.length) setLegs(old=>old.map((s,j)=>j===i-stops.length?toggle(s,person):s));
     else setPayers(old=>toggle(old,person));
   }
-  return <View>
-    <Text style={ui.note}>Choose the {option.party} distinct travelers in this session, including yourself. Payers can sponsor without attending.</Text>
-    <Text style={ui.note}>Leave a leg empty when nobody travels it together. The route review can quote separate connections from each traveler’s previous stop.</Text>
-    {sections.map((name,i)=><View key={i}>
-      <Text style={ui.title}>{name}</Text>
-      {prior && <Text style={ui.note}>Previously selected: {option.members.filter(m=>prior[i]?.includes(m.id)).map(label).join(', ') || 'None'}</Text>}
+  return <Stack>
+    <Text style={ds.detail}>Choose the {option.party} distinct travelers in this session, including yourself. Payers can sponsor without attending.</Text>
+    <Text style={ds.detail}>Leave a leg empty when nobody travels it together. The route review can quote separate connections from each traveler’s previous stop.</Text>
+    {sections.map((name,i)=><Stack key={i}>
+      <Text style={ds.title}>{name}</Text>
+      {prior && <Text style={ds.detail}>Previously selected: {option.members.filter(m=>prior[i]?.includes(m.id)).map(label).join(', ') || 'None'}</Text>}
       {option.members.map(m=><Button key={m.id} label={name+' · '+label(m)} selected={rows[i]?.includes(m.id)} onPress={()=>change(i,m.id)}/>)}
-    </View>)}
-    <Button label={option.replaces?'Propose revised party':'Propose party for review'} disabled={!ready} onPress={()=>send({
+    </Stack>)}
+    <Button main label={option.replaces?'Propose revised party':'Propose party for review'} disabled={!ready} onPress={()=>send({
       id:uuid.v4(),context:option.context,layout:option.layout,plan:option.plan,replaces:option.replaces,
       attendees,payers,stop_attendees:stops,leg_passengers:legs,
     })}/>
-  </View>;
+  </Stack>;
 }
 
 export function TrailPartyProposal({base,done}:{base:string;done:(previousPayment?:TrailPaymentNotice)=>void}) {
@@ -88,16 +87,16 @@ export function TrailPartyProposal({base,done}:{base:string;done:(previousPaymen
     } finally {if(current.isCurrent()) setBusy(false);lock.current=false;}
   }
   const selected=index===null?null:data?.choices[index];
-  if(busy) return <Text style={ui.note}>Submitting proposed party…</Text>;
-  return <View>
-    {!data && !message && <Text style={ui.note}>Finding your current Trail and route options…</Text>}
+  if(busy) return <Text style={ds.detail}>Submitting proposed party…</Text>;
+  return <Stack>
+    {!data && !message && <Text style={ds.detail}>Finding your current Trail and route options…</Text>}
     {message ? <Text accessibilityLiveRegion="polite">{message}</Text> : null}
-    {data && !data.choices.length && <Text style={ui.note}>This trip needs a current planning session and a matching ordered Trail route with a return leg.</Text>}
-    {data?.truncated && <Text style={ui.note}>Showing the first 20 matching routes.</Text>}
+    {data && !data.choices.length && <Text style={ds.detail}>This trip needs a current planning session and a matching ordered Trail route with a return leg.</Text>}
+    {data?.truncated && <Text style={ds.detail}>Showing the first 20 matching routes.</Text>}
     {data && !selected && data.choices.map((c,i)=><Button key={c.context+c.layout+c.plan} label={(c.title ?? 'Trail')+' · '+(c.surface==='pulse'?'Pulse':'Trips')+
       ' · '+c.stops.map(s=>s.name).join(' → ')+' · '+dayTime(c.starts_s*1000)+' · route '+(i+1)}
       onPress={()=>setIndex(i)}/>)}
     {selected && owner.current && <Parties option={selected} self={owner.current.ownerId} send={body=>void submit(body)}/>}
     <Button label="Back to current reviews" onPress={()=>done()}/>
-  </View>;
+  </Stack>;
 }

@@ -186,8 +186,8 @@ describe('PostcardComposer — a postcard that the server holds', () => {
   afterEach(() => { jest.restoreAllMocks(); });
 
   it.each([
-    ['pending_location_exit', undefined, 'Posted — not live yet', /once you've left this spot\.$/],
-    ['pending_delay', false, 'Posted — not live yet', /Pending posts shows when\.\n\nPosted without stamp/],
+    ['pending_location_exit', undefined, 'Posted, not live yet', /once you've left this spot\.$/],
+    ['pending_delay', false, 'Posted, not live yet', /Pending posts shows when\.\n\nPosted without stamp/],
     ['published', false, 'Posted without stamp', /./],
   ] as const)('%s (stamp applied: %s) is told once, as "%3$s"', async (postStatus, stampOverlayApplied, title, words) => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -201,7 +201,7 @@ describe('PostcardComposer — a postcard that the server holds', () => {
 
   it.each([
     ['published', 'Posted', /^The exact place is not shown to others because it is near your stay\.$/],
-    ['pending_delay', 'Posted — not live yet', /Pending posts shows when\.\n\nThe exact place is not shown/],
+    ['pending_delay', 'Posted, not live yet', /Pending posts shows when\.\n\nThe exact place is not shown/],
   ])('near a stay (%s) it says that others do not see the exact place', async (postStatus, title, words) => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     replyToPublish({ postStatus });

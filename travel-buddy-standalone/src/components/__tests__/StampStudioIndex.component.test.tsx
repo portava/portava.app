@@ -1188,18 +1188,18 @@ describe('StampStudioIndex — Geocode Cache link renders for admins and navigat
   it('renders the "Geocode Cache" label in the Actions section for admin users', async () => {
     render(<StampStudioIndex />);
 
-    await waitFor(() => screen.getByText('Geocode Cache'));
+    await waitFor(() => screen.getByText('Geocode cache'));
 
-    expect(screen.getByText('Geocode Cache')).toBeTruthy();
+    expect(screen.getByText('Geocode cache')).toBeTruthy();
   });
 
   it('pressing the Geocode Cache link calls router.push with /admin/geocode-cache', async () => {
     render(<StampStudioIndex />);
 
-    await waitFor(() => screen.getByText('Geocode Cache'));
+    await waitFor(() => screen.getByText('Geocode cache'));
 
     await act(async () => {
-      fireEvent.press(screen.getByText('Geocode Cache'));
+      fireEvent.press(screen.getByText('Geocode cache'));
     });
 
     expect(mockRouter.push).toHaveBeenCalledWith('/admin/geocode-cache');
@@ -1208,7 +1208,7 @@ describe('StampStudioIndex — Geocode Cache link renders for admins and navigat
   it('does not navigate to /admin/geocode-cache until the link is pressed', async () => {
     render(<StampStudioIndex />);
 
-    await waitFor(() => screen.getByText('Geocode Cache'));
+    await waitFor(() => screen.getByText('Geocode cache'));
 
     // The link is rendered but not yet pressed — router.push must not have
     // been called with the geocode-cache path at this point.

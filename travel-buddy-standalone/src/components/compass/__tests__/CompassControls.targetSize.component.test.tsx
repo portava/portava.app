@@ -6,9 +6,8 @@
  *  - CompassRemembers Save changes: 28 x 28 with slop 8/8/4/4 = 36 x 44.
  *
  * Checks, on the mounted components:
- *  - Close: icon + padding + slop reaches 44 on both sides, the padding is
- *    taken back by an equal negative margin (the X and the header do not move),
- *    and it still closes once;
+ *  - Close: the round button is 44 on both sides by itself, without padding or
+ *    a margin that would move the header, and it still closes once;
  *  - Save changes: icon + padding + slop reaches 44 on both sides, its sideways
  *    slop stays inside half the 8-point gap to the text box and to Cancel (no
  *    tap lands on a neighbour), and it still saves once.
@@ -43,7 +42,9 @@ function margin(el: Host) {
   return { top: m('Top', 'Vertical'), bottom: m('Bottom', 'Vertical'), left: m('Left', 'Horizontal'), right: m('Right', 'Horizontal') };
 }
 function target(el: Host, icon: Box) {
-  const p = padding(el), s = slop(el);
+  const p = padding(el), s = slop(el), box = StyleSheet.flatten(el.props.style) ?? {};
+  // A control of a fixed size holds its icon: only the slop comes on top.
+  if (typeof box.width === 'number' && typeof box.height === 'number') return { w: box.width + s.left + s.right, h: box.height + s.top + s.bottom };
   return { w: icon.w + p.left + p.right + s.left + s.right, h: icon.h + p.top + p.bottom + s.top + s.bottom };
 }
 
@@ -61,7 +62,8 @@ describe('CompassWhySheet Close', () => {
     expect(size.w).toBeGreaterThanOrEqual(44);
     expect(size.h).toBeGreaterThanOrEqual(44);
     const p = padding(close), m = margin(close);
-    expect(m).toEqual({ top: -p.top, bottom: -p.bottom, left: -p.left, right: -p.right });
+    expect([p, m]).toEqual([{ top: 0, bottom: 0, left: 0, right: 0 }, { top: 0, bottom: 0, left: 0, right: 0 }]);
+    expect(StyleSheet.flatten(close.props.style)).toMatchObject({ width: 44, height: 44 });
     await fireEvent.press(close);
     expect(onClose).toHaveBeenCalledTimes(1);
   });

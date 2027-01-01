@@ -16,7 +16,8 @@ const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
 const { Map, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
 import { Maximize2 } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
+import { avatar } from '../../theme/tokens.ts';
 import { MAP_STYLE_URL, FALLBACK_MAP_STYLE_URL } from '../../constants/mapStyle.ts';
 import { miniMapViewport, type CompassMiniMapPoint } from './compassMiniMapShared.ts';
 import { SpokenMarker } from '../map/SpokenMarker.tsx';
@@ -77,39 +78,39 @@ export function CompassMiniMap({ points, onPress, height = 160, testID }: Compas
       </Map>
       {onPress ? (
         <View style={s.expandBadge} pointerEvents="none">
-          <Maximize2 size={12} color={color.ink} />
+          <Maximize2 size={18} strokeWidth={2.3} color={brand.ink} />
         </View>
       ) : null}
     </Pressable>
   );
 }
 
-const PIN_SIZE = 24;
+const PIN_SIZE = avatar.s30, BADGE = avatar.s38;
 
 const s = StyleSheet.create({
-  container: {
-    borderRadius: radius.sm,
-    overflow: 'hidden',
-    backgroundColor: color.haze,
-  },
-  pressed: { opacity: 0.85 },
+  container: { borderRadius: corner.tile, overflow: 'hidden', backgroundColor: brand.soft },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  // The number of the pin as it stands in the list below the map: ink on the orange of the app.
   pin: {
     width: PIN_SIZE,
     height: PIN_SIZE,
     borderRadius: PIN_SIZE / 2,
-    backgroundColor: color.signal,
+    backgroundColor: brand.orange,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: '#fff',
+    borderColor: brand.paper,
   },
-  pinLabel: { ...t.small, color: '#fff', fontSize: 10, fontWeight: '700' },
+  pinLabel: { color: brand.ink, fontSize: 14, lineHeight: 18, fontWeight: '800', fontVariant: ['tabular-nums'] },
   expandBadge: {
     position: 'absolute',
-    top: space.sm,
-    right: space.sm,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderRadius: radius.sm,
-    padding: 5,
+    top: 12,
+    right: 12,
+    width: BADGE,
+    height: BADGE,
+    borderRadius: BADGE / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: brand.paper,
   },
 });

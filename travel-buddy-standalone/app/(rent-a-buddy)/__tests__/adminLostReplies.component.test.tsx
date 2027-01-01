@@ -162,7 +162,7 @@ const decided = 'This one is rejected by now, so nothing was changed. Look at it
 const conflicts: Array<[string, React.ComponentType, string, unknown, unknown, RegExp, () => Promise<void>]> = [
   ['an application', Applications, '/admin/applications?', { applications: [application], total: 1 }, { applications: [], total: 0 }, /^Review notes/, async () => { await press(screen.getAllByText('Review').at(-1)!); await press(screen.getByText('Confirm')); }],
   ['a flag', Flags, '/admin/safety/flags', { flags: [flag], total: 1 }, { flags: [], total: 0 }, /^Admin notes/, async () => { await press(screen.getByText('Confirm')); await press(screen.getAllByText(/Confirm/).at(-1)!); }],
-  ['a Buddy', Buddies, '/admin/buddies?', { buddies: [buddy], total: 1 }, { buddies: [], total: 0 }, /^Suspend$/, async () => { await press(screen.getAllByText('Carlos')[0]!); await press(screen.getByText('Suspend')); }],
+  ['a Buddy', Buddies, '/admin/buddies?', { buddies: [buddy], total: 1 }, { buddies: [], total: 0 }, /^Suspend$/, async () => { await press(screen.getAllByText('Carlos')[0]!); await press(screen.getByText('Suspend')); expect(alerts().at(-1)).toMatch(/^Suspend this Buddy\?: The page of Carlos is closed at once/); expect(sent).toHaveLength(0); await act(async () => { calls().at(-1)![2]!.find((x: { text: string }) => x.text === 'Suspend')!.onPress(); }); await settle(); }],
 ];
 it.each(conflicts)('%s that somebody else decided first: the sentence of the server, and the list as it is now', async (_, Screen, path, body, after, notes, decide) => {
   let rows = body, reads = 0;
@@ -171,7 +171,7 @@ it.each(conflicts)('%s that somebody else decided first: the sentence of the ser
   const before = reads;
   rows = after;
   await decide();
-  expect(alerts().at(-1)).toBe(`Error: ${decided}`);
+  expect(alerts().at(-1)).toBe(`There was a problem: ${decided}`);
   expect(sent).toHaveLength(1);
   expect(reads).toBe(before + 1);
   expect(screen.queryByPlaceholderText(notes) ?? screen.queryByText(notes)).toBeNull();
@@ -182,7 +182,7 @@ it('a confirmation whose effect on the trust score is missing keeps the form ope
   reply = (url, method) => (method !== 'GET' ? answer : url.includes('/admin/safety/flags') ? ok({ flags: [flag], total: 1 }) : ok(FLAG_ON));
   await render(<Flags />); await settle();
   await press(screen.getByText('Confirm')); await press(screen.getAllByText(/Confirm/).at(-1)!);
-  expect(alerts().at(-1)).toBe(`Error: ${said}`);
+  expect(alerts().at(-1)).toBe(`There was a problem: ${said}`);
   expect(screen.getByPlaceholderText('Admin notes (optional)')).toBeTruthy();
   answer = ok({ ok: true });
   await press(screen.getAllByText(/Confirm/).at(-1)!);
@@ -386,7 +386,7 @@ it('an application: the approved categories of the second are never those of the
     await press(screen.getAllByText('Approve').at(-1)!);
   };
   await approve(0);
-  await press(screen.getByText('food'));
+  await press(screen.getByText('Food'));
   const lose = hold();
   await press(screen.getByText('Confirm'));
   await press(screen.getByText('Cancel')); await press(screen.getByText('Close'));
@@ -436,11 +436,11 @@ it('a Buddy level is shown as changed only when it was saved', async () => {
   answering('/admin/buddies?', () => ok({ buddies: [buddy], total: 1 }));
   await render(<Buddies />); await waitFor(() => expect(screen.getByText('Carlos')).toBeTruthy());
   await press(screen.getByText('Carlos'));
-  await press(screen.getAllByText('elite').at(-1)!);
+  await press(screen.getAllByText('Elite').at(-1)!);
   expect(sent).toEqual([expect.stringMatching(/PATCH .*b1\/level/)]);
   expect(alerts()).toEqual([expect.stringMatching(/^No reply yet/)]);
   // The sheet showed the old level, and nobody knows whether it still holds: it closes, and the list is read again.
-  expect(screen.queryByText('LEVEL')).toBeNull();
+  expect(screen.queryByText('Level')).toBeNull();
   expect(net.mock.calls.filter(([url]) => String(url).includes('/admin/buddies?'))).toHaveLength(2);
 });
 
@@ -449,16 +449,16 @@ it('a change that was saved belongs to that Buddy alone, also when another one w
   await render(<Buddies />); await waitFor(() => expect(screen.getByText('Carlos')).toBeTruthy());
   await press(screen.getByText('Carlos'));
   const save = hold(ok({ ok: true }));
-  await press(screen.getByText('food ✕'));
+  await press(screen.getByLabelText('Remove food'));
   await press(screen.getByText('Close'));
   await press(screen.getByText('Ana'));
   await save();
   expect(alerts()).toEqual([]);
-  expect(screen.getByText('nightlife ✕')).toBeTruthy(); // the sheet that is open is Ana's
+  expect(screen.getByLabelText('Remove nightlife')).toBeTruthy(); // the sheet that is open is Ana's
   await press(screen.getByText('Close'));
-  expect(['city', 'city, food', 'city, nightlife'].map((line) => screen.queryAllByText(line).length)).toEqual([1, 0, 1]);
+  expect(['City', 'City, Food', 'City, Nightlife'].map((line) => screen.queryAllByText(line).length)).toEqual([1, 0, 1]);
   await press(screen.getByText('Carlos'));
-  expect(screen.queryByText('food ✕')).toBeNull();
+  expect(screen.queryByLabelText('Remove food')).toBeNull();
 });
 
 describe('fee rules', () => {
@@ -468,7 +468,7 @@ describe('fee rules', () => {
     mockTable.mockReturnValueOnce({ data: null, error: new Error('Network request failed') }).mockReturnValue({ data: [rule], error: null });
     await render(<FeeRules />); await settle();
     await press(screen.getByText(/^(Try again|Retry)$/i));
-    await press(screen.getByText('Save Fee Rules'));
+    await press(screen.getByText('Save fee rules'));
     expect(sent).toEqual([expect.stringMatching(/PATCH .*fee-rules/)]);
     expect(alerts()).toEqual([expect.stringMatching(/^No reply yet: .*show what is saved now/)]);
     expect(mockTable).toHaveBeenCalledTimes(3);
@@ -478,13 +478,22 @@ describe('fee rules', () => {
     mockTable.mockReturnValue({ data: [rule], error: null });
     await render(<FeeRules />); await settle();
     await fireEvent.changeText(screen.getByDisplayValue('10'), '12.5');
-    await press(screen.getByText('Save Fee Rules'));
+    await press(screen.getByText('Save fee rules'));
     expect(alerts()).toEqual([expect.stringMatching(/^No reply yet: .*your changes are not saved yet/)]);
     expect(screen.getByDisplayValue('12.5')).toBeTruthy();
     mockTable.mockReturnValue({ data: [{ ...rule, platform_fee_basis_points: 1250 }], error: null });
-    await press(screen.getByText('Save Fee Rules'));
+    await press(screen.getByText('Save fee rules'));
     expect(net.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => JSON.parse(init.body).updates[0].platformFeeBasisPoints)).toEqual([1250, 1250]);
     expect(alerts().at(-1)).toMatch(/show what is saved now/);
+  });
+  // "Traveler pays $100.00" left out the percentage that the level stores and that this page saves back without showing it.
+  it.each([[5, true], [0, false]])('gives no price for the traveler, and shows the stored traveler fee of %s percent', async (pct, named) => {
+    mockTable.mockReturnValue({ data: [{ ...rule, traveler_service_fee_pct: pct }], error: null });
+    await render(<FeeRules />); await settle();
+    const words = String([screen.getByText(/Example \$100 booking/).props.children].flat().join('')).replace(/\s+/g, ' ');
+    expect(words).toContain('Buddy earns $90.00 · Platform $10.00.');
+    expect(words).not.toMatch(/Traveler pays/);
+    expect(words.includes('This level also stores a traveler fee of 5%.')).toBe(named);
   });
   it.each([['12.5', '1.25'], ['12,5', '1,25']])('a rate of %s and a traveler fee of %s, typed key by key, are saved as amounts', async (percent, fee) => {
     reply = () => 'lost';
@@ -495,7 +504,7 @@ describe('fee rules', () => {
       await fireEvent.changeText(screen.getByDisplayValue(shown), (shown = typed[0]!));
       for (const key of typed.slice(1)) await fireEvent.changeText(screen.getByDisplayValue(shown), (shown += key));
     }
-    await press(screen.getByText('Save Fee Rules'));
+    await press(screen.getByText('Save fee rules'));
     expect(net.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => JSON.parse(init.body).updates[0])).toEqual([
       expect.objectContaining({ platformFeeBasisPoints: 1250, travelerServiceFeeUsd: 1.25 }),
     ]);
@@ -547,7 +556,7 @@ describe('rollout', () => {
     await override();
     await fireEvent.changeText(screen.getByPlaceholderText('Enter override justification…'), 'Checked by hand');
     answers = 'lost';
-    await press(screen.getByText('Confirm Override'));
+    await press(screen.getByText('Confirm override'));
     expect(alerts().at(-1)).toMatch(/^No reply yet/);
     answers = refused;
     await override();
@@ -561,15 +570,16 @@ describe('rollout', () => {
     await render(<Rollout />); await settle();
     const reason = () => screen.getByPlaceholderText('Enter override justification…');
     const override = async (name: string) => {
-      if (!screen.queryByText('Advance')) await press(screen.getByText(new RegExp(name)));
+      if (!screen.queryByText('Advance')) await press(screen.getByText(`${name}, PT`));
       await press(screen.getByText('Advance'));
       await act(async () => { calls().at(-1)![2].find((b: { text: string }) => b.text === 'Override with reason').onPress(); }); await settle();
-      await press(screen.getByText(new RegExp(name))); // closes the row again
+      expect(screen.getByText(`${name} goes on without a passed QA checklist.`)).toBeTruthy(); // which city it is about
+      await press(screen.getByText(`${name}, PT`)); // closes the row again
     };
     await override('Lisbon');
     await fireEvent.changeText(reason(), 'Lisbon was checked');
     const lose = hold();
-    await press(screen.getByText('Confirm Override'));
+    await press(screen.getByText('Confirm override'));
     await fireEvent.changeText(reason(), 'Something else');
     await press(screen.getByText('Cancel'));
     await lose();
@@ -579,7 +589,7 @@ describe('rollout', () => {
     // The dialog of Porto is still open when Lisbon is tried again.
     await override('Lisbon');
     expect(reason().props.value).toBe('Lisbon was checked');
-    await press(screen.getByText('Confirm Override'));
+    await press(screen.getByText('Confirm override'));
     expect(lastBody()).toMatch(/c1\/advance-status .*Lisbon was checked/);
   });
 
@@ -592,7 +602,7 @@ describe('rollout', () => {
     await fireEvent.changeText(screen.getByPlaceholderText('Enter override justification…'), 'Checked by hand');
     const lose = hold();
     await press(screen.getByText('Advance'));
-    await press(screen.getByText('Confirm Override'));
+    await press(screen.getByText('Confirm override'));
     expect(sent).toHaveLength(2);
     expect(screen.getByDisplayValue('Checked by hand')).toBeTruthy();
     await lose(); // left open, its time limit would run out in the middle of another test file
@@ -663,11 +673,11 @@ describe('the shared admin lists', () => {
     let hidden = false;
     reply = (_path, method) => { if (method !== 'GET') { hidden = true; return 'lost'; } return ok({ hashtags: [{ id: 'h1', slug: 'lisbon', usageCount: 3, isBlocked: false, hideTrending: hidden }] }); };
     await render(<Hashtags />); await settle();
-    expect(screen.queryByText(/hidden from trending/)).toBeNull();
+    expect(screen.queryByText(/hidden from trending/i)).toBeNull();
     await press(pressLast(screen.container).at(-2));
     expect(sent).toEqual([expect.stringMatching(/hashtags\/lisbon\/hide-trending$/)]);
     expect(alerts()).toEqual([expect.stringMatching(/^No reply yet/)]);
-    expect(screen.getByText(/hidden from trending/)).toBeTruthy();
+    expect(screen.getByText(/hidden from trending/i)).toBeTruthy();
   });
 
   it('a post that may have been taken down is looked up', async () => {
@@ -717,8 +727,8 @@ it('an application: the approved categories that got no answer are not dropped w
   answering('/admin/applications?', () => ok({ applications: [{ ...application, categories: ['city', 'food'] }], total: 1 }));
   await render(<Applications />); await settle();
   await press(screen.getByLabelText('View application'));
-  await press(screen.getAllByText('Approve').at(-1)!); await press(screen.getByText('food')); await press(screen.getByText('Confirm'));
-  if (!screen.queryByText('Application Detail')) await press(screen.getByLabelText('View application'));
+  await press(screen.getAllByText('Approve').at(-1)!); await press(screen.getByText('Food')); await press(screen.getByText('Confirm'));
+  if (!screen.queryByText('Application detail')) await press(screen.getByLabelText('View application'));
   await press(screen.getAllByText('Approve').at(-1)!);
   await press(screen.getByText('Cancel'));
   expect(alerts().at(-1)).toMatch(/^Discard your changes\?/);

@@ -43,6 +43,11 @@ import {
 } from "../lib/buddyMapRead.js";
 import { BUDDY_PRIVACY_CLASS, projectBuddy } from "../lib/mapProjection.js";
 import { KIND_DEFAULT_PRIORITY, isServable } from "../lib/mapObjects.js";
+import { haversineKm } from "../lib/canonicalLocations.js";
+import { _setTestServiceClient } from "../lib/supabase.js";
+import { TRAINING_CHECKLIST_ITEMS } from "../routes/rentABuddy.js";
+import rentABuddySpecRouter from "../routes/rentABuddySpec.js";
+import { stripComments } from "../scripts/lib/stripComments.js";
 
 // ── ids and geography ─────────────────────────────────────────────────────────
 
@@ -709,6 +714,199 @@ describe("GET /api/map/projection serves the buddy layer (§19)", () => {
     const wire = JSON.stringify(res.body);
     for (const sentinel of Object.values(PRIVATE_SENTINELS)) {
       assert.ok(!wire.includes(sentinel), `${sentinel} must never cross the wire`);
+    }
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 5. THE EXACT MEETING POINT never leaves, and is never stored
+//
+// The page where a Buddy sets it says that it is rounded to about 100 m and
+// that travellers never see the exact point. Only the app rounded: the server
+// stored what it was sent and gave it back. (lib/buddyMeetupArea.ts)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** A point as an older server stored it, and what may be seen of it. */
+const STORED = { meetup_base_lat: 16.060449, meetup_base_lng: 108.209551 };
+const SHOWN = { lat: 16.06, lng: 108.21 };
+const CARD = "33333333-3333-4333-8333-333333333333";
+
+/** The fake above with what the other routes ask of a client too. A write is kept in `state`, and answers with the rows it met. */
+function fullClient(state: FakeState, meanwhile = false) {
+  const plain = makeClient(state) as any;
+  return {
+    ...plain,
+    rpc: async () => ({ data: null, error: null }),
+    from(table: string) {
+      const q = plain.from(table);
+      let patch: any = null, adds = false;
+      const own = ["eq", "neq"] as const, kept: Array<[string, string, any]> = [];
+      for (const op of own) { const keep = q[op]; q[op] = (col: string, val: any) => { kept.push([op, col, val]); return keep(col, val); }; }
+      q.is = (col: string, val: any) => q.eq(col, val);
+      for (const op of ["gt", "lt", "like", "overlaps", "filter"]) q[op] = () => q;
+      q.insert = q.upsert = q.delete = () => { adds = true; return q; };
+      q.update = (values: any) => { patch = values; return q; };
+      const read = q.maybeSingle, wait = q.then;
+      const write = () => {
+        const met = meanwhile ? [] : (specOf(state, table).rows ?? []).filter((r) => kept.every(([op, col, val]) => (r[col] === val) === (op === "eq")));
+        for (const row of met) Object.assign(row, patch);
+        return met;
+      };
+      q.single = q.maybeSingle = () => adds ? Promise.resolve({ data: null, error: null }) : patch ? Promise.resolve({ data: write()[0] ?? null, error: null }) : read();
+      q.then = (yes: any, no: any) => adds ? Promise.resolve({ data: null, error: null }).then(yes, no) : patch ? Promise.resolve({ data: write(), error: null }).then(yes, no) : wait(yes, no);
+      return q;
+    },
+  };
+}
+
+describe("the exact meeting point stays on the server", () => {
+  const exact = (over: Record<string, unknown> = {}) => buddyRow({ id: CARD, admin_status: "active", training_completed: true, ...STORED, ...over });
+  const seen = (what: unknown, name: string) => {
+    const wire = JSON.stringify(what);
+    for (const digits of ["16.0604", "108.2095", "16.0605"]) assert.ok(!wire.includes(digits), `${name} gives ${digits}… away`);
+    return wire;
+  };
+  let app: http.Server;
+  let at = "";
+  before(async () => {
+    const all = express();
+    all.use(express.json());
+    all.use((r: any, _res, next) => { r.log = { error() {}, warn() {}, info() {} }; next(); });
+    all.use("/api", rentABuddyRouter, rentABuddySpecRouter);
+    await new Promise<void>((up) => { app = all.listen(0, "127.0.0.1", () => up()); });
+    at = `http://127.0.0.1:${(app.address() as { port: number }).port}`;
+  });
+  after(() => { app.close(); _setTestServiceClient(null); });
+
+  const ask = async (state: FakeState, method: string, path: string, body?: unknown, meanwhile = false) => {
+    const c = fullClient(state, meanwhile);
+    _setTestClient(c as any, true);
+    _setTestServiceClient(c as any);
+    const r = await fetch(`${at}/api${path}`, { method, headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}` }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const said = await r.text();
+    let answer: any;
+    try { answer = JSON.parse(said); } catch { answer = `${path}: ${said.slice(0, 600)}`; }
+    return { status: r.status, body: answer };
+  };
+  const world = (row = exact(), over: FakeState = {}): FakeState => ({
+    feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }],
+    profiles: [{ id: USER, role: "admin", account_status: null }, { id: row.user_id, role: "user", account_status: null }],
+    rent_buddy_profiles: [row],
+    rent_buddy_saved: [{ user_id: USER, buddy_id: row.id, rent_buddy_profiles: row }],
+    rent_buddy_applications: [{ id: "app-1", user_id: row.user_id, city: "Da Nang", categories: ["food"], languages: [] }],
+    rent_buddy_training_checklist: TRAINING_CHECKLIST_ITEMS.map((_, n) => ({ id: n, application_id: "app-1", completed: true })),
+    ...over,
+  });
+
+  it("rounds a row stored exactly before, in every answer that carries a Buddy's profile", async () => {
+    const mine = () => exact({ user_id: USER });
+    const readers: Array<[string, string, unknown, () => Record<string, unknown>, (b: any) => any]> = [
+      ["POST", "/rent-a-buddy/search", { lat: 16.05, lng: 108.2 }, exact, (b) => b.buddies[0]],
+      ["GET", "/buddies", undefined, exact, (b) => b.buddies[0]],
+      ["GET", `/rent-a-buddy/buddies/${CARD}`, undefined, exact, (b) => b.buddy],
+      ["GET", "/rent-a-buddy/by-user/buddy-user-1", undefined, exact, (b) => b.buddy],
+      ["GET", "/rent-a-buddy/saved", undefined, exact, (b) => b.saved[0]],
+      ["GET", "/rent-a-buddy/me/profile", undefined, mine, (b) => b.profile],
+      ["GET", "/rent-a-buddy/dashboard", undefined, mine, (b) => b.profile],
+      ["GET", "/rent-a-buddy/admin/buddies", undefined, exact, (b) => b.buddies[0]],
+    ];
+    for (const [method, path, body, row, card] of readers) {
+      const r = await ask(world(row()), method, path, body);
+      assert.equal(r.status, 200, `${path}: ${JSON.stringify(r.body)}`);
+      assert.deepEqual([card(r.body)?.meetupBaseLat, card(r.body)?.meetupBaseLng], [SHOWN.lat, SHOWN.lng], path);
+      seen(r.body, path);
+    }
+  });
+
+  it("rounds the whole rows that an administrator is sent", async () => {
+    const decisions: Array<[string, string, Record<string, unknown>, boolean]> = [
+      ["GET", "/rent-a-buddy/admin/buddies/pending", { admin_status: "pending_review" }, false],
+      ["POST", `/rent-a-buddy/admin/buddies/${CARD}/approve`, { status: "pending", admin_status: "pending_review" }, false],
+      ["POST", `/rent-a-buddy/admin/buddies/${CARD}/reject`, { status: "pending", admin_status: "pending_review" }, false],
+      ["POST", `/rent-a-buddy/admin/buddies/${CARD}/unsuspend`, { status: "suspended", admin_status: "disabled" }, false],
+      ["POST", `/rent-a-buddy/admin/buddies/${CARD}/reject`, { status: "rejected", admin_status: "rejected" }, true], // a colleague was first
+    ];
+    for (const [method, path, over, meanwhile] of decisions) {
+      const r = await ask(world(exact(over)), method, path, method === "POST" ? {} : undefined, meanwhile);
+      assert.equal(r.status, 200, `${path}: ${JSON.stringify(r.body)}`);
+      const row = r.body.buddy ?? r.body.buddies[0];
+      assert.deepEqual([row.meetup_base_lat, row.meetup_base_lng], [SHOWN.lat, SHOWN.lng], path);
+      seen(r.body, path);
+    }
+  });
+
+  it("stores only the rounded point, whoever sends the exact one", async () => {
+    for (const [lat, lng, storedLat, storedLng] of [
+      [STORED.meetup_base_lat, STORED.meetup_base_lng, SHOWN.lat, SHOWN.lng],
+      [-33.868712, -70.123456, -33.869, -70.123],
+      [16.06, 108.21, 16.06, 108.21], // what the app has rounded stays as it is
+      [89.99999, 179.99999, 90, 180],
+    ]) {
+      const row = exact({ user_id: USER, meetup_base_lat: null, meetup_base_lng: null });
+      const r = await ask(world(row), "PATCH", "/rent-a-buddy/me/profile", { meetupBaseLat: lat, meetupBaseLng: lng });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.deepEqual([row.meetup_base_lat, row.meetup_base_lng], [storedLat, storedLng]);
+    }
+  });
+
+  it("measures distances from the rounded point: asking from many places finds nothing else", async () => {
+    let differs = 0;
+    for (let i = 0; i < 40; i += 1) {
+      const from = { lat: 16.0 + i * 0.0031, lng: 108.21 };
+      const told = (await ask(world(), "POST", "/rent-a-buddy/search", from)).body.buddies[0].distanceKm;
+      const km = (lat: number, lng: number) => Math.round(haversineKm(from.lat, from.lng, lat, lng) * 10) / 10;
+      assert.equal(told, km(SHOWN.lat, SHOWN.lng), `from ${from.lat}`);
+      if (told !== km(STORED.meetup_base_lat, STORED.meetup_base_lng)) differs += 1;
+    }
+    assert.ok(differs > 0, "the places asked from can tell the exact point from the rounded one");
+  });
+
+  // In a wide view the box ends well inside the circle (111.32 against 111.19 km for a degree), so there it is the box that decides.
+  for (const radiusKm of [1, 500]) it(`decides who is on the map by the rounded point: moving a view of ${radiusKm} km finds nothing else`, async () => {
+    const onMap = async (row: Record<string, unknown>, lat: number, lng: number) => {
+      const r = await readBuddyMapPins(makeClient(searchState({ rent_buddy_profiles: [row] })) as any, USER, { lat, lng, radiusKm, blockedSet: new Set() });
+      assert.ok(r.ok);
+      for (const pin of r.pins) assert.deepEqual([pin.meetupBaseLat, pin.meetupBaseLng], [SHOWN.lat, SHOWN.lng]);
+      return r.pins.length === 1;
+    };
+    const tidy = exact({ meetup_base_lat: SHOWN.lat, meetup_base_lng: SHOWN.lng });
+    // The edges of the view pass over the point in steps of about 5 m, on each side of it.
+    const edge = radiusKm / 111.32, wide = edge / Math.cos((SHOWN.lat * Math.PI) / 180);
+    const seenAt = new Set<string>();
+    for (let step = -40; step <= 40; step += 1) {
+      const by = step * 0.00005;
+      for (const [side, lat, lng] of [
+        ["north", SHOWN.lat - edge + by, SHOWN.lng], ["south", SHOWN.lat + edge + by, SHOWN.lng],
+        ["east", SHOWN.lat, SHOWN.lng - wide + by], ["west", SHOWN.lat, SHOWN.lng + wide + by],
+      ] as const) {
+        const there = await onMap(tidy, lat, lng);
+        assert.equal(await onMap(exact(), lat, lng), there, `${side}, moved by ${by}`);
+        seenAt.add(`${side} ${there}`);
+      }
+    }
+    assert.equal(seenAt.size, 8, "every edge was crossed, so each side saw both answers");
+  });
+
+  it("puts the rounded point on the map and into the marker's own data", async () => {
+    const res = await projection(gatewayState({ rent_buddy_profiles: [buddyRow(STORED)] }), "kinds=buddy_zone");
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.objects[0].geometry.coordinates, [SHOWN.lng, SHOWN.lat]);
+    seen(res.body, "the map");
+  });
+
+  it("no other code of this server names the two columns, and nothing writes them unrounded", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const src = new URL("../", import.meta.url);
+    const named = (readdirSync(src, { recursive: true }) as string[])
+      .filter((f) => f.endsWith(".ts") && !/(^|\/)(test|__tests__|migrations)\//.test(f) && f !== "lib/database.types.ts")
+      .filter((f) => stripComments(readFileSync(new URL(f, src), "utf8")).includes("meetup_base_"));
+    assert.deepEqual(named.sort(), [
+      "lib/buddyMapRead.ts", "lib/buddyMeetupArea.ts", "lib/schemaDriftCheck.ts", "routes/rentABuddy.ts", "scripts/seed-demo-buddies.ts",
+    ], "a new reader or writer of the meeting point goes through lib/buddyMeetupArea.ts, and is then added here");
+    for (const f of ["routes/rentABuddy.ts", "scripts/seed-demo-buddies.ts"]) {
+      const writes = [...stripComments(readFileSync(new URL(f, src), "utf8")).matchAll(/meetup_base_(?:lat|lng)\s*[:=](?!=)\s*([^\n]*)/g)].map((m) => m[1]!);
+      assert.ok(writes.length >= 4, f);
+      for (const value of writes) assert.match(value, /^(?:null|roundMeetupCoord\()/, f);
     }
   });
 });

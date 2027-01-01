@@ -3,11 +3,11 @@
  * Pure presentation; state and handlers come from CallContext via props.
  */
 import React from 'react';
-import { View, Pressable, StyleSheet } from 'react-native';
+import { View, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
 import {
-  Mic, MicOff, Video, VideoOff, SwitchCamera, Volume2, Phone, Minimize2,
+  Mic, MicOff, Video, VideoOff, SwitchCamera, Volume2, Phone, Minimize2, type LucideIcon,
 } from 'lucide-react-native';
-import { color, avatar } from '../../theme/tokens.ts';
+import { avatar } from '../../theme/tokens.ts'; import { brand } from '../../theme/brand.ts'; import { CALL, call } from './callLook.ts';
 
 export function CallControls({
   micMuted, cameraOn, speakerOn, showVideoControls, muteDisabled,
@@ -27,65 +27,61 @@ export function CallControls({
   onHangUp: () => void;
   onMinimize?: () => void;
 }) {
+  // Six buttons beside each other: smaller ones on the narrowest phones, so none of them leaves the page.
+  const narrow = useWindowDimensions().width < 352;
   return (
     <View style={s.row}>
       <Ctl
+        Icon={micMuted ? MicOff : Mic} narrow={narrow}
         label={micMuted ? 'Unmute microphone' : 'Mute microphone'}
         active={micMuted}
         disabled={muteDisabled}
         onPress={onToggleMute}
-      >
-        {micMuted ? <MicOff size={22} color="#fff" /> : <Mic size={22} color="#fff" />}
-      </Ctl>
+      />
 
       {showVideoControls ? (
         <Ctl
+          Icon={cameraOn ? Video : VideoOff} narrow={narrow}
           label={cameraOn ? 'Turn camera off' : 'Turn camera on'}
           active={!cameraOn}
           onPress={onToggleCamera}
-        >
-          {cameraOn ? <Video size={22} color="#fff" /> : <VideoOff size={22} color="#fff" />}
-        </Ctl>
+        />
       ) : null}
 
       {showVideoControls && cameraOn ? (
-        <Ctl label="Flip camera" onPress={onFlipCamera}>
-          <SwitchCamera size={22} color="#fff" />
-        </Ctl>
+        <Ctl Icon={SwitchCamera} narrow={narrow} label="Flip camera" onPress={onFlipCamera} />
       ) : null}
 
       <Ctl
+        Icon={Volume2} narrow={narrow}
         label={speakerOn ? 'Speaker off' : 'Speaker on'}
         active={speakerOn}
         onPress={onToggleSpeaker}
-      >
-        <Volume2 size={22} color="#fff" />
-      </Ctl>
+      />
 
       {onMinimize ? (
-        <Ctl label="Minimize call" onPress={onMinimize}>
-          <Minimize2 size={22} color="#fff" />
-        </Ctl>
+        <Ctl Icon={Minimize2} narrow={narrow} label="Minimize call" onPress={onMinimize} />
       ) : null}
 
       <Pressable
-        style={s.endBtn}
+        style={({ pressed }) => [s.endBtn, narrow && s.endBtnNarrow, pressed && call.pressed]}
         onPress={onHangUp}
         accessibilityRole="button"
         accessibilityLabel="End call"
       >
-        <Phone size={24} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} />
+        <View style={call.down}><Phone size={26} strokeWidth={2.2} color={CALL.words} /></View>
       </Pressable>
     </View>
   );
 }
 
-function Ctl({ label, active, disabled, onPress, children }: {
-  label: string; active?: boolean; disabled?: boolean; onPress: () => void; children: React.ReactNode;
+/** What is switched turns white with an ink drawing, so its state is seen at a glance and not by a shade of grey. */
+function Ctl({ Icon, label, active, disabled, narrow, onPress }: {
+  Icon: LucideIcon; label: string; active?: boolean; disabled?: boolean; narrow: boolean; onPress: () => void;
 }) {
   return (
     <Pressable
-      style={[s.ctl, active && s.ctlActive, disabled && s.ctlDisabled]}
+      style={({ pressed }) => [s.ctl, narrow && s.ctlNarrow, active && s.ctlActive, disabled && s.ctlDisabled, pressed && call.pressed]}
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
@@ -93,27 +89,25 @@ function Ctl({ label, active, disabled, onPress, children }: {
       accessibilityState={{ selected: !!active, disabled: !!disabled }}
       hitSlop={6}
     >
-      {children}
+      <Icon size={23} strokeWidth={2.2} color={active ? brand.ink : CALL.words} />
     </Pressable>
   );
 }
 
 const s = StyleSheet.create({
-  row: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly',
-    paddingVertical: 18,
-  },
+  row: { width: '100%', maxWidth: 520, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly', paddingVertical: 14 },
   ctl: {
     width: avatar.s52, height: avatar.s52, borderRadius: avatar.s52 / 2,
-    backgroundColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: CALL.step,
     alignItems: 'center', justifyContent: 'center',
   },
-  ctlActive: { backgroundColor: 'rgba(255,255,255,0.38)' },
+  ctlNarrow: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2 },
+  ctlActive: { backgroundColor: CALL.words },
   ctlDisabled: { opacity: 0.4 },
   endBtn: {
     width: avatar.s64, height: avatar.s64, borderRadius: avatar.s64 / 2,
-    backgroundColor: '#DC2626',
+    backgroundColor: CALL.end,
     alignItems: 'center', justifyContent: 'center',
-    shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 8, elevation: 5,
   },
+  endBtnNarrow: { width: avatar.s56, height: avatar.s56, borderRadius: avatar.s56 / 2 },
 });

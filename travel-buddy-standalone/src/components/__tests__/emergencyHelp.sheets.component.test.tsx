@@ -41,7 +41,7 @@ const session = (status: 'active' | 'missed') => ({
   notifyTripCrewEnabled: false, planItemId: null, tripId: 'trip-jp', triggerReason: null, emergencyNote: null, closedAt: null,
   createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), layover: null,
 }) as never;
-const POLICE = 'Call 110 — police';
+const POLICE = 'Call 110 police';
 /** Only what is drawn in a sheet that is really on the screen is found. */
 const sees = (words: string) => screen.queryByText(words) !== null;
 const asks = () => screen.queryByLabelText("I'm Safe") !== null;

@@ -47,7 +47,7 @@ const SHEETS: [string, string, unknown[], () => Promise<unknown>][] = [
   }],
   ['DiscoveryShareSheet', 'No existing chats yet.', [], () => render(<DiscoveryShareSheet visible onClose={jest.fn()} item={{ sourceId: 's', sourceType: 'place', title: 'Quiet bay', category: 'beach', city: 'Cebu' }} />)],
   // This one hides archived and booking chats itself, so rows can come and none is left to show.
-  ['ThreadPickerSheet', 'You have no chats yet. Start one from Messages, then share here.', [chat('old', { archivedAt: '2026-01-01' }), chat('job', { threadType: 'rent_buddy_booking' })],
+  ['ThreadPickerSheet', 'You have no chats yet.', [chat('old', { archivedAt: '2026-01-01' }), chat('job', { threadType: 'rent_buddy_booking' })],
     () => render(<ThreadPickerSheet visible title="Share" onCancel={jest.fn()} onPick={jest.fn()} />)],
   ['MemoryShareSheet', 'You have no chats yet.', [], () => render(<MemoryShareSheet memoryId="m" access={access} onClose={jest.fn()} />)],
 ];

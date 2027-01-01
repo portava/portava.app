@@ -29,7 +29,7 @@ import { ImageRetryButton } from './ImagePressable.tsx';
 import { Image as ExpoImage } from 'expo-image';
 import type { ImageContentFit } from 'expo-image';
 import { color, radius, space, type as t, icon } from '../../theme/tokens.ts';
-import { readableOn } from '../../theme/readableOn.ts';
+import { readableOn } from '../../theme/readableOn.ts'; import { brand } from '../../theme/brand.ts';
 import { type IdentityInput, fallbackInitials } from '../../utils/identity.ts';
 import { imageHydrationRef, resolveDisplayMedia } from '../../lib/displayMedia.ts'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97)
 import { hydrateMediaUrls, useHydratedMedia } from '../../services/mediaUrl.ts';
@@ -389,7 +389,7 @@ const dm = StyleSheet.create({
     transform: [{ scale: Platform.OS === 'web' ? 1.16 : 1.08 }],
     opacity: Platform.OS === 'web' ? 0.45 : 0.62,
   },
-  retry: { position: 'absolute', bottom: 0, alignSelf: 'center', minWidth: 64, minHeight: 44, justifyContent: 'center', alignItems: 'center', backgroundColor: color.deep, borderRadius: radius.sm },
+  retry: { position: 'absolute', bottom: 0, alignSelf: 'center', minWidth: 64, minHeight: 44, justifyContent: 'center', alignItems: 'center', backgroundColor: brand.ink, borderRadius: radius.pill },
   retryText: { ...t.small, color: color.paper, fontWeight: '600' },
   attrWrap: {
     position: 'absolute',
@@ -421,7 +421,7 @@ export interface AvatarImageProps {
   /** Diameter of the circular avatar. */
   size: number;
   style?: StyleProp<ViewStyle>;
-  /** Background colour for the initials circle. Defaults to color.deep. */
+  /** Background colour for the initials circle. Defaults to the brand's ink. */
   bg?: string;
   testID?: string;
 }
@@ -484,7 +484,7 @@ function ScopedAvatar({ uri, user, size, style, bg, testID, priority, thumbnailW
 
   const privateSource = !!resolvedUri && isPrivateMediaRefOf(resolvedUri);
   const showImage = !!resolvedUri && !imgError && (!privateSource || !!hydratedMap[resolvedUri]);
-  const bgColor = bg ?? color.deep;
+  const bgColor = bg ?? brand.ink;
   const fontSize = Math.max(10, Math.round(size * 0.36));
 
   return (

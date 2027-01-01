@@ -52,7 +52,7 @@ it('shows a written hour, an instant, a date and an hour whose text is gone', as
   await render(<TripReservationsSection tripId="t1" zone={HANOI} />);
   await screen.findByText('Written');
   const shown = screen.getAllByText(/^May 1/).map((n) => [n.props.children].flat(3).filter((c) => typeof c === 'string').join(''));
-  expect(shown).toEqual(['May 10, 03:00 PM', `May 10, 08:15 AM${phone === HANOI ? '' : ' · Ho Chi Minh time'}`, 'May 11', 'May 10, 04:05 PM']);
+  expect(shown).toEqual(['May 10, 3:00 PM', `May 10, 8:15 AM${phone === HANOI ? '' : ' · Ho Chi Minh time'}`, 'May 11', 'May 10, 4:05 PM']);
 });
 
 async function review(row: unknown, edit?: (input: ReturnType<typeof screen.getByPlaceholderText>) => void) {
@@ -178,7 +178,7 @@ it('shows and reads a booking in the zone the plan has it in, which need not be 
   mockList.mockResolvedValue([booking]);
   await render(<TripReservationsSection tripId="t1" zone={null} />);
   await screen.findByText('Hotel');
-  expect(screen.getByText(phone === 'Asia/Tokyo' ? /May 10, 03:15 PM/ : /May 10, 03:15 PM.*Tokyo time/)).toBeTruthy();
+  expect(screen.getByText(phone === 'Asia/Tokyo' ? /May 10, 3:15 PM/ : /May 10, 3:15 PM.*Tokyo time/)).toBeTruthy();
   const start = await review({ ...booking, status: 'pending_confirm' }, (i) => {
     expect(screen.getByText('Times are in Tokyo time.')).toBeTruthy();
     expect(i.props.value).toBe('2031-05-10 15:15');
@@ -193,7 +193,7 @@ describe('a refused confirmation', () => {
 
   it.each<[string, boolean | string, string]>([
     ['the sentence of the server', 'The reservation changed. Review the latest version.', 'The reservation changed. Review the latest version.'],
-    ['the general text without one', false, 'Failed to confirm — try again'],
+    ['the general text without one', false, 'Failed to confirm. Try again.'],
   ])('shows %s, and does not count as confirmed', async (_name, answer, text) => {
     mockConfirm.mockResolvedValueOnce(answer);
     await review(flight);

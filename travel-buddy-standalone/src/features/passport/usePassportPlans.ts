@@ -48,15 +48,15 @@ function dayKey(s: string | null): string | null {
   return m ? `${m.y.toString().padStart(4, '0')}-${m.m.toString().padStart(2, '0')}-${m.d.toString().padStart(2, '0')}` : null;
 }
 
-/** Human date range: "Sep 14–17" / "Sep 28 – Oct 2" / single day. */
+/** Human date range: "Sep 14 to 17" / "Sep 28 to Oct 2" / single day. */
 export function formatTripDateRange(startISO: string | null, endISO: string | null): string {
   const a = parseYmd(startISO);
   const b = parseYmd(endISO);
   if (!a) return '';
   if (!b || (a.y === b.y && a.m === b.m && a.d === b.d)) return `${MONTHS[a.m - 1]} ${a.d}`;
-  if (a.y === b.y && a.m === b.m) return `${MONTHS[a.m - 1]} ${a.d}–${b.d}`;
-  if (a.y === b.y) return `${MONTHS[a.m - 1]} ${a.d} – ${MONTHS[b.m - 1]} ${b.d}`;
-  return `${MONTHS[a.m - 1]} ${a.d}, ${a.y} – ${MONTHS[b.m - 1]} ${b.d}, ${b.y}`;
+  if (a.y === b.y && a.m === b.m) return `${MONTHS[a.m - 1]} ${a.d} to ${b.d}`;
+  if (a.y === b.y) return `${MONTHS[a.m - 1]} ${a.d} to ${MONTHS[b.m - 1]} ${b.d}`;
+  return `${MONTHS[a.m - 1]} ${a.d}, ${a.y} to ${MONTHS[b.m - 1]} ${b.d}, ${b.y}`;
 }
 
 function normCity(s: string | null): string {
@@ -70,7 +70,7 @@ export interface TripOverlap {
   /** Intersection window (null when either side hid exact dates). */
   startDate: string | null;
   endDate: string | null;
-  /** e.g. "You'll both be in Bangkok Sep 14–17", or "You both have a trip to Bangkok" when no common day is known. */
+  /** e.g. "You'll both be in Bangkok Sep 14 to 17", or "You both have a trip to Bangkok" when no common day is known. */
   label: string;
   /** The owner's trip id for this overlap. */
   tripId: string;

@@ -158,7 +158,7 @@ it('"Use the new time" takes it over, and the warning stands until the page\'s o
   expect(screen.getByText(NEW.left)).toBeTruthy();
   expect(screen.queryByText(OLD.left)).toBeNull();
   expect(words(screen.toJSON()).filter((w) => /17:20|15:35|3:35/.test(w))).toEqual([]);
-  expect(screen.getByText('· Your next flight leaves at 15:50.', { exact: false })).toBeTruthy();
+  expect(screen.getByText('Your next flight leaves at 15:50.', { exact: false })).toBeTruthy();
   const done = 'Done. This layover now runs from 11:05 AM to 3:50 PM.';
   expect(screen.getByText(done)).toBeTruthy();
   expect(spoken.mock.calls.map((c) => c[0])).toEqual([`${EARLIER} The countdown below still uses the old time.`, done]);
@@ -197,6 +197,46 @@ it.each([
   await open();
   expect(underTheBar().slice(0, words.length + 1)).toEqual([...words, 'LHR']); // and nothing else before the page itself
   expect(screen.getByTestId('layover-flight-warning-calm')).toBeTruthy();
+});
+
+describe('a new flight is confirmed and its time is entered, and the trip still has the old one', () => {
+  /** The page counts with 18:05 now, which is the new flight's. 17:20 was there before the first report. */
+  const NEXT = { ...OLD, ends: '2027-06-02T17:05:00.000Z', endsLocal: '18:05' };
+  const rebooked = (before = OLD.ends, state = 'RECOVERY') => { const o = overview(NEXT); (o.overview as any).disruption = { status: 'known', state, source: 'ledger', reportedBy: 'traveller', recordedAt: NOW, baselineDepartureTime: before, recovery: null }; return o; };
+  const trip = (more: object = {}) => mockJourney.mockResolvedValue(journey({ ends: NEXT.ends, ...more }));
+
+  it('the trip\'s old hour is stated, without an alarm and without a button that would bring it back', async () => {
+    reads.mockImplementation(async () => rebooked()); trip();
+    await open();
+    expect(underTheBar().slice(0, 3)).toEqual(['In your trip BA560 leaves at 5:20 PM. This layover counts with 6:05 PM.', 'Your trip still has the time of your old flight.', 'LHR']);
+    expect(screen.getByTestId('layover-flight-warning-calm')).toBeTruthy();
+    expect(screen.queryByText(/^Use /)).toBeNull(); // on the trip's card neither
+  });
+
+  it('a cancellation in the trip is the old flight\'s, and the countdown is said to be the new one\'s', async () => {
+    reads.mockImplementation(async () => rebooked()); trip({ status: 'cancelled' });
+    await open();
+    expect(underTheBar().slice(0, 2)).toEqual(['BA560 is cancelled in your trip.', 'A new flight is recorded here. The countdown below runs to 6:05 PM.']);
+    expect(screen.getByTestId('layover-flight-warning-calm')).toBeTruthy();
+  });
+
+  it('the connection to the old flight is not called missed again, and what is new about the first flight still is said', async () => {
+    reads.mockImplementation(async () => rebooked()); trip({ lands: '2027-06-02T16:25:00.000Z' });
+    await open();
+    expect(underTheBar()[0]).toBe('BA286 now lands at 5:25 PM, not at 11:05 AM.');
+    expect(screen.queryByText(/missed/)).toBeNull();
+    expect(screen.queryByText(/^Use /)).toBeNull();
+  });
+
+  it.each([
+    ['when the trip has yet another time', () => rebooked('2027-06-02T09:00:00.000Z')], // not the hour from before the first report
+    ['when only a delay is recorded', () => rebooked(OLD.ends, 'DELAYED')],
+  ])('the alarm and the button stay %s', async (_, read) => {
+    reads.mockImplementation(async () => read()); trip();
+    await open();
+    expect(screen.getByTestId('layover-flight-warning-urgent')).toBeTruthy();
+    expect(screen.getByText('Use the new time')).toBeTruthy();
+  });
 });
 
 it.each([
@@ -288,7 +328,7 @@ describe('"Flight time changed?" is an answer about the flight', () => {
     await screen.unmount();
     mockJourney.mockResolvedValue(journey({ status: 'cancelled' }));
     await open();
-    expect(screen.getByText(/recompute your window/)).toBeTruthy();
+    expect(screen.getByText(/work out again how much time you have, when you must be back/)).toBeTruthy();
     expect(screen.queryByText(promise)).toBeNull();
   });
 

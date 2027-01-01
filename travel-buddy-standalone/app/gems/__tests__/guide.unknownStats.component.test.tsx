@@ -84,7 +84,7 @@ afterEach(() => {
 });
 
 describe('Local Guide profile — unreported stats', () => {
-  it("shows '—' for every stat the server did not report", async () => {
+  it("shows 'Unknown' for every stat the server did not report", async () => {
     mockGetGuideProfile.mockResolvedValue(normalizeGuideProfile(guideRow({})));
 
     await act(async () => {
@@ -93,8 +93,8 @@ describe('Local Guide profile — unreported stats', () => {
 
     await waitFor(() => expect(screen.getByText('Gems')).toBeTruthy());
 
-    // Three tiles, three em dashes — never "0" or "0%".
-    expect(screen.getAllByText('—')).toHaveLength(3);
+    // Three figures, three times the word — never "0" or "0%".
+    expect(screen.getAllByText('Unknown')).toHaveLength(3);
     expect(screen.queryByText('0')).toBeNull();
     expect(screen.queryByText('0%')).toBeNull();
   });
@@ -115,7 +115,7 @@ describe('Local Guide profile — unreported stats', () => {
     expect(screen.getByText('12')).toBeTruthy();
     expect(screen.getByText('47')).toBeTruthy();
     expect(screen.getByText('92%')).toBeTruthy();
-    expect(screen.queryByText('—')).toBeNull();
+    expect(screen.queryByText('Unknown')).toBeNull();
   });
 
   it('keeps a genuine zero distinguishable from an absent figure', async () => {
@@ -134,7 +134,7 @@ describe('Local Guide profile — unreported stats', () => {
     // A server that really said "zero" must still say zero.
     expect(screen.getAllByText('0')).toHaveLength(2);
     expect(screen.getByText('0%')).toBeTruthy();
-    expect(screen.queryByText('—')).toBeNull();
+    expect(screen.queryByText('Unknown')).toBeNull();
   });
 });
 

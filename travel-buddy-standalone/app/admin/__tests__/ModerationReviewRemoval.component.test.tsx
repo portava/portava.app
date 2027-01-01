@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Dimensions, StyleSheet } from 'react-native';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 const mockAuthListeners = new Set<(event: string, session: unknown) => void>();
@@ -177,6 +177,12 @@ async function confirm(reason = 'Reviewed conduct') {
 test('mounted queue reads live context and writes only after explicit reason/confirmation', async () => {
   await open();
   expect(screen.getByTestId('review-removal-preview').props.children).toEqual(expect.arrayContaining(['LIVE review for confirmation']));
+  // The panel does not move with the list: a long review moves inside of it, so that Remove and Close stay on a phone.
+  const words = screen.getByTestId('review-removal-words');
+  expect(StyleSheet.flatten(words.props.style).maxHeight).toBeLessThan(Dimensions.get('window').height / 2);
+  expect(screen.queryByTestId('review-removal-words-more')).toBeNull();
+  await act(async () => { words.props.onContentSizeChange(300, 2000); });
+  expect(screen.getByTestId('review-removal-words-more')).toBeTruthy(); // nobody decides on the first lines alone without knowing it
   expect(writes()).toHaveLength(0);
   await confirm();
   await waitFor(() => expect(writes()).toHaveLength(1));

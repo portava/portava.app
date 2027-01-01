@@ -43,8 +43,8 @@ Three numbers carry the weight:
 - **Everything in `09` sections 3–10 is design: no migration, no table, no route, no flag** (`09`
   §11). There is no `wallet` table anywhere in the tree, and `rent_buddy_payouts` has no INSERT
   in the admin hold and release handlers. Both update existing rows
-  (`routes/rentABuddySpec.ts:2309#status: "on_hold"` and
-  `routes/rentABuddySpec.ts:2359#status: "released"`).
+  (`routes/rentABuddySpec.ts:2310#status: "on_hold"` and
+  `routes/rentABuddySpec.ts:2360#status: "released"`).
 
 **The distinguishing fact is never the row count.** An empty `creator_activity_scores`, an empty
 `rent_buddy_payouts` and an empty `feature_flags` row all look identical from outside to a working
@@ -147,7 +147,7 @@ Every row was re-verified at this commit. **Severity is about what is wrong now,
 written; verified 2026-09-22 — `08` §2.3's correction carries the measurement and the one resolver
 (`artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:292#export async function resolveFeeSchedule(`). The severity and the
 R/C column are NOT re-scored here: that is a re-measurement of this register, not a citation repair.** |
-| **M2** | The admin routes hold (`routes/rentABuddySpec.ts:2309#status: "on_hold"`) or release (`routes/rentABuddySpec.ts:2359#status: "released"`) an existing payout. A separate read checks failed updates (`routes/rentABuddySpec.ts:2260#async function sendPayoutCasFailure`). These handlers cannot originate payouts. | **S2** | C | `09` §1.4 |
+| **M2** | The admin routes hold (`routes/rentABuddySpec.ts:2310#status: "on_hold"`) or release (`routes/rentABuddySpec.ts:2360#status: "released"`) an existing payout. A separate read checks failed updates (`routes/rentABuddySpec.ts:2261#async function sendPayoutCasFailure`). These handlers cannot originate payouts. | **S2** | C | `09` §1.4 |
 | **M3** | **Payout transitions are unguarded.** Both are a bare `.update({ status: … }).eq("id", payoutId)` with no predicate on the current status, so releasing an already-released or held-under-investigation payout succeeds silently. | **S2** | R | `routes/rentABuddySpec.ts:2127-2136`, `:2165-2173` |
 | **M4** | Historical fee mismatch. The admin route writes the percentage (`artifacts/api-server/src/routes/rentABuddyMarketplace.ts:3037#traveler_service_fee_pct: upd.travelerServiceFeePct`). The schedule now reads it (`artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:362#asPercent(data.traveler_service_fee_pct)`) and supplies the ledger calculation (`artifacts/api-server/src/lib/rentBuddyEarningsLedger.ts:135#const scheduledTravelerFee = travelerServiceFeeUsdFor(total, rule)`). | **S2** | R (mismatch) / C (charging) | `08` §2.4 |
 | **M5** | Historical collection error. A prepaid booking assigns the whole total to the in-app share (`services/rentBuddy/PricingService.ts:214#depositUsd: total`). The ledger previously treated this amount as collected. See the repair history in §1.3.1 of the payment architecture. | **S1** | R | `09` §1.3.1 |

@@ -7,8 +7,10 @@
  */
 import React, { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Check, ChevronDown, ChevronUp } from 'lucide-react-native';
 
-import { color, radius, space, type as t } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
+import { Outcome } from '../planning/planKit.tsx';
 import { intentKey, mayBeStored } from '../shared/tripApi.ts';
 import {
   isChosen, legChoices, legSaveWords, placementWords, saveLeg, type LegChoice, type LegHolder, type LegSave, type Placement, type TripFlight, type TripLeg,
@@ -58,16 +60,18 @@ export function TripLayoverLegControl({ tripId, of, legs, onSaved, save = saveLe
 
   // With no legs to choose from the card says once how to add one, so "not part of a leg" would only repeat it.
   const line = legs?.length || placement.status !== 'no_leg' ? placementWords(placement) : null;
+  const Arrow = open ? ChevronUp : ChevronDown;
   const what = of.airport ? `the layover at ${of.airport}` : of.arrivalSegment.designator ?? 'this flight';
   return (
     <View testID={`trip-layover-leg-${key}`}>
       {line ? <Text style={s.detail} testID={`trip-layover-placement-${key}`}>{line}</Text> : null}
       {legs?.length ? (
         <Pressable
-          onPress={() => setOpen((v) => !v)} style={s.quiet} testID={`trip-layover-leg-choose-${key}`}
+          onPress={() => setOpen((v) => !v)} style={({ pressed }) => [s.quiet, pressed && s.pressed]} testID={`trip-layover-leg-choose-${key}`}
           accessibilityRole="button" accessibilityLabel={`${placement.status === 'no_leg' ? 'Choose' : 'Change'} the leg for ${what}`} accessibilityState={{ expanded: open }}
         >
           <Text style={s.quietText}>{placement.status === 'no_leg' ? 'Choose a leg' : 'Change leg'}</Text>
+          <Arrow size={19} strokeWidth={2.3} color={brand.ink} />
         </Pressable>
       ) : null}
       {open && legs?.length ? (
@@ -77,34 +81,34 @@ export function TripLayoverLegControl({ tripId, of, legs, onSaved, save = saveLe
             return (
               <Pressable
                 key={choice.key} onPress={() => void choose(choice, placement)} disabled={sending !== null}
-                style={[s.button, on && s.on, sending !== null && sending !== choice.key && s.dim]} testID={`trip-layover-leg-${key}-${choice.key}`}
+                style={({ pressed }) => [s.button, on && s.on, sending !== null && sending !== choice.key && s.dim, pressed && s.pressed]} testID={`trip-layover-leg-${key}-${choice.key}`}
                 accessibilityRole="radio" accessibilityLabel={choice.label} accessibilityState={{ checked: on, disabled: sending !== null, busy: sending === choice.key }}
               >
-                {sending === choice.key ? <ActivityIndicator size="small" color={color.deep} /> : <Text style={[s.buttonText, on && s.onText]}>{choice.label}</Text>}
+                {sending === choice.key ? <ActivityIndicator size="small" color={on ? brand.paper : brand.ink} /> : on ? <Check size={18} strokeWidth={2.6} color={brand.paper} style={s.mark} /> : null}
+                <Text style={[s.buttonText, on && s.onText]}>{choice.label}</Text>
               </Pressable>
             );
           })}
         </View>
       ) : null}
       {result ? (
-        <Text style={result.state === 'saved' ? s.detail : s.problem} accessibilityRole="alert" testID={`trip-layover-leg-${result.state}-${key}`}>
-          {legSaveWords(result, of)}
-        </Text>
+        <Outcome kept={result.state === 'saved'} alert testID={`trip-layover-leg-${result.state}-${key}`}>{legSaveWords(result, of)}</Outcome>
       ) : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
-  problem: { ...t.stamp, color: color.ink, marginTop: space.xs },
-  choices: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.xs },
-  button: { alignSelf: 'flex-start', maxWidth: '100%', minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
-  buttonText: { ...t.small, color: color.ink },
+  detail: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  choices: { gap: 8, marginTop: 4 },
+  button: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, borderRadius: 25, paddingHorizontal: 18, paddingVertical: 12, backgroundColor: brand.paper },
+  buttonText: { flexShrink: 1, fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
   // It is the least important thing on the card, like "Not part of this trip" on the layover's page.
-  quiet: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
-  quietText: { ...t.small, color: color.mute, textDecorationLine: 'underline' },
-  on: { backgroundColor: color.deep, borderColor: color.deep },
-  onText: { color: '#fff' },
+  quiet: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 44 },
+  quietText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, textDecorationLine: 'underline' },
+  on: { backgroundColor: brand.ink },
+  onText: { color: brand.paper },
+  mark: { flexShrink: 0 },
   dim: { opacity: 0.5 },
+  pressed: { opacity: 0.8, transform: [{ scale: 0.985 }] },
 });

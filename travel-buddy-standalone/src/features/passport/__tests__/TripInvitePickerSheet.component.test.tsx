@@ -177,7 +177,7 @@ describe('TripInvitePickerSheet', () => {
       />,
     );
     fireEvent.press(await screen.findByTestId('trip-invite-btn-trip-1'));
-    expect(await screen.findByText("Couldn't send — try again")).toBeTruthy();
+    expect(await screen.findByText("Couldn't send. Try again.")).toBeTruthy();
     expect(screen.getByText('Retry')).toBeTruthy();
     expect(events).toEqual([]);
   });

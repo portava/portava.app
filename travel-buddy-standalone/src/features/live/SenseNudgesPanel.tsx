@@ -14,9 +14,12 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { Bell, RefreshCw } from 'lucide-react-native';
+import { ChevronRight, RefreshCw } from 'lucide-react-native';
 
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { space, radius } from '../../theme/tokens.ts';
+import { webName } from '../../lib/spokenOnWeb.ts';
+import { brand, corner } from '../../theme/brand.ts';
+import { ShimmerBox } from '../../components/ui/ShimmerBox.tsx';
 import { normalizeNotificationRoute } from '../../lib/notificationRoute.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, type DiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { failureLine } from './liveApi.ts';
@@ -36,6 +39,8 @@ function when(iso: string): string {
   const h = Math.round(m / 60);
   return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
 }
+
+const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
 interface Op { read: number; check: number; scope: DiscoveryScope }
 
@@ -111,41 +116,44 @@ export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseChec
   return (
     <View style={s.wrap} testID="sense-nudges-panel">
       <View style={s.headRow}>
-        <Text style={s.label}>Recent nudges</Text>
-        <Pressable style={s.checkBtn} onPress={() => void checkNow()} disabled={checking} testID="sense-check-now" accessibilityRole="button" accessibilityLabel="Check now" accessibilityState={{ disabled: checking, busy: checking }}>
-          {checking ? <ActivityIndicator size="small" color={color.signal} /> : <RefreshCw size={12} color={color.signal} />}
-          <Text style={s.checkText}>Check now</Text>
+        <Text accessibilityRole="header" style={s.label}>Recent nudges</Text>
+        <Pressable style={({ pressed }) => [s.button, pressed && s.pressed]} onPress={() => void checkNow()} disabled={checking} testID="sense-check-now" accessibilityRole="button" accessibilityLabel="Check now" accessibilityState={{ disabled: checking, busy: checking }}>
+          {checking ? <ActivityIndicator size="small" color={brand.paper} /> : <RefreshCw size={16} strokeWidth={2.4} color={brand.paper} />}
+          <Text style={s.buttonText}>Check now</Text>
         </Pressable>
       </View>
 
       {last?.state === 'ok' ? (
-        <View testID="sense-check-result">
+        <View style={s.answer} testID="sense-check-result">
           <Text style={s.detail}>{checkSummary(last.value)}</Text>
           {last.value.suppressed.map((x, i) => (
-            <Text key={`${x.type}-${i}`} style={s.sub}>• {x.type.replace(/_/g, ' ')} held back — {SUPPRESSION_WORDS[x.reason] ?? x.reason}</Text>
+            <Text key={`${x.type}-${i}`} style={s.sub}>{capital(x.type.replace(/_/g, ' '))} held back: {SUPPRESSION_WORDS[x.reason] ?? x.reason}</Text>
           ))}
           {last.value.failedSources.length > 0 ? (
             <Text style={s.error} testID="sense-check-partial">{partialLine(last.value)}</Text>
           ) : null}
         </View>
       ) : last?.state === 'unavailable' ? (
-        <View testID="sense-check-failed">
+        <View style={s.answer} testID="sense-check-failed">
           <Text style={s.error}>{failureLine(last.call, 'the Sense check')}</Text>
           {last.failedSources && last.failedSources.length > 0 ? (
             <Text style={s.sub}>{`Couldn't run: ${sourceNames(last.failedSources)}.`}</Text>
           ) : null}
-          <Pressable onPress={() => void checkNow()} disabled={checking} testID="sense-check-retry" accessibilityRole="button">
-            <Text style={s.checkText}>Try again</Text>
+          <Pressable onPress={() => void checkNow()} disabled={checking} testID="sense-check-retry" accessibilityRole="button" style={({ pressed }) => [s.button, pressed && s.pressed]}>
+            <Text style={s.buttonText}>Try again</Text>
           </Pressable>
         </View>
       ) : null}
 
       {list === undefined ? (
-        <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.sm }} testID="sense-nudges-loading" />
+        <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading your nudges" style={s.waiting} testID="sense-nudges-loading">
+          <ShimmerBox width="64%" height={18} borderRadius={9} />
+          <ShimmerBox width="82%" height={14} borderRadius={7} />
+        </View>
       ) : list.read.state === 'unavailable' ? (
-        <View testID="sense-nudges-unavailable">
+        <View style={s.answer} testID="sense-nudges-unavailable">
           <Text style={s.error}>{failureLine(list.read.call, 'your nudges')}</Text>
-          <Pressable onPress={() => void reload()} testID="sense-nudges-retry" accessibilityRole="button"><Text style={s.checkText}>Try again</Text></Pressable>
+          <Pressable onPress={() => void reload()} testID="sense-nudges-retry" accessibilityRole="button" style={({ pressed }) => [s.button, pressed && s.pressed]}><Text style={s.buttonText}>Try again</Text></Pressable>
         </View>
       ) : list.read.state === 'ok' && list.read.value.length === 0 ? (
         <Text style={s.sub} testID="sense-nudges-empty">Sense hasn't sent you a nudge in the last 7 days.</Text>
@@ -154,23 +162,23 @@ export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseChec
           const route = normalizeNotificationRoute(n.actionUrl);
           const body = (
             <>
-              <Bell size={12} color={color.deep} />
-              <View style={{ flex: 1 }}>
+              <View style={s.nudgeWords}>
                 <Text style={s.title}>{n.title}</Text>
                 <Text style={s.sub}>{n.body}</Text>
                 <Text style={s.meta}>{n.category.replace(/_/g, ' ')} · {when(n.createdAt)}</Text>
                 {route ? null : <Text style={s.meta} testID={`sense-nudge-${n.id}-inert`}>This nudge has no screen to open.</Text>}
               </View>
+              {route ? <ChevronRight size={20} strokeWidth={2.2} color={brand.secondary} /> : null}
             </>
           );
           if (!route) return <View key={n.id} style={s.nudge} testID={`sense-nudge-${n.id}`}>{body}</View>;
           return (
             <Pressable
               key={n.id}
-              style={s.nudge}
+              style={({ pressed }) => [s.nudge, pressed && s.pressed]}
               testID={`sense-nudge-${n.id}`}
               accessibilityRole="button"
-              accessibilityLabel={`${n.title}. ${n.body}`} accessibilityValue={{ text: `${n.category.replace(/_/g, ' ')}, ${when(n.createdAt)}` }}
+              accessibilityLabel={`${n.title}. ${n.body}`} accessibilityValue={{ text: `${n.category.replace(/_/g, ' ')}, ${when(n.createdAt)}` }} {...webName(`${n.title}. ${n.body}`, `${n.category.replace(/_/g, ' ')}, ${when(n.createdAt)}`)}
               onPress={() => {
                 if (!active.current || !isCurrentDiscoveryScope(list.scope)) return;
                 router.push(route as never);
@@ -186,15 +194,19 @@ export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseChec
 }
 
 const s = StyleSheet.create({
-  wrap: { marginTop: space.md, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze, gap: space.xs },
-  headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  label: { ...t.bodyStrong, color: color.ink },
-  checkBtn: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.xs, paddingHorizontal: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  checkText: { ...t.stamp, color: color.signal, fontWeight: '600' },
-  detail: { ...t.small, color: color.ink },
-  sub: { ...t.small, color: color.mute },
-  meta: { ...t.stamp, color: color.mute },
-  error: { ...t.small, color: color.warn },
-  title: { ...t.bodyStrong, color: color.ink },
-  nudge: { flexDirection: 'row', gap: space.sm, paddingVertical: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze },
+  wrap: { backgroundColor: brand.soft, borderRadius: corner.tile, padding: space.lg, gap: space.md },
+  headRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
+  label: { fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.4, color: brand.ink, flexShrink: 1 },
+  button: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 7, minHeight: 44, borderRadius: radius.pill, backgroundColor: brand.ink, paddingVertical: space.sm, paddingHorizontal: space.lg },
+  buttonText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.paper },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  answer: { gap: space.sm },
+  waiting: { gap: space.sm, paddingVertical: space.sm },
+  detail: { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  sub: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  meta: { fontSize: 14, lineHeight: 20, letterSpacing: -0.1, color: brand.secondary },
+  error: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.2, color: brand.ink },
+  title: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  nudge: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, backgroundColor: brand.paper, borderRadius: 18, paddingVertical: space.md, paddingHorizontal: space.lg },
+  nudgeWords: { flex: 1, gap: 2 },
 });

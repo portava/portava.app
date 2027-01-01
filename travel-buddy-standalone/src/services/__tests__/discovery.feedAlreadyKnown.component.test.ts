@@ -194,7 +194,7 @@ describe('search identity', () => {
     });
     expect((await searchUnified('coffee', 'all', 'page-2')).ok).toBe(false);
     expect((await getSearchSuggestions('coffee')).ok).toBe(false);
-    expect(await getSearchHistory()).toEqual([]);
+    expect(await getSearchHistory()).toBeNull();
   });
   it('never reads, saves or clears history using a different account token', async () => {
     noteDiscoveryViewer(viewerKeyForToken('new'));

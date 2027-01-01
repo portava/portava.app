@@ -52,8 +52,9 @@ describe('thread controls — each acts on what the server answered', () => {
     for (const src of [dm, group]) {
       expect(src).not.toMatch(/await muteThread\([^)]*\);\s*setThread(Is)?Muted\(next\);/);
     }
-    expect((dm.match(/if \(r\.ok\) setThreadIsMuted\(next\); else Alert\.alert\(/g) ?? []).length).toBe(2);
-    expect(group).toMatch(/if \(res\.ok\) setThreadMuted\(next\); else Alert\.alert\(/);
+    // What the server answered counts, and after a failure it is asked again: the change may have arrived all the same.
+    expect((dm.match(/if \(r\.ok\) setThreadIsMuted\(r\.data\?\.muted \?\? next\); else \{ readMute\(\); Alert\.alert\(/g) ?? []).length).toBe(2);
+    expect(group).toMatch(/if \(res\.ok\) setThreadMuted\(res\.data\?\.muted \?\? next\); else \{ readMute\(\); Alert\.alert\(/);
   });
 
   it('leaving (and deleting for me) navigates away only once the server let you go', () => {
@@ -66,8 +67,10 @@ describe('thread controls — each acts on what the server answered', () => {
     expect(dm).toMatch(/const r = await reportThread\(id \?\? '', reason\); Alert\.alert\(r\.ok \? 'Report submitted' : 'Report not sent'/);
   });
 
-  it('the thread screen starts from the mute state the inbox read from the server', () => {
-    expect(dm).toMatch(/useState\(muted === '1'\)/);
+  // useThreadMute.component.test.tsx holds what the hook does with the server's answer.
+  it('both screens read the mute state from the server; the thread screen starts from what the inbox read of it', () => {
+    expect(dm).toMatch(/= useThreadMute\(id, muted === '1'\);/);
+    expect(group).toMatch(/= useThreadMute\(thread\?\.id\);/);
   });
 });
 

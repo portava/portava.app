@@ -21,7 +21,8 @@
 import React from 'react';
 import { View, Text, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 
-import { color, radius, space } from '../../theme/tokens.ts';
+import { color } from '../../theme/tokens.ts';
+import { mapInk } from './mapLook.ts';
 import {
   formatClock,
   type CityTimeline as CityTimelineData,
@@ -32,7 +33,7 @@ import {
 
 const TRACK_BG = 'rgba(250,249,246,0.06)';
 const TRACK_EDGE = 'rgba(250,249,246,0.12)';
-const AXIS_TEXT = 'rgba(250,249,246,0.55)';
+const AXIS_TEXT = mapInk.quiet;
 
 /** Observed peaks read as heat; observed cooling reads as calm. */
 const OBSERVED_FILL: Record<TimelineBand['kind'], string> = {
@@ -99,7 +100,7 @@ export function CityTimeline({ timeline, tz, style, compact = false }: CityTimel
 
         {empty && (
           <View style={s.emptyOverlay} pointerEvents="none">
-            <Text style={s.emptyText} numberOfLines={1}>
+            <Text style={s.emptyText} numberOfLines={2}>
               {timeline.qualifyingObjects > 0
                 ? 'Not enough confirmed signal for a city trend yet'
                 : 'No city trend to show'}
@@ -131,7 +132,7 @@ export function CityTimeline({ timeline, tz, style, compact = false }: CityTimel
                   },
                 ]}
               />
-              <Text style={s.legendText} numberOfLines={1}>
+              <Text style={s.legendText}>
                 {band.label}
                 <Text style={s.legendTime}>{`  ${formatClock(new Date(Date.parse(band.startsAt)), tz)}`}</Text>
               </Text>
@@ -204,7 +205,7 @@ function clampPct(n: number): number {
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-const TRACK_HEIGHT = 30;
+const TRACK_HEIGHT = 38;
 
 const s = StyleSheet.create({
   wrap: {
@@ -212,7 +213,7 @@ const s = StyleSheet.create({
   },
   track: {
     height: TRACK_HEIGHT,
-    borderRadius: radius.sm,
+    borderRadius: 14,
     backgroundColor: TRACK_BG,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: TRACK_EDGE,
@@ -223,7 +224,7 @@ const s = StyleSheet.create({
     position: 'absolute',
     top: 0,
     bottom: 0,
-    borderRadius: radius.sm - 2,
+    borderRadius: 12,
     borderWidth: 1.5,
     overflow: 'hidden',
   },
@@ -243,13 +244,14 @@ const s = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: space.sm,
+    paddingHorizontal: 10,
   },
   emptyText: {
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 13,
+    lineHeight: 16,
     fontWeight: '600',
-    letterSpacing: 0.2,
+    letterSpacing: -0.1,
+    textAlign: 'center',
     color: AXIS_TEXT,
   },
   axis: {
@@ -258,10 +260,10 @@ const s = StyleSheet.create({
     marginTop: 4,
   },
   axisText: {
-    fontSize: 10,
-    lineHeight: 13,
+    fontSize: 13,
+    lineHeight: 17,
     fontWeight: '600',
-    letterSpacing: 0.4,
+    letterSpacing: -0.1,
     color: AXIS_TEXT,
   },
   legend: {
@@ -271,20 +273,21 @@ const s = StyleSheet.create({
   legendRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 9,
   },
   legendSwatch: {
-    width: 14,
-    height: 10,
-    borderRadius: 3,
+    width: 22,
+    height: 14,
+    borderRadius: 5,
     borderWidth: 1.5,
   },
   legendText: {
     flex: 1,
-    fontSize: 11,
-    lineHeight: 15,
-    fontWeight: '600',
-    color: color.onInkMute,
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+    color: mapInk.words,
   },
   legendTime: {
     fontWeight: '400',

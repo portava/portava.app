@@ -4,52 +4,11 @@
  * is unavailable. Shows a clear message so the UI doesn't break.
  */
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
 import { MapPin } from 'lucide-react-native';
-import { color, space, type as t, avatar } from '../theme/tokens.ts';
+import { EmptyState } from './ui/EmptyState.tsx';
 import type { SavedPlacesMapViewProps } from './SavedPlacesMapView';
 
 export function SavedPlacesMapView({ places }: SavedPlacesMapViewProps) {
-  return (
-    <View style={s.root}>
-      <View style={s.icon}>
-        <MapPin size={28} color={color.mute} />
-      </View>
-      <Text style={s.title}>Map is available on mobile</Text>
-      <Text style={s.body}>
-        Open Rumazi on your iOS or Android device to see your{' '}
-        {places.length} saved place{places.length === 1 ? '' : 's'} on the map.
-      </Text>
-    </View>
-  );
+  return <EmptyState icon={MapPin} title="Map is available on mobile"
+    description={`Open Rumazi on your iOS or Android device to see your ${places.length} saved place${places.length === 1 ? '' : 's'} on the map.`} />;
 }
-
-const s = StyleSheet.create({
-  root: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    paddingHorizontal: 32,
-  },
-  icon: {
-    width: avatar.s64,
-    height: avatar.s64,
-    borderRadius: avatar.s64 / 2,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: space.sm,
-  },
-  title: {
-    ...t.title,
-    fontSize: 16,
-    color: color.mute,
-  },
-  body: {
-    ...t.body,
-    color: color.mute,
-    textAlign: 'center',
-    maxWidth: 280,
-  },
-});

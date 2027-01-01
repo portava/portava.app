@@ -146,7 +146,7 @@ export function describeSafetyBooking({ booking, kind }: NamedBooking): string {
   if (kind === 'running') return `your session ${about}, ${booking.status === 'disputed' ? 'which has a dispute open and no end' : booking.status === 'no_show_pending' ? 'for which a no-show was reported' : 'which is running now'}`;
   if (kind === 'ended' || kind === 'today') {
     const end = endedAt(booking);
-    return `your session ${about}, ${end ? `which ended at ${new Date(end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : booking.status === 'disputed' ? 'which has a dispute open' : 'which is over'}`;
+    return `your session ${about}, ${end ? `which ended at ${new Date(end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : booking.status === 'disputed' ? 'which has a dispute open' : 'which is over'}`;
   }
   if (kind === 'cancelled') return `your booking ${about}${at}, which was cancelled`;
   if (booking.status === 'no_show_pending') return `your booking ${about}, for which a no-show was reported`;

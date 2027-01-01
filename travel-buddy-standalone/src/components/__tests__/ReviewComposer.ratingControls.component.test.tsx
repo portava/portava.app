@@ -64,7 +64,7 @@ afterEach(() => { alertSpy.mockRestore(); });
 
 it('each value is its own named, reachable control in a named group, with exact state', async () => {
   await render(<ReviewComposerScreen />);
-  await screen.findByText('Leave a Review');
+  await screen.findByRole('header', { name: 'Leave a Review' });
   // The group is labelled but not one element (that would hide the stars from VoiceOver).
   expect(screen.getByLabelText('Overall rating, required').props.accessibilityRole).toBe('radiogroup');
   for (const name of NAMES) expect(screen.getByRole('radio', { name })).toBeEnabled();
@@ -79,7 +79,7 @@ it('each value is its own named, reachable control in a named group, with exact 
 
 it('the required rating is not cleared by pressing the chosen value again', async () => {
   await render(<ReviewComposerScreen />);
-  await screen.findByText('Leave a Review');
+  await screen.findByRole('header', { name: 'Leave a Review' });
   expect(screen.getByRole('button', { name: 'Submit Review' })).toBeDisabled();
   await fireEvent.press(star(3));
   await fireEvent.press(star(3));
@@ -90,7 +90,7 @@ it('the required rating is not cleared by pressing the chosen value again', asyn
 it('a prefilled rating is announced as the checked value', async () => {
   mockGetMyReview.mockResolvedValue({ exists: true, reviewId: 'rev-1', rating: 4, body: 'Nice', tags: [], anonymous: false });
   await render(<ReviewComposerScreen />);
-  await screen.findByText('Edit Your Review');
+  await screen.findByRole('header', { name: 'Edit Your Review' });
   expect(checkedValues()).toEqual(['4 stars']);
 });
 
@@ -98,7 +98,7 @@ it('sends exactly the value chosen, locks the stars while in flight, and keeps t
   let finish!: () => void;
   mockCreateReview.mockReturnValue(new Promise<void>((r) => { finish = r; }));
   await render(<ReviewComposerScreen />);
-  await screen.findByText('Leave a Review');
+  await screen.findByRole('header', { name: 'Leave a Review' });
   await fireEvent.press(star(5));
   await fireEvent.press(star(3));
   await start(screen.getByRole('button', { name: 'Submit Review' }));
@@ -120,7 +120,7 @@ it('fast repeated taps on Submit send one review', async () => {
   mockCreateEventReview.mockReturnValue(new Promise<void>((r) => { finish = r; }));
   mockParams.mockReturnValue({ entityType: 'event', entityId: 'ev-9', entityName: 'Night market' });
   await render(<ReviewComposerScreen />);
-  await screen.findByText('Leave a Review');
+  await screen.findByRole('header', { name: 'Leave a Review' });
   await fireEvent.press(star(2));
   const submit = screen.getByRole('button', { name: 'Submit Review' });
   await start(submit);
@@ -139,7 +139,7 @@ it('a refused trip review says when a trip can be reviewed; other refusals keep 
     mockParams.mockReturnValue({ entityType, entityId: 'x-1', entityName: 'Paris' });
     mockCreateReview.mockRejectedValue(Object.assign(new Error('refused'), { code: 'review_not_eligible' }));
     const view = await render(<ReviewComposerScreen />);
-    await screen.findByText('Leave a Review');
+    await screen.findByRole('header', { name: 'Leave a Review' });
     await fireEvent.press(star(5));
     await fireEvent.press(screen.getByRole('button', { name: 'Submit Review' }));
     await waitFor(() => expect(alertSpy).toHaveBeenLastCalledWith('Not eligible', expect.stringMatching(reason)));

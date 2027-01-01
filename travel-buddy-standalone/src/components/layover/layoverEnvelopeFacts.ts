@@ -58,15 +58,15 @@ export interface EnvelopeDescription {
   withheldText: string | null;
 }
 
-export const ENVELOPE_LABEL_CLEAR = 'SAFE ENVELOPE';
-export const ENVELOPE_LABEL_CAUTION = 'TIME ENVELOPE — NOT A CLEARANCE';
+export const ENVELOPE_LABEL_CLEAR = 'How far you can safely go';
+export const ENVELOPE_LABEL_CAUTION = 'How far the clock reaches, not how far you may go';
 const NOT_A_CLEARANCE = 'This is how far the clock reaches. It is not a yes to leaving the airport.';
 const GATE_NOT_REPORTED: { code: string; sentence: string } = {
   code: 'gate_not_reported',
-  sentence: 'we could not confirm whether leaving the airport is cleared — check the answer at the top of this page',
+  sentence: 'we could not confirm whether leaving the airport is cleared. Check the answer at the top of this page',
 };
 const WITHHELD_CLOSED = 'Leaving the airport is not on for this layover, so no reach is drawn on this map.';
-const ABSENT = 'No safe envelope has been certified for this layover, so nothing on this map is marked reachable or blocked.';
+const ABSENT = 'How far you can go is not confirmed for this layover, so nothing on this map is marked reachable or blocked.';
 
 /**
  * What the map does with the envelope it was handed.
@@ -109,7 +109,7 @@ export const STOP_NOT_ON_OFFER = 'Leaving the airport is not on for this layover
  * the moment somebody does.
  */
 export const CREW_EACH_CHECKS_OWN =
-  'This is a deadline, not a clearance. Before leaving the airport, each of you must check your own entry and your own layover — everyone checks their own answer.';
+  'This is a deadline, not a clearance. Before leaving the airport, each of you must check your own entry and your own layover. Everyone checks their own answer.';
 
 /**
  * What a member is told about THEIR OWN landside gate, on a crew they are in.
@@ -124,7 +124,7 @@ export function crewOwnGateNote(yourLandside: string | null | undefined): string
     return 'Your own layover does not allow leaving the airport right now. You can still meet this crew inside the airport; anything in the city is not open to you. See the answer at the top of this page.';
   }
   if (yourLandside === 'caution') {
-    return 'Whether you can leave the airport is not confirmed. Anything this crew does in the city is not a yes for you until it is — see the answer at the top of this page.';
+    return 'Whether you can leave the airport is not confirmed. Anything this crew does in the city is not a yes for you until it is. See the answer at the top of this page.';
   }
   return null;
 }

@@ -1,8 +1,9 @@
 import React, { useCallback, useState } from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { Images, Megaphone } from "lucide-react-native";
 import { router, useFocusEffect } from "expo-router";
 import { recapsForPost } from "../../services/roamOutings.ts";
-import { SmallButton } from "../../components/ui/SmallButton.tsx";
+import { RoamButton } from "./roamLook.tsx"; import { dayOnly } from '../../lib/dateTime/dayTime.ts';
 
 export function PostRoamOutings({ id, own }: { id: string; own: boolean }) {
   const [outings, setOutings] = useState<
@@ -25,11 +26,13 @@ export function PostRoamOutings({ id, own }: { id: string; own: boolean }) {
     }, [id]),
   );
   return (
-    <View>
+    <View style={s.list}>
       {own && (
-        <SmallButton
+        <RoamButton
+          wide
+          icon={Megaphone}
           label="Publish a Live Plan from this post"
-          onPress={() =>
+          run={() =>
             router.push({
               pathname: "/roam/live-plans",
               params: { source: id },
@@ -38,12 +41,16 @@ export function PostRoamOutings({ id, own }: { id: string; own: boolean }) {
         />
       )}
       {outings.map((o) => (
-        <SmallButton
+        <RoamButton
           key={o.id}
-          label={`Outing recap · ${o.activity} · ${new Date(o.startsAt).toLocaleDateString()}`}
-          onPress={() => router.push(("/roam/recap/" + o.id) as any)}
+          wide
+          icon={Images}
+          label={`Outing recap · ${o.activity} · ${dayOnly(o.startsAt)}`}
+          run={() => router.push(("/roam/recap/" + o.id) as any)}
         />
       ))}
     </View>
   );
 }
+
+const s = StyleSheet.create({ list: { gap: 10 } });

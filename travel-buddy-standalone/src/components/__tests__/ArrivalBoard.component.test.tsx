@@ -130,6 +130,7 @@ describe('ArrivalBoard', () => {
     const { getByText, queryByText } = await render(<ArrivalBoard tripId={TRIP_ID} />);
     await waitFor(() => expect(getByText('10 May at 6:05 PM, as booked')).toBeTruthy());
     expect(getByText('11 May, as booked')).toBeTruthy();
+    expect(queryByText(/your phone's clock/)).toBeNull(); // these are as they were written
     expect(getByText(/^Was due on 1[23] May$/)).toBeTruthy(); // the one whose moment is known: booked, not seen
     expect(queryByText(/Arrived/)).toBeNull();
   });
@@ -143,6 +144,7 @@ describe('ArrivalBoard', () => {
       const { getByText, queryByText } = await render(<ArrivalBoard tripId={TRIP_ID} />);
       await waitFor(() => expect(getByText(/^Was due at 10/)).toBeTruthy());
       for (const text of [/^Was due yesterday at 11/, 'Was due on 20 Dec', /^Today at 2/, /^Tomorrow/, 'In 3 days']) expect(getByText(text)).toBeTruthy();
+      expect(getByText("Hours are on your phone's clock.")).toBeTruthy(); // the server sends the moment, not the zone of the airport
       expect(queryByText(/Arrived/)).toBeNull();
     } finally { jest.useRealTimers(); }
   });

@@ -21,6 +21,8 @@ jest.mock('../../context/BlockedIdsContext.tsx', () => ({
 // NOTE: intentionally exhaustive — the real hook reads the network; the question of TripPage is the subject.
 jest.mock('../../hooks/useTripSavedPlaces.ts', () => ({ useTripSavedPlaces: jest.fn() }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, useFocusEffect: jest.fn(), useRouter: () => ({ push: jest.fn() }) }));
+// NOTE: intentional stub — the chat settings keep clear of the home bar, and no provider stands around them here.
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 // NOTE: intentional stub — needs native crypto and is not under test here.
 jest.mock('../../screens/SafetyNumberScreen', () => ({ SafetyNumberScreen: () => null }));
 

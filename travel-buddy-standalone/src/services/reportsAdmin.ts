@@ -244,7 +244,7 @@ export interface ReportedReviewRequest {
 export class ReportedReviewRemovalError extends Error {
   constructor(readonly status: number) {
     super(status === 409 ? 'The review or report changed. Reload its context before confirming a new removal.'
-      : status === 400 ? 'A reason of 1–1000 characters and a valid confirmation are required.'
+      : status === 400 ? 'A reason of 1 to 1000 characters and a valid confirmation are required.'
       : status === 401 || status === 403 ? 'The current account cannot remove this review.'
       : status === 404 ? 'This review or report is no longer available.'
       : 'Audited removal is unavailable. A sent request may have committed; retry the same operation to recover its result.');

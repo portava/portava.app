@@ -34,6 +34,7 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('../interaction/UserIdentityLink.tsx', () => ({ UserIdentityLink: ({ children }: { children: React.ReactNode }) => children }));
 // NOTE: intentionally exhaustive — media hydration signs URLs through the API.
 jest.mock('../ui/DisplayMediaImage.tsx', () => ({
+  AvatarImage: () => null,
   DisplayMediaImage: ({ onLoad, alt }: { onLoad: () => void; alt?: string }) => {
     require('react').useEffect(() => { onLoad(); }, [onLoad]);
     return require('react').createElement(require('react-native').View, {

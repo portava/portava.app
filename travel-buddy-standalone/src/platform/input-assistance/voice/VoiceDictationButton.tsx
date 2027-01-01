@@ -9,7 +9,9 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Mic, MicOff, Square } from 'lucide-react-native';
-import { color, icon as iconToken, radius, space, type as t } from '../../../theme/tokens.ts';
+import { choice, field } from '../../../components/ui/formKit.tsx';
+import { avatar, icon as iconToken, space } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
 import type { InputContext } from '../types/inputContext.ts';
 import { useVoiceDictation } from '../hooks/useVoiceDictation.ts';
 import type { SpeechRecognizerPort } from './speechRecognizer.ts';
@@ -49,18 +51,18 @@ export function VoiceDictationButton({ fieldId, context, onTranscript, language,
         accessibilityRole="button"
         accessibilityLabel={listening ? 'Stop dictation' : unavailable ? 'Voice input unavailable' : 'Dictate'}
         accessibilityState={{ disabled: unavailable || state.phase === 'checking', busy: listening }}
-        style={[styles.btn, listening && styles.btnOn, unavailable && styles.btnOff]}
+        style={({ pressed }) => [styles.btn, listening && choice.on, pressed && choice.pressed]}
         hitSlop={6}
         testID="voice-dictate"
       >
         {state.phase === 'checking' ? (
-          <ActivityIndicator size="small" color={color.mute} />
+          <ActivityIndicator size="small" color={brand.ink} />
         ) : listening ? (
-          <Square size={iconToken.s16} color={color.onInk} />
+          <Square size={iconToken.s18} strokeWidth={2.4} fill={brand.paper} color={brand.paper} />
         ) : unavailable ? (
-          <MicOff size={iconToken.s18} color={color.mute} />
+          <MicOff size={iconToken.s22} strokeWidth={2.2} color={brand.secondary} />
         ) : (
-          <Mic size={iconToken.s18} color={color.deep} />
+          <Mic size={iconToken.s22} strokeWidth={2.2} color={brand.ink} />
         )}
       </Pressable>
       {message ? (
@@ -78,18 +80,7 @@ export function VoiceDictationButton({ fieldId, context, onTranscript, language,
 
 const styles = StyleSheet.create({
   wrap: { alignItems: 'center', gap: space.xs, maxWidth: 120 },
-  btn: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  btnOn: { backgroundColor: color.deep, borderColor: color.deep },
-  btnOff: { opacity: 0.7 },
-  msg: { ...t.small, color: color.mute, textAlign: 'center' },
-  msgBad: { color: color.ink, fontWeight: '600' },
+  btn: { width: avatar.s46, height: avatar.s46, borderRadius: avatar.s46 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  msg: { ...field.hint, textAlign: 'center' },
+  msgBad: { color: brand.ink, fontWeight: '600' },
 });

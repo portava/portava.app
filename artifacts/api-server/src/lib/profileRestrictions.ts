@@ -25,7 +25,10 @@ type Row = Record<string, unknown>;
 /** Lifts all of them. */
 export const RESTRICTIONS_LIFTED = "profile_restrictions_lifted";
 
-/** What each measure sets: columns of profile_privacy_settings, and of profiles bio and is_private, which is a copy. */
+/**
+ * What each measure sets: columns of profile_privacy_settings, and of profiles bio and is_private, which is a copy.
+ * restrictionPutBack in routes/profile.ts names every column of these, so a new one belongs there as well.
+ */
 const SET_BY: Record<string, Row> = {
   visibility_restricted: { profile_visibility: "private", allow_profile_discovery: false, is_private: true },
   messaging_restricted: { allow_messages_from: "nobody" },

@@ -4,7 +4,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { color, space, type as typography } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
 import type { SentFound } from '../../services/rentABuddy.ts';
 import { findLate } from '../../services/rentABuddyBookingErrors.ts';
 
@@ -47,16 +47,17 @@ export function SentCheckNotice({ check, what, onOpen }: { check: SentCheck; wha
   return (
     <View style={s.wrap} testID="sent-check">
       <Text accessibilityRole="alert" style={s.text}>{said}</Text>
-      {state.is === 'unread' && <Pressable accessibilityRole="button" onPress={check.again} style={s.button}><Text style={s.label}>Check again</Text></Pressable>}
-      {(state.is === 'sent' || state.is === 'like') && onOpen && <Pressable accessibilityRole="button" onPress={() => onOpen(state.id, state.is === 'sent')} style={s.button}><Text style={s.label}>Open it</Text></Pressable>}
-      {state.is === 'like' && <Pressable accessibilityRole="button" onPress={check.clear} style={s.button}><Text style={s.label}>Let me send another one</Text></Pressable>}
+      {state.is === 'unread' && <Pressable accessibilityRole="button" onPress={check.again} style={({ pressed }) => [s.button, pressed && s.pressed]}><Text style={s.label}>Check again</Text></Pressable>}
+      {(state.is === 'sent' || state.is === 'like') && onOpen && <Pressable accessibilityRole="button" onPress={() => onOpen(state.id, state.is === 'sent')} style={({ pressed }) => [s.button, pressed && s.pressed]}><Text style={s.label}>Open it</Text></Pressable>}
+      {state.is === 'like' && <Pressable accessibilityRole="button" onPress={check.clear} style={({ pressed }) => [s.button, pressed && s.pressed]}><Text style={s.label}>Let me send another one</Text></Pressable>}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: { gap: space.xs },
-  text: { ...typography.small, color: color.ink },
-  button: { paddingVertical: space.sm },
-  label: { ...typography.bodyStrong, color: color.deep },
+  wrap: { gap: 8, borderRadius: 20, padding: 16, backgroundColor: brand.tint },
+  text: { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.2, color: brand.ink },
+  button: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', borderRadius: 22, paddingHorizontal: 18, paddingVertical: 10, backgroundColor: brand.ink },
+  label: { ...voice.button, fontSize: 15, color: brand.paper },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
 });

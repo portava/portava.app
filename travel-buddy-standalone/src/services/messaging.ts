@@ -18,7 +18,7 @@ import { messageOutbox } from '../features/telegraph/outbox/runtime.ts';
 import type { OutboxEntry } from '../features/telegraph/outbox/types.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { safeHistoryRow, safeInboxRow } from '../features/telegraph/sharing/historyVisibility.ts'; import { forgetSavedThread } from '../features/telegraph/sharing/savedConversations.ts';
-import { captureMessagingLogin, captureMessagingOwnerRequest, messagingOwnerToken, assertMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { captureObservedOwnerSnapshot } from './observedOwnerSnapshot.ts';
+import { captureMessagingLogin, captureMessagingOwnerRequest, messagingOwnerToken, assertMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { captureObservedOwnerSnapshot, currentAccountKey } from './observedOwnerSnapshot.ts';
 import { telegraphIndexHeaders } from '../features/telegraph/negotiation/clientCapabilities.ts';
 import { freshToken as freshApiToken, isCurrentSessionToken } from './apiToken.ts'; import { noteTelegraphRequest } from '../features/telegraph/connection/connectionMonitor.ts'; import { networkDurationMs } from '../features/telegraph/connection/bandwidthSignal.ts'; import { telegraphReadHeaders, type TelegraphReadSurface } from '../features/telegraph/negotiation/clientCapabilities.ts'; // §30A.15: every answer (or none) feeds the connection banner; §17.4: the network share · T431: the §30A.16 capability headers
 
@@ -363,21 +363,21 @@ async function apiGet<T>(path: string, owner?: MessagingOwnerRequest, scope?: La
   }
 }
 
-async function apiPatch<T>(path: string, body: unknown, scope?: LanguageSettingsScope, signal?: AbortSignal): Promise<MsgResult<T>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const token = await freshToken();
-  if (!token) return noSignIn(undefined, 'changed', true); if (scope && (!await matchesLanguageScope(scope, token) || !scope.isCurrent())) return { ok: false, data: null, errorKind: 'unauthenticated' }; if (signal?.aborted) return { ok: false, data: null, errorKind: 'cancelled' };
+/** Without a `signal` of the caller the change has its own limit (patchInTime). `left` is told in the same step as fetch. */ async function apiPatch<T>(path: string, body: unknown, scope?: LanguageSettingsScope, signal?: AbortSignal, left?: () => void): Promise<MsgResult<T>> {
+  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' }; if (!signal) return patchInTime<T>(path, body, scope);
+  const asker = currentAccountKey(), token = await freshToken();
+  if (!token) return noSignIn(undefined, 'changed', true); if (asker !== undefined && currentAccountKey() !== asker) return { ok: false, data: null, errorKind: 'unauthenticated' }; if (scope && (!await matchesLanguageScope(scope, token) || !scope.isCurrent())) return { ok: false, data: null, errorKind: 'unauthenticated' }; if (signal.aborted) return { ok: false, data: null, errorKind: 'cancelled' };
   try {
-    const res = await fetch(`${apiBase()}${path}`, {
+    left?.(); const res = await fetch(`${apiBase()}${path}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(body), ...(signal ? { signal } : {}),
+      body: JSON.stringify(body), signal,
     });
-    noteTelegraphRequest(res.status >= 500 ? 'server' : 'ok'); if (!res.ok) return mapApiError<T>(res.status, await res.json().catch(() => ({})));
+    noteTelegraphRequest(res.status >= 500 ? 'server' : 'ok'); if (!res.ok) { const refusal = await res.json().catch(() => ({})); return { ...mapApiError<T>(res.status, refusal), ...(mayHaveRun(res.status, refusal?.error) ? PERHAPS_CHANGED : {}) }; }
     return { ok: true, data: await res.json() };
-  } catch (e) {
-    const noAnswer = isNetworkError(e) || signal?.aborted === true; noteTelegraphRequest(noAnswer ? 'network' : 'server'); if (noAnswer) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+  } catch (e) { // it left the phone, so nobody knows whether the change was made
+    const noAnswer = isNetworkError(e) || signal.aborted; noteTelegraphRequest(noAnswer ? 'network' : 'server');
+    return { ok: false, data: null, errorKind: noAnswer ? 'network_unreachable' : 'db_error', ...PERHAPS_CHANGED };
   }
 }
 
@@ -1136,7 +1136,7 @@ export const MESSAGE_REPORT_REASONS: ReadonlyArray<{ code: MessageReportReasonCo
  */
 function saveOutcome(r: MsgResult<{ ok: boolean; savedAt: string; reason?: string }>): MsgResult<{ ok: boolean; savedAt: string }> {
   if (r.ok && r.data && r.data.ok === false) {
-    return { ok: false, data: null, errorKind: 'db_error', message: 'Saving is unavailable right now. Nothing was saved — please try again later.' };
+    return { ok: false, data: null, errorKind: 'db_error', message: 'Saving is unavailable right now. Nothing was saved. Please try again later.' };
   }
   return r;
 }
@@ -1269,4 +1269,16 @@ export async function checkThreadAccess(threadId: string): Promise<MsgResult<unk
   const owner = captureMessagingOwnerRequest();
   if (!owner?.isCurrent()) return noSignIn(owner, 'loaded');
   return apiGet<unknown>(threadPath(threadId) + '/messages?accessOnly=1', owner);
+}
+
+/** What a change gets that left the phone and whose fate nobody knows: the mark, and the words for the person. */
+const PERHAPS_CHANGED = { unconfirmed: true as const, message: UNCONFIRMED_CHANGE };
+/** As long as fetchOwnedApi waits, for the sign-in, the request and its answer together. */
+const PATCH_ANSWER_MS = 10_000;
+
+/** A change whose caller sets no limit. What has not left the phone when the time is up never leaves, and nothing was changed. */
+async function patchInTime<T>(path: string, body: unknown, scope?: LanguageSettingsScope): Promise<MsgResult<T>> {
+  let left = false;
+  const answer = await answerWithin<MsgResult<T>, null>(PATCH_ANSWER_MS, (signal) => apiPatch<T>(path, body, scope, signal, () => { left = true; }), null);
+  return answer ?? (left ? { ok: false, data: null, errorKind: 'network_unreachable', ...PERHAPS_CHANGED } : { ok: false, data: null, errorKind: SIGN_IN_UNCHECKED, message: signInUncheckedCopy('changed') });
 }

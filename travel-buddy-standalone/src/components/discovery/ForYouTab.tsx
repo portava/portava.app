@@ -6,7 +6,7 @@
  */
 import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts'; import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
 import { VisibleRecommendation } from './VisibleRecommendation.tsx'; import { useContentTiming } from '../../lib/perf/deviceTiming.ts';
-import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollView.tsx';
+import { FollowedScrollView, type OnListScroll } from './FollowedList.tsx'; import { DiscoveryNotice } from './DiscoveryNotice.tsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, RefreshControl, Pressable,
@@ -14,21 +14,22 @@ import {
 } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import { router, useFocusEffect } from 'expo-router';
-import { Sparkles, Info, Navigation, X } from 'lucide-react-native';
+import { CloudOff, Navigation, Sparkles, X } from 'lucide-react-native';
 import { TelegraphSendIcon } from '../icons/TelegraphSendIcon.tsx';
 import { DiscoveryShareSheet } from '../DiscoveryShareSheet.tsx';
 import type { DiscoverySharePayload } from '../DiscoveryShareSheet.tsx';
 import type { DiscoveryPlace } from '../../services/discovery.ts';
-import { askUntilRead } from '../../lib/askUntilRead.ts'; import { getDiscoveryPlaces, getSavedPlaceIds, getCachedDiscoveryPlaces } from '../../services/discovery.ts'; import { listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { liveClaimsUnchecked, LIVE_UNCHECKED_NOTICE } from './liveUnchecked.ts';  // census-discovery §91 (A07)
+import { askUntilRead } from '../../lib/askUntilRead.ts'; import { getDiscoveryPlaces, getSavedPlaceIds, getCachedDiscoveryPlaces } from '../../services/discovery.ts'; import { isPartial, listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { liveClaimsUnchecked, LIVE_UNCHECKED_NOTICE } from './liveUnchecked.ts';  // census-discovery §91 (A07)
 import { PlaceSkeletonList } from './PlaceSkeleton.tsx';
 import PlaceCard from './PlaceCard.tsx'; import { NoDestinationView } from './DiscoveryCategoryTab.tsx'; import type { Place } from '../../lib/location/placeTypes.ts';
 import { PlaceDetailSheet } from './PlaceDetailSheet.tsx';
 import type { RankSurface } from '../../hooks/useRankOutcome.ts';
 import { DiscoveryMapView } from './DiscoveryMapView';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { space, type as t } from '../../theme/tokens.ts';
 import { useSession } from '../../context/SessionContext.tsx';
 import { useCommunityDiscovery, withdrawCommunityCards } from '../../hooks/useCommunityDiscovery.ts'; import { CardsInViewContext, useCardsInView } from '../../hooks/useCardRecheck.ts'; import { isWithdrawn, useGivenPlaceRecheck } from '../../hooks/useGivenPlaceRecheck.ts'; import { useUnderShareSheet } from '../../hooks/useUnderShareSheet.ts'; import { useReadOnReturn } from '../../hooks/useRefreshOnReturn.ts';
-import { HiddenGemsSection, TravelerPicksSection, prefillSavedPlaceIds } from '../DiscoveryWall.tsx';
+import { TravelerPicksSection, prefillSavedPlaceIds } from '../DiscoveryWall.tsx';
 import type { RouteStopDraft } from '../RouteBuilderSheet.tsx';
 import { useCompassCards, compassCardKey, compassDestinationId, compassPlaceId } from '../../hooks/compass/useCompassCards.ts';
 import { useCompassFeed } from '../../hooks/compass/useCompassFeed.ts'; import { compassMapRoute } from '../../lib/compassDestination.ts'; import { normalizeLegacySourceId } from '../../features/telegraph/sharing/shareApi.ts';
@@ -39,9 +40,27 @@ import { postCompassFrontloadEvent, postCompassContext } from '../../services/co
 import { CompassPicksSection } from '../compass/CompassPicksSection.tsx';
 import { CompassTravelerRow } from '../compass/CompassTravelerRow.tsx';
 import { CompassOnboardingCard } from '../compass/CompassOnboardingCard.tsx'; import { DiscoveryOutputKindsRail } from './DiscoveryOutputKindsRail.tsx';  // census-discovery §94 (DC-01): the three output kinds, behind the server's own FALSE flag
+import { SectionErrorBoundary } from './SectionErrorBoundary.tsx';
+import { eachPlaceOnce } from './city/cityPlaces.ts';
+import { createScrollTrack, NearScreen } from './city/NearScreen.tsx';
+import { CityNeighborhoods } from './city/CityNeighborhoods.tsx';
+import { CityOpenNow } from './city/CityOpenNow.tsx';
+import { CityToday } from './city/CityToday.tsx';
+import { CityGems } from './city/CityGems.tsx';
+import { CityPeople } from './city/CityBuddies.tsx';
+import { CityMapPanel } from './city/CityMapPanel.tsx';
 import { DiscoveryEventPostsRail } from './DiscoveryEventPostsRail.tsx'; import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';  // census-discovery §79 — the 3455 capability read, declared on this line so the cited lines below do not move
 
 // ── Main component ────────────────────────────────────────────────────────────
+
+/** The question under which the numbers of the tabs were counted. Its answers hold places of every category. */
+export interface CityPages {
+  radiusKm: number; /** The categories whose page the last round could not read whole. It stays after such a page has left the cache. */ short?: readonly string[]; /** That round still goes on. */ counting?: boolean;
+  options: NonNullable<Parameters<typeof getCachedDiscoveryPlaces>[5]>; /** Asks for every page once more. */ again?: () => void;
+}
+
+/** An event names its hall as the part of the city, so events do not tell what the parts are. */
+const CITY_PAGES = ['places', 'food', 'nightlife', 'activities', 'beaches', 'transport'] as const;
 
 interface ForYouTabProps {
   destination: string;
@@ -62,7 +81,10 @@ interface ForYouTabProps {
   viewMode?: 'list' | 'map';
   sortBy?: string | null;
   /** Height of the Discover screen's floating chrome (tab bar + filters + banner) so the list starts below it. */
-  listTopInset?: number; /** Told whether the list has left its top, so that Discover can clear what floats over it. */ onAwayFromTop?: (away: boolean) => void;
+  listTopInset?: number; /** Told how far the list has moved, so that what Discover floats over it leaves with it. */ onListScroll?: OnListScroll;
+  /** Rows of the page that stand at the top of the list and scroll with it. */ strips?: React.ReactNode;
+  /** What the page has counted, so that the city sections know the places behind the numbers. A new object with every count. */
+  cityPages?: CityPages;
   bottomInset?: number;
   /** Bottom chrome clearance for map controls, including the Layover entry. */
   mapBottomInset?: number;
@@ -94,7 +116,7 @@ function compassItemToPlace(item: import('../../services/compass.ts').CompassFee
   };
 }
 
-export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode, intentMode, lat, lng, userLat, userLng, fallbackZoom, viewMode = 'list', sortBy, listTopInset, onAwayFromTop, bottomInset, mapBottomInset, onRefresh, onPickDestination }: ForYouTabProps) {
+export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode, intentMode, lat, lng, userLat, userLng, fallbackZoom, viewMode = 'list', sortBy, listTopInset, onListScroll, strips, cityPages, bottomInset, mapBottomInset, onRefresh, onPickDestination }: ForYouTabProps) {
   const pageOptions = { sortBy, contextMode, lat, lng, userLat: sortBy === 'nearest' ? userLat : null,
     userLng: sortBy === 'nearest' ? userLng : null };
   const { isAuthed, userId } = useSession(); const forYouPde = useFeatureFlags().isEnabled('discovery_for_you_pde_enabled') && isAuthed;  // census-discovery §79 (C32/A05), migration 3455 seeded FALSE: ON ⇒ GET /discovery's for_you page IS the one-pipeline page (Compass's gates, PDE's order, the chosen intent mode), so the Compass feed must not replace it with a second ordering that carries no mode. Unknown ⇒ off (fail-soft) = today's tab.
@@ -121,7 +143,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const [baselineSource, setSource] = useState<'osm' | 'none' | 'refused'>(() => ((destination ? getCachedDiscoveryPlaces(destination, 'for_you', 25, 1, intentMode, pageOptions)?.places.length ?? 0 : 0) > 0 ? 'osm' : 'none')); const [osmPartial, setOsmPartial] = useState(() => (destination ? getCachedDiscoveryPlaces(destination, 'for_you', 25, 1, intentMode, pageOptions)?.refusal?.coverage === 'partial' : false)); const [railRefreshKey, setRailRefreshKey] = useState(0); // §80 (DV-83): the OSM lane answered PARTIAL; §126: the first frame, seeded from the cache like `items` above, carries the cached page's source and coverage
   // The saved-places read is a separate surface with a separate failure: your
   // bookmarks are not the place list, and one can fail while the other works.
-  const [savedIdsUnavailable, setSavedIdsUnavailable] = useState(false); const [liveUnchecked, setLiveUnchecked] = useState(false);  // census-discovery §91 (A07): the GET /discovery page's "now" claims were withheld (meta.liveSafety)
+  const [savedIdsUnavailable, setSavedIdsUnavailable] = useState(false); const [savedIds, setSavedIds] = useState<ReadonlySet<string>>(new Set()); const [liveUnchecked, setLiveUnchecked] = useState(false);  // census-discovery §91 (A07): the GET /discovery page's "now" claims were withheld (meta.liveSafety)
   // Derive the current cards and any open sheets from the same response.
   // Keeping the place baseline separate lets a withdrawal remove Compass
   // immediately, even when an earlier places request finished second.
@@ -206,6 +228,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         if (res.ok) {
           setSavedIdsUnavailable(false);
           prefillSavedPlaceIds(res.ids);
+          setSavedIds(last => new Set([...last, ...res.ids]));
           return true;
         }
         // Signed-out is not a failure — there is no save set to have lost — so
@@ -230,7 +253,31 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     }, [destination, compass.refreshIfStale]),
   );
 
-  const communityRead = useCommunityDiscovery(destination ?? null, sortBy, railRefreshKey); useGivenPlaceRecheck(cards, destination ?? null, [...baseline.map(row => row.place), ...communityRead.gems, ...communityRead.picks], (ids) => { setItems(prev => prev.filter(row => !isWithdrawn(row.place, ids))); withdrawCommunityCards(ids); }); const community = useUnderShareSheet(useMemo(() => withoutHidden(communityRead, hidden), [communityRead, hidden]));
+  const communityRead = useCommunityDiscovery(destination ?? null, sortBy, railRefreshKey); const community = useUnderShareSheet(useMemo(() => withoutHidden(communityRead, hidden), [communityRead, hidden]));
+
+  // The city sections: every place that this page and its numbers have loaded, once each. No read of their own.
+  const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(new Set());
+  const { cityPlaces, pagesShort } = useMemo(() => {
+    const pages = cityPages && destination
+      ? CITY_PAGES.map(category => getCachedDiscoveryPlaces(destination, category, cityPages.radiusKm, 1, intentMode, cityPages.options)) : [];
+    const areas = new Map(community.gems.map(gem => [`comm/${gem.id}`, gem.neighborhood]));
+    const given = community.places.map(place => ({ ...place, neighborhood: areas.get(place.id) || null }));
+    return { cityPlaces: eachPlaceOnce(baseline.map(row => row.place), pages.flatMap(page => page?.places ?? []), given).filter(place => !isWithdrawn(place, withdrawn)), pagesShort: pages.some(page => isPartial(page?.refusal)) || CITY_PAGES.some(category => !!cityPages?.short?.includes(category)) };
+  }, [baseline, cityPages, community, destination, intentMode, withdrawn]); const cityPartial = pagesShort || osmPartial || baselineSource === 'refused' || placesError !== null || community.incomplete || community.refused; // DV-83: one of the lists behind the city sections did not come whole
+  useGivenPlaceRecheck(cards, destination ?? null, [...baseline.map(row => row.place), ...communityRead.gems, ...communityRead.picks, ...cityPlaces], (ids) => {
+    setItems(prev => prev.filter(row => !isWithdrawn(row.place, ids))); withdrawCommunityCards(ids);
+    setWithdrawn(last => new Set([...last, ...ids]));
+  });
+  /** Drawn, and reported as seen, by the list or the gems of this page. */
+  const listed = useMemo(() => new Set([...baseline.map(row => row.place.id), ...community.places.map(place => place.id)]), [baseline, community.places]);
+  const openCityPlace = useCallback((place: DiscoveryPlace) => setDetail({ kind: 'osm', place: place.id.startsWith('comm/') ? { ...place, id: place.id.slice(5) } : place }), []);
+  const openGem = useCallback((id: string) => {
+    const place = community.places.find(one => one.id === `comm/${id}`);
+    if (place) openCityPlace(place);
+  }, [community.places, openCityPlace]);
+  const keepSaved = useCallback((id: string) => { prefillSavedPlaceIds([id]); setSavedIds(last => new Set([...last, id])); }, []);
+  const [track] = useState(createScrollTrack);
+  const follow = useCallback((y: number) => { track.moved(); onListScroll?.(y); }, [track, onListScroll]);
 
   // All OSM/Compass items + community places unified for DiscoveryMapView.
   const mapPlaces = useMemo<DiscoveryPlace[]>(() => {
@@ -248,7 +295,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   useEffect(() => {
     let previous = currentDiscoveryScope();
     return onDiscoveryScopeChange(() => {
-      const wasUnknown = previous.viewer === undefined; if (!wasUnknown && previous.viewer !== currentDiscoveryScope().viewer) { setDismissed(new Set()); setMore(new Set()); setFailure(null); }
+      const wasUnknown = previous.viewer === undefined; if (!wasUnknown && previous.viewer !== currentDiscoveryScope().viewer) { setDismissed(new Set()); setMore(new Set()); setFailure(null); setSavedIds(new Set()); }
       previous = currentDiscoveryScope();
       // Concurrent requests on a cold screen establish the initial viewer once.
       if (wasUnknown && previous.viewer !== undefined) return;
@@ -322,11 +369,11 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const handleRefresh = () => {
     setRefreshing(true); setRailRefreshKey((k) => k + 1);  // census-discovery §94.10: a pull asks the Live-from-events rail again, as its refused copy promises
     load(true);
-    compass.refresh?.();
+    compass.refresh?.(); if (pagesShort) cityPages?.again?.(); // whole pages are not counted again for a pull
     onRefresh?.();
   };
 
-  if (!destination) return <NoDestinationView top={listTopInset ?? 0} bottom={mapBottomInset ?? bottomInset ?? 0} onPickPlace={(place) => onPickDestination?.(place)} userLat={userLat ?? undefined} userLng={userLng ?? undefined} />;
+  if (!destination) return <NoDestinationView onListScroll={onListScroll} strips={strips} top={listTopInset ?? 0} bottom={mapBottomInset ?? bottomInset ?? 0} onPickPlace={(place) => onPickDestination?.(place)} userLat={userLat ?? undefined} userLng={userLng ?? undefined} />;
 
   if (viewMode === 'map') {
     return (
@@ -335,7 +382,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           key={destination}
           places={mapPlaces}
           placesLoading={(loading && source !== 'compass') || community.loading}
-          placesError={placesError ?? (source === 'refused' || community.refused ? 'Places did not load' : null)}
+          placesError={placesError ?? (baselineSource === 'refused' || community.refused ? 'Places did not load' : null)}
           placesPartial={osmPartial || community.incomplete || community.refused}
           onRetryPlaces={handleRefresh}
           onSelectPlace={(p) => {
@@ -368,34 +415,62 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     );
   }
 
-  if (loading && items.length === 0) {
-    return <PlaceSkeletonList count={5} top={listTopInset} />;
-  }
-
+  // The first load stands in the same scroll view as what it loads, so that the rows above it stay as they are.
+  const firstLoad = loading && items.length === 0;
   return (
     <>
-      <CardsInViewContext.Provider value={cards}><EventMenuScrollView
-        testID="main-scroll" onAwayFromTop={onAwayFromTop}
+      <CardsInViewContext.Provider value={cards}><FollowedScrollView
+        testID="main-scroll" onListScroll={follow}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.list, listTopInset ? { paddingTop: listTopInset + space.md } : null]}
+        contentContainerStyle={[styles.list, listTopInset ? { paddingTop: listTopInset + space.sm } : null]}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={color.signal} />
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={brand.ink} />
         }
       >
-        {/* Source label */}
-        <View style={styles.sourceRow}>
-          <Sparkles size={13} color={color.signal} />
-          <Text ref={sourceLabel} testID="for-you-source" style={styles.sourceLabel}>
-            {source === 'compass'
-              ? 'Compass picks · personalised for you'
-              : source === 'osm'
-              ? (forYouPde ? 'Picked for you' : isAuthed ? 'Popular spots' : 'Popular spots · sign in for personalised picks')
-              : 'Curated picks'}
-          </Text>
-        </View>
+        {strips}
+
+        {/* ── The city: each section asks when it comes near the screen, and its failure is only its own ── */}
+        <SectionErrorBoundary label="CityNeighborhoods"><CityNeighborhoods city={destination} places={cityPlaces} listed={listed} onOpen={openCityPlace} partial={cityPartial} waiting={loading || community.loading || !!cityPages?.counting} onRetry={cityPartial ? handleRefresh : undefined} /></SectionErrorBoundary>
+        <NearScreen track={track} room={420}><SectionErrorBoundary label="CityOpenNow">
+          <CityOpenNow city={destination} lat={lat} lng={lng} contextMode={contextMode} intentMode={intentMode} refreshKey={railRefreshKey} listed={listed} onOpen={openCityPlace} />
+        </SectionErrorBoundary></NearScreen>
+        {isAuthed && <NearScreen track={track} room={460}><SectionErrorBoundary label="CityToday"><CityToday city={destination} refreshKey={railRefreshKey} /></SectionErrorBoundary></NearScreen>}
+
+        {/* The community read was refused. `useCommunityDiscovery` has always
+            computed this flag (`refusal.coverage === 'nothing'`) and nothing
+            read it, so the gems and picks sections simply did not render — the
+            same screen a city with no traveler submissions gets. Same shape as
+            the OSM lane's refused state below, deliberately: one lane going
+            quiet for a reason nobody can see is the defect, whichever lane it
+            is. `partial` never reaches here — the hook sets `refused` only for
+            "nothing" — so real rows are never traded for this notice. */}
+        {community.refused && (
+          <View style={styles.communitySection}>
+            <DiscoveryNotice testID="for-you-community-refused" Icon={CloudOff} title="Traveler places aren't loading right now"
+              body={`We couldn't load traveler places for ${destination} just now. This is on our side, not yours. Pull to refresh.`} />
+          </View>
+        )}
+        {community.gems.length > 0 && (
+          <View style={styles.communitySection}>
+            <CityGems gems={community.gems} savedIds={savedIds} onSaved={keepSaved} onOpen={openGem} onAddToRoute={onAddToRoute} />
+          </View>
+        )}
+        {community.incomplete && !community.refused && (<View style={[styles.notice, styles.noticeBelow]} testID="for-you-community-partial"><Text style={styles.noticeText}>{listPartialNotice('traveler places')}</Text></View>)}
 
         {/* Compass traveler matches — people section */}
         <CompassTravelerRow city={destination} limit={6} />
+        <NearScreen track={track} room={430}><SectionErrorBoundary label="CityPeople"><CityPeople city={destination} signedIn={isAuthed} refreshKey={railRefreshKey} /></SectionErrorBoundary></NearScreen>
+        <SectionErrorBoundary label="CityMapPanel"><CityMapPanel city={destination} lat={lat} lng={lng} zoom={fallbackZoom} places={cityPlaces} partial={cityPartial} /></SectionErrorBoundary>
+
+        {firstLoad ? <PlaceSkeletonList count={5} top={space.lg} /> : <>
+        {/* Source label */}
+        <View style={styles.sourceRow}>
+          <Text ref={sourceLabel} testID="for-you-source" accessibilityRole="header" style={styles.sourceLabel}>
+            {source === 'compass' ? 'Compass picks' : source === 'osm' ? (forYouPde ? 'Picked for you' : 'Popular spots') : 'For you'}
+          </Text>
+          {source === 'compass' ? <Text style={styles.sourceNote}>Personalised for you</Text>
+            : source === 'osm' && !forYouPde && !isAuthed ? <Text style={styles.sourceNote}>Sign in for personalised picks</Text> : null}
+        </View>
 
         {/* The saved-places read failed. Sits above the cards, because the
             bookmark icons it explains are ON those cards. Small and quiet on
@@ -404,7 +479,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         {source === 'osm' && osmPartial && (<View style={styles.notice} testID="for-you-partial"><Text style={styles.noticeText}>{listPartialNotice('places')}</Text></View>)}{source === 'compass' && !!compass.data?.unreadSources?.length && (<View style={styles.notice} testID="for-you-compass-partial"><Text style={styles.noticeText}>{listPartialNotice('picks')}</Text></View>)}{savedIdsUnavailable && (
           <View style={styles.notice} testID="for-you-saved-unavailable">
             <Text style={styles.noticeText}>
-              Couldn't check your saved places just now. Your saves are safe — pull to refresh.
+              Couldn't check your saved places just now. Your saves are safe. Pull to refresh.
             </Text>
           </View>
         )}
@@ -420,7 +495,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
               {/* Reason banner — Compass items only */}
               {item.kind === 'compass' ? (
                 <View style={styles.reasonBanner}>
-                  <Info size={11} color={color.signal} />
+                  <Sparkles size={17} strokeWidth={2.2} color={brand.strong} />
                   <Text style={styles.reasonText} numberOfLines={2}>
                     {item.item.explanationKey
                       ? 'Recommended based on your preferences'
@@ -460,18 +535,14 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                   sourceId:   item.place.id,
                   category:   item.place.category ?? null,
                 }) : undefined}
-              />
-
-              {/* Bottom row: Send to Telegraph + non-compass feedback menu */}
-              <View style={buildSharePayload(item) || (item.kind !== 'compass' && isAuthed) ? styles.shareRow : undefined}>
-                {buildSharePayload(item) === null ? <View /> : <Pressable accessibilityRole="button"
-                  style={styles.shareBtn}
+                share={buildSharePayload(item) === null ? undefined : <Pressable accessibilityRole="button"
+                  style={({ pressed }) => [styles.shareBtn, pressed && styles.sharePressed]}
                   onPress={() => { if (canAct()) setShareItem(item); }}
                 >
-                  <TelegraphSendIcon size={12} color={color.mute} />
+                  <TelegraphSendIcon size={18} color={brand.ink} />
                   <Text style={styles.shareLabel}>Send to Telegraph</Text>
                 </Pressable>}
-                {item.kind !== 'compass' && isAuthed && (
+                menu={item.kind !== 'compass' && isAuthed ? (
                   <CompassFeedbackMenu
                     recommendationId={item.place.id}
                     itemType="place"
@@ -480,22 +551,20 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                     onRestore={message => { setFailure({ key: markKey(item), message, viewer: account }); mark(item, 'restore'); }}
                     onTagShowMore={() => mark(item, 'more')}
                   />
-                )}
-              </View>{failure?.key === markKey(item) && failure.viewer === account ? <Text style={styles.noticeText}>{failure.message}</Text> : null}
+                ) : undefined}
+              />
+
+              {failure?.key === markKey(item) && failure.viewer === account ? <Text style={styles.failure}>{failure.message}</Text> : null}
             </VisibleRecommendation>
           );
         })}</MenuFocusScope>
 
-        {source === 'none' && osmPartial && (<View style={styles.empty} testID="for-you-partial-empty"><Sparkles size={28} color={color.mute} /><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text></View>)}{source === 'none' && !osmPartial && (
-          <View style={styles.empty}>
-            <Sparkles size={28} color={color.mute} />
-            <Text style={styles.emptyTitle}>{placesError ? "Recommendations aren't loading right now" : 'No recommendations yet'}</Text>
-            <Text style={styles.emptyDesc}>
-              {placesError ? `Couldn't load recommendations for ${destination}. Pull to refresh.`
-                : isAuthed ? `Nothing is listed for ${destination} yet. You can try another city.`
-                : `Sign in to get personalised picks for ${destination}.`}
-            </Text>
-          </View>
+        {source === 'none' && osmPartial && (<DiscoveryNotice testID="for-you-partial-empty" Icon={CloudOff} title={listPartialEmptyTitle('places')} body={LIST_PARTIAL_EMPTY_BODY} />)}{source === 'none' && !osmPartial && (
+          <DiscoveryNotice Icon={placesError ? CloudOff : Sparkles}
+            title={placesError ? "Recommendations aren't loading right now" : 'No recommendations yet'}
+            body={placesError ? `Couldn't load recommendations for ${destination}. Pull to refresh.`
+              : isAuthed ? `Nothing is listed for ${destination} yet. You can try another city.`
+              : `Sign in to get personalised picks for ${destination}.`} />
         )}
 
         {/* The server refused: it did not look, so it cannot say there is
@@ -504,13 +573,8 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
             on the strength of an answer nobody gave. Wording stays plain: no
             "error", no blame, and a concrete next step. */}
         {source === 'refused' && (
-          <View style={styles.empty} testID="for-you-refused">
-            <Sparkles size={28} color={color.mute} />
-            <Text style={styles.emptyTitle}>Places aren't loading right now</Text>
-            <Text style={styles.emptyDesc}>
-              {`We couldn't load places for ${destination} just now — this is on our side, not yours. Pull to refresh.`}
-            </Text>
-          </View>
+          <DiscoveryNotice testID="for-you-refused" Icon={CloudOff} title="Places aren't loading right now"
+            body={`We couldn't load places for ${destination} just now. This is on our side, not yours. Pull to refresh.`} />
         )}
 
         {/* ── Compass Onboarding Card — shown once for new users ──
@@ -539,37 +603,13 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           </View>
         )}
 
-        {/* The community read was refused. `useCommunityDiscovery` has always
-            computed this flag (`refusal.coverage === 'nothing'`) and nothing
-            read it, so the gems and picks sections simply did not render — the
-            same screen a city with no traveler submissions gets. Same shape as
-            the OSM lane's refused state above, deliberately: one lane going
-            quiet for a reason nobody can see is the defect, whichever lane it
-            is. `partial` never reaches here — the hook sets `refused` only for
-            "nothing" — so real rows are never traded for this notice. */}
-        {community.refused && (
-          <View style={styles.communitySection}>
-            <View style={styles.empty} testID="for-you-community-refused">
-              <Sparkles size={28} color={color.mute} />
-              <Text style={styles.emptyTitle}>Traveler places aren't loading right now</Text>
-              <Text style={styles.emptyDesc}>
-                {`We couldn't load traveler places for ${destination} just now — this is on our side, not yours. Pull to refresh.`}
-              </Text>
-            </View>
-          </View>
-        )}
-
-        {community.incomplete && !community.refused && (<View style={styles.notice} testID="for-you-community-partial"><Text style={styles.noticeText}>{listPartialNotice('traveler places')}</Text></View>)}{community.gems.length > 0 && (
-          <View style={styles.communitySection}>
-            <HiddenGemsSection gems={community.gems} onAddToRoute={onAddToRoute} />
-          </View>
-        )}
         {community.picks.length > 0 && (
           <View style={styles.communitySection}>
             <TravelerPicksSection picks={community.picks} onAddToRoute={onAddToRoute} />
           </View>
         )}
-      </EventMenuScrollView></CardsInViewContext.Provider>
+        </>}
+      </FollowedScrollView></CardsInViewContext.Provider>
 
       {/* Full-parity detail sheet (same as OSM tabs) */}
       <PlaceDetailSheet
@@ -616,13 +656,13 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
               Compass Picks will reload for this city. Your profile city stays the same.
             </Text>
             <View style={styles.citySwitcherInputRow}>
-              <Navigation size={14} color={color.mute} />
+              <Navigation size={19} strokeWidth={2.2} color={brand.ink} />
               <TextInput
                 style={styles.citySwitcherInput}
                 value={citySwitcherInput}
                 onChangeText={setCitySwitcherInput}
                 placeholder="Enter a city name…" accessibilityLabel="City"
-                placeholderTextColor={color.mute}
+                placeholderTextColor={brand.secondary}
                 autoFocus
                 autoCapitalize="words"
                 autoCorrect={false}
@@ -631,7 +671,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
               />
               {citySwitcherInput.length > 0 && (
                 <Pressable accessibilityRole="button" accessibilityLabel="Clear city search" onPress={() => setCitySwitcherInput('')} hitSlop={{ top: 15, right: 22, bottom: 15, left: 8 }}>
-                  <X size={14} color={color.mute} />
+                  <X size={18} strokeWidth={2.3} color={brand.secondary} />
                 </Pressable>
               )}
             </View>
@@ -679,154 +719,57 @@ const styles = StyleSheet.create({
     paddingTop: space.md,
     paddingBottom: 130,
   },
-  communitySection: {
-    marginTop: space.xl,
-  },
-  sourceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.lg,
-    paddingBottom: space.md,
-  },
-  sourceLabel: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 11,
-    flex: 1,
-    lineHeight: 16,
-  },
-  reasonBanner: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.xs,
-    marginHorizontal: space.lg,
-    marginBottom: -space.xs,
-    backgroundColor: color.signal + '10',
-    borderTopLeftRadius: radius.md,
-    borderTopRightRadius: radius.md,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderWidth: 1,
-    borderBottomWidth: 0,
-    borderColor: color.signal + '30',
-  },
-  reasonText: {
-    ...t.small,
-    color: color.signal,
-    fontStyle: 'italic',
-    fontSize: 11,
-    flex: 1,
-    lineHeight: 15,
-  },
-  shareRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingVertical: 7,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: color.haze,
-    marginTop: -StyleSheet.hairlineWidth,
-  },
-  shareBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-  },
-  shareLabel: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 11,
-  },
-  showMoreHighlight: {
-    borderWidth: 1,
-    borderColor: color.signal + '30',
-    borderRadius: radius.md,
-    marginHorizontal: space.lg,
-    overflow: 'hidden',
-    marginBottom: space.sm,
-  },
-  notice: {
-    marginHorizontal: space.lg,
-    marginBottom: space.sm,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.md,
-    borderRadius: radius.sm,
-    backgroundColor: color.haze,
-  },
-  noticeText: {
-    ...t.small,
-    color: color.mute,
-  },
-  empty: {
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.xxl,
-    paddingTop: space.xxl,
-  },
-  emptyTitle: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
-  emptyDesc: { ...t.small, color: color.mute, textAlign: 'center', lineHeight: 19 },
+  communitySection: { marginTop: 44 },
+  sourceRow: { gap: 3, paddingHorizontal: 20, paddingTop: 46, paddingBottom: 14 },
+  sourceLabel: { ...voice.section, color: brand.ink },
+  sourceNote: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary },
+  // Says why, in one line above the photograph it is about.
+  reasonBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingBottom: 6 },
+  reasonText: { flex: 1, fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  shareBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, flexShrink: 1 },
+  sharePressed: { opacity: 0.6 },
+  failure: { marginTop: -24, marginBottom: 30, marginHorizontal: 20, fontSize: 14, lineHeight: 20, letterSpacing: -0.15, color: '#A23429' },
+  shareLabel: { fontSize: 14, lineHeight: 19, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  showMoreHighlight: { paddingTop: 14, marginBottom: 18, backgroundColor: brand.tint },
+  noticeBelow: { marginTop: 14, marginBottom: 0 },
+  notice: { marginHorizontal: 16, marginBottom: 14, paddingVertical: 13, paddingHorizontal: 18, borderRadius: corner.ticket, backgroundColor: brand.tint },
+  noticeText: { fontSize: 14, lineHeight: 20, letterSpacing: -0.15, color: '#5A3328' },
   // ── City switcher modal ──────────────────────────────────────────────────
   citySwitcherBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: 'rgba(20,20,22,0.55)',
     justifyContent: 'flex-end',
   },
   citySwitcherSheet: {
-    backgroundColor: color.paper,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: space.lg,
+    backgroundColor: brand.paper,
+    borderTopLeftRadius: corner.card,
+    borderTopRightRadius: corner.card,
+    paddingHorizontal: 20,
     paddingBottom: 36,
     gap: space.md,
   },
-  citySwitcherHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    alignSelf: 'center',
-    marginTop: space.md,
-  },
-  citySwitcherTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 16,
-  },
-  citySwitcherSub: {
-    ...t.small,
-    color: color.mute,
-    lineHeight: 18,
-  },
+  citySwitcherHandle: { width: 40, height: 5, borderRadius: 3, backgroundColor: '#D2D3D8', alignSelf: 'center', marginTop: space.md },
+  citySwitcherTitle: { ...voice.section, color: brand.ink, marginTop: 6 },
+  citySwitcherSub: { fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary },
   citySwitcherInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
-    backgroundColor: color.paperRaised,
-    borderWidth: 1.5,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
-    paddingVertical: 10,
+    gap: 11,
+    minHeight: 58,
+    borderRadius: 29,
+    borderWidth: 2,
+    borderColor: brand.ink,
+    paddingHorizontal: 18,
+    marginTop: 4,
   },
   citySwitcherInput: {
     flex: 1,
-    ...t.body, lineHeight: undefined, minHeight: 22,
-    color: color.ink,
+    ...t.body, lineHeight: undefined, minHeight: 22, fontSize: 17, fontWeight: '600', letterSpacing: -0.35,
+    color: brand.ink,
     padding: 0,
   },
-  citySwitcherConfirm: {
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  citySwitcherConfirmText: {
-    ...t.bodyStrong,
-    color: '#fff',
-    fontSize: 15,
-  },
+  citySwitcherConfirm: { minHeight: 56, borderRadius: 28, paddingVertical: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.orange },
+  citySwitcherConfirmText: { ...voice.button, fontSize: 17, color: brand.ink },
 });
 
 export default ForYouTab;

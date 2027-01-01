@@ -105,13 +105,25 @@ const CONSUMERS: Record<string, Consumer> = {
     ],
     proofs: [
       { file: 'src/components/discovery/__tests__/ForYouTab.refusal.component.test.tsx', mentions: 'for-you-community-refused' },
-      { file: 'src/components/discovery/__tests__/ForYouTab.refusal.component.test.tsx', mentions: 'for-you-partial' },
+      { file: 'src/components/discovery/__tests__/ForYouTab.refusal.component.test.tsx', mentions: 'for-you-partial' }, { file: 'src/components/discovery/__tests__/ForYouTab.cachedPartial.component.test.tsx', mentions: 'N1 a partial page of one category is said at the neighborhoods and at the dots' },
     ],
-    partial: 'rows kept, one "may be incomplete" line per lane; no rows is never "No recommendations yet"',
+    partial: 'rows kept, one "may be incomplete" line per lane, at the neighborhoods and at the dots of the map; no rows is never "No recommendations yet", and no neighborhoods says that they cannot be listed',
     partialBranches: [
       "{source === 'osm' && osmPartial && (",
       "{source === 'none' && osmPartial && (",
-      '{community.incomplete && !community.refused && (',
+      '{community.incomplete && !community.refused && (', 'pages.some(page => isPartial(page?.refusal))', 'onOpen={openCityPlace} partial={cityPartial}', 'places={cityPlaces} partial={cityPartial}',
+    ],
+  },
+  'src/components/discovery/city/CityOpenNow.tsx': {
+    uses: ['getDiscoveryPlaces'],
+    branches: ["if (!answer.ok || answer.data.refusal?.coverage === 'nothing') return null;"],
+    proofs: [
+      { file: 'src/components/discovery/city/__tests__/citySections.component.test.tsx', mentions: 'takes a refused answer for no answer, and half an answer for half' },
+    ],
+    partial: 'rows kept under a "may be incomplete" line; no rows says that some places could not be loaded, with a retry',
+    partialBranches: [
+      'places.length === 0 && partial) return',
+      '{partial && <Text style={s.partial} testID="city-open-now-partial">',
     ],
   },
   'src/components/discovery/DiscoveryCategoryTab.tsx': {
@@ -125,7 +137,7 @@ const CONSUMERS: Record<string, Consumer> = {
       { file: 'src/components/discovery/__tests__/DiscoveryCategoryTab.loadMoreRefusal.component.test.tsx', mentions: 'a refused page 2 is not the last page' },
     ],
     partial: 'rows kept under a "may be incomplete" line; no rows is the partial-empty state with a retry, never "No places found"',
-    partialBranches: ['ListHeaderComponent={partial ?', ') : places.length === 0 && partial ? ('],
+    partialBranches: ['{partial ? <Text style={styles.note} testID="discovery-category-partial">{listPartialNotice(\'places\')}</Text>', ') : places.length === 0 && partial ? ('],
   },
   'src/components/discovery/DiscoveryEventPostsRail.tsx': {
     uses: ['getDiscoveryFeed'],
@@ -150,7 +162,7 @@ const CONSUMERS: Record<string, Consumer> = {
   },
   'src/hooks/useGlobalSearchSuggestions.ts': {
     uses: ['useSearchSuggestions'],
-    branches: ["refused: preferGateway ? gateway.refusal?.coverage === 'nothing' : legacy.refused,"],
+    branches: ["refused: preferGateway ? gateway.refusal?.coverage === 'nothing' || !!gateway.failed : legacy.refused,"],
     proofs: [{ file: 'src/hooks/__tests__/useGlobalSearchSuggestions.refused.component.test.tsx', mentions: 'the hook reports refused' }],
     partial: 'groups passed through with `incomplete`, from the legacy read or the gateway envelope',
     partialBranches: ["incomplete: preferGateway ? gateway.refusal?.coverage === 'partial' : legacy.incomplete,"],
@@ -190,8 +202,8 @@ const CONSUMERS: Record<string, Consumer> = {
   'app/(tabs)/discovery.tsx': {
     uses: ['getDiscoveryCategoryCounts'],
     branches: ['const isEmpty = !countsLoading && count !== undefined && count === 0;'],
-    proofs: [{ file: 'src/services/__tests__/discovery.refusal.component.test.tsx', mentions: 'OMITS a refused category rather than reporting it as a real zero' }],
-    partial: 'n/a — a count badge, not a list: the service omits a failed category and the badge renders an absent key as no count',
+    proofs: [{ file: 'src/services/__tests__/discovery.refusal.component.test.tsx', mentions: 'OMITS a refused category rather than reporting it as a real zero' }, { file: 'src/components/discovery/city/__tests__/CityBoard.component.test.tsx', mentions: 'says "None listed yet" only where every source answered' }],
+    partial: 'n/a — a count on a tab and on a tile of the city board, not a list: the service omits a failed category and the 0 of a partial answer, and an absent key is rendered as no count',
     partialBranches: [],
   },
 };
@@ -342,9 +354,9 @@ describe('DV-83 — every refusal-carrying Discovery read has an accounted consu
     }
   });
 
-  it('G6. the census count: census-discovery §60 records ELEVEN consumer files — if this moves, so must the census', () => {
-    assert.equal(consumers.size, 11, `measured ${consumers.size}: ${[...consumers.keys()].join(', ')}`);
-    assert.equal(Object.keys(CONSUMERS).length, 11);
+  it('G6. the census count: census-discovery §60 records TWELVE consumer files — if this moves, so must the census', () => {
+    assert.equal(consumers.size, 12, `measured ${consumers.size}: ${[...consumers.keys()].join(', ')}`);
+    assert.equal(Object.keys(CONSUMERS).length, 12);
   });
 
   it('G7. §80: every consumer that renders a list says "incomplete" — the branch is present; the rest say why not', () => {
@@ -363,7 +375,7 @@ describe('DV-83 — every refusal-carrying Discovery read has an accounted consu
 
   it('G8. §80: the ratified wording has one home, and its text is pinned', async () => {
     const n = await import('../discoveryCoverageNotice.ts');
-    assert.equal(n.SEARCH_PARTIAL_NOTICE, 'These results are incomplete — part of the search couldn’t be run.');
+    assert.equal(n.SEARCH_PARTIAL_NOTICE, 'These results are incomplete. Part of the search couldn’t be run.');
     assert.equal(n.SEARCH_PARTIAL_EMPTY_TITLE, 'Some of this search could not run.');
     assert.equal(n.listPartialNotice('places'), 'Some places couldn’t be loaded just now, so this list may be incomplete.');
     assert.equal(n.listPartialEmptyTitle('places'), 'Some places couldn’t be loaded just now');

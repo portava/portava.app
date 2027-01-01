@@ -93,9 +93,9 @@ describe('ReportPostSheet — selecting a reason', () => {
   });
 
   it('shows a checkmark next to the selected reason', async () => {
-    const { getByTestId, getByText } = await renderSheet(true);
+    const { getByTestId } = await renderSheet(true);
     await fireEvent.press(getByTestId('reason-harassment'));
-    expect(getByText('✓')).toBeTruthy();
+    expect(getByTestId('icon-Check')).toBeTruthy();
   });
 });
 
@@ -172,13 +172,13 @@ describe('open → select reason → close → re-open: no stale state survives'
 
   it('no stale checkmark appears on re-open', async () => {
     const onClose = jest.fn();
-    const { getByTestId, queryByText, rerender } = await renderSheet(
+    const { getByTestId, queryByTestId, rerender } = await renderSheet(
       true,
       onClose,
     );
 
     await fireEvent.press(getByTestId('reason-violence'));
-    expect(queryByText('✓')).toBeTruthy(); // checkmark visible during first open
+    expect(queryByTestId('icon-Check')).toBeTruthy(); // checkmark visible during first open
 
     await fireEvent.press(getByTestId('report-post-close'));
 
@@ -186,7 +186,7 @@ describe('open → select reason → close → re-open: no stale state survives'
       <ReportPostSheet postId="post-abc" visible={true} onClose={onClose} />,
     );
 
-    expect(queryByText('✓')).toBeNull(); // no checkmark on re-open
+    expect(queryByTestId('icon-Check')).toBeNull(); // no checkmark on re-open
   });
 
   it('"Report submitted" banner is absent on re-open after a successful submission', async () => {
@@ -220,7 +220,7 @@ describe('open → select reason → close → re-open: no stale state survives'
 
   it('multiple open/close cycles never accumulate stale state', async () => {
     const onClose = jest.fn();
-    const { getByTestId, queryByText, rerender } = await renderSheet(
+    const { getByTestId, queryByTestId, rerender } = await renderSheet(
       true,
       onClose,
     );
@@ -230,7 +230,7 @@ describe('open → select reason → close → re-open: no stale state survives'
     for (const reason of reasons) {
       // Select a reason
       await fireEvent.press(getByTestId(`reason-${reason}`));
-      expect(queryByText('✓')).toBeTruthy();
+      expect(queryByTestId('icon-Check')).toBeTruthy();
 
       // Dismiss
       await fireEvent.press(getByTestId('report-post-close'));
@@ -242,7 +242,7 @@ describe('open → select reason → close → re-open: no stale state survives'
       );
 
       // Assert clean state
-      expect(queryByText('✓')).toBeNull();
+      expect(queryByTestId('icon-Check')).toBeNull();
       const disabled =
         getByTestId('report-post-submit').props.accessibilityState?.disabled ??
         getByTestId('report-post-submit').props.disabled;

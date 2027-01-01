@@ -70,6 +70,11 @@ jest.mock('../../src/components/PulseFilterRail', () => ({
   PulseFilterRail: () => null,
 }));
 
+// NOTE: intentionally exhaustive. The rail below the stamps reads the collections by a request of its own; here every
+// request is about visibility.
+// It is tested by itself in src/components/stamps/__tests__/StampsToCollect.component.test.tsx.
+jest.mock('../../src/components/stamps/StampsToCollect.tsx', () => ({ StampsToCollect: () => null }));
+
 // NOTE: intentionally exhaustive — the real StampArtwork uses reanimated + SVG;
 // a Pressable with the stamp's label is all the sheet needs to open.
 jest.mock('../../src/components/StampArtwork', () => ({
@@ -167,7 +172,7 @@ describe('Stamps page — the visibility control', () => {
     fetchMock.mockResolvedValue({ ok: false, status: 404, json: async () => ({ error: 'not_found', message: 'Stamp not found or not yours' }) });
     await openSheet();
     await act(async () => { fireEvent.press(screen.getByText('Private')); });
-    await waitFor(() => expect(screen.getByText('Not saved — this stamp keeps its current visibility. Please try again.')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Not saved. This stamp keeps its current visibility. Please try again.')).toBeTruthy());
   });
 });
 

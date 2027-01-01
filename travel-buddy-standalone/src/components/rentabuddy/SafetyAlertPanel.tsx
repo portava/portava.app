@@ -8,7 +8,7 @@
 import React from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { AlertTriangle, PhoneCall } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
 import { feelUnsafe, type AlertAbout, type AlertBooking } from '../../services/rentABuddy.ts';
 import { describeSafetyBooking, type NamedBooking } from '../../services/rentABuddySafetyBooking.ts';
 import { mayHaveArrived, noReply } from '../../services/rentABuddyBookingErrors.ts';
@@ -150,17 +150,17 @@ export function EmergencyStrip({ bookingId, always = false }: { bookingId: strin
     <View style={strip.wrap} testID="emergency-strip">
       {text ? (
         <View style={strip.row}>
-          {shown!.state === 'sending' && <ActivityIndicator color={color.signal} />}
+          {shown!.state === 'sending' && <ActivityIndicator color={brand.accent} />}
           <Text style={strip.text} accessibilityRole="alert" accessibilityLiveRegion="assertive">{text}</Text>
           {shown!.state === 'unknown' || shown!.state === 'failed' ? (
-            <Pressable onPress={() => dismissAlert(shown!.id)} hitSlop={12} accessibilityRole="button" accessibilityLabel="Dismiss this message" testID="emergency-dismiss">
+            <Pressable style={({ pressed }) => [strip.dismissBtn, pressed && strip.pressed]} onPress={() => dismissAlert(shown!.id)} accessibilityRole="button" accessibilityLabel="Dismiss this message" testID="emergency-dismiss">
               <Text style={strip.dismiss}>Dismiss</Text>
             </Pressable>
           ) : null}
         </View>
       ) : null}
-      <Pressable style={strip.call} onPress={callForHelp.onPress} accessibilityRole="button" testID="emergency-call">
-        <PhoneCall size={18} color={color.onInk} />
+      <Pressable style={({ pressed }) => [strip.call, pressed && strip.pressed]} onPress={callForHelp.onPress} accessibilityRole="button" testID="emergency-call">
+        <PhoneCall size={21} strokeWidth={2.4} color={brand.paper} />
         <Text style={strip.callText}>Call emergency services</Text>
       </Pressable>
     </View>
@@ -171,8 +171,8 @@ export function EmergencyStrip({ bookingId, always = false }: { bookingId: strin
 export function SafetyAlertPanel({ bookingId = null }: { bookingId?: string | null }) {
   return (
     <View style={strip.panel} testID="safety-alert-panel">
-      <Pressable style={strip.unsafe} onPress={() => askAndAlert(bookingId)} accessibilityRole="button" testID="safety-alert-button">
-        <AlertTriangle size={16} color={color.signal} />
+      <Pressable style={({ pressed }) => [strip.unsafe, pressed && strip.pressed]} onPress={() => askAndAlert(bookingId)} accessibilityRole="button" testID="safety-alert-button">
+        <AlertTriangle size={24} strokeWidth={2.3} color={brand.ink} />
         <Text style={strip.unsafeText}>I feel unsafe</Text>
       </Pressable>
       <EmergencyStrip bookingId={bookingId ?? undefined} always />
@@ -181,13 +181,16 @@ export function SafetyAlertPanel({ bookingId = null }: { bookingId?: string | nu
 }
 
 const strip = StyleSheet.create({
-  wrap: { padding: space.lg, gap: space.md, backgroundColor: color.paperRaised, borderBottomWidth: 1, borderBottomColor: color.haze },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  text: { ...t.bodyStrong, color: color.ink, flex: 1 },
-  dismiss: { ...t.bodyStrong, color: color.deep },
-  call: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, backgroundColor: '#C0392B', borderRadius: radius.md, padding: space.md },
-  callText: { ...t.bodyStrong, color: color.onInk },
-  panel: { alignSelf: 'stretch', backgroundColor: color.paperRaised, borderTopWidth: 1, borderTopColor: color.haze },
-  unsafe: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.lg, minHeight: 48 },
-  unsafeText: { ...t.bodyStrong, color: color.signal },
+  wrap: { padding: 16, gap: 10 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, borderRadius: corner.tile, paddingLeft: 18, paddingRight: 10, paddingVertical: 12, backgroundColor: brand.ink },
+  text: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.3, color: brand.paper, flexGrow: 1, flexShrink: 1, flexBasis: 170 },
+  dismissBtn: { minHeight: 44, justifyContent: 'center', borderRadius: 22, paddingHorizontal: 17, backgroundColor: brand.paper },
+  dismiss: { ...voice.button, fontSize: 15, color: brand.ink },
+  // The red of an emergency, and nothing else on these pages has it.
+  call: { minHeight: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 11, borderRadius: 29, paddingHorizontal: 22, paddingVertical: 14, backgroundColor: '#C0392B' },
+  callText: { ...voice.button, fontSize: 17, lineHeight: 22, color: brand.paper, flexShrink: 1 },
+  panel: { alignSelf: 'stretch' },
+  unsafe: { flexDirection: 'row', alignItems: 'center', gap: 13, minHeight: 62, marginHorizontal: 16, marginTop: 16, marginBottom: -6, borderRadius: corner.tile, paddingHorizontal: 20, paddingVertical: 16, backgroundColor: brand.tint },
+  unsafeText: { ...voice.card, color: brand.ink, flexShrink: 1 },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.92 },
 });

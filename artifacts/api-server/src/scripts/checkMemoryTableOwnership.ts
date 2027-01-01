@@ -280,7 +280,7 @@ const BOTH_ALLOWED = new Set([ "test/MemorySnapshotLockFixture.ts",
   // test/telegraphConversationMemoryBoundary.test.ts ("every memory event log a
   // migration appends to is on the closed list"), which goes red if either is
   // dropped.
-  "domain/telegraph/policies/conversationMemoryBoundary.ts",
+  "domain/telegraph/policies/conversationMemoryBoundary.ts", "scripts/rlsDispositions.ts", // The second: one entry per public table with its row level security class, so both logs are in it. It reads and writes neither.
 ]);
 
 /** The migrations that belong to the kernel; no object in them may say memory_events_*. */

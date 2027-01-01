@@ -1,6 +1,3 @@
-import { PostReferenceCover } from '../../../components/PostReferenceCard.tsx';
-import { ImagePressable } from '../../../components/ui/ImagePressable.tsx';
-import { POST_REFERENCE_MEDIA_TYPE } from '../../../services/postDestinations.ts';
 /**
  * ProfileMemoryAlbums — a user's `memories` albums on their profile (HM-F14).
  *
@@ -18,9 +15,10 @@ import { POST_REFERENCE_MEDIA_TYPE } from '../../../services/postDestinations.ts
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { BookImage } from 'lucide-react-native';
-import { CachedImage } from '../../../components/CachedImage.tsx'; import { MemoryCover } from '../../../components/ui/MemoryCover.tsx';
-import { color, radius, space, type as t } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
+import { ShimmerBox } from '../../../components/ui/ShimmerBox.tsx';
+import { AlbumCard } from '../album.tsx';
+import { album } from '../albumLook.ts';
 import { getUserMemories, type Memory } from '../../../services/memories.ts';
 import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
 import { MemoryCollection } from './MemoryCollection.tsx';
@@ -82,39 +80,40 @@ function AlbumList({ userId, readPage, access }: Props & { access: MemoryDetailA
 
   return (
     <View style={s.wrap} testID="profile-memory-albums">
-      <Text style={s.head}>Memory albums</Text>
+      <Text accessibilityRole="header" style={[album.title, s.title]}>Memory albums</Text>
       {state.kind === 'loading' ? (
-        <ActivityIndicator color={color.signal} style={s.pad} />
+        <View style={s.grid} accessible accessibilityRole="progressbar" accessibilityLabel="Loading memory albums" accessibilityState={{ busy: true }}>
+          {[0, 1].map((i) => <View key={i} style={s.cell}><ShimmerBox height={CARD} borderRadius={24} /></View>)}
+        </View>
       ) : state.kind === 'error' ? (
-        <View style={s.pad} testID="profile-memories-error" accessibilityRole="alert">
-          <Text style={s.body}>{state.message}</Text>
-          <Pressable onPress={load} style={s.retry} accessibilityRole="button" testID="profile-memories-retry">
-            <Text style={s.retryText}>Try again</Text>
+        <View style={album.panel} testID="profile-memories-error" accessibilityRole="alert">
+          <Text style={album.text}>{state.message}</Text>
+          <Pressable onPress={load} style={({ pressed }) => [album.button, album.own, album.ink, pressed && album.pressed]} accessibilityRole="button" testID="profile-memories-retry">
+            <Text style={[album.buttonText, album.onInk]}>Try again</Text>
           </Pressable>
         </View>
       ) : state.memories.length === 0 ? (
-        <Text style={[s.body, s.pad]} testID="profile-memories-empty">No memory albums to show.</Text>
+        <Text style={album.quiet} testID="profile-memories-empty">No memory albums to show.</Text>
       ) : (
         <View style={s.grid}>
-          {state.memories.map((m) => {
+          {state.memories.map((m, i) => {
             const place = [m.locationCity, m.locationCountry].filter(Boolean).join(', ');
             const cover = m.cover?.mediaUrl ?? m.items?.[0]?.mediaUrl ?? null; const coverType = m.cover?.mediaType ?? m.items?.[0]?.mediaType;
+            // The first of an odd number lies across the page, so that no album stands beside a gap.
+            const wide = i === 0 && state.memories.length % 2 === 1;
             return (
-              <ImagePressable key={m.id} style={s.card} onPress={() => access.isCurrent() && router.push(`/memory/${m.id}` as never)} accessibilityRole="button" testID={`profile-memory-${m.id}`}>
-                {coverType === POST_REFERENCE_MEDIA_TYPE ? <View style={s.cover}><PostReferenceCover uri={cover} /></View> : cover ? <MemoryCover uri={cover} mediaType={coverType} style={s.cover}><CachedImage source={{ uri: cover }} style={s.cover} /></MemoryCover> : (
-                  <View style={[s.cover, s.coverEmpty]}><BookImage size={22} color={color.mute} /></View>
-                )}
-                <Text style={s.title} numberOfLines={1}>{m.title || 'Untitled memory'}</Text>
-                {place ? <Text style={s.caption} numberOfLines={1}>{place}</Text> : null}
-              </ImagePressable>
+              <View key={m.id} style={wide ? s.wide : s.cell}>
+                <AlbumCard title={m.title || 'Untitled memory'} lines={[place]} cover={{ mediaUrl: cover, mediaType: coverType }} height={wide ? 240 : CARD} small={!wide}
+                  onPress={() => { if (access.isCurrent()) router.push(`/memory/${m.id}` as never); }} testID={`profile-memory-${m.id}`} />
+              </View>
             );
           })}
           {state.nextCursor ? (
             <Pressable
               accessibilityLabel="Show more"
               accessibilityState={{ busy: Boolean(state.loadingMore) }}
-              onPress={more} disabled={state.loadingMore} style={s.more} accessibilityRole="button" testID="profile-memories-more">
-              {state.loadingMore ? <ActivityIndicator size="small" color={color.signal} /> : <Text style={s.retryText}>Show more</Text>}
+              onPress={more} disabled={state.loadingMore} style={({ pressed }) => [album.button, album.soft, s.more, pressed && album.pressed]} accessibilityRole="button" testID="profile-memories-more">
+              {state.loadingMore ? <ActivityIndicator size="small" color={brand.ink} /> : <Text style={album.buttonText}>Show more</Text>}
             </Pressable>
           ) : null}
         </View>
@@ -123,18 +122,12 @@ function AlbumList({ userId, readPage, access }: Props & { access: MemoryDetailA
   );
 }
 
+const CARD = 208;
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: 16, marginTop: space.lg, gap: space.sm },
-  head: { ...(t.small as object), color: color.mute, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  pad: { paddingVertical: space.md },
-  body: { ...(t.body as object), color: color.mute },
-  caption: { ...(t.small as object), color: color.mute },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  card: { width: '48%', backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, overflow: 'hidden', paddingBottom: space.sm },
-  cover: { width: '100%', height: 110 },
-  coverEmpty: { backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center' },
-  title: { ...(t.bodyStrong as object), color: color.ink, paddingHorizontal: space.sm, paddingTop: space.xs },
-  more: { width: '100%', alignItems: 'center', paddingVertical: space.md },
-  retry: { alignSelf: 'flex-start', paddingVertical: space.sm },
-  retryText: { ...(t.bodyStrong as object), color: color.deep },
+  wrap: { marginHorizontal: 16, marginTop: 30, gap: 14 },
+  title: { marginHorizontal: 4 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -5, rowGap: 10 },
+  cell: { width: '50%', paddingHorizontal: 5 },
+  wide: { width: '100%', paddingHorizontal: 5 },
+  more: { flexGrow: 1, marginHorizontal: 5 },
 });

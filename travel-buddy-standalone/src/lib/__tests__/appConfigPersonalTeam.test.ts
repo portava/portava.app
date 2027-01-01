@@ -10,8 +10,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { URL } from 'node:url';
+import { readFileSync } from 'node:fs'; import { fileURLToPath, URL } from 'node:url';
 import type { ExpoConfig } from 'expo/config';
 import appConfig, { isPersonalTeamBuild, withPersonalTeam, PERSONAL_TEAM_ENTITLEMENTS_DROPPED } from '../../../app.config.ts';
 
@@ -68,7 +67,7 @@ describe('withPersonalTeam', () => {
 
 describe('app.config.ts default export', () => {
   it('uses Rumazi in iOS open prompts for both personal and distribution builds', () => {
-    const config: ExpoConfig = JSON.parse(readFileSync(new URL('../../../app.json', import.meta.url), 'utf8')).expo;
+    const config: ExpoConfig = JSON.parse(readFileSync(fileURLToPath(new URL('../../../app.json', import.meta.url).href), 'utf8')).expo;
     const saved = process.env.PORTAVA_PERSONAL_TEAM;
     try {
       for (const enabled of ['0', '1']) {

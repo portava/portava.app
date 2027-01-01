@@ -203,11 +203,10 @@ describe('SectionHeader', () => {
     expect(getByText('Send on Telegraph').props.accessibilityRole).toBe('header');
   });
 
-  it('uppercases in style so callers pass sentence case', async () => {
+  it('shows the words as the caller wrote them, in sentence case', async () => {
     const { getByText } = await render(<SectionHeader>Send on Telegraph</SectionHeader>);
     const label = getByText('Send on Telegraph');
-    expect(flatStyle(label.props.style).textTransform).toBe('uppercase');
-    // The spoken label is not SHOUTED, only the rendering is.
+    expect(flatStyle(label.props.style).textTransform).toBeUndefined();
     expect(label.props.accessibilityLabel).toBe('Send on Telegraph');
   });
 

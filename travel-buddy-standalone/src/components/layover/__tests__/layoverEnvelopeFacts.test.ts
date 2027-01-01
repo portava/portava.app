@@ -35,9 +35,9 @@ test('an OPEN gate is the one case the envelope is called safe', () => {
   const d = describeEnvelope(true, OPEN);
   assert.deepEqual(
     { tone: d.tone, draw: d.draw, label: d.label, note: d.note, reasons: d.reasons, withheldText: d.withheldText },
-    { tone: 'clear', draw: true, label: 'SAFE ENVELOPE', note: null, reasons: [], withheldText: null },
+    { tone: 'clear', draw: true, label: 'How far you can safely go', note: null, reasons: [], withheldText: null },
   );
-  assert.equal(ENVELOPE_LABEL_CLEAR, 'SAFE ENVELOPE');
+  assert.equal(ENVELOPE_LABEL_CLEAR, 'How far you can safely go');
 });
 
 test('a CAUTIONARY gate draws the envelope WITHOUT the word "safe", and says why it is not a clearance', () => {
@@ -46,7 +46,7 @@ test('a CAUTIONARY gate draws the envelope WITHOUT the word "safe", and says why
   assert.equal(d.draw, true, 'the clock still has a reach, and the verdict card above still says so');
   assert.equal(d.label, ENVELOPE_LABEL_CAUTION);
   assert.doesNotMatch(String(d.label), /safe/i);
-  assert.match(String(d.label), /NOT A CLEARANCE/);
+  assert.match(String(d.label), /not how far you may go/);
   assert.match(String(d.note), /not a yes to leaving the airport/);
   assert.doesNotMatch(String(d.note), /safe/i);
   assert.deepEqual(d.reasons.map((r) => r.code), ['entry_unconfirmed']);
@@ -88,7 +88,7 @@ test('no envelope and no closure is the ABSENCE it always was — a different se
     const d = describeEnvelope(false, gate);
     assert.equal(d.tone, 'absent', JSON.stringify(gate));
     assert.equal(d.draw, false);
-    assert.match(String(d.withheldText), /No safe envelope has been certified/);
+    assert.match(String(d.withheldText), /How far you can go is not confirmed for this layover/);
   }
   assert.notEqual(describeEnvelope(false, OPEN).withheldText, describeEnvelope(false, CLOSED).withheldText);
 });
@@ -123,7 +123,7 @@ test('EXHAUSTIVE: the label says "safe" ONLY for the literal status `open`, and 
 test('the crew sentence is unconditional: a deadline is not a clearance, and each member checks their own entry before leaving', () => {
   assert.match(CREW_EACH_CHECKS_OWN, /deadline, not a clearance/);
   assert.match(CREW_EACH_CHECKS_OWN, /Before leaving the airport, each of you must check your own entry/);
-  assert.match(CREW_EACH_CHECKS_OWN, /everyone checks their own/);
+  assert.match(CREW_EACH_CHECKS_OWN, /Everyone checks their own/);
   // Nothing in it says the group can go…
   assert.doesNotMatch(CREW_EACH_CHECKS_OWN, /you can (all )?(go|leave|head)|cleared to|safe to/i);
   // …and nothing in it says a crew IS a trip out of the airport, or that being in one needs a clearance.

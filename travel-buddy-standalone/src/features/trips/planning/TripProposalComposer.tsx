@@ -18,10 +18,11 @@
  * SAME proposal and key.
  */
 import React, { useCallback, useState } from 'react';
-import { View, Text, TextInput, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
-import { CheckCircle2, MessageSquarePlus } from 'lucide-react-native';
+import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
+import { MessageSquarePlus } from 'lucide-react-native';
 
-import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
+import { Choice, Choices, Outcome, PanelLead, PlanButton, PlanField, planCard } from './planKit.tsx';
 import { OFFERED_PROPOSAL_TYPES, DECISION_RULES, PROPOSAL_TITLE_MAX, PROPOSAL_TEXT_MAX, type OfferedProposalType, type DecisionRule, type ProposalInput } from './tripProposalPayloads.ts';
 import { createProposal, proposalKey, type ProposalResult } from './tripProposals.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
@@ -36,14 +37,6 @@ const TYPE_LABEL: Record<OfferedProposalType, string> = { stage_change: 'A stage
 const RULE_LABEL: Record<DecisionRule, string> = { host: 'The host decides', majority: 'Majority of the crew', unanimous: 'Everyone must agree', anyone: 'Anyone may decide' };
 
 type Attempt = { input: ProposalInput; key: string; result: ProposalResult | 'pending' };
-
-function Chip({ label, on, onPress, testID }: { label: string; on: boolean; onPress: () => void; testID: string }) {
-  return (
-    <Pressable onPress={onPress} style={[s.button, on && s.buttonOn]} testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }}>
-      <Text style={[s.buttonText, on && s.buttonTextOn]}>{label}</Text>
-    </Pressable>
-  );
-}
 
 export function TripProposalComposer({ tripId, onProposed, propose = createProposal }: Props) {
   const [open, setOpen] = useState(false);
@@ -69,67 +62,56 @@ export function TripProposalComposer({ tripId, onProposed, propose = createPropo
   const ready = title.trim().length > 0 && proposalType !== null;
 
   return (
-    <View style={s.block} testID="proposal-composer">
+    <View style={open ? planCard.panel : s.closed} testID="proposal-composer">
       {!open ? (
-        <Pressable onPress={() => { setOpen(true); setAttempt(null); }} style={s.button} testID="proposal-compose-open" accessibilityRole="button" accessibilityLabel="Propose a change for the crew to decide">
-          <View style={s.inline}><MessageSquarePlus size={12} color={color.deep} /><Text style={[s.buttonText, { marginLeft: 2 }]}>Propose a change</Text></View>
-        </Pressable>
+        <PlanButton tone="ink" icon={MessageSquarePlus} label="Propose a change" onPress={() => { setOpen(true); setAttempt(null); }}
+          testID="proposal-compose-open" accessibilityLabel="Propose a change for the crew to decide" />
       ) : (
         <View testID="proposal-compose-form">
-          <Text style={s.title}>Propose a change</Text>
-          <TextInput
+          <PanelLead title="Propose a change" />
+          <PlanField
             value={title} onChangeText={setTitle} maxLength={PROPOSAL_TITLE_MAX}
-            placeholder="What are you proposing?" placeholderTextColor={color.mute}
-            style={s.input} testID="proposal-title" accessibilityLabel="What you are proposing"
+            placeholder="What are you proposing?"
+            testID="proposal-title" accessibilityLabel="What you are proposing"
           />
-          <Text style={s.detail}>What kind of change?</Text>
-          <View style={s.buttons}>
-            {OFFERED_PROPOSAL_TYPES.map((v) => <Chip key={v} label={TYPE_LABEL[v]} on={proposalType === v} onPress={() => setProposalType(v)} testID={`proposal-type-${v}`} />)}
-          </View>
-          <Text style={s.detail}>How is it decided?</Text>
-          <View style={s.buttons}>
-            {DECISION_RULES.map((v) => <Chip key={v} label={RULE_LABEL[v]} on={rule === v} onPress={() => setRule(v)} testID={`proposal-rule-${v}`} />)}
-          </View>
-          <TextInput
+          <Text style={planCard.question}>What kind of change?</Text>
+          <Choices>
+            {OFFERED_PROPOSAL_TYPES.map((v) => <Choice key={v} label={TYPE_LABEL[v]} accessibilityLabel={TYPE_LABEL[v]} on={proposalType === v} onPress={() => setProposalType(v)} testID={`proposal-type-${v}`} />)}
+          </Choices>
+          <Text style={planCard.question}>How is it decided?</Text>
+          <Choices>
+            {DECISION_RULES.map((v) => <Choice key={v} label={RULE_LABEL[v]} accessibilityLabel={RULE_LABEL[v]} on={rule === v} onPress={() => setRule(v)} testID={`proposal-rule-${v}`} />)}
+          </Choices>
+          <PlanField
             value={rationale} onChangeText={setRationale} maxLength={PROPOSAL_TEXT_MAX}
-            placeholder="Why? (optional)" placeholderTextColor={color.mute}
-            style={s.input} testID="proposal-rationale" accessibilityLabel="Why you are proposing it"
+            placeholder="Why? (optional)" style={s.first}
+            testID="proposal-rationale" accessibilityLabel="Why you are proposing it"
           />
-          <TextInput
+          <PlanField
             value={impact} onChangeText={setImpact} maxLength={PROPOSAL_TEXT_MAX}
-            placeholder="What would it change? (optional)" placeholderTextColor={color.mute}
-            style={s.input} testID="proposal-impact" accessibilityLabel="What it would change"
+            placeholder="What would it change? (optional)"
+            testID="proposal-impact" accessibilityLabel="What it would change"
           />
-          <Text style={s.detail} testID="proposal-effect-note">Accepting it records the crew&apos;s decision. It doesn&apos;t change the trip by itself.</Text>
-          <View style={s.buttons}>
-            <Pressable
-              disabled={!ready || busy}
-              onPress={() => { if (proposalType) void send({ proposalType, decisionRule: rule, title, rationale, impactSummary: impact }, proposalKey()); }}
-              style={[s.button, (!ready || busy) && { opacity: 0.5 }]}
-              testID="proposal-compose-submit" accessibilityRole="button" accessibilityLabel="Propose it" accessibilityState={{ disabled: !ready || busy }}
-            >
-              <Text style={s.buttonText}>Propose</Text>
-            </Pressable>
-            <Pressable onPress={() => { setOpen(false); setAttempt(null); }} style={s.button} testID="proposal-compose-close" accessibilityRole="button" accessibilityLabel="Close the proposal form">
-              <Text style={s.buttonText}>Close</Text>
-            </Pressable>
-          </View>
+          <Text style={s.note} testID="proposal-effect-note">Accepting it records the crew&apos;s decision. It doesn&apos;t change the trip by itself.</Text>
+          <PlanButton
+            tone="ink" wide label="Propose" accessibilityLabel="Propose it" disabled={!ready || busy} style={s.send}
+            onPress={() => { if (proposalType) void send({ proposalType, decisionRule: rule, title, rationale, impactSummary: impact }, proposalKey()); }}
+            testID="proposal-compose-submit"
+          />
+          <PlanButton wide tone="soft" label="Close" onPress={() => { setOpen(false); setAttempt(null); }} testID="proposal-compose-close" accessibilityLabel="Close the proposal form" />
         </View>
       )}
-      {busy ? <ActivityIndicator accessible size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="proposal-compose-busy" accessibilityLabel="Proposing" /> : null}
+      {busy ? <ActivityIndicator accessible size="small" color={brand.ink} style={s.busy} testID="proposal-compose-busy" accessibilityLabel="Proposing" /> : null}
       {res?.state === 'recorded' ? (
-        <View style={s.inline} testID="proposal-compose-recorded">
-          <CheckCircle2 size={12} color={color.success} />
-          <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>Proposed{res.duplicate ? ' (already was)' : ''} — it&apos;s in the open votes.</Text>
+        <View testID="proposal-compose-recorded">
+          <Outcome kept>Proposed{res.duplicate ? ' (already was)' : ''}. It&apos;s in the open votes.</Outcome>
         </View>
       ) : res?.state === 'refused' ? (
-        <Text style={[s.detail, { color: color.signalStrong }]} testID="proposal-compose-refused">Not proposed — {res.detail}</Text>
+        <Outcome alert testID="proposal-compose-refused">Not proposed: {res.detail}</Outcome>
       ) : res?.state === 'unavailable' ? (
         <View testID="proposal-compose-unavailable">
-          <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip. Nothing was proposed. {errorCopy(res.detail, '')}</Text>
-          <Pressable onPress={() => attempt && void send(attempt.input, attempt.key)} style={s.button} testID="proposal-compose-retry" accessibilityRole="button" accessibilityLabel="Try proposing it again">
-            <Text style={s.buttonText}>Try again</Text>
-          </Pressable>
+          <Outcome alert>We could not confirm this. Trying again is safe: nothing is proposed twice. {errorCopy(res.detail, '')}</Outcome>
+          <PlanButton label="Try again" onPress={() => attempt && void send(attempt.input, attempt.key)} testID="proposal-compose-retry" accessibilityLabel="Try proposing it again" style={s.again} />
         </View>
       ) : null}
     </View>
@@ -137,14 +119,10 @@ export function TripProposalComposer({ tripId, onProposed, propose = createPropo
 }
 
 const s = StyleSheet.create({
-  block: { paddingHorizontal: space.lg, paddingVertical: space.sm },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: space.xs },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs },
-  button: { alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
-  buttonOn: { backgroundColor: color.deep, borderColor: color.deep },
-  buttonText: { ...t.small, color: color.ink },
-  buttonTextOn: { color: '#fff' },
-  input: { ...t.small, lineHeight: undefined, minHeight: 44, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs, marginTop: space.sm },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
+  closed: { paddingHorizontal: 20, marginTop: 14 },
+  first: { marginTop: 22 },
+  note: { ...planCard.detail, marginTop: 14 },
+  send: { marginTop: 16 },
+  busy: { alignSelf: 'flex-start', marginTop: 12 },
+  again: { marginTop: 12 },
 });

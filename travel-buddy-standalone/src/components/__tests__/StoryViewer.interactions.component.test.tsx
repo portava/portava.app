@@ -24,7 +24,7 @@ jest.mock('react-native-safe-area-context', () => ({
 // NOTE: intentionally exhaustive — the identity link navigates through expo-router.
 jest.mock('../interaction/UserIdentityLink.tsx', () => ({ UserIdentityLink: ({ children }: { children: React.ReactNode }) => children }));
 // NOTE: intentionally exhaustive — media hydration signs URLs through the API.
-jest.mock('../ui/DisplayMediaImage.tsx', () => ({ DisplayMediaImage: () => null }));
+jest.mock('../ui/DisplayMediaImage.tsx', () => ({ AvatarImage: () => null, DisplayMediaImage: () => null }));
 
 const mockReact = jest.fn();
 const mockSave = jest.fn();

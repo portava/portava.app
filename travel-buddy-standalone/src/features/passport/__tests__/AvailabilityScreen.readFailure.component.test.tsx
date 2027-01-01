@@ -334,7 +334,7 @@ describe('Availability required DTO read shapes', () => {
     existingWindow = { ...existingWindow!, type: 'derived', source: 'plan_derived', visibility: 'private' };
     await settledRoute();
     expect(screen.getByText('Free tonight? Set it below to let people plan with you.')).toBeTruthy();
-    expect(screen.getByText('Not set yet — press Set Availability.')).toBeTruthy();
+    expect(screen.getByText('Not set yet. Press Set Availability.')).toBeTruthy();
     expect(writes).toEqual([]);
   });
 

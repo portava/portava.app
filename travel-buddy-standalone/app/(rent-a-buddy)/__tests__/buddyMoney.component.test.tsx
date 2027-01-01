@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { Alert } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import EarningsLedger from '../buddy-dashboard/earnings-ledger';
 import Earnings from '../buddy-dashboard/earnings';
@@ -92,7 +92,7 @@ describe('the Buddy ledger', () => {
     expect(await screen.findByText('+$36.00')).toBeTruthy();
     expect(screen.getByText('−$8.00')).toBeTruthy();
     expect(screen.getAllByText('Credited to you after refunds and disputes.')).toHaveLength(2);
-    expect(screen.getAllByText('Estimated — not yet paid')).toHaveLength(1);
+    expect(screen.getAllByText('Estimated, not yet paid')).toHaveLength(1);
     expect(screen.getByText('Awaiting payout')).toBeTruthy();
     expect(screen.getByText('−$8.00 to settle')).toBeTruthy();
   });
@@ -159,7 +159,7 @@ describe('the Buddy earnings screen', () => {
     expect(await screen.findAllByText('$21.60')).toHaveLength(2); // the total, and the one booking it comes from
     expect(screen.getByText('−$18.40')).toBeTruthy();
     expect(screen.queryByText('$36.00')).toBeNull();
-    expect(screen.getAllByText('—')).toHaveLength(2); // b2: the server gave no figure, so the screen gives none
+    expect(screen.getAllByText('Not available')).toHaveLength(2); // b2: the server gave no figure, so the screen gives none
   });
 
   it('reads the bookings of the person as a Buddy, all pages, and never those made as a traveller', async () => {
@@ -225,6 +225,8 @@ describe('the Buddy home screen', () => {
   });
 });
 
+/** The amount stands beside its name, in a text of its own. */
+const cardBalance = (amount: RegExp) => waitFor(() => { expect(within(screen.getByText('Current card balance').parent!).getByText(amount)).toBeTruthy(); });
 describe('the service receipt', () => {
   const statement = (over: object = {}) => ok({ statement: { state: 'cash_reports_open', dueMinor: 2400, cardNetMinor: 0, currentCardNetMinor: 2640, cashNetMinor: 0, currency: 'USD', currentPaymentState: 'current', ...over }, transfers: [] });
   const cash = { amountMinor: 1200, currency: 'USD', direction: 'to_buddy', revision: 1 };
@@ -281,10 +283,10 @@ describe('the service receipt', () => {
     on('readSegmentSettlement').mockResolvedValueOnce(statement({ currentCardNetMinor: 4400, currentPaymentState: 'refund_pending' }))
       .mockResolvedValueOnce(statement({ state: 'decision_required', currentCardNetMinor: 0, currentPaymentState: 'returned_by_issuer' })).mockResolvedValueOnce(lost);
     await render(<ServiceReceiptPanel bookingId="b1" />);
-    expect(await screen.findByText(/^Current card balance · USD.44\.00$/)).toBeTruthy();
+    await cardBalance(/^USD.44\.00$/);
     expect(screen.getByText('Current payment status · refund pending')).toBeTruthy();
     await fireEvent.press(screen.getByText('Refresh settlement'));
-    expect(await screen.findByText(/^Current card balance · USD.0\.00$/)).toBeTruthy();
+    await cardBalance(/^USD.0\.00$/);
     expect(screen.getByText('Current payment status · returned by issuer')).toBeTruthy();
     await fireEvent.press(screen.getByText('Refresh settlement'));
     expect(await screen.findByText('Try again')).toBeTruthy();
@@ -295,7 +297,7 @@ describe('the service receipt', () => {
   it('another account on the same booking screen does not keep the receipt', async () => {
     on('readSegmentSettlement').mockResolvedValueOnce(statement()).mockResolvedValue({ ok: false, error: 'forbidden' });
     await render(<ServiceReceiptPanel bookingId="b1" />);
-    await screen.findByText(/^Current card balance · USD.26\.40$/);
+    await cardBalance(/^USD.26\.40$/);
     await become(ben);
     expect(screen.queryByText(/Current card balance/)).toBeNull();
   });

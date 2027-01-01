@@ -22,8 +22,11 @@
  * the person is still opted in (they must always be able to withdraw).
  */
 import React, { useCallback, useEffect, useState, useRef } from 'react';
-import { View, Text, Switch, Pressable, StyleSheet } from 'react-native';
-import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { choice, field, people } from '../../../components/ui/formKit.tsx';
+import { SettingsSwitch } from '../../../components/settings/SettingsUI.tsx';
+import { space } from '../../../theme/tokens.ts';
+import { brand, corner } from '../../../theme/brand.ts';
 import {
   OUTCOME_DISCLOSURE_BODY,
   OUTCOME_DISCLOSURE_TITLE,
@@ -142,8 +145,8 @@ export function OutcomeLearningSetting({ read = defaultRead, write = defaultWrit
       <View style={styles.card} testID="outcome-learning-unreadable">
         <Text style={styles.title}>{OUTCOME_DISCLOSURE_TITLE}</Text>
         <Text style={styles.body}>This setting couldn’t be loaded.</Text>
-        <Pressable accessibilityRole="button" onPress={() => void load()} testID="outcome-learning-retry">
-          <Text style={styles.link}>Try again</Text>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [people.act, styles.quiet, pressed && choice.pressed]} onPress={() => void load()} testID="outcome-learning-retry">
+          <Text style={[people.actText, styles.quietText]}>Try again</Text>
         </Pressable>
       </View>
     );
@@ -157,7 +160,7 @@ export function OutcomeLearningSetting({ read = defaultRead, write = defaultWrit
     <View style={styles.card} testID="outcome-learning-setting">
       <View style={styles.row}>
         <Text style={styles.title}>{OUTCOME_DISCLOSURE_TITLE}</Text>
-        <Switch
+        <SettingsSwitch
           value={(state.enabled && !pendingWithdrawal) || reviewing}
           disabled={busy}
           onValueChange={(next) => {
@@ -174,10 +177,10 @@ export function OutcomeLearningSetting({ read = defaultRead, write = defaultWrit
           testID="outcome-learning-switch"
         />
       </View>
-      <Text style={styles.small}>Your suggestions work the same either way.</Text>
+      <Text style={field.hint}>Your suggestions work the same either way.</Text>
       {pendingWithdrawal ? <Pressable accessibilityRole="button" disabled={busy}
-        onPress={() => void commit(false)} testID="outcome-learning-retry-withdrawal">
-        <Text style={styles.link}>Retry withdrawal</Text>
+        style={({ pressed }) => [people.act, styles.quiet, pressed && choice.pressed]} onPress={() => void commit(false)} testID="outcome-learning-retry-withdrawal">
+        <Text style={[people.actText, styles.quietText]}>Retry withdrawal</Text>
       </Pressable> : null}
       {reviewing ? (
         <View style={styles.review} testID="outcome-learning-disclosure">
@@ -186,24 +189,26 @@ export function OutcomeLearningSetting({ read = defaultRead, write = defaultWrit
             <Pressable
               accessibilityRole="button"
               disabled={busy}
+              style={({ pressed }) => [people.act, styles.quiet, pressed && choice.pressed]}
               onPress={() => setReviewing(false)}
               testID="outcome-learning-decline"
             >
-              <Text style={styles.link}>Not now</Text>
+              <Text style={[people.actText, styles.quietText]}>Not now</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
               disabled={busy}
+              style={({ pressed }) => [people.act, pressed && choice.pressed]}
               onPress={() => void commit(true)}
               testID="outcome-learning-allow"
             >
-              <Text style={styles.primary}>Allow</Text>
+              <Text style={people.actText}>Allow</Text>
             </Pressable>
           </View>
         </View>
       ) : null}
       {note ? (
-        <Text style={styles.small} accessibilityLiveRegion="polite" testID="outcome-learning-note">
+        <Text style={field.hint} accessibilityLiveRegion="polite" testID="outcome-learning-note">
           {note}
         </Text>
       ) : null}
@@ -212,20 +217,12 @@ export function OutcomeLearningSetting({ read = defaultRead, write = defaultWrit
 }
 
 const styles = StyleSheet.create({
-  card: {
-    padding: space.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-    gap: space.sm,
-  },
+  card: { padding: space.lg, borderRadius: corner.tile, backgroundColor: brand.soft, gap: space.md },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
-  title: { ...t.bodyStrong, color: color.ink, flexShrink: 1 },
-  body: { ...t.body, color: color.ink },
-  small: { ...t.small, color: color.mute },
-  review: { gap: space.md, paddingTop: space.sm },
-  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.xl },
-  link: { ...t.bodyStrong, color: color.deep },
-  primary: { ...t.bodyStrong, color: color.ink },
+  title: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink, flexShrink: 1 },
+  body: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.ink },
+  review: { gap: space.md },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  quiet: { alignSelf: 'flex-start', backgroundColor: brand.paper },
+  quietText: { color: brand.ink },
 });

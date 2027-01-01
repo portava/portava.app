@@ -124,7 +124,10 @@ describe('GridTile — stamp disc and view count in separate slots', () => {
     expect(within(row).queryByTestId('grid-tile-stamp-disc')).toBeNull();
     expect(within(disc).queryByText('12.4K')).toBeNull();
 
-    // 4. §31.13's backing is kept.
-    expect(ds.backgroundColor).toBe('rgba(17,17,15,0.80)');
+    // 4. §31.13's backing is kept, on a glass that lies inside the button's box and behind its icon.
+    const glass = StyleSheet.flatten(within(disc).getByTestId('grid-tile-stamp-glass').props.style);
+    expect(glass.backgroundColor).toBe('rgba(17,17,15,0.80)');
+    expect(ds.minWidth).toBe(44);
+    expect(44 - glass.left - glass.right).toBeGreaterThanOrEqual(20 * Math.SQRT2);
   });
 });

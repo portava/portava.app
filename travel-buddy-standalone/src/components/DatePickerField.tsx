@@ -5,7 +5,9 @@ import {
 import { Calendar, X } from 'lucide-react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { formatISODay, toISODate } from '../lib/dateTime/formatters.ts'; import { useKeyboardAway } from '../hooks/useKeyboardAway.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { space } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
+import { SheetHead, choice, field, sheet } from './ui/formKit.tsx';
 
 export interface DatePickerFieldProps {
   value: string; /** What the date is for, as the form writes it above the field. */ label: string;
@@ -63,22 +65,22 @@ export function DatePickerField({ value, label, onChange, placeholder = 'Select 
 
   return (
     <>
-      <View style={[dp.field, style]}>
+      <View style={[field.box, field.row, disabled && field.off, style, showPicker && field.on]}>
         <Pressable
-          style={dp.inner}
+          style={[field.row, dp.inner]}
           disabled={disabled}
           onPress={handleOpen}
           accessibilityRole="button"
           accessibilityLabel={!value && placeholder === label ? label : `${label}: ${value ? fmtDate(value) : placeholder}`}
         >
-          <Calendar size={15} color={value ? color.ink : color.mute} />
-          <Text style={[dp.fieldText, !value && dp.placeholder]} numberOfLines={1}>
+          <Calendar size={20} color={value ? brand.ink : brand.secondary} strokeWidth={2.2} />
+          <Text style={[field.text, dp.fieldText, !value && field.empty]} numberOfLines={1}>
             {value ? fmtDate(value) : placeholder}
           </Text>
         </Pressable>
         {value ? (
-          <Pressable accessibilityRole="button" hitSlop={8} disabled={disabled} onPress={() => onChange('')} accessibilityLabel={`Clear ${label}`}>
-            <X size={14} color={color.mute} />
+          <Pressable accessibilityRole="button" hitSlop={8} style={field.clear} disabled={disabled} onPress={() => onChange('')} accessibilityLabel={`Clear ${label}`}>
+            <X size={16} color={brand.ink} strokeWidth={2.4} />
           </Pressable>
         ) : null}
       </View>
@@ -95,24 +97,20 @@ export function DatePickerField({ value, label, onChange, placeholder = 'Select 
 
       {shown && Platform.OS === 'ios' && (
         <Modal transparent animationType="slide" onRequestClose={handleIOSCancel}>
-          <Pressable accessible={false} style={dp.overlay} onPress={handleIOSCancel} />
-          <View style={dp.iosSheet}>
-            <View style={dp.iosBar}>
-              <Pressable accessibilityRole="button" onPress={handleIOSCancel} hitSlop={8}>
-                <Text style={dp.cancelText}>Cancel</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" onPress={handleIOSConfirm} hitSlop={8}>
-                <Text style={dp.doneText}>Done</Text>
-              </Pressable>
-            </View>
+          <Pressable accessible={false} tabIndex={-1} style={dp.overlay} onPress={handleIOSCancel} />
+          <View style={[sheet.body, dp.iosSheet]}>
+            <SheetHead title={label} onClose={handleIOSCancel} closeLabel="Cancel" />
             <DateTimePicker
               value={tempDate}
               timeZoneName="UTC"
               mode="date"
               display="spinner"
               onChange={handleIOSChange}
-              style={{ height: 200 }}
+              style={{ height: 210 }}
             />
+            <Pressable accessibilityRole="button" onPress={handleIOSConfirm} style={({ pressed }) => [sheet.main, dp.done, pressed && choice.pressed]}>
+              <Text style={sheet.mainText}>Done</Text>
+            </Pressable>
           </View>
         </Modal>
       )}
@@ -121,26 +119,9 @@ export function DatePickerField({ value, label, onChange, placeholder = 'Select 
 }
 
 const dp = StyleSheet.create({
-  field: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    paddingHorizontal: space.md, paddingVertical: space.sm,
-    backgroundColor: color.paperRaised,
-  },
-  inner: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  fieldText: { ...t.body, color: color.ink, flex: 1 },
-  placeholder: { color: color.mute },
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-  iosSheet: {
-    backgroundColor: color.paper,
-    borderTopLeftRadius: 20, borderTopRightRadius: 20,
-    paddingBottom: 34,
-  },
-  iosBar: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingHorizontal: space.lg, paddingVertical: space.md,
-    borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  cancelText: { ...t.body, color: color.mute },
-  doneText: { ...t.bodyStrong, color: color.signal },
+  inner: { flex: 1 },
+  fieldText: { flex: 1 },
+  overlay: { flex: 1, backgroundColor: 'rgba(20,20,22,0.55)' },
+  iosSheet: { paddingBottom: 34 },
+  done: { marginHorizontal: 20, marginTop: space.md },
 });

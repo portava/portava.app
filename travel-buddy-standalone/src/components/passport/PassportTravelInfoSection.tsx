@@ -3,8 +3,8 @@
  *
  * Accepts the already-loaded trips array, filters to upcoming/active trips,
  * and for each trip fetches entry requirements + country essentials in parallel.
- * Renders a compact card per trip showing visa status chip, key essentials
- * preview, and a "View trip →" row that navigates to the full trip detail.
+ * Renders a ticket per trip showing the visa status, key essentials and, on the
+ * stub, the "View trip" row that navigates to the full trip detail.
  *
  * Returns null when:
  *   - no upcoming/active trips
@@ -15,13 +15,14 @@
  */
 import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { ChevronRight, Zap, Car, Phone } from 'lucide-react-native';
+import { ArrowUpRight, Car, Phone, Plug } from 'lucide-react-native';
 import { router } from 'expo-router';
 import type { TripRow } from '../../services/trips.ts';
 import { fetchTripEntryRequirements } from '../../services/entryRequirements.ts';
 import { getTripEssentials, type TripEssentialsItem, type CountryEssentials } from '../../services/countryEssentials.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
+import { color } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { TicketTear } from '../ui/Ticket.tsx';
 import { fromISODate } from '../../lib/dateTime/formatters.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // ── Inline StatusChip logic (mirrors TripEntrySection) ─────────────────────────
@@ -49,16 +50,17 @@ function normalizeStatus(raw: string): StatusKey {
 function chipColors(status: StatusKey): { bg: string; text: string } {
   switch (status) {
     case 'VISA-FREE':
-      return { bg: color.success, text: color.onInk };
+      return { bg: color.success, text: brand.paper };
     case 'VISA ON ARRIVAL':
     case 'EVISA':
-      return { bg: color.warn, text: color.onInk };
+      return { bg: '#F2B84B', text: brand.ink };
     case 'VISA REQUIRED':
     case 'ADDITIONAL APPROVAL':
+      return { bg: brand.orange, text: brand.ink };
     case 'RESTRICTED':
-      return { bg: color.signal, text: color.onInk };
+      return { bg: '#B3261E', text: brand.paper };
     default:
-      return { bg: color.mute, text: color.onInk };
+      return { bg: brand.paper, text: brand.ink };
   }
 }
 
@@ -90,6 +92,9 @@ function isUpcomingOrActive(trip: TripRow): boolean {
   return start >= cutoff;
 }
 
+/** `driveSide` is the side of the ROAD. "Left-hand drive" would name the side of the wheel, which is the other one. */
+const driveWords = (side: string) => (side === 'left' ? 'Drives on the left' : 'Drives on the right');
+
 // ── Trip card ──────────────────────────────────────────────────────────────────
 
 function TripCard({ info }: { info: TripInfo }) {
@@ -107,68 +112,68 @@ function TripCard({ info }: { info: TripInfo }) {
 
   return (
     <Pressable
-      style={s.card}
+      style={({ pressed }) => [s.card, pressed && s.pressed]}
       onPress={() => router.push(`/trip/${trip.id}` as any)}
-      accessibilityLabel={`${trip.title} — view trip details`} accessibilityValue={spokenValue([trip.destinationCity, visaStatus && `Entry: ${normalizeStatus(visaStatus).toLowerCase()}`, entry?.disclaimer, e?.driveSide && (e.driveSide === 'left' ? 'Left-hand drive' : 'Right-hand drive'), e?.plugTypes.length ? `Plug type ${e.plugTypes.slice(0, 2).join(', ')}` : null, (e?.emergency.all || e?.emergency.police) && `Emergency number ${e.emergency.all ?? e.emergency.police}`, hasEmergency && e!.disclaimer].filter(Boolean).join(', '))}
+      accessibilityLabel={`${trip.title}, view trip details`} accessibilityValue={spokenValue([trip.destinationCity, visaStatus && `Entry: ${normalizeStatus(visaStatus).toLowerCase()}`, entry?.disclaimer, e?.driveSide && (driveWords(e.driveSide)), e?.plugTypes.length ? `Plug type ${e.plugTypes.slice(0, 2).join(', ')}` : null, (e?.emergency.all || e?.emergency.police) && `Emergency number ${e.emergency.all ?? e.emergency.police}`, hasEmergency && e!.disclaimer].filter(Boolean).join(', '))}
       accessibilityRole="button"
     >
-      {/* Destination + visa chip */}
-      <View style={s.cardHeader}>
-        <View style={{ flex: 1 }}>
-          <Text style={s.cardTitle} numberOfLines={1}>{trip.title}</Text>
+      <View style={s.body}>
+        {/* Destination + visa chip */}
+        {visaStatus ? <StatusChip rawStatus={visaStatus} /> : null}
+        <View>
+          <Text style={s.cardTitle} numberOfLines={2}>{trip.title}</Text>
           {trip.destinationCity ? (
-            <Text style={s.cardSub} numberOfLines={1}>{trip.destinationCity}</Text>
+            <Text style={s.cardSub} numberOfLines={2}>{trip.destinationCity}</Text>
           ) : null}
         </View>
-        {visaStatus ? <StatusChip rawStatus={visaStatus} /> : null}
+
+        {/* Entry disclaimer — always shown when entry data is present */}
+        {entry?.disclaimer ? (
+          <Text style={s.disclaimer}>{entry.disclaimer}</Text>
+        ) : null}
+
+        {/* Key essentials preview */}
+        {e ? (
+          <View style={s.essentialsRow}>
+            {e.driveSide ? (
+              <View style={s.essItem}>
+                <Car size={20} strokeWidth={2.1} color={brand.orange} />
+                <Text style={s.essText}>
+                  {driveWords(e.driveSide)}
+                </Text>
+              </View>
+            ) : null}
+            {e.plugTypes.length > 0 ? (
+              <View style={s.essItem}>
+                <Plug size={20} strokeWidth={2.1} color={brand.orange} />
+                <Text style={s.essText}>
+                  {`Type ${e.plugTypes.slice(0, 2).join(', ')}`}
+                </Text>
+              </View>
+            ) : null}
+            {(e.emergency.all || e.emergency.police) ? (
+              <View style={s.essItem}>
+                <Phone size={20} strokeWidth={2.1} color={brand.orange} />
+                <Text style={s.essText}>
+                  {e.emergency.all ?? e.emergency.police}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
+        {/* ALWAYS render disclaimer alongside emergency numbers — safety requirement */}
+        {hasEmergency ? (
+          <Text style={s.disclaimer} accessibilityRole="text">
+            {e!.disclaimer}
+          </Text>
+        ) : null}
       </View>
 
-      {/* Entry disclaimer — always shown when entry data is present */}
-      {entry?.disclaimer ? (
-        <Text style={s.disclaimer}>{entry.disclaimer}</Text>
-      ) : null}
-
-      {/* Key essentials preview */}
-      {e ? (
-        <View style={s.essentialsRow}>
-          {e.driveSide ? (
-            <View style={s.essItem}>
-              <Car size={12} color={color.mute} />
-              <Text style={s.essText}>
-                {e.driveSide === 'left' ? 'Left-hand drive' : 'Right-hand drive'}
-              </Text>
-            </View>
-          ) : null}
-          {e.plugTypes.length > 0 ? (
-            <View style={s.essItem}>
-              <Zap size={12} color={color.mute} />
-              <Text style={s.essText}>
-                {`Type ${e.plugTypes.slice(0, 2).join(', ')}`}
-              </Text>
-            </View>
-          ) : null}
-          {(e.emergency.all || e.emergency.police) ? (
-            <View style={s.essItem}>
-              <Phone size={12} color="#EF4444" />
-              <Text style={s.essText}>
-                {e.emergency.all ?? e.emergency.police}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      ) : null}
-
-      {/* ALWAYS render disclaimer alongside emergency numbers — safety requirement */}
-      {hasEmergency ? (
-        <Text style={s.emergencyDisclaimer} accessibilityRole="text">
-          {e!.disclaimer}
-        </Text>
-      ) : null}
-
-      {/* View trip row */}
+      <TicketTear ground={brand.paper} line={brand.onInk} />
       <View style={s.viewRow}>
         <Text style={s.viewLabel}>View trip</Text>
-        <ChevronRight size={14} color={color.mute} />
+        <ArrowUpRight size={22} strokeWidth={2.2} color={brand.paper} />
       </View>
     </Pressable>
   );
@@ -225,10 +230,7 @@ export function PassportTravelInfoSection({ trips }: Props) {
 
   return (
     <View style={s.section}>
-      <View style={s.sectionHead}>
-        <Text style={s.sectionTitle}>BEFORE YOU GO</Text>
-        <View style={s.sectionRule} />
-      </View>
+      <Text style={s.sectionTitle} accessibilityRole="header">Before you go</Text>
       {cards.map((info) => (
         <TripCard key={info.trip.id} info={info} />
       ))}
@@ -239,107 +241,19 @@ export function PassportTravelInfoSection({ trips }: Props) {
 // ── Styles ─────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  section: {
-    marginHorizontal: 16,
-    marginTop: space.xl,
-    marginBottom: space.sm,
-  },
-  sectionHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginBottom: space.md,
-  },
-  sectionTitle: {
-    ...PP_LABEL,
-    fontSize: 10,
-    color: PP.ink,
-    letterSpacing: 2,
-  },
-  sectionRule: {
-    flex: 1,
-    height: 1,
-    backgroundColor: PP.borderLight,
-  },
-  card: {
-    backgroundColor: PP.paper,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: PP.borderLight,
-    padding: space.md,
-    marginBottom: space.sm,
-    gap: space.xs,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.sm,
-  },
-  cardTitle: {
-    ...t.bodyStrong,
-    color: PP.ink,
-    fontSize: 14,
-  },
-  cardSub: {
-    ...t.small,
-    color: PP.inkMuted,
-    marginTop: 1,
-  },
-  chip: {
-    borderRadius: radius.pill,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    alignSelf: 'flex-start',
-    marginTop: 1,
-  },
-  chipLabel: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-    fontFamily: 'Courier',
-  },
-  disclaimer: {
-    ...t.small,
-    color: PP.inkMuted,
-    fontStyle: 'italic',
-    fontSize: 10,
-  },
-  essentialsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.sm,
-    marginTop: 2,
-  },
-  essItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  essText: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 11,
-  },
-  emergencyDisclaimer: {
-    ...t.small,
-    color: PP.inkMuted,
-    fontStyle: 'italic',
-    fontSize: 10,
-    marginTop: 2,
-  },
-  viewRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 2,
-    marginTop: 2,
-    paddingTop: space.xs,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: PP.borderLight,
-  },
-  viewLabel: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 11,
-  },
+  section: { marginHorizontal: 16, marginTop: 28, gap: 12 },
+  sectionTitle: { ...voice.card, color: brand.ink, marginHorizontal: 4 },
+  card: { borderRadius: corner.ticket, overflow: 'hidden', backgroundColor: brand.ink },
+  pressed: { opacity: 0.92, transform: [{ scale: 0.975 }] },
+  body: { padding: 20, paddingBottom: 8, gap: 14 },
+  cardTitle: { ...voice.section, fontSize: 24, lineHeight: 28, color: brand.paper },
+  cardSub: { fontSize: 16, lineHeight: 21, letterSpacing: -0.25, color: brand.onInk, marginTop: 2 },
+  chip: { borderRadius: 16, paddingHorizontal: 13, paddingVertical: 6, alignSelf: 'flex-start' },
+  chipLabel: { fontSize: 13, lineHeight: 17, fontWeight: '800', letterSpacing: -0.1 },
+  disclaimer: { fontSize: 13, lineHeight: 18, letterSpacing: -0.1, color: brand.onInk },
+  essentialsRow: { gap: 10 },
+  essItem: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  essText: { ...voice.button, color: brand.paper, flexShrink: 1 },
+  viewRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingBottom: 18, paddingTop: 2 },
+  viewLabel: { ...voice.button, fontSize: 17, lineHeight: 21, color: brand.paper },
 });

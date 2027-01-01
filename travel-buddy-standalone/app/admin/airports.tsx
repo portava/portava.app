@@ -16,10 +16,9 @@
  * this screen shows that refusal as an error with a retry.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { RefreshControl, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
+import { Check } from 'lucide-react-native';
 import { useSession } from '../../src/context/SessionContext';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 import {
@@ -34,17 +33,15 @@ import {
   type CautionZone,
   type CautionZoneForm,
 } from '../../src/services/adminConsole';
+import { ConsolePage } from '../../src/components/admin/AdminConsoleParts';
 import {
-  AdminButton,
-  AdminEmpty,
-  AdminError,
-  AdminHeader,
-  AdminLoading,
-  adminStyles as a,
-} from '../../src/components/admin/AdminConsoleParts';
+  AdminActions, AdminButton, AdminEmpty, AdminError, AdminField, AdminFilters, AdminLoading, AdminNotice, AdminRow, AdminRowHead, AdminScroll, AdminSearch, AdminSection, StatusWord, adminLook, inWords,
+} from '../../src/components/admin/AdminKit';
 
 const SHOWN = 30;
 const ZONE_TYPES: CautionZoneForm['zoneType'][] = ['caution_zone', 'safety_zone', 'no_go_zone'];
+
+const ZONE_COLUMNS = [{ label: 'Kind' }, { label: 'Radius', share: 0.7 }, { label: 'Centre', share: 1.4 }];
 
 type Load<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: T[] };
 
@@ -60,18 +57,14 @@ function formOf(p: AirportProfile): AirportProfileForm {
   };
 }
 
-function Field({ label, value, onChange, testID, keyboard }: { label: string; value: string; onChange: (v: string) => void; testID: string; keyboard?: 'decimal-pad' | 'number-pad' }) {
+function Field({ label, value, onChange, testID, keyboard, hint }: { label: string; value: string; onChange: (v: string) => void; testID: string; keyboard?: 'decimal-pad' | 'number-pad'; hint?: string }) {
   return (
-    <>
-      <Text style={a.label}>{label}</Text>
-      <TextInput style={a.input} value={value} onChangeText={onChange} autoCapitalize="none" autoCorrect={false}
-        keyboardType={keyboard ?? 'default'} accessibilityLabel={label} testID={testID} />
-    </>
+    <AdminField box={adminLook.fieldHalf} label={label} hint={hint} value={value} onChangeText={onChange} autoCapitalize="none" autoCorrect={false}
+      keyboardType={keyboard ?? 'default'} accessibilityLabel={hint ? `${label} (${hint})` : label} testID={testID} />
   );
 }
 
 export default function AdminAirportsScreen() {
-  const insets = useSafeAreaInsets();
   const { isAuthed, loading: sessionLoading } = useSession();
   useRequireAdmin();
 
@@ -166,15 +159,11 @@ export default function AdminAirportsScreen() {
   const setZ = (k: keyof CautionZoneForm) => (v: string) => setZoneForm((z) => ({ ...z, [k]: v }));
 
   return (
-    <View style={[a.screen, { paddingTop: insets.top }]}>
-      <AdminHeader title="Airports" subtitle="Profiles and caution zones for layover testing" />
-      <KeyboardSafeView
-        contentContainerStyle={a.body}
-        scrollViewProps={{ refreshControl: <RefreshControl refreshing={refreshing} onRefresh={onRefresh} /> }}
-      >
-        <TextInput style={a.input} value={search} onChangeText={setSearch} placeholder="Search by IATA, name or city"
-          autoCapitalize="none" autoCorrect={false} accessibilityLabel="Search airports" testID="airports-search" />
-
+    <ConsolePage
+      title="Airports" subtitle="Profiles and caution zones for layover testing"
+      top={<AdminSearch value={search} onChangeText={setSearch} placeholder="Search by IATA, name or city" label="Search airports" testID="airports-search" />}
+    >
+      <AdminScroll refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
         {profiles.state === 'loading' && <AdminLoading testID="airports-loading" />}
         {profiles.state === 'error' && (
           <AdminError message={`Couldn't load airport profiles: ${profiles.message}`} onRetry={() => void load()} testID="airports-error" />
@@ -186,73 +175,74 @@ export default function AdminAirportsScreen() {
           <AdminEmpty message={`No airport matches “${search.trim()}”.`} testID="airports-nomatch" />
         )}
         {profiles.state === 'ready' && matches.length > SHOWN && (
-          <Text style={a.meta}>Showing {SHOWN} of {matches.length} — search to narrow.</Text>
+          <Text style={adminLook.meta}>Showing {SHOWN} of {matches.length}. Search to narrow.</Text>
         )}
-        {matches.slice(0, SHOWN).map((p) => (
-          <View key={p.id} style={a.card} testID={`airport-${p.iata_code}`}>
-            <Text style={a.cardTitle}>{p.iata_code} · {p.name}</Text>
-            <Text style={a.meta}>{[p.city, p.country].filter(Boolean).join(', ')}{p.verified ? ' · verified' : ''}</Text>
-            <View style={a.row}>
-              <AdminButton label={selected === p.iata_code ? 'Selected' : 'Select'} tone={selected === p.iata_code ? 'primary' : 'neutral'}
-                onPress={() => select(p)} testID={`airport-select-${p.iata_code}`} />
-            </View>
+        {matches.length > 0 && (
+          <View>
+            {matches.slice(0, SHOWN).map((p) => (
+              <AdminRow
+                key={p.id} testID={`airport-${p.iata_code}`} title={`${p.iata_code} · ${p.name}`} sub={[p.city, p.country].filter(Boolean).join(', ')}
+                status={p.verified ? <StatusWord state="verified" label="Verified" /> : <StatusWord tone="off" label="Not verified" />}
+                right={<AdminButton label={selected === p.iata_code ? 'Selected' : 'Select'} tone={selected === p.iata_code ? 'primary' : 'neutral'}
+                  onPress={() => select(p)} testID={`airport-select-${p.iata_code}`} />}
+              />
+            ))}
           </View>
-        ))}
+        )}
 
-        <Text style={a.sectionTitle}>{selected ? `Edit ${selected}` : 'Add an airport'}</Text>
-        <View style={a.card}>
-          <Field label="IATA code" value={form.iataCode} onChange={set('iataCode')} testID="airport-iata" />
-          <Field label="Name" value={form.name} onChange={set('name')} testID="airport-name" />
-          <Field label="City" value={form.city} onChange={set('city')} testID="airport-city" />
-          <Field label="Country" value={form.country} onChange={set('country')} testID="airport-country" />
-          <Field label="Country code" value={form.countryCode} onChange={set('countryCode')} testID="airport-cc" />
-          <Field label="Timezone (IANA, optional)" value={form.timezone} onChange={set('timezone')} testID="airport-tz" />
-          <Field label="Latitude" value={form.lat} onChange={set('lat')} keyboard="decimal-pad" testID="airport-lat" />
-          <Field label="Longitude" value={form.lng} onChange={set('lng')} keyboard="decimal-pad" testID="airport-lng" />
-          <View style={a.row}>
-            <AdminButton label={form.verified ? 'Verified: yes' : 'Verified: no'} onPress={() => setForm((f) => ({ ...f, verified: !f.verified }))} testID="airport-verified" />
-            <AdminButton label={saving ? 'Saving…' : 'Save airport'} tone="primary" disabled={saving} onPress={() => void save()} testID="airport-save" />
-            {!!selected && <AdminButton label="New airport" onPress={() => { setSelected(null); setForm(EMPTY_PROFILE); setZones(null); }} testID="airport-new" />}
+        <AdminSection title={selected ? `Edit ${selected}` : 'Add an airport'}>
+          <View style={adminLook.fields}>
+            <Field label="IATA code" value={form.iataCode} onChange={set('iataCode')} testID="airport-iata" />
+            <Field label="Name" value={form.name} onChange={set('name')} testID="airport-name" />
+            <Field label="City" value={form.city} onChange={set('city')} testID="airport-city" />
+            <Field label="Country" value={form.country} onChange={set('country')} testID="airport-country" />
+            <Field label="Country code" value={form.countryCode} onChange={set('countryCode')} testID="airport-cc" />
+            <Field label="Timezone" hint="IANA, optional" value={form.timezone} onChange={set('timezone')} testID="airport-tz" />
+            <Field label="Latitude" value={form.lat} onChange={set('lat')} keyboard="decimal-pad" testID="airport-lat" />
+            <Field label="Longitude" value={form.lng} onChange={set('lng')} keyboard="decimal-pad" testID="airport-lng" />
           </View>
-          {!!formError && <Text style={a.formError} accessibilityRole="alert" testID="airport-form-error">{formError}</Text>}
-          {!!notice && <Text style={a.notice} accessibilityLiveRegion="polite" testID="airport-notice">{notice}</Text>}
-        </View>
+          <AdminActions>
+            <AdminButton label={saving ? 'Saving…' : 'Save airport'} tone="primary" busy={saving} disabled={saving} onPress={() => void save()} testID="airport-save" />
+            <AdminButton label={form.verified ? 'Verified: yes' : 'Verified: no'} icon={form.verified ? Check : undefined} onPress={() => setForm((f) => ({ ...f, verified: !f.verified }))} testID="airport-verified" />
+            {!!selected && <AdminButton label="New airport" onPress={() => { setSelected(null); setForm(EMPTY_PROFILE); setZones(null); }} testID="airport-new" />}
+          </AdminActions>
+          {!!formError && <Text style={adminLook.error} accessibilityRole="alert" testID="airport-form-error">{formError}</Text>}
+          {!!notice && <AdminNotice tone="good" polite testID="airport-notice">{notice}</AdminNotice>}
+        </AdminSection>
 
         {!!selected && (
-          <>
-            <Text style={a.sectionTitle}>Caution zones at {selected}</Text>
-            {zones?.state === 'loading' && <AdminLoading testID="zones-loading" />}
+          <AdminSection title={`Caution zones at ${selected}`} count={zones?.state === 'ready' ? zones.rows.length : undefined}>
+            {zones?.state === 'loading' && <AdminLoading testID="zones-loading" rows={2} />}
             {zones?.state === 'error' && (
               <AdminError message={`Couldn't load caution zones: ${zones.message}`} onRetry={() => void loadZones(selected)} testID="zones-error" />
             )}
             {zones?.state === 'ready' && zones.rows.length === 0 && <AdminEmpty message={`No caution zones at ${selected}.`} testID="zones-empty" />}
-            {zones?.state === 'ready' && zones.rows.map((z) => (
-              <View key={z.id} style={a.card} testID={`zone-${z.id}`}>
-                <Text style={a.cardTitle}>{z.name}</Text>
-                <Text style={a.meta}>{z.zone_type.replace(/_/g, ' ')} · {z.radius_meters} m · {z.center_lat}, {z.center_lng}</Text>
-                {!!z.metadata?.note && <Text style={a.meta}>{z.metadata.note}</Text>}
-              </View>
-            ))}
-            <View style={a.card}>
-              <Field label="Zone name" value={zoneForm.name} onChange={setZ('name')} testID="zone-name" />
-              <View style={a.row}>
-                {ZONE_TYPES.map((t) => (
-                  <AdminButton key={t} label={t.replace(/_/g, ' ')} selected={zoneForm.zoneType === t} tone={zoneForm.zoneType === t ? 'primary' : 'neutral'}
-                    onPress={() => setZoneForm((z) => ({ ...z, zoneType: t }))} testID={`zone-type-${t}`} />
+            {zones?.state === 'ready' && zones.rows.length > 0 && (
+              <View>
+                <AdminRowHead title="Zone" cells={ZONE_COLUMNS} />
+                {zones.rows.map((z) => (
+                  <AdminRow key={z.id} testID={`zone-${z.id}`} title={z.name} sub={z.metadata?.note} cells={[
+                    { label: 'Kind', value: inWords(z.zone_type) }, { label: 'Radius', value: `${z.radius_meters} m`, share: 0.7 }, { label: 'Centre', value: `${z.center_lat}, ${z.center_lng}`, share: 1.4 },
+                  ]} />
                 ))}
               </View>
+            )}
+            <AdminFilters label="Kind of a new zone" wrap value={zoneForm.zoneType} onChange={(t) => setZoneForm((z) => ({ ...z, zoneType: t }))}
+              choices={ZONE_TYPES.map((t) => ({ key: t, label: t.replace(/_/g, ' '), testID: `zone-type-${t}` }))} />
+            <View style={adminLook.fields}>
+              <Field label="Zone name" value={zoneForm.name} onChange={setZ('name')} testID="zone-name" />
+              <Field label="Radius" hint="metres, 50 to 50000" value={zoneForm.radiusMeters} onChange={setZ('radiusMeters')} keyboard="number-pad" testID="zone-radius" />
               <Field label="Centre latitude" value={zoneForm.centerLat} onChange={setZ('centerLat')} keyboard="decimal-pad" testID="zone-lat" />
               <Field label="Centre longitude" value={zoneForm.centerLng} onChange={setZ('centerLng')} keyboard="decimal-pad" testID="zone-lng" />
-              <Field label="Radius (metres, 50–50000)" value={zoneForm.radiusMeters} onChange={setZ('radiusMeters')} keyboard="number-pad" testID="zone-radius" />
-              <Field label="Note (optional)" value={zoneForm.note} onChange={setZ('note')} testID="zone-note" />
-              <View style={a.row}>
-                <AdminButton label={zoneSaving ? 'Adding…' : 'Add zone'} tone="primary" disabled={zoneSaving} onPress={() => void addZone()} testID="zone-add" />
-              </View>
-              {!!zoneError && <Text style={a.formError} accessibilityRole="alert" testID="zone-error">{zoneError}</Text>}
+              <Field label="Note" hint="Optional" value={zoneForm.note} onChange={setZ('note')} testID="zone-note" />
             </View>
-          </>
+            <AdminActions>
+              <AdminButton label={zoneSaving ? 'Adding…' : 'Add zone'} tone="primary" busy={zoneSaving} disabled={zoneSaving} onPress={() => void addZone()} testID="zone-add" />
+            </AdminActions>
+            {!!zoneError && <Text style={adminLook.error} accessibilityRole="alert" testID="zone-error">{zoneError}</Text>}
+          </AdminSection>
         )}
-      </KeyboardSafeView>
-    </View>
+      </AdminScroll>
+    </ConsolePage>
   );
 }

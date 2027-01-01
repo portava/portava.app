@@ -210,12 +210,11 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-/** Details → Photo → Privacy → Review → Submit, from the location step. */
+/** Details → Privacy → Review → Submit, from the location step. */
 async function finishWizard() {
   await act(async () => { fireEvent.press(screen.getByText('Next')); });
   await act(async () => { fireEvent.changeText(screen.getByPlaceholderText('What locals call it'), 'Lantern Steps'); });
   await act(async () => { fireEvent.press(screen.getByText('Food')); });
-  await act(async () => { fireEvent.press(screen.getByText('Next')); }); // → Photo
   await act(async () => { fireEvent.press(screen.getByText('Next')); }); // → Privacy
 }
 
@@ -229,6 +228,7 @@ async function submitFromPrivacy() {
 describe('Gem wizard — the registered location fields, mounted (PR-D2-9)', () => {
   it('G136: "Use approximate area" fills City and Country, chooses Approximate, and submits no point', async () => {
     await act(async () => { render(<SubmitGemScreen />); });
+    await act(async () => { fireEvent.press(screen.getByText('Next')); }); // the photo comes first, and may be left out
     await act(async () => { fireEvent.press(screen.getByTestId('gem-pick-place')); });
     await act(async () => { fireEvent.changeText(screen.getByPlaceholderText('City, area or venue…'), 'hoi an'); });
     await waitFor(() => expect(screen.getByTestId('place-area-canon-hoian')).toBeTruthy());
@@ -249,6 +249,7 @@ describe('Gem wizard — the registered location fields, mounted (PR-D2-9)', () 
 
   it('G136: the picker asks the gateway on the Gem location field', async () => {
     await act(async () => { render(<SubmitGemScreen />); });
+    await act(async () => { fireEvent.press(screen.getByText('Next')); }); // the photo comes first, and may be left out
     await act(async () => { fireEvent.press(screen.getByTestId('gem-pick-place')); });
     await act(async () => { fireEvent.changeText(screen.getByPlaceholderText('City, area or venue…'), 'hoi an'); });
     await waitFor(() => expect(mockRequest.mock.calls.some(([r]: any[]) => r.context === 'hidden_gem_location' && r.text === 'hoi an')).toBe(true));
@@ -257,6 +258,7 @@ describe('Gem wizard — the registered location fields, mounted (PR-D2-9)', () 
 
   it('G66: a neighbourhood pick fills the Neighbourhood and an empty City, and is submitted', async () => {
     await act(async () => { render(<SubmitGemScreen />); });
+    await act(async () => { fireEvent.press(screen.getByText('Next')); }); // the photo comes first, and may be left out
     const hood = screen.getByTestId('gem-neighborhood-input');
     await act(async () => { fireEvent(hood, 'focus'); fireEvent.changeText(hood, 'old q'); });
     await waitFor(() => expect(screen.getByText('Old Quarter')).toBeTruthy());
@@ -272,6 +274,7 @@ describe('Gem wizard — the registered location fields, mounted (PR-D2-9)', () 
 
   it('G66: a neighbourhood pick never overwrites a City already typed', async () => {
     await act(async () => { render(<SubmitGemScreen />); });
+    await act(async () => { fireEvent.press(screen.getByText('Next')); }); // the photo comes first, and may be left out
     await act(async () => { fireEvent.changeText(screen.getByPlaceholderText('e.g. Tokyo'), 'Hội An'); });
     const hood = screen.getByTestId('gem-neighborhood-input');
     await act(async () => { fireEvent(hood, 'focus'); fireEvent.changeText(hood, 'old q'); });
@@ -289,6 +292,7 @@ describe('Gem wizard — the registered location fields, mounted (PR-D2-9)', () 
 
   it('G209: a canonical location pick warms the Neighbourhood field, whose first open is a cache hit with NO request', async () => {
     await act(async () => { render(<SubmitGemScreen />); });
+    await act(async () => { fireEvent.press(screen.getByText('Next')); }); // the photo comes first, and may be left out
     await act(async () => { fireEvent.press(screen.getByTestId('gem-pick-place')); });
     await act(async () => { fireEvent.changeText(screen.getByPlaceholderText('City, area or venue…'), 'hoi an'); });
     await waitFor(() => expect(screen.getByText('Best matches')).toBeTruthy());
@@ -305,6 +309,7 @@ describe('Gem wizard — the registered location fields, mounted (PR-D2-9)', () 
 
   it('G209 CONTROL: with no location picked, opening the Neighbourhood field asks the server itself', async () => {
     await act(async () => { render(<SubmitGemScreen />); });
+    await act(async () => { fireEvent.press(screen.getByText('Next')); }); // the photo comes first, and may be left out
     const hoodCalls = () => mockRequest.mock.calls.map(([r]: any[]) => r).filter((r: any) => r.context === 'neighborhood_picker');
     expect(hoodCalls()).toHaveLength(0);
     await act(async () => { fireEvent(screen.getByTestId('gem-neighborhood-input'), 'focus'); });

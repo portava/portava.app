@@ -44,7 +44,7 @@ export function mapApiEvent(
     title:         e.title as string,
     city:          (e.city as string) ?? city,
     citySlug:      (e.city_slug as string) ?? (e.citySlug as string) ?? currentCitySlug,
-    startAt,       timezone,
+    startAt,       timezone, endAt: (e.endsAt as string | null) ?? (e.ends_at as string | null) ?? null,
     block:         blockOf(startAt, timezone),
     category:      (e.category as Interest) ?? 'social', hideable:      { category: (e.category as string | null) ?? null, topics: Array.isArray(e.tags) ? e.tags as string[] : [] },
     attendeeCount: (e.goingCount as number) ?? (e.attendee_count as number) ?? 0,

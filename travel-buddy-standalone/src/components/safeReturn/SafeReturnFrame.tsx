@@ -1,6 +1,6 @@
 import React from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
-import { color, space } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
 import { usePlainBottomInset } from '../../hooks/useBottomInset.ts';
 import type { SafeReturnSession } from '../../services/safeReturn.ts';
 import { ActiveSafeReturnCard } from './ActiveSafeReturnCard.tsx';
@@ -31,7 +31,7 @@ export function SafeReturnFrame({ session, cardOnPage, asking, onAskingClosed, o
     <>
       {children}
       {session && !cardOnPage ? (
-        <ScrollView keyboardShouldPersistTaps="handled" style={styles.card} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: bottom }}>
+        <ScrollView keyboardShouldPersistTaps="handled" style={styles.card} contentContainerStyle={[styles.cardIn, { paddingBottom: bottom }]}>
           <ActiveSafeReturnCard session={session} onSessionEnded={onEnded} onSessionUpdated={onUpdated} />
         </ScrollView>
       ) : null}
@@ -43,5 +43,6 @@ export function SafeReturnFrame({ session, cardOnPage, asking, onAskingClosed, o
 }
 
 const styles = StyleSheet.create({
-  card: { flexGrow: 0, maxHeight: '60%', backgroundColor: color.paper },
+  card: { flexGrow: 0, maxHeight: '60%', backgroundColor: brand.paper },
+  cardIn: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 16 },
 });

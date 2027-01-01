@@ -143,20 +143,20 @@ jest.mock('../../../constants/loginBackgrounds', () => ({
 // ─────────────────────────────────────────────────────────────────────────────
 
 import SignIn from '../sign-in';
+import { moveTo, photoIsThere } from './photoGoesUp.ts';
 import * as authProviders from '../../../src/services/authProviders';
 import * as buildCapabilities from '../../../src/lib/buildCapabilities';
 import * as ssoAuth from '../../../src/services/ssoAuth';
 
 describe('SignIn screen — redesign smoke test', () => {
-  it('renders PortavaLogoMark', async () => {
+  it('announces the tilted greeting as a single heading', async () => {
     await render(<SignIn />);
-    // PortavaLogoMark renders as an SVG without a text label — verify sign-in screen mounts without crashing
-    expect(screen.getByLabelText('Rumazi')).toHaveTextContent('RUMAZI');
+    expect(screen.getByRole('header', { name: 'Welcome back.' })).toBeTruthy();
   });
 
   it('renders the wordmark with the name of the app', async () => {
     await render(<SignIn />);
-    expect(screen.getByLabelText('Rumazi')).toHaveTextContent('RUMAZI');
+    expect(screen.getByLabelText('Rumazi')).toHaveTextContent('Rumazi');
     expect(screen.queryByText(/PORTAV/)).toBeNull();
   });
 
@@ -195,13 +195,10 @@ describe('SignIn screen — redesign smoke test', () => {
     expect(screen.getByLabelText('Create your Passport')).toBeTruthy();
   });
 
-  it('renders all five feature icons', async () => {
+  it('describes the five features together without presenting an inactive tab bar', async () => {
     await render(<SignIn />);
-    expect(screen.getByLabelText(/MEET/)).toBeTruthy();
-    expect(screen.getByLabelText(/DISCOVER/)).toBeTruthy();
-    expect(screen.getByLabelText(/JOIN/)).toBeTruthy();
-    expect(screen.getByLabelText(/EXPLORE/)).toBeTruthy();
-    expect(screen.getByLabelText(/SHARE/)).toBeTruthy();
+    const features = screen.getByText(/meet travelers.*discover events.*join local plans.*explore nightlife.*share your trip/i);
+    expect(features.props.onPress).toBeUndefined();
   });
 });
 
@@ -224,6 +221,28 @@ describe('SignIn screen — invite-only sign-up', () => {
     await render(<SignIn />);
     await fireEvent.press(screen.getByLabelText('Create your Passport'));
   }
+
+  it('waits for signup status on both submit paths and keeps login credentials out of registration', async () => {
+    let open!: () => void;
+    auth.getSignupStatus.mockImplementationOnce(() => new Promise(resolve => {
+      open = () => resolve({ signupsEnabled: true, inviteOnly: false });
+    }));
+    await render(<SignIn />);
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'someone@example.com');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'sign-in-only');
+    await fireEvent.press(screen.getByLabelText('Show password'));
+    await fireEvent.press(screen.getByLabelText('Create your Passport'));
+    const password = screen.getByLabelText('Password');
+    expect(password.props).toMatchObject({ secureTextEntry: true, value: '' });
+    await fireEvent.changeText(password, 'registration');
+    const button = () => screen.getByRole('button', { name: 'Create Account' });
+    expect(button().props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+    await fireEvent.press(button());
+    await fireEvent(password, 'submitEditing');
+    expect(auth.signUp).not.toHaveBeenCalled();
+    await act(async () => open());
+    expect(button().props.accessibilityState).toMatchObject({ busy: false, disabled: false });
+  });
 
   it('INVITE-ONLY: shows the invite-only message and Create Account cannot submit', async () => {
     auth.getSignupStatus.mockResolvedValue({ signupsEnabled: true, inviteOnly: true });
@@ -670,7 +689,7 @@ describe('Accessible authentication feedback', () => {
     await act(async () => { finish(); await pending; });
     expect(say).toHaveBeenCalledTimes(1);
     expect(say).toHaveBeenCalledWith(screen.getByRole('alert').props.children);
-    expect(say.mock.calls[0]?.[0]).toMatch(signup ? /confirm your account/ : reset ? /check your inbox/ : /Invalid login/);
+    expect(say.mock.calls[0]?.[0]).toMatch(signup ? /confirm your account/ : reset ? /Check your inbox/ : /Invalid login/);
   });
 
   it('never reads out unexpected credential details from the provider', async () => {
@@ -826,4 +845,13 @@ it.each([
   await render(<SignIn />);
   expect(screen.queryAllByText('OR')).toHaveLength(count);
   expect(screen.queryAllByLabelText(/^Continue with/)).toHaveLength(count);
+});
+
+it('puts paper and a dark clock over the form once the photograph has gone up', async () => {
+  const ui = await render(<SignIn />);
+  await photoIsThere(ui);
+  await moveTo(screen.getByLabelText('Email'), 300);
+  expect(screen.queryByTestId('clock-ground')).toBeNull();
+  await moveTo(screen.getByLabelText('Email'), 301);
+  expect(screen.getByTestId('clock-ground')).toBeTruthy();
 });

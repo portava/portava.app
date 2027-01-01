@@ -78,18 +78,18 @@ describe('city rollout', () => {
     expect(sent).toEqual([['cities/c1/resume', {}]]);
     await choose('Override with reason');
     await act(async () => { fireEvent.changeText(screen.getByPlaceholderText('Enter override justification…'), 'Checked by hand'); });
-    await pressText('Confirm Override');
+    await pressText('Confirm override');
     expect(sent.at(-1)).toEqual(['cities/c1/resume', { overrideReason: 'Checked by hand' }]);
     expect(screen.queryByPlaceholderText('Enter override justification…')).toBeNull();
   });
   it('Resume asks where to when that is not recorded', async () => {
     await open(Rollout, () => ({ cities: [{ ...city, status: 'paused' }] }), no('resume_status_needed', 'Choose the status it goes back to.'), no('qa_not_passed', 'The QA checklist of this city is not passed.'));
     await pressText(/Lisbon/); await pressText('Resume');
-    await pressText('Live ✓');
+    await pressText('Live');
     expect(sent.at(-1)).toEqual(['cities/c1/resume', { resumeStatus: 'public_mvp', chosen: true }]);
     await choose('Override with reason');
     await act(async () => { fireEvent.changeText(screen.getByPlaceholderText('Enter override justification…'), 'Checked by hand'); });
-    await pressText('Confirm Override');
+    await pressText('Confirm override');
     expect(sent.at(-1)).toEqual(['cities/c1/resume', { resumeStatus: 'public_mvp', chosen: true, overrideReason: 'Checked by hand' }]);
     expect(screen.queryByText('Which status does the city go back to?')).toBeNull();
   });
@@ -111,7 +111,7 @@ describe('Buddies', () => {
     await pressText('Carlos'); riskHold = true; await pressText('Reactivate');
     expect(sent).toEqual([['buddies/b1/reactivate', { riskHold: false }]]);
     expect(alerts().at(-1)![1]).toMatch(/on hold/);
-    expect(screen.getByText('RISK HOLD')).toBeTruthy();
+    expect(screen.getByText('Risk hold')).toBeTruthy();
   });
 });
 
@@ -178,10 +178,10 @@ it.each([['the row', false], ['the open application', true]])('an application, d
 it('an application with every category unticked is not approved, and the form stays', async () => {
   await open(Applications, () => ({ applications: [{ ...application, status: 'pending' }], total: 1 }));
   await press(screen.getByLabelText('View application')); await pressText('Approve', -1);
-  await pressText('city', -1); await press(screen.getByLabelText('Confirm'));
+  await pressText('City', -1); await press(screen.getByLabelText('Confirm'));
   expect(sent).toEqual([]);
   expect(alerts().at(-1)![1]).toMatch(/at least one category/);
-  await pressText('city', -1); await press(screen.getByLabelText('Confirm'));
+  await pressText('City', -1); await press(screen.getByLabelText('Confirm'));
   expect(sent.map(([, body]) => body.approvedCategories)).toEqual([['city']]);
 });
 

@@ -144,7 +144,7 @@ describe('TravelHistoryScreen', () => {
     await render(<TravelHistoryScreen />);
 
     await waitFor(() =>
-      expect(screen.queryByText('Travel History')).toBeTruthy(),
+      expect(screen.queryByRole('header', { name: 'Travel History' })).toBeTruthy(),
     );
 
     // Trip title must be visible
@@ -161,7 +161,7 @@ describe('TravelHistoryScreen', () => {
     await render(<TravelHistoryScreen />);
 
     await waitFor(() =>
-      expect(screen.queryByText('PAST TRIPS')).toBeTruthy(),
+      expect(screen.queryByText('Past trips')).toBeTruthy(),
     );
 
     expect(screen.getByText('No completed trips yet.')).toBeTruthy();
@@ -176,7 +176,7 @@ describe('TravelHistoryScreen', () => {
     await render(<TravelHistoryScreen />);
 
     await waitFor(() =>
-      expect(screen.queryByText('PAST TRIPS')).toBeTruthy(),
+      expect(screen.queryByText('Past trips')).toBeTruthy(),
     );
 
     // The trip should still appear

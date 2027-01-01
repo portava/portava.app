@@ -1,19 +1,25 @@
 import { tripWindowEnded } from '../../src/lib/tripCalendar.ts';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { currentDiscoveryScope } from '../../src/services/discoveryViewerScope.ts';
 import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 import {
-  View, Text, Pressable, ScrollView, StyleSheet, Platform, TextInput,
+  Animated, View, Text, Pressable, ScrollView, StyleSheet, Platform, TextInput, useWindowDimensions,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { brand, corner, voice } from '../../src/theme/brand.ts';
+import { DiscoverHero } from '../../src/components/discovery/DiscoverHero.tsx';
+import { FeaturedTicket } from '../../src/components/discovery/FeaturedTicket.tsx';
+import { CityBoard } from '../../src/components/discovery/city/CityBoard.tsx';
+import { useReducedMotionSetting } from '../../src/features/wall/hooks/useReducedMotionSetting.ts';
+import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router'; import { closeThenNavigate } from '../../src/lib/deferredNavigate.ts';
 import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey'; import { useUnderShareSheet } from '../../src/hooks/useUnderShareSheet';
 import { readCompassPlace } from '../../src/services/compass';
 import {
-  Compass, Sparkles, MapPin, Coffee, Moon, Activity,
-  Calendar, Waves, Navigation, Plane, Users, Hash, PlusCircle,
-  SlidersHorizontal, ChevronDown, X, Search, Trophy,
+  Compass, Sparkles, MapPin, Activity,
+  Calendar, Navigation, PlaneTakeoff, Users, Hash, X,
 } from 'lucide-react-native';
 import { getTrendingHashtags, type TrendingHashtag } from '../../src/services/hashtag'; import { DiscoveryExploreLinks } from '../../src/features/discovery/DiscoveryExploreLinks.tsx';
 import { getFeaturedHub } from '../../src/services/featured';
@@ -31,7 +37,7 @@ import { DiscoveryIntentModeSelector, useDiscoveryIntentModeCapability } from '.
 import { DestinationBar } from '../../src/components/discovery/DestinationBar';
 import { usePlanPicker, type PlanPickerSource } from '../../src/components/PlanPickerController';
 import { listMyTrips } from '../../src/services/trips';
-import { color, space, radius, type as t, maxTextScale } from '../../src/theme/tokens';
+import { avatar, maxTextScale } from '../../src/theme/tokens';
 import { useSession } from '../../src/context/SessionContext';
 import { useLocationContext } from '../../src/context/LocationContext';
 import { ManualCityPicker } from '../../src/components/ManualCityPicker';
@@ -52,7 +58,7 @@ import {
   getCachedSortForCategory,
   hasCachedSortForCategory,
 } from '../../src/components/discovery/discoveryFilterStorage';
-import { SmallButton } from '../../src/components/ui/SmallButton.tsx'; import { spokenValue } from '../../src/lib/spokenValue.ts';
+import { webState } from '../../src/lib/spokenOnWeb.ts'; import { wheelThrough } from '../../src/lib/wheelThrough.ts';
 
 /** Returns the value only when it is a real, finite number — otherwise null. */
 function finiteOrNull(v: number | null | undefined): number | null {
@@ -64,18 +70,17 @@ function finiteOrNull(v: number | null | undefined): number | null {
 interface HubTab {
   key: DiscoveryCategory;
   label: string;
-  Icon: React.ComponentType<{ size: number; color: string }>;
 }
 
 const TABS: HubTab[] = [
-  { key: 'for_you',    label: 'For You',    Icon: Sparkles    },
-  { key: 'places',     label: 'Places',     Icon: MapPin      },
-  { key: 'food',       label: 'Food',       Icon: Coffee      },
-  { key: 'nightlife',  label: 'Nightlife',  Icon: Moon        },
-  { key: 'activities', label: 'Activities', Icon: Activity    },
-  { key: 'events',     label: 'Events',     Icon: Calendar    },
-  { key: 'beaches',    label: 'Beaches',    Icon: Waves       },
-  { key: 'transport',  label: 'Transport',  Icon: Navigation  },
+  { key: 'for_you',    label: 'For You' },
+  { key: 'places',     label: 'Places' },
+  { key: 'food',       label: 'Food' },
+  { key: 'nightlife',  label: 'Nightlife' },
+  { key: 'activities', label: 'Activities' },
+  { key: 'events',     label: 'Events' },
+  { key: 'beaches',    label: 'Beaches' },
+  { key: 'transport',  label: 'Transport' },
 ];
 
 const VALID_CATEGORY_KEYS = TABS.map((t) => t.key);
@@ -85,7 +90,7 @@ const VALID_CATEGORY_KEYS = TABS.map((t) => t.key);
 interface ContextModeItem {
   key: DiscoveryContextMode;
   label: string;
-  Icon: React.ComponentType<{ size: number; color: string }>;
+  Icon: React.ComponentType<{ size: number; color: string; strokeWidth?: number }>;
 }
 
 const CONTEXT_MODES: ContextModeItem[] = [
@@ -105,6 +110,8 @@ const DEST_DEBOUNCE_MS = 400;
 
 function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   const insets = useSafeAreaInsets();
+  const { width, height, fontScale } = useWindowDimensions();
+  const narrow = width < 360 || fontScale > 1.15;
   const bottomInset = useLayoverAwareBottomInset();
   const [layoverEntryHeight, setLayoverEntryHeight] = useState(44);
   const { isAuthed } = useSession();
@@ -149,7 +156,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   // made it a bug report rather than a shrug.
   //
   // Empty is a supported state on both sides of this value: DestinationBar
-  // renders "Pick a destination" (DestinationBar.tsx:21) and
+  // offers the city picker and
   // DiscoveryCategoryTab renders NoDestinationView (DiscoveryCategoryTab.tsx:585).
   const [destination, setDestination] = useState(
     () => linkedCity || locationState.place.city || ''
@@ -257,7 +264,22 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
     };
   }, [compassRequest]));
   const [filtersExpanded, setFiltersExpanded] = useState(false);
-  const [tabRowHeight, setTabRowHeight] = useState(46); const [stripsAway, setStripsAway] = useState(false);
+  // The height of everything that floats over the list. The first list starts under a guess, until it is measured.
+  const [chromeHeight, setChromeHeight] = useState(insets.top + 400);
+  // How far the list has moved. What floats moves with it, up to the search field and the tabs: those stay in reach.
+  const [scrolled] = useState(() => new Animated.Value(0)); const [rise, setRise] = useState(0);
+  const lastScroll = useRef(0), reduceMotion = useReducedMotionSetting();
+  const followList = useCallback((y: number) => {
+    const from = lastScroll.current;
+    lastScroll.current = y;
+    // A new list starts at its top, all at once: the headline comes back down to it.
+    if (y <= 0 && from > 60 && !reduceMotion) Animated.timing(scrolled, { toValue: 0, duration: 240, useNativeDriver: false }).start();
+    else scrolled.setValue(y);
+  }, [reduceMotion, scrolled]);
+  // Out of sight only from here on: a finger that touches a button up there moves nothing.
+  const showTop = useCallback(() => {
+    if (lastScroll.current > 120) Animated.timing(scrolled, { toValue: 0, duration: reduceMotion ? 0 : 240, useNativeDriver: false }).start();
+  }, [reduceMotion, scrolled]);
 
   // Deep-link from Pulse place cards: ?placeId=... opens PlaceDetailSheet
   useEffect(() => {
@@ -420,7 +442,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   const [communityRefreshKey, setCommunityRefreshKey] = useState(0);
   const [categoryCounts, setCategoryCounts] = useState<Partial<Record<DiscoveryCategory, number>>>({});
   const [countsLoading, setCountsLoading] = useState(false);
-  const countsMissing = useRef(false); // the last round left a tab without its count: the next change of tab asks again
+  const countsMissing = useRef(false); const [cityRound, setCityRound] = useState<{ short: readonly string[]; counting: boolean }>({ short: [], counting: true }); // the last round left a tab without its count: the next change of tab asks again. What the city sections are told about that round: the categories that did not come whole, kept until the next one
   const [recount, setRecount] = useState(0); // of its own, so that the open list keeps its filters and its places
   // Count of featured posts fetched on mount — shown in the banner subtitle.
   // Null means loading/unavailable; falls back to the static subtitle.
@@ -466,12 +488,6 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
     saveSortForCategory(AsyncStorage, activeTab, f.sortBy ?? null);
   }, [activeTab]);
 
-  const handleResetFilters = useCallback(() => {
-    const defaults: DiscoveryFilters = { radiusKm: 10, openNow: false, minRating: null };
-    setActiveFilters(defaults);
-    removeDiscoveryFilters(AsyncStorage);
-  }, []);
-
   /**
    * Set to true when the user taps the Nearest chip while location is
    * unavailable. When coords subsequently arrive, the sort is applied
@@ -504,6 +520,23 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
    */
   const [nearestLocating, setNearestLocating] = useState(false);
 
+  const handleResetFilters = useCallback(() => {
+    // A location fix arriving after reset must not switch the sort back on.
+    nearestIntentPending.current = false;
+    if (nearestTimeoutRef.current) clearTimeout(nearestTimeoutRef.current);
+    if (nearestMsgTimerRef.current) clearTimeout(nearestMsgTimerRef.current);
+    setNearestLocating(false);
+    setNearestGpsMessage(null);
+    setContextMode('in_city');
+    setIntentMode(null);
+    setAgeFilter('any');
+    setCustomAgeRange({ min: null, max: null });
+    setDebouncedAgeRange({ min: null, max: null });
+    setActiveFilters({ radiusKm: 10, openNow: false, minRating: null });
+    removeDiscoveryFilters(AsyncStorage);
+    saveSortForCategory(AsyncStorage, activeTab, null);
+  }, [activeTab]);
+
   const handleNearestUnavailable = useCallback(() => {
     if (locationState.permissionStatus === 'denied') {
       return;
@@ -521,7 +554,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
       if (!nearestIntentPending.current) return; // already resolved
       nearestIntentPending.current = false;
       setNearestLocating(false);
-      showNearestGpsMessage("Couldn't get your location — try again or move to an open area.");
+      showNearestGpsMessage("Couldn't get your location. Try again, or move to an open area.");
     }, NEAREST_GPS_TIMEOUT_MS);
   }, [locationState.permissionStatus, requestLocation, showNearestGpsMessage]);
 
@@ -637,9 +670,11 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
       isFirstAgeRender.current = false;
       return;
     }
-    if (ageFilter === 'custom') {
-      setCountsLoading(true);
+    if (ageFilter !== 'custom') {
+      ageDebounceRef.current = null;
+      return;
     }
+    setCountsLoading(true);
     if (ageDebounceRef.current) clearTimeout(ageDebounceRef.current);
     ageDebounceRef.current = setTimeout(() => {
       ageDebounceRef.current = null;
@@ -668,7 +703,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   // countsLoading keeps the row without numbers until the first count arrives. A
   // tab not counted yet has no number, so none flickers "dimmed" in the meantime.
   useEffect(() => {
-    setCategoryCounts({}); countsMissing.current = false;
+    setCategoryCounts({}); setCityRound({ short: [], counting: true }); countsMissing.current = false;
     if (!debouncedDestination.trim()) { setCountsLoading(false); return; }
     setCountsLoading(true);
     // Another city was chosen and has not settled: nothing more is asked about the one before it.
@@ -677,10 +712,10 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
     getDiscoveryCategoryCounts(debouncedDestination, effectiveIntentMode ? { ...activeFilters, intentMode: effectiveIntentMode } : activeFilters,
       contextMode, ageFilter, debouncedAgeRange.min, debouncedAgeRange.max, debouncedDestLat, debouncedDestLng, signal, (some) => {
         if (!signal.aborted && ageDebounceRef.current === null) { setCategoryCounts(some); setCountsLoading(false); } // not while another age is being typed
-      }).then((counts) => {
-      if (!signal.aborted) { setCategoryCounts(counts); setCountsLoading(false); countsMissing.current = TABS.some((tab) => tab.key !== 'for_you' && counts[tab.key] === undefined); }
+      }, (category) => { if (!signal.aborted) setCityRound((last) => ({ ...last, short: [...last.short, category] })); }).then((counts) => {
+      if (!signal.aborted) { setCategoryCounts(counts); setCityRound((last) => ({ ...last, counting: false })); setCountsLoading(false); countsMissing.current = TABS.some((tab) => tab.key !== 'for_you' && counts[tab.key] === undefined); }
     }).catch(() => {
-      if (!signal.aborted) { setCountsLoading(false); countsMissing.current = true; }
+      if (!signal.aborted) { setCityRound({ short: TABS.map((tab) => tab.key), counting: false }); setCountsLoading(false); countsMissing.current = true; }
     });
     return () => asking.abort();
   }, [destination, destinationLat, destinationLng, debouncedDestination, debouncedDestLat, debouncedDestLng, activeFilters, contextMode, effectiveIntentMode, ageFilter, debouncedAgeRange, audienceEpoch, recount]);
@@ -748,6 +783,27 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
     setActiveFilters((prev) => (prev.sortBy ?? null) === (savedSort ?? null) ? prev : { ...prev, sortBy: savedSort });
   };
 
+
+  // A tile of the board can open a tab at the far end of the row. The row goes there, so that the chosen tab is seen.
+  const tabRow = useRef<ScrollView>(null);
+  const tabPlaces = useRef<Partial<Record<DiscoveryCategory, number>>>({});
+  useEffect(() => {
+    const at = tabPlaces.current[activeTab];
+    if (at !== undefined) tabRow.current?.scrollTo?.({ x: Math.max(0, at - 90), animated: !reduceMotion });
+  }, [activeTab, reduceMotion]);
+
+  // The board is a long picture that must not be drawn again at each change of the page, so what it calls stays the same.
+  const latestTabChange = useRef(handleTabChange);
+  useEffect(() => { latestTabChange.current = handleTabChange; });
+  const openCategory = useCallback((key: DiscoveryCategory) => latestTabChange.current(key), []);
+  const openHref = useCallback((href: string) => { router.push(href as never); }, []);
+  const openLayover = useCallback(() => setLayoverOpen(true), []);
+  const boardCounts = useMemo(() => (countsLoading ? {} : categoryCounts), [countsLoading, categoryCounts]);
+  // The question of the counts above, word for word: their answers are the places that the city sections know.
+  const cityPages = useMemo(() => ({
+    radiusKm: activeFilters.radiusKm, ...cityRound, again: () => setRecount((n) => n + 1),
+    options: { ...activeFilters, contextMode, ageFilter, customMinAge: debouncedAgeRange.min, customMaxAge: debouncedAgeRange.max, lat: debouncedDestLat, lng: debouncedDestLng },
+  }), [activeFilters, contextMode, ageFilter, debouncedAgeRange, debouncedDestLat, debouncedDestLng, categoryCounts, cityRound]); // eslint-disable-line react-hooks/exhaustive-deps -- a count that arrived is a page that can be read
 
   // Map toggle is shown on all native tabs (category tabs + for_you).
   const showMapToggle = Platform.OS !== 'web';
@@ -822,9 +878,6 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
     setManualCity(place).catch(() => {});
   }, [setManualCity]);
 
-  // ── Map vs list mode ─────────────────────────────────────────────────────
-  const isMapMode = viewMode === 'map' || activeTab === 'for_you';
-
   // ── Filter badge count (all 7 dimensions) ─────────────────────────────────
   const totalActiveFilters = [
     contextMode !== 'in_city',
@@ -837,57 +890,277 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   ].filter(Boolean).length;
   const hasNonDefaultFilters = totalActiveFilters > 0;
 
+  // Up with the list until the search field reaches the status bar.
+  const end = Math.max(1, rise);
+  const chromeY = scrolled.interpolate({ inputRange: [0, end], outputRange: [0, -end], extrapolate: 'clamp' });
+
+  // Map view is the map: these floated over it (nothing pads a map the way listTopInset pads the list), so on a
+  // signed-in phone ~290pt of opaque cards covered the map and its controls. They stay in list view, while the filters are
+  // closed: open filters and these together left the list a strip of 70pt. They stand in the list itself, so that a
+  // finger on one of them scrolls the page.
+  const showsCity = activeTab === 'for_you' && !!destination;
+  const strips = viewMode !== 'map' && !filtersExpanded && (
+    <View testID="discovery-list-strips">
+      {/* The entire city first. The board ends with Trails, Trending and Layover, which stand alone on every other list. */}
+      {showsCity && <View style={styles.cityBoard}><CityBoard city={destination} counts={boardCounts} onCategory={openCategory} onNavigate={openHref} onLayover={openLayover} /></View>}
+      <FeaturedTicket count={featuredCount} onOpen={() => router.push('/featured' as any)} />
+      {!showsCity && <DiscoveryExploreLinks city={currentCity} onNavigate={openHref} onLayover={openLayover} />}{/* Trails + Trending entry (owner decision 2026-10-04) */}
+
+      {/* Following highlights */}
+      {isAuthed && (
+        <View pointerEvents="auto">
+          <FollowingHighlightsStrip
+            users={highlightUsers}
+            sessionViewedIds={sessionViewedIds}
+            onMarkViewed={markSessionViewed}
+            unreadable={highlightsUnreadable}
+            onRetry={refreshHighlights}
+          />
+        </View>
+      )}
+
+      {trendingHashtags.length > 0 && (
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.trendingBar} contentContainerStyle={styles.trendingBarContent} pointerEvents="auto">
+          {trendingHashtags.map((ht) => (
+            <Pressable accessibilityRole="button" key={ht.id} style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={() => router.push(`/hashtag/${ht.slug}` as any)}>
+              <Hash size={16} strokeWidth={2.4} color={brand.strong} />
+              <Text style={styles.chipText}>{ht.slug}</Text>
+              {ht.usageCount > 0 && (
+                <Text style={styles.trendingChipCount}>
+                  {ht.usageCount >= 1000 ? `${(ht.usageCount / 1000).toFixed(1)}k` : String(ht.usageCount)}
+                </Text>
+              )}
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
+    </View>
+  );
+
   return (
     <SectionErrorBoundary label="DiscoveryHub" fullScreen>
-    <View style={[styles.root, { paddingTop: insets.top }]}>
-      {/* ── Search entry bar ── */}
-      <Pressable
-        style={styles.searchEntryBar}
-        onPress={() => router.push({ pathname: '/search', params: { q: '', type: 'all' } } as any)}
-        accessible
-        accessibilityRole="search"
-        accessibilityLabel="Open search"
-      >
-        <Search size={15} color={color.mute} />
-        <Text style={styles.searchEntryText} numberOfLines={1}>
-          Search travelers, trips, events, places, or hashtags
-        </Text>
-      </Pressable>
-
-      {/* ── Header ── */}
-      <View style={styles.header}>
-        <Compass size={20} color={color.signal} />
-        <Text style={styles.headerTitle} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>Discover</Text>
-        <View style={{ flex: 1 }} />
-        <DestinationBar destination={destination} onSelectPlace={handleSelectPlaceFromBar} />
-        {isAuthed && (
-          <Pressable accessibilityRole="button" accessibilityLabel="Submit a place"
-            testID="submit-place-btn"
-            style={styles.sharePlaceBtn}
-            onPress={() => setSubmitPlaceOpen(true)}
-            hitSlop={8}
-          >
-            <PlusCircle size={16} color={color.signal} />
-          </Pressable>
-        )}
-      </View>
-
-      {/* ── Content area: map fills edge-to-edge, chrome floats on top ── */}
-      {compassStatus && <View style={styles.header}>
-        <Text accessibilityLiveRegion="polite" style={styles.headerTitle}>
-          {compassStatus === 'loading' ? 'Checking place…' : 'Place unavailable'}
-        </Text>
-        {compassStatus === 'unavailable' && compassRequest &&
-          <SmallButton label="Try again" onPress={() => setCompassRequest({ ...compassRequest })} />}
-        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss place" onPress={closePlace} hitSlop={{ top: 12, right: 16, bottom: 12, left: 8 }}>
-          <X size={20} color={color.ink} />
-        </Pressable>
-      </View>}
+    <View style={styles.root}>
       <View style={styles.contentArea}>
+
+        {/* Floating chrome: headline, search, tabs and filter panel. The height of the WHOLE stack is measured here, so listTopInset reserves its space and the list starts under it. It stands in the page and
+            not in the lists, because every tab, reload and city makes a new list, and the headline must not blink.
+            It comes before them: a keyboard and a screen reader would else reach the city, the search and the tabs after every card of the feed. */}
+        <Animated.View testID="discovery-chrome"
+          style={[styles.floatingChrome, { transform: [{ translateY: chromeY }] }]}
+          pointerEvents="box-none" {...(Platform.OS === 'web' ? { onWheel: wheelThrough } : null)}
+          onLayout={(e) => setChromeHeight(e.nativeEvent.layout.height)}
+        >
+          <DiscoverHero
+            destination={destination}
+            topInset={insets.top}
+            small={viewMode === 'map' || filtersExpanded || (activeTab !== 'for_you' && !!destination)} /* one kind of place: its own list is the page, and starts at once */
+            narrow={narrow}
+            cityButton={<DestinationBar compact={narrow} destination={destination} onSelectPlace={handleSelectPlaceFromBar} />}
+            onSubmitPlace={isAuthed ? () => setSubmitPlaceOpen(true) : undefined}
+            onSearch={() => router.push({ pathname: '/search', params: { q: '', type: 'all' } } as any)}
+            filtersOpen={filtersExpanded}
+            activeFilters={totalActiveFilters}
+            onToggleFilters={() => setFiltersExpanded((v) => !v)}
+            onRise={setRise} onTopReached={showTop}
+          />
+
+          {compassStatus && <View style={styles.placeStatus}>
+            <Text accessibilityLiveRegion="polite" style={styles.placeStatusText}>
+              {compassStatus === 'loading' ? 'Checking place…' : 'Place unavailable'}
+            </Text>
+            {compassStatus === 'unavailable' && compassRequest &&
+              <Pressable accessibilityRole="button" style={({ pressed }) => [styles.placeRetry, pressed && styles.pressed]} onPress={() => setCompassRequest({ ...compassRequest })}>
+                <Text style={styles.placeRetryText}>Try again</Text>
+              </Pressable>}
+            <Pressable accessibilityRole="button" accessibilityLabel="Dismiss place" onPress={closePlace} style={styles.placeDismiss}>
+              <X size={20} strokeWidth={2.4} color={brand.paper} />
+            </Pressable>
+          </View>}
+
+          <View style={styles.tabRow} pointerEvents="auto">
+            <ScrollView keyboardShouldPersistTaps="handled" ref={tabRow}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.tabBar}
+              contentContainerStyle={styles.tabBarContent}
+            >
+              {activeFilters.sortBy != null && (
+                <Pressable accessibilityRole="button" accessibilityLabel={`Remove sort: ${SORT_LABELS[activeFilters.sortBy] ?? activeFilters.sortBy}`}
+                  style={({ pressed }) => [styles.chip, styles.sortChip, pressed && styles.pressed]}
+                  onPress={() => handleFiltersChange({ ...activeFilters, sortBy: null })}
+                  hitSlop={6}
+                >
+                  <Text style={styles.chipText}>{SORT_LABELS[activeFilters.sortBy] ?? activeFilters.sortBy}</Text>
+                  <X size={16} strokeWidth={2.4} color={brand.ink} />
+                </Pressable>
+              )}
+
+              {TABS.map((tab) => {
+                const active = tab.key === activeTab;
+                const count = categoryCounts[tab.key];
+                const isEmpty = !countsLoading && count !== undefined && count === 0;
+                const countSuffix = isEmpty ? (active || tab.key === 'for_you' ? '' : ' · 0') : !countsLoading && count !== undefined && count > 0 ? ` · ${count}` : ''; // an empty tab says so in words
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(active) }} {...webState({ selected: Boolean(active) })}
+                    key={tab.key}
+                    style={({ pressed }) => [styles.chip, active && styles.chipOn, pressed && styles.pressed]}
+                    onPress={() => handleTabChange(tab.key)} onLayout={(e) => { tabPlaces.current[tab.key] = e.nativeEvent.layout.x; }}
+                  >
+                    {tab.key === 'for_you' && <Sparkles size={17} strokeWidth={2.2} color={active ? brand.accent : brand.ink} />}
+                    <Text style={[styles.chipText, active && styles.chipTextOn]}>
+                      {tab.label}{countSuffix}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            <LinearGradient
+              pointerEvents="none"
+              colors={[`${brand.paper}00`, brand.paper]}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={styles.tabEdge}
+            />
+
+            {showMapToggle && (
+              <View style={styles.viewToggle}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: Boolean(viewMode === 'list') }} {...webState({ selected: Boolean(viewMode === 'list') })}
+                  style={[styles.toggleBtn, viewMode === 'list' && styles.toggleBtnOn]} onPress={() => setViewMode('list')}>
+                  <Text style={[styles.toggleText, viewMode === 'list' && styles.toggleTextOn]} maxFontSizeMultiplier={maxTextScale.tight}>List</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: Boolean(viewMode === 'map') }} {...webState({ selected: Boolean(viewMode === 'map') })}
+                  style={[styles.toggleBtn, viewMode === 'map' && styles.toggleBtnOn]} onPress={() => setViewMode('map')}>
+                  <Text style={[styles.toggleText, viewMode === 'map' && styles.toggleTextOn]} maxFontSizeMultiplier={maxTextScale.tight}>Map</Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+
+          {/* Expanded filter panel — always fully opaque */}
+          {filtersExpanded && (<View style={styles.filtersPanel}>
+            <FormScrollView
+              automaticallyAdjustKeyboardInsets
+              style={[styles.filtersScroll, { maxHeight: Math.max(120, (height - insets.top - bottomInset) * 0.52) }]}
+              contentContainerStyle={styles.filtersContent}
+            >
+              {activeFilters.sortBy != null && (
+                <View style={styles.sortedRow}>
+                  <Text style={styles.filterTitle}>Sorted by</Text>
+                  <View style={[styles.chip, styles.sortChip, styles.sortedChip]}>
+                    <Text style={styles.chipText}>
+                      {SORT_LABELS[activeFilters.sortBy] ?? activeFilters.sortBy}
+                    </Text>
+                    <Pressable accessibilityRole="button" accessibilityLabel="Clear sort order"
+                      onPress={() => handleFiltersChange({ ...activeFilters, sortBy: null })}
+                      style={styles.sortedClear}
+                    >
+                      <X size={17} strokeWidth={2.4} color={brand.ink} />
+                    </Pressable>
+                  </View>
+                </View>
+              )}
+              <View style={styles.filterGroup}>
+                <Text style={styles.filterTitle}>Where to look</Text>
+                <View style={styles.filterRow}>
+                {CONTEXT_MODES.map((m) => {
+                  const active = m.key === contextMode;
+                  return (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(active) }} {...webState({ selected: Boolean(active) })}
+                      key={m.key} style={[styles.chip, active && styles.chipOn]} onPress={() => setContextMode(m.key)}>
+                      <m.Icon size={16} strokeWidth={2.2} color={active ? brand.accent : brand.ink} />
+                      <Text style={[styles.chipText, active && styles.chipTextOn]}>{m.label}</Text>
+                    </Pressable>
+                  );
+                })}
+                </View>
+              </View>
+
+              {/* Sensing §8 intent modes — renders nothing unless the server reports discovery_live_rank_enabled. */}
+              <DiscoveryIntentModeSelector selected={intentMode} onChange={setIntentMode} />
+
+              <View style={styles.filterGroup}>
+                <Text style={styles.filterTitle}>Age</Text>
+                {activeTab === 'for_you' && (
+                  <Text style={styles.filterNote}>Age, distance, hours and ratings apply to category tabs.</Text>
+                )}
+                <View style={styles.filterRow}>
+                {([
+                  { key: 'any',        label: 'Any age' },
+                  { key: 'open_to_me', label: 'Open to me' },
+                  { key: '18_plus',    label: '18+' },
+                  { key: '21_plus',    label: '21+' },
+                  { key: 'under_30',   label: 'Under 30' },
+                  { key: '30_plus',    label: '30+' },
+                  { key: 'custom',     label: 'Custom' },
+                ] as { key: DiscoveryAgeFilter; label: string }[]).map((opt) => {
+                  const active = ageFilter === opt.key;
+                  return (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: Boolean(active) }} {...webState({ selected: Boolean(active) })}
+                      key={opt.key}
+                      style={[styles.chip, active && styles.chipOn]}
+                      onPress={() => {
+                        setAgeFilter(opt.key);
+                        if (opt.key !== 'custom') { setCustomAgeRange({ min: null, max: null }); setDebouncedAgeRange({ min: null, max: null }); }
+                      }}
+                    >
+                      {opt.key === 'open_to_me' && <Users size={16} strokeWidth={2.2} color={active ? brand.accent : brand.ink} />}
+                      <Text style={[styles.chipText, active && styles.chipTextOn]}>{opt.label}</Text>
+                    </Pressable>
+                  );
+                })}
+                </View>
+
+                {ageFilter === 'custom' && (
+                  <View style={styles.customRangeRow}>
+                    <View style={styles.customRangeCell}>
+                      <Text style={styles.customRangeLabel}>Min age</Text>
+                      <TextInput style={styles.customRangeInput} value={customAgeRange.min != null ? String(customAgeRange.min) : ''} onChangeText={(v) => setCustomAgeRange((p) => ({ ...p, min: v ? parseInt(v, 10) || null : null }))} keyboardType="number-pad" accessibilityLabel="Min age" placeholder="e.g. 18" placeholderTextColor={brand.secondary} maxLength={3} />
+                    </View>
+                    <View style={styles.customRangeCell}>
+                      <Text style={styles.customRangeLabel}>Max age</Text>
+                      <TextInput style={styles.customRangeInput} value={customAgeRange.max != null ? String(customAgeRange.max) : ''} onChangeText={(v) => setCustomAgeRange((p) => ({ ...p, max: v ? parseInt(v, 10) || null : null }))} keyboardType="number-pad" accessibilityLabel="Max age" placeholder="e.g. 35" placeholderTextColor={brand.secondary} maxLength={3} />
+                    </View>
+                  </View>
+                )}
+              </View>
+
+              <FilterStrip
+                filters={activeFilters}
+                onChange={handleFiltersChange}
+                hasUserLocation={hasUserLocation}
+                onNearestUnavailable={handleNearestUnavailable}
+                locationPermissionDenied={locationState.permissionStatus === 'denied'}
+                nearestLocating={nearestLocating}
+              />
+              {(hasNonDefaultFilters || nearestLocating) && (
+                <Pressable accessibilityRole="button" style={({ pressed }) => [styles.resetFiltersBtn, pressed && styles.pressed]} onPress={handleResetFilters}>
+                  <Text style={styles.resetFiltersText}>Reset filters</Text>
+                </Pressable>
+              )}
+            </FormScrollView>
+          </View>)}
+
+          {/* GPS-timeout inline message — shown when Nearest chip times out */}
+          {nearestGpsMessage != null && (
+            <View style={styles.nearestGpsMessage} pointerEvents="none">
+              <Text style={styles.nearestGpsMessageText}>{nearestGpsMessage}</Text>
+            </View>
+          )}
+        </Animated.View>
 
         {/* Tab content fills the full content area */}
         {activeTab === 'for_you' ? (
-          <SectionErrorBoundary label="ForYouTab">
+          <SectionErrorBoundary label="ForYouTab" top={chromeHeight}>
             <ForYouTab
               key={`${audienceEpoch}-${destination}-${contextMode}-${effectiveIntentMode ?? ''}-${communityRefreshKey}`}
               destination={destination} onPickDestination={handlePickDestination}
@@ -902,13 +1175,13 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
               viewMode={viewMode}
               fallbackZoom={destinationZoom}
               sortBy={activeFilters.sortBy ?? null}
-              listTopInset={tabRowHeight} onAwayFromTop={setStripsAway}
+              listTopInset={chromeHeight} onListScroll={followList} strips={strips} cityPages={cityPages}
               bottomInset={bottomInset}
               mapBottomInset={bottomInset + (detailVisible ? 0 : layoverEntryHeight)}
             />
           </SectionErrorBoundary>
         ) : (
-          <SectionErrorBoundary label={`DiscoveryCategoryTab-${activeTab}`}>
+          <SectionErrorBoundary label={`DiscoveryCategoryTab-${activeTab}`} top={chromeHeight}>
             <DiscoveryCategoryTab
               key={`${audienceEpoch}-${activeTab}-${destination}-${contextMode}-${effectiveIntentMode ?? ''}-${activeFilters.sortBy ?? ''}`}
               category={activeTab}
@@ -929,265 +1202,12 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
               userLng={locationState.coords?.lng ?? null}
               filters={activeFilters}
               fallbackZoom={destinationZoom}
-              listTopInset={tabRowHeight} onAwayFromTop={setStripsAway}
+              listTopInset={chromeHeight} onListScroll={followList} strips={strips}
               bottomInset={bottomInset}
               mapBottomInset={bottomInset + (detailVisible ? 0 : layoverEntryHeight)}
             />
           </SectionErrorBoundary>
         )}
-
-        {/* Floating chrome: tab bar + filter panel + highlights/trending overlay.
-            The height of the WHOLE stack is measured here (not just the tab row)
-            so listTopInset reserves space for the expanded filter panel and the
-            Featured banner too — otherwise they float over and block the list. */}
-        <View
-          style={styles.floatingChrome}
-          pointerEvents="box-none"
-          onLayout={(e) => setTabRowHeight(e.nativeEvent.layout.height)}
-        >
-
-          {/* Tab bar row — semi-transparent over map, solid over list */}
-          <View
-            style={[styles.tabRow, filtersExpanded ? styles.tabRowSolid : styles.tabRowSemi]}
-            pointerEvents="auto"
-          >
-            <Pressable accessibilityRole="button" accessibilityLabel="Discovery filters" accessibilityState={{ expanded: filtersExpanded }} accessibilityValue={{ text: `${totalActiveFilters} active` }}
-              testID="discovery-filters-toggle"
-              style={[styles.filtersTabBtn, hasNonDefaultFilters && styles.filtersTabBtnActive]}
-              onPress={() => setFiltersExpanded((v) => !v)}
-              hitSlop={8}
-            >
-              <SlidersHorizontal size={14} color={hasNonDefaultFilters ? '#fff' : color.mute} />
-              {totalActiveFilters > 0 && (
-                <View testID="discovery-filters-badge" style={styles.filtersTabBtnBadge}>
-                  <Text style={styles.filtersTabBtnBadgeText}>{totalActiveFilters}</Text>
-                </View>
-              )}
-            </Pressable>
-
-            {activeFilters.sortBy != null && (
-              <Pressable accessibilityRole="button" accessibilityLabel={`Remove sort: ${activeFilters.sortBy != null ? (SORT_LABELS[activeFilters.sortBy] ?? activeFilters.sortBy) : ''}`}
-                style={styles.activeSortChip}
-                onPress={() => handleFiltersChange({ ...activeFilters, sortBy: null })}
-                hitSlop={6}
-              >
-                <Text style={styles.activeSortChipText}>
-                  {activeFilters.sortBy != null ? (SORT_LABELS[activeFilters.sortBy] ?? activeFilters.sortBy) : null}
-                </Text>
-                <Text style={styles.activeSortChipX}>✕</Text>
-              </Pressable>
-            )}
-
-            <View style={styles.tabDivider} />
-
-            <ScrollView keyboardShouldPersistTaps="handled"
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.tabBar}
-              contentContainerStyle={styles.tabBarContent}
-            >
-              {TABS.map((tab) => {
-                const active = tab.key === activeTab;
-                const count = categoryCounts[tab.key];
-                const isEmpty = !countsLoading && count !== undefined && count === 0;
-                const iconColor = active ? color.signal : color.mute;
-                const countSuffix = isEmpty ? (active || tab.key === 'for_you' ? '' : ' · 0') : !countsLoading && count !== undefined && count > 0 ? ` · ${count}` : ''; // an empty tab says so in words
-                const showSortedIndicator = active && activeFilters.sortBy != null;
-                return (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: Boolean(active) }}
-                    key={tab.key}
-                    style={[styles.tab, active && styles.tabActive]}
-                    onPress={() => handleTabChange(tab.key)}
-                  >
-                    <tab.Icon size={16} color={iconColor} />
-                    <View style={styles.tabLabelColumn}>
-                      <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>
-                        {tab.label}{countSuffix}
-                      </Text>
-                      {showSortedIndicator && (
-                        <Text style={styles.tabSortedLabel}>★ sorted</Text>
-                      )}
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-
-            {showMapToggle && (
-              <View style={styles.viewToggle}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: Boolean(viewMode === 'list') }}
-                  style={[styles.toggleBtn, viewMode === 'list' && styles.toggleBtnActive]} onPress={() => setViewMode('list')}>
-                  <Text style={[styles.toggleBtnText, viewMode === 'list' && styles.toggleBtnTextActive]} maxFontSizeMultiplier={maxTextScale.tight}>List</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: Boolean(viewMode === 'map') }}
-                  style={[styles.toggleBtn, viewMode === 'map' && styles.toggleBtnActive]} onPress={() => setViewMode('map')}>
-                  <MapPin size={11} color={viewMode === 'map' ? color.signal : color.mute} />
-                  <Text style={[styles.toggleBtnText, viewMode === 'map' && styles.toggleBtnTextActive]} maxFontSizeMultiplier={maxTextScale.tight}>Map</Text>
-                </Pressable>
-              </View>
-            )}
-          </View>
-
-          {/* Expanded filter panel — always fully opaque */}
-          {filtersExpanded && (
-            <View style={styles.filtersPanel} pointerEvents="auto">
-              {activeFilters.sortBy != null && (
-                <View style={styles.activeSortRow}>
-                  <Text style={styles.activeSortLabel}>Sorted by</Text>
-                  <View style={styles.activeSortChip}>
-                    <Text style={styles.activeSortChipText}>
-                      {SORT_LABELS[activeFilters.sortBy] ?? activeFilters.sortBy}
-                    </Text>
-                    <Pressable accessibilityRole="button" accessibilityLabel="Clear sort order"
-                      onPress={() => handleFiltersChange({ ...activeFilters, sortBy: null })}
-                      hitSlop={{ top: 17, right: 10, bottom: 17, left: 24 }}
-                    >
-                      <X size={10} color={color.signal} />
-                    </Pressable>
-                  </View>
-                </View>
-              )}
-              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.modeBar} contentContainerStyle={styles.modeBarContent}>
-                {CONTEXT_MODES.map((m) => {
-                  const active = m.key === contextMode;
-                  return (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: Boolean(active) }}
-                      key={m.key} style={[styles.modeChip, active && styles.modeChipActive]} onPress={() => setContextMode(m.key)}>
-                      <m.Icon size={12} color={active ? color.signal : color.mute} />
-                      <Text style={[styles.modeChipLabel, active && styles.modeChipLabelActive]}>{m.label}</Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-
-              {/* Sensing §8 intent modes — renders nothing unless the server reports discovery_live_rank_enabled. */}
-              <DiscoveryIntentModeSelector selected={intentMode} onChange={setIntentMode} />
-
-              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.ageFilterBar} contentContainerStyle={styles.ageFilterBarContent}>
-                {([
-                  { key: 'any',        label: 'Any age' },
-                  { key: 'open_to_me', label: 'Open to me' },
-                  { key: '18_plus',    label: '18+' },
-                  { key: '21_plus',    label: '21+' },
-                  { key: 'under_30',   label: 'Under 30' },
-                  { key: '30_plus',    label: '30+' },
-                  { key: 'custom',     label: 'Custom' },
-                ] as { key: DiscoveryAgeFilter; label: string }[]).map((opt) => {
-                  const active = ageFilter === opt.key;
-                  return (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: Boolean(active) }}
-                      key={opt.key}
-                      style={[styles.ageChip, active && styles.ageChipActive]}
-                      onPress={() => {
-                        setAgeFilter(opt.key);
-                        if (opt.key !== 'custom') { setCustomAgeRange({ min: null, max: null }); setDebouncedAgeRange({ min: null, max: null }); }
-                      }}
-                    >
-                      {opt.key === 'open_to_me' && <Users size={10} color={active ? color.signal : color.mute} />}
-                      <Text style={[styles.ageChipLabel, active && styles.ageChipLabelActive]}>{opt.label}</Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-
-              {ageFilter === 'custom' && (
-                <View style={styles.customRangeRow}>
-                  <Text style={styles.customRangeLabel}>Min age</Text>
-                  <TextInput style={styles.customRangeInput} value={customAgeRange.min != null ? String(customAgeRange.min) : ''} onChangeText={(v) => setCustomAgeRange((p) => ({ ...p, min: v ? parseInt(v, 10) || null : null }))} keyboardType="number-pad" accessibilityLabel="Min age" placeholder="e.g. 18" placeholderTextColor={color.mute} maxLength={3} />
-                  <Text style={styles.customRangeLabel}>Max age</Text>
-                  <TextInput style={styles.customRangeInput} value={customAgeRange.max != null ? String(customAgeRange.max) : ''} onChangeText={(v) => setCustomAgeRange((p) => ({ ...p, max: v ? parseInt(v, 10) || null : null }))} keyboardType="number-pad" accessibilityLabel="Max age" placeholder="e.g. 35" placeholderTextColor={color.mute} maxLength={3} />
-                </View>
-              )}
-
-              <FilterStrip
-                filters={activeFilters}
-                onChange={handleFiltersChange}
-                hasUserLocation={hasUserLocation}
-                onNearestUnavailable={handleNearestUnavailable}
-                locationPermissionDenied={locationState.permissionStatus === 'denied'}
-                nearestLocating={nearestLocating}
-              />
-              {(activeFilters.radiusKm !== 10 || activeFilters.openNow || activeFilters.minRating !== null || activeFilters.sortBy != null) && (
-                <Pressable accessibilityRole="button" style={styles.resetFiltersBtn} onPress={handleResetFilters}>
-                  <Text style={styles.resetFiltersText}>Reset filters</Text>
-                </Pressable>
-              )}
-            </View>
-          )}
-
-          {/* GPS-timeout inline message — shown when Nearest chip times out */}
-          {nearestGpsMessage != null && (
-            <View style={styles.nearestGpsMessage} pointerEvents="none">
-              <Text style={styles.nearestGpsMessageText}>{nearestGpsMessage}</Text>
-            </View>
-          )}
-
-          {/* Map view is the map: the banner and the strips below float over it (nothing pads a map the way
-              listTopInset pads the list), so on a signed-in phone ~290pt of opaque cards covered the map and
-              its controls. They stay in list view, while the filters are closed: open filters and these together left
-              the list a strip of 70pt. */}
-          {viewMode !== 'map' && !filtersExpanded && (<View testID="discovery-list-strips" style={stripsAway ? styles.stripsAway : null} pointerEvents={stripsAway ? 'none' : 'box-none'} accessibilityElementsHidden={stripsAway} importantForAccessibility={stripsAway ? 'no-hide-descendants' : 'auto'}>{/* once the list moves they would lie on its cards; the room above the list stays, so nothing jumps */}
-          {/* ── Featured by Portava entry point ── */}
-          <Pressable
-            style={styles.featuredBanner}
-            onPress={() => router.push('/featured' as any)}
-            accessibilityRole="button"
-            accessibilityLabel="Featured by Rumazi — see this week's top picks" accessibilityValue={spokenValue(featuredCount != null && `${featuredCount} pick${featuredCount === 1 ? '' : 's'} this week`)}
-          >
-            <View style={styles.featuredBannerLeft}>
-              <Trophy size={16} color="#D97706" strokeWidth={2.5} />
-              <View>
-                <Text style={styles.featuredBannerTitle}>Featured by Rumazi 🏆</Text>
-                <Text style={styles.featuredBannerSub}>
-                  {featuredCount != null ? `${featuredCount} pick${featuredCount === 1 ? '' : 's'} this week` : 'This week\'s top picks'}
-                </Text>
-              </View>
-            </View>
-            <Text style={styles.featuredBannerArrow}>›</Text>
-          </Pressable>
-
-          {/* Following highlights — float below filter panel */}
-          {isAuthed && (
-            <View pointerEvents="auto">
-              <FollowingHighlightsStrip
-                users={highlightUsers}
-                sessionViewedIds={sessionViewedIds}
-                onMarkViewed={markSessionViewed}
-                unreadable={highlightsUnreadable}
-                onRetry={refreshHighlights}
-              />
-            </View>
-          )}
-
-          <DiscoveryExploreLinks city={currentCity} onNavigate={(href) => router.push(href as never)} onLayover={() => setLayoverOpen(true)} />{/* Trending hashtags; Trails + Trending entry above (owner decision 2026-10-04) */}
-          {trendingHashtags.length > 0 && (
-            <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.trendingBar} contentContainerStyle={styles.trendingBarContent} pointerEvents="auto">
-              {trendingHashtags.map((ht) => (
-                <Pressable accessibilityRole="button" key={ht.id} style={styles.trendingChip} onPress={() => router.push(`/hashtag/${ht.slug}` as any)}>
-                  <Hash size={10} color={color.deep} />
-                  <Text style={styles.trendingChipText}>{ht.slug}</Text>
-                  {ht.usageCount > 0 && (
-                    <Text style={styles.trendingChipCount}>
-                      {ht.usageCount >= 1000 ? `${(ht.usageCount / 1000).toFixed(1)}k` : String(ht.usageCount)}
-                    </Text>
-                  )}
-                </Pressable>
-              ))}
-            </ScrollView>
-          )}
-          </View>)}
-
-        </View>
       </View>
 
       {/* ── Place detail sheet ── */}
@@ -1213,7 +1233,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
         <Pressable testID="discovery-layover-entry" accessibilityRole="button" style={[styles.layoverFab, { bottom: bottomInset }]}
           onLayout={(event) => setLayoverEntryHeight(event.nativeEvent.layout.height)}
           onPress={() => setLayoverOpen(true)}>
-          <Plane size={16} color="#fff" />
+          <PlaneTakeoff size={19} strokeWidth={2.2} color={brand.accent} />
           <Text style={styles.layoverFabText}>Layover Mode</Text>
         </Pressable>
       )}
@@ -1241,10 +1261,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
         visible={submitPlaceOpen}
         city={destination}
         onClose={() => setSubmitPlaceOpen(false)}
-        onSubmitted={() => {
-          setSubmitPlaceOpen(false);
-          setCommunityRefreshKey((k) => k + 1);
-        }}
+        onSubmitted={() => setCommunityRefreshKey((k) => k + 1)} // the sheet says thank you and then closes itself
       />
     </View>
     </SectionErrorBoundary>
@@ -1252,442 +1269,59 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm + 2,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    gap: space.sm,
-  },
-  sharePlaceBtn: {
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.pill,
-    backgroundColor: color.signal + '12',
-    borderWidth: 1,
-    borderColor: color.signal + '30',
-    flexShrink: 0,
-  },
-  headerTitle: {
-    ...t.heading,
-    color: color.ink,
-    fontSize: 20,
-    flexShrink: 0,
-  },
-  filtersTabBtn: {
-    width: 38,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: space.sm,
-    borderRadius: radius.md,
-    backgroundColor: color.haze,
-    flexShrink: 0,
-  },
-  filtersTabBtnActive: {
-    backgroundColor: color.signal,
-  },
-  filtersTabBtnBadge: {
-    position: 'absolute',
-    top: 3,
-    right: 3,
-    minWidth: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 2,
-  },
-  filtersTabBtnBadgeText: {
-    fontSize: 9,
-    fontWeight: '800' as const,
-    color: color.signal,
-  },
-  tabDivider: {
-    width: 1,
-    height: 20,
-    backgroundColor: color.haze,
-    marginHorizontal: space.xs,
-    alignSelf: 'center',
-    flexShrink: 0,
-  },
+  cityBoard: { marginBottom: 12 },
+  root: { flex: 1, backgroundColor: brand.paper },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  contentArea: { flex: 1, overflow: 'hidden' },
+  floatingChrome: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20 },
+  placeStatus: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, marginHorizontal: 16, paddingLeft: 20, paddingRight: 6, paddingVertical: 6, minHeight: 56, borderRadius: corner.card, backgroundColor: brand.ink },
+  placeStatusText: { flex: 1, fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.paper },
+  placeRetry: { minHeight: 44, justifyContent: 'center', borderRadius: 22, paddingHorizontal: 17, paddingVertical: 10, backgroundColor: brand.orange },
+  placeRetryText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  placeDismiss: { width: avatar.s44, height: avatar.s44, alignItems: 'center', justifyContent: 'center' },
+  // One point under the headline: a gap of half a point showed the cards.
+  tabRow: { zIndex: 1, flexDirection: 'row', alignItems: 'center', marginTop: -1, backgroundColor: brand.paper },
+  tabBar: { flexGrow: 1, flexShrink: 1 },
+  tabBarContent: { paddingLeft: 16, paddingRight: 24, paddingVertical: 12, gap: 8, alignItems: 'center' },
+  tabEdge: { width: 24, marginLeft: -24, alignSelf: 'stretch' },
+  // One chip for the tabs, the filters and the hashtags: round, and ink when it is chosen.
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44, borderRadius: 22, paddingHorizontal: 17, paddingVertical: 10, backgroundColor: brand.soft },
+  chipOn: { backgroundColor: brand.ink },
+  chipText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  chipTextOn: { color: brand.paper },
+  sortChip: { backgroundColor: brand.orange },
+  viewToggle: { flexDirection: 'row', alignItems: 'center', marginLeft: 6, marginRight: 16, padding: 3, borderRadius: 25, backgroundColor: brand.soft },
+  toggleBtn: { justifyContent: 'center', alignItems: 'center', minWidth: 48, minHeight: 44, paddingHorizontal: 12, borderRadius: 22 },
+  toggleBtnOn: { backgroundColor: brand.ink },
+  toggleText: { fontSize: 14, lineHeight: 19, fontWeight: '700', letterSpacing: -0.25, color: brand.secondary },
+  toggleTextOn: { color: brand.paper },
+  // It hangs from the tabs over the results, which stay in sight and change with it.
   filtersPanel: {
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    backgroundColor: color.paperRaised,
+    borderBottomLeftRadius: corner.card, borderBottomRightRadius: corner.card, backgroundColor: brand.paper,
+    shadowColor: brand.ink, shadowOffset: { width: 0, height: 14 }, shadowOpacity: 0.18, shadowRadius: 22, elevation: 10,
   },
-  contentArea: {
-    flex: 1,
-    overflow: 'hidden',
-  },
-  stripsAway: { opacity: 0 }, floatingChrome: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 20,
-  },
-  tabRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  tabRowSemi: {
-    backgroundColor: 'rgba(255,255,255,0.90)',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(0,0,0,0.10)',
-    shadowColor: '#000',
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
-  },
-  tabRowSolid: {
-    backgroundColor: color.paper,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  tabBar: {
-    flexGrow: 1,
-    flexShrink: 1,
-  },
-  tabBarContent: {
-    paddingHorizontal: space.md,
-    gap: space.xs,
-    paddingVertical: space.sm,
-  },
-  viewToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-    paddingHorizontal: space.sm,
-    paddingVertical: space.sm,
-    borderLeftWidth: 1,
-    borderLeftColor: color.haze,
-  },
-  toggleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: space.sm,
-    paddingVertical: 5, minHeight: 44,
-    borderRadius: radius.pill,
-  },
-  toggleBtnActive: {
-    backgroundColor: color.signal + '14',
-  },
-  toggleBtnText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: color.mute,
-  },
-  toggleBtnTextActive: {
-    color: color.signal,
-  },
-  tab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  tabActive: {
-    backgroundColor: color.signal + '12',
-    borderColor: color.signal + '40',
-  },
-  tabLabel: {
-    ...t.stamp,
-    color: color.mute,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  tabLabelActive: {
-    color: color.signal,
-    fontWeight: '700',
-  },
-  activeSortRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.md,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  activeSortLabel: {
-    fontSize: 11,
-    fontWeight: '500' as const,
-    color: color.mute,
-  },
-  tabLabelColumn: {
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-  },
-  tabSortedLabel: {
-    fontSize: 9,
-    fontWeight: '600',
-    color: color.signal,
-    letterSpacing: 0.3,
-    marginTop: -1,
-  },
-  modeBar: {
-    flexGrow: 0,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  modeBarContent: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    gap: space.xs,
-  },
-  modeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: space.sm,
-    paddingVertical: 4, minHeight: 44,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    backgroundColor: color.haze,
-  },
-  modeChipActive: {
-    backgroundColor: color.signal + '14',
-    borderColor: color.signal + '50',
-  },
-  modeChipLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: color.mute,
-  },
-  modeChipLabelActive: {
-    color: color.signal,
-  },
-  ageFilterBar: {
-    flexGrow: 0,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  ageFilterBarContent: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    gap: space.xs,
-  },
-  ageChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: space.sm,
-    paddingVertical: 4, minHeight: 44,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    backgroundColor: color.haze,
-  },
-  ageChipActive: {
-    backgroundColor: color.signal + '14',
-    borderColor: color.signal + '50',
-  },
-  ageChipLabel: {
-    fontSize: 11,
-    fontWeight: '600' as const,
-    color: color.mute,
-  },
-  ageChipLabelActive: {
-    color: color.signal,
-  },
-  customRangeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    gap: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  customRangeLabel: {
-    fontSize: 12,
-    color: color.mute,
-    fontWeight: '600' as const,
-  },
-  customRangeInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.sm,
-    paddingHorizontal: space.sm,
-    paddingVertical: 5,
-    fontSize: 13,
-    color: color.ink,
-    backgroundColor: color.paper,
-    textAlign: 'center',
-  },
-  layoverFab: {
-    position: 'absolute',
-    right: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#1565C0',
-    borderRadius: 24,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    shadowColor: '#000',
-    shadowOpacity: 0.18,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 6,
-  },
-  layoverFabText: { color: '#fff', fontWeight: '700', fontSize: 13 },
-
-  featuredBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginHorizontal: space.lg,
-    marginVertical: space.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: 12,
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1,
-    borderColor: '#F59E0B',
-    borderRadius: radius.md,
-  },
-  featuredBannerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  featuredBannerTitle: {
-    fontSize: 13,
-    fontWeight: '700' as const,
-    color: '#92400E',
-    letterSpacing: 0.1,
-  },
-  featuredBannerSub: {
-    fontSize: 11,
-    color: '#B45309',
-    marginTop: 1,
-  },
-  featuredBannerArrow: {
-    fontSize: 20,
-    color: '#D97706',
-    fontWeight: '700' as const,
-    lineHeight: 22,
-  },
-  trendingBar: {
-    flexGrow: 0,
-    flexShrink: 0,
-    paddingTop: 4,
-  },
-  trendingBarContent: {
-    paddingHorizontal: space.lg,
-    paddingVertical: space.xs,
-    gap: space.xs,
-    flexDirection: 'row',
-  },
-  trendingChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: space.sm,
-    paddingVertical: 5, minHeight: 44,
-    borderRadius: radius.pill,
-    backgroundColor: color.deep + '12',
-    borderWidth: 1,
-    borderColor: color.deep + '22',
-  },
-  trendingChipText: {
-    ...t.small,
-    color: color.deep,
-    fontWeight: '600' as const,
-  },
-  trendingChipCount: {
-    fontSize: 10,
-    color: color.mute,
-  },
-  resetFiltersBtn: {
-    alignSelf: 'flex-end',
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs, minHeight: 44, justifyContent: 'center',
-  },
-  resetFiltersText: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 11,
-    textDecorationLine: 'underline' as const,
-  },
-  nearestGpsMessage: {
-    marginHorizontal: space.lg,
-    marginTop: space.xs,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.sm,
-    backgroundColor: color.mute + '14',
-    borderWidth: 1,
-    borderColor: color.mute + '30',
-  },
-  nearestGpsMessageText: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center' as const,
-  },
-  activeSortChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: space.sm,
-    paddingVertical: 5, minHeight: 44,
-    borderRadius: radius.pill,
-    backgroundColor: color.signal + '14',
-    borderWidth: 1,
-    borderColor: color.signal + '40',
-    marginLeft: space.xs,
-    flexShrink: 0,
-  },
-  activeSortChipText: {
-    fontSize: 11,
-    fontWeight: '700' as const,
-    color: color.signal,
-  },
-  activeSortChipX: {
-    fontSize: 11,
-    fontWeight: '700' as const,
-    color: color.signal,
-    opacity: 0.7,
-  },
-  searchEntryBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    marginVertical: space.xs,
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
-    paddingVertical: 10,
-  },
-  searchEntryText: {
-    ...t.body,
-    color: color.mute,
-    flex: 1,
-  },
+  filtersScroll: { flexGrow: 0, borderBottomLeftRadius: corner.card, borderBottomRightRadius: corner.card },
+  filtersContent: { paddingTop: 10, paddingBottom: 26 },
+  filterGroup: { paddingHorizontal: 20, paddingTop: 12, gap: 10 },
+  filterTitle: { fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
+  filterNote: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: brand.secondary, marginTop: -6 },
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  sortedRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingTop: 6 },
+  sortedChip: { paddingRight: 0, paddingVertical: 0 },
+  sortedClear: { width: avatar.s44, height: avatar.s44, marginLeft: -7, alignItems: 'center', justifyContent: 'center' },
+  customRangeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 4 },
+  customRangeCell: { flexGrow: 1, flexBasis: 120, gap: 6 },
+  customRangeLabel: { fontSize: 14, lineHeight: 19, fontWeight: '600', letterSpacing: -0.2, color: brand.secondary },
+  customRangeInput: { minHeight: 54, borderRadius: 18, borderWidth: 2, borderColor: brand.ink, paddingHorizontal: 17, paddingVertical: 12, fontSize: 18, fontWeight: '700', letterSpacing: -0.35, color: brand.ink, backgroundColor: brand.paper },
+  resetFiltersBtn: { marginTop: 24, marginHorizontal: 20, minHeight: 52, borderRadius: 26, paddingHorizontal: 22, paddingVertical: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.ink },
+  resetFiltersText: { ...voice.button, color: brand.paper },
+  nearestGpsMessage: { marginHorizontal: 16, marginBottom: 12, paddingHorizontal: 18, paddingVertical: 14, borderRadius: corner.ticket, backgroundColor: brand.tint },
+  nearestGpsMessageText: { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.25, color: '#5A3328' },
+  trendingBar: { flexGrow: 0, flexShrink: 0 },
+  trendingBarContent: { paddingHorizontal: 16, paddingTop: 12, gap: 8, flexDirection: 'row' },
+  trendingChipCount: { fontSize: 14, lineHeight: 19, fontWeight: '600', letterSpacing: -0.2, color: brand.secondary },
+  layoverFab: { position: 'absolute', right: 16, flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 50, borderRadius: 25, paddingHorizontal: 20, paddingVertical: 13, backgroundColor: brand.ink },
+  layoverFabText: { ...voice.button, color: brand.paper },
 });
 
 export default function DiscoveryHub() {

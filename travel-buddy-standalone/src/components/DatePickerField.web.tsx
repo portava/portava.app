@@ -5,13 +5,14 @@
  * browser's built-in picker instead of typing raw text. Value stays an ISO
  * string ("YYYY-MM-DD" or "HH:MM") so callers are unchanged from native.
  */
-import React from 'react';
-import { View, Pressable, StyleSheet } from 'react-native';
+import React, { useState } from 'react';
+import { View, Pressable } from 'react-native';
 import { Calendar, Clock, X } from 'lucide-react-native';
-import { color, space, radius } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
+import { WEB_PICKER, WebPickerStyle, field, webInput } from './ui/formKit.tsx';
 
 export interface DatePickerFieldProps {
-  value: string;
+  value: string; /** What the date is for, as the form writes it above the field. */ label?: string;
   onChange: (dateStr: string) => void;
   placeholder?: string;
   style?: object;
@@ -19,45 +20,29 @@ export interface DatePickerFieldProps {
   disabled?: boolean;
 }
 
-const inputStyle: React.CSSProperties = {
-  flex: 1,
-  border: 'none',
-  outline: 'none',
-  background: 'transparent',
-  fontSize: 14,
-  fontFamily: 'inherit',
-  color: color.ink,
-  padding: 0,
-  minWidth: 0,
-};
-
-export function DatePickerField({ value, onChange, style, mode = 'date', disabled }: DatePickerFieldProps) {
+export function DatePickerField({ value, label, onChange, style, mode = 'date', disabled }: DatePickerFieldProps) {
+  const [on, setOn] = useState(false);
   const Icon = mode === 'time' ? Clock : Calendar;
   return (
-    <View style={[dp.field, style]}>
-      <Icon size={15} color={value ? color.ink : color.mute} />
+    <View style={[field.box, field.row, disabled && field.off, style, on && field.on]}>
+      <Icon size={20} color={value ? brand.ink : brand.secondary} strokeWidth={2.2} />
+      <WebPickerStyle />
       <input
+        className={WEB_PICKER}
         type={mode}
         disabled={disabled}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        style={inputStyle}
-        aria-label={mode === 'time' ? 'Select time' : 'Select date'}
+        onFocus={() => setOn(true)}
+        onBlur={() => setOn(false)}
+        style={webInput(!!value)}
+        aria-label={label ?? (mode === 'time' ? 'Select time' : 'Select date')}
       />
       {value ? (
-        <Pressable accessibilityRole="button" hitSlop={8} disabled={disabled} onPress={() => onChange('')} accessibilityLabel="Clear">
-          <X size={14} color={color.mute} />
+        <Pressable accessibilityRole="button" hitSlop={8} style={field.clear} disabled={disabled} onPress={() => onChange('')} accessibilityLabel={label ? `Clear ${label}` : 'Clear'}>
+          <X size={16} color={brand.ink} strokeWidth={2.4} />
         </Pressable>
       ) : null}
     </View>
   );
 }
-
-const dp = StyleSheet.create({
-  field: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    paddingHorizontal: space.md, paddingVertical: space.sm,
-    backgroundColor: color.paperRaised,
-  },
-});

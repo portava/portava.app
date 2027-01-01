@@ -59,8 +59,6 @@ jest.mock('../../../src/context/FeatureFlagsContext', () => ({ useFeatureFlags: 
 jest.mock('../../../src/hooks/useRentABuddyFlag', () => ({ useRentABuddyFlag: () => ({ enabled: false }) }));
 // NOTE: intentionally exhaustive — isolate unrelated native input.
 jest.mock('../../../src/platform/input-assistance/components/InputAssistanceSettings', () => ({ InputAssistanceSettings: () => null }));
-// NOTE: intentionally exhaustive — isolate native navigation header.
-jest.mock('../../../src/components/ScreenHeader', () => ({ ScreenHeader: () => null }));
 
 const originalFetch = global.fetch;
 const origin = process.env.EXPO_PUBLIC_API_BASE_URL;

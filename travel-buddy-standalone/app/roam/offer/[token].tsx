@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
+import { Clock, RefreshCw, Ticket } from "lucide-react-native";
 import {
   DeadlineButton,
   Button,
@@ -15,6 +16,9 @@ import { offerApplication } from "../../../src/features/roam/offerApplication.ts
 import { usePrivateSurfaceKey } from "../../../src/hooks/usePrivateSurfaceKey.ts";
 import { useSession } from "../../../src/context/SessionContext.tsx";
 import { dayTime } from "../../../src/lib/dateTime/dayTime.ts";
+import { OutingTicket, RoamAnswer, RoamHeadline, places, roam } from "../../../src/features/roam/roamLook.tsx";
+import { EmptyState } from "../../../src/components/ui/EmptyState.tsx";
+import { brand } from "../../../src/theme/brand.ts";
 
 export default function NamedOffer() {
   const { token } = useLocalSearchParams<{ token: string }>();
@@ -25,9 +29,9 @@ export default function NamedOffer() {
     : isEnabled("roam_assisted_offers_enabled") ? null : "Outing offers are unavailable.";
   if (unavailable)
     return (
-      <View style={{ padding: 20 }}>
+      <View style={roam.page}>
         <Stack.Screen options={{ title: "Your outing offer", headerShown: true }} />
-        <Text>{unavailable}</Text>
+        <EmptyState icon={Ticket} title={unavailable} />
       </View>
     );
   return <Review key={scope + ":" + userId + ":" + token} token={token} />;
@@ -73,32 +77,43 @@ function Review({ token }: { token: string }) {
     }
   }
   return (
-    <View style={{ padding: 20, gap: 12 }}>
+    <View style={roam.page}>
       <Stack.Screen
         options={{ title: "Your outing offer", headerShown: true }}
       />
-      <Button
-        label="Review my offer"
-        run={() => void run("inspect")}
-        disabled={busy}
-      />
-      <Button label="Check application status" run={() => void run("status")} disabled={busy} />
-      {card && (
-        <>
-          <Text>
-            {card.meeting} · offer ends{" "}
-            {dayTime(card.expires)}
-          </Text>
-          <DeadlineButton
-            label={`Apply for ${card.party} places`}
-            closedLabel="Offer expired"
-            until={Date.parse(card.expires)}
-            busy={busy}
-            run={() => void run("file")}
-          />
-        </>
-      )}
-      {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
+      <ScrollView contentContainerStyle={roam.body}>
+        <View style={roam.words}><RoamHeadline lead="Your" accent="offer" /></View>
+        {card ? (
+          <OutingTicket
+            paper="ahead"
+            over="Meet at"
+            title={card.meeting}
+            facts={[{ icon: Clock, strong: true, text: `Offer ends ${dayTime(card.expires)}` }]}
+          >
+            <DeadlineButton
+              tone="main"
+              label={`Apply for ${places(card.party)}`}
+              closedLabel="Offer expired"
+              closedStyle={{ color: brand.paper }}
+              until={Date.parse(card.expires)}
+              busy={busy}
+              run={() => void run("file")}
+            />
+          </OutingTicket>
+        ) : (
+          <Text style={[roam.text, roam.words]}>Open the offer to see where you meet and until when it stands. Nothing is sent before you apply.</Text>
+        )}
+        <Button
+          tone={card ? "soft" : "main"}
+          wide
+          icon={Ticket}
+          label="Review my offer"
+          run={() => void run("inspect")}
+          disabled={busy}
+        />
+        <Button wide icon={RefreshCw} label="Check application status" run={() => void run("status")} disabled={busy} />
+      </ScrollView>
+      {!!message && <RoamAnswer>{message}</RoamAnswer>}
     </View>
   );
 }

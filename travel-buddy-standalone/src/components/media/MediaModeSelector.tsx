@@ -2,13 +2,14 @@
  * MediaModeSelector — horizontal Watch · Grid · Gems mode picker.
  *
  * Rendering rules:
- *   - Watch and Gems overlay full-screen media: translucent/gradient backing,
- *     light text, announced to screen readers.
- *   - Grid uses a solid surface (color.paper) with dark text.
+ *   - It is the small sister of the tab bar: an ink pill with the chosen mode in orange.
+ *   - Watch and Gems overlay full-screen media: there the ink is slightly translucent,
+ *     over the shade that the tab draws behind its whole top.
+ *   - Grid uses a solid surface (color.paper): there the ink is solid.
  *
  * Accessibility:
  *   - Each item has accessibilityRole="tab" and accessibilityState selected.
- *   - Minimum 44pt touch targets enforced.
+ *   - Minimum 44pt touch targets enforced. With large text the room beside the names gives way, so that the pill stays clear of its neighbors.
  *   - Web: keyboard-focusable via focusable prop.
  */
 
@@ -18,11 +19,12 @@ import {
   Text,
   Pressable,
   StyleSheet,
-  Platform,
+  Platform, useWindowDimensions,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import type { MediaMode } from '../../stores/mediaStore.ts';
-import { color, space, type as t } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
+import { barPad, barPrint, MODE_PADDING, modeRoom } from './roamBars.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -42,7 +44,7 @@ interface MediaModeSelectorProps {
 
 // ── Backing surfaces ─────────────────────────────────────────────────────────
 // Watch and Gems overlay full-screen media → translucent pill.
-// Grid sits on a solid surface → opaque bar.
+// Grid sits on a solid surface → opaque pill.
 
 const IMMERSIVE_MODES: MediaMode[] = ['watch', 'gems', 'world']; // 'world' (census-media §34, F1): drawn under the World header, on ink
 
@@ -53,9 +55,9 @@ function isImmersive(mode: MediaMode): boolean {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function MediaModeSelector({ modes, selectedMode, onSelect }: MediaModeSelectorProps) {
-  const immersive = isImmersive(selectedMode);
+  const immersive = isImmersive(selectedMode), { width, fontScale } = useWindowDimensions(), names = modes.map(({ label }) => label), pad = barPad(names, modeRoom(width), fontScale), print = { fontSize: barPrint(names, modeRoom(width), fontScale) };
 
-  const container = (
+  return (
     <View
       style={[styles.row, immersive ? styles.rowImmersive : styles.rowSolid]}
       accessibilityRole="tablist"
@@ -67,24 +69,18 @@ export function MediaModeSelector({ modes, selectedMode, onSelect }: MediaModeSe
             key={key}
             testID={`mode-chip-${key}`}
             style={({ pressed }) => [
-              styles.item,
-              active && (immersive ? styles.itemActiveImmersive : styles.itemActiveSolid),
+              styles.item, { paddingHorizontal: pad, minWidth: pad < 16 ? 44 : 64 },
               pressed && styles.itemPressed,
             ]}
             onPress={() => onSelect(key)}
             accessibilityRole="tab"
             accessibilityLabel={label}
-            accessibilityState={{ selected: active }}
+            accessibilityState={{ selected: active }} {...webState({ selected: active }, 'tab')}
             // Web keyboard navigation
             {...(Platform.OS === 'web' ? { focusable: true } : {})}
           >
-            <Text
-              style={[
-                styles.label,
-                immersive ? styles.labelImmersive : styles.labelSolid,
-                active && (immersive ? styles.labelActiveImmersive : styles.labelActiveSolid),
-              ]}
-            >
+            {active ? <View style={styles.selected} /> : null}
+            <Text style={[styles.label, print, active && styles.labelActive]}>
               {label}
             </Text>
           </Pressable>
@@ -93,81 +89,49 @@ export function MediaModeSelector({ modes, selectedMode, onSelect }: MediaModeSe
     </View>
   );
 
-  // For immersive (Watch/Gems): wrap in a gradient scrim so the selector
-  // remains legible over dark video backgrounds.
-  if (immersive) {
-    return (
-      <LinearGradient
-        colors={['rgba(0,0,0,0.45)', 'transparent']}
-        style={styles.gradient}
-        pointerEvents="box-none"
-      >
-        {container}
-      </LinearGradient>
-    );
-  }
-
-  return container;
 }
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  gradient: {
-    // Sits at the very top of the screen, inside the safe area.
-    paddingBottom: space.xl,
-  },
   row: {
     flexDirection: 'row',
     alignSelf: 'center',
     borderRadius: 999,
     overflow: 'hidden',
-    marginHorizontal: space.xl,
+    marginHorizontal: 12,
   },
   rowImmersive: {
-    backgroundColor: 'rgba(0,0,0,0.66)', // census-media §31.12: the least alpha at which the inactive label clears 4.5:1 over a white frame; was 0.30
+    marginBottom: 8, // the World header goes on right below it
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: brand.inkLine,
+    backgroundColor: 'rgba(20,20,22,0.82)', // census-media §31.12: an ink backing at which the inactive label clears 4.5:1 over a white frame
   },
   rowSolid: {
-    backgroundColor: color.haze,
+    backgroundColor: brand.ink,
   },
   item: {
-    // Minimum 44pt touch target (height enforced via paddingVertical).
-    paddingHorizontal: space.lg,
-    paddingVertical: 12,
+    // At least 44pt tall. What lies below counts on this height: see roamBars. The room beside the name: barPad.
+    paddingVertical: MODE_PADDING,
     alignItems: 'center',
     justifyContent: 'center',
-    minWidth: 72,
+    flexShrink: 1,
     minHeight: 44,
   },
-  itemActiveImmersive: {
-    backgroundColor: color.onInk, // census-media §31.12: selected is an opaque onInk pill under ink text; the 0.20 light wash had no floor
-    borderRadius: 999,
-  },
-  itemActiveSolid: {
-    backgroundColor: color.ink, // census-media §31.12: selected is an ink pill (15.03:1 on haze); paperRaised on haze was 1.26:1
-    borderRadius: 999,
+  /** Inside the edge of the pill all round, as in the tab bar. The whole height still takes the touch. */
+  selected: {
+    position: 'absolute', top: 4, bottom: 4, left: 4, right: 4, borderRadius: 999,
+    backgroundColor: brand.orange,
   },
   itemPressed: {
     opacity: 0.75,
   },
   label: {
-    ...t.stamp,
-    letterSpacing: 0.3,
+    ...voice.button, fontSize: 15,
+    color: brand.onInk,
   },
-  labelImmersive: {
-    color: color.onInkMute,
-  },
-  labelSolid: {
-    color: '#696660', // census-media §31.12: `mute` x 0.98, the lightest same-hue grey at 4.5:1 on haze (`mute` is 4.41)
-  },
-  labelActiveImmersive: {
-    color: color.ink,
-    fontWeight: '700',
-  },
-  labelActiveSolid: {
-    color: color.onInk,
-    fontWeight: '700',
+  labelActive: {
+    color: brand.ink,
+    fontWeight: '800',
   },
 });

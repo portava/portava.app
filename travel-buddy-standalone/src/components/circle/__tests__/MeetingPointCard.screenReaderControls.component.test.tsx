@@ -104,12 +104,13 @@ describe('on the card', () => {
 
   it.each([['Update meeting point', POINT], ['Set meeting point', null]])('"%s" opens the sheet of that title', async (name, point) => {
     await show(point);
-    expect([editing(), screen.queryByText(name)]).toEqual([false, null]);
+    const titled = () => screen.queryAllByText(name).length, onThePage = titled(); // the button may say its name in words too
+    expect(editing()).toBe(false);
     expectSeparateAction(button(name));
     await press(name);
     await wait(MOVE_MS + 50);
     expect(editing()).toBe(true);
-    expect(screen.getByText(name)).toBeTruthy();
+    expect(titled()).toBe(onThePage + 1);
   });
 });
 

@@ -265,10 +265,10 @@ export function statusLabel(status: InstrumentationStatus): string {
 export function densityGateSummary(gate: DensityGate): string {
   if (gate.certifiable) return 'Density gate: certifiable';
   if (gate.met) {
-    return `Density gate: thresholds met but NOT certifiable — ${gate.uninstrumented.length + gate.upperBound.length} input(s) unmeasured or unproven`;
+    return `Density gate: thresholds met but NOT certifiable: ${gate.uninstrumented.length + gate.upperBound.length} input(s) unmeasured or unproven`;
   }
   const n = gate.failures.length;
-  return `Density gate: not met — ${n} threshold${n === 1 ? '' : 's'} outstanding`;
+  return `Density gate: not met, ${n} threshold${n === 1 ? '' : 's'} outstanding`;
 }
 
 /** How many of a section's figures are not measured at all. */

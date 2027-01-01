@@ -90,6 +90,13 @@ describe('reportLayoverCheckpoint — every answer the route gives', () => {
     jest.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('Network request failed'));
     expect((await reportLayoverCheckpoint('s-1', 'AIRPORT_REENTRY', 'op-2') as any).reason).toBe('unreachable');
   });
+
+  test('7b. an answer without a word of Rumazi is not said to be a report that was not saved', async () => {
+    for (const status of [200, 502, 504]) {
+      jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce({ ok: status < 300, status, json: async () => { throw new SyntaxError('<html>'); } } as unknown as Response);
+      expect(await reportLayoverCheckpoint('s-1', 'AIRPORT_REENTRY', 'op-2')).toMatchObject({ ok: false, reason: 'unreachable', message: expect.stringMatching(/do not know whether this was saved/) });
+    }
+  });
 });
 
 describe('checkpointCapability — read off the overview\'s `persisted`, unknown is hidden', () => {

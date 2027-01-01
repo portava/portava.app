@@ -71,9 +71,9 @@ const item = (id: string, over: Partial<TripPlanItem>): TripPlanItem => ({
   locationName: null, notes: null, sortOrder: 1, visibility: 'members', lat: null, lng: null, locationIsPrivate: false, lockType: 'flexible', warnings: [],
   createdAt: '2031-01-01T00:00:00Z', updatedAt: '2031-01-01T00:00:00Z', ...over,
 });
-const show = async (items: TripPlanItem[], dates: { start?: string; end?: string } = {}) => {
+const show = async (items: TripPlanItem[], dates: { start?: string; end?: string; zone?: string } = {}) => {
   mockItems = items;
-  await render(<TripPlanSection tripId="t1" currentUserId="me" isOwner safeReturn={safeReturn} tripStartDate={dates.start} tripEndDate={dates.end} />);
+  await render(<TripPlanSection tripId="t1" currentUserId="me" isOwner safeReturn={safeReturn} tripStartDate={dates.start} tripEndDate={dates.end} timezone={dates.zone} />);
   await act(async () => {});
 };
 const planEnds = async (i: TripPlanItem) => {
@@ -91,10 +91,10 @@ it('shows each kind of hour as it is meant, on the day it stands on', async () =
     item('Lost booking', { startsAt: '2031-05-10T08:05:00+00:00', timeKind: 'unsettled', timeZone: null }),
     item('Concert', { sourceType: 'event' as never, startsAt: '2031-05-10T18:30:00+00:00', timeKind: 'moment', effectiveDay: '2031-05-11' }),
   ]);
-  expect(screen.getByText('07:00 PM')).toBeTruthy();
-  expect(screen.getByText('08:00 PM')).toBeTruthy();
-  expect(screen.getByText('08:05 AM')).toBeTruthy();
-  expect(screen.getByText(`01:30 AM${phone === HANOI ? '' : ' · Ho Chi Minh time'}`)).toBeTruthy();
+  expect(screen.getByText('7:00 PM')).toBeTruthy();
+  expect(screen.getByText('8:00 PM')).toBeTruthy();
+  expect(screen.getByText('8:05 AM')).toBeTruthy();
+  expect(screen.getByText(`1:30 AM${phone === HANOI ? '' : ' · Ho Chi Minh time'}`)).toBeTruthy();
   expect(screen.queryByText(/12:00 AM/)).toBeNull();
   expect(screen.queryByText('Unscheduled')).toBeNull();
   await act(async () => { fireEvent.press(screen.getByText('May 11')); });
@@ -129,13 +129,29 @@ it.each<[string, Partial<TripPlanItem>, boolean]>([
 it('puts a copied meetup of an older server on its day', async () => {
   await show([item('Copied meetup', { sourceType: 'meetup', dayDate: null, timeKind: undefined, timeZone: undefined, effectiveDay: undefined })]);
   expect(screen.queryByText('Unscheduled')).toBeNull();
-  expect(screen.getByText('07:00 PM')).toBeTruthy();
+  expect(screen.getByText('7:00 PM')).toBeTruthy();
 });
 
 it('shows an empty day of the trip under its own date', async () => {
   await show([item('Dinner', {})], { start: '2031-05-10', end: '2031-05-11' });
   expect(screen.getAllByText(/^Day \d/).map((n) => String(n.props.children))).toEqual(expect.arrayContaining(['Day 1', 'Day 2']));
   expect(screen.queryByText('May 9')).toBeNull();
+});
+
+it('calls an empty day over by the calendar of the trip', async () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2031-05-11T10:30:00Z')); // 00:30 on the 11th in Honolulu, still 23:30 on the 10th in Pago Pago
+  const over = async (zone: string) => {
+    await show([item('Dinner', { dayDate: '2031-05-13', effectiveDay: '2031-05-13', startsAt: '2031-05-13T19:00:00+00:00', timeZone: null })], { start: '2031-05-10', end: '2031-05-13', zone });
+    const n = screen.queryAllByText('No plans on this day.').length;
+    await screen.unmount();
+    return n;
+  };
+  try {
+    expect(await over('Pacific/Honolulu')).toBe(1);
+    expect(await over('Pacific/Pago_Pago')).toBe(0);
+    now.mockReturnValue(Date.parse('2031-05-11T11:30:00Z')); // 00:30 on the 11th there as well
+    expect(await over('Pacific/Pago_Pago')).toBe(1);
+  } finally { now.mockRestore(); }
 });
 
 it.each<[string, Partial<TripPlanItem>, string | null]>([

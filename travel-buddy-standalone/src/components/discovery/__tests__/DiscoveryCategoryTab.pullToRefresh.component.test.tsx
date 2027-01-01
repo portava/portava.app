@@ -163,14 +163,14 @@ describe('DiscoveryCategoryTab — pull-to-refresh', () => {
     expect(request(2).signal.aborted).toBe(true);
   });
 
-  it('tells Discover when the list has left its top, and takes it back when the map comes', async () => {
+  it('tells Discover how far the list has gone, and takes it back when the map comes', async () => {
     const tell = jest.fn();
     const tab = (viewMode: 'list' | 'map') => <DiscoveryCategoryTab category="places" destination="Lisbon" viewMode={viewMode}
-      filters={{ radiusKm: 10, openNow: false, minRating: null }} onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} onAwayFromTop={tell} />;
+      filters={{ radiusKm: 10, openNow: false, minRating: null }} onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} onListScroll={tell} />;
     const view = await render(tab('list'));
     await fireEvent.scroll(await screen.findByTestId('main-scroll'), { nativeEvent: { contentOffset: { x: 0, y: 200 }, contentSize: { width: 300, height: 5000 }, layoutMeasurement: { width: 300, height: 600 } } });
-    expect(tell).toHaveBeenLastCalledWith(true);
+    expect(tell).toHaveBeenLastCalledWith(200);
     await view.rerender(tab('map'));
-    expect(tell).toHaveBeenLastCalledWith(false);
+    expect(tell).toHaveBeenLastCalledWith(0);
   });
 });

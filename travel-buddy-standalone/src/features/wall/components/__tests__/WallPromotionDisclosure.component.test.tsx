@@ -115,7 +115,7 @@ describe('§37 — the Live strip discloses a promotional claim', () => {
     const style = screen.getByTestId('wall-live-promotion-live-1').props.style;
     const flat = Array.isArray(style) ? Object.assign({}, ...style) : style;
     expect(flat.color).not.toBe(color.signal);
-    expect(flat.color).toBe(color.mute);
+    expect(flat.color).toBe(color.onInkMute); // the quiet colour of an ink card
   });
 });
 

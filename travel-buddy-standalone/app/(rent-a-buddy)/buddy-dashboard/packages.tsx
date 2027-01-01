@@ -1,23 +1,25 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  View, Text, FlatList, StyleSheet, Pressable, Alert,
-  TextInput, ScrollView, Switch,
-} from 'react-native'; import { Modal, DraftChoices, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
+import { View, FlatList, StyleSheet, Alert } from 'react-native';
+import { Modal, DraftChoices } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
-import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
-import { ArrowLeft, Plus, Edit2, Trash2, X, Save, Minus } from 'lucide-react-native';
-import {
-  TravelButton, TravelCard, TravelChip, TravelLoadingState,
-  TravelErrorState, TravelEmptyState,
-} from '../../../src/components/primitives';
-import { Stamp } from '../../../src/components/ui';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Package, Plus } from 'lucide-react-native';
+import { TravelErrorState } from '../../../src/components/primitives';
+import { EmptyState } from '../../../src/components/ui/EmptyState.tsx';
 import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
-import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
+import { brand } from '../../../src/theme/brand.ts';
+import { FieldHint, SettingsButton, SettingsSheetHeader, ToggleRow, fieldBox } from '../../../src/components/settings/SettingsUI.tsx';
+import { Choices, FootButton } from '../../../src/components/rentabuddy/BookingForm.tsx';
+import { PAD, column } from '../../../src/components/rentabuddy/BookingKit.tsx';
+import { BuddyPageHeader } from '../../../src/components/rentabuddy/BuddyPageHeader';
+import { OfferCard } from '../../../src/components/buddyWork/OfferCard.tsx';
+import { Ask, AskLabel, ListField, SheetFoot, Stepper } from '../../../src/components/buddyWork/WorkForm.tsx';
+import { Slab, WorkLoading } from '../../../src/components/buddyWork/WorkKit.tsx';
 import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import { countOf } from '../../../src/features/trips/shared/tripWords.ts';
 import { PriceInput } from '../../../src/components/rentabuddy/PriceInput.tsx';
 import * as rentABuddy from '../../../src/services/rentABuddy';
-import type { BuddyPackage, BuddyCategory } from '../../../src/services/rentABuddy';
+import type { BuddyPackage } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 import { dollarsText } from '../../../src/lib/currencyDigits.ts';
 
@@ -86,82 +88,49 @@ function EditSheet({
 
   return (
     <Modal dirty={busy ? false : undefined} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} visible><ClockRoom sheet /><DraftChoices now={[form]} />
-      <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <View style={[sh.header, { paddingTop: space.md }]}>
-          <Text style={sh.title}>Package details</Text>
-          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12}>
-            <X size={20} color={color.mute} />
-          </DraftDismiss>
-        </View>
-        <KeyboardSafeView
-          offset={insets.top}
-          contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + 120 }}
-        >
-          {/* Title */}
-          <FieldLabel label="Package title" />
-          <DraftInput style={[fi.input, { marginBottom: space.lg }]} value={form.title} onChangeText={(v) => update({ title: v })} accessibilityLabel="Package title" placeholder="e.g. Bangkok Night Market Tour" placeholderTextColor={color.mute} />
+      <View style={s.page}>
+        <SettingsSheetHeader title="Package details" onClose={onClose} />
+        <KeyboardSafeView offset={insets.top} contentContainerStyle={[column, s.sheet]}>
+          <Ask label="Package title" value={form.title} onChangeText={(v) => update({ title: v })} placeholder="e.g. Bangkok Night Market Tour" />
+          <Ask label="Description" optional value={form.description} onChangeText={(v) => update({ description: v })} placeholder="What's special about this package?" multiline style={s.tall} />
 
-          {/* Description */}
-          <FieldLabel label="Description" optional />
-          <DraftInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.description} onChangeText={(v) => update({ description: v })} accessibilityLabel="Description" placeholder="What's special about this package?" placeholderTextColor={color.mute} multiline />
-
-          {/* Category */}
-          <FieldLabel label="Category" />
-          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.lg }}>
-            <View style={{ flexDirection: 'row', gap: space.sm }}>
-              {CATEGORIES.map((c) => (
-                <TravelChip key={c.value} label={c.label} active={form.category === c.value} onPress={() => update({ category: c.value })} />
-              ))}
-            </View>
-          </ScrollView>
+          <View style={s.field}>
+            <AskLabel>Category</AskLabel>
+            <Choices options={CATEGORIES.map((c) => ({ key: c.value, label: c.label }))} chosen={form.category} onPick={(category) => update({ category })} />
+          </View>
           {approvedAs && form.category !== approvedAs ? (
-            <Text style={[pc.desc, { marginTop: -space.sm, marginBottom: space.lg }]}>Our team checks a changed service again. Until then travellers cannot see or book this package.</Text>
-          ) : approvedSmall && form.maxGroup > 4 ? <Text style={[pc.desc, { marginTop: -space.sm, marginBottom: space.lg }]}>Our team checks a package for more than 4 people first. Until then travellers cannot see or book it.</Text> : null}
+            <FieldHint>Our team checks a changed service again. Until then travelers cannot see or book this package.</FieldHint>
+          ) : approvedSmall && form.maxGroup > 4 ? <FieldHint>Our team checks a package for more than 4 people first. Until then travelers cannot see or book it.</FieldHint> : null}
 
-          {/* Duration + Price */}
-          <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.lg }}>
-            <View style={{ flex: 1 }}>
-              <FieldLabel label="Duration (hours)" />
-              <View style={num.row}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Half an hour less" style={num.btn} hitSlop={4} onPress={() => update({ durationH: Math.max(0.5, form.durationH - 0.5) })}>
-                  <Minus size={14} color={color.ink} />
-                </Pressable>
-                <Text style={num.val}>{form.durationH}h</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="Half an hour more" style={num.btn} hitSlop={4} onPress={() => update({ durationH: Math.min(24, form.durationH + 0.5) })}>
-                  <Plus size={14} color={color.ink} />
-                </Pressable>
-              </View>
+          <View style={s.field}>
+            <AskLabel>Price (USD)</AskLabel>
+            <PriceInput
+              style={[fieldBox, s.price]}
+              usd={form.priceUsd}
+              onChange={(priceUsd) => update({ priceUsd })}
+              placeholder="e.g. 60" accessibilityLabel="Price (USD)"
+              placeholderTextColor={brand.secondary}
+            />
+          </View>
+
+          <View style={s.pair}>
+            <View style={[s.field, s.half]}>
+              <AskLabel>Duration (hours)</AskLabel>
+              <Stepper value={`${form.durationH}h`} less="Half an hour less" more="Half an hour more"
+                onLess={() => update({ durationH: Math.max(0.5, form.durationH - 0.5) })} onMore={() => update({ durationH: Math.min(24, form.durationH + 0.5) })} />
             </View>
-            <View style={{ flex: 1 }}>
-              <FieldLabel label="Price (USD)" />
-              <PriceInput
-                style={fi.input}
-                usd={form.priceUsd}
-                onChange={(priceUsd) => update({ priceUsd })}
-                placeholder="e.g. 60" accessibilityLabel="Price (USD)"
-                placeholderTextColor={color.mute}
-              />
+            <View style={[s.field, s.half]}>
+              <AskLabel>Max group size</AskLabel>
+              <Stepper value={String(form.maxGroup)} less="One person less" more="One person more"
+                onLess={() => update({ maxGroup: Math.max(1, form.maxGroup - 1) })} onMore={() => update({ maxGroup: Math.min(20, form.maxGroup + 1) })} />
             </View>
           </View>
 
-          {/* Max group */}
-          <FieldLabel label="Max group size" />
-          <View style={[num.row, { marginBottom: space.lg, alignSelf: 'flex-start' }]}>
-            <Pressable accessibilityRole="button" accessibilityLabel="One person less" style={num.btn} hitSlop={4} onPress={() => update({ maxGroup: Math.max(1, form.maxGroup - 1) })}>
-              <Minus size={14} color={color.ink} />
-            </Pressable>
-            <Text style={num.val}>{form.maxGroup}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="One person more" style={num.btn} hitSlop={4} onPress={() => update({ maxGroup: Math.min(20, form.maxGroup + 1) })}>
-              <Plus size={14} color={color.ink} />
-            </Pressable>
-          </View>
-
-          {/* Stops */}
-          <FieldLabel label="Included stops" optional />
-          {form.stops.map((stop, i) => (
-            <View key={i} style={stop_.row}>
-              <DraftInput
-                style={[fi.input, { flex: 1 }]}
+          <View style={s.field}>
+            <AskLabel optional>Included stops</AskLabel>
+            {form.stops.map((stop, i) => (
+              <ListField
+                key={i}
                 value={stop}
                 onChangeText={(v) => {
                   const next = [...form.stops];
@@ -169,43 +138,22 @@ function EditSheet({
                   update({ stops: next });
                 }}
                 placeholder={`Stop ${i + 1}`} accessibilityLabel={`Stop ${i + 1}`}
-                placeholderTextColor={color.mute}
+                remove={form.stops.length > 1 ? `Remove ${stop || `stop ${i + 1}`}` : null}
+                onRemove={() => update({ stops: form.stops.filter((_, j) => j !== i) })}
               />
-              {form.stops.length > 1 && (
-                <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${stop || `stop ${i + 1}`}`} onPress={() => update({ stops: form.stops.filter((_, j) => j !== i) })} style={{ padding: 5 }} hitSlop={{ top: 10, bottom: 10, left: 8, right: 12 }}>
-                  <X size={14} color={color.mute} />
-                </Pressable>
-              )}
-            </View>
-          ))}
-          <Pressable accessibilityRole="button" style={addBtn.row} onPress={() => update({ stops: [...form.stops, ''] })}>
-            <Plus size={13} color={color.signal} />
-            <Text style={addBtn.text}>Add stop</Text>
-          </Pressable>
-
-          {/* Meetup rules */}
-          <FieldLabel label="Meetup rules" optional />
-          <DraftInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.meetupRules} onChangeText={(v) => update({ meetupRules: v })} accessibilityLabel="Meetup rules" placeholder="e.g. Meet at BTS Asok exit 3. I'll hold a sign." placeholderTextColor={color.mute} multiline />
-
-          {/* Active */}
-          <View style={sh.toggleRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={sh.toggleLabel}>Active</Text>
-              <Text style={sh.toggleSub}>Travellers can see and book this package</Text>
-            </View>
-            <Switch accessibilityLabel="Active" value={form.isActive} onValueChange={(v) => update({ isActive: v })} trackColor={{ false: color.haze, true: color.success }} thumbColor={color.onInk} />
+            ))}
+            <SettingsButton icon={Plus} label="Add stop" onPress={() => update({ stops: [...form.stops, ''] })} />
           </View>
-        </KeyboardSafeView>
 
-        <View style={[sh.footer, { paddingBottom: insets.bottom + space.md }]}>
-          <TravelButton
-            label={busy ?? 'Save package'}
-            onPress={busy ? undefined : () => onSave(form)}
-            variant={canSave() && !busy ? 'primary' : 'ghost'}
-            full
-            icon={<Save size={14} color={canSave() ? color.onInk : color.mute} />}
-          />
-        </View>
+          <Ask label="Meetup rules" optional value={form.meetupRules} onChangeText={(v) => update({ meetupRules: v })} placeholder="e.g. Meet at BTS Asok exit 3. I'll hold a sign." multiline style={s.tall} />
+
+          <Slab style={s.switch}>
+            <ToggleRow title="Active" subtitle="Travelers can see and book this package" value={form.isActive} onValueChange={(v) => update({ isActive: v })} />
+          </Slab>
+        </KeyboardSafeView>
+        <SheetFoot hint={canSave() || busy ? null : 'A title and a price are needed to save.'}>
+          <FootButton label={busy ?? 'Save package'} ready={canSave() && !busy} busy={!!busy} onPress={() => onSave(form)} />
+        </SheetFoot>
       </View>
     </Modal>
   );
@@ -222,38 +170,18 @@ function PackageCard({
 }) {
   const shown = pkg.isActive && pkg.adminReviewStatus !== 'pending' && pkg.adminReviewStatus !== 'disabled';
   return (
-    <TravelCard style={{ padding: space.lg }}>
-      <View style={pc.row}>
-        <View style={{ flex: 1 }}>
-          <Text style={pc.title}>{pkg.title}</Text>
-          <Text style={pc.meta}>{buddyServiceName(pkg.category)} · {pkg.durationH}h · up to {countOf(pkg.maxGroup, 'person', 'people')}</Text>
-        </View>
-        <Text style={pc.price}>{dollarsText(pkg.priceUsd)}</Text>
-      </View>
-      {pkg.description ? <Text style={pc.desc} numberOfLines={2}>{pkg.description}</Text> : null}
-      {pkg.adminReviewStatus === 'pending' ? <Text style={pc.desc}>Our team checks it first. Until then travellers cannot see or book it.</Text> : null}
-      {pkg.adminReviewStatus === 'disabled' ? <Text style={pc.desc}>Our team took this package down. Travellers cannot see or book it.</Text> : null}
-      <View style={pc.footer}>
-        <View style={[pc.status, { backgroundColor: shown ? '#E6F4ED' : color.haze }]}>
-          <Text style={[pc.statusText, { color: shown ? color.success : color.mute }]}>
-            {pkg.adminReviewStatus === 'pending' ? 'UNDER REVIEW' : pkg.adminReviewStatus === 'disabled' ? 'TAKEN DOWN' : pkg.isActive ? 'ACTIVE' : 'INACTIVE'}
-          </Text>
-        </View>
-        <View style={{ flexDirection: 'row', gap: space.md }}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${pkg.title}`} style={pc.actionBtn} onPress={onEdit} hitSlop={{ top: 10, bottom: 11, left: 15, right: 6 }}>
-            <Edit2 size={15} color={color.deep} />
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${pkg.title}`} style={pc.actionBtn} onPress={onDelete} hitSlop={{ top: 10, bottom: 11, left: 6, right: 15 }}>
-            <Trash2 size={15} color={color.signal} />
-          </Pressable>
-        </View>
-      </View>
-    </TravelCard>
+    <OfferCard service={pkg.category} title={pkg.title} price={dollarsText(pkg.priceUsd)} live={shown}
+      facts={`${buddyServiceName(pkg.category)} · ${pkg.durationH}h · up to ${countOf(pkg.maxGroup, 'person', 'people')}`}
+      status={pkg.adminReviewStatus === 'pending' ? 'Under review' : pkg.adminReviewStatus === 'disabled' ? 'Taken down' : pkg.isActive ? 'Active' : 'Inactive'}
+      onEdit={onEdit} onDelete={onDelete}>
+      {pkg.description || null}
+      {pkg.adminReviewStatus === 'pending' ? 'Our team checks it first. Until then travelers cannot see or book it.' : null}
+      {pkg.adminReviewStatus === 'disabled' ? 'Our team took this package down. Travelers cannot see or book it.' : null}
+    </OfferCard>
   );
 }
 
 export default function BuddyPackages() {
-  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [packages, setPackages] = useState<BuddyPackage[]>([]);
@@ -290,7 +218,7 @@ export default function BuddyPackages() {
     try {
       if (editing.pkg) {
         const res = await rentABuddy.updatePackage(editing.pkg.id, payload);
-        if (!res.ok) { Alert.alert(...changeNotice(res, 'Error', undefined, REPEAT_IS_SAFE)); return; }
+        if (!res.ok) { Alert.alert(...changeNotice(res, 'There was a problem', undefined, REPEAT_IS_SAFE)); return; }
         const review = res.data.adminReviewStatus ? { adminReviewStatus: res.data.adminReviewStatus } : {};
         setPackages((prev) => prev.map((p) => p.id === editing.pkg!.id ? { ...p, ...payload, ...review } : p));
       } else {
@@ -327,28 +255,21 @@ export default function BuddyPackages() {
         onPress: async () => {
           const res = await rentABuddy.deletePackage(id);
           if (res.ok) setPackages((prev) => prev.filter((p) => p.id !== id));
-          else { Alert.alert(...changeNotice(res, 'Error')); if (noReply(res)) void load(); }
+          else { Alert.alert(...changeNotice(res, 'There was a problem')); if (noReply(res)) void load(); }
         },
       },
     ]);
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} hitSlop={12}>
-          <ArrowLeft size={20} color={color.onInk} />
-        </Pressable>
-        <Text style={s.headerTitle}>Packages</Text>
-        {!loading && !error && <Pressable accessibilityRole="button" accessibilityLabel="Add a package" style={s.addBtn} hitSlop={4} onPress={() => setEditing({ pkg: null, form: emptyForm() })}>
-          <Plus size={18} color={color.onInk} />
-        </Pressable>}
-      </View>
+    <View style={s.page}>
+      <BuddyPageHeader inColumn title="Packages" onBack={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard')} />
 
-      {loading ? <TravelLoadingState label="Loading packages…" />
-        : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title="Couldn't load packages" sub={error} onRetry={load} /></View>
-        :
+      {loading ? <WorkLoading label="Loading packages…" tall={330} rows={1} />
+        : error ? <View style={[column, { paddingTop: 16 }]}><TravelErrorState title="Couldn't load packages" sub={error} onRetry={load} /></View>
+        : <>
       <FlatList
+        style={{ flex: 1 }}
         data={packages}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
@@ -371,17 +292,11 @@ export default function BuddyPackages() {
             onDelete={() => handleDelete(item.id)}
           />
         )}
-        contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + 48, gap: space.md }}
+        contentContainerStyle={[column, s.list]}
         showsVerticalScrollIndicator={false}
-        ListEmptyComponent={
-          <TravelEmptyState
-            title="No packages yet"
-            sub="Create your first package to let travellers book a fixed experience."
-            action="Add package"
-            onAction={() => setEditing({ pkg: null, form: emptyForm() })}
-          />
-        }
-      />}
+        ListEmptyComponent={<EmptyState icon={Package} title="No packages yet" description="Create your first package to let travelers book a fixed experience." />}
+      />
+      <SheetFoot><SettingsButton tone="main" icon={Plus} label="Add a package" onPress={() => setEditing({ pkg: null, form: emptyForm() })} /></SheetFoot></>}
 
       {editing && (
         <EditSheet pkg={editing.form} approvedAs={editing.pkg?.adminReviewStatus === 'approved' ? editing.pkg.category : null} approvedSmall={editing.pkg?.adminReviewStatus === 'approved' && editing.pkg.maxGroup <= 4}
@@ -392,77 +307,13 @@ export default function BuddyPackages() {
 }
 
 const s = StyleSheet.create({
-  header: {
-    backgroundColor: color.ink, flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.lg, paddingBottom: space.lg,
-  },
-  headerTitle: { ...t.heading, color: color.onInk, flex: 1 },
-  addBtn: {
-    width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2,
-    backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center',
-  },
+  page: { flex: 1, backgroundColor: brand.paper },
+  list: { flexGrow: 1, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 28, gap: 14 },
+  sheet: { paddingHorizontal: PAD, paddingBottom: 32, gap: 26 },
+  field: { gap: 9 },
+  tall: { minHeight: 112, textAlignVertical: 'top' },
+  price: { minHeight: 72, fontSize: 30, fontWeight: '900', letterSpacing: -1 },
+  pair: { flexDirection: 'row', flexWrap: 'wrap', gap: 22 },
+  half: { flexGrow: 1, flexBasis: 190 },
+  switch: { paddingVertical: 8, paddingHorizontal: 4 },
 });
-
-const pc = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, marginBottom: space.xs },
-  title: { ...t.bodyStrong, color: color.ink },
-  meta: { ...t.small, color: color.mute, marginTop: 2 },
-  price: { ...t.heading, color: color.success },
-  desc: { ...t.small, color: color.mute, lineHeight: 17, marginBottom: space.sm },
-  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.sm },
-  status: { paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill },
-  statusText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', letterSpacing: 0.5 },
-  actionBtn: { padding: 4 },
-});
-
-const sh = StyleSheet.create({
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: space.lg, paddingBottom: space.lg,
-    borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  title: { ...t.heading, color: color.ink },
-  footer: {
-    paddingHorizontal: space.lg, paddingTop: space.md,
-    borderTopWidth: 1, borderTopColor: color.haze, backgroundColor: color.paper,
-  },
-  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
-  toggleLabel: { ...t.bodyStrong, color: color.ink },
-  toggleSub: { ...t.small, color: color.mute, marginTop: 2 },
-});
-
-const fi = StyleSheet.create({
-  input: {
-    borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.md,
-    paddingHorizontal: space.md, paddingVertical: space.md,
-    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
-  },
-  multi: { height: 90, textAlignVertical: 'top' },
-});
-
-const num = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  btn: {
-    width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, borderWidth: 1.5, borderColor: color.haze,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: color.paperRaised,
-  },
-  val: { ...t.heading, color: color.ink, minWidth: 48, textAlign: 'center', fontSize: 18 },
-});
-
-const stop_ = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
-});
-
-const addBtn = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.lg },
-  text: { ...t.small, color: color.signal, fontWeight: '700' },
-});
-
-function FieldLabel({ label, optional }: { label: string; optional?: boolean }) {
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.xs }}>
-      <Text style={{ ...t.bodyStrong, color: color.ink, fontSize: 13 }}>{label}</Text>
-      {optional && <Text style={{ ...t.small, color: color.mute }}>(optional)</Text>}
-    </View>
-  );
-}

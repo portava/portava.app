@@ -68,8 +68,8 @@ export interface UseMessageMediaPickerReturn {
 
 /** User-facing messages for upload-specific error kinds in message threads. */
 const MESSAGE_UPLOAD_ERROR_MESSAGES: Record<string, string> = {
-  rate_limited: 'Too many uploads — please wait a moment and try again.',
-  invalid_payload: "This file couldn't be read — try a different photo.",
+  rate_limited: 'Too many uploads. Please wait a moment and try again.',
+  invalid_payload: "This file couldn't be read. Try a different photo.",
 };
 
 export function useMessageMediaPicker(): UseMessageMediaPickerReturn {

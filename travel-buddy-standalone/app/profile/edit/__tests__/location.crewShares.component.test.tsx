@@ -69,7 +69,7 @@ it('the pause goes off: the share is named with its end, and Stop ends it there'
   await open();
   expect(screen.queryByText(AGAIN)).toBeNull();
   await setPause(false);
-  const end = inAnHour(), hour = end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const end = inAnHour(), hour = end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   expect(screen.getByText(AGAIN).props.children).toContain('The people you chose on your trip “Cebu” can see');
   expect(screen.getByText(AGAIN).props.children).toContain(hour);
   await act(async () => { fireEvent.press(screen.getByText('Stop sharing')); });

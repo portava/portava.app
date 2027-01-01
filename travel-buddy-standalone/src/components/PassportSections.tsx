@@ -239,7 +239,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill,
   },
-  trustChipText: { ...t.stamp, fontFamily: 'Courier', color: color.success },
+  trustChipText: { ...t.stamp, fontVariant: ['tabular-nums'], color: color.success },
 
   compactWrap: {
     flexDirection: 'row', alignItems: 'center',
@@ -250,7 +250,7 @@ const styles = StyleSheet.create({
   compactCell: { flex: 1, alignItems: 'center' },
   compactDivider: { width: 1, height: 24, backgroundColor: color.haze },
   compactN: { ...t.heading, color: color.ink },
-  compactL: { ...t.small, color: color.mute, fontFamily: 'Courier', fontSize: 11 },
+  compactL: { ...t.small, color: color.mute, fontVariant: ['tabular-nums'], fontSize: 11 },
 
   trustRow: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
@@ -288,7 +288,7 @@ const styles = StyleSheet.create({
   },
   statCell: { width: '33.33%', alignItems: 'center', paddingVertical: space.sm },
   statN: { ...t.title, color: color.ink },
-  statL: { ...t.small, color: color.mute, fontFamily: 'Courier' },
+  statL: { ...t.small, color: color.mute, fontVariant: ['tabular-nums'] },
 
   trust: {
     backgroundColor: color.paperRaised, borderRadius: radius.lg,

@@ -6,6 +6,10 @@ import EarningsScreen from '../earnings';
 import {captureMessagingOwnerRequest} from '../../../src/services/messagingOwnerRequest';
 import {fetchOwnedApi} from '../../../src/services/ownedApiRequest';
 import {noteDiscoveryViewer} from '../../../src/services/discoveryViewerScope';
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'),
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
 jest.mock('../../../src/services/messagingOwnerRequest',()=>({...jest.requireActual('../../../src/services/messagingOwnerRequest'),captureMessagingOwnerRequest:jest.fn()}));
 jest.mock('../../../src/services/ownedApiRequest',()=>({...jest.requireActual('../../../src/services/ownedApiRequest'),fetchOwnedApi:jest.fn()}));
 const api=jest.mocked(fetchOwnedApi);
