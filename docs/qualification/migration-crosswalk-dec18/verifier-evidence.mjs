@@ -110,6 +110,7 @@ export const followupControls = new Map([
   ['4465', ['stamp service permissions differ | public.passport_stamp_styles (4465)',
     'GRANT DELETE ON public.passport_stamp_styles TO service_role',
     'REVOKE DELETE ON public.passport_stamp_styles FROM service_role']],
+  ['4466', fnGone('store_discovery_osm_tiles(jsonb)')],
   ['4467', indexGone('buddy_booking_change_requests_one_open')],
   ['4468', constraintGone('rent_buddy_bookings', 'rab_local_booking_no_overlap')],
   ['4469', triggerGone('blocks', 'friend_pair_blocked')],
@@ -146,6 +147,7 @@ export const followupControls = new Map([
   ['4499', fnGone('telegraph_keep_group_host(uuid)')],
   ['4500', triggerGone('trip_plan_items', 'trip_plan_items_shared_source_once')],
   ['4501', triggerGone('user_location_state', 'note_location_off')],
+  ['4505', fnGone('guard_safe_return_cancellation()')],
 ]);
 
 /** What the check missed, for the results of the controls above, by the number of the file. */

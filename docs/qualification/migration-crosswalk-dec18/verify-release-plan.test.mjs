@@ -7,7 +7,7 @@ import { evidenceFile } from './evidence-rows.mjs';
 import { through4496, approvedPlan, before4485, with4485, qualificationPlan, reconciledPlan, recordedPlan, through4484, verifyReleasePlan,
   localCandidate, serverBehavior, verifyServerRequirements } from './verify-release-plan.mjs';
 
-test('both supported plans run without optional SQL and require compatible API receipts', () => {
+test('the supported plans run without optional SQL and require compatible API receipts', () => {
   assert.deepEqual(Object.keys(serverBehavior).sort(), ['companion', 'legacy', 'original']);
   assert.deepEqual(serverBehavior.legacy, { plans: [], decisionBody: null, changeNote: 200, extraSql: [] });
   assert.deepEqual(serverBehavior.companion.extraSql, ['buddy-decision-notices/forward.sql']);
@@ -15,7 +15,7 @@ test('both supported plans run without optional SQL and require compatible API r
   assert.equal(serverBehavior.companion.changeNote, 200);
   assert.equal(serverBehavior.original.decisionBody, '5489548ec7d41522c84aa07d578a4321');
   assert.equal(serverBehavior.companion.decisionBody, '1162a71dde8e05d0392ba27d0f5fb910');
-  for (const [plan, count] of [[through4496, 151], [approvedPlan, 160]]) {
+  for (const [plan, count] of [[through4496, 151], [approvedPlan, 160], [localCandidate, 162]]) {
     verifyServerRequirements(plan);
     assert.match(plan, /,4491_rab_confirmed_tax\.sql,/);
     for (const file of ['4086_sync_discovery_osm_bookmark.sql', '4200_unknown.sql', '4435_trail_pair_recovery.sql', '4436_booking_checkout_recovery.sql',
@@ -26,16 +26,18 @@ test('both supported plans run without optional SQL and require compatible API r
         error.message.includes('synthetic_operation()') && error.message.includes('restore a compatible API'));
     }
   }
-  const [, file, digest] = localCandidate.trimEnd().split('\n').at(-1).split(',');
-  const added = [[file, digest, ['proposed_operation()']]];
-  verifyServerRequirements(localCandidate, added);
-  assert.throws(() => verifyServerRequirements(through4496, added), /151 files.*4501_location_off_time\.sql.*outside the ordered plan/);
+  // The last file of a longer list is no receipt of a shorter one.
+  const last = plan => { const [, file, digest] = plan.trimEnd().split('\n').at(-1).split(','); return [[file, digest, ['proposed_operation()']]]; };
+  verifyServerRequirements(approvedPlan, last(approvedPlan));
+  verifyServerRequirements(localCandidate, last(localCandidate));
+  assert.throws(() => verifyServerRequirements(through4496, last(approvedPlan)), /151 files.*4501_location_off_time\.sql.*outside the ordered plan/);
+  assert.throws(() => verifyServerRequirements(approvedPlan, last(localCandidate)), /160 files.*4505_safe_return_cancel_deadline\.sql.*outside the ordered plan/);
   assert.throws(() => verifyServerRequirements(before4485), /Unknown database version/);
 });
 
 function fixture(server = '17.0', plan = approvedPlan) {
   const pending = plan.trim().split('\n').slice(1).map(line => line.split(',')[1]);
-  const name = plan === localCandidate ? 'rollback-local-160.csv' : plan === recordedPlan ? 'rollback-through-4406.csv' :
+  const name = plan === approvedPlan ? 'rollback-local-160.csv' : plan === localCandidate ? 'rollback-local-162.csv' : plan === recordedPlan ? 'rollback-through-4406.csv' :
     plan === through4484 ? 'rollback-through-4484.csv' :
     plan === before4485 ? 'rollback-approved-143.csv' :
     plan === with4485 ? 'rollback-approved-144.csv' :
@@ -178,12 +180,17 @@ test('approval rejects an expanded rehearsal and a changed 4485 receipt', () => 
   }
 });
 
-test('approval accepts the qualified list but rejects the preceding run and renamed Discovery files', () => {
-  assert.equal(approvedPlan, qualificationPlan);
+test('approval accepts its own list but rejects the preceding run, renamed Discovery files and the later local run', () => {
+  assert.notEqual(approvedPlan, qualificationPlan);
   for (const version of ['16.0', '17.0']) {
-    const [run, rollback] = fixture(version, qualificationPlan);
+    const [run, rollback] = fixture(version);
     verifyReleasePlan(run, rollback);
     assert.throws(() => verifyReleasePlan(...fixture(version, with4485)), { actual: 144, expected: 160 });
+    // Rehearsed is not approved. The two files that came later stop here until their own decision.
+    const later = fixture(version, qualificationPlan);
+    assert.throws(() => verifyReleasePlan(...later), { actual: 162, expected: 160 });
+    assert.throws(() => verifyReleasePlan(...later), /outside the list \[4466_discovery_osm_catalog\.sql,4505_safe_return_cancel_deadline\.sql\]/);
+    assert.throws(() => verifyReleasePlan(...later, qualificationPlan), /Approved file list SHA-256/);
     const stage = run.stages[0];
     stage.pending[151] = stage.pending[151].replace('4493_', '4467_');
     assert.throws(() => verifyReleasePlan(run, rollback), /Release order at position 152/);
