@@ -141,6 +141,28 @@ describe('postcard captures survive completion and recovery', {skip:PRESSED_SKIP
     } finally {await db.exec('DROP TRIGGER test_reservation_no_receipt ON post_media; DROP FUNCTION test_reservation_no_receipt()');}
   });
 
+  it('one saved upload keeps one slot: reserved at the same moment, again after a lost answer, and again after the clean-up took it',async()=>{
+    const post=randomUUID(),job=randomUUID();
+    await db.exec(`INSERT INTO posts(id,author_id,content,visibility,status,post_status,postcard_draft_state,postcard_requested_visibility) VALUES('${post}','${owner.id}','one slot','private','active','draft','draft','public')`);
+    const reserve=async(operationId:string)=>{
+      const r=await fetch(`${base}/postcards/${post}/media/upload-url`,{method:'POST',headers:{authorization:`Bearer ${owner.token}`,'content-type':'application/json'},body:JSON.stringify({operationId,mimeType:'image/jpeg',fileSizeBytes:1024})});
+      return {status:r.status,body:await r.json() as {mediaId:string;path:string}};
+    };
+    const slots=()=>db.query(`SELECT id,updated_at::text AS at FROM post_media WHERE post_id='${post}' ORDER BY id`);
+    const first=await Promise.all([reserve(job),reserve(job),reserve(job)]);
+    assert.deepEqual(first.map(r=>r.status),[200,200,200],JSON.stringify(first));
+    assert.equal(new Set(first.map(r=>r.body.mediaId)).size,1);
+    const before=await slots();assert.deepEqual(before.map(r=>r.id),[first[0].body.mediaId]);
+    const again=await reserve(job);assert.equal(again.body.path,first[0].body.path);
+    const renewed=await slots();assert.equal(renewed.length,1);assert.ok(String(renewed[0].at)>String(before[0].at),'the clean-up counts from the last answer');
+    const other=await reserve(randomUUID());assert.equal(other.status,200);assert.notEqual(other.body.mediaId,first[0].body.mediaId);
+    assert.equal((await sweepAbandonedPendingUploads(db.client,{nowMs:Date.now()+PENDING_UPLOAD_ORPHAN_CUTOFF_MS+1000})).ok,true);
+    assert.deepEqual(await slots(),[]);
+    assert.equal((await reserve(job)).body.path,first[0].body.path);assert.equal((await slots()).length,1);
+    const removed=await fetch(`${base}/postcards/${post}/media/${first[0].body.mediaId}`,{method:'DELETE',headers:{authorization:`Bearer ${owner.token}`}});assert.equal(removed.status,200);
+    const issued=signedPaths.length;assert.equal((await reserve(job)).status,409,'a removed picture is not uploaded after all');assert.equal(signedPaths.length,issued);
+  });
+
   it('persists normalized capture time with measured metadata and preserves a completed retry without more bytes or versions',async()=>{
     for(let n=0;n<3;n++){
       const s=await source(),time=new Date(at.getTime()+n*10*60000).toISOString();const done=await complete(s,time);assert.equal(done.status,200,JSON.stringify(done));

@@ -121,3 +121,33 @@ it('Android without the native service falls back to the foreground, also when i
   assert.deepEqual(phone.services, ['PortavaBackgroundUpload']);
   assert.deepEqual(sent, [{ method: 'PUT', url: signedUrl, body: 'whole file', type: 'image/jpeg' }]);
 });
+
+/** Background uploads are off by now. What the upload service kept about a job from before is asked once; it gets nothing to do. */
+async function storedCancel(begunInBackground: boolean | undefined, native: Record<string, unknown> | null) {
+  const asked: string[] = [];
+  const never = (name: string) => async () => { throw new Error(`${name} is not for an upload in the foreground`); };
+  phone.native = native && { bindAsync: never('bind'), uploadAsync: never('upload'), addListener: () => { throw new Error('no listener'); },
+    wasCancelledAsync: async (key: string) => { asked.push(key); return true; }, ...native };
+  const deps = await device.deviceQueueRuntime().deps(ownerId, 'job', begunInBackground);
+  try { return { cancelled: deps.isCancelled?.(), asked }; } finally { deps.dispose?.(); }
+}
+
+it('a Cancel in the Android notification counts, also when background uploads are off by now', async () => {
+  phone.os = 'android';
+  assert.deepEqual(await storedCancel(true, {}), { cancelled: true, asked: ['upload_job'] });
+  assert.deepEqual(await storedCancel(true, { wasCancelledAsync: async () => false }), { cancelled: false, asked: [] });
+});
+
+it('the service is not asked about an upload that began in the foreground, nor on iOS', async () => {
+  phone.os = 'android';
+  assert.deepEqual(await storedCancel(undefined, {}), { cancelled: false, asked: [] });
+  phone.os = 'ios';
+  assert.deepEqual(await storedCancel(true, {}), { cancelled: false, asked: [] });
+  assert.deepEqual(phone.services, []);
+});
+
+it('without an answer from the service the upload goes on', async () => {
+  phone.os = 'android';
+  assert.equal((await storedCancel(true, null)).cancelled, false);
+  assert.equal((await storedCancel(true, { wasCancelledAsync: async () => { throw new Error('no context'); } })).cancelled, false);
+});

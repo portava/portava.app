@@ -163,7 +163,7 @@ export default function BuddyAvailabilityScreen() {
         ]);
       } else {
         const failed = [gridRes, settingsRes].filter((r) => !r.ok), held = gridRes.ok && !settingsRes.ok ? notAvailableNow(settingsRes.error) : null; if (held) { if (!settingsRes.ok && settingsRes.error === 'payout_setup_required') setAvailableNow(false); Alert.alert(...held); return; }
-        Alert.alert(...changeNotice(failed.find((r) => !noReply(r)) ?? failed[0], 'Error', 'Could not save availability.', REPEAT_IS_SAFE));
+        Alert.alert(...changeNotice(failed.find((r) => !noReply(r)) ?? failed[0], 'There was a problem', 'Could not save availability.', REPEAT_IS_SAFE));
       }
     } finally {
       saveLockRef.current = false;

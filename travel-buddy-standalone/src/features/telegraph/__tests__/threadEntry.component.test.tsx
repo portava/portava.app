@@ -4,13 +4,13 @@ import * as group from '../../../hooks/useGroupChat.ts';
 
 import React from 'react';
 import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
-import { render, fireEvent, act } from '@testing-library/react-native';
+import { render, renderHook, fireEvent, act } from '@testing-library/react-native';
 import { Alert, FlatList } from 'react-native';
 import { router } from 'expo-router';
 import { rsvpMeetup } from '../../../services/meetups.ts';
 import TelegraphThread from '../../../../app/messages/[id].tsx';
 import { fetchConversationProjection } from '../conversation/conversationProjection.ts';
-import { fetchConversationHeader } from '../sharedContext/api.ts';
+import { fetchConversationHeader } from '../sharedContext/api.ts'; import { useConversationHeader } from '../header/useConversationHeader.ts';
 import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
 
@@ -189,6 +189,17 @@ it.each(['different thread', 'viewer as peer', 'several peers', 'unreadable', 'u
     expect(read).toHaveBeenCalledTimes(2);
     expect(screen.getByLabelText('Start voice call')).toBeTruthy();
   });
+
+it('a place beside the name goes at its end, without a new read', async () => {
+  const value = header();
+  Object.assign(value.data.participants[0]!, { safePresence: { label: null, venue: 'Pier 2', checkedIn: true, stale: false, expiresAt: new Date(Date.now() + 5_000).toISOString() } });
+  read.mockResolvedValue(value);
+  const { result } = await renderHook(() => useConversationHeader('thread'));
+  expect(result.current.other?.safePresence?.venue).toBe('Pier 2');
+  await act(async () => { jest.advanceTimersByTime(5_000); });
+  expect([result.current.other, result.current.response!.participants[0]].map((p) => p!.safePresence)).toEqual([null, null]);
+  expect(read).toHaveBeenCalledTimes(1);
+});
 
 it('does not disclose a name or take a call from a blocked participant', async () => {
   mockBlocked.add('other');

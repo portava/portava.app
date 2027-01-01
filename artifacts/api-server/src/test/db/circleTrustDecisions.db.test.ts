@@ -254,6 +254,40 @@ function cases(migrated: boolean) {
     assert.equal(c.row().expires_at, end);
   });
 
+  it("a status on a trip without a last day ends after a day, also one from before that rule", async () => {
+    const c = await circle(), day = () => scalar(`SELECT expires_at BETWEEN now()+interval '23 hours 59 minutes' AND now()+interval '24 hours' FROM circle_presence WHERE user_id='${c.a}'`);
+    exec(`UPDATE trips SET end_date=NULL WHERE id='${c.t}'`);
+    for (const send of [() => c.checkIn("Hotel"), () => c.present("active")]) { assert.ok((await send()).status < 300); assert.equal(day(), "t"); }
+    assert.equal((await c.seen()).length, 1);
+    exec(`UPDATE circle_presence SET expires_at=NULL,last_seen_at=now()-interval '1 day' WHERE user_id='${c.a}'`);
+    assert.deepEqual([await c.seen(), (await c.own()).presenceAbsent, await c.around()], [[], true, "[]"], "an old row without an end");
+    assert.equal((await call(c.a, "POST", `/circle/contexts/trip/${c.t}/presence`, {})).status, 400, "nothing goes on without a new choice");
+    assert.deepEqual(await c.seen(), []);
+  });
+
+  it("on a trip without a last day a call for help does not end by itself, and the place beside it does", async () => {
+    const c = await circle(), other = await circle();
+    exec(`UPDATE trips SET end_date=NULL WHERE id IN ('${c.t}','${other.t}')`);
+    const aged = (who: string, since: string) => exec(`UPDATE circle_presence SET last_seen_at=now()-interval '${since}' WHERE user_id='${who}'`);
+    await c.checkIn("Cafe One");
+    assert.equal((await c.help()).status, 200);
+    assert.deepEqual([c.row().expires_at, await c.seen()], [null, [[null, "Cafe One"]]], "the place they shared stays with the call");
+    aged(c.a, "25 hours");
+    assert.deepEqual([(await c.own()).status, (await c.own()).venueLabel, await c.seen()], ["needs_help", null, [[null, null]]]);
+    // A second call does not bring the ended place back.
+    assert.equal((await c.help()).status, 200);
+    assert.deepEqual([(await c.own()).status, c.row().venue_label, await c.seen()], ["needs_help", null, [[null, null]]]);
+    // The clean-up takes what is over and leaves the call.
+    await other.checkIn("Hotel");
+    exec(`UPDATE circle_presence SET expires_at=NULL WHERE user_id='${other.a}'`);
+    aged(c.a, "3 days"); aged(other.a, "3 days");
+    const secret = process.env.INTERNAL_API_SECRET;
+    process.env.INTERNAL_API_SECRET = "local";
+    try { assert.equal((await realFetch(`${origin}/circle/internal/cleanup-presence`, { method: "POST", headers: { "x-internal-secret": "local" } })).status, 200); }
+    finally { if (secret === undefined) delete process.env.INTERNAL_API_SECRET; else process.env.INTERNAL_API_SECRET = secret; }
+    assert.deepEqual([c.row()?.status, other.row()], ["needs_help", undefined]);
+  });
+
   it("a call for help after the trip or event is over stays in the caller's own status", async () => {
     const c = await circle();
     c.over();

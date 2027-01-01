@@ -15,6 +15,7 @@
  * legitimately has nothing to say. The two are indistinguishable on purpose —
  * the alternative leaks that the person HAS presence the viewer may not see.
  */
+import { useDeadlineClock } from '../../../hooks/useDeadlineClock.ts';
 import { useCallback, useMemo, useState } from 'react';
 import { useSession } from '../../../context/SessionContext.tsx';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
@@ -77,8 +78,15 @@ export function useConversationHeader(threadId: string | null | undefined) {
   }, [scope, threadId, viewerId]));
   const result = read?.scope === scope ? read : undefined;
   const details = result?.current() ? result.details : null;
+  const participants = details?.response.participants ?? [];
+  const now = useDeadlineClock(participants.map(p => p.safePresence?.expiresAt));
+  const expired = (p: ConversationHeaderParticipant) => p.safePresence?.expiresAt != null
+    && !(Date.parse(p.safePresence.expiresAt) > now);
+  const current = (p: ConversationHeaderParticipant) => expired(p) ? { ...p, safePresence: null } : p;
+  const response = details && participants.some(expired)
+    ? { ...details.response, participants: participants.map(current) } : details?.response ?? null;
   return {
-    loading: !result, response: details?.response ?? null, other: details?.other ?? null,
+    loading: !result, response, other: details?.other ? current(details.other) : null,
     isCurrent: () => !!details && result?.current() === true,
     retry: () => setAttempt(n => n + 1),
   };

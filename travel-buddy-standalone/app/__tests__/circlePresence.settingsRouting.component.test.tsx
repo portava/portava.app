@@ -197,7 +197,7 @@ describe('circle-presence goToSettings — state-aware routing', () => {
   });
 
   it('settings icon on main screen routes to /circle-context-settings with required params', async () => {
-    // Normal main screen (no pauses) — the "You aren't sharing yet." Settings
+    // Normal main screen (no pauses) — the "Share your status?" Settings
     // link calls goToSettings(); must pass context params for the destination
     // screen to load correctly.
     mockMainScreen();

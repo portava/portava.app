@@ -150,3 +150,10 @@ it('a completed save is told, and its Memory opens, when an unfollow is answered
   await settle(() => jest.mocked(Alert.alert).mock.calls[0]![2]!.find((button) => button.text === 'Open Memory')!.onPress!());
   expect(router.push).toHaveBeenCalledWith(`/memory/${UUID}`);
 });
+
+it('a link that could not be copied is told under the title that every problem has', async () => {
+  jest.mocked(Clipboard.setStringAsync).mockRejectedValueOnce(new Error('no clipboard'));
+  await press('Copy Link');
+  await settle(() => checks[0](true));
+  expect(titles()).toEqual(['There was a problem']);
+});

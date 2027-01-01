@@ -587,6 +587,36 @@ describe('MD281/MD284 — the postcard upload is a resumable, persisted sequence
     assert.equal(reserved, file.size);
     assert.equal(job.stage, 'done');
   });
+
+  const begunInParts = (file: FakeFile): PostcardUploadJob => ({
+    ...newPostcardUploadJob('begun', 'acct', input(), 1_000),
+    stage: 'slot', postId: 'post-1', mediaId: 'media-1', uploadUrl: 'https://storage.test/whole', fileSizeBytes: file.size, transport: 'resumable', runs: 1,
+  });
+  const gone = { readFile: async () => { throw new Error('ENOENT'); } };
+
+  it('begun in parts, switched off since, file gone: parts that are all stored become the postcard', async () => {
+    const file = new FakeFile(bytesOf(CHUNK * 3)); const srv = fakeServer(file.size); const calls = freshCalls();
+    for (let i = 0; i < 3; i++) srv.parts.set(i, file.slice(i * CHUNK, (i + 1) * CHUNK));
+    const job = await runPostcardUpload(begunInParts(file), pipelineDeps(srv, file, calls, { ...gone, resumable: { enabled: false, transport: srv.transport } }));
+    assert.deepEqual([job.stage, job.lastError], ['done', null]);
+    assert.deepEqual([...srv.assembled!], [...file.bytes]);
+    assert.deepEqual([calls.discarded, calls.wholePuts, calls.completed.length], [[], 0, 1]);
+  });
+
+  it('begun in parts, switched off since, file gone: with a part missing the job still ends', async () => {
+    const file = new FakeFile(bytesOf(CHUNK * 3)); const srv = fakeServer(file.size); const calls = freshCalls();
+    srv.parts.set(0, file.slice(0, CHUNK));
+    const job = await runPostcardUpload(begunInParts(file), pipelineDeps(srv, file, calls, { ...gone, resumable: { enabled: false, transport: srv.transport } }));
+    assert.deepEqual([job.stage, job.lastError], ['failed', 'The original file is no longer on this device.']);
+    assert.deepEqual([calls.discarded, calls.wholePuts], [['post-1'], 0]);
+  });
+
+  it('begun in parts, switched off since, file here: one whole PUT finishes it', async () => {
+    const file = new FakeFile(bytesOf(CHUNK * 3)); const srv = fakeServer(file.size); const calls = freshCalls();
+    srv.parts.set(0, file.slice(0, CHUNK));
+    const job = await runPostcardUpload(begunInParts(file), pipelineDeps(srv, file, calls, { resumable: { enabled: false, transport: srv.transport } }));
+    assert.deepEqual([job.stage, calls.wholePuts, calls.shells, calls.discarded], ['done', 1, 0, []]);
+  });
 });
 
 // ── postcardUploadQueue ───────────────────────────────────────────────────────

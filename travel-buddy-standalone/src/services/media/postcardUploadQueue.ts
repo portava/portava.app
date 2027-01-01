@@ -47,7 +47,7 @@ export interface QueueRuntime {
   newId(): string;
   now(): number;
   /** The pipeline's effects, minus persistence (the queue owns that). */
-  deps(accountId?: string, jobId?: string): Promise<Omit<PipelineDeps, 'persist'>>;
+  deps(accountId?: string, jobId?: string, /** The job chose a transport, which only happens while background uploads are on. */ begunInBackground?: boolean): Promise<Omit<PipelineDeps, 'persist'>>;
 }
 
 export interface QueueEvent {
@@ -232,7 +232,7 @@ export class PostcardUploadQueue {
       // The account may have changed while an earlier job ran.
       if ((await this.rt.accountId()) !== accountId) return;
       let deps: Omit<PipelineDeps, 'persist'>;
-      try { deps = await this.rt.deps(accountId, stored.id); } catch { return; }
+      try { deps = await this.rt.deps(accountId, stored.id, stored.transport !== undefined); } catch { return; }
       if (deps.isCurrent?.() === false) { deps.dispose?.(); return; }
       this.active = { id: stored.id, cancel: deps.cancel };
       try {

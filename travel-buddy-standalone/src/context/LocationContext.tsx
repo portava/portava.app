@@ -6,7 +6,8 @@
  * or set a location via a Place object.
  *
  * showPermissionPrompt is set to true when a location-required feature is
- * first loaded and no location has been captured yet.
+ * first loaded and no location has been captured yet. "Not Now" is kept per
+ * account for thirty days; a feature that needs the location may ask earlier.
  *
  * New in unified-location-source-of-truth:
  *   resolvedLocation  — single source of truth: session override → canonical cascade
@@ -22,6 +23,8 @@
  * `useActiveLocation`. Everything below is otherwise unchanged.
  */
 import React, { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AppState } from 'react-native';
 import { useActiveLocation } from '../hooks/useActiveLocation.ts';
 import type { ActiveLocationState, UseActiveLocationResult } from '../hooks/useActiveLocation.ts';
 import { useLocationPreferences } from '../hooks/useLocationPreferences.ts';
@@ -67,7 +70,10 @@ const LocationContext = createContext<LocationContextValue | null>(null);
 
 // ── Provider ──────────────────────────────────────────────────────────────────
 
-const DISMISSED_KEY = 'location_prompt_dismissed';
+const DAY = 86_400_000;
+const REMIND_AFTER = 30 * DAY;
+// A preference only. Do not store a location or share a dismissal across accounts.
+const reminderKey = (id: string) => 'location_prompt_dismissed:' + id;
 
 export function LocationProvider({ children }: { children: React.ReactNode }) {
   const { isAuthed, userId, sessionRevision } = useSession();
@@ -77,8 +83,9 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
 
   const [showPermissionPrompt, setShowPermissionPrompt] = useState(false);
   const [showCityPicker, setShowCityPicker] = useState(false);
-  // Track whether the user has dismissed the prompt this session
-  const [dismissed, setDismissed] = useState(false);
+  // null while the account preference is loading. An explicit request can still proceed.
+  const [remindAt, setRemindAt] = useState<number | null>(null);
+  const dismissalRevision = React.useRef(0);
 
   // ── Session location override (in-memory, never persisted) ────────────────
   const [override, setSessionLocationState] = useState<{ place: Place; userId: typeof userId; sessionRevision: number } | null>(null);
@@ -97,7 +104,7 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
     setSessionLocationState(null);
     setShowCityPicker(false);
     setShowPermissionPrompt(false);
-    setDismissed(false);
+    setRemindAt(null);
   }, [login]);
 
   const clearSessionLocation = useCallback(() => {
@@ -125,37 +132,65 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
     };
   }, [sessionLocation, locationState]);
 
-  // Auto-show prompt once the user is authed, location is unknown, and they
-  // haven't dismissed before. Only prompt once per session.
   useEffect(() => {
-    if (!isAuthed) return;
-    if (dismissed) return;
-    if (locationState.permissionStatus === 'unknown') return; // still loading
-    if (locationState.ok) return; // already have a location
-    if (locationState.permissionStatus === 'denied') return; // can't prompt again
-    if (locationState.permissionStatus === 'granted') return; // has permission, just no fix yet
+    if (!isAuthed || !userId) return;
+    const revision = dismissalRevision.current;
+    let live = true;
+    void AsyncStorage.getItem(reminderKey(userId)).then(raw => {
+      if (!live || currentLogin.current !== login || dismissalRevision.current !== revision) return;
+      const at = Number(raw);
+      setRemindAt(Number.isSafeInteger(at) && at > 0 ? at + REMIND_AFTER : 0);
+    }).catch(() => { /* Unknown preference: wait for feature demand rather than nagging. */ });
+    return () => { live = false; };
+  }, [isAuthed, userId, login]);
 
-    // Show after a short delay so the main screen settles first
-    const timer = setTimeout(() => setShowPermissionPrompt(true), 2000);
-    return () => clearTimeout(timer);
-  }, [isAuthed, locationState.permissionStatus, locationState.ok, dismissed]);
+  useEffect(() => {
+    if (!isAuthed || !userId || remindAt == null || showCityPicker || showPermissionPrompt ||
+        locationState.ok || locationState.permissionStatus !== 'prompt') return;
+    const revision = dismissalRevision.current;
+    const earliest = Math.max(remindAt, Date.now() + 2000);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      clearTimeout(timer);
+      if (currentLogin.current !== login || dismissalRevision.current !== revision) return;
+      // Native timers overflow at about 25 days. Re-evaluate after sleep as well.
+      const wait = earliest - Date.now();
+      if (wait > 0) timer = setTimeout(check, Math.min(DAY, wait));
+      else setShowPermissionPrompt(true);
+    };
+    check();
+    const sub = AppState.addEventListener('change', state => { if (state === 'active') check(); });
+    return () => { clearTimeout(timer); sub.remove(); };
+  }, [isAuthed, userId, login, remindAt, showCityPicker, showPermissionPrompt, locationState.ok, locationState.permissionStatus]);
 
   const requireLocation = useCallback((_feature?: string) => {
-    if (locationState.ok || dismissed) return;
+    if (currentLogin.current !== login || locationState.ok) return;
     if (locationState.permissionStatus !== 'denied') {
       setShowPermissionPrompt(true);
     }
-  }, [locationState.ok, locationState.permissionStatus, dismissed]);
+  }, [login, locationState.ok, locationState.permissionStatus]);
 
   const dismissPermissionPrompt = useCallback(() => {
+    if (currentLogin.current !== login) return;
     setShowPermissionPrompt(false);
-    setDismissed(true);
-  }, []);
+    if (!userId || !isAuthed) return;
+    const at = Date.now();
+    dismissalRevision.current++;
+    setRemindAt(at + REMIND_AFTER);
+    void AsyncStorage.setItem(reminderKey(userId), String(at)).catch(() => {
+      // This session still respects the dismissal if local persistence is unavailable.
+    });
+  }, [userId, isAuthed, login]);
 
   const openCityPicker = useCallback(() => {
+    if (showPermissionPrompt) {
+      // An answer to the sheet, for this start only: leaving the list without a city must not bring it straight back.
+      dismissalRevision.current++;
+      setRemindAt(Date.now() + REMIND_AFTER);
+    }
     setShowPermissionPrompt(false);
     setShowCityPicker(true);
-  }, []);
+  }, [showPermissionPrompt]);
 
   const closeCityPicker = useCallback(() => setShowCityPicker(false), []); useEffect(() => { if (showPermissionPrompt && locationState.ok) setShowPermissionPrompt(false); }, [showPermissionPrompt, locationState.ok]); // a fix that lands while the sheet is up closes it — only "Not now" and "Choose City Manually" did, so Enable Location detected the city and left the traveller in front of the same sheet (owner's iPhone, 2026-10-22)
 

@@ -195,6 +195,9 @@ function buildFakeClient(tokenToId: Record<string, string>) {
             return { data: null, error };
           }
           const row = { ...insertData[0], id: insertData[0].id ?? globalThis.crypto.randomUUID() };
+          if (table === 'post_media' && allPostMedia.some(m => m.id === row.id)) {
+            return { data: null, error: { code: '23505', message: 'duplicate media id' } };
+          }
           _storeInsert(table, row);
           return { data: row, error: null };
         }
@@ -273,6 +276,9 @@ function buildFakeClient(tokenToId: Record<string, string>) {
 
   return {
     async rpc(name: string, args: any) {
+      if (name === 'renew_postcard_upload') return {
+        data: allPostMedia.some(m => m.id === args.p_media && !m.deleted_at && m.processing_status === 'pending'), error: null,
+      };
       if (name === "account_recovery_status") return activeMediaAccountRead(name, args);
       if (name !== 'withdraw_postcard_media') return { data: null, error: { message: 'unhandled RPC' } };
       const row = allPostMedia.find(r => r.id === args.p_media && r.post_id === args.p_post);
@@ -604,6 +610,37 @@ describe('POST /api/postcards/:id/media/upload-url', () => {
       TOKEN_OWNER,
     );
     assert.equal(status, 400);
+  });
+
+  const reserve = (operationId: string, size = 500_000, token = TOKEN_OWNER) =>
+    apiReq('POST', `/postcards/${POST_ID}/media/upload-url`, { mimeType: 'image/jpeg', fileSizeBytes: size, operationId }, token);
+
+  it('replays a lost reservation at the cap and keeps a different asset out', async () => {
+    const op = globalThis.crypto.randomUUID();
+    const first = await reserve(op);
+    assert.equal(first.status, 200);
+    for (let i = 0; i < 9; i++) allPostMedia.push({ ...allPostMedia[0], id: globalThis.crypto.randomUUID() });
+    const replay = await reserve(op);
+    assert.equal(replay.status, 200);
+    assert.equal(replay.body.mediaId, first.body.mediaId);
+    assert.equal(replay.body.path, first.body.path);
+    assert.equal((await reserve(globalThis.crypto.randomUUID())).status, 400);
+    assert.equal(allPostMedia.length, 10);
+  });
+
+  it('concurrent reservations converge on one pending slot, with no cross-account reissue', async () => {
+    const op = globalThis.crypto.randomUUID();
+    const replies = await Promise.all([reserve(op), reserve(op)]);
+    assert.deepEqual(replies.map(r => r.status), [200, 200]);
+    assert.equal(replies[0].body.mediaId, replies[1].body.mediaId);
+    assert.equal(allPostMedia.length, 1);
+    assert.equal((await reserve(op, 500_000, TOKEN_OTHER)).status, 403);
+    assert.equal((await reserve(op, 999)).status, 409);
+    allPostMedia[0].processing_status = 'ready';
+    assert.equal((await reserve(op)).status, 409);
+    Object.assign(allPostMedia[0], { processing_status: 'pending', deleted_at: new Date().toISOString() });
+    assert.equal((await reserve(op)).status, 409);
+    assert.equal(allPostMedia.length, 1);
   });
 
   it('returns a signed upload URL for a valid JPEG image', async () => {

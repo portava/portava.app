@@ -122,6 +122,7 @@ export interface ConversationHeaderParticipant {
     venue: string | null;
     checkedIn: boolean;
     stale: boolean;
+    expiresAt?: string | null;
   } | null;
   /**
    * Who this is, as the SERVER presents them to the viewer (census-telegraph T295

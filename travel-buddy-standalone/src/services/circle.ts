@@ -54,6 +54,7 @@ export interface CircleMember {
   canViewProfile: boolean;
   safetyActionsAllowed: boolean;
   presenceAbsent: boolean;
+  expiresAt?: string | null;
   /** True when the member holds verified traveler status. */
   verified?: boolean;
 }

@@ -8,6 +8,7 @@
  *   contextEndDate? ISO date string — if in the past, show "ended" state
  *   isHost?       'true' if viewer is the host (shows "Update meeting point" action)
  */
+import { useDeadlineClock } from '../src/hooks/useDeadlineClock.ts';
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import {
   View,
@@ -116,6 +117,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
   const [screenState, setScreenState] = useState<ScreenState>('loading');
   const [members, setMembers] = useState<CircleMember[]>([]);
   const [viewerPresence, setViewerPresence] = useState<CircleMember | null>(null);
+  const now = useDeadlineClock([viewerPresence?.expiresAt, ...members.map((m) => m.expiresAt)]);
   const [meetingPoint, setMeetingPoint] = useState<MeetingPoint | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [globalPaused, setGlobalPaused] = useState(false);
@@ -351,15 +353,16 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
   // ── Main screen ──────────────────────────────────────────────────────────────
 
   // Viewer's own presence comes from a dedicated endpoint (self is excluded from /members)
-  const viewerMember = viewerPresence;
-  const otherMembers = members;
+  const stillShared = (m: CircleMember) => m.expiresAt == null || Date.parse(m.expiresAt) > now;
+  const viewerMember = viewerPresence && !viewerPresence.presenceAbsent && stillShared(viewerPresence) ? viewerPresence : null;
+  const otherMembers = members.filter(stillShared);
   const meetingPointLabel =
     meetingPoint?.venueLabel ?? meetingPoint?.approximateLabel ?? null;
 
   // Derive map pins from members/meeting-point that have coordinates.
   // V1: publicLat/publicLng are always null (no DB columns yet), so mapMembers
   // stays empty and the map banner renders. V2 will populate coordinates.
-  const mapMembers: MapMember[] = members
+  const mapMembers: MapMember[] = otherMembers
     .filter((m): m is typeof m & { publicLat: number; publicLng: number } =>
       m.publicLat !== null && m.publicLng !== null,
     )
@@ -461,7 +464,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
         ) : (
           <View style={g.notSharingRow}>
             <Radio size={20} strokeWidth={2.2} color={brand.ink} />
-            <Text style={g.notSharingText}>You aren't sharing yet.</Text>
+            <Text style={g.notSharingText}>{globalPaused || contextPaused ? 'Sharing is paused.' : 'Share your status? Choose a check-in below.'}</Text>
             <Pressable accessibilityRole="button" onPress={goToSettings} style={({ pressed }) => [circle.quietAct, circle.onSoft, pressed && circle.pressed]}>
               <Text style={circle.quietActText}>Settings</Text>
             </Pressable>

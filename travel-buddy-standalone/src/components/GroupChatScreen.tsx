@@ -531,8 +531,8 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   const listItems = useMemo<ListItem[]>(() => {
     const items: ListItem[] = [];
     let lastDay = '';
-    // What one person says in a row, on one day, is one group: joined bubbles, the name over the first, the face by the last.
-    const together = (a: Message | undefined, b: Message | undefined) => !!a && !!b && a.senderId === b.senderId && !isApart(a) && !isApart(b)
+    // What one person says in a row, on one day, is one group: joined bubbles, the name over the first, the face by the last. A deleted message shows no name, so a new group follows it.
+    const together = (a: Message | undefined, b: Message | undefined) => !!a && !!b && a.senderId === b.senderId && !a.deleted && !isApart(a) && !isApart(b)
       && localDateKey(a.createdAt) === localDateKey(b.createdAt);
     for (const [i, m] of messages.entries()) {
       const day = localDateKey(m.createdAt);
@@ -822,7 +822,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
             );
           }
           // Media messages — image or video
-          if (m.msgType === 'media' && m.mediaUrl) {
+          if (m.msgType === 'media' && m.mediaUrl && !m.deleted) {
             return (
               <MessageEntrance
                 animate={shouldAnimateMessage(m.clientId ?? m.id, m.createdAt)}

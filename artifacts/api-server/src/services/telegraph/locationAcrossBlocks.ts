@@ -20,16 +20,34 @@
  * replays never carry a body (ids, kind and timestamps only); there is no
  * message push.
  *
- * The sender always sees their own message in full; so does every member not
+ * Expired LOCATION payloads are withheld even from their sender. A current
+ * location remains visible to its sender and to every member not
  * in a block with the sender. The line that a crew call started has its starter's name in its text and is held to the same rule.
  */
 import { readBlockExclusions } from "../../lib/exclusionSet.js";
+import { parseKindEnvelope } from "./messageKinds.js";
 
 export const LOCATION_MSG_TYPE = "location";
 
-/** The placeholder envelope: a valid LOCATION envelope with nothing that says where. */
-export const LOCATION_WITHHELD_PAYLOAD = Object.freeze({ label: "Location shared", precision: "area" as const });
-export const LOCATION_WITHHELD_BODY = JSON.stringify({ kind: "LOCATION", envelopeVersion: "1", payload: LOCATION_WITHHELD_PAYLOAD }); export const CALL_START_UNNAMED_BODY = "A crew member started a Crew Call."; // lib/calls/callSignaling.ts writes this sentence with the starter's name
+// A past deadline keeps a withheld place out of live-location layers and
+// prevents the placeholder itself from becoming a map search destination.
+export const LOCATION_WITHHELD_PAYLOAD = Object.freeze({
+  label: "Location shared, ended", precision: "area" as const, expiresAt: new Date(0).toISOString(),
+});
+export const LOCATION_WITHHELD_BODY = JSON.stringify({ kind: "LOCATION", envelopeVersion: "1", payload: LOCATION_WITHHELD_PAYLOAD });
+export const CALL_START_UNNAMED_BODY = "A crew member started a Crew Call."; // lib/calls/callSignaling.ts writes this sentence with the starter's name
+
+function hasEnded(row: { msg_type?: unknown }, keys: readonly string[], now: number): boolean {
+  if (!isLocationRow(row)) return false;
+  return keys.some(key => {
+    const body = (row as Record<string, unknown>)[key];
+    if (body == null) return false;
+    const envelope = parseKindEnvelope("location", typeof body === "string" ? body : null);
+    if (!envelope) return true;
+    const { expiresAt } = envelope.payload as { expiresAt?: string | null };
+    return expiresAt != null && !(Date.parse(expiresAt) > now);
+  });
+}
 
 /** Marker on a row whose payload was withheld, for callers that must also skip derived reads (translations, spans). */
 export const LOCATION_WITHHELD = Symbol.for("telegraph.locationWithheld");
@@ -50,18 +68,25 @@ export async function withheldLocationIds(
   sc: any,
   viewerId: string,
   rows: ReadonlyArray<{ id?: unknown; sender_id?: unknown; msg_type?: unknown; subtype?: unknown }>,
+  bodyKeys: readonly string[] = ["body"],
 ): Promise<Set<string>> {
   const loc = rows.filter((r) => (isLocationRow(r) || namesItsSender(r)) && typeof r.sender_id === "string" && r.sender_id !== viewerId);
-  if (loc.length === 0) return new Set();
-  const senders = [...new Set(loc.map((r) => String(r.sender_id)))];
-  let blocked: ReadonlySet<string> | null = null;
-  try {
-    const ex = await readBlockExclusions(sc, viewerId, { among: senders });
-    if (ex.ok) blocked = ex.ids;
-  } catch {
-    blocked = null;
+  const withheld = new Set<string>();
+  if (loc.length) {
+    const senders = [...new Set(loc.map((r) => String(r.sender_id)))];
+    let blocked: ReadonlySet<string> | null = null;
+    try {
+      const ex = await readBlockExclusions(sc, viewerId, { among: senders });
+      if (ex.ok) blocked = ex.ids;
+    } catch {
+      blocked = null;
+    }
+    for (const r of loc) if (blocked === null || blocked.has(String(r.sender_id))) withheld.add(String(r.id));
   }
-  return new Set(loc.filter((r) => blocked === null || blocked.has(String(r.sender_id))).map((r) => String(r.id)));
+  // Read the clock after any database wait, including for the sender's rows.
+  const now = Date.now();
+  for (const row of rows) if (hasEnded(row, bodyKeys, now)) withheld.add(String(row.id));
+  return withheld;
 }
 
 /**
@@ -75,7 +100,7 @@ export async function withholdLocationAcrossBlocks<T extends { id?: unknown; sen
   rows: T[],
   bodyKeys: readonly string[] = ["body"],
 ): Promise<{ rows: T[]; withheld: Set<string> }> {
-  const withheld = await withheldLocationIds(sc, viewerId, rows);
+  const withheld = await withheldLocationIds(sc, viewerId, rows, bodyKeys);
   if (withheld.size === 0) return { rows, withheld };
   const out = rows.map((r) => {
     if (!withheld.has(String(r.id))) return r;

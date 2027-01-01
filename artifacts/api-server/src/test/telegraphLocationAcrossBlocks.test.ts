@@ -109,14 +109,34 @@ const SURFACES: Array<{ name: string; router: () => express.Router; method: "GET
   { name: "circle chat (GET /circles/:circleId/chat)", router: () => groupChatRouter, method: "GET", path: `/circles/${DORA}/chat`, shows: true },
 ];
 
+it("the sender loses expired and malformed shares while untimed pins remain", async () => {
+  const row = { id: LOC, sender_id: ALICE, msg_type: "location" };
+  for (const deadline of [at(1), "invalid", null]) {
+    const value = JSON.parse(LOC_BODY);
+    value.payload.expiresAt = deadline;
+    const body = JSON.stringify(value);
+    const { rows } = await withholdLocationAcrossBlocks({}, ALICE, [{ ...row, body }]);
+    if (deadline == null) assert.equal(rows[0].body, body);
+    else {
+      assert.deepEqual(leaks(rows[0].body), []);
+      assert.match(rows[0].body, /Location shared, ended/);
+    }
+  }
+});
+
 const harnesses = new Map<express.Router, RouterHarness>();
 before(async () => {
   for (const s of SURFACES) { const r = s.router(); if (!harnesses.has(r)) harnesses.set(r, await startRouter(r)); }
 });
 after(async () => { _setTestClient(null as any, false); for (const h of harnesses.values()) await h.close(); });
 
-async function view(s: (typeof SURFACES)[number], viewer: string, blocks: Block[], opts: FakeDbOptions, kernelEnabled = true) {
+async function view(s: (typeof SURFACES)[number], viewer: string, blocks: Block[], opts: FakeDbOptions, kernelEnabled = true, expired = false) {
   const data = world(blocks);
+  if (expired) {
+    const body = LOC_BODY.replace(at(-60), at(1));
+    for (const msg of data.messages as any[]) if (msg.msg_type === "location") msg.body = body;
+    (data.message_edits[0] as any).previous_body = body;
+  }
   data.feature_flags = [{ flag: 'memory_kernel_enabled', enabled: kernelEnabled }];
   const client = makeFakeClient(data, opts);
   attachTelegraphMemoryDraftFixture(client, client._store);
@@ -131,6 +151,12 @@ const leaks = (text: string) => SECRETS.filter((x) => text.includes(x));
 
 for (const s of SURFACES) {
   describe(`PR-TREL-5 — ${s.name}`, () => {
+    it("expired shares retain no place for an unblocked viewer", async () => {
+      const r = await view(s, CARL, [], {}, true, true);
+      assert.ok(r.status < 300 || r.status === 404 || (s.name === "memory draft" && r.status === 503));
+      assert.deepEqual(leaks(r.text), []);
+      if (s.name.startsWith("thread page")) assert.match(r.text, /Location shared, ended/);
+    });
     it(s.shows ? "CONTROL: an unblocked member (CARL) sees the location's text" : "CONTROL: the surface answers CARL (it carries no place text for anyone)", async () => {
       const r = await view(s, CARL, [{ blocker_id: BOB, blocked_id: ALICE }], {});
       assert.ok(r.status < 300, `${r.status} ${r.text.slice(0, 300)}`);
@@ -168,7 +194,7 @@ describe("PR-TREL-5 — the sender and unblocked members keep full content on th
   }
   it("BOB's page shows the placeholder in place of the location, and the reply's quote is the placeholder too", async () => {
     const r = await view(SURFACES[0]!, BOB, [{ blocker_id: BOB, blocked_id: ALICE }], {});
-    assert.ok(r.text.includes("Location shared"));
+    assert.ok(r.text.includes("Location shared, ended"));
     const body = JSON.parse(r.text.slice(0, r.text.lastIndexOf("[]")));
     const loc = body.messages.find((m: any) => m.id === LOC);
     assert.ok(loc, "the message is still there (the kind is kept)");
@@ -184,6 +210,17 @@ describe("PR-TREL-5 — cross-conversation search drops the row (the match was a
       assert.equal(JSON.stringify(r).includes(LOC), false);
     });
   }
+  it("an expired place cannot be discovered by matching its previous label", async () => {
+    const data = world([]);
+    for (const message of data.messages as any[]) {
+      if (message.msg_type === "location") message.body = LOC_BODY.replace(at(-60), at(1));
+    }
+    for (const viewer of [ALICE, CARL]) {
+      const matches = await searchConversations(makeFakeClient(data) as any, viewer, "Secret");
+      assert.deepEqual(leaks(JSON.stringify(matches)), []);
+      assert.equal(JSON.stringify(matches).includes(LOC), false);
+    }
+  });
   it("CONTROL: CARL finds it", async () => {
     const r = await searchConversations(makeFakeClient(world([{ blocker_id: BOB, blocked_id: ALICE }])) as any, CARL, "Secret");
     assert.ok(JSON.stringify(r).includes(LOC), JSON.stringify(r).slice(0, 400));

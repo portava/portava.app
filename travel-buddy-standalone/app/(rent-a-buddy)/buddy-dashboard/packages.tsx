@@ -237,7 +237,7 @@ export default function BuddyPackages() {
           return;
         }
         if (!res.ok) { Alert.alert('Package not saved', bookingErrorCopy(res.error)); return; }
-        if (!res.data.pkg) { Alert.alert('Error', 'Could not create package'); return; }
+        if (!res.data.pkg) { Alert.alert('There was a problem', 'Could not create package'); return; }
         setPackages((prev) => [...prev, res.data.pkg!]);
       }
       done();

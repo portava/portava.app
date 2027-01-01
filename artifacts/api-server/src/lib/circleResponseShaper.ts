@@ -35,6 +35,7 @@
  * expression in this module that decides how much of a person's location to
  * publish without the one store seeing it.
  */
+import { circlePresenceExpiresAt } from "./circlePresenceExpiry.js";
 import {
   PRESENCE_WRITE_CAPABILITIES,
   presenceFusion,
@@ -109,6 +110,7 @@ export interface ShapedPresence {
   safetyActionsAllowed: boolean;
   /** true when the member hasn't published any presence for this context yet */
   presenceAbsent: boolean;
+  expiresAt?: string | null;
 }
 
 function freshnessLabel(lastUpdatedAt: string | null, isStale: boolean): string {
@@ -340,5 +342,6 @@ export function shapePresence(
     canViewProfile: true,
     safetyActionsAllowed: true,
     presenceAbsent: false,
+    expiresAt: circlePresenceExpiresAt(presenceRow),
   };
 }

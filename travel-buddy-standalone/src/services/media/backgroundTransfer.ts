@@ -183,6 +183,17 @@ export async function loadExpoFs(lifetime?: UploadLifetime): Promise<FsLike | nu
   }
 }
 
+/** Whether Android's upload service stored a Cancel for this job. Only reads the receipt: nothing is bound or sent. Unreadable counts as no. */
+export async function cancelledInNotification(key: string): Promise<boolean> {
+  try {
+    const { Platform } = require('react-native') as typeof import('react-native');
+    if (Platform.OS !== 'android') return false;
+    const { requireOptionalNativeModule } = await import('expo-modules-core');
+    const native = requireOptionalNativeModule<import('./androidBackgroundUpload.ts').AndroidUploadModule>('PortavaBackgroundUpload');
+    return await native?.wasCancelledAsync(key) === true;
+  } catch { return false; }
+}
+
 /**
  * MD284 — every missing part handed to the OS AT ONCE (census-media §37).
  *

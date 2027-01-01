@@ -115,7 +115,7 @@ export interface PipelineDeps {
   dispose?(): void;
   /** `operationId` is the durable job id: replaying it returns the original shell, never a second post. */
   createShell(input: PostcardUploadInput, operationId: string): Promise<ApiResult<{ id: string; exactPlaceHidden?: string }>>;
-  reserveSlot(postId: string, params: { mimeType: string; fileSizeBytes: number }): Promise<ApiResult<{ mediaId: string; uploadUrl: string }>>;
+  reserveSlot(postId: string, params: { operationId: string; mimeType: string; fileSizeBytes: number }): Promise<ApiResult<{ mediaId: string; uploadUrl: string }>>;
   readFile(uri: string): Promise<FileLike>;
   resumable: { enabled: boolean; transport: ResumableTransport };
   /** The single signed-URL PUT. Resolves {ok:false, status?} rather than throwing. */
@@ -263,7 +263,7 @@ export async function runPostcardUpload(
         return job;
       }
     }
-    const slot = await deps.reserveSlot(job.postId!, { mimeType: asset.mimeType, fileSizeBytes: size });
+    const slot = await deps.reserveSlot(job.postId!, { operationId: job.id, mimeType: asset.mimeType, fileSizeBytes: size });
     if (!slot.ok) { await (deps.isCurrent?.() === false ? pause('Sign in again to resume this upload.') : cancelled() ? cancel() : slot.retryable ? pause(slot.message) : fail(slot.message)); return job; }
     await save({ stage: 'slot', mediaId: slot.data.mediaId, uploadUrl: slot.data.uploadUrl, fileSizeBytes: size });
   }
@@ -294,17 +294,23 @@ export async function runPostcardUpload(
       else return found;
       return 'stopped';
     };
-    if (!(deps.resumable.enabled && job.transport === 'resumable' && typeof size === 'number' && Number.isSafeInteger(size) && size > 0)) {
+    const startedInParts = job.transport === 'resumable' && typeof size === 'number' && Number.isSafeInteger(size) && size > 0;
+    let inParts = deps.resumable.enabled;
+    if (!(inParts && startedInParts)) {
       try { file = await readLocal(); }
       catch {
         const found = start.stage === 'slot' && !interrupted() ? await checkStored() : 'missing';
-        if (found === 'missing') await readFailed();
-        if (found !== 'stored') return job;
-        landed = true;
+        // The switch was on when this upload began: parts that are all stored can be put together without the file.
+        if (found === 'missing' && startedInParts && start.stage === 'slot' && !interrupted()) inParts = true;
+        else {
+          if (found === 'missing') await readFailed();
+          if (found !== 'stored') return job;
+          landed = true;
+        }
       }
     }
     const slot = { postId: job.postId!, mediaId: job.mediaId! };
-    if (!landed && deps.resumable.enabled && job.transport !== 'single') {
+    if (!landed && inParts && job.transport !== 'single') {
       if (job.transport !== 'resumable') await save({ transport: 'resumable' });
       const r = await uploadSlotResumable(
         slot, file ?? { size: size!, loadForParts: readLocal }, asset.mimeType, deps.resumable.transport,
@@ -348,13 +354,13 @@ export async function runPostcardUpload(
         // The URL takes one file and expires. After an attempt without an answer,
         // or in a later run, a refusal can mean "already stored" or "too late"
         // rather than "not this file". Ask which; if nothing is stored, reserve
-        // one new URL per run. The old slot stays pending and is swept.
+        // one new URL per run. Reuse the same asset key even if the last reply was lost.
         const urlSpent = [400, 401, 403, 409].includes(put.status ?? 0) && (triedBefore || put.attempts > 1);
         const found = urlSpent ? await checkStored() : 'missing';
         if (found === 'stopped') return job;
         if (found === 'stored') break;
         if (!urlSpent || renewed) { await fail(put.reason); return job; }
-        const next = await deps.reserveSlot(job.postId!, { mimeType: asset.mimeType, fileSizeBytes: whole.size });
+        const next = await deps.reserveSlot(job.postId!, { operationId: job.id, mimeType: asset.mimeType, fileSizeBytes: whole.size });
         if (!next.ok) { await (deps.isCurrent?.() === false ? pause('Sign in again to resume this upload.') : cancelled() ? cancel() : next.retryable ? pause(next.message) : fail(next.message)); return job; }
         await save({ mediaId: next.data.mediaId, uploadUrl: next.data.uploadUrl, fileSizeBytes: whole.size });
         renewed = true;

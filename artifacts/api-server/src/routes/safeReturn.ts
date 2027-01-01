@@ -1271,6 +1271,7 @@ router.get("/me/safe-return/sessions/:id/contacts", async (req, res) => {
 // the restricted shape is what a permitted viewer sees of a blocked person, not
 // a consolation prize for an unrelated one.
 router.get("/me/safe-return/contacts/:userId/passport", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { client, user } = auth;
@@ -1306,6 +1307,11 @@ router.get("/me/safe-return/contacts/:userId/passport", async (req, res) => {
       crewSignal: "excluded",
     });
     if (!passport) { sendError(res, "not_found", "User not found"); return; }
+    // Recheck after assembly. The traveler can close the session while we read.
+    if (!(await allowSafetyContext(db, user.id, userId)).allowed) {
+      sendError(res, "forbidden", "No safety relationship with this user");
+      return;
+    }
     res.status(200).json({ passport });
   } catch (err) {
     req.log.error({ err, userId }, "safe-return contact passport projection failed");

@@ -528,7 +528,7 @@ export default function BuddyRequests() {
       if (!res.ok) {
         if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
         if (noReply(res)) { unsure.current.set(id, { payload, at, gaveUpAt: Date.now() }); void findSuggestion(booking); return; } // the look takes a while: other requests can be answered meanwhile
-        if (res.error === 'invalid_location') { unsent.current.set(id, payload); setSuggestBooking(booking); Alert.alert('Choose a public place', 'Nothing was sent. The meeting has to be at a public place, such as a hotel lobby, a landmark or a café.'); return; } Alert.alert('Error', bookingErrorCopy(res.error, changeRefusedCopy(res.error, 'Could not send suggestion.')));
+        if (res.error === 'invalid_location') { unsent.current.set(id, payload); setSuggestBooking(booking); Alert.alert('Choose a public place', 'Nothing was sent. The meeting has to be at a public place, such as a hotel lobby, a landmark or a café.'); return; } Alert.alert('There was a problem', bookingErrorCopy(res.error, changeRefusedCopy(res.error, 'Could not send suggestion.')));
         return;
       }
       unsent.current.delete(id);

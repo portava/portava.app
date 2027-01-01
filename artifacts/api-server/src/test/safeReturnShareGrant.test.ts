@@ -130,6 +130,16 @@ describe("who may open a live share", () => {
     });
   }
 
+  // Whether it should close is an open owner question. Until then nobody on the way home is lost from sight by a suspension.
+  it("a traveler's suspension does not take the area from their contact; the end of the session does", async () => {
+    store.rows("user_account_states").push({ user_id: SHARER, state: "suspended", expires_at: null });
+    assert.equal((await app.view()).body.share.approximateArea, AREA);
+    clock.set(T0 + MINUTE);
+    assert.equal((await app.view()).body.share.approximateArea, AREA);
+    theSession().closed_at = iso(T0 + MINUTE);
+    assertWithheld(await app.view());
+  });
+
   it("withdrawing the contact's permission refuses; granting it again restores", async () => {
     theContact().can_receive_live_location = false;
     const refused = await app.view();
@@ -352,6 +362,7 @@ describe("a grant that ends while the view is being read", () => {
     ["the session is cancelled", async () => assert.equal((await app.cancel()).status, 200)],
     ["the contact's permission is withdrawn", () => { theContact().can_receive_live_location = false; }],
     ["the contact is removed", () => store.deleteContact(CONTACT)],
+    ["the recipient is suspended", () => { store.rows("user_account_states").push({ user_id: RECIPIENT, state: "suspended", expires_at: null }); }],
     ["the contact is reassigned", () => { theContact().contact_user_id = OTHER_CONTACT_USER; }],
   ];
 

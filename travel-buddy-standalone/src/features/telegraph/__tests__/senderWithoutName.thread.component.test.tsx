@@ -47,8 +47,8 @@ jest.mock('../../../hooks/useMessaging', () => ({
 const from = (senderName: string | null, senderHandle: string | null, more: Record<string, unknown> = {}) => ({
   id: 'msg', senderId: 'ben', threadId: 'thread', createdAt: '2026-01-05T15:00:00Z', msgType: 'text', body: 'See you at nine', senderName, senderHandle, ...more,
 });
-async function chat(message: Record<string, unknown>, header: Record<string, unknown> = { threadType: 'trip', participants: [] }) {
-  mockMessages.splice(0, Infinity, message);
+async function chat(message: Record<string, unknown> | Record<string, unknown>[], header: Record<string, unknown> = { threadType: 'trip', participants: [] }) {
+  mockMessages.splice(0, Infinity, ...[message].flat());
   jest.mocked(fetchConversationHeader).mockResolvedValue({ ok: true, data: { threadId: 'thread', availabilityEnabled: false, ...header } } as never);
   await render(<TelegraphThread />);
   await act(async () => {});
@@ -71,6 +71,12 @@ afterEach(async () => {
 
 it('a message from somebody without a shown name carries their handle', async () => {
   await chat(from(null, 'lab_ben'));
+  expect(screen.getByText('@lab_ben')).toBeTruthy();
+});
+
+it('the words after a deleted message carry the name again', async () => {
+  await chat([from(null, 'lab_ben', { id: 'gone', deleted: true, body: null }), from(null, 'lab_ben', { id: 'next', createdAt: '2026-01-05T15:01:00Z' })]);
+  expect(screen.getByText('This message was deleted.')).toBeTruthy();
   expect(screen.getByText('@lab_ben')).toBeTruthy();
 });
 
