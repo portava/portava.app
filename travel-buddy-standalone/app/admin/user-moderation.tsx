@@ -15,7 +15,7 @@
  */
 import React, { useCallback, useRef, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
-import { Ban, EyeOff, Lock, MessageSquareOff, PauseCircle, RotateCcw, Search, ShieldOff, TriangleAlert, UserRoundCheck, UserRoundSearch, UserRoundX, type LucideIcon } from 'lucide-react-native';
+import { Ban, EyeOff, Lock, LockOpen, MessageSquareOff, PauseCircle, RotateCcw, Search, ShieldOff, TriangleAlert, UserRoundCheck, UserRoundSearch, UserRoundX, type LucideIcon } from 'lucide-react-native';
 import {
   AdminActions, AdminButton, AdminChecking, AdminEmpty, AdminError, AdminFacts, AdminFigures, AdminLoading, AdminNoAccess, AdminNotice, AdminPage, AdminPanel, AdminRow, AdminScroll, AdminSearch, AdminSection, StatusWord, adminLook, inWords, useAdminWide,
 } from '../../src/components/admin/AdminKit';
@@ -83,7 +83,7 @@ const ACTIONS: ActionDef[] = [
 
 const ACTION_ICON: Record<ActionSlug, LucideIcon> = {
   warn: TriangleAlert, restrict: ShieldOff, suspend: PauseCircle, ban: Ban, restore: RotateCcw, 'reactivate-profile': UserRoundCheck,
-  'restrict-bio': UserRoundX, 'restrict-messaging': MessageSquareOff, 'restrict-visibility': Lock, 'hide-posts': EyeOff,
+  'restrict-bio': UserRoundX, 'restrict-messaging': MessageSquareOff, 'restrict-visibility': Lock, 'hide-posts': EyeOff, 'lift-profile-restrictions': LockOpen,
 };
 
 function runAction(slug: ActionSlug, userId: string, reason: string, current: () => boolean, reportId?: string, deactivationId: string | null = null, offence?: string) {

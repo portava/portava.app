@@ -124,10 +124,7 @@ function install(tables: Record<string, any[]>, opts: Install = {}) {
   const wrapped = {
     ...db,
     rpc: async (name: string, args: Record<string, unknown>) => name === 'withdraw_postcard_media'
-      ? adminPostcardWithdrawalReceipt(tables, args)
-      // A database without migration 4484: restrict-visibility then copies the setting in steps of its own.
-      : name === 'copy_profile_visibility' ? { data: null, error: { code: "PGRST202", message: `Could not find the function public.${name}` } }
-      : db.rpc(name, args),
+      ? adminPostcardWithdrawalReceipt(tables, args) : name === 'copy_profile_visibility' ? { data: null, error: { code: "PGRST202", message: `Could not find the function public.${name}` } } /* without 4484: copied step by step */ : db.rpc(name, args),
     from(t: string) {
       const b = db.from(t);
       if (t === "moderation_reports") counter.reads++;
