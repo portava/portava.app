@@ -405,6 +405,28 @@ describe("verified-token cache — a hit skips the network", () => {
     });
   });
 
+  for (const [left, asked] of [[1, 0], [4, 0], [5, 0], [6, 1]] as const) {
+    it(`an open notification stream with ${left} s left on its token ${asked ? "still asks the sign-in service" : "ends the same way, before the sign-in service can call it expired"}`, async () => {
+      const { activityBus } = await import("../services/notifications/RealtimeActivityService.js");
+      await withNotificationServer(async base => {
+        const exp = inSeconds(3600), { w } = setup();
+        const reply = await fetch(base + "/me/notifications/stream", {
+          headers: reqWith(jwt({ exp, session_id: SESSION })).headers, signal: AbortSignal.timeout(5000),
+        });
+        assert.equal(reply.status, 200);
+        const reader = reply.body!.pipeThrough(new TextDecoderStream()).getReader(), before = w.authCalls;
+        advance(exp * 1000 - left * 1000 - Date.now());
+        w.auth = { name: "AuthApiError", status: 403, message: "invalid JWT: token is expired" };
+        activityBus.emit({ type: "notification.read", userId: USER, payload: { id: "withheld" } });
+        let tail = "";
+        for (let row = await reader.read(); !row.done; row = await reader.read()) tail += row.value;
+        assert.equal(w.authCalls - before, asked);
+        if (asked) assert.match(tail, /^event: access\.revoked/); else assert.equal(tail, "");
+        assert.doesNotMatch(tail, /withheld/);
+      });
+    });
+  }
+
   it("the mounted group, Trail, consent and private-session owners reject a revoked warm session before processing input", async () => {
     const { tripGroupReviews } = await import("../lib/masterRanking/groupReview.js");
     const { wholeTrailReviews, publishTrailLayout } = await import("../lib/masterRanking/wholeTrail.js");
@@ -1136,5 +1158,64 @@ describe("D32-1 — a sensitive route checks now; an ordinary one keeps its 30 s
     for (const error of [...OUTAGES, { status: 500 }, { status: 408 }, { name: "AuthUnknownError" }]) assert.equal(authServiceDidNotAnswer(error), true, JSON.stringify(error));
     for (const error of [null, undefined, { message: "invalid JWT" }, { status: 401 }, { status: 403 }, { name: "AuthSessionMissingError", status: 400 }, { code: "user_banned", status: 500 }])
       assert.equal(authServiceDidNotAnswer(error), false, JSON.stringify(error));
+  });
+});
+
+describe("a refusal overtakes an older check that is still on its way", () => {
+  /** The sign-in service decides at once, and the first answer reaches the server only after `release()`. */
+  function firstAnswerLate() {
+    const world = setup();
+    let release!: () => void;
+    const late = new Promise<void>((resolve) => { release = resolve; });
+    const ask = world.client.auth.getUser;
+    let asked = 0;
+    world.client.auth.getUser = async (token: string) => {
+      const first = asked++ === 0;
+      const answer = await ask(token);
+      if (first) await late;
+      return answer;
+    };
+    return { ...world, release };
+  }
+
+  for (const route of ["requireUser", "requireUserFromToken", "optionalUserFromToken", "getGatedUser"] as const) {
+    it(`${route}: the check from before the sign-out admits nobody once the token was refused, and is not remembered`, async () => {
+      const { w, client, release } = firstAnswerLate();
+      const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+      const admitted = async () => {
+        if (route === "requireUser") return (await callRequireUser(token)).user;
+        if (route === "requireUserFromToken") return requireUserFromToken(reqWith(token), sink().res, client, token);
+        if (route === "optionalUserFromToken") return optionalUserFromToken(client, token);
+        return (await getGatedUser(client, token)).data.user;
+      };
+      const older = admitted();
+      await new Promise((r) => setImmediate(r));
+      w.auth = "invalid";
+      assert.equal((await callRequireUser(token)).status, 401, "signed out: the newer check is refused");
+      release();
+      assert.equal(await older, null);
+      assert.deepEqual(_hotPathCacheContentsForTest().tokenKeys, []);
+    });
+  }
+
+  it("another token is not refused with it, not even one that names the same session", async () => {
+    const { w, release } = firstAnswerLate();
+    const own = callRequireUser(jwt({ exp: inSeconds(3600), session_id: SESSION }));
+    await new Promise((r) => setImmediate(r));
+    w.auth = "invalid";
+    assert.equal((await callRequireUser(jwt({ exp: inSeconds(3600), session_id: SESSION, nonce: "invented" }))).status, 401);
+    release();
+    assert.equal((await own).user?.id, USER);
+  });
+
+  it("an unanswered check refuses nobody else", async () => {
+    const { w, release } = firstAnswerLate();
+    const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+    const older = callRequireUser(token);
+    await new Promise((r) => setImmediate(r));
+    w.auth = { name: "AuthRetryableFetchError", status: 503, message: "Service Unavailable" };
+    assert.equal((await callRequireUser(token)).status, 503);
+    release();
+    assert.equal((await older).user?.id, USER);
   });
 });

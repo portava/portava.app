@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 import { trySql } from './local-database.mjs';
 
 /** The last migration in the database that the committed file was made from. */
-const THROUGH = '4501';
+const THROUGH = '4505';
 
 // kind, object, roadmap rows, the last migration that changed what is compared. Kinds:
 //   function  body, arguments with names and defaults, rights, search path, owner, form and grants; another function of the same name is a fault
@@ -139,6 +139,8 @@ const SCOPE = [
   ['trigger', 'public.user_location_state.note_location_off', '393', '4501'],
   ['column', 'public.user_location_state.location_off_at', '393', '4501'],
   ['column', 'public.user_location_state.position_asked_at', '393', '4501'],
+  ['function', 'public.guard_safe_return_cancellation()', '393', '4505'],
+  ['trigger', 'public.safe_return_sessions.safe_return_cancel_before_deadline', '393', '4505'],
   ['function', 'public.reviewed_trail_options(uuid, uuid, uuid, uuid, bigint)', '98', '4340'],
   ['function', 'public.reviewed_trail_option_bookings(uuid, uuid, uuid, uuid, bigint)', '98', '4342'],
   ['function', 'public.trail_review_binding_matches(uuid, jsonb, jsonb)', '129', '4349'],

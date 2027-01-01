@@ -104,6 +104,10 @@ it("a script that undoes a whole file also takes its receipt back", () => {
       assert.ok(sql.includes(`${own} AND applied_by IN ('manual','ci')${checked}`), String(n));
     } else if ([4463, 4464, 4465, 4493, 4494, 4495, 4496, 4497, 4498, 4499, 4500].includes(n)) {
       assert.ok(sql.includes(own + checked), String(n));
+    } else if (n === 4505) { // it asks for the receipt first, and then takes only that one
+      const receipt = `filename='${fileOf(n)}' AND checksum='${checksumOf(migration(n))}'`;
+      assert.match(sql, new RegExp(`IF NOT EXISTS \\( SELECT FROM public\\.schema_migration_ledger WHERE ${receipt} \\) OR .* THEN RAISE EXCEPTION .* DROP TRIGGER`));
+      assert.ok(sql.includes(`DELETE FROM public.schema_migration_ledger WHERE ${receipt};`), String(n));
     } else {
       assert.ok(sql.includes(`${own};`), String(n));
     }

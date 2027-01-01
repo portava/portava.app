@@ -1,6 +1,6 @@
 import { matchesZonedInstant } from "../invariants/TripRecurrence.js"; import { crewCopyOf } from "../../../services/hiddenGems/gemPlanItems.js";
 import { z } from "zod"; import { readTripPlaceCatalogIds } from "./TripPlaceCatalogIds.js";
-import { OPEN_AIR_PRIMITIVES, openMinutesAfterArrival, primitiveFor } from "./TripExperienceCompiler.js";
+import { mayVisitWithoutHours, openMinutesAfterArrival, primitiveFor } from "./TripExperienceCompiler.js";
 
 // An admin reviews a finite set of actual local instants. Both offsets in a
 // repeated hour are meaningful. A wall time in a DST gap is never guessed.
@@ -121,7 +121,7 @@ export async function checkProposedVenue(sc: any, tripId: string, proposalId: st
   if (reviews?.unread.has(placeId)) return unread;
   const hours = reviews?.schedules.get(placeId);
   const unknown = { ok: false as const, unread: false, detail: `${title} no longer has verified hours for the proposed time. Replan to choose again.` };
-  if (!hours) return !reviews?.lapsed.has(placeId) && OPEN_AIR_PRIMITIVES.includes(primitiveFor(idea?.place_type, title)) ? { ok: true } : unknown;
+  if (!hours) return !reviews?.lapsed.has(placeId) && mayVisitWithoutHours(primitiveFor(idea?.place_type, title), idea?.place_type) ? { ok: true } : unknown;
   if (!(starts < ends) || starts < Date.parse(hours.from) || ends > Date.parse(hours.until)) return unknown;
   return openMinutesAfterArrival(hours.windows, starts) * 60_000 >= ends - starts ? { ok: true }
     : { ok: false, unread: false, detail: `${title} is no longer open for the whole proposed visit. Replan to choose again.` };

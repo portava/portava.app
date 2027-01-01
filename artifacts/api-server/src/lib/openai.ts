@@ -13,7 +13,9 @@ export function resolveOpenAIConfig(env: NodeJS.ProcessEnv) {
 }
 const { baseURL, apiKey } = resolveOpenAIConfig(process.env);
 
-if (apiKey === 'not-configured') {
+export const hasOpenAIKey = apiKey !== 'not-configured';
+
+if (!hasOpenAIKey) {
   console.warn(
     "[telegraph] OpenAI credentials not set — recommendations will be unavailable",
   );

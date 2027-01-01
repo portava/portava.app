@@ -7537,7 +7537,7 @@ are there, `GET /api/trips/:tripId/leave` answers `canLeave: true` and the app s
 accepted status (commit `1d72c0f8c` or later) running before it.
 
 **Rollback.** `db/rollback/2026-12-27-4440-trip-leave-rollback.sql`, after those of 4471 and 4441, without which it refuses,
-and before those of 4395, 4343, 4329 and 4328, which refuse while 4440 is installed. It also refuses while somebody who
+after that of 4486, for which it does not ask, and before those of 4395, 4343, 4329 and 4328, which refuse while 4440 is installed. It also refuses while somebody who
 left has an unfinished Trail payment, and takes no person's row away. An older server needs
 `2026-12-27-4440-return-to-previous-server.sql` as well;
 `2026-12-27-4440-rows-back-after-previous-server.sql` undoes that step.
@@ -7602,7 +7602,7 @@ on without the people the guard refuses: the chat opens for the others, and an o
 while 4443 is installed or while somebody it would open still waits. The stricter limit on direct reads stays. The guard
 of 4329 comes back; seats that are open stay open.
 
-**Order of the rollbacks around returning to a trip:** 4474, 4473, 4471, 4441 and 4440; 4442 and 4443 in either order;
+**Order of the rollbacks around returning to a trip:** 4486, 4474, 4473, 4471, 4441 and 4440; 4442 and 4443 in either order;
 4329 and 4427 in either order; 4328 last. The 4328 rollback refuses while 4329 is installed. [Rehearsed with an older server](qualification/trip-invitations/README.md).
 
 **Proofs.** `src/test/db/tripRemovedChatReturn.db.test.ts`, with a control on the schema from before, and
@@ -7935,8 +7935,8 @@ SELECT (SELECT count(*) FROM user_friendships f JOIN blocks b ON (f.user_a,f.use
 
 The new server without the file stores nothing and answers an error to every request, accept, decline and withdrawal.
 
-**Rollback.** `db/rollback/2026-12-28-4469-friend-request-decisions-rollback.sql`, after the older server is back. Rows that
-were merged or removed do not return.
+**Rollback.** `db/rollback/2026-12-28-4469-friend-request-decisions-rollback.sql`, after those of 4479 and 4475, without which it
+refuses, and after the older server is back. Rows that were merged or removed do not return.
 
 **Proofs.** `src/test/db/friendRequestDecisions.db.test.ts` runs the real routes on PostgreSQL: taps and answers at the same
 moment, blocks in between, rows in every state, an older server beside the file, a second run and the rollback.
@@ -7983,8 +7983,9 @@ stored state stays `pending`; the server shows such a proposal as expired. No ro
 
 **Order.** In any order with the server, which knows the refusal already.
 
-**Rollback.** `db/rollback/2026-12-28-4471-trip-proposal-expiry-rollback.sql` restores the function as 4440 left it. The
-rollback of 4440 refuses while 4471 is installed, so this one comes first; run it before that of 4441 as well. Those of 4417
+**Rollback.** `db/rollback/2026-12-28-4471-trip-proposal-expiry-rollback.sql` restores the function as 4440 left it. Those of
+4474 and 4473 come first, in this order: this one knows only its own text and refuses while either changes the function. The
+rollback of 4440 refuses while 4471 is installed, so this one comes before it; run it before that of 4441 as well. Those of 4417
 and 4421 change other passages of the function and may run before or after it. It refuses when the function has any other
 change. Afterwards install 4417 and 4421 again before 4471.
 
@@ -8422,6 +8423,37 @@ with the faults from above. Rows stay as they are. It refuses when a function is
 **Proofs.** `src/test/db/passportProfileDecisions.db.test.ts` runs with and without the file, and applies it twice, takes it
 back and applies it again.
 
+## Pending: 4485 the decision about a Buddy application is stored in one step (December 29)
+
+`4485_rab_application_decision.sql` stores the decision about a Buddy application in one step. Before it, the server
+wrote the decision, the public page and the record of the decision one after the other. When a later one failed, an
+approval stayed without its page or without its record. **Needs** the applications, the pages and the records with the
+columns and unique keys that it checks.
+
+`rab_decide_application` is called twice for a press that writes something. The first call only reads: the application,
+the page, and whether the decision is on record. The second one gets what the first one saw, locks the application and
+the page, and writes what the press calls for (the decision, the page, the record) together, and only when nothing has
+changed. The first answers `read`, the second `stored` or `changed`, and both `none` when there is no such application.
+A page that somebody else makes at that moment counts as a change too. Such a call also puts an earlier decision on
+record once, when that has its time but no record, with the name and the words that are stored with it. One without a
+time gets a record only when this press says the same; what is not stored about it is then taken from this press.
+
+**What waits for a second file.** The function dates and signs a decision anew whenever it stores one, so it cannot change
+only the words of a decision that stands. The server does not ask it to. It answers that change with 503, to try again
+later, and writes nothing. The same goes for a page that is repaired after an approval or a rejection that has its time but no record.
+Both work once the [companion for decision notices](qualification/buddy-decision-notices/README.md) is installed. That is
+a proposal without a number. New decisions, a press that is repeated and other changes of the page do not need it.
+
+**Rows.** None changes.
+
+**Order.** Apply the file, then release the server. An older server works on beside it and does not call the function.
+The new one without it writes the decision, the page and the record one after the other, as before.
+
+**Rollback.** `db/rollback/2026-12-29-4485-rab-application-decision-rollback.sql` takes the function away. The server may run
+on, with the fault from above. No row changes. It refuses when the function is not the text of 4485 any more, so undo the companion first.
+
+**Proofs.** `src/test/db/rentBuddyAdminDecisions.db.test.ts` runs with and without 4482 and 4485.
+
 ## Pending: 4486 a removal from a trip clears what a departure clears (December 29)
 
 `4486_trip_removal_like_leaving.sql` makes a removal from a trip clear what a departure clears. When a traveler leaves,
@@ -8538,3 +8570,26 @@ is not the text of 4501 any more.
 
 **Proofs.** `src/test/db/overtakenDecisions.db.test.ts` covers an older server beside the file, a second run and the
 rollback.
+
+## 4505 no cancel after the end of a Safe Return timer (January 1)
+
+`4505_safe_return_cancel_deadline.sql` refuses to cancel a running timer from its end on. The server asks for a later end
+in the UPDATE itself, but it compares with its own clock when it writes the request. A cancel that was sent in time and then
+waited for the row was still accepted after the end, and then nobody was told about the missed check-in. PostgreSQL does not
+compare again when the row itself did not change. The trigger `safe_return_cancel_before_deadline` reads the clock after
+the lock and compares it with the stored end. From the end on, no row is changed and no error is raised, so the server
+answers as for a timer that is already closed. **Needs** `safe_return_sessions` and nothing else. No file before it uses the
+trigger or its function, so it may be applied before or after the files with lower numbers.
+
+A timer that was only saved, one without an end and one with time left are cancelled as before. "I'm safe" and more time stay
+open after the end. This tree has no 4502, 4503 and 4504: those numbers are kept for proposals.
+
+**Order.** Apply the file, then release the server. Any server works beside it. Without the file, the server refuses by
+its own clock alone, with the fault from above.
+
+**Rollback.** `db/rollback/2027-01-01-4505-safe-return-cancel-deadline-rollback.sql` takes the trigger and its function away.
+Leave them in place when only the server goes back: without them the fault is there again. The script refuses without
+the receipt of exactly this file, and when the function or the trigger is another one. Rows stay as they are.
+
+**Proofs.** `src/test/db/safeReturnCancelDeadline.db.test.ts`, with a control on the schema from before, and
+`rollbackOrderGuards` (receipt).

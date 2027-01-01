@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { HAVE_DB, asUser, deleteUser, exec, jsonLiteral, psql, rows, scalar, seedUser } from "./localDb.ts";
+import { compileExperiences } from "../../domain/trips/services/TripExperienceCompiler.js";
 import { checkProposedVenue, readVenueReviews } from "../../domain/trips/services/ReviewedVenueHours.js";
 
 const VIEW = "trip_opportunity_place_reviews";
@@ -173,5 +174,50 @@ describe("4335 reviewed venue hours", { skip: !HAVE_DB && "no LOCAL_DB_URL" }, (
     const ids = [...Array.from({ length: 299 }, () => randomUUID()), place];
     const got = await read(ids);
     assert.deepEqual(got.schedules.get(place)?.windows, []); assert.equal(got.unread.size, 0);
+  });
+
+  it("visitor center offers and a pending visit follow the same stored hours through withdrawal and rollback", async () => {
+    const idea = randomUUID(), trip = randomUUID(), id = randomUUID(), title = "Synthetic Visitor Center";
+    const start = iso(5), end = iso(65);
+    const check = (type: string, ends = end) => checkProposedVenue(service({
+      trip_proposals: { status: "pending", payload_json: { source: "replan", op: "add", title, experienceId: `fw:A:B:${idea}`,
+        plan: { starts_at: start, ends_at: ends } } },
+      trip_saved_places: { id: idea, place_id: place, place_name: title, place_type: type },
+    }), trip, id, Date.now());
+    async function expectHours(visible: boolean) {
+      const got = await read();
+      assert.equal(got.schedules.has(place), visible);
+      assert.equal(got.lapsed.has(place) || got.unread.has(place), false);
+      assert.equal(got.access.has(place), true);
+      for (const type of ["visitor_center", "Visitor Centre", "visitor-center", "park"]) {
+        const allowed = visible || type === "park";
+        const result = compileExperiences({
+          now: Date.parse(start), origin: { lat: 0, lng: 0 }, participants: [{ userId: admin }],
+          liveSignals: [], goals: [], preferences: {}, nextCommitment: null, travel: { minutes: () => ({ minutes: 0, mode: "walk" }) },
+          window: { id: "fixture", position: "between", beginsAt: start, endsAt: iso(245), durationMinutes: 240,
+            origin: null, requiredDestination: null, participants: [admin], hardConstraints: [], confidence: "HIGH", certified: true, reservedMinutes: 0,
+            afterCommitmentId: null, beforeCommitmentId: null },
+          candidates: [{ id: idea, placeId: place, placeType: type, name: title, point: { lat: 0, lng: 0 }, source: "test",
+            reviewedHours: got.schedules.get(place), hoursUnread: got.unread.has(place), reviewLapsed: got.lapsed.has(place),
+            liveConditions: { queueWaitMinutes: 15 }, properties: { minimumMinutes: 30, idealMinutes: 60 } }],
+        }).experiences[0]!;
+        assert.equal(result.verdict, allowed ? "EXECUTABLE" : "UNCERTAIN", type);
+        if (!allowed) assert.ok(result.reasonCodes.includes("EXPERIENCE_HOURS_UNKNOWN"));
+        const decision = await check(type);
+        assert.equal(decision.ok, allowed, type);
+        if (!decision.ok) assert.equal(decision.unread, false);
+      }
+      assert.equal((await check("visitor_center", iso(201))).ok, false);
+    }
+    assert.equal(publish(hours(-30, 200)), "published");
+    await expectHours(true);
+    exec(ROLLBACK);
+    try { await expectHours(false); } finally { exec(MIGRATION); }
+    await expectHours(true);
+    assert.equal(publish(undefined), "published");
+    await expectHours(false);
+    exec(ROLLBACK);
+    try { await expectHours(false); } finally { exec(MIGRATION); }
+    await expectHours(false);
   });
 });

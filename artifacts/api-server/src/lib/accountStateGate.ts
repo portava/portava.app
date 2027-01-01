@@ -611,6 +611,7 @@ export async function verifiedBearerUser(client: SupabaseClient, token: string, 
     const remembered = rememberedVerifiedUser(token);
     if (remembered) return { data: { user: remembered }, error: null, remembered: true };
   }
+  const refusedMeanwhile = cacheable ? watchTokenRefusal(token) : null;
   const generation = authCacheGeneration(); const startedAt = deadline === undefined ? Date.now() : deadline - SIGN_IN_CHECK_LIMIT_MS;
   let answer;
   try {
@@ -625,10 +626,12 @@ export async function verifiedBearerUser(client: SupabaseClient, token: string, 
     if (!refusal) noteUnansweredSignIn("call_failed",startedAt, cause); if (!required) throw cause;
     answer = { data: {user: null}, error: refusal ? cause : {name: "AuthRetryableFetchError", status: 0} };
   }
-  if (cacheable && freshness === "current" && (answer?.error || !answer?.data?.user) && !authServiceDidNotAnswer(answer?.error)) {
+  if (cacheable && (answer?.error || !answer?.data?.user) && !authServiceDidNotAnswer(answer?.error)) {
     forgetRefusedToken(token);
   }
   if (cacheable && answer && typeof answer === "object" && !answer.error && answer.data?.user) {
+    // Another request with this token was refused while this one waited: what arrives now may be from before the sign-out.
+    if (refusedMeanwhile?.()) return { data: { user: null }, error: { status: 401, name: "AuthApiError", message: "Session ended" } };
     const user = answer.data.user as User;
     if (isRevokedDeviceSession(user, token)) invalidateUserAuthCache(user.id);
     else rememberVerifiedUser(token, user, generation, startedAt); // from the question, not from its answer: the session may have ended in between
@@ -670,6 +673,7 @@ import {
   rememberAccountStateActive,
   rememberVerifiedUser,
   rememberedVerifiedUser,
+  watchTokenRefusal,
 } from "./hotPathCache.js";
 
 /**

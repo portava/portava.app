@@ -7,7 +7,7 @@ import { providerModel } from "../../providerVersions.js";
  * the existing stamp image provider. Image model defaults to gpt-image-1 (the same
  * model the stamp system uses), overridable via AI_IMAGE_MODEL.
  */
-import { openai } from "../../openai.js";
+import { hasOpenAIKey, openai } from "../../openai.js";
 import type {
   ImageGenerationInput,
   ImageGenerationProvider,
@@ -45,6 +45,7 @@ export class OpenAIImageProvider implements ImageGenerationProvider {
   readonly name = "openai";
 
   async generateImage(input: ImageGenerationInput): Promise<ImageGenerationResult> {
+    if (!hasOpenAIKey) return this.unavailable();
     try {
       const response = await openai.images.generate({
         model: AI_IMAGE_MODEL,
@@ -77,21 +78,31 @@ export class OpenAIImageProvider implements ImageGenerationProvider {
         costEstimate: COST_ESTIMATE,
       };
     } catch (err: any) {
+      if (err?.status === 401 || err?.status === 403) return this.unavailable();
       const policy = isPolicyRejection(err);
       return {
         ok: false,
         provider: this.name,
         model: AI_IMAGE_MODEL,
         failureCode: policy ? "provider_rejected" : "provider_error",
-        failureMessage: policy ? "Blocked by provider safety policy" : String(err?.message ?? err),
+        failureMessage: policy ? "Blocked by provider safety policy" : "Image provider request failed",
         nonRetryable: policy,
       };
     }
   }
 
+  private unavailable(): ImageGenerationResult {
+    return {
+      ok: false,
+      provider: this.name,
+      model: AI_IMAGE_MODEL,
+      failureCode: "provider_auth",
+      failureMessage: "Image provider authorization unavailable",
+      nonRetryable: true,
+    };
+  }
+
   async healthCheck(): Promise<ProviderHealth> {
-    const key = process.env.AI_INTEGRATIONS_OPENAI_API_KEY?.trim();
-    if (!key || key === "not-configured") return { status: "missing" };
-    return { status: "present" };
+    return { status: hasOpenAIKey ? "present" : "missing" };
   }
 }
